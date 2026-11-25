@@ -1,0 +1,31 @@
+# Secrets
+.env
+.env.local
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Personal data (never commit your resume or job history)
+backend/data/
+backend/reports/
+backend/output/
+backend/resume.*
+backend/config.yaml
+backend/config.yaml.bak
+backend/config.yaml.tmp
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Node / Next.js
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+*.log

@@ -1,0 +1,90 @@
+"""Passwords, login tokens and encryption of users' API keys.
+
+- Passwords: bcrypt (salted, slow hash). Plain passwords are never stored.
+- Sessions: signed JWT kept in an httpOnly cookie (JavaScript cannot read it).
+- API keys: encrypted at rest with Fernet (AES + HMAC). The server secret lives in
+  data/secret.key (auto-created, git-ignored) or the APP_SECRET env var.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import os
+import secrets
+from datetime import datetime, timedelta, timezone
+
+import bcrypt
+import jwt
+from cryptography.fernet import Fernet, InvalidToken
+
+from .paths import DATA_DIR
+
+SESSION_DAYS = 7
+JWT_ALG = "HS256"
+SECRET_FILE = DATA_DIR / "secret.key"
+
+
+def _server_secret() -> bytes:
+    env = os.getenv("APP_SECRET")
+    if env:
+        return env.encode()
+    if not SECRET_FILE.exists():
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        SECRET_FILE.write_text(secrets.token_urlsafe(48), encoding="utf-8")
+    return SECRET_FILE.read_text(encoding="utf-8").strip().encode()
+
+
+def _derive(purpose: str) -> bytes:
+    """Separate keys for signing and encryption, both derived from one server secret."""
+    return hashlib.sha256(purpose.encode() + b":" + _server_secret()).digest()
+
+
+# ------------------------------------------------------------------ passwords
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+
+
+def verify_password(password: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(password.encode(), hashed.encode())
+    except ValueError:
+        return False
+
+
+# ------------------------------------------------------------------ sessions
+def create_token(user_id: int) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {"sub": str(user_id), "iat": now, "exp": now + timedelta(days=SESSION_DAYS)}
+    return jwt.encode(payload, _derive("jwt"), algorithm=JWT_ALG)
+
+
+def read_token(token: str) -> int | None:
+    try:
+        payload = jwt.decode(token, _derive("jwt"), algorithms=[JWT_ALG])
+        return int(payload["sub"])
+    except (jwt.PyJWTError, KeyError, ValueError):
+        return None
+
+
+# ------------------------------------------------------------------ API key encryption
+def _fernet() -> Fernet:
+    return Fernet(base64.urlsafe_b64encode(_derive("fernet")))
+
+
+def encrypt(value: str) -> str:
+    return _fernet().encrypt(value.encode()).decode()
+
+
+def decrypt(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        return _fernet().decrypt(value.encode()).decode()
+    except InvalidToken:
+        return None  # secret changed -> key unreadable, user must re-enter it
+
+
+def mask(value: str | None) -> str | None:
+    if not value:
+        return None
+    return f"{value[:7]}…{value[-4:]}" if len(value) > 14 else "••••" + value[-2:]

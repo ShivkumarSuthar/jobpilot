@@ -1,0 +1,156 @@
+"use client";
+
+import { Brain, Eye, EyeOff, KeyRound, ShieldCheck, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import { api } from "@/lib/api";
+import { Button, ErrorBox } from "./ui";
+
+const FEATURES = [
+  { icon: Sparkles, title: "Finds jobs daily", body: "From free job boards. No scraping, no risk to your accounts." },
+  { icon: Brain, title: "Ranks them for you", body: "AI reads each job against your resume and explains the fit." },
+  { icon: KeyRound, title: "Your own API key", body: "You pay the AI provider directly. Keys are stored encrypted." },
+];
+
+export function AuthForm({ mode }: { mode: "login" | "signup" }) {
+  const router = useRouter();
+  const params = useSearchParams();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const isSignup = mode === "signup";
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    try {
+      if (isSignup) await api.signup(name, email, password);
+      else await api.login(email, password);
+      const next = params.get("next");
+      // Only allow same-site relative paths to prevent open redirects.
+      router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : isSignup ? "/settings" : "/");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="grid min-h-screen lg:grid-cols-2">
+      {/* brand panel */}
+      <div className="gradient-accent relative hidden overflow-hidden p-12 text-white lg:flex lg:flex-col">
+        <div className="absolute -top-32 -right-32 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
+        <div className="absolute -bottom-40 -left-20 h-96 w-96 rounded-full bg-black/10 blur-3xl" />
+        <div className="relative flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 backdrop-blur">
+            <Sparkles className="h-5 w-5" />
+          </span>
+          <span className="text-lg font-semibold tracking-tight">JobPilot</span>
+        </div>
+        <div className="relative mt-auto mb-auto max-w-md">
+          <h2 className="text-4xl leading-tight font-semibold tracking-tight">Your AI co-pilot for the job hunt.</h2>
+          <p className="mt-4 text-white/80">
+            Spend 15 minutes a day reviewing great matches instead of hours scrolling job boards.
+          </p>
+          <ul className="mt-10 space-y-5">
+            {FEATURES.map(({ icon: Icon, title, body }) => (
+              <li key={title} className="flex gap-4">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                  <Icon className="h-5 w-5" />
+                </span>
+                <span>
+                  <span className="block font-medium">{title}</span>
+                  <span className="block text-sm text-white/75">{body}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="relative flex items-center gap-2 text-xs text-white/70">
+          <ShieldCheck className="h-4 w-4" /> Passwords are hashed. API keys are encrypted at rest.
+        </p>
+      </div>
+
+      {/* form */}
+      <div className="flex items-center justify-center px-5 py-12">
+        <div className="w-full max-w-sm">
+          <div className="mb-8 flex items-center gap-2.5 lg:hidden">
+            <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white">
+              <Sparkles className="h-[18px] w-[18px]" />
+            </span>
+            <span className="text-lg font-semibold">JobPilot</span>
+          </div>
+
+          <h1 className="text-2xl font-semibold tracking-tight">{isSignup ? "Create your account" : "Welcome back"}</h1>
+          <p className="mt-1.5 text-sm text-muted">
+            {isSignup ? "Free to use with your own AI API key." : "Log in to see today's matches."}
+          </p>
+
+          <form onSubmit={submit} className="mt-8 space-y-4">
+            {isSignup && (
+              <Field label="Full name">
+                <input required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="Asha Sharma" />
+              </Field>
+            )}
+            <Field label="Email">
+              <input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} placeholder="you@example.com" />
+            </Field>
+            <Field label="Password">
+              <div className="relative">
+                <input
+                  required
+                  type={show ? "text" : "password"}
+                  autoComplete={isSignup ? "new-password" : "current-password"}
+                  minLength={isSignup ? 8 : undefined}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className={`${inputCls} pr-11`}
+                  placeholder={isSignup ? "At least 8 characters" : "••••••••"}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShow((v) => !v)}
+                  className="absolute top-1/2 right-3 -translate-y-1/2 text-muted hover:text-foreground"
+                  aria-label={show ? "Hide password" : "Show password"}
+                >
+                  {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </Field>
+
+            <ErrorBox message={error} />
+
+            <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
+              {isSignup ? "Create account" : "Log in"}
+            </Button>
+          </form>
+
+          <p className="mt-6 text-center text-sm text-muted">
+            {isSignup ? "Already have an account? " : "New here? "}
+            <Link href={isSignup ? "/login" : "/signup"} className="font-medium text-accent hover:underline">
+              {isSignup ? "Log in" : "Create an account"}
+            </Link>
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const inputCls =
+  "focus-ring h-11 w-full rounded-xl border border-border bg-surface px-3.5 text-sm transition placeholder:text-muted/70 focus:border-accent";
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block space-y-1.5">
+      <span className="text-sm font-medium">{label}</span>
+      {children}
+    </label>
+  );
+}

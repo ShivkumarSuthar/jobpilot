@@ -1,0 +1,20 @@
+{
+  "name": "job-hunting-ai-agent",
+  "private": true,
+  "scripts": {
+    "setup": "npm install && npm run setup:api && npm run setup:web",
+    "setup:api": "cd backend && python -m venv .venv && .venv\\Scripts\\python -m pip install -r requirements.txt",
+    "setup:web": "npm --prefix frontend install",
+    "predev": "node scripts/check-ports.mjs",
+    "dev": "concurrently -k -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "cd backend && .venv\\Scripts\\python -m uvicorn agent.api:app --port 8000",
+    "dev:api:watch": "cd backend && .venv\\Scripts\\python -m uvicorn agent.api:app --reload --port 8000",
+    "dev:web": "npm --prefix frontend run dev",
+    "test": "cd backend && .venv\\Scripts\\python -m pytest -q && cd .. && npm --prefix frontend run lint",
+    "setup:api:deps": "cd backend && .venv\\Scripts\\python -m pip install -r requirements.txt",
+    "agent": "cd backend && .venv\\Scripts\\python main.py"
+  },
+  "devDependencies": {
+    "concurrently": "9.1.2"
+  }
+}

@@ -1,0 +1,14 @@
+anthropic
+google-genai
+fastapi
+uvicorn[standard]
+python-multipart
+requests
+pyyaml
+pypdf
+python-dotenv
+pyjwt
+bcrypt
+cryptography
+pytest
+httpx

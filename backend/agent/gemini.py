@@ -1,0 +1,151 @@
+"""Google Gemini provider (free tier friendly).
+
+Same interface as llm.Claude: ask(model=, system=, user=, effort=, max_tokens=, schema=) and .cost.
+Free-tier notes:
+- Requests per minute are low, so calls are spaced out and a 429 is retried after a pause.
+- Google may use free-tier prompts to improve its products (shown to users in Settings).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import time
+
+from google import genai
+from google.genai import errors, types
+
+from .llm import CostTracker, LLMError
+
+log = logging.getLogger(__name__)
+
+NO_KEY_MSG = "Gemini API key not set. Add it in Settings -> API keys to enable AI."
+
+MIN_SECONDS_BETWEEN_CALLS = 4.5  # ~13 requests/minute, under typical free-tier limits
+RATE_LIMIT_RETRIES = 2
+RATE_LIMIT_WAIT = 25
+
+_SKIP_WORDS = ("preview", "exp", "tts", "image", "live", "audio", "embedding", "thinking", "native", "robotics")
+_VERSION_RE = re.compile(r"gemini-(\d+(?:\.\d+)?)-(flash-lite|flash|pro)\b")
+
+
+def _key_error(e: errors.APIError) -> LLMError:
+    if e.code in (400, 401, 403) and "api key" in (e.message or "").lower():
+        return LLMError("This Gemini API key is not valid.")
+    if e.code == 403:
+        return LLMError("This Gemini API key does not have access to the Gemini API.")
+    if e.code == 429:
+        return LLMError("Gemini free limit reached. Wait a minute (or until tomorrow for the daily limit) and try again.")
+    if e.code == 404:
+        return LLMError("This Gemini model is not available for your key. Pick another model in Settings.")
+    return LLMError(f"Gemini API error {e.code}: {e.message}")
+
+
+def list_models(api_key: str) -> list[str]:
+    """Text models this key can use, e.g. ['gemini-3.6-flash', ...]. Free call; also validates the key."""
+    try:
+        client = genai.Client(api_key=api_key)
+        names = []
+        for m in client.models.list():
+            actions = m.supported_actions or []
+            name = (m.name or "").removeprefix("models/")
+            if "generateContent" in actions and name.startswith("gemini"):
+                names.append(name)
+        return sorted(set(names))
+    except errors.APIError as e:
+        raise _key_error(e) from e
+    except Exception as e:  # network problems etc.
+        raise LLMError(f"Could not reach the Gemini API: {e}") from e
+
+
+def pick_model(available: list[str], purpose: str) -> str | None:
+    """Newest stable Flash-Lite for scoring (highest free quota), newest stable Flash for writing."""
+    want = "flash-lite" if purpose == "scoring" else "flash"
+    ranked: list[tuple[float, str]] = []
+    for name in available:
+        if any(w in name for w in _SKIP_WORDS):
+            continue
+        m = _VERSION_RE.search(name)
+        if m and m.group(2) == want:
+            ranked.append((float(m.group(1)), name))
+    if not ranked and purpose == "scoring":
+        return pick_model(available, "writing")
+    if not ranked:
+        flash = [n for n in available if "flash" in n and not any(w in n for w in _SKIP_WORDS)]
+        return flash[-1] if flash else (available[-1] if available else None)
+    return max(ranked)[1]
+
+
+class Gemini:
+    _lock = threading.Lock()
+    _last_call = 0.0
+
+    def __init__(self, api_key: str | None) -> None:
+        if not api_key:
+            raise LLMError(NO_KEY_MSG)
+        self.client = genai.Client(api_key=api_key)
+        self.cost = CostTracker()
+        self.free_tier = True
+
+    def _pace(self) -> None:
+        with Gemini._lock:
+            wait = MIN_SECONDS_BETWEEN_CALLS - (time.monotonic() - Gemini._last_call)
+            if wait > 0:
+                time.sleep(wait)
+            Gemini._last_call = time.monotonic()
+
+    def ask(
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        effort: str = "low",
+        max_tokens: int = 8000,
+        schema: dict | None = None,
+    ) -> str | dict:
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            max_output_tokens=max_tokens,
+            response_mime_type="application/json" if schema else None,
+            response_json_schema=schema,
+        )
+
+        resp = None
+        for attempt in range(RATE_LIMIT_RETRIES + 1):
+            self._pace()
+            try:
+                resp = self.client.models.generate_content(model=model, contents=user, config=config)
+                break
+            except errors.APIError as e:
+                if e.code == 429 and attempt < RATE_LIMIT_RETRIES:
+                    log.info("Gemini rate limited, waiting %ss", RATE_LIMIT_WAIT)
+                    time.sleep(RATE_LIMIT_WAIT)
+                    continue
+                raise _key_error(e) from e
+            except Exception as e:
+                raise LLMError(f"Could not reach the Gemini API: {e}") from e
+
+        usage = resp.usage_metadata
+        self.cost.add_free(
+            input_tokens=(usage.prompt_token_count or 0) if usage else 0,
+            output_tokens=((usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)) if usage else 0,
+        )
+
+        finish = resp.candidates[0].finish_reason if resp.candidates else None
+        finish_name = getattr(finish, "name", str(finish))
+        if finish_name == "MAX_TOKENS":
+            raise LLMError("Gemini response was cut off. Try again or shorten the job description limit.")
+        if finish_name in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "RECITATION"):
+            raise LLMError("Gemini declined this request.")
+
+        text = (resp.text or "").strip()
+        if not text:
+            raise LLMError("Gemini returned an empty response.")
+        if schema:
+            try:
+                return json.loads(text)
+            except json.JSONDecodeError as e:
+                raise LLMError(f"Could not parse JSON from Gemini: {text[:200]}") from e
+        return text

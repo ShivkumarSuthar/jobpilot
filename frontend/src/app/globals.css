@@ -1,0 +1,125 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------ tokens */
+:root {
+  --background: #f6f7fb;
+  --surface: #ffffff;
+  --surface-2: #f1f3f9;
+  --foreground: #0f172a;
+  --muted: #64748b;
+  --border: #e5e8f0;
+  --accent: #6366f1;
+  --accent-2: #8b5cf6;
+  --accent-soft: #eef0ff;
+  --accent-fg: #ffffff;
+  --ring: rgba(99, 102, 241, 0.35);
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.05);
+  --shadow-lg: 0 10px 40px rgba(15, 23, 42, 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #090b12;
+    --surface: #11141d;
+    --surface-2: #171b26;
+    --foreground: #e8ebf3;
+    --muted: #8b93a7;
+    --border: #232838;
+    --accent: #818cf8;
+    --accent-2: #a78bfa;
+    --accent-soft: #1c1f3a;
+    --accent-fg: #0b0d16;
+    --ring: rgba(129, 140, 248, 0.35);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.5);
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-fg: var(--accent-fg);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--ring);
+}
+
+/* ------------------------------------------------------------------ helpers */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+
+/* Fixed deep colours (not the theme accent) so white text stays readable in dark mode. */
+.gradient-accent {
+  background: linear-gradient(135deg, #5b5ef0 0%, #8b5cf6 100%);
+}
+
+.text-gradient {
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.focus-ring:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+@keyframes shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.skeleton {
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--surface-2) 0%, var(--border) 50%, var(--surface-2) 100%);
+  background-size: 800px 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.fade-up { animation: fade-up 0.3s ease-out both; }
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.toast-in { animation: toast-in 0.2s ease-out both; }
+
+/* ------------------------------------------------------------------ markdown (application kit) */
+.prose-kit { line-height: 1.7; }
+.prose-kit h1 { font-size: 1.25rem; font-weight: 650; margin: 0 0 0.75rem; }
+.prose-kit h2 {
+  font-size: 1rem; font-weight: 650; margin: 1.75rem 0 0.6rem; padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--border);
+}
+.prose-kit p { margin: 0.6rem 0; }
+.prose-kit ul { list-style: disc; padding-left: 1.25rem; margin: 0.6rem 0; }
+.prose-kit li { margin: 0.3rem 0; }
+.prose-kit li::marker { color: var(--accent); }
+.prose-kit hr { border-color: var(--border); margin: 1.25rem 0; }
+.prose-kit strong { font-weight: 600; }
+.prose-kit a { color: var(--accent); text-decoration: underline; word-break: break-all; }
