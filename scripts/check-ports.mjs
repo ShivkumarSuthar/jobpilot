@@ -44,8 +44,12 @@ if (busy.length) {
   Most likely JobPilot is already running in another terminal.
   Either use that one (open http://localhost:3000), or stop it with Ctrl+C there.
 
-  To find and stop whatever holds a port, run in PowerShell:
-    Get-NetTCPConnection -LocalPort ${busy.map((p) => p.port).join(",")} -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+  To find and stop whatever holds a port:
+${
+    process.platform === "win32"
+      ? `    (PowerShell) Get-NetTCPConnection -LocalPort ${busy.map((p) => p.port).join(",")} -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }`
+      : `    lsof -ti tcp:${busy.map((p) => p.port).join(",")} | xargs kill`
+  }
 `);
   process.exit(1);
 }

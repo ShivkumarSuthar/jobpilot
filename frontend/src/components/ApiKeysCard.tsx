@@ -3,17 +3,25 @@
 import { CheckCircle2, ExternalLink, Eye, EyeOff, KeyRound, Lock, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
-import type { KeyStatus } from "@/lib/types";
+import type { KeyStatus, Stats } from "@/lib/types";
 import { useToast } from "./Toast";
 import { Button, Card, Skeleton } from "./ui";
 
 export function ApiKeysCard() {
   const [status, setStatus] = useState<KeyStatus | null>(null);
+  const [stats, setStats] = useState<Stats | null>(null);
   const toast = useToast();
 
   useEffect(() => {
     api.keys().then(setStatus).catch(() => {});
   }, []);
+
+  // Re-check billing after the user adds or removes a key (own key -> no platform limits).
+  useEffect(() => {
+    api.stats().then(setStats).catch(() => {});
+  }, [status]);
+
+  const lim = stats?.limits;
 
   return (
     <Card>
@@ -24,10 +32,27 @@ export function ApiKeysCard() {
         <div>
           <h2 className="text-[15px] font-semibold">API keys</h2>
           <p className="text-sm text-muted">
-            You use your own keys, so you only pay for what you use. Keys are encrypted and never shown again in full.
+            {stats?.ai_billing === "platform"
+              ? "Optional: AI is already included for you. Add your own key for unlimited use; you then pay the provider directly."
+              : "Add a Gemini or Claude key to turn on AI scoring, tailored resumes and cover letters. You pay the provider directly."}{" "}
+            Keys are encrypted and never shown again in full.
           </p>
         </div>
       </div>
+
+      {stats?.ai_billing === "platform" && lim && (
+        <div className="mb-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-3 text-sm">
+          <b>AI is included</b> — no key needed.{" "}
+          {lim.applies ? (
+            <span className="text-muted">
+              Daily allowance: {lim.run_limit} AI runs and {lim.kit_limit} application kits (used today: {lim.runs_today}{" "}
+              runs, {lim.kits_today} kits).
+            </span>
+          ) : (
+            <span className="text-muted">No daily limits on your account.</span>
+          )}
+        </div>
+      )}
 
       {!status ? (
         <div className="space-y-3">
@@ -98,22 +123,24 @@ export function ApiKeysCard() {
 
 type Field = { name: string; placeholder: string; secret?: boolean };
 
-function KeyRow({
+export function KeyRow({
   title,
   help,
   link,
   state,
   fields,
   tag,
+  note,
   onSave,
   onRemove,
 }: {
   title: string;
   help: string;
-  link: { href: string; label: string };
+  link?: { href: string; label: string };
   state: { set: boolean; preview: string | null };
   fields: Field[];
   tag?: { label: string; tone: "good" | "neutral" };
+  note?: string;
   onSave: (values: Record<string, string>) => Promise<void>;
   onRemove: () => Promise<void>;
 }) {
@@ -158,10 +185,13 @@ function KeyRow({
             )}
           </p>
           <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-muted">{help}</p>
+          {note && <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-300">{note}</p>}
         </div>
-        <a href={link.href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
-          {link.label} <ExternalLink className="h-3 w-3" />
-        </a>
+        {link && (
+          <a href={link.href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
+            {link.label} <ExternalLink className="h-3 w-3" />
+          </a>
+        )}
       </div>
 
       {state.set && !editing ? (

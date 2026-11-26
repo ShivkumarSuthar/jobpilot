@@ -1,5 +1,6 @@
 @echo off
-REM Double-click to start the Job Hunting Agent (backend + frontend) and open the browser.
+REM Double-click to start JobPilot and open it in your browser.
+REM Uses the fast production build (pages open instantly). For code editing use: npm run dev
 cd /d "%~dp0"
 
 if not exist node_modules (
@@ -8,11 +9,12 @@ if not exist node_modules (
 )
 if not exist backend\.env (
   copy backend\.env.example backend\.env >nul
-  echo Created backend\.env - add your API keys there.
+  echo Created backend\.env
 )
 
-start "" cmd /c "timeout /t 8 >nul && start http://localhost:3000"
-call npm run dev
+echo Building the app (about a minute), then starting it...
+start "" cmd /c "timeout /t 90 >nul && start http://localhost:3000"
+call npm start
 goto :eof
 
 :error

@@ -1,0 +1,114 @@
+"""Platform-wide settings the admin controls: shared API keys, default limits, signup, AI models.
+
+The platform keys let users run the agent without bringing their own keys; the admin pays.
+A user who adds their own key uses it instead (no platform limits apply to them).
+Keys can also come from the server environment (backend/.env); a key saved in the admin
+panel takes precedence.
+"""
+from __future__ import annotations
+
+import os
+
+from . import db, security
+from .config import ALLOWED_MODELS, GEMINI_MODEL_RE, PROVIDERS
+
+
+class SettingsError(ValueError):
+    pass
+
+
+DEFAULTS: dict = {
+    "signup_open": False,            # personal tool: only the owner's account; open it in Admin if needed
+    "default_run_limit": 3,          # AI runs per user per day on the platform key
+    "default_kit_limit": 5,          # application kits per user per day on the platform key
+    "ai_provider": "claude",
+    "scoring_model": "claude-haiku-5-5",
+    "writing_model": "claude-sonnet-5-5",
+    "gemini_scoring_model": "",
+    "gemini_writing_model": "",
+    "max_jobs_to_score_per_run": 15,  # hard cap for platform-billed runs
+    "require_email_verification": True,  # unverified users can't use platform AI (needs SMTP)
+    "auto_run_enabled": True,         # daily automatic job search for every active user
+    "auto_run_hour": 7,               # server local time, 0-23
+}
+
+LIMITS = {"default_run_limit": (0, 100), "default_kit_limit": (0, 100), "max_jobs_to_score_per_run": (1, 50),
+          "auto_run_hour": (0, 23)}
+BOOLS = ("signup_open", "require_email_verification", "auto_run_enabled")
+
+# setting name -> environment variable used as a fallback
+# (Prefixed on purpose: a developer's own ANTHROPIC_API_KEY must never silently bill every user.)
+KEY_ENV = {
+    "anthropic_key": "PLATFORM_ANTHROPIC_API_KEY",
+    "gemini_key": "PLATFORM_GEMINI_API_KEY",
+    "adzuna_app_id": "PLATFORM_ADZUNA_APP_ID",
+    "adzuna_app_key": "PLATFORM_ADZUNA_APP_KEY",
+    "jooble_key": "PLATFORM_JOOBLE_API_KEY",
+    "jsearch_key": "PLATFORM_JSEARCH_API_KEY",
+}
+KEY_FIELDS = tuple(KEY_ENV)
+
+
+def settings(conn) -> dict:
+    stored = db.all_settings(conn)
+    return {k: stored.get(k, v) for k, v in DEFAULTS.items()}
+
+
+def save_settings(conn, patch: dict) -> dict:
+    current = settings(conn)
+    unknown = set(patch) - set(DEFAULTS)
+    if unknown:
+        raise SettingsError(f"Unknown settings: {sorted(unknown)}")
+    new = {**current, **patch}
+
+    for k in BOOLS:
+        new[k] = bool(new[k])
+    for k, (lo, hi) in LIMITS.items():
+        try:
+            new[k] = int(new[k])
+        except (TypeError, ValueError) as e:
+            raise SettingsError(f"'{k}' must be a number") from e
+        if not lo <= new[k] <= hi:
+            raise SettingsError(f"'{k}' must be between {lo} and {hi}")
+    if new["ai_provider"] not in PROVIDERS:
+        raise SettingsError(f"'ai_provider' must be one of {list(PROVIDERS)}")
+    for k in ("scoring_model", "writing_model"):
+        if new[k] not in ALLOWED_MODELS:
+            raise SettingsError(f"'{k}' must be one of {sorted(ALLOWED_MODELS)}")
+    for k in ("gemini_scoring_model", "gemini_writing_model"):
+        new[k] = (new[k] or "").strip()
+        if new[k] and not GEMINI_MODEL_RE.match(new[k]):
+            raise SettingsError(f"'{k}' is not a valid model name")
+
+    for k in patch:
+        db.set_setting(conn, k, new[k])
+    return new
+
+
+# ------------------------------------------------------------------ keys
+def keys(conn) -> dict[str, str | None]:
+    """Decrypted platform keys (saved in the admin panel, else from the environment)."""
+    out = {}
+    for field, env in KEY_ENV.items():
+        out[field] = security.decrypt(db.get_setting(conn, f"key:{field}")) or (os.getenv(env) or "").strip() or None
+    return out
+
+
+def set_key(conn, field: str, value: str | None) -> None:
+    if field not in KEY_FIELDS:
+        raise SettingsError(f"Unknown key {field}")
+    db.set_setting(conn, f"key:{field}", security.encrypt(value) if value else None)
+
+
+def key_status(conn) -> dict:
+    out = {}
+    for field, env in KEY_ENV.items():
+        saved = security.decrypt(db.get_setting(conn, f"key:{field}"))
+        from_env = (os.getenv(env) or "").strip()
+        value = saved or from_env or None
+        out[field] = {
+            "set": bool(value),
+            "preview": security.mask(value),
+            "source": "admin" if saved else ("env" if from_env else None),
+        }
+    return out

@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
-from . import db, security
-from .config import ConfigError, default_config, validate_config
+from . import db, mailer, platform_settings, security
+from .config import ConfigError, default_config, fill_defaults, validate_config
 from .paths import BASE_DIR
 from .resume import ResumeError, extract_text
 
@@ -15,6 +17,8 @@ log = logging.getLogger(__name__)
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MIN_PASSWORD = 8
+RESET_HOURS = 1
+VERIFY_HOURS = 48
 
 
 class AccountError(ValueError):
@@ -31,6 +35,15 @@ class UserContext:
     gemini_key: str | None
     adzuna_app_id: str | None
     adzuna_app_key: str | None
+    role: str = "user"
+    platform: dict | None = None        # admin settings (limits, models, signup)
+    platform_keys: dict | None = None   # decrypted platform API keys
+    email_verified: bool = True
+    verification_required: bool = False  # platform setting on AND email can actually be sent
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
 
 
 def signup(conn, email: str, name: str, password: str) -> int:
@@ -45,9 +58,18 @@ def signup(conn, email: str, name: str, password: str) -> int:
         raise AccountError("An account with this email already exists. Log in instead.")
 
     first_user = db.count_users(conn) == 0
-    uid = db.create_user(conn, email, name, security.hash_password(password), default_config(name.strip()))
+    owner = (os.getenv("ADMIN_EMAIL") or "").strip().lower()
+    if first_user and owner and email != owner:
+        # Personal setup: only the owner's email may create the first (admin) account.
+        raise AccountError("This JobPilot is private. Sign up with the owner's email address.")
+    if not first_user and not platform_settings.settings(conn)["signup_open"]:
+        raise AccountError("New signups are closed. Ask the admin for access.")
+    uid = db.create_user(conn, email, name, security.hash_password(password), default_config(name.strip()),
+                         role="admin" if first_user else "user", email_verified=first_user)
     if first_user:
         _import_legacy_single_user_data(conn, uid)
+    else:
+        send_verification(conn, uid)
     return uid
 
 
@@ -56,20 +78,93 @@ def login(conn, email: str, password: str) -> int:
     # Same message for unknown email and wrong password, so emails can't be probed.
     if not user or not security.verify_password(password, user["password_hash"]):
         raise AccountError("Incorrect email or password.")
+    if user["disabled"]:
+        raise AccountError("This account is disabled. Contact the admin.")
     return user["id"]
 
 
 def context(conn, user_id: int) -> UserContext:
     s = db.settings(conn, user_id)
+    u = db.user_by_id(conn, user_id)
+    plat = platform_settings.settings(conn)
     return UserContext(
         user_id=user_id,
-        cfg=json.loads(s["config_json"]),
+        cfg=fill_defaults(json.loads(s["config_json"])),
         resume=s["resume_text"],
         anthropic_key=security.decrypt(s["anthropic_key"]),
         gemini_key=security.decrypt(s["gemini_key"]),
         adzuna_app_id=security.decrypt(s["adzuna_app_id"]),
         adzuna_app_key=security.decrypt(s["adzuna_app_key"]),
+        role=u["role"] if u else "user",
+        platform=plat,
+        platform_keys=platform_settings.keys(conn),
+        email_verified=bool(u["email_verified"]) if u else False,
+        verification_required=bool(plat["require_email_verification"]) and mailer.is_configured(),
     )
+
+
+# ------------------------------------------------------------------ password reset + email verification
+def _issue_token(conn, user_id: int, purpose: str, hours: int) -> str:
+    raw, hashed = security.new_one_time_token()
+    expires = (datetime.now() + timedelta(hours=hours)).isoformat(timespec="seconds")
+    db.save_auth_token(conn, hashed, user_id, purpose, expires)
+    return raw
+
+
+def request_password_reset(conn, email: str) -> None:
+    """Emails a reset link if the account exists. Says nothing either way (no account probing)."""
+    user = db.user_by_email(conn, email)
+    if not user or user["disabled"]:
+        return
+    token = _issue_token(conn, user["id"], "reset", RESET_HOURS)
+    link = f"{mailer.app_url()}/reset-password?token={token}"
+    mailer.send(user["email"], "Reset your JobPilot password", f"""Hi {user['name']},
+
+Someone (hopefully you) asked to reset your JobPilot password. Open this link to choose a new one:
+
+{link}
+
+The link works once and expires in {RESET_HOURS} hour. If you didn't ask for this, ignore this email;
+your password stays the same.
+""")
+
+
+def reset_password(conn, token: str, new_password: str) -> int:
+    if len(new_password) < MIN_PASSWORD:
+        raise AccountError(f"Password must be at least {MIN_PASSWORD} characters.")
+    uid = db.use_auth_token(conn, security.hash_one_time_token(token), "reset")
+    if uid is None:
+        raise AccountError("This reset link is invalid or has expired. Ask for a new one.")
+    user = db.user_by_id(conn, uid)
+    # New password + new session epoch: every device logged in with the old password is logged out.
+    # Opening the emailed link also proves the address, so it counts as verified.
+    db.update_user(conn, uid, password_hash=security.hash_password(new_password),
+                   session_epoch=user["session_epoch"] + 1, email_verified=1)
+    return uid
+
+
+def send_verification(conn, user_id: int) -> None:
+    user = db.user_by_id(conn, user_id)
+    if not user or user["email_verified"]:
+        return
+    token = _issue_token(conn, user_id, "verify", VERIFY_HOURS)
+    link = f"{mailer.app_url()}/verify-email?token={token}"
+    mailer.send(user["email"], "Confirm your email for JobPilot", f"""Hi {user['name']},
+
+Welcome to JobPilot! Please confirm your email address:
+
+{link}
+
+The link expires in {VERIFY_HOURS} hours.
+""")
+
+
+def verify_email(conn, token: str) -> int:
+    uid = db.use_auth_token(conn, security.hash_one_time_token(token), "verify")
+    if uid is None:
+        raise AccountError("This verification link is invalid or has expired. Send a new one from the app.")
+    db.update_user(conn, uid, email_verified=1)
+    return uid
 
 
 def save_config(conn, user_id: int, cfg: dict) -> dict:

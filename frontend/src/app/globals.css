@@ -123,3 +123,30 @@ body {
 .prose-kit hr { border-color: var(--border); margin: 1.25rem 0; }
 .prose-kit strong { font-weight: 600; }
 .prose-kit a { color: var(--accent); text-decoration: underline; word-break: break-all; }
+
+/* ------------------------------------------------------------------ tailored resume (screen + print) */
+.resume-editable:empty::before {
+  content: attr(data-placeholder);
+  color: #a3a3a3;
+  font-style: italic;
+}
+
+@page {
+  size: A4;
+  margin: 12mm 0;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  html,
+  body {
+    background: #fff !important;
+  }
+  .resume-doc {
+    max-width: none;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}

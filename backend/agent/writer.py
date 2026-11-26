@@ -60,3 +60,160 @@ def write_application(llm, model: str, cfg: dict, resume: str, row) -> str:
         "",
     ])
     return header + "\n" + text + "\n"
+
+
+# ================================================================== full tailored resume (on demand)
+_STR = {"type": "string"}
+_STRS = {"type": "array", "items": _STR}
+
+
+def _obj(**props) -> dict:
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+
+RESUME_SCHEMA = _obj(
+    name=_STR,
+    headline={"type": "string", "description": "Target role line, e.g. 'Frontend Developer - React, TypeScript'"},
+    contact=_obj(email=_STR, phone=_STR, location=_STR, links=_STRS),
+    summary={"type": "string", "description": "2-3 sentences aimed at this job, only true facts"},
+    skills={"type": "array", "items": _obj(group=_STR, items=_STRS),
+            "description": "Grouped skills, the job's most relevant ones first. Only skills in the resume."},
+    experience={"type": "array", "items": _obj(title=_STR, company=_STR, location=_STR, start=_STR, end=_STR,
+                                                bullets=_STRS)},
+    projects={"type": "array", "items": _obj(name=_STR, link=_STR, tech=_STRS, bullets=_STRS)},
+    education={"type": "array", "items": _obj(degree=_STR, school=_STR, year=_STR, details=_STR)},
+    certifications=_STRS,
+    other_sections={"type": "array", "items": _obj(title=_STR, items=_STRS),
+                    "description": "Any other resume sections worth keeping (awards, languages...)"},
+    notes=_obj(
+        keywords_used={"type": "array", "items": _STR,
+                       "description": "Job keywords worked in because the resume truly supports them"},
+        not_claimed={"type": "array", "items": _STR,
+                     "description": "Things the job asks for that the resume does not show (left out on purpose)"},
+        changes={"type": "string", "description": "1-3 sentences: what was reordered or reworded"},
+    ),
+)
+
+TAILOR_TASK = """Rewrite the candidate's resume so it is tailored to this job.
+
+<job>
+{job}
+</job>
+
+Rules:
+- Use ONLY facts from the candidate's resume: same employers, titles, dates, degrees, projects and numbers.
+  Never invent experience, skills, tools, metrics, certifications or contact details.
+- Tailor by choosing, ordering and wording: lead with the experience, projects and skills that match this job,
+  reword bullet points with the job's terminology where the resume truly supports it, and drop or shorten
+  what is irrelevant. Keep every job in the work history (shorten old or unrelated ones instead of removing them).
+- Bullets start with a strong verb, are one line or two at most, and keep the original numbers exactly.
+- Keep it to what fits on 1-2 pages. Leave a field as an empty string or empty list when the resume has nothing for it.
+- In notes.not_claimed, list what the job wants that the resume does not show, so the candidate knows."""
+
+
+def tailor_resume(llm, model: str, cfg: dict, resume: str, row) -> dict:
+    """A complete resume tailored to one job, as structured data (rendered and edited in the web app)."""
+    return llm.ask(
+        model=model,
+        system=build_writer_prompt(cfg, resume),
+        user=TAILOR_TASK.format(job=format_job(row, int(cfg["ai"]["max_description_chars"]))),
+        effort="medium",
+        max_tokens=16000,
+        schema=RESUME_SCHEMA,
+    )
+
+
+def clean_resume(data) -> dict:
+    """Validate a tailored resume (from the AI or edited by the user) into the expected shape."""
+    def s(v, n=2000):
+        return str(v or "").strip()[:n]
+
+    def lst(v, n=60):
+        return [s(x, 600) for x in (v if isinstance(v, list) else []) if str(x or "").strip()][:n]
+
+    def objs(v, fields, lists=()):
+        out = []
+        for o in (v if isinstance(v, list) else [])[:40]:
+            if isinstance(o, dict):
+                out.append({**{f: s(o.get(f)) for f in fields}, **{f: lst(o.get(f)) for f in lists}})
+        return out
+
+    if not isinstance(data, dict):
+        raise ValueError("Resume must be an object")
+    c = data.get("contact") if isinstance(data.get("contact"), dict) else {}
+    n = data.get("notes") if isinstance(data.get("notes"), dict) else {}
+    return {
+        "name": s(data.get("name"), 120),
+        "headline": s(data.get("headline"), 200),
+        "contact": {"email": s(c.get("email"), 200), "phone": s(c.get("phone"), 60),
+                    "location": s(c.get("location"), 120), "links": lst(c.get("links"), 8)},
+        "summary": s(data.get("summary"), 1500),
+        "skills": objs(data.get("skills"), ["group"], ["items"]),
+        "experience": objs(data.get("experience"), ["title", "company", "location", "start", "end"], ["bullets"]),
+        "projects": objs(data.get("projects"), ["name", "link"], ["tech", "bullets"]),
+        "education": objs(data.get("education"), ["degree", "school", "year", "details"]),
+        "certifications": lst(data.get("certifications"), 30),
+        "other_sections": objs(data.get("other_sections"), ["title"], ["items"]),
+        "notes": {"keywords_used": lst(n.get("keywords_used"), 40), "not_claimed": lst(n.get("not_claimed"), 40),
+                  "changes": s(n.get("changes"), 1000)},
+    }
+
+
+# ================================================================== cover letter + email to HR (on demand)
+COVER_TASK = """Write a cover letter for this job.
+
+<job>
+{job}
+</job>
+
+- 200-280 words, plain text, no Markdown.
+- Start with "Dear Hiring Manager," (or the hiring team of the company), end with "Sincerely," and the
+  candidate's name from the resume on the next line.
+- Paragraph 1: the role and one specific reason this company/role fits. Paragraph 2-3: two or three
+  concrete achievements from the resume that match the job's needs. Last paragraph: short, confident close.
+- Only facts from the resume. Specific to this company and role, not generic."""
+
+EMAIL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "subject": {"type": "string", "description": "Email subject line, under 80 characters"},
+        "body": {"type": "string", "description": "Plain-text email body"},
+    },
+    "required": ["subject", "body"],
+    "additionalProperties": False,
+}
+
+EMAIL_TASK = """Write a short email to the recruiter / HR for this job, sent together with the resume.
+
+<job>
+{job}
+</job>
+
+- Subject: role name + candidate name, e.g. "Application: Frontend Developer - Asha Sharma".
+- Body: 90-140 words, plain text. Greeting ("Hi Hiring Team,"), why the candidate fits in 2-3 sentences
+  with one concrete fact from the resume, mention the resume is attached, a polite call to action,
+  and a sign-off with the candidate's name (and phone/email if the resume has them).
+- Only facts from the resume."""
+
+
+def write_cover_letter(llm, model: str, cfg: dict, resume: str, row) -> str:
+    return llm.ask(
+        model=model, system=build_writer_prompt(cfg, resume), effort="medium", max_tokens=8000,
+        user=COVER_TASK.format(job=format_job(row, int(cfg["ai"]["max_description_chars"]))),
+    ).strip()
+
+
+def write_hr_email(llm, model: str, cfg: dict, resume: str, row) -> dict:
+    out = llm.ask(
+        model=model, system=build_writer_prompt(cfg, resume), effort="medium", max_tokens=8000,
+        user=EMAIL_TASK.format(job=format_job(row, int(cfg["ai"]["max_description_chars"]))),
+        schema=EMAIL_SCHEMA,
+    )
+    return clean_email(out)
+
+
+def clean_email(data) -> dict:
+    if not isinstance(data, dict):
+        raise ValueError("Email must be an object")
+    return {"subject": str(data.get("subject") or "").strip()[:300],
+            "body": str(data.get("body") or "").strip()[:10000]}

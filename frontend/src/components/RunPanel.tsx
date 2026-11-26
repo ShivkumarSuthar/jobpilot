@@ -3,7 +3,7 @@
 import { Brain, Check, ChevronDown, Download, Filter, Flag, Loader2, Rocket } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import type { RunState } from "@/lib/types";
+import type { Limits, RunState } from "@/lib/types";
 import { useToast } from "./Toast";
 import { Button, ErrorBox } from "./ui";
 
@@ -28,7 +28,17 @@ function currentStep(state: RunState | null): number {
   return step;
 }
 
-export function RunPanel({ onFinished, aiReady }: { onFinished?: () => void; aiReady: boolean }) {
+export function RunPanel({
+  onFinished,
+  aiReady,
+  limits,
+}: {
+  onFinished?: () => void;
+  aiReady: boolean;
+  limits?: Limits;
+}) {
+  const limitHit = !!limits?.applies && limits.runs_today >= limits.run_limit;
+  const aiOk = aiReady && !limitHit;
   const [state, setState] = useState<RunState | null>(null);
   const [useAi, setUseAi] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +53,10 @@ export function RunPanel({ onFinished, aiReady }: { onFinished?: () => void; aiR
       if (wasRunning.current && !s.running) {
         onFinished?.();
         if (s.error) toast("Run failed", "error");
-        else if (s.result) toast(`Done: ${s.result.top_matches} good matches found`);
+        else if (s.result)
+          toast(
+            `Done: ${s.result.new_jobs} new jobs this run, ${s.result.top_matches} good matches waiting for review`,
+          );
       }
       wasRunning.current = s.running;
     } catch (e) {
@@ -64,7 +77,7 @@ export function RunPanel({ onFinished, aiReady }: { onFinished?: () => void; aiR
   async function start() {
     setError(null);
     try {
-      const s = await api.startRun(useAi && aiReady);
+      const s = await api.startRun(useAi && aiOk);
       wasRunning.current = true;
       setState(s);
     } catch (e) {
@@ -75,6 +88,8 @@ export function RunPanel({ onFinished, aiReady }: { onFinished?: () => void; aiR
   const running = !!state?.running;
   const step = running ? currentStep(state) : state?.result ? STEPS.length : -1;
   const r = state?.result;
+  // After a run without AI, the AI step was skipped, not done.
+  const aiSkipped = !running && !!r && r.scored === 0 && r.billing === "none";
 
   return (
     <section className="card relative overflow-hidden">
@@ -88,30 +103,41 @@ export function RunPanel({ onFinished, aiReady }: { onFinished?: () => void; aiR
           <div>
             <h2 className="text-lg font-semibold tracking-tight">Run your job agent</h2>
             <p className="text-sm text-muted">Searches job boards, filters for free, then AI ranks the best fits.</p>
+            {state?.trigger === "auto" && state.started_at && (
+              <p className="mt-1 text-xs font-medium text-accent">
+                {state.running ? "Your daily search is running now..." : `Searched automatically at ${state.started_at.slice(11, 16)}`}
+              </p>
+            )}
+            {limits?.applies && (
+              <p className={`mt-1 text-xs font-medium ${limits.runs_today >= limits.run_limit ? "text-amber-600 dark:text-amber-400" : "text-muted"}`}>
+                AI runs today: {limits.runs_today} / {limits.run_limit}
+                {limits.runs_today >= limits.run_limit && " — limit reached, runs without AI still work"}
+              </p>
+            )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-4">
           <label
-            className={`flex items-center gap-2.5 text-sm ${aiReady ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}
-            title={aiReady ? "" : "Add your AI key in Settings to enable AI"}
+            className={`flex items-center gap-2.5 text-sm ${aiOk ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}
+            title={aiOk ? "" : limitHit ? "Daily AI limit reached" : "Add your AI key in Settings to enable AI"}
           >
             <span
               className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
-                useAi && aiReady ? "gradient-accent" : "bg-border"
+                useAi && aiOk ? "gradient-accent" : "bg-border"
               }`}
             >
               <span
                 className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
-                  useAi && aiReady ? "translate-x-[18px]" : "translate-x-0.5"
+                  useAi && aiOk ? "translate-x-[18px]" : "translate-x-0.5"
                 }`}
               />
             </span>
             <input
               type="checkbox"
               className="sr-only"
-              checked={useAi && aiReady}
-              disabled={running || !aiReady}
+              checked={useAi && aiOk}
+              disabled={running || !aiOk}
               onChange={(e) => setUseAi(e.target.checked)}
             />
             AI scoring
@@ -125,7 +151,8 @@ export function RunPanel({ onFinished, aiReady }: { onFinished?: () => void; aiR
       {/* stepper */}
       <ol className="relative grid grid-cols-2 gap-3 border-t border-border px-6 py-5 sm:grid-cols-4">
         {STEPS.map((s, i) => {
-          const done = step > i;
+          const skipped = aiSkipped && s.key === "AI scoring";
+          const done = step > i && !skipped;
           const active = running && step === i;
           const Icon = s.icon;
           return (
@@ -143,7 +170,7 @@ export function RunPanel({ onFinished, aiReady }: { onFinished?: () => void; aiR
               </span>
               <span className="min-w-0">
                 <span className={`block text-sm font-medium ${done || active ? "" : "text-muted"}`}>{s.label}</span>
-                <span className="block truncate text-xs text-muted">{s.hint}</span>
+                <span className="block truncate text-xs text-muted">{skipped ? "Skipped this run" : s.hint}</span>
               </span>
             </li>
           );
@@ -158,10 +185,29 @@ export function RunPanel({ onFinished, aiReady }: { onFinished?: () => void; aiR
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               <Metric label="Jobs found" value={r.fetched} />
               <Metric label="Passed filter" value={r.passed_filter} />
-              <Metric label="New today" value={r.new_jobs} />
+              <Metric label="New jobs" value={r.new_jobs} />
               <Metric label="AI scored" value={r.scored} />
-              <Metric label="Run cost" value={`$${r.cost_usd.toFixed(3)}`} accent />
+              <Metric
+                label="Run cost"
+                value={
+                  r.cost_tracked === false
+                    ? "Not tracked"
+                    : r.scored === 0 && r.cost_usd === 0
+                      ? "$0 (no AI)"
+                      : `$${r.cost_usd.toFixed(3)}`
+                }
+                accent
+              />
             </div>
+          )}
+          {r && !running && r.filtered_out && Object.keys(r.filtered_out).length > 0 && (
+            <p className="text-xs leading-relaxed text-muted">
+              <span className="font-medium text-foreground">Filtered out for free: </span>
+              {Object.entries(r.filtered_out)
+                .sort((a, b) => b[1] - a[1])
+                .map(([why, n]) => `${n.toLocaleString()} ${why}`)
+                .join(" · ")}
+            </p>
           )}
           {r && r.errors.length > 0 && (
             <ErrorBox

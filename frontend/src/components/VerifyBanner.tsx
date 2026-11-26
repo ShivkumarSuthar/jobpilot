@@ -1,0 +1,46 @@
+"use client";
+
+import { MailWarning } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
+import type { Stats } from "@/lib/types";
+import { useToast } from "./Toast";
+import { Button } from "./ui";
+
+/** Shown until the user confirms their email. Only nags when it matters (verification required). */
+export function VerifyBanner() {
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [sending, setSending] = useState(false);
+  const toast = useToast();
+
+  useEffect(() => {
+    api.stats().then(setStats).catch(() => {});
+  }, []);
+
+  if (!stats || stats.email_verified || !stats.verification_required) return null;
+
+  async function resend() {
+    setSending(true);
+    try {
+      toast((await api.resendVerification()).message);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not send the email", "error");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm">
+      <span className="flex items-center gap-2.5">
+        <MailWarning className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <span>
+          <b>Confirm your email</b> to use the included AI and get daily match emails. We sent you a link.
+        </span>
+      </span>
+      <Button size="sm" onClick={resend} loading={sending}>
+        Resend link
+      </Button>
+    </div>
+  );
+}

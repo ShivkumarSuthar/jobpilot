@@ -1,10 +1,10 @@
 "use client";
 
-import { Briefcase, KanbanSquare, LayoutDashboard, LogOut, Settings, Sparkles } from "lucide-react";
+import { Briefcase, KanbanSquare, LayoutDashboard, LogOut, Settings, ShieldCheck, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { Stats, User } from "@/lib/types";
 
 const LINKS = [
@@ -13,6 +13,12 @@ const LINKS = [
   { href: "/tracker", label: "Tracker", icon: KanbanSquare },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
+const ADMIN_LINK = { href: "/admin", label: "Admin", icon: ShieldCheck };
+
+function useLinks() {
+  const user = useUser();
+  return user?.role === "admin" ? [...LINKS, ADMIN_LINK] : LINKS;
+}
 
 function useIsActive() {
   const pathname = usePathname();
@@ -35,18 +41,23 @@ function Logo() {
 
 function SystemStatus() {
   const [stats, setStats] = useState<Stats | null>(null);
-  const [offline, setOffline] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const pathname = usePathname();
 
   useEffect(() => {
     api
       .stats()
-      .then((s) => (setStats(s), setOffline(false)))
-      .catch(() => setOffline(true));
+      .then((s) => (setStats(s), setProblem(null)))
+      .catch((e) => {
+        const status = e instanceof ApiError ? e.status : 0;
+        if (status === 401) return; // not logged in: request() already sends the browser to /login
+        // The Next.js proxy answers 500 when it cannot reach the backend, so 5xx = backend problem.
+        setProblem(status === 0 || status >= 500 ? "Backend not responding" : `Server error (${status})`);
+      });
   }, [pathname]);
 
-  const rows = offline
-    ? [{ ok: false, label: "Backend offline" }]
+  const rows = problem
+    ? [{ ok: false, label: problem }]
     : stats
       ? [
           { ok: true, label: "Backend connected" },
@@ -77,10 +88,14 @@ function SystemStatus() {
   );
 }
 
+// One /api/auth/me request per page load, shared by the sidebar, mobile nav and user menu.
+let mePromise: Promise<User> | null = null;
+
 function useUser() {
   const [user, setUser] = useState<User | null>(null);
   useEffect(() => {
-    api.me().then(setUser).catch(() => {});
+    mePromise ??= api.me();
+    mePromise.then(setUser).catch(() => (mePromise = null));
   }, []);
   return user;
 }
@@ -91,6 +106,7 @@ function useLogout() {
     try {
       await api.logout();
     } finally {
+      mePromise = null;
       router.replace("/login");
       router.refresh();
     }
@@ -124,11 +140,12 @@ function UserMenu() {
 
 export function Sidebar() {
   const isActive = useIsActive();
+  const links = useLinks();
   return (
     <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col border-r border-border bg-surface px-4 py-5 lg:flex">
       <Logo />
       <nav className="mt-8 flex flex-col gap-1">
-        {LINKS.map(({ href, label, icon: Icon }) => {
+        {links.map(({ href, label, icon: Icon }) => {
           const active = isActive(href);
           return (
             <Link
@@ -156,14 +173,19 @@ export function Sidebar() {
 
 export function MobileNav() {
   const isActive = useIsActive();
+  const links = useLinks();
   return (
     <>
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-surface/85 px-4 py-3 backdrop-blur lg:hidden">
         <Logo />
         <MobileLogout />
       </header>
-      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-border bg-surface/95 backdrop-blur lg:hidden">
-        {LINKS.map(({ href, label, icon: Icon }) => (
+      <nav
+        className={`fixed inset-x-0 bottom-0 z-20 grid border-t border-border bg-surface/95 backdrop-blur lg:hidden ${
+          links.length > 4 ? "grid-cols-5" : "grid-cols-4"
+        }`}
+      >
+        {links.map(({ href, label, icon: Icon }) => (
           <Link
             key={href}
             href={href}

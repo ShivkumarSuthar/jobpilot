@@ -1,0 +1,169 @@
+"""Admin, platform keys, daily limits and usage. No network, no AI calls."""
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+from agent import api, db, security
+
+
+@pytest.fixture()
+def app_env(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
+    monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
+    monkeypatch.setattr(security, "DATA_DIR", tmp_path)
+    monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)
+    monkeypatch.setattr(api, "verify_api_key", lambda k: None)  # no network
+    api.LIMITER.fails.clear()
+    api.RUNS.clear()
+    return tmp_path
+
+
+def signup(email: str) -> TestClient:
+    c = TestClient(api.app)
+    r = c.post("/api/auth/signup", json={"name": email.split("@")[0], "email": email, "password": "password123"})
+    assert r.status_code == 200, r.text
+    return c
+
+
+@pytest.fixture()
+def admin(app_env) -> TestClient:
+    return signup("boss@x.com")
+
+
+@pytest.fixture()
+def user(admin) -> TestClient:
+    return signup("u@x.com")
+
+
+def uid_of(email: str) -> int:
+    return db.user_by_email(db.connect(), email)["id"]
+
+
+# ------------------------------------------------------------------ roles
+def test_first_account_is_admin(admin, user):
+    assert admin.get("/api/auth/me").json()["role"] == "admin"
+    assert user.get("/api/auth/me").json()["role"] == "user"
+
+
+def test_admin_routes_are_admin_only(admin, user):
+    for path in ("/api/admin/overview", "/api/admin/users", "/api/admin/settings", "/api/admin/keys"):
+        assert user.get(path).status_code == 403
+        assert admin.get(path).status_code == 200
+    assert TestClient(api.app).get("/api/admin/users").status_code == 401
+
+
+def test_signup_can_be_closed(admin):
+    assert admin.put("/api/admin/settings", json={"signup_open": False}).status_code == 200
+    r = TestClient(api.app).post("/api/auth/signup", json={"name": "N", "email": "n@x.com", "password": "password123"})
+    assert r.status_code == 400 and "closed" in r.json()["detail"]
+
+
+def test_disable_user_blocks_access(admin, user):
+    uid = uid_of("u@x.com")
+    assert admin.patch(f"/api/admin/users/{uid}", json={"disabled": True}).json()["disabled"] is True
+    assert user.get("/api/jobs").status_code == 403
+    r = TestClient(api.app).post("/api/auth/login", json={"email": "u@x.com", "password": "password123"})
+    assert r.status_code == 401 and "disabled" in r.json()["detail"]
+    admin.patch(f"/api/admin/users/{uid}", json={"disabled": False})
+    assert user.get("/api/jobs").status_code == 200
+
+
+def test_admin_cannot_lock_themselves_out(admin):
+    me = uid_of("boss@x.com")
+    assert admin.patch(f"/api/admin/users/{me}", json={"disabled": True}).status_code == 400
+    assert admin.patch(f"/api/admin/users/{me}", json={"role": "user"}).status_code == 400
+
+
+def test_existing_install_oldest_user_becomes_admin(tmp_path, monkeypatch):
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript("""
+        CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL,
+                            name TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+        INSERT INTO users (email, name, password_hash, created_at) VALUES ('a@x.com','A','h','t'), ('b@x.com','B','h','t');
+    """)
+    old.close()
+    monkeypatch.setattr(db, "DB_PATH", path)
+    conn = db.connect()
+    roles = dict(conn.execute("SELECT email, role FROM users").fetchall())
+    assert roles == {"a@x.com": "admin", "b@x.com": "user"}
+
+
+# ------------------------------------------------------------------ platform keys + settings
+def test_platform_key_powers_users_without_own_key(admin, user):
+    assert user.get("/api/stats").json()["ai_billing"] == "none"
+    r = admin.put("/api/admin/keys", json={"anthropic_key": "sk-ant-api03-PLATFORMKEY99"})
+    assert r.status_code == 200 and r.json()["anthropic_key"]["set"]
+    assert "PLATFORMKEY99" not in r.text  # only a masked preview comes back
+    stored = db.connect().execute("SELECT value FROM app_settings WHERE key = 'key:anthropic_key'").fetchone()[0]
+    assert "PLATFORMKEY" not in stored  # encrypted at rest
+
+    stats = user.get("/api/stats").json()
+    assert stats["ai_key_set"] and stats["ai_billing"] == "platform" and stats["ai_provider"] == "claude"
+    assert stats["limits"]["applies"] is True
+
+    user.put("/api/keys", json={"anthropic_key": "sk-ant-api03-USERSOWNKEY1"})
+    cfg = user.get("/api/config").json()
+    cfg["ai"]["provider"] = "claude"
+    user.put("/api/config", json=cfg)
+    stats = user.get("/api/stats").json()
+    assert stats["ai_billing"] == "own" and stats["limits"]["applies"] is False
+
+
+def test_platform_settings_validation(admin):
+    assert admin.put("/api/admin/settings", json={"scoring_model": "gpt-4"}).status_code == 400
+    assert admin.put("/api/admin/settings", json={"default_run_limit": 1000}).status_code == 400
+    assert admin.put("/api/admin/settings", json={"nope": 1}).status_code == 400
+    r = admin.put("/api/admin/settings", json={"default_run_limit": 7})
+    assert r.json()["default_run_limit"] == 7 and r.json()["writing_model"] == "claude-sonnet-5-5"
+
+
+def test_platform_adzuna_needs_both(admin):
+    assert admin.put("/api/admin/keys", json={"adzuna_app_id": "x"}).status_code == 400
+
+
+# ------------------------------------------------------------------ limits
+def test_daily_run_limit_on_platform_key(admin, user):
+    admin.put("/api/admin/keys", json={"anthropic_key": "sk-ant-api03-PLATFORMKEY99"})
+    admin.put("/api/admin/settings", json={"default_run_limit": 1})
+    conn = db.connect()
+    db.record_usage(conn, uid_of("u@x.com"), "run", "platform")
+    r = user.post("/api/run", json={"use_ai": True})
+    assert r.status_code == 429 and "Daily limit" in r.json()["detail"]
+
+    # A per-user override lifts it; a run without AI is never limited.
+    uid = uid_of("u@x.com")
+    assert admin.patch(f"/api/admin/users/{uid}", json={"run_limit": 5}).json()["run_limit"] == 5
+    assert user.get("/api/stats").json()["limits"]["run_limit"] == 5
+    assert admin.patch(f"/api/admin/users/{uid}", json={"reset_run_limit": True}).json()["run_limit"] is None
+
+
+def test_admin_has_no_daily_limit(admin):
+    admin.put("/api/admin/keys", json={"anthropic_key": "sk-ant-api03-PLATFORMKEY99"})
+    admin.put("/api/admin/settings", json={"default_run_limit": 0})
+    assert admin.get("/api/stats").json()["limits"]["applies"] is False
+
+
+def test_kit_limit_checked_before_ai_call(admin, user, monkeypatch):
+    from agent.sources import Job
+
+    admin.put("/api/admin/keys", json={"anthropic_key": "sk-ant-api03-PLATFORMKEY99"})
+    admin.put("/api/admin/settings", json={"default_kit_limit": 0})
+    user.post("/api/resume", files={"file": ("cv.txt", b"Experienced React developer. " * 20, "text/plain")})
+    conn = db.connect()
+    job_id = db.insert_job(conn, uid_of("u@x.com"), Job("t", "1", "React Dev", "Acme", "Pune", "u", "react"), [])
+    monkeypatch.setattr(api, "make_ai", lambda ctx: pytest.fail("AI must not be called over the limit"))
+    assert user.post(f"/api/jobs/{job_id}/kit").status_code == 429
+
+
+def test_usage_shows_in_admin_users(admin, user):
+    class Cost:
+        calls, input_tokens, output_tokens, usd = 3, 1000, 200, 0.0123
+
+    db.record_usage(db.connect(), uid_of("u@x.com"), "run", "platform", "claude", "claude-haiku-5-5", Cost())
+    rows = {u["email"]: u for u in admin.get("/api/admin/users").json()}
+    assert rows["u@x.com"]["runs_today"] == 1
+    assert rows["u@x.com"]["platform_cost_month"] == pytest.approx(0.0123)
+    ov = admin.get("/api/admin/overview").json()
+    assert ov["users"] == 2 and ov["runs_today"] == 1 and ov["daily"][0]["runs"] == 1

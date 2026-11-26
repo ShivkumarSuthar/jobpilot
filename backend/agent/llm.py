@@ -9,12 +9,14 @@ import anthropic
 
 log = logging.getLogger(__name__)
 
-# USD per 1M tokens: (input, output). Cache reads cost 0.1x input, cache writes 1.25x.
+# USD per 1M tokens: (input, output, cache read). Cache writes (5-minute cache) cost 1.25x input.
+# Opus/Sonnet cache-read prices are Anthropic's published rates; Haiku's is assumed at 0.1x input.
 PRICES = {
-    "claude-opus-5-5": (4.00, 20.00),
-    "claude-sonnet-5-5": (2.00, 10.00),
-    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-opus-5-5": (4.00, 20.00, 0.20),
+    "claude-sonnet-5-5": (2.00, 10.00, 0.10),
+    "claude-haiku-5-5": (0.10, 0.50, 0.01),
 }
+USD_TO_INR = 85  # only for the rough rupee figure shown next to dollar costs
 
 # Models that support the server-side refusal fallback (safety net, no extra cost
 # unless it actually triggers).
@@ -57,8 +59,9 @@ class CostTracker:
         out = getattr(usage, "output_tokens", 0) or 0
         cr = getattr(usage, "cache_read_input_tokens", 0) or 0
         cw = getattr(usage, "cache_creation_input_tokens", 0) or 0
-        pin, pout = PRICES.get(model, PRICES["claude-opus-5-5"])
-        cost = (inp * pin + out * pout + cr * pin * 0.1 + cw * pin * 1.25) / 1_000_000
+        # An unknown model is priced like the most expensive one, so costs are never under-reported.
+        pin, pout, pcache = PRICES.get(model, PRICES["claude-opus-5-5"])
+        cost = (inp * pin + out * pout + cr * pcache + cw * pin * 1.25) / 1_000_000
         self.calls += 1
         self.input_tokens += inp
         self.output_tokens += out
@@ -70,7 +73,8 @@ class CostTracker:
     free_calls: int = 0
 
     def add_free(self, input_tokens: int, output_tokens: int) -> None:
-        """Calls on a free tier: count tokens, cost stays $0."""
+        """Gemini calls: tokens are counted, but the price is not known here (free tier = $0,
+        a paid key is billed by Google), so the cost is reported as not tracked."""
         self.calls += 1
         self.free_calls += 1
         self.input_tokens += input_tokens
@@ -81,11 +85,11 @@ class CostTracker:
             return "AI cost: $0.00 (no AI calls)"
         if self.free_calls == self.calls:
             return (
-                f"AI cost: $0.00 (Gemini free tier) | {self.calls} calls | "
-                f"in {self.input_tokens:,} / out {self.output_tokens:,} tokens"
+                f"AI cost: not tracked for Gemini ($0 on the free tier; a paid key is billed by Google) | "
+                f"{self.calls} calls | in {self.input_tokens:,} / out {self.output_tokens:,} tokens"
             )
         return (
-            f"AI cost: ${self.usd:.4f}  (~Rs {self.usd * 85:.2f}) | {self.calls} calls | "
+            f"AI cost: ${self.usd:.4f} (about Rs {self.usd * USD_TO_INR:.2f} at Rs {USD_TO_INR}/$) | {self.calls} calls | "
             f"in {self.input_tokens:,} / out {self.output_tokens:,} tokens | "
             f"cache read {self.cache_read:,}"
         )
@@ -134,7 +138,7 @@ class Claude:
         except anthropic.AuthenticationError as e:
             raise LLMError("Your Claude API key was rejected. Update it in Settings.") from e
         except anthropic.NotFoundError as e:
-            raise LLMError(f"Model '{model}' not found. Check ai.*_model in config.yaml.") from e
+            raise LLMError(f"Model '{model}' is not available for this key. Pick another model in Settings.") from e
         except anthropic.RateLimitError as e:
             raise LLMError("Rate limited by the API. Try again in a minute.") from e
         except anthropic.APIConnectionError as e:

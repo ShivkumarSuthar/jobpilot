@@ -47,6 +47,10 @@ def test_prefilter_accepts_remote_worldwide():
     assert len(prefilter([make_job(remote=True, location="Worldwide")], CFG)) == 1
 
 
+def test_prefilter_city_aliases():
+    assert len(prefilter([make_job(location="Bengaluru, Karnataka, India")], CFG)) == 1
+
+
 def test_skill_match_uses_word_boundaries():
     # "c" must not match inside "practice"; "rest" must not match inside "interest"
     job = make_job(description="good practice and interest in python")

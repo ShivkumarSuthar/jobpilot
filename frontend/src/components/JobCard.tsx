@@ -34,7 +34,8 @@ export function JobCard({ job, onChange }: { job: Job; onChange?: (job: Job) => 
             <div className="min-w-0">
               <Link
                 href={`/jobs/${job.id}`}
-                className="line-clamp-1 text-[15px] font-semibold tracking-tight hover:text-accent"
+                className="line-clamp-2 text-[15px] font-semibold tracking-tight hover:text-accent sm:line-clamp-1"
+                title={job.title}
               >
                 {job.title}
               </Link>

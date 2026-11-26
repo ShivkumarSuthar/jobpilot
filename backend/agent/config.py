@@ -17,7 +17,7 @@ class ConfigError(Exception):
 
 
 REQUIRED = {
-    "profile": ["experience_years"],
+    "profile": [],
     "search": ["keywords", "title_must_include", "skills"],
     "sources": [],
     "ai": ["scoring_model", "writing_model"],
@@ -29,6 +29,14 @@ AI_DEFAULTS = {
     "max_description_chars": 5000,
     "show_min_score": 60,
 }
+
+# Sources added after users already had saved settings: switched on unless the user turns them off.
+SOURCE_DEFAULTS = {
+    "remotive": True, "remoteok": True, "jobicy": True, "himalayas": True, "weworkremotely": True,
+    "arbeitnow": False, "jooble": True, "jsearch": True, "company_list": True,
+}
+SCHEDULE_DEFAULTS = {"daily_run": True, "email_digest": True}
+BOARD_LISTS = ("greenhouse_companies", "lever_companies", "ashby_companies", "recruitee_companies")
 
 ALLOWED_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}
 PROVIDERS = ("claude", "gemini")
@@ -50,6 +58,18 @@ def validate_config(cfg: dict) -> dict:
             if cfg[section].get(k) in (None, "", []):
                 raise ConfigError(f"'{section}.{k}' is required")
 
+    for k, (lo, hi) in {"experience_years": (0, 60), "min_salary_lpa": (0, 1000)}.items():
+        v = cfg["profile"].get(k)
+        if v in (None, ""):
+            cfg["profile"][k] = None
+            continue
+        try:
+            v = float(v)
+        except (TypeError, ValueError) as e:
+            raise ConfigError(f"'profile.{k}' must be a number") from e
+        if not lo <= v <= hi:
+            raise ConfigError(f"'profile.{k}' must be between {lo} and {hi}")
+        cfg["profile"][k] = int(v) if v == int(v) else v
     ai = cfg["ai"]
     for k, v in AI_DEFAULTS.items():
         ai.setdefault(k, v)
@@ -71,7 +91,38 @@ def validate_config(cfg: dict) -> dict:
         ai[k] = (ai.get(k) or "").strip()  # empty = pick the best free model automatically
         if ai[k] and not GEMINI_MODEL_RE.match(ai[k]):
             raise ConfigError(f"'ai.{k}' is not a valid model name")
+    src = cfg["sources"]
+    for k, v in SOURCE_DEFAULTS.items():
+        src[k] = bool(src.get(k, v))
+    for k in BOARD_LISTS:
+        val = src.get(k) or []
+        if not isinstance(val, list) or not all(isinstance(x, str) for x in val):
+            raise ConfigError(f"'sources.{k}' must be a list of company names")
+        if len(val) > 100:
+            raise ConfigError(f"'sources.{k}' can have at most 100 companies")
+        src[k] = [x.strip() for x in val if x.strip()]
+    sched = cfg.get("schedule") if isinstance(cfg.get("schedule"), dict) else {}
+    cfg["schedule"] = {k: bool(sched.get(k, v)) for k, v in SCHEDULE_DEFAULTS.items()}
+    # Drop jobs whose title level or "X+ years" is above your experience (needs profile.experience_years).
+    cfg["search"]["seniority_filter"] = bool(cfg["search"].get("seniority_filter", True))
+    if not isinstance(src.get("adzuna"), dict):
+        src["adzuna"] = {"enabled": False, "country": "in"}
     cfg["profile"].pop("resume_path", None)  # resumes are stored per user now
+    return cfg
+
+
+def fill_defaults(cfg: dict) -> dict:
+    """Settings saved before newer options existed: add their defaults (never raises)."""
+    src = cfg.setdefault("sources", {})
+    for k, v in SOURCE_DEFAULTS.items():
+        src.setdefault(k, v)
+    for k in BOARD_LISTS:
+        src.setdefault(k, [])
+    for k, v in AI_DEFAULTS.items():
+        cfg.setdefault("ai", {}).setdefault(k, v)
+    for k, v in SCHEDULE_DEFAULTS.items():
+        cfg.setdefault("schedule", {}).setdefault(k, v)
+    cfg.setdefault("search", {}).setdefault("seniority_filter", True)
     return cfg
 
 

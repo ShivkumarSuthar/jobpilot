@@ -124,3 +124,112 @@ def test_resume_upload(client):
     assert r.status_code == 200
     assert client.get("/api/stats").json()["resume_found"] is True
     assert client.post("/api/resume", files={"file": ("cv.exe", b"x" * 400)}).status_code == 400
+
+
+# ------------------------------------------------------------------ tailored resume per job
+FAKE_RESUME = {
+    "name": "Asha", "headline": "Frontend Developer - React", "contact": {"email": "a@x.com", "phone": "",
+    "location": "Pune", "links": []}, "summary": "React developer.", "skills": [{"group": "Frontend", "items": ["React"]}],
+    "experience": [{"title": "Dev", "company": "Acme", "location": "", "start": "2023", "end": "Present",
+                    "bullets": ["Built React UI"]}], "projects": [], "education": [], "certifications": [],
+    "other_sections": [], "notes": {"keywords_used": ["React"], "not_claimed": ["GraphQL"], "changes": "Reordered."},
+}
+
+
+def test_create_job_resume_and_edit(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from agent.llm import CostTracker
+
+    signup(client, "a@x.com")
+    client.post("/api/resume", files={"file": ("cv.txt", b"Experienced React developer. " * 20, "text/plain")})
+    conn = db.connect()
+    uid = db.user_by_email(conn, "a@x.com")["id"]
+    job_id = db.insert_job(conn, uid, Job("t", "1", "React Dev", "Acme", "Pune", "u", "react graphql"), ["react"])
+
+    fake_llm = SimpleNamespace(ask=lambda **kw: dict(FAKE_RESUME, extra_field="dropped"), cost=CostTracker())
+    monkeypatch.setattr(api, "make_ai", lambda ctx: SimpleNamespace(
+        llm=fake_llm, provider="claude", writing_model="claude-sonnet-5-5", billing="own"))
+    r = client.post(f"/api/jobs/{job_id}/resume")
+    assert r.status_code == 200, r.text
+    assert "extra_field" not in r.json()["tailored_resume"]
+
+    job = client.get(f"/api/jobs/{job_id}").json()
+    assert job["tailored_resume"]["notes"]["not_claimed"] == ["GraphQL"] and job["status"] == "shortlisted"
+    assert "tailored_resume" not in client.get("/api/jobs").json()[0]   # list stays small
+
+    edited = dict(job["tailored_resume"], summary="Edited by me.")
+    assert client.put(f"/api/jobs/{job_id}/resume", json=edited).json()["tailored_resume"]["summary"] == "Edited by me."
+    assert client.put(f"/api/jobs/{job_id}/resume", json=[1, 2]).status_code in (400, 422)
+    assert conn.execute("SELECT kind FROM usage").fetchone()[0] == "resume"
+
+
+def test_job_resume_other_user_404(client):
+    signup(client, "a@x.com")
+    assert client.post("/api/jobs/999/resume").status_code == 404
+
+
+def test_cover_letter_and_hr_email(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from agent.llm import CostTracker
+
+    signup(client, "a@x.com")
+    client.post("/api/resume", files={"file": ("cv.txt", b"Experienced React developer. " * 20, "text/plain")})
+    conn = db.connect()
+    uid = db.user_by_email(conn, "a@x.com")["id"]
+    job_id = db.insert_job(conn, uid, Job("t", "1", "React Dev", "Acme", "Pune", "u", "react"), ["react"])
+
+    def ask(**kw):
+        if kw.get("schema"):
+            return {"subject": "Application: React Dev - Asha", "body": "Hi Hiring Team, ..."}
+        return "Dear Hiring Manager,\n\n...\n\nSincerely,\nAsha\n"
+
+    fake = SimpleNamespace(ask=ask, cost=CostTracker())
+    monkeypatch.setattr(api, "make_ai", lambda ctx: SimpleNamespace(
+        llm=fake, provider="claude", writing_model="claude-sonnet-5-5", billing="own"))
+
+    assert client.post(f"/api/jobs/{job_id}/cover-letter").json()["cover_letter"].startswith("Dear Hiring Manager")
+    assert client.post(f"/api/jobs/{job_id}/email").json()["hr_email"]["subject"] == "Application: React Dev - Asha"
+    job = client.get(f"/api/jobs/{job_id}").json()
+    assert job["has_cover_letter"] and job["hr_email"]["body"].startswith("Hi Hiring Team")
+
+    assert client.put(f"/api/jobs/{job_id}/cover-letter", json={"text": " My edit "}).json()["cover_letter"] == "My edit"
+    r = client.put(f"/api/jobs/{job_id}/email", json={"subject": "New", "body": "Edited"})
+    assert r.json()["hr_email"] == {"subject": "New", "body": "Edited"}
+    kinds = sorted(k for (k,) in conn.execute("SELECT kind FROM usage"))
+    assert kinds == ["cover_letter", "email"]
+
+
+def test_no_fake_profile_defaults_and_review_flag(client):
+    signup(client, "a@x.com")
+    cfg = client.get("/api/config").json()
+    assert cfg["profile"]["experience_years"] is None and cfg["profile"]["min_salary_lpa"] is None
+    assert client.get("/api/stats").json()["search_reviewed"] is False
+    cfg["profile"]["experience_years"] = "3"
+    saved = client.put("/api/config", json=cfg).json()
+    assert saved["profile"]["experience_years"] == 3
+    assert client.get("/api/stats").json()["search_reviewed"] is True
+    cfg["profile"]["experience_years"] = "lots"
+    assert client.put("/api/config", json=cfg).status_code == 400
+
+
+def test_scoring_prompt_does_not_invent_experience():
+    from agent.config import default_config
+    from agent.scorer import build_system_prompt
+
+    prompt = build_system_prompt(default_config(), "resume text")
+    assert "not stated by the candidate" in prompt and "None years" not in prompt
+
+
+def test_forgot_password_is_honest_without_email(client):
+    r = client.post("/api/auth/forgot", json={"email": "a@x.com"})
+    assert r.status_code == 503 and "isn't set up" in r.json()["detail"]
+
+
+def test_builtin_company_count_is_real(client):
+    from agent.sources import BUILTIN_COMPANIES
+
+    signup(client, "a@x.com")
+    r = client.get("/api/sources/companies").json()
+    assert r["count"] == len({c for b in BUILTIN_COMPANIES.values() for c in b}) == len(r["companies"])

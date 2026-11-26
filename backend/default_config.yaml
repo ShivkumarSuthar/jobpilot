@@ -2,31 +2,49 @@
 
 profile:
   name: ""
-  experience_years: 2
-  min_salary_lpa: 6
+  experience_years: null   # unknown until the user sets it; the AI then judges from the resume
+  min_salary_lpa: null
   notes: ""
 
 search:
-  keywords: ["react", "frontend", "full stack"]
-  locations: ["Bangalore", "Pune", "Hyderabad"]
+  # Tuned for a React / Next.js frontend developer. Change anything in Settings.
+  keywords: ["react", "frontend", "next.js"]
+  locations: ["Jaipur", "Bangalore", "Pune", "Noida", "Gurgaon", "Hyderabad"]
   remote_ok: true
-  title_must_include: ["react", "frontend", "front-end", "full stack", "full-stack", "fullstack",
-                       "javascript", "typescript", "node", "web developer", "software engineer",
-                       "software developer", "python", "backend"]
-  title_exclude: ["lead", "principal", "staff", "manager", "director", "head of", "intern", "sales", "architect"]
-  skills: ["javascript", "typescript", "react", "node.js", "sql", "git", "html", "css", "rest"]
+  title_must_include: ["react", "next.js", "nextjs", "frontend", "front-end", "front end", "ui developer",
+                       "ui engineer", "javascript", "typescript", "full stack", "full-stack", "fullstack",
+                       "mern", "web developer", "software engineer", "software developer", "sde"]
+  title_exclude: ["lead", "principal", "staff", "manager", "director", "head of", "intern", "sales",
+                  "architect", "java ", ".net", "php", "salesforce", "qa ", "test engineer"]
+  skills: ["react", "next.js", "typescript", "javascript", "redux", "tailwind", "html", "css", "rest", "git"]
   remote_allowed_regions: ["worldwide", "anywhere", "india", "asia", "apac"]
   max_job_age_days: 14
+  seniority_filter: true   # hide jobs above your experience (set profile.experience_years)
 
 sources:
+  # Remote job boards (free, no key)
   remotive: true
   remoteok: true
   jobicy: true
+  himalayas: true
+  weworkremotely: true
+  arbeitnow: false          # mostly Europe
+  # City jobs (need keys: the user's own, or the platform's set by the admin)
   adzuna:
     enabled: true
     country: "in"
+  jooble: true
+  jsearch: true             # Google for Jobs: LinkedIn, Indeed, Glassdoor... (paid key, cached 24h)
+  # Company career pages (free). company_list adds ~30 companies with open roles in India.
+  company_list: true
   greenhouse_companies: []
   lever_companies: []
+  ashby_companies: []
+  recruitee_companies: []
+
+schedule:
+  daily_run: true      # search automatically every morning (time is set by the admin)
+  email_digest: true   # email me when the morning search finds good new matches
 
 ai:
   # "gemini" uses a free Google AI Studio key; "claude" uses a paid Anthropic key.

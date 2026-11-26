@@ -22,6 +22,10 @@ SCORE_SCHEMA = {
 
 def build_system_prompt(cfg: dict, resume: str) -> str:
     p = cfg["profile"]
+    exp = p.get("experience_years")
+    sal = p.get("min_salary_lpa")
+    experience = f"{exp} years" if exp not in (None, "") else "not stated by the candidate; judge from the resume"
+    salary = f"{sal} LPA" if sal not in (None, "") else "not stated"
     return f"""You are a recruiter screening jobs for one candidate. Judge how well each job fits THIS candidate.
 
 <candidate_resume>
@@ -29,8 +33,8 @@ def build_system_prompt(cfg: dict, resume: str) -> str:
 </candidate_resume>
 
 <candidate_preferences>
-Experience: {p.get("experience_years")} years
-Minimum salary: {p.get("min_salary_lpa", "not specified")} LPA
+Experience: {experience}
+Minimum salary: {salary}
 Preferred locations: {", ".join(cfg["search"].get("locations", []))}; remote ok: {cfg["search"].get("remote_ok")}
 Notes: {p.get("notes", "")}
 </candidate_preferences>

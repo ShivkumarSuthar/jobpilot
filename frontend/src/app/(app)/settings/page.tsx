@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, Check, CloudUpload, Database, FileText, Search, Settings2, User, X } from "lucide-react";
+import { AlarmClock, Bot, Check, CloudUpload, Database, FileText, Search, Settings2, User, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ApiKeysCard } from "@/components/ApiKeysCard";
 import { useToast } from "@/components/Toast";
@@ -19,14 +19,21 @@ export default function SettingsPage() {
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [companies, setCompanies] = useState<{ count: number; companies: string[] } | null>(null);
   const toast = useToast();
 
   useEffect(() => {
     api.config().then(setCfg).catch((e) => setError(e.message));
+    api.builtinCompanies().then(setCompanies).catch(() => {});
   }, []);
 
   function update<S extends keyof AppConfig>(section: S, key: keyof AppConfig[S], value: unknown) {
     setCfg((c) => (c ? { ...c, [section]: { ...c[section], [key]: value } } : c));
+    setDirty(true);
+  }
+
+  function setSchedule(key: "daily_run" | "email_digest", value: boolean) {
+    setCfg((c) => (c ? { ...c, schedule: { daily_run: true, email_digest: true, ...c.schedule, [key]: value } } : c));
     setDirty(true);
   }
 
@@ -71,10 +78,20 @@ export default function SettingsPage() {
             <TextInput value={cfg.profile.name} onChange={(v) => update("profile", "name", v)} />
           </Field>
           <Field label="Experience" hint="years">
-            <TextInput type="number" value={cfg.profile.experience_years} onChange={(v) => update("profile", "experience_years", Number(v))} />
+            <TextInput
+              type="number"
+              value={cfg.profile.experience_years ?? ""}
+              placeholder="Set this to hide too-senior jobs"
+              onChange={(v) => update("profile", "experience_years", v === "" ? null : Number(v))}
+            />
           </Field>
           <Field label="Minimum salary" hint="LPA">
-            <TextInput type="number" value={cfg.profile.min_salary_lpa ?? 0} onChange={(v) => update("profile", "min_salary_lpa", Number(v))} />
+            <TextInput
+              type="number"
+              value={cfg.profile.min_salary_lpa ?? ""}
+              placeholder="Not set"
+              onChange={(v) => update("profile", "min_salary_lpa", v === "" ? null : Number(v))}
+            />
           </Field>
           <Field label="Notes for the AI">
             <TextInput value={cfg.profile.notes ?? ""} onChange={(v) => update("profile", "notes", v)} placeholder="e.g. open to relocation" />
@@ -105,43 +122,100 @@ export default function SettingsPage() {
             <Field label="Only jobs posted in the last" hint="days">
               <TextInput type="number" value={cfg.search.max_job_age_days} onChange={(v) => update("search", "max_job_age_days", Number(v))} />
             </Field>
-            <div className="flex items-end pb-2">
+            <div className="flex flex-col justify-end gap-3 pb-2">
               <Switch label="Include remote jobs" checked={cfg.search.remote_ok} onChange={(v) => update("search", "remote_ok", v)} />
+              <Switch
+                label="Hide jobs above my experience"
+                checked={cfg.search.seniority_filter ?? true}
+                onChange={(v) => update("search", "seniority_filter", v)}
+              />
             </div>
           </Grid>
+          {(cfg.search.seniority_filter ?? true) && cfg.profile.experience_years == null && (
+            <p className="text-xs text-amber-600 dark:text-amber-400">
+              Set your years of experience under Profile, otherwise senior roles can&apos;t be filtered out.
+            </p>
+          )}
         </div>
       </Section>
 
-      <Section icon={<Database />} title="Job sources" desc="All free. No scraping, so no risk to your accounts.">
-        <div className="grid gap-3 sm:grid-cols-2">
+      <Section
+        icon={<Database />}
+        title="Job sources"
+        desc="Public job APIs only, no scraping. Results are shared and cached, so searches stay fast."
+      >
+        <p className="mb-3 text-xs font-semibold tracking-wide text-muted uppercase">Remote job boards</p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <SourceToggle name="Remotive" desc="Remote jobs" checked={cfg.sources.remotive} onChange={(v) => update("sources", "remotive", v)} />
-          <SourceToggle
-            name="RemoteOK"
-            desc="Remote tech jobs"
-            checked={!!cfg.sources.remoteok}
-            onChange={(v) => update("sources", "remoteok", v)}
-          />
-          <SourceToggle
-            name="Jobicy"
-            desc="Remote jobs"
-            checked={!!cfg.sources.jobicy}
-            onChange={(v) => update("sources", "jobicy", v)}
-          />
+          <SourceToggle name="RemoteOK" desc="Remote tech jobs" checked={!!cfg.sources.remoteok} onChange={(v) => update("sources", "remoteok", v)} />
+          <SourceToggle name="Jobicy" desc="Remote jobs" checked={!!cfg.sources.jobicy} onChange={(v) => update("sources", "jobicy", v)} />
+          <SourceToggle name="Himalayas" desc="Remote jobs, many open to India" checked={!!cfg.sources.himalayas} onChange={(v) => update("sources", "himalayas", v)} />
+          <SourceToggle name="We Work Remotely" desc="Remote developer jobs" checked={!!cfg.sources.weworkremotely} onChange={(v) => update("sources", "weworkremotely", v)} />
+          <SourceToggle name="Arbeitnow" desc="Mostly Europe" checked={!!cfg.sources.arbeitnow} onChange={(v) => update("sources", "arbeitnow", v)} />
+        </div>
+        {!cfg.search.remote_ok && (
+          <p className="mt-2 text-xs text-muted">Remote boards are skipped while &quot;Include remote jobs&quot; is off.</p>
+        )}
+
+        <p className="mt-6 mb-3 text-xs font-semibold tracking-wide text-muted uppercase">Jobs in your cities</p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <SourceToggle
             name="Adzuna"
-            desc="India city jobs (add free keys above)"
+            desc="India city jobs (your keys or the platform's)"
             checked={cfg.sources.adzuna.enabled}
             onChange={(v) => update("sources", "adzuna", { ...cfg.sources.adzuna, enabled: v })}
           />
+          <SourceToggle name="Jooble" desc="Aggregator of many job sites" checked={!!cfg.sources.jooble} onChange={(v) => update("sources", "jooble", v)} />
+          <SourceToggle
+            name="Google Jobs"
+            desc="LinkedIn, Indeed, Glassdoor & more via Google for Jobs"
+            checked={!!cfg.sources.jsearch}
+            onChange={(v) => update("sources", "jsearch", v)}
+          />
         </div>
+        <p className="mt-2 text-xs text-muted">Jooble and Google Jobs run only when the admin has added their keys.</p>
+
+        <p className="mt-6 mb-3 text-xs font-semibold tracking-wide text-muted uppercase">Company career pages</p>
+        <SourceToggle
+          name={`Built-in company list${companies ? ` (${companies.count} companies)` : ""}`}
+          desc={
+            companies
+              ? `Career pages that had open roles in India when the list was made: ${companies.companies.join(", ")}`
+              : "Loading the list..."
+          }
+          checked={!!cfg.sources.company_list}
+          onChange={(v) => update("sources", "company_list", v)}
+        />
         <Grid className="mt-5">
-          <Field label="Greenhouse company boards" hint="optional">
+          <Field label="Greenhouse boards" hint="boards.greenhouse.io/<name>">
             <TagInput value={cfg.sources.greenhouse_companies} onChange={(v) => update("sources", "greenhouse_companies", v)} placeholder="company-name" />
           </Field>
-          <Field label="Lever company boards" hint="optional">
+          <Field label="Lever boards" hint="jobs.lever.co/<name>">
             <TagInput value={cfg.sources.lever_companies} onChange={(v) => update("sources", "lever_companies", v)} placeholder="company-name" />
           </Field>
+          <Field label="Ashby boards" hint="jobs.ashbyhq.com/<name>">
+            <TagInput value={cfg.sources.ashby_companies ?? []} onChange={(v) => update("sources", "ashby_companies", v)} placeholder="company-name" />
+          </Field>
+          <Field label="Recruitee boards" hint="<name>.recruitee.com">
+            <TagInput value={cfg.sources.recruitee_companies ?? []} onChange={(v) => update("sources", "recruitee_companies", v)} placeholder="company-name" />
+          </Field>
         </Grid>
+      </Section>
+
+      <Section icon={<AlarmClock />} title="Daily search" desc="Your agent searches automatically every morning.">
+        <div className="space-y-4">
+          <Switch
+            label="Search for new jobs every morning"
+            checked={cfg.schedule?.daily_run ?? true}
+            onChange={(v) => setSchedule("daily_run", v)}
+          />
+          <Switch
+            label="Email me when it finds good new matches"
+            checked={cfg.schedule?.email_digest ?? true}
+            onChange={(v) => setSchedule("email_digest", v)}
+          />
+          <p className="text-xs text-muted">Accounts not opened for 14 days are paused automatically until you log in again.</p>
+        </div>
       </Section>
 
       <Section icon={<Bot />} title="AI provider & model" desc="Choose who runs the AI. Every run shows its exact cost.">

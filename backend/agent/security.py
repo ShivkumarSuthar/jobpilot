@@ -52,18 +52,36 @@ def verify_password(password: str, hashed: str) -> bool:
 
 
 # ------------------------------------------------------------------ sessions
-def create_token(user_id: int) -> str:
+def create_token(user_id: int, epoch: int = 0) -> str:
     now = datetime.now(timezone.utc)
-    payload = {"sub": str(user_id), "iat": now, "exp": now + timedelta(days=SESSION_DAYS)}
+    payload = {"sub": str(user_id), "ep": epoch, "iat": now, "exp": now + timedelta(days=SESSION_DAYS)}
     return jwt.encode(payload, _derive("jwt"), algorithm=JWT_ALG)
 
 
-def read_token(token: str) -> int | None:
+def read_session(token: str) -> tuple[int, int] | None:
+    """(user_id, session_epoch) from a valid login token. A password reset bumps the user's epoch,
+    which invalidates every older token."""
     try:
         payload = jwt.decode(token, _derive("jwt"), algorithms=[JWT_ALG])
-        return int(payload["sub"])
-    except (jwt.PyJWTError, KeyError, ValueError):
+        return int(payload["sub"]), int(payload.get("ep", 0))
+    except (jwt.PyJWTError, KeyError, ValueError, TypeError):
         return None
+
+
+def read_token(token: str) -> int | None:
+    s = read_session(token)
+    return s[0] if s else None
+
+
+# ------------------------------------------------------------------ one-time tokens (reset / verify)
+def new_one_time_token() -> tuple[str, str]:
+    """(token for the email link, hash to store). The raw token is never stored."""
+    raw = secrets.token_urlsafe(32)
+    return raw, hash_one_time_token(raw)
+
+
+def hash_one_time_token(raw: str) -> str:
+    return hashlib.sha256(raw.encode()).hexdigest()
 
 
 # ------------------------------------------------------------------ API key encryption

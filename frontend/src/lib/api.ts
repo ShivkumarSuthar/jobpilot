@@ -1,4 +1,19 @@
-import type { AppConfig, Job, JobStatus, KeyStatus, RunState, Stats, User } from "./types";
+import type {
+  AdminOverview,
+  AdminUser,
+  AppConfig,
+  Job,
+  JobStatus,
+  KeyStatus,
+  PlatformKeyName,
+  PlatformKeyStatus,
+  PlatformSettings,
+  RunState,
+  Stats,
+  HrEmail,
+  TailoredResume,
+  User,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -59,6 +74,13 @@ export const api = {
     request<User>("/auth/login", json("POST", { email, password }), { redirectOn401: false }),
   logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }),
   me: () => request<User>("/auth/me"),
+  forgotPassword: (email: string) =>
+    request<{ ok: boolean; message: string }>("/auth/forgot", json("POST", { email }), { redirectOn401: false }),
+  resetPassword: (token: string, password: string) =>
+    request<User>("/auth/reset", json("POST", { token, password }), { redirectOn401: false }),
+  verifyEmail: (token: string) =>
+    request<{ ok: boolean; email: string }>("/auth/verify", json("POST", { token }), { redirectOn401: false }),
+  resendVerification: () => request<{ ok: boolean; message: string }>("/auth/resend-verification", { method: "POST" }),
 
   // keys
   keys: () => request<KeyStatus>("/keys"),
@@ -81,6 +103,22 @@ export const api = {
   generateKit: (id: number) =>
     request<{ kit: string; cost_usd: number; cost_summary: string }>(`/jobs/${id}/kit`, { method: "POST" }),
 
+  createJobResume: (id: number) =>
+    request<{ tailored_resume: TailoredResume; cost_usd: number; cost_summary: string }>(`/jobs/${id}/resume`, {
+      method: "POST",
+    }),
+  saveJobResume: (id: number, resume: TailoredResume) =>
+    request<{ tailored_resume: TailoredResume }>(`/jobs/${id}/resume`, json("PUT", resume)),
+  createCoverLetter: (id: number) =>
+    request<{ cover_letter: string; cost_summary: string }>(`/jobs/${id}/cover-letter`, { method: "POST" }),
+  saveCoverLetter: (id: number, text: string) =>
+    request<{ cover_letter: string }>(`/jobs/${id}/cover-letter`, json("PUT", { text })),
+  createHrEmail: (id: number) =>
+    request<{ hr_email: HrEmail; cost_summary: string }>(`/jobs/${id}/email`, { method: "POST" }),
+  saveHrEmail: (id: number, email: HrEmail) => request<{ hr_email: HrEmail }>(`/jobs/${id}/email`, json("PUT", email)),
+
+  builtinCompanies: () => request<{ count: number; companies: string[] }>("/sources/companies"),
+
   // agent runs
   startRun: (useAi: boolean) => request<RunState>("/run", json("POST", { use_ai: useAi })),
   runStatus: () => request<RunState>("/run"),
@@ -96,5 +134,24 @@ export const api = {
       method: "POST",
       body: form,
     });
+  },
+
+  // admin
+  admin: {
+    overview: () => request<AdminOverview>("/admin/overview"),
+    users: () => request<AdminUser[]>("/admin/users"),
+    updateUser: (
+      id: number,
+      patch: Partial<Pick<AdminUser, "role" | "disabled" | "run_limit" | "kit_limit">> & {
+        reset_run_limit?: boolean;
+        reset_kit_limit?: boolean;
+      },
+    ) => request<AdminUser>(`/admin/users/${id}`, json("PATCH", patch)),
+    settings: () => request<PlatformSettings>("/admin/settings"),
+    saveSettings: (patch: Partial<PlatformSettings>) => request<PlatformSettings>("/admin/settings", json("PUT", patch)),
+    keys: () => request<PlatformKeyStatus>("/admin/keys"),
+    runDailyNow: () => request<{ ok: boolean }>("/admin/auto-run", { method: "POST" }),
+    saveKeys: (body: Partial<Record<PlatformKeyName, string>>) =>
+      request<PlatformKeyStatus>("/admin/keys", json("PUT", body)),
   },
 };

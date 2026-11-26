@@ -5,6 +5,7 @@ import {
   Briefcase,
   CheckCircle2,
   Circle,
+  Hourglass,
   Inbox,
   Send,
   Sparkles,
@@ -20,7 +21,9 @@ import { Card, EmptyState, ErrorBox, JobCardSkeleton, SectionTitle, Skeleton } f
 import { api } from "@/lib/api";
 import type { Job, Stats } from "@/lib/types";
 
-const MIN_SCORE = 60;
+const DEFAULT_MIN_SCORE = 60;
+const SHOW_MATCHES = 8;
+const SHOW_PENDING = 5;
 
 function greeting() {
   const h = new Date().getHours();
@@ -29,35 +32,44 @@ function greeting() {
 
 export default function DashboardPage() {
   const [stats, setStats] = useState<Stats | null>(null);
-  const [jobs, setJobs] = useState<Job[] | null>(null);
+  const [matches, setMatches] = useState<Job[] | null>(null); // AI-scored, at or above the user's threshold
+  const [pending, setPending] = useState<Job[]>([]); // found, not scored yet
+  const [minScore, setMinScore] = useState(DEFAULT_MIN_SCORE);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [s, scored, unscored] = await Promise.all([
-        api.stats(),
-        api.jobs({ minScore: MIN_SCORE }),
-        api.jobs({ status: "new" }),
-      ]);
+      const [s, cfg, all] = await Promise.all([api.stats(), api.config(), api.jobs()]);
+      const threshold = cfg.ai.show_min_score ?? DEFAULT_MIN_SCORE;
+      const toReview = (j: Job) => j.status === "new" || j.status === "shortlisted";
       setStats(s);
-      const review = scored.filter((j) => j.status === "new" || j.status === "shortlisted");
-      const pending = s.ai_key_set ? [] : unscored.filter((j) => j.score === null);
-      setJobs([...review, ...pending]);
+      setMinScore(threshold);
+      setName(cfg.profile.name?.split(" ")[0] ?? "");
+      setMatches(all.filter((j) => toReview(j) && j.score !== null && j.score >= threshold));
+      setPending(all.filter((j) => j.status === "new" && j.score === null));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load");
-      setJobs([]);
+      setMatches([]);
     }
   }, []);
 
   useEffect(() => {
     load();
-    api.config().then((c) => setName(c.profile.name?.split(" ")[0] ?? "")).catch(() => {});
   }, [load]);
 
+  // A card changed status: keep it only while it still needs review.
+  function onJobChange(u: Job) {
+    const keep = (list: Job[]) =>
+      list.flatMap((x) => (x.id !== u.id ? [x] : ["new", "shortlisted"].includes(u.status) ? [u] : []));
+    setMatches((m) => keep(m ?? []));
+    setPending((p) => keep(p).filter((x) => x.status === "new"));
+    api.stats().then(setStats).catch(() => {});
+  }
+
   const c = stats?.counts ?? {};
-  const setupDone = stats && stats.resume_found && stats.ai_key_set && stats.adzuna_key_set;
+  const setupDone = stats && stats.resume_found && stats.search_reviewed && stats.ai_key_set && stats.adzuna_key_set;
 
   return (
     <div className="space-y-8">
@@ -79,47 +91,73 @@ export default function DashboardPage() {
         <StatCard loading={!stats} icon={<Trophy />} tone="amber" label="Offers" value={c.offer ?? 0} />
       </div>
 
-      <RunPanel onFinished={load} aiReady={!!stats?.ai_key_set} />
+      <RunPanel onFinished={load} aiReady={!!stats?.ai_key_set} limits={stats?.limits} />
 
       <div className="grid gap-8 lg:grid-cols-[1fr_300px]">
-        <section>
-          <SectionTitle
-            icon={<Sparkles className="h-4 w-4" />}
-            aside={
-              <Link href="/jobs" className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">
-                All jobs <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            }
-          >
-            Top matches for you
-          </SectionTitle>
-          <div className="space-y-4">
-            {jobs === null ? (
-              <>
-                <JobCardSkeleton />
-                <JobCardSkeleton />
-              </>
-            ) : jobs.length === 0 ? (
-              <EmptyState icon={<Briefcase className="h-6 w-6" />} title="No matches to review yet">
-                Click <b>Find jobs now</b> and the agent will search, filter and rank jobs for you.
-              </EmptyState>
-            ) : (
-              jobs.map((j) => (
-                <JobCard
-                  key={j.id}
-                  job={j}
-                  onChange={(u) => {
-                    setJobs((prev) =>
-                      (prev ?? []).flatMap((x) =>
-                        x.id !== u.id ? [x] : ["new", "shortlisted"].includes(u.status) ? [u] : [],
-                      ),
-                    );
-                    api.stats().then(setStats).catch(() => {});
-                  }}
-                />
-              ))
-            )}
+        <section className="min-w-0 space-y-8">
+          <div>
+            <SectionTitle
+              icon={<Sparkles className="h-4 w-4" />}
+              aside={
+                <Link href="/jobs" className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">
+                  {matches && matches.length > SHOW_MATCHES ? `All ${matches.length} matches` : "All jobs"}{" "}
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              }
+            >
+              Top matches for you
+              <span className="text-xs font-normal text-muted">score {minScore}+</span>
+            </SectionTitle>
+            <div className="space-y-4">
+              {matches === null ? (
+                <>
+                  <JobCardSkeleton />
+                  <JobCardSkeleton />
+                </>
+              ) : matches.length === 0 ? (
+                <EmptyState icon={<Briefcase className="h-6 w-6" />} title="No top matches yet">
+                  {pending.length === 0 ? (
+                    <>
+                      Click <b>Find jobs now</b> and the agent will search, filter and rank jobs for you.
+                    </>
+                  ) : stats?.ai_key_set ? (
+                    <>
+                      {pending.length} new jobs are waiting below. Run the agent with <b>AI scoring</b> on to rank them by
+                      how well they fit your resume.
+                    </>
+                  ) : (
+                    <>
+                      {pending.length} new jobs are waiting below.{" "}
+                      {stats?.ai_blocked_reason ?? "Add an AI key in Settings to rank them by fit."}
+                    </>
+                  )}
+                </EmptyState>
+              ) : (
+                matches.slice(0, SHOW_MATCHES).map((j) => <JobCard key={j.id} job={j} onChange={onJobChange} />)
+              )}
+            </div>
           </div>
+
+          {pending.length > 0 && (
+            <div>
+              <SectionTitle
+                icon={<Hourglass className="h-4 w-4" />}
+                aside={
+                  <Link href="/jobs" className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">
+                    {pending.length > SHOW_PENDING ? `All ${pending.length}` : "All jobs"} <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                }
+              >
+                New, not scored yet
+                <span className="text-xs font-normal text-muted">{pending.length} jobs</span>
+              </SectionTitle>
+              <div className="space-y-4">
+                {pending.slice(0, SHOW_PENDING).map((j) => (
+                  <JobCard key={j.id} job={j} onChange={onJobChange} />
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
         <aside className="space-y-6">
@@ -140,8 +178,10 @@ export default function DashboardPage() {
                   return (
                     <li key={s.skill}>
                       <div className="mb-1 flex justify-between text-sm">
-                        <span className="capitalize">{s.skill}</span>
-                        <span className="text-muted tabular-nums">{s.count} jobs</span>
+                        <span>{s.skill}</span>
+                        <span className="text-muted tabular-nums">
+                          {s.count} {s.count === 1 ? "job" : "jobs"}
+                        </span>
                       </div>
                       <div className="h-1.5 rounded-full bg-surface-2">
                         <div className="gradient-accent h-1.5 rounded-full" style={{ width: `${(s.count / max) * 100}%` }} />
@@ -158,7 +198,7 @@ export default function DashboardPage() {
             <dl className="space-y-2.5 text-sm">
               <Row label="Jobs tracked" value={stats?.total_jobs} />
               <Row label="AI scored" value={stats?.scored} />
-              <Row label="Average match" value={stats ? `${stats.avg_score || 0}%` : undefined} />
+              <Row label="Average match" value={stats ? (stats.scored ? `${stats.avg_score}%` : "—") : undefined} />
               <Row label="Skipped" value={c.skipped ?? (stats ? 0 : undefined)} />
               <Row label="Rejected" value={c.rejected ?? (stats ? 0 : undefined)} />
             </dl>
@@ -214,7 +254,15 @@ function Row({ label, value }: { label: string; value?: string | number }) {
 function SetupChecklist({ stats }: { stats: Stats }) {
   const items = [
     { done: stats.resume_found, title: "Upload your resume", body: "So the AI can match jobs to you.", href: "/settings" },
-    stats.ai_provider === "gemini"
+    {
+      done: stats.search_reviewed,
+      title: "Set what you're looking for",
+      body: "New accounts start with example keywords, skills and cities. Change them to yours and save.",
+      href: "/settings",
+    },
+    stats.ai_billing === "platform"
+      ? { done: true, title: "AI included", body: "AI scoring and cover letters are included. No key needed.", href: "/settings#keys" }
+      : stats.ai_provider === "gemini"
       ? {
           done: stats.ai_key_set,
           title: "Add your free Gemini key",
@@ -247,7 +295,7 @@ function SetupChecklist({ stats }: { stats: Stats }) {
           <div className="gradient-accent h-2 rounded-full transition-all" style={{ width: `${(doneCount / items.length) * 100}%` }} />
         </div>
       </div>
-      <ul className="grid gap-3 md:grid-cols-3">
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {items.map((i) => (
           <li key={i.title}>
             <a

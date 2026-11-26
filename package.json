@@ -3,16 +3,23 @@
   "private": true,
   "scripts": {
     "setup": "npm install && npm run setup:api && npm run setup:web",
-    "setup:api": "cd backend && python -m venv .venv && .venv\\Scripts\\python -m pip install -r requirements.txt",
+    "setup:api": "node scripts/setup-api.mjs",
     "setup:web": "npm --prefix frontend install",
+    "prestart": "node scripts/check-ports.mjs && npm --prefix frontend run build",
+    "start": "concurrently -k -n api,web -c cyan,magenta \"npm:api\" \"npm:web:start\"",
     "predev": "node scripts/check-ports.mjs",
-    "dev": "concurrently -k -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
-    "dev:api": "cd backend && .venv\\Scripts\\python -m uvicorn agent.api:app --port 8000",
-    "dev:api:watch": "cd backend && .venv\\Scripts\\python -m uvicorn agent.api:app --reload --port 8000",
+    "dev": "concurrently -k -n api,web -c cyan,magenta \"npm:api\" \"npm:dev:web\"",
+    "api": "node scripts/py.mjs -m uvicorn agent.api:app --host 127.0.0.1 --port 8000",
+    "dev:api": "npm run api",
+    "dev:api:watch": "node scripts/py.mjs -m uvicorn agent.api:app --reload --host 127.0.0.1 --port 8000",
     "dev:web": "npm --prefix frontend run dev",
-    "test": "cd backend && .venv\\Scripts\\python -m pytest -q && cd .. && npm --prefix frontend run lint",
-    "setup:api:deps": "cd backend && .venv\\Scripts\\python -m pip install -r requirements.txt",
-    "agent": "cd backend && .venv\\Scripts\\python main.py"
+    "web:start": "npm --prefix frontend run start",
+    "test": "node scripts/py.mjs -m pytest -q && npm --prefix frontend run typecheck && npm --prefix frontend run lint",
+    "backup": "node scripts/py.mjs -m agent.backup",
+    "backup:list": "node scripts/py.mjs -m agent.backup list",
+    "restore": "node scripts/py.mjs -m agent.backup restore",
+    "setup:api:deps": "node scripts/setup-api.mjs",
+    "agent": "node scripts/py.mjs main.py"
   },
   "devDependencies": {
     "concurrently": "9.1.2"

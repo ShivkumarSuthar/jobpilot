@@ -10,7 +10,7 @@ import { Button, ErrorBox } from "./ui";
 const FEATURES = [
   { icon: Sparkles, title: "Finds jobs daily", body: "From free job boards. No scraping, no risk to your accounts." },
   { icon: Brain, title: "Ranks them for you", body: "AI reads each job against your resume and explains the fit." },
-  { icon: KeyRound, title: "Your own API key", body: "You pay the AI provider directly. Keys are stored encrypted." },
+  { icon: KeyRound, title: "Claude or Gemini AI", body: "Uses this platform's AI or your own key. Keys are stored encrypted." },
 ];
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
@@ -89,7 +89,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
 
           <h1 className="text-2xl font-semibold tracking-tight">{isSignup ? "Create your account" : "Welcome back"}</h1>
           <p className="mt-1.5 text-sm text-muted">
-            {isSignup ? "Free to use with your own AI API key." : "Log in to see today's matches."}
+            {isSignup ? "Jobs found for you, ranked against your resume." : "Log in to see your matches."}
           </p>
 
           <form onSubmit={submit} className="mt-8 space-y-4">
@@ -101,7 +101,16 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             <Field label="Email">
               <input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} placeholder="you@example.com" />
             </Field>
-            <Field label="Password">
+            <Field
+              label="Password"
+              aside={
+                !isSignup && (
+                  <Link href="/forgot-password" className="text-xs font-medium text-accent hover:underline">
+                    Forgot password?
+                  </Link>
+                )
+              }
+            >
               <div className="relative">
                 <input
                   required
@@ -143,14 +152,35 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   );
 }
 
-const inputCls =
+export const inputCls =
   "focus-ring h-11 w-full rounded-xl border border-border bg-surface px-3.5 text-sm transition placeholder:text-muted/70 focus:border-accent";
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+export function Field({ label, aside, children }: { label: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
     <label className="block space-y-1.5">
-      <span className="text-sm font-medium">{label}</span>
+      <span className="flex items-center justify-between">
+        <span className="text-sm font-medium">{label}</span>
+        {aside}
+      </span>
       {children}
     </label>
+  );
+}
+
+export function AuthShell({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-h-screen items-center justify-center px-5 py-12">
+      <div className="w-full max-w-sm">
+        <Link href="/login" className="mb-8 flex items-center gap-2.5">
+          <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white">
+            <Sparkles className="h-[18px] w-[18px]" />
+          </span>
+          <span className="text-lg font-semibold">JobPilot</span>
+        </Link>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        {subtitle && <p className="mt-1.5 text-sm text-muted">{subtitle}</p>}
+        <div className="mt-8">{children}</div>
+      </div>
+    </div>
   );
 }

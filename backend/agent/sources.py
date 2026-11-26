@@ -1,11 +1,20 @@
-"""Job sources. All of these are free APIs - no scraping of LinkedIn/Naukri."""
+"""Job sources. Free public APIs plus two optional keyed aggregators - no scraping of LinkedIn/Naukri.
+
+Each source is split into small *queries* (one keyword, one city, one company board...).
+`plan()` turns a user's settings into queries; `jobpool.collect()` runs them through a shared
+cache, so a query that one user already fetched today is reused for everyone else.
+Age filtering happens per user after the cache (see `too_old`).
+"""
 from __future__ import annotations
 
 import html
 import logging
 import re
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from typing import Callable
 
 import requests
 
@@ -13,6 +22,39 @@ log = logging.getLogger(__name__)
 
 TIMEOUT = 20
 HEADERS = {"User-Agent": "job-hunting-agent/0.1"}
+
+# Paid aggregator: cap the queries per run (each one is a billed API call; results are cached 24h).
+JSEARCH_MAX_QUERIES = 6
+
+# Company job boards checked to have open roles in India (Nov 2026). Users can add more in Settings.
+BUILTIN_COMPANIES: dict[str, list[str]] = {
+    "greenhouse": ["airbnb", "cloudflare", "coinbase", "databricks", "druva", "elastic", "figma", "gitlab",
+                   "groww", "hackerrank", "highradius", "mongodb", "okta", "rubrik", "samsara", "stripe",
+                   "toast", "twilio", "zscaler"],
+    "lever": ["cred", "fampay", "hevodata", "meesho", "mindtickle", "paytm", "pocketfm", "spotify", "zeta"],
+    "ashby": ["atlan", "cursor", "notion", "openai", "plane", "sarvam", "zapier"],
+    "recruitee": [],
+}
+
+# Board slugs are lowercase ids ("highradius"); show people the real company name.
+COMPANY_NAMES = {
+    "airbnb": "Airbnb", "cloudflare": "Cloudflare", "coinbase": "Coinbase", "databricks": "Databricks",
+    "druva": "Druva", "elastic": "Elastic", "figma": "Figma", "gitlab": "GitLab", "groww": "Groww",
+    "hackerrank": "HackerRank", "highradius": "HighRadius", "mongodb": "MongoDB", "okta": "Okta",
+    "rubrik": "Rubrik", "samsara": "Samsara", "stripe": "Stripe", "toast": "Toast", "twilio": "Twilio",
+    "zscaler": "Zscaler", "cred": "CRED", "fampay": "FamPay", "hevodata": "Hevo Data", "meesho": "Meesho",
+    "mindtickle": "Mindtickle", "paytm": "Paytm", "pocketfm": "Pocket FM", "spotify": "Spotify",
+    "zeta": "Zeta", "atlan": "Atlan", "cursor": "Cursor", "notion": "Notion", "openai": "OpenAI",
+    "plane": "Plane", "sarvam": "Sarvam AI", "zapier": "Zapier",
+}
+
+
+def company_name(slug: str) -> str:
+    return COMPANY_NAMES.get(slug) or " ".join(w.capitalize() for w in re.split(r"[-_.]+", slug) if w)
+
+
+WWR_CATEGORIES = ["remote-full-stack-programming-jobs", "remote-back-end-programming-jobs",
+                  "remote-front-end-programming-jobs", "remote-devops-sysadmin-jobs"]
 
 
 @dataclass
@@ -34,6 +76,23 @@ class Job:
         return f"{self.source}:{self.source_id}"
 
 
+@dataclass
+class SourceKeys:
+    adzuna_app_id: str | None = None
+    adzuna_app_key: str | None = None
+    jooble_key: str | None = None
+    jsearch_key: str | None = None
+
+
+@dataclass
+class Query:
+    key: str                         # cache key, e.g. "remotive:react"
+    source: str
+    run: Callable[[], list["Job"]]
+    ttl_hours: int = 12
+
+
+# ================================================================== helpers
 def clean_html(text: str | None) -> str:
     if not text:
         return ""
@@ -46,244 +105,339 @@ def clean_html(text: str | None) -> str:
     return text.strip()
 
 
-def _too_old(posted: str, max_days: int) -> bool:
-    if not posted or not max_days:
-        return False
+def _parse_date(posted: str) -> datetime | None:
+    if not posted:
+        return None
     try:
-        dt = datetime.fromisoformat(posted.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(posted.replace("Z", "+00:00").replace(" UTC", "+00:00"))
     except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def too_old(posted: str, max_days: int) -> bool:
+    if not max_days:
         return False
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt < datetime.now(timezone.utc) - timedelta(days=max_days)
+    dt = _parse_date(posted)
+    return bool(dt and dt < datetime.now(timezone.utc) - timedelta(days=max_days))
 
 
-# ---------------------------------------------------------------- Remotive
-def fetch_remotive(keywords: list[str], max_days: int) -> list[Job]:
-    jobs: dict[str, Job] = {}
-    for kw in keywords:
-        r = requests.get(
-            "https://remotive.com/api/remote-jobs",
-            params={"search": kw, "limit": 100},
-            headers=HEADERS,
-            timeout=TIMEOUT,
-        )
-        r.raise_for_status()
-        for j in r.json().get("jobs", []):
-            posted = j.get("publication_date", "")
-            if _too_old(posted, max_days):
-                continue
-            job = Job(
-                source="remotive",
-                source_id=str(j["id"]),
-                title=j.get("title", ""),
-                company=j.get("company_name", ""),
-                location=j.get("candidate_required_location", "") or "Remote",
-                url=j.get("url", ""),
-                description=clean_html(j.get("description")),
-                salary=j.get("salary", "") or "",
-                posted=posted,
-                remote=True,
-            )
-            jobs[job.key] = job
-    return list(jobs.values())
+def _epoch_iso(value) -> str:
+    try:
+        return datetime.fromtimestamp(int(value), tz=timezone.utc).isoformat()
+    except (TypeError, ValueError, OSError):
+        return ""
 
 
-# ---------------------------------------------------------------- RemoteOK
-def _tag(keyword: str) -> str:
-    return keyword.lower().replace(".", "").replace(" ", "-")
+def _get(url: str, **kw) -> requests.Response:
+    r = requests.get(url, headers={**HEADERS, **kw.pop("headers", {})}, timeout=TIMEOUT, **kw)
+    r.raise_for_status()
+    return r
 
 
-def fetch_remoteok(keywords: list[str], max_days: int) -> list[Job]:
-    """https://remoteok.com/api - free, no key. Their terms ask for a link back (job URL)."""
-    jobs: dict[str, Job] = {}
-    for kw in keywords:
-        r = requests.get("https://remoteok.com/api", params={"tag": _tag(kw)},
-                         headers=HEADERS, timeout=TIMEOUT)
-        r.raise_for_status()
-        for j in r.json()[1:]:  # first item is a legal notice
-            posted = j.get("date", "")
-            if _too_old(posted, max_days):
-                continue
-            smin, smax = j.get("salary_min"), j.get("salary_max")
-            job = Job(
-                source="remoteok",
-                source_id=str(j["id"]),
-                title=j.get("position", ""),
-                company=j.get("company", ""),
-                location=j.get("location", "") or "Remote",
-                url=j.get("url", ""),
-                description=clean_html(j.get("description")),
-                salary=f"${smin:,} - ${smax:,}" if smin and smax else "",
-                posted=posted,
-                remote=True,
-            )
-            jobs[job.key] = job
-    return list(jobs.values())
+def _slug(keyword: str) -> str:
+    return keyword.strip().lower()
 
 
-# ---------------------------------------------------------------- Jobicy
-def fetch_jobicy(keywords: list[str], max_days: int) -> list[Job]:
-    """https://jobicy.com/jobs-rss-feed - free, no key."""
-    jobs: dict[str, Job] = {}
-    for kw in keywords:
-        r = requests.get("https://jobicy.com/api/v2/remote-jobs",
-                         params={"count": 50, "tag": kw}, headers=HEADERS, timeout=TIMEOUT)
-        r.raise_for_status()
-        for j in r.json().get("jobs", []):
-            posted = j.get("pubDate", "")
-            if _too_old(posted, max_days):
-                continue
-            job = Job(
-                source="jobicy",
-                source_id=str(j["id"]),
-                title=clean_html(j.get("jobTitle")),
-                company=j.get("companyName", ""),
-                location=j.get("jobGeo", "") or "Remote",
-                url=j.get("url", ""),
-                description=clean_html(j.get("jobDescription") or j.get("jobExcerpt")),
-                posted=posted,
-                remote=True,
-            )
-            jobs[job.key] = job
-    return list(jobs.values())
+# ================================================================== remote job boards (no key)
+def fetch_remotive(kw: str) -> list[Job]:
+    r = _get("https://remotive.com/api/remote-jobs", params={"search": kw, "limit": 100})
+    return [Job(
+        source="remotive", source_id=str(j["id"]), title=j.get("title", ""),
+        company=j.get("company_name", ""), location=j.get("candidate_required_location", "") or "Remote",
+        url=j.get("url", ""), description=clean_html(j.get("description")), salary=j.get("salary", "") or "",
+        posted=j.get("publication_date", ""), remote=True,
+    ) for j in r.json().get("jobs", [])]
 
 
-# ---------------------------------------------------------------- Adzuna
-def fetch_adzuna(keywords: list[str], locations: list[str], country: str, max_days: int,
-                 app_id: str | None, app_key: str | None) -> list[Job]:
-    if not app_id or not app_key:
-        log.warning("[adzuna] skipped: add your Adzuna keys in Settings")
-        return []
-    jobs: dict[str, Job] = {}
-    for kw in keywords:
-        for loc in locations or [""]:
-            params = {
-                "app_id": app_id,
-                "app_key": app_key,
-                "what": kw,
-                "results_per_page": 50,
-                "max_days_old": max_days or 30,
-                "content-type": "application/json",
-            }
-            if loc:
-                params["where"] = loc
-            r = requests.get(
-                f"https://api.adzuna.com/v1/api/jobs/{country}/search/1",
-                params=params,
-                headers=HEADERS,
-                timeout=TIMEOUT,
-            )
-            if r.status_code != 200:
-                log.warning(f"[adzuna] '{kw}' in '{loc}': HTTP {r.status_code}")
-                continue
-            for j in r.json().get("results", []):
-                smin, smax = j.get("salary_min"), j.get("salary_max")
-                salary = f"{int(smin):,} - {int(smax):,}" if smin and smax else ""
-                job = Job(
-                    source="adzuna",
-                    source_id=str(j["id"]),
-                    title=clean_html(j.get("title")),
-                    company=(j.get("company") or {}).get("display_name", ""),
-                    location=(j.get("location") or {}).get("display_name", ""),
-                    url=j.get("redirect_url", ""),
-                    description=clean_html(j.get("description")),
-                    salary=salary,
-                    posted=j.get("created", ""),
-                )
-                jobs[job.key] = job
-    return list(jobs.values())
-
-
-# ---------------------------------------------------------------- Greenhouse
-def fetch_greenhouse(companies: list[str]) -> list[Job]:
+def fetch_remoteok(kw: str) -> list[Job]:
+    """Free, no key. Their terms ask for a link back (we always link to the job URL)."""
+    r = _get("https://remoteok.com/api", params={"tag": kw.lower().replace(".", "").replace(" ", "-")})
     out = []
-    for c in companies:
-        r = requests.get(
-            f"https://boards-api.greenhouse.io/v1/boards/{c}/jobs",
-            params={"content": "true"},
-            headers=HEADERS,
-            timeout=TIMEOUT,
-        )
-        if r.status_code != 200:
-            log.warning(f"[greenhouse] {c}: HTTP {r.status_code}")
-            continue
-        for j in r.json().get("jobs", []):
-            loc = (j.get("location") or {}).get("name", "")
-            out.append(Job(
-                source="greenhouse",
-                source_id=f"{c}-{j['id']}",
-                title=j.get("title", ""),
-                company=c,
-                location=loc,
-                url=j.get("absolute_url", ""),
-                description=clean_html(j.get("content")),
-                posted=j.get("updated_at", ""),
-                remote="remote" in loc.lower(),
-            ))
+    for j in r.json()[1:]:  # first item is a legal notice
+        smin, smax = j.get("salary_min"), j.get("salary_max")
+        out.append(Job(
+            source="remoteok", source_id=str(j["id"]), title=j.get("position", ""), company=j.get("company", ""),
+            location=j.get("location", "") or "Remote", url=j.get("url", ""),
+            description=clean_html(j.get("description")),
+            salary=f"${smin:,} - ${smax:,}" if smin and smax else "", posted=j.get("date", ""), remote=True,
+        ))
     return out
 
 
-# ---------------------------------------------------------------- Lever
-def fetch_lever(companies: list[str]) -> list[Job]:
+def fetch_jobicy(kw: str) -> list[Job]:
+    r = _get("https://jobicy.com/api/v2/remote-jobs", params={"count": 50, "tag": kw})
+    return [Job(
+        source="jobicy", source_id=str(j["id"]), title=clean_html(j.get("jobTitle")),
+        company=j.get("companyName", ""), location=j.get("jobGeo", "") or "Remote", url=j.get("url", ""),
+        description=clean_html(j.get("jobDescription") or j.get("jobExcerpt")),
+        posted=j.get("pubDate", ""), remote=True,
+    ) for j in r.json().get("jobs", [])]
+
+
+def _himalayas_location(countries: list[str]) -> str:
+    if not countries:
+        return "Worldwide"
+    if "India" in countries:
+        return "India" + (f" + {len(countries) - 1} other countries" if len(countries) > 1 else "")
+    return ", ".join(countries[:5]) + (f" + {len(countries) - 5} more" if len(countries) > 5 else "")
+
+
+def fetch_himalayas(kw: str) -> list[Job]:
+    """https://himalayas.app/jobs/api - free, no key, 20 results per search page."""
     out = []
-    for c in companies:
-        r = requests.get(
-            f"https://api.lever.co/v0/postings/{c}",
-            params={"mode": "json"},
-            headers=HEADERS,
-            timeout=TIMEOUT,
-        )
-        if r.status_code != 200:
-            log.warning(f"[lever] {c}: HTTP {r.status_code}")
-            continue
-        for j in r.json():
-            cats = j.get("categories") or {}
-            loc = cats.get("location", "") or ""
-            created = j.get("createdAt")
-            posted = (
-                datetime.fromtimestamp(created / 1000, tz=timezone.utc).isoformat()
-                if created else ""
-            )
+    for page in (1, 2):
+        r = _get("https://himalayas.app/jobs/api/search", params={"q": kw, "page": page})
+        jobs = r.json().get("jobs", [])
+        for j in jobs:
+            smin, smax, cur = j.get("minSalary"), j.get("maxSalary"), j.get("currency") or ""
             out.append(Job(
-                source="lever",
-                source_id=f"{c}-{j['id']}",
-                title=j.get("text", ""),
-                company=c,
-                location=loc,
-                url=j.get("hostedUrl", ""),
-                description=j.get("descriptionPlain", "") or clean_html(j.get("description")),
-                posted=posted,
-                remote="remote" in loc.lower() or j.get("workplaceType") == "remote",
+                source="himalayas", source_id=j.get("guid") or j.get("applicationLink", ""),
+                title=j.get("title", ""), company=j.get("companyName", ""),
+                location=_himalayas_location(j.get("locationRestrictions") or []),
+                url=j.get("applicationLink") or j.get("guid", ""), description=clean_html(j.get("description")),
+                salary=f"{cur} {smin} - {smax}".strip() if smin and smax else "",
+                posted=_epoch_iso(j.get("pubDate")), remote=True,
             ))
+        if len(jobs) < 20:
+            break
     return out
 
 
-def fetch_all(cfg: dict, adzuna_creds: tuple[str | None, str | None] = (None, None)) -> list[Job]:
-    s, src = cfg["search"], cfg["sources"]
-    max_days = s.get("max_job_age_days", 7)
-    all_jobs: list[Job] = []
-
-    def run(name, fn, *args):
+def fetch_weworkremotely(category: str) -> list[Job]:
+    """RSS feed per category. Free, no key."""
+    r = _get(f"https://weworkremotely.com/categories/{category}.rss")
+    out = []
+    for item in ET.fromstring(r.content).iter("item"):
+        text = lambda tag: (item.findtext(tag) or "").strip()  # noqa: E731
+        company, _, title = text("title").partition(": ")
         try:
-            jobs = fn(*args)
-            log.info(f"[{name}] {len(jobs)} jobs fetched")
-            all_jobs.extend(jobs)
-        except requests.RequestException as e:
-            log.warning(f"[{name}] failed: {e}")
+            posted = parsedate_to_datetime(text("pubDate")).isoformat()
+        except (TypeError, ValueError):
+            posted = ""
+        out.append(Job(
+            source="weworkremotely", source_id=text("guid") or text("link"), title=title or company,
+            company=company if title else "", location=text("region") or "Remote", url=text("link"),
+            description=clean_html(text("description")), posted=posted, remote=True,
+        ))
+    return out
 
-    if src.get("remotive") and s.get("remote_ok"):
-        run("remotive", fetch_remotive, s["keywords"], max_days)
-    if src.get("remoteok") and s.get("remote_ok"):
-        run("remoteok", fetch_remoteok, s["keywords"], max_days)
-    if src.get("jobicy") and s.get("remote_ok"):
-        run("jobicy", fetch_jobicy, s["keywords"], max_days)
+
+def fetch_arbeitnow() -> list[Job]:
+    """https://www.arbeitnow.com/api/job-board-api - latest jobs (mostly Europe), no key."""
+    r = _get("https://www.arbeitnow.com/api/job-board-api")
+    return [Job(
+        source="arbeitnow", source_id=j.get("slug", ""), title=j.get("title", ""),
+        company=j.get("company_name", ""), location=j.get("location", "") or ("Remote" if j.get("remote") else ""),
+        url=j.get("url", ""), description=clean_html(j.get("description")),
+        posted=_epoch_iso(j.get("created_at")), remote=bool(j.get("remote")),
+    ) for j in r.json().get("data", [])]
+
+
+# ================================================================== India / city search (keys)
+def fetch_adzuna(kw: str, loc: str, country: str, app_id: str, app_key: str) -> list[Job]:
+    params = {"app_id": app_id, "app_key": app_key, "what": kw, "results_per_page": 50,
+              "max_days_old": 30, "content-type": "application/json"}
+    if loc:
+        params["where"] = loc
+    r = _get(f"https://api.adzuna.com/v1/api/jobs/{country}/search/1", params=params)
+    out = []
+    for j in r.json().get("results", []):
+        smin, smax = j.get("salary_min"), j.get("salary_max")
+        out.append(Job(
+            source="adzuna", source_id=str(j["id"]), title=clean_html(j.get("title")),
+            company=(j.get("company") or {}).get("display_name", ""),
+            location=(j.get("location") or {}).get("display_name", ""), url=j.get("redirect_url", ""),
+            description=clean_html(j.get("description")),
+            salary=f"{int(smin):,} - {int(smax):,}" if smin and smax else "", posted=j.get("created", ""),
+        ))
+    return out
+
+
+def fetch_jooble(kw: str, loc: str, api_key: str) -> list[Job]:
+    """Jooble aggregator (free key from jooble.org/api/about). POST https://jooble.org/api/{key}.
+    Response fields used: id, title, location, snippet, salary, link, company, updated, type."""
+    r = requests.post(f"https://jooble.org/api/{api_key}", json={"keywords": kw, "location": loc},
+                      headers=HEADERS, timeout=TIMEOUT)
+    r.raise_for_status()
+    out = []
+    for j in r.json().get("jobs", []):
+        loc_text = j.get("location", "") or ""
+        out.append(Job(
+            source="jooble", source_id=str(j.get("id") or j.get("link", "")), title=clean_html(j.get("title")),
+            company=j.get("company", "") or "", location=loc_text, url=j.get("link", ""),
+            description=clean_html(j.get("snippet")), salary=j.get("salary", "") or "",
+            posted=j.get("updated", "") or "", remote="remote" in loc_text.lower(),
+        ))
+    return out
+
+
+def fetch_jsearch(query: str, country: str, api_key: str) -> list[Job]:
+    """JSearch on RapidAPI: Google for Jobs results (LinkedIn, Indeed, Glassdoor and other public job sites).
+    Paid beyond the free tier - every call here is billed, so results are cached for 24h."""
+    r = _get("https://jsearch.p.rapidapi.com/search",
+             params={"query": query, "page": 1, "num_pages": 1, "country": country, "date_posted": "month"},
+             headers={"X-RapidAPI-Key": api_key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"})
+    out = []
+    for j in r.json().get("data", []) or []:
+        place = ", ".join(p for p in (j.get("job_city"), j.get("job_state"), j.get("job_country")) if p)
+        smin, smax = j.get("job_min_salary"), j.get("job_max_salary")
+        salary = ""
+        if smin and smax:
+            salary = f"{j.get('job_salary_currency') or ''} {int(smin):,} - {int(smax):,} {j.get('job_salary_period') or ''}"
+        remote = bool(j.get("job_is_remote"))
+        publisher = j.get("job_publisher") or ""
+        out.append(Job(
+            source="jsearch", source_id=str(j.get("job_id", "")), title=j.get("job_title", "") or "",
+            company=j.get("employer_name", "") or "",
+            location=place or ("Remote" if remote else ""), url=j.get("job_apply_link", "") or "",
+            description=j.get("job_description", "") or "", salary=salary.strip(),
+            posted=j.get("job_posted_at_datetime_utc", "") or "", remote=remote,
+            extra={"publisher": publisher} if publisher else {},
+        ))
+    return out
+
+
+# ================================================================== company career boards (no key)
+def fetch_greenhouse(company: str) -> list[Job]:
+    r = _get(f"https://boards-api.greenhouse.io/v1/boards/{company}/jobs", params={"content": "true"})
+    out = []
+    for j in r.json().get("jobs", []):
+        loc = (j.get("location") or {}).get("name", "")
+        out.append(Job(
+            source="greenhouse", source_id=f"{company}-{j['id']}", title=j.get("title", ""), company=company_name(company),
+            location=loc, url=j.get("absolute_url", ""), description=clean_html(j.get("content")),
+            posted=j.get("updated_at", ""), remote="remote" in loc.lower(),
+        ))
+    return out
+
+
+def fetch_lever(company: str) -> list[Job]:
+    r = _get(f"https://api.lever.co/v0/postings/{company}", params={"mode": "json"})
+    out = []
+    for j in r.json():
+        cats = j.get("categories") or {}
+        loc = cats.get("location", "") or ""
+        out.append(Job(
+            source="lever", source_id=f"{company}-{j['id']}", title=j.get("text", ""), company=company_name(company),
+            location=loc, url=j.get("hostedUrl", ""),
+            description=j.get("descriptionPlain", "") or clean_html(j.get("description")),
+            posted=_epoch_iso((j.get("createdAt") or 0) // 1000) if j.get("createdAt") else "",
+            remote="remote" in loc.lower() or j.get("workplaceType") == "remote",
+        ))
+    return out
+
+
+def fetch_ashby(company: str) -> list[Job]:
+    r = _get(f"https://api.ashbyhq.com/posting-api/job-board/{company}")
+    out = []
+    for j in r.json().get("jobs", []):
+        if j.get("isListed") is False:
+            continue
+        locs = [j.get("location") or ""] + [s.get("location", "") for s in j.get("secondaryLocations") or []]
+        loc = "; ".join(x for x in locs if x)
+        out.append(Job(
+            source="ashby", source_id=f"{company}-{j['id']}", title=j.get("title", ""), company=company_name(company),
+            location=loc, url=j.get("jobUrl", ""),
+            description=j.get("descriptionPlain") or clean_html(j.get("descriptionHtml")),
+            posted=j.get("publishedAt", ""), remote=bool(j.get("isRemote")),
+        ))
+    return out
+
+
+def fetch_recruitee(company: str) -> list[Job]:
+    r = _get(f"https://{company}.recruitee.com/api/offers/")
+    out = []
+    for j in r.json().get("offers", []):
+        out.append(Job(
+            source="recruitee", source_id=f"{company}-{j['id']}", title=j.get("title", ""),
+            company=j.get("company_name") or company_name(company), location=j.get("location", "") or "",
+            url=j.get("careers_url", ""),
+            description=clean_html((j.get("description") or "") + "\n" + (j.get("requirements") or "")),
+            salary="", posted=j.get("published_at", "") or "", remote=bool(j.get("remote")),
+        ))
+    return out
+
+
+BOARD_FETCHERS = {"greenhouse": fetch_greenhouse, "lever": fetch_lever, "ashby": fetch_ashby,
+                  "recruitee": fetch_recruitee}
+
+
+# ================================================================== planning
+def _companies(src: dict, board: str) -> list[str]:
+    own = src.get(f"{board}_companies") or []
+    builtin = BUILTIN_COMPANIES[board] if src.get("company_list", True) else []
+    seen, out = set(), []
+    for c in [*own, *builtin]:
+        c = c.strip().lower()
+        if c and re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,80}", c) and c not in seen:
+            seen.add(c)
+            out.append(c)
+    return out
+
+
+def plan(cfg: dict, keys: SourceKeys) -> tuple[list[Query], list[str]]:
+    """Queries for this user's settings, plus notes about sources skipped for missing keys."""
+    s, src = cfg["search"], cfg["sources"]
+    keywords = [k for k in dict.fromkeys(_slug(k) for k in s.get("keywords", [])) if k]
+    locations = [loc.strip() for loc in s.get("locations", []) if loc.strip()]
+    remote_ok = s.get("remote_ok")
+    queries: list[Query] = []
+    notes: list[str] = []
+
+    def add(key, source, fn, *args, ttl=12):
+        queries.append(Query(key=key, source=source, run=lambda: fn(*args), ttl_hours=ttl))
+
+    if remote_ok:
+        for kw in keywords:
+            if src.get("remotive"):
+                add(f"remotive:{kw}", "remotive", fetch_remotive, kw)
+            if src.get("remoteok"):
+                add(f"remoteok:{kw}", "remoteok", fetch_remoteok, kw)
+            if src.get("jobicy"):
+                add(f"jobicy:{kw}", "jobicy", fetch_jobicy, kw)
+            if src.get("himalayas"):
+                add(f"himalayas:{kw}", "himalayas", fetch_himalayas, kw)
+        if src.get("weworkremotely"):
+            for cat in WWR_CATEGORIES:
+                add(f"weworkremotely:{cat}", "weworkremotely", fetch_weworkremotely, cat)
+        if src.get("arbeitnow"):
+            add("arbeitnow:latest", "arbeitnow", fetch_arbeitnow)
+
+    places = locations + (["remote"] if remote_ok else [])
     adz = src.get("adzuna") or {}
     if adz.get("enabled"):
-        run("adzuna", fetch_adzuna, s["keywords"], s.get("locations", []), adz.get("country", "in"),
-            max_days, *adzuna_creds)
-    if src.get("greenhouse_companies"):
-        run("greenhouse", fetch_greenhouse, src["greenhouse_companies"])
-    if src.get("lever_companies"):
-        run("lever", fetch_lever, src["lever_companies"])
-    return all_jobs
+        if keys.adzuna_app_id and keys.adzuna_app_key:
+            country = adz.get("country", "in")
+            for kw in keywords:
+                for loc in locations or [""]:
+                    add(f"adzuna:{country}:{kw}:{loc.lower()}", "adzuna", fetch_adzuna, kw, loc, country,
+                        keys.adzuna_app_id, keys.adzuna_app_key)
+        else:
+            notes.append("Adzuna skipped: no Adzuna keys (add them in Settings).")
+
+    if src.get("jooble"):
+        if keys.jooble_key:
+            for kw in keywords:
+                for loc in locations or [""]:
+                    add(f"jooble:{kw}:{loc.lower()}", "jooble", fetch_jooble, kw, loc, keys.jooble_key)
+        else:
+            notes.append("Jooble skipped: no Jooble key on this server.")
+
+    if src.get("jsearch"):
+        if keys.jsearch_key:
+            country = (adz.get("country") or "in").lower()
+            def phrase(kw: str, place: str) -> str:
+                return f"remote {kw}" if place == "remote" else (f"{kw} in {place}" if place else kw)
+
+            combos = [phrase(kw, p) for kw in keywords for p in places or [""]]
+            for q in combos[:JSEARCH_MAX_QUERIES]:
+                add(f"jsearch:{country}:{q.lower()}", "jsearch", fetch_jsearch, q, country, keys.jsearch_key, ttl=24)
+        else:
+            notes.append("Google Jobs (JSearch) skipped: no JSearch key on this server.")
+
+    for board, fn in BOARD_FETCHERS.items():
+        for company in _companies(src, board):
+            add(f"{board}:{company}", board, fn, company)
+
+    return queries, notes
