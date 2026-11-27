@@ -14,7 +14,8 @@ from datetime import datetime, timedelta
 
 import requests
 
-from .sources import Job, Query
+from . import db
+from .sources import ADZUNA_MAX_PAGES, Job, Query, calls_made, reset_calls
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +29,22 @@ class CollectResult:
     fetched_queries: int = 0     # went to the network
     cached_queries: int = 0      # served from the pool
     errors: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)   # e.g. a source skipped because its quota is used up
+
+
+# Paid / limited APIs: the most requests one query can make (Adzuna pages while results keep coming).
+MAX_CALLS_PER_QUERY = {"adzuna": ADZUNA_MAX_PAGES, "jsearch": 1}
+SOURCE_NAMES = {"jsearch": "Google Jobs (JSearch)", "adzuna": "Adzuna"}
+
+
+@dataclass
+class Quota:
+    limit: int          # requests allowed in the period; 0 = no limit
+    period: str         # "day" or "month"
+
+    def since(self) -> str:
+        now = _now()
+        return now.strftime("%Y-%m-01" if self.period == "month" else "%Y-%m-%d")
 
 
 def _now() -> datetime:
@@ -53,14 +70,16 @@ def _store(conn, query_key: str, jobs: list[Job]) -> None:
     now = _now().isoformat(timespec="seconds")
     conn.executemany(
         """INSERT INTO job_pool (job_key, source, source_id, title, company, location, url, description,
-                                 salary, posted, remote, fetched_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                                 salary, posted, remote, fetched_at, first_seen)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(job_key) DO UPDATE SET title=excluded.title, company=excluded.company,
              location=excluded.location, url=excluded.url, description=excluded.description,
              salary=excluded.salary, posted=excluded.posted, remote=excluded.remote,
-             fetched_at=excluded.fetched_at""",
+             fetched_at=excluded.fetched_at,
+             tagged=CASE WHEN job_pool.description IS excluded.description AND job_pool.title IS excluded.title
+                         THEN job_pool.tagged ELSE 0 END""",
         [(j.key, j.source, j.source_id, j.title, j.company, j.location, j.url, j.description, j.salary,
-          j.posted, int(j.remote), now) for j in jobs],
+          j.posted, int(j.remote), now, now) for j in jobs],
     )
     conn.execute(
         """INSERT INTO fetch_cache (query_key, fetched_at, job_keys) VALUES (?,?,?)
@@ -77,7 +96,38 @@ def prune(conn) -> None:
     conn.commit()
 
 
-def collect(conn, queries: list[Query]) -> CollectResult:
+def _run_counted(q: Query) -> tuple[list[Job], int]:
+    reset_calls()
+    try:
+        return q.run(), calls_made()
+    except Exception as e:  # noqa: BLE001 - re-raised with the call count attached
+        e.calls = calls_made()  # type: ignore[attr-defined]
+        raise
+
+
+def _within_quota(conn, stale: list[Query], quotas: dict[str, Quota], res: CollectResult) -> list[Query]:
+    """Drop queries that could push a limited API over its quota (they fall back to the cached copy)."""
+    left = {src: q.limit - db.source_calls(conn, src, q.since()) for src, q in quotas.items() if q.limit > 0}
+    keep, skipped = [], {}
+    for q in stale:
+        if q.source in left:
+            need = MAX_CALLS_PER_QUERY.get(q.source, 1)
+            if left[q.source] < need:
+                skipped[q.source] = skipped.get(q.source, 0) + 1
+                continue
+            left[q.source] -= need
+        keep.append(q)
+    for src, n in skipped.items():
+        quota = quotas[src]
+        when = "next month" if quota.period == "month" else "tomorrow"
+        res.notes.append(f"{SOURCE_NAMES.get(src, src)}: {n} search{'es' if n > 1 else ''} skipped, the "
+                         f"{'monthly' if quota.period == 'month' else 'daily'} limit of {quota.limit} requests is "
+                         f"used up (resets {when}). Older results are used where available.")
+        db.record_source_usage(conn, src, skipped=n)
+    return keep
+
+
+def collect(conn, queries: list[Query], quotas: dict[str, Quota] | None = None) -> CollectResult:
     res = CollectResult()
     cached: dict[str, list[str]] = {}
     stale: list[Query] = []
@@ -96,27 +146,42 @@ def collect(conn, queries: list[Query]) -> CollectResult:
         if q.key not in stale_keys:
             keys.update(dict.fromkeys(cached[q.key]))
 
+    if quotas:
+        allowed = _within_quota(conn, stale, quotas, res)
+        for q in stale:
+            if q not in allowed:
+                keys.update(dict.fromkeys(cached.get(q.key, [])))
+        stale = allowed
+
     if stale:
+        usage: dict[str, list[int]] = {}  # source -> [calls, jobs, errors]
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
-            futures = [(q, ex.submit(q.run)) for q in stale]
+            futures = [(q, ex.submit(_run_counted, q)) for q in stale]
             for q, fut in futures:
+                u = usage.setdefault(q.source, [0, 0, 0])
                 try:
-                    jobs = fut.result()
-                except (requests.RequestException, ValueError, KeyError) as e:  # network, bad JSON/XML
-                    log.warning("[%s] failed: %s", q.key, e)
+                    jobs, calls = fut.result()
+                except Exception as e:  # noqa: BLE001 - one broken source must not stop the run
+                    if isinstance(e, (requests.RequestException, ValueError, KeyError)):  # network, bad JSON/XML
+                        log.warning("[%s] failed: %s", q.key, e)
+                    else:
+                        log.exception("[%s] failed", q.key)
                     res.errors.append(f"{q.key}: {_short(e)}")
                     keys.update(dict.fromkeys(cached.get(q.key, [])))  # fall back to the old copy
-                    continue
-                except Exception as e:  # noqa: BLE001 - one broken source must not stop the run
-                    log.exception("[%s] failed", q.key)
-                    res.errors.append(f"{q.key}: {_short(e)}")
-                    keys.update(dict.fromkeys(cached.get(q.key, [])))
+                    u[0] += getattr(e, "calls", 1)
+                    u[2] += 1
                     continue
                 jobs = list({j.key: j for j in jobs if j.source_id}.values())
                 _store(conn, q.key, jobs)
                 res.fetched_queries += 1
                 keys.update(dict.fromkeys(j.key for j in jobs))
+                u[0] += calls
+                u[1] += len(jobs)
+        for src, (calls, n, errs) in usage.items():
+            db.record_source_usage(conn, src, calls=calls, jobs=n, errors=errs)
         prune(conn)
+        from .market import tag_pool  # read new posts' skills now, so resume scores never wait for it
+        tag_pool(conn)
 
     res.jobs = _load(conn, list(keys))
     return res

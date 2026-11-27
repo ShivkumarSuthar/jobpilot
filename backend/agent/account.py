@@ -1,9 +1,10 @@
 """User accounts and per-user settings (config, resume, encrypted API keys)."""
 from __future__ import annotations
 
+import os
+
 import json
 import logging
-import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -58,17 +59,19 @@ def signup(conn, email: str, name: str, password: str) -> int:
         raise AccountError("An account with this email already exists. Log in instead.")
 
     first_user = db.count_users(conn) == 0
-    owner = (os.getenv("ADMIN_EMAIL") or "").strip().lower()
-    if first_user and owner and email != owner:
-        # Personal setup: only the owner's email may create the first (admin) account.
-        raise AccountError("This JobPilot is private. Sign up with the owner's email address.")
-    if not first_user and not platform_settings.settings(conn)["signup_open"]:
+    # Who becomes the admin: with ADMIN_EMAIL set (recommended on a public server), only that address, and only
+    # while there's no admin yet; otherwise the first account, which is fine on your own machine but lets a
+    # stranger who signs up first on a fresh public server take over.
+    admin_email = (os.getenv("ADMIN_EMAIL") or "").strip().lower()
+    no_admin = not conn.execute("SELECT 1 FROM users WHERE role = 'admin'").fetchone()
+    make_admin = (email == admin_email and no_admin) if admin_email else first_user
+    if not make_admin and not platform_settings.settings(conn)["signup_open"]:
         raise AccountError("New signups are closed. Ask the admin for access.")
     uid = db.create_user(conn, email, name, security.hash_password(password), default_config(name.strip()),
-                         role="admin" if first_user else "user", email_verified=first_user)
-    if first_user:
+                         role="admin" if make_admin else "user", email_verified=make_admin)
+    if first_user and make_admin:
         _import_legacy_single_user_data(conn, uid)
-    else:
+    elif not make_admin:
         send_verification(conn, uid)
     return uid
 
@@ -81,6 +84,45 @@ def login(conn, email: str, password: str) -> int:
     if user["disabled"]:
         raise AccountError("This account is disabled. Contact the admin.")
     return user["id"]
+
+
+def delete_account(conn, user_id: int, password: str) -> None:
+    """Delete the user and everything stored for them (jobs, documents, resume, keys, usage, reports).
+    Shared, non-personal data stays: the job pool and saved recruiter search results."""
+    user = conn.execute("SELECT role, password_hash FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not user or not security.verify_password(password, user["password_hash"]):
+        raise AccountError("Wrong password.")
+    if user["role"] == "admin" and db.count_admins(conn) <= 1 and db.count_users(conn) > 1:
+        raise AccountError("You are the only admin. Make another user an admin first (Admin page), "
+                           "then delete your account.")
+    conn.execute("DELETE FROM users WHERE id = ?", (user_id,))  # the rest cascades (foreign keys)
+    conn.commit()
+
+
+def export_data(conn, user_id: int) -> dict:
+    """Everything stored about this user, as JSON. API keys are not included (only whether one is saved)."""
+    def rows(q):
+        return [dict(r) for r in conn.execute(q, (user_id,))]
+
+    user = dict(db.user_by_id(conn, user_id))
+    for k in ("password_hash", "session_epoch"):
+        user.pop(k, None)
+    s = dict(db.settings(conn, user_id) or {})
+    keys = {k: bool(s.pop(k, None)) for k in ("anthropic_key", "gemini_key", "adzuna_app_id", "adzuna_app_key")}
+    return {
+        "exported_at": datetime.now().isoformat(timespec="seconds"),
+        "account": user,
+        "settings": s,
+        "api_keys_saved": keys,
+        "jobs": rows("SELECT * FROM jobs WHERE user_id = ? ORDER BY id"),
+        "usage": rows("SELECT kind, billing, provider, model, calls, input_tokens, output_tokens, cost_usd, created_at "
+                      "FROM usage WHERE user_id = ? ORDER BY id"),
+        "job_reports": rows("SELECT job_key, reason, created_at FROM job_reports WHERE user_id = ?"),
+        "resume_scores": rows("SELECT at, total, parts, role, years, sample FROM resume_scores WHERE user_id = ? ORDER BY id"),
+        "payments": rows("SELECT order_id, payment_id, amount_paise, days, status, created_at, paid_at FROM payments "
+                         "WHERE user_id = ? ORDER BY id"),
+        "alert_emails": rows("SELECT received_at, subject, found, added FROM alert_inbox WHERE user_id = ? ORDER BY id"),
+    }
 
 
 def context(conn, user_id: int) -> UserContext:

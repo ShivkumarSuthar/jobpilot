@@ -5,21 +5,20 @@ profile:
   experience_years: null   # unknown until the user sets it; the AI then judges from the resume
   min_salary_lpa: null
   notes: ""
+  colleges: []         # for the referral finder: people from your college at a company
+  past_companies: []   # ...and your former colleagues there
 
 search:
-  # Tuned for a React / Next.js frontend developer. Change anything in Settings.
-  keywords: ["react", "frontend", "next.js"]
-  locations: ["Jaipur", "Bangalore", "Pune", "Noida", "Gurgaon", "Hyderabad"]
+  keywords: ["react", "frontend", "full stack"]
+  locations: ["Bangalore", "Pune", "Hyderabad"]
   remote_ok: true
-  title_must_include: ["react", "next.js", "nextjs", "frontend", "front-end", "front end", "ui developer",
-                       "ui engineer", "javascript", "typescript", "full stack", "full-stack", "fullstack",
-                       "mern", "web developer", "software engineer", "software developer", "sde"]
-  title_exclude: ["lead", "principal", "staff", "manager", "director", "head of", "intern", "sales",
-                  "architect", "java ", ".net", "php", "salesforce", "qa ", "test engineer"]
-  skills: ["react", "next.js", "typescript", "javascript", "redux", "tailwind", "html", "css", "rest", "git"]
+  title_must_include: ["react", "frontend", "front-end", "full stack", "full-stack", "fullstack",
+                       "javascript", "typescript", "node", "web developer", "software engineer",
+                       "software developer", "python", "backend"]
+  title_exclude: ["lead", "principal", "staff", "manager", "director", "head of", "intern", "sales", "architect"]
+  skills: ["javascript", "typescript", "react", "node.js", "sql", "git", "html", "css", "rest"]
   remote_allowed_regions: ["worldwide", "anywhere", "india", "asia", "apac"]
   max_job_age_days: 14
-  seniority_filter: true   # hide jobs above your experience (set profile.experience_years)
 
 sources:
   # Remote job boards (free, no key)
@@ -33,9 +32,10 @@ sources:
   adzuna:
     enabled: true
     country: "in"
-  jooble: true
+  jooble: false             # off: for Indian city searches it returns 0 jobs, or country-wide jobs marked only
+                            # "India" that the city filter can't use (tested Nov 2026). Turn on for country-wide search.
   jsearch: true             # Google for Jobs: LinkedIn, Indeed, Glassdoor... (paid key, cached 24h)
-  # Company career pages (free). company_list adds ~30 companies with open roles in India.
+  # Company career pages (free). company_list adds 29 companies with open roles in India.
   company_list: true
   greenhouse_companies: []
   lever_companies: []

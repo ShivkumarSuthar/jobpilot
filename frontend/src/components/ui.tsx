@@ -51,22 +51,24 @@ export function SectionTitle({ icon, children, aside }: { icon?: ReactNode; chil
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "soft";
 type Size = "sm" | "md" | "lg";
 
+// Pressable buttons ("btn-press" in globals.css): thick outline + solid shadow underneath;
+// hover sinks the button a little, click presses it fully down. Ghost buttons stay flat (text links).
 const VARIANTS: Record<Variant, string> = {
-  primary: "gradient-accent text-white shadow-sm shadow-indigo-500/25 hover:brightness-110",
-  secondary: "border border-border bg-surface text-foreground hover:bg-surface-2",
-  soft: "bg-accent-soft text-accent hover:brightness-95 dark:hover:brightness-125",
-  ghost: "text-muted hover:bg-surface-2 hover:text-foreground",
-  danger: "border border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400",
+  primary: "btn-press btn-press-fill font-bold",
+  secondary: "btn-press font-semibold",
+  soft: "btn-press btn-press-fill font-semibold",
+  ghost: "font-medium text-muted hover:bg-surface-2 hover:text-foreground active:translate-y-px",
+  danger: "btn-press font-semibold",
 };
 
 const SIZES: Record<Size, string> = {
-  sm: "h-8 px-3 text-xs rounded-lg",
+  sm: "h-8 px-3 text-xs rounded-lg btn-press-sm",
   md: "h-10 px-4 text-sm rounded-xl",
   lg: "h-12 px-6 text-[15px] rounded-xl",
 };
 
 export function buttonClass(variant: Variant = "secondary", size: Size = "md", className = "") {
-  return `focus-ring inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap transition-all active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 ${VARIANTS[variant]} ${SIZES[size]} ${className}`;
+  return `focus-ring inline-flex items-center justify-center gap-2 whitespace-nowrap disabled:pointer-events-none disabled:opacity-50 ${VARIANTS[variant]} ${SIZES[size]} ${className}`;
 }
 
 export function Button({
@@ -95,8 +97,9 @@ export function Chip({
   tone?: "good" | "bad" | "neutral" | "accent";
 }) {
   const tones = {
-    good: "bg-emerald-500/10 text-emerald-700 ring-emerald-500/20 dark:text-emerald-300",
-    bad: "bg-amber-500/10 text-amber-700 ring-amber-500/20 dark:text-amber-300",
+    // Black and white only: "good" is solid, "bad" is a dashed outline (plus the ✓ / ✕ icons callers add).
+    good: "bg-surface-2 text-foreground ring-border",
+    bad: "bg-transparent text-muted ring-0 border border-dashed border-border",
     accent: "bg-accent-soft text-accent ring-accent/20",
     neutral: "bg-surface-2 text-muted ring-border",
   };
@@ -108,10 +111,11 @@ export function Chip({
 }
 
 function scoreColor(score: number) {
-  if (score >= 85) return { stroke: "#10b981", text: "text-emerald-600 dark:text-emerald-400", label: "Strong" };
-  if (score >= 65) return { stroke: "#6366f1", text: "text-indigo-600 dark:text-indigo-400", label: "Good" };
-  if (score >= 40) return { stroke: "#f59e0b", text: "text-amber-600 dark:text-amber-400", label: "Weak" };
-  return { stroke: "#94a3b8", text: "text-muted", label: "Low" };
+  // Black and white only: a better match draws a darker (light mode) / brighter (dark mode) ring.
+  if (score >= 85) return { stroke: "var(--foreground)", text: "text-foreground", label: "Strong" };
+  if (score >= 65) return { stroke: "#737373", text: "text-foreground", label: "Good" };
+  if (score >= 40) return { stroke: "#a3a3a3", text: "text-muted", label: "Weak" };
+  return { stroke: "var(--muted)", text: "text-muted", label: "Low" };
 }
 
 export function ScoreRing({ score, size = 56 }: { score: number | null; size?: number }) {
@@ -123,9 +127,11 @@ export function ScoreRing({ score, size = 56 }: { score: number | null; size?: n
       <div
         className="flex shrink-0 items-center justify-center rounded-full border-2 border-dashed border-border text-[10px] font-medium text-muted"
         style={{ width: size, height: size }}
-        title="Not scored yet"
+        title="Not scored by AI yet"
+        aria-label="Not scored yet"
       >
-        NEW
+        {/* Not "NEW": that reads like a status, and the job may already be applied. */}
+        <span className="text-center leading-tight">{size >= 80 ? "NOT SCORED" : "—"}</span>
       </div>
     );
   }
@@ -155,15 +161,6 @@ export function ScoreRing({ score, size = 56 }: { score: number | null; size?: n
   );
 }
 
-const AVATAR_COLORS = [
-  "from-indigo-500 to-violet-500",
-  "from-sky-500 to-cyan-500",
-  "from-emerald-500 to-teal-500",
-  "from-amber-500 to-orange-500",
-  "from-rose-500 to-pink-500",
-  "from-fuchsia-500 to-purple-500",
-];
-
 export function CompanyAvatar({ name, size = 40 }: { name: string; size?: number }) {
   const clean = (name || "?").trim();
   const initials = clean
@@ -171,10 +168,9 @@ export function CompanyAvatar({ name, size = 40 }: { name: string; size?: number
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase() ?? "")
     .join("");
-  const hash = [...clean].reduce((a, ch) => a + ch.charCodeAt(0), 0);
   return (
     <div
-      className={`flex shrink-0 items-center justify-center rounded-xl bg-gradient-to-br font-semibold text-white ${AVATAR_COLORS[hash % AVATAR_COLORS.length]}`}
+      className="flex shrink-0 items-center justify-center rounded-xl bg-foreground font-semibold text-background"
       style={{ width: size, height: size, fontSize: size * 0.36 }}
       aria-hidden
     >
@@ -184,13 +180,13 @@ export function CompanyAvatar({ name, size = 40 }: { name: string; size?: number
 }
 
 const STATUS_STYLE: Record<JobStatus, { dot: string; cls: string }> = {
-  new: { dot: "bg-slate-400", cls: "bg-surface-2 text-muted" },
-  shortlisted: { dot: "bg-indigo-500", cls: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300" },
-  skipped: { dot: "bg-slate-400", cls: "bg-surface-2 text-muted" },
-  applied: { dot: "bg-sky-500", cls: "bg-sky-500/10 text-sky-700 dark:text-sky-300" },
-  interview: { dot: "bg-emerald-500", cls: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" },
-  rejected: { dot: "bg-rose-500", cls: "bg-rose-500/10 text-rose-700 dark:text-rose-300" },
-  offer: { dot: "bg-amber-500", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
+  new: { dot: "bg-neutral-400", cls: "bg-surface-2 text-muted" },
+  shortlisted: { dot: "bg-neutral-500", cls: "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300" },
+  skipped: { dot: "bg-neutral-400", cls: "bg-surface-2 text-muted" },
+  applied: { dot: "bg-neutral-500", cls: "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300" },
+  interview: { dot: "bg-neutral-500", cls: "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300" },
+  rejected: { dot: "bg-neutral-500", cls: "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300" },
+  offer: { dot: "bg-neutral-500", cls: "bg-neutral-500/15 text-neutral-700 dark:text-neutral-300" },
 };
 
 export function StatusBadge({ status }: { status: JobStatus }) {
@@ -207,7 +203,7 @@ export function StatusBadge({ status }: { status: JobStatus }) {
 export function ErrorBox({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <div className="flex items-start gap-3 rounded-xl border border-rose-500/25 bg-rose-500/5 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">
+    <div className="flex items-start gap-3 rounded-xl border border-neutral-500/25 bg-neutral-500/5 px-4 py-3 text-sm text-neutral-700 dark:text-neutral-300">
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
       <span>{message}</span>
     </div>

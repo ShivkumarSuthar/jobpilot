@@ -1,11 +1,9 @@
 # JobPilot: Job Hunting AI Agent
 
-A personal AI job-hunting agent that runs on your own computer. It finds jobs, filters out the
-ones that don't fit (wrong role, wrong city, too senior, duplicates), ranks the rest against your
-resume with AI, writes tailored cover letters on request, and tracks your applications.
-
-It is set up as a **personal tool**: your account is the admin, and new sign-ups are closed.
-(Multi-user features still exist - you can open sign-ups in Admin - but they are off by default.)
+A multi-user web app with an AI agent that finds jobs, filters and ranks them against each user's
+resume, writes tailored cover letters on request, and tracks applications.
+It runs like a small SaaS: an **admin** can supply shared API keys (the admin pays, with daily
+limits per user), and any user can still add their **own key** for unlimited use.
 
 ```
 frontend/  Next.js 15 + React 19 + Tailwind web app   (http://localhost:3000)
@@ -72,21 +70,6 @@ every active user, one after another, and emails each user their good new matche
 - Set `SMTP_*` and `APP_URL` in `backend/.env`. Without SMTP, emails are printed in the server log
   and verification is not enforced.
 
-## How jobs are filtered (free, before any AI)
-
-Every run says what it removed and why, e.g. `3840 not your role, 334 wrong location, 62 too senior,
-23 mobile roles, 11 too few of your skills, 4 duplicates`.
-
-| Check | What it does |
-|---|---|
-| Role | Title must contain one of your role words (Settings → What to search) |
-| Excluded titles | Drops lead / manager / Java / PHP ... titles you excluded |
-| Mobile roles | React Native, Android, iOS, Flutter jobs are dropped unless your skills include mobile |
-| Location | Your cities (with spelling aliases like Bengaluru/Bangalore), or remote jobs open to India/Asia/worldwide |
-| **Seniority** | Uses **Profile → Experience**. Drops titles above your level (Senior/Sr/SDE3/Staff when you have under 5 years) and jobs asking for more than your years + 1 ("7+ years of experience"). Turn off with "Hide jobs above my experience" |
-| Skills | Enough of your skills must appear; generic titles ("Software Engineer") need one more |
-| Duplicates | The same job on several boards is kept once ("Photon Interactive UK Limited" = "Photon"); the company's own board is preferred |
-
 ## Job sources
 
 | Source | Covers | Key |
@@ -96,7 +79,7 @@ Every run says what it removed and why, e.g. `3840 not your role, 334 wrong loca
 | Adzuna | Jobs in Indian cities | free key |
 | Jooble | Aggregator, Indian cities | free key (request at jooble.org/api/about) |
 | JSearch (Google for Jobs) | LinkedIn, Indeed, Glassdoor and other public job sites indexed by Google | paid (RapidAPI); capped at 6 searches per run, cached 24h |
-| Greenhouse, Lever, Ashby, Recruitee | Company career pages; a built-in list of 31 companies that had open roles in India when it was made (Nov 2026), plus any the user adds | none |
+| Greenhouse, Lever, Ashby, Recruitee | Company career pages; a built-in list of 29 companies with open roles in India (re-checked live 27 Nov 2026), plus any the user adds. Most big Indian startups are not on these boards; their jobs come through JSearch | none |
 
 **Shared job pool:** each search (e.g. "react" in "Pune", or one company's board) is fetched once
 and cached (12h, or 24h for paid sources), then reused by every user. API cost stays flat as users
@@ -134,49 +117,27 @@ Every run shows its exact cost on the dashboard.
 
 ## Quick start
 
-**Daily use:** double-click `start.bat`. It installs everything on first run, builds the app
-(about a minute), starts it, and opens http://localhost:3000. Pages open instantly in this mode.
+**Easiest:** double-click `start.bat` (Windows) or run `./start.sh` (Linux/macOS). It installs
+everything on first run, starts the backend and frontend together, and opens http://localhost:3000.
 
-**From a terminal** (project root):
+**From a terminal** (project root, any OS):
 
 ```bash
 npm run setup     # first time only: installs Python + Node packages
-npm start         # fast mode for daily use (builds, then runs)
-npm run dev       # developer mode: auto-reloads while editing code, pages compile on first visit
+npm run dev       # starts backend (port 8000) + frontend (port 3000) together
 ```
 
-Then:
-1. Open http://localhost:3000 and **create your account** (the first account is the admin; after that sign-ups are closed).
-2. **Settings → Profile:** set your **years of experience** (needed to hide too-senior jobs).
-3. **Settings → Resume:** upload your resume.
-4. **Settings → API keys:** add a free **Gemini** key (AI scoring) and free **Adzuna** keys (jobs in Indian cities such as Jaipur).
-   For Jooble (more Indian city jobs), add its free key under **Admin → Platform API keys**.
-5. **Dashboard → Find jobs now.**
-
-Press `Ctrl+C` once to stop. Both servers listen on `127.0.0.1` only, so nobody else on your Wi-Fi can open the app.
+Open http://localhost:3000 and create an account (the first one is the admin). Add platform keys
+under **Admin**, or your own keys under **Settings**, and upload your resume.
+Press `Ctrl+C` once to stop both servers.
 
 | Command | What it does |
 |---|---|
-| `npm start` | Fast mode: build + run backend and frontend |
-| `npm run dev` | Developer mode with auto-reload |
+| `npm run dev` | Backend + frontend together |
+| `npm run dev:api` / `npm run dev:web` | Only one of them |
 | `npm run dev:api:watch` | Backend with auto-reload while editing Python |
-| `npm test` | Backend tests + frontend typecheck + lint |
-| `npm run backup` / `npm run backup:list` | Back up now / list backups |
-| `npm run restore -- <backup-name>` | Restore a backup (stop the app first) |
+| `npm test` | Backend tests + frontend lint |
 | `npm run agent -- --email you@x.com run` | CLI run for an existing account |
-
-If a port is busy, `npm start` / `npm run dev` stop with a message saying which one and how to free it.
-
-## Backups
-
-Your account, settings, encrypted keys and jobs live in `backend/data/`. Copies are kept in
-`backend/backups/` (outside `data/`, so deleting `data/` doesn't delete them):
-
-- automatically when the server starts and once a day (newest 14 kept),
-- or any time with `npm run backup`.
-
-Each backup includes `secret.key`; without it, saved API keys cannot be decrypted.
-To restore: stop the app, `npm run backup:list`, then `npm run restore -- backup-20261126-213000-daily`.
 
 The first account created inherits search settings and the resume from the old single-user
 setup (`backend/config.yaml`, `backend/resume.*`) if those files exist.
@@ -192,15 +153,12 @@ setup (`backend/config.yaml`, `backend/resume.*`) if those files exist.
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | empty | Outgoing email |
 | `APP_URL` | `http://localhost:3000` | Public web address used in email links |
 | `JOBPILOT_SCHEDULER` | `on` | `off` disables the daily automatic search in this process |
-| `ADMIN_EMAIL` | empty | If set, only this email can create the first (admin) account |
-| `JOBPILOT_BACKUP` | `on` | `off` disables automatic backups |
-| `JOBPILOT_BACKUP_DIR` | `backend/backups` | Where backups are written |
 
 ## Tests
 
 ```powershell
-npm test                      # backend pytest + frontend typecheck + lint
-cd frontend; npm run build    # production build (goes to .next-prod, separate from dev's .next)
+npm test                      # backend pytest (84 tests) + frontend lint
+cd frontend; npm run build    # production build
 ```
 
 ## Project layout
@@ -221,8 +179,7 @@ backend/
     runs.py        one run at a time per user (web + scheduler)
     scheduler.py   daily automatic search + match emails
     mailer.py      SMTP email (logs emails when SMTP is not set)
-    prefilter.py   free filtering: role, location, seniority, skills, duplicates
-    backup.py      database + secret backups and restore
+    prefilter.py   free rule-based filtering (with city aliases)
     scorer.py      AI fit score (structured JSON output)
     writer.py      AI application kit
     llm.py         Claude client wrapper + cost tracking
@@ -241,7 +198,36 @@ frontend/src/
 
 ## Deploying for other people
 
-Running this on the internet (not just your laptop) needs a few more steps: HTTPS with
-`COOKIE_SECURE=true`, a fixed `APP_SECRET`, backups of the database, a spend limit in the
-Anthropic Console, SMTP for email, and `APP_URL` set to the public address. Postgres instead of
-SQLite and payments are not built yet.
+**Quickest way: [DEPLOY.md](DEPLOY.md)**: Docker Compose with automatic HTTPS (Caddy) and daily backups, one command on a fresh server. The checklist below explains what that setup takes care of, for other ways of hosting.
+
+Checklist before real users sign up:
+
+1. **HTTPS in front.** Put Caddy or nginx in front of the Next.js server (port 3000 / 8001). It must
+   add the visitor's address to `X-Forwarded-For`, so login rate limits work per visitor:
+   - Caddy: `reverse_proxy localhost:3000` (adds the header by default).
+   - nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`
+
+   The backend (port 8000) should only listen on localhost (`--host 127.0.0.1`, the default); it
+   trusts `X-Forwarded-For` only from local / private addresses.
+2. **`backend/.env`:** `COOKIE_SECURE=true`, `APP_URL=https://your-domain`, and a fixed
+   `APP_SECRET` (e.g. `python -c "import secrets; print(secrets.token_urlsafe(48))"`). Keep a copy of
+   the secret somewhere safe: without it, saved API keys can't be decrypted and everyone is logged out.
+3. **Email:** fill in `SMTP_*` so password reset and email confirmation work.
+4. **One backend process.** Run uvicorn with a single worker (run progress is kept in memory).
+   Fine for hundreds of users; beyond that, move to Postgres and a shared store.
+5. **Daily backups** (consistent copy while the app runs, old copies pruned):
+
+   ```bash
+   npm run backup                                    # -> backend/data/backups/
+   # cron, every night at 02:30, keep 14 days, copy to another disk:
+   30 2 * * * cd /path/to/jobpilot-main/backend && .venv/bin/python -m agent.backup --dest /mnt/backups/jobpilot --keep 14
+   ```
+
+   Store `APP_SECRET` separately from the backups.
+6. **Admin panel:** add platform keys, set daily limits, and fill in **Site operator name** and
+   **Privacy contact email** (shown on `/privacy` and `/terms`).
+7. **Spend limit** in the Anthropic Console / Google AI Studio.
+
+Users can download all their data and delete their account in **Settings → Your data**. The
+Privacy Policy (`frontend/src/app/privacy/page.tsx`) describes what the code stores and sends;
+update it if that changes. Payments are not built yet.

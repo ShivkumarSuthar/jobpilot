@@ -14,8 +14,12 @@ SCORE_SCHEMA = {
         "matching_skills": {"type": "array", "items": {"type": "string"}},
         "missing_skills": {"type": "array", "items": {"type": "string"}},
         "reason": {"type": "string", "description": "1-2 sentence explanation"},
+        "red_flags": {
+            "type": "array", "items": {"type": "string"},
+            "description": "Concrete signs this post may be a scam or not a real opening; empty if none",
+        },
     },
-    "required": ["score", "verdict", "matching_skills", "missing_skills", "reason"],
+    "required": ["score", "verdict", "matching_skills", "missing_skills", "reason", "red_flags"],
     "additionalProperties": False,
 }
 
@@ -45,7 +49,14 @@ Scoring guide:
 - 40-64 weak: several required skills missing or experience level clearly off.
 - 0-39 no: different field, far more seniority required, or a deal-breaker (location, visa, language).
 Be honest and strict: an inflated score wastes the candidate's time.
-List only skills the job actually asks for. Keep the reason short and specific."""
+List only skills the job actually asks for. Keep the reason short and specific.
+
+red_flags: also check whether the post looks like fake hiring. Add a short phrase (max 12 words) for each
+concrete sign you can point to in the text, for example: asks the applicant to pay any fee or deposit;
+contact only via WhatsApp/Telegram or a personal email; asks for bank details, ID or OTP before an interview;
+pay far above normal for the work with no skills needed; no real duties described; says it collects CVs for
+future openings rather than one specific role. Do not flag a post just because it is short, informal or
+from a small company. Most real posts have no red flags: return an empty list then."""
 
 
 def format_job(row, max_chars: int) -> str:
@@ -68,4 +79,6 @@ def score_job(llm, model: str, cfg: dict, system_prompt: str, row) -> dict:
         schema=SCORE_SCHEMA,
     )
     result["score"] = max(0, min(100, int(result["score"])))
+    flags = result.get("red_flags") or []
+    result["red_flags"] = [str(f).strip()[:120] for f in flags if str(f).strip()][:5]
     return result

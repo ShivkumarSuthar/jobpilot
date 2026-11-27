@@ -1,0 +1,148 @@
+# Deploying JobPilot
+
+One server, one command: the API, the web app, HTTPS (Caddy, automatic certificates) and daily database backups,
+all in Docker. Tested end to end with `docker compose` (HTTPS, security headers, secure login cookie, backups).
+
+## What you need
+
+- A Linux server (Ubuntu 22.04/24.04) with **2 GB RAM**, 1-2 CPUs, 25 GB disk. Enough for a few hundred users.
+- A **domain** with an `A` record pointing at the server's IP (and `www` too, if you want it).
+- Ports **80** and **443** open in the server's firewall.
+- An **SMTP** account for email (password reset, verification, daily digests): Brevo, Resend, Amazon SES or
+  a Gmail app password for a small beta.
+
+## 1. Install Docker on the server
+
+```bash
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER   # log out and back in after this
+```
+
+## 2. Put the code on the server and configure it
+
+Copy the project folder to the server (for example to `/opt/jobpilot`), then:
+
+```bash
+cd /opt/jobpilot
+cp backend/.env.example backend/.env
+cp deploy/.env.example deploy/.env
+```
+
+Edit **`deploy/.env`**: `DOMAIN` (e.g. `jobpilot.in`) and `ACME_EMAIL`.
+
+Edit **`backend/.env`**:
+
+| Setting | Value |
+|---|---|
+| `ADMIN_EMAIL` | Your email. Only this address can become the admin. |
+| `APP_SECRET` | Run `openssl rand -hex 32` and paste the result. **Save a copy somewhere off the server**: backups can't be decrypted without it. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | From your email provider. |
+| `PLATFORM_*` keys | Optional here: you can add them later in the admin panel. |
+
+`COOKIE_SECURE`, `APP_URL` and the data folder are set by `docker-compose.yml`; leave them.
+
+## 3. Start it
+
+```bash
+docker compose --env-file deploy/.env up -d --build
+docker compose ps          # all services "Up", backend "healthy"
+```
+
+Open `https://your-domain`. The first start takes a minute while Caddy gets the certificate.
+
+**Sign up with the `ADMIN_EMAIL` address**: that account becomes the admin. (Without `ADMIN_EMAIL`, the first account to sign up becomes admin, so sign up immediately.)
+
+## 4. In the admin panel
+
+1. **Platform API keys**: Claude or Gemini (AI matching), JSearch, Adzuna, Serper. Set a monthly spend limit in
+   the Anthropic console.
+2. **Platform settings**: your name or company as the site operator, a privacy contact email, daily limits,
+   and the JSearch/Adzuna request limits that match your plans.
+3. Check **Job sources** after the first daily search (7:00 server time) to see that every source returns jobs.
+
+## 5. Monitoring
+
+- **Uptime**: add `https://your-domain/api/health` to a free uptime monitor (UptimeRobot, Better Stack).
+  It answers 200 when the app and database work.
+- **Errors**: unexpected errors appear under Admin → Errors, and admins get an email for each new one.
+- **Logs**: `docker compose logs -f backend` (or `frontend`, `caddy`, `backup`).
+
+## 6. Backups
+
+The `backup` service writes a checked copy of the database to `./backups` every day and keeps 14 days.
+A server can die with its disk, so **copy `./backups` off the server** regularly, for example:
+
+```bash
+# from your own computer, daily (cron) or weekly
+rsync -az user@server:/opt/jobpilot/backups/ ~/jobpilot-backups/
+```
+
+Restore (stops the app for a minute):
+
+```bash
+docker compose stop backend backup
+docker run --rm -v jobpilot_jobpilot-data:/data -v "$PWD/backups":/b alpine \
+  sh -c 'cp /b/app-YYYYmmdd-HHMMSS.db /data/app.db && rm -f /data/app.db-wal /data/app.db-shm && chown 10001 /data/app.db'
+docker compose start backend backup
+```
+
+(The volume name is `<folder name>_jobpilot-data`; `docker volume ls` shows it.)
+
+## 7. Updating
+
+```bash
+cd /opt/jobpilot
+# replace the code with the new version, then:
+docker compose --env-file deploy/.env up -d --build
+```
+
+Database changes are applied automatically when the API starts. Run the tests before deploying
+(`npm test` on your machine).
+
+## Payments: the Pro pass (optional)
+
+Users get a free plan with daily limits; Pro (one payment, default ₹199 for 30 days, no auto-renewal) raises them.
+
+1. Create a Razorpay account and complete KYC (Razorpay checks that your site shows Terms, Privacy, a refund
+   policy, contact details and prices: JobPilot's Terms page shows the Pro section once payments are on).
+2. Admin → Platform API keys → **Razorpay keys**: start with **test** keys (`rzp_test_...`) and pay with
+   Razorpay's test cards/UPI to try it; switch to **live** keys after activation.
+3. Razorpay dashboard → Webhooks → add `https://your-domain/api/billing/webhook`, event **order.paid**, with a
+   secret; put the same secret in `backend/.env` as `RAZORPAY_WEBHOOK_SECRET` and restart. (This activates Pro
+   even if the user closes the tab right after paying.)
+4. Admin → Platform settings: **Sell the Pro pass** → On; set the price, days, Pro limits and refund window.
+5. Payments and active Pro users show under Admin → Payments. "+30d Pro" on a user gives Pro for free.
+
+## Job-alert forwarding (optional)
+
+Users can always paste or upload alert emails. Automatic forwarding gives each user a private address
+(`alerts+<token>@your-domain`) that their Gmail forwards Naukri/LinkedIn/Indeed alerts to. You need an email
+service that receives mail for your domain and POSTs it to JobPilot. With **Cloudflare Email Routing** (free):
+
+1. Add your domain to Cloudflare and enable **Email Routing** (it sets the MX records).
+2. Create an **Email Worker** with this code, and set its variables `URL` = `https://your-domain/api/alerts/inbound`
+   and `SECRET` = a long random string:
+
+   ```js
+   export default {
+     async email(message, env) {
+       await fetch(env.URL, {
+         method: "POST",
+         headers: { "content-type": "message/rfc822", "x-inbound-secret": env.SECRET },
+         body: await new Response(message.raw).arrayBuffer(),
+       });
+     },
+   };
+   ```
+3. Route the **catch-all** address (or a rule matching `alerts+...`) to that worker.
+4. In `backend/.env`: `INBOUND_EMAIL_DOMAIN=your-domain` and `INBOUND_EMAIL_SECRET=` the same string. Restart.
+
+Mailgun (form posts) and Postmark (JSON) inbound webhooks work too: point them at the same URL with
+`?secret=...`. Gmail's forwarding-confirmation email arrives like any other, and its confirm link is shown to
+the user on the Job portals page.
+
+## Limits of this setup
+
+- One API process with SQLite: comfortable for a few hundred active users. Beyond that, move to Postgres and
+  several workers (the scheduler and rate limits then need a shared store).
+- No content security policy header yet (Next.js inline scripts need a nonce setup first).

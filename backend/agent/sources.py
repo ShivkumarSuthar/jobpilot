@@ -10,6 +10,7 @@ from __future__ import annotations
 import html
 import logging
 import re
+import threading
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -26,32 +27,17 @@ HEADERS = {"User-Agent": "job-hunting-agent/0.1"}
 # Paid aggregator: cap the queries per run (each one is a billed API call; results are cached 24h).
 JSEARCH_MAX_QUERIES = 6
 
-# Company job boards checked to have open roles in India (Nov 2026). Users can add more in Settings.
+# Company job boards checked live to have open roles in India (re-checked 27 Nov 2026). Users can add more
+# in Settings. Removed then: cloudflare, figma, spotify, zapier (0-2 India roles, none in tech). Added: inmobi,
+# mindtickle. Most big Indian names (Razorpay, Swiggy, Zomato, PhonePe, Flipkart, Postman...) are NOT on these
+# four boards; their jobs arrive through JSearch (LinkedIn/Naukri/Indeed via Google Jobs) instead.
 BUILTIN_COMPANIES: dict[str, list[str]] = {
-    "greenhouse": ["airbnb", "cloudflare", "coinbase", "databricks", "druva", "elastic", "figma", "gitlab",
-                   "groww", "hackerrank", "highradius", "mongodb", "okta", "rubrik", "samsara", "stripe",
-                   "toast", "twilio", "zscaler"],
-    "lever": ["cred", "fampay", "hevodata", "meesho", "mindtickle", "paytm", "pocketfm", "spotify", "zeta"],
-    "ashby": ["atlan", "cursor", "notion", "openai", "plane", "sarvam", "zapier"],
+    "greenhouse": ["airbnb", "coinbase", "databricks", "druva", "elastic", "gitlab", "groww", "hackerrank",
+                   "highradius", "inmobi", "mongodb", "okta", "rubrik", "samsara", "stripe", "twilio", "zscaler"],
+    "lever": ["cred", "fampay", "hevodata", "meesho", "mindtickle", "paytm", "zeta"],
+    "ashby": ["atlan", "notion", "openai", "plane", "sarvam"],
     "recruitee": [],
 }
-
-# Board slugs are lowercase ids ("highradius"); show people the real company name.
-COMPANY_NAMES = {
-    "airbnb": "Airbnb", "cloudflare": "Cloudflare", "coinbase": "Coinbase", "databricks": "Databricks",
-    "druva": "Druva", "elastic": "Elastic", "figma": "Figma", "gitlab": "GitLab", "groww": "Groww",
-    "hackerrank": "HackerRank", "highradius": "HighRadius", "mongodb": "MongoDB", "okta": "Okta",
-    "rubrik": "Rubrik", "samsara": "Samsara", "stripe": "Stripe", "toast": "Toast", "twilio": "Twilio",
-    "zscaler": "Zscaler", "cred": "CRED", "fampay": "FamPay", "hevodata": "Hevo Data", "meesho": "Meesho",
-    "mindtickle": "Mindtickle", "paytm": "Paytm", "pocketfm": "Pocket FM", "spotify": "Spotify",
-    "zeta": "Zeta", "atlan": "Atlan", "cursor": "Cursor", "notion": "Notion", "openai": "OpenAI",
-    "plane": "Plane", "sarvam": "Sarvam AI", "zapier": "Zapier",
-}
-
-
-def company_name(slug: str) -> str:
-    return COMPANY_NAMES.get(slug) or " ".join(w.capitalize() for w in re.split(r"[-_.]+", slug) if w)
-
 
 WWR_CATEGORIES = ["remote-full-stack-programming-jobs", "remote-back-end-programming-jobs",
                   "remote-front-end-programming-jobs", "remote-devops-sysadmin-jobs"]
@@ -129,7 +115,19 @@ def _epoch_iso(value) -> str:
         return ""
 
 
+_CALLS = threading.local()  # HTTP requests made by the current thread's query (for API quotas)
+
+
+def calls_made() -> int:
+    return getattr(_CALLS, "n", 0)
+
+
+def reset_calls() -> None:
+    _CALLS.n = 0
+
+
 def _get(url: str, **kw) -> requests.Response:
+    _CALLS.n = calls_made() + 1
     r = requests.get(url, headers={**HEADERS, **kw.pop("headers", {})}, timeout=TIMEOUT, **kw)
     r.raise_for_status()
     return r
@@ -235,14 +233,35 @@ def fetch_arbeitnow() -> list[Job]:
 
 
 # ================================================================== India / city search (keys)
+ADZUNA_PER_PAGE = 50
+ADZUNA_MAX_PAGES = 3  # newest first; a page is fetched only while the previous one was full (free plan has limits)
+
+
 def fetch_adzuna(kw: str, loc: str, country: str, app_id: str, app_key: str) -> list[Job]:
-    params = {"app_id": app_id, "app_key": app_key, "what": kw, "results_per_page": 50,
-              "max_days_old": 30, "content-type": "application/json"}
+    """Newest jobs first, up to ADZUNA_MAX_PAGES pages. One page used to miss most of a city's jobs
+    (e.g. 425 'react' jobs in Bangalore from the last 14 days, 50 fetched)."""
+    params = {"app_id": app_id, "app_key": app_key, "what": kw, "results_per_page": ADZUNA_PER_PAGE,
+              "max_days_old": 30, "sort_by": "date", "content-type": "application/json"}
     if loc:
         params["where"] = loc
-    r = _get(f"https://api.adzuna.com/v1/api/jobs/{country}/search/1", params=params)
-    out = []
-    for j in r.json().get("results", []):
+    results: list[dict] = []
+    for page in range(1, ADZUNA_MAX_PAGES + 1):
+        try:
+            r = _get(f"https://api.adzuna.com/v1/api/jobs/{country}/search/{page}", params=params)
+        except requests.RequestException:
+            if page == 1:
+                raise
+            break  # keep what earlier pages gave
+        data = r.json()
+        batch = data.get("results", []) or []
+        results.extend(batch)
+        if len(batch) < ADZUNA_PER_PAGE or len(results) >= int(data.get("count") or 0):
+            break
+    out, seen = [], set()
+    for j in results:
+        if str(j.get("id")) in seen:  # a new posting can shift results between pages
+            continue
+        seen.add(str(j.get("id")))
         smin, smax = j.get("salary_min"), j.get("salary_max")
         out.append(Job(
             source="adzuna", source_id=str(j["id"]), title=clean_html(j.get("title")),
@@ -274,13 +293,18 @@ def fetch_jooble(kw: str, loc: str, api_key: str) -> list[Job]:
 
 def fetch_jsearch(query: str, country: str, api_key: str) -> list[Job]:
     """JSearch on RapidAPI: Google for Jobs results (LinkedIn, Indeed, Glassdoor and other public job sites).
-    Paid beyond the free tier - every call here is billed, so results are cached for 24h."""
-    r = _get("https://jsearch.p.rapidapi.com/search",
-             params={"query": query, "page": 1, "num_pages": 1, "country": country, "date_posted": "month"},
+    Paid beyond the free tier - every call here is billed, so results are cached for 24h.
+    Uses /search-v2: the old /search endpoint was removed (it answers 404 "Endpoint does not exist").
+    v2 returns {"data": {"jobs": [...], "cursor": ...}}; v1 returned {"data": [...]} - both are read."""
+    r = _get("https://jsearch.p.rapidapi.com/search-v2",
+             params={"query": query, "num_pages": 1, "country": country, "date_posted": "month"},
              headers={"X-RapidAPI-Key": api_key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"})
+    data = r.json().get("data") or []
+    rows = data.get("jobs") or [] if isinstance(data, dict) else data
     out = []
-    for j in r.json().get("data", []) or []:
+    for j in rows:
         place = ", ".join(p for p in (j.get("job_city"), j.get("job_state"), j.get("job_country")) if p)
+        place = place or (j.get("job_location") or "")
         smin, smax = j.get("job_min_salary"), j.get("job_max_salary")
         salary = ""
         if smin and smax:
@@ -305,7 +329,7 @@ def fetch_greenhouse(company: str) -> list[Job]:
     for j in r.json().get("jobs", []):
         loc = (j.get("location") or {}).get("name", "")
         out.append(Job(
-            source="greenhouse", source_id=f"{company}-{j['id']}", title=j.get("title", ""), company=company_name(company),
+            source="greenhouse", source_id=f"{company}-{j['id']}", title=j.get("title", ""), company=company,
             location=loc, url=j.get("absolute_url", ""), description=clean_html(j.get("content")),
             posted=j.get("updated_at", ""), remote="remote" in loc.lower(),
         ))
@@ -319,7 +343,7 @@ def fetch_lever(company: str) -> list[Job]:
         cats = j.get("categories") or {}
         loc = cats.get("location", "") or ""
         out.append(Job(
-            source="lever", source_id=f"{company}-{j['id']}", title=j.get("text", ""), company=company_name(company),
+            source="lever", source_id=f"{company}-{j['id']}", title=j.get("text", ""), company=company,
             location=loc, url=j.get("hostedUrl", ""),
             description=j.get("descriptionPlain", "") or clean_html(j.get("description")),
             posted=_epoch_iso((j.get("createdAt") or 0) // 1000) if j.get("createdAt") else "",
@@ -337,7 +361,7 @@ def fetch_ashby(company: str) -> list[Job]:
         locs = [j.get("location") or ""] + [s.get("location", "") for s in j.get("secondaryLocations") or []]
         loc = "; ".join(x for x in locs if x)
         out.append(Job(
-            source="ashby", source_id=f"{company}-{j['id']}", title=j.get("title", ""), company=company_name(company),
+            source="ashby", source_id=f"{company}-{j['id']}", title=j.get("title", ""), company=company,
             location=loc, url=j.get("jobUrl", ""),
             description=j.get("descriptionPlain") or clean_html(j.get("descriptionHtml")),
             posted=j.get("publishedAt", ""), remote=bool(j.get("isRemote")),
@@ -351,7 +375,7 @@ def fetch_recruitee(company: str) -> list[Job]:
     for j in r.json().get("offers", []):
         out.append(Job(
             source="recruitee", source_id=f"{company}-{j['id']}", title=j.get("title", ""),
-            company=j.get("company_name") or company_name(company), location=j.get("location", "") or "",
+            company=j.get("company_name") or company, location=j.get("location", "") or "",
             url=j.get("careers_url", ""),
             description=clean_html((j.get("description") or "") + "\n" + (j.get("requirements") or "")),
             salary="", posted=j.get("published_at", "") or "", remote=bool(j.get("remote")),

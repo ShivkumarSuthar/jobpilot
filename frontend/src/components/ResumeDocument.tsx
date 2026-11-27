@@ -159,7 +159,7 @@ function Bullets({ items, editable, onSave }: { items: string[]; editable: boole
           {editable && (
             <button
               type="button"
-              className="no-print absolute top-0 -right-6 hidden rounded p-0.5 text-neutral-400 group-hover:block hover:bg-neutral-100 hover:text-rose-600"
+              className="no-print absolute top-0 -right-6 hidden rounded p-0.5 text-neutral-400 group-hover:block hover:bg-neutral-100 hover:text-neutral-600"
               title="Remove this line"
               onClick={() => onSave(items.filter((_, j) => j !== i))}
             >
@@ -172,7 +172,7 @@ function Bullets({ items, editable, onSave }: { items: string[]; editable: boole
         <li className="no-print list-none">
           <button
             type="button"
-            className="-ml-5 inline-flex items-center gap-1 text-[11px] text-neutral-400 hover:text-indigo-600"
+            className="-ml-5 inline-flex items-center gap-1 text-[11px] text-neutral-400 hover:text-neutral-600"
             onClick={() => onSave([...items, "New point"])}
           >
             <Plus className="h-3 w-3" /> add line
@@ -210,7 +210,7 @@ function Text({
       suppressContentEditableWarning
       spellCheck
       data-placeholder={placeholder}
-      className={`resume-editable rounded-sm outline-none hover:bg-indigo-50 focus:bg-indigo-50 focus:ring-1 focus:ring-indigo-300 ${
+      className={`resume-editable rounded-sm outline-none hover:bg-neutral-50 focus:bg-neutral-50 focus:ring-1 focus:ring-neutral-300 ${
         Tag === "span" && !multiline ? "" : "block"
       } ${className}`}
       onKeyDown={(e) => {

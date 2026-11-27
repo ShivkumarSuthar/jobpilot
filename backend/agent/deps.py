@@ -25,10 +25,7 @@ def current_user(session: str | None = Cookie(default=None), conn=Depends(get_co
     sess = security.read_session(session) if session else None
     user = db.user_by_id(conn, sess[0]) if sess else None
     if not user or sess[1] != user["session_epoch"]:  # epoch changes on password reset
-        # A stale cookie (old secret, deleted user, reset password) must be cleared, or the
-        # frontend middleware keeps bouncing the browser between /login and the dashboard.
-        headers = {"set-cookie": f"{COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=lax"} if session else None
-        raise HTTPException(401, "Please log in.", headers=headers)
+        raise HTTPException(401, "Please log in.")
     if user["disabled"]:
         raise HTTPException(403, "This account is disabled. Contact the admin.")
     # "Last active" drives who gets the daily automatic run; write it at most once an hour.

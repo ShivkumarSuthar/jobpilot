@@ -1,0 +1,118 @@
+""""Open to work" posts for LinkedIn and X, so recruiters come to you.
+
+Free templates built only from facts the user wrote: their search roles/cities/experience, skills that appear
+in BOTH their skills list and their resume text, and resume bullet points that contain a result number.
+Nothing is invented. A prompt is also offered for a richer version in the user's own AI assistant.
+Posting itself happens on LinkedIn / X (prefilled composer link); JobPilot never posts on anyone's behalf.
+"""
+from __future__ import annotations
+
+import re
+
+from .interview import MAX_RESUME_CHARS, _clip
+from .resume_check import BULLET, NUMBER
+
+LINKEDIN_LIMIT = 3000
+X_LIMIT = 280
+
+
+def _as_written(term: str, resume: str) -> str | None:
+    """The term as the resume spells it ("TypeScript", not "typescript"), or None if it isn't there."""
+    m = re.search(rf"(?<![A-Za-z0-9]){re.escape(term)}(?![A-Za-z0-9])", resume or "", re.I)
+    return m.group(0) if m else None
+
+
+def _skills_in_resume(cfg: dict, resume: str, n: int = 6) -> list[str]:
+    out: list[str] = []
+    for s in cfg.get("search", {}).get("skills", []):
+        found = _as_written(s, resume)
+        if found and found.lower() not in (x.lower() for x in out):
+            out.append(found)
+    return out[:n]
+
+
+def _achievements(resume: str, n: int = 3) -> list[str]:
+    bullets = [m.group(1).strip() for m in BULLET.finditer(resume or "")]
+    picked = [b.rstrip(".") for b in bullets if NUMBER.search(b) and 25 <= len(b) <= 180]
+    return picked[:n]
+
+
+def _role(cfg: dict, resume: str = "") -> str:
+    kws = [k for k in cfg.get("search", {}).get("keywords", []) if k.strip()]
+    if not kws:
+        return "software developer"
+    k = kws[0].strip()
+    k = _as_written(k, resume) or (k[:1].upper() + k[1:])
+    return k if re.search(r"developer|engineer|designer|analyst|manager|scientist", k, re.I) else f"{k} developer"
+
+
+def _years(cfg: dict) -> str:
+    y = cfg.get("profile", {}).get("experience_years")
+    return f"{y:g} years" if isinstance(y, (int, float)) and y > 0 else ""
+
+
+def _places(cfg: dict) -> str:
+    s = cfg.get("search", {})
+    cities = [c for c in s.get("locations", []) if c.strip()][:3]
+    if s.get("remote_ok"):
+        cities.append("remote")
+    if not cities:
+        return ""
+    return cities[0] if len(cities) == 1 else ", ".join(cities[:-1]) + " or " + cities[-1]
+
+
+def _tag(word: str) -> str:
+    w = re.sub(r"[^A-Za-z0-9]", "", word if re.search(r"[A-Z]", word) else word.title())
+    return f"#{w}" if 2 <= len(w) <= 30 else ""
+
+
+def posts(cfg: dict, resume: str, name: str = "") -> dict:
+    role, years, places = _role(cfg, resume), _years(cfg), _places(cfg)
+    skills = _skills_in_resume(cfg, resume)
+    wins = _achievements(resume)
+
+    article = "an" if role[:1].lower() in "aeiou" and not role.isupper() else "a"
+    who = f"{article} {role}" + (f" with {years} of experience" if years else "")
+    lines = [f"I'm looking for my next role as {who}."]
+    if places:
+        lines.append(f"Open to roles in {places}.")
+    if skills:
+        lines.append(f"\nWhat I work with: {', '.join(skills)}.")
+    if wins:
+        lines.append("\nA few things I've done:\n" + "\n".join(f"• {w}" for w in wins))
+    lines.append("\nIf your team is hiring, or you know someone who is, I'd be grateful for a message or a referral. "
+                 "Happy to share my resume.")
+    tags = list(dict.fromkeys(t for t in ["#OpenToWork", "#Hiring", _tag(role.split()[0])] + [_tag(s) for s in skills[:3]] if t))
+    linkedin = "\n".join(lines) + "\n\n" + " ".join(tags)
+
+    short = f"Looking for my next role as {who}" + (f" ({places})" if places else "") + "."
+    if skills:
+        short += f" {', '.join(skills[:4])}."
+    short += " Hiring or know someone who is? DMs open. #OpenToWork"
+    if len(short) > X_LIMIT:
+        short = short[:X_LIMIT - 1].rsplit(" ", 1)[0] + "…"
+
+    missing = []
+    if not skills:
+        missing.append("Add your skills in Settings (only skills also written in your resume are used).")
+    if not wins:
+        missing.append("No resume points with results (numbers) were found. Add some: they make the post far stronger.")
+    if not years:
+        missing.append("Set your years of experience in Settings.")
+    return {"linkedin": linkedin[:LINKEDIN_LIMIT], "x": short, "missing": missing}
+
+
+def prompt(cfg: dict, resume: str) -> str:
+    return f"""Write a LinkedIn "open to work" post for me, in the voice of a real person, not a marketer.
+Target roles: {', '.join(cfg.get('search', {}).get('keywords', [])) or 'the roles in my resume'}. Where: {_places(cfg) or 'India'}.
+
+Rules:
+- Use ONLY facts from my resume below. Never invent numbers, companies, tools or results.
+- 120-200 words. A strong first line (it shows before "see more"). Short paragraphs.
+- 2-3 concrete achievements with their real numbers, what I'm looking for, and a clear ask (a message or a referral).
+- 3-5 relevant hashtags at the end. No emojis overload (max 2).
+Also give me a 260-character version for X.
+
+<resume>
+{_clip(resume, MAX_RESUME_CHARS)}
+</resume>"""

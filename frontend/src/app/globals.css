@@ -1,37 +1,40 @@
 @import "tailwindcss";
 
 /* ------------------------------------------------------------------ tokens */
+/* Palette: black and white only (greys in between). The "accent" is simply the text colour. */
 :root {
-  --background: #f6f7fb;
+  --background: #fafafa;
   --surface: #ffffff;
-  --surface-2: #f1f3f9;
-  --foreground: #0f172a;
-  --muted: #64748b;
-  --border: #e5e8f0;
-  --accent: #6366f1;
-  --accent-2: #8b5cf6;
-  --accent-soft: #eef0ff;
+  --surface-2: #f4f4f4;
+  --foreground: #0a0a0a;
+  --muted: #666666;
+  --border: #e5e5e5;
+  --accent: #0a0a0a;
+  --accent-2: #0a0a0a;
+  --accent-3: #0a0a0a;
+  --accent-soft: #f0f0f0;
   --accent-fg: #ffffff;
-  --ring: rgba(99, 102, 241, 0.35);
-  --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.05);
-  --shadow-lg: 0 10px 40px rgba(15, 23, 42, 0.12);
+  --ring: rgba(0, 0, 0, 0.25);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.08);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #090b12;
-    --surface: #11141d;
-    --surface-2: #171b26;
-    --foreground: #e8ebf3;
-    --muted: #8b93a7;
-    --border: #232838;
-    --accent: #818cf8;
-    --accent-2: #a78bfa;
-    --accent-soft: #1c1f3a;
-    --accent-fg: #0b0d16;
-    --ring: rgba(129, 140, 248, 0.35);
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-    --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.5);
+    --background: #0a0a0a;
+    --surface: #121212;
+    --surface-2: #1c1c1c;
+    --foreground: #fafafa;
+    --muted: #a3a3a3;
+    --border: #2a2a2a;
+    --accent: #fafafa;
+    --accent-2: #fafafa;
+    --accent-3: #fafafa;
+    --accent-soft: #262626;
+    --accent-fg: #0a0a0a;
+    --ring: rgba(255, 255, 255, 0.3);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.6);
   }
 }
 
@@ -69,21 +72,66 @@ body {
   box-shadow: var(--shadow);
 }
 
-/* Fixed deep colours (not the theme accent) so white text stays readable in dark mode. */
+/* Solid fill: black with white text in light mode, white with black text in dark mode.
+   (Plain CSS outside Tailwind's layers, so this colour wins over a `text-white` class on the same element.) */
 .gradient-accent {
-  background: linear-gradient(135deg, #5b5ef0 0%, #8b5cf6 100%);
+  background: var(--accent);
+  color: var(--accent-fg);
 }
 
+/* Kept as a class name for emphasis; no colour in a black-and-white theme. */
 .text-gradient {
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--foreground);
+}
+
+/* ------------------------------------------------------------------ pressable buttons
+   Outline + a solid shadow straight below. Hover sinks the button halfway onto its shadow,
+   click presses it all the way down. Black on light mode, white outline/shadow on dark mode. */
+.btn-press {
+  --press: 4px;
+  background: var(--surface);
+  color: var(--foreground);
+  border: 2px solid var(--foreground);
+  box-shadow: 0 var(--press) 0 0 var(--foreground);
+  transform: translateY(0);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
+}
+.btn-press-sm {
+  --press: 3px;
+}
+.btn-press-fill {
+  background: var(--btn-fill);
+}
+.btn-press:hover {
+  transform: translateY(calc(var(--press) / 2));
+  box-shadow: 0 calc(var(--press) / 2) 0 0 var(--foreground);
+}
+.btn-press:active {
+  transform: translateY(var(--press));
+  box-shadow: 0 0 0 0 var(--foreground);
+}
+.btn-press:disabled,
+.btn-press[aria-disabled="true"] {
+  transform: none;
+}
+:root {
+  --btn-fill: #e9e9e9;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --btn-fill: #2a2a2a;
+  }
 }
 
 .focus-ring:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px var(--ring);
+}
+/* Keyboard focus on a pressable button: keep its shadow and add an outline around it. */
+.btn-press.focus-ring:focus-visible {
+  box-shadow: 0 var(--press) 0 0 var(--foreground);
+  outline: 2px solid var(--foreground);
+  outline-offset: 3px;
 }
 
 @keyframes shimmer {

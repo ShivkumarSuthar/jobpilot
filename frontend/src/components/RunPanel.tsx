@@ -93,11 +93,10 @@ export function RunPanel({
 
   return (
     <section className="card relative overflow-hidden">
-      <div className="gradient-accent pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full opacity-[0.12] blur-3xl" />
 
       <div className="relative flex flex-wrap items-center justify-between gap-5 p-6">
         <div className="flex items-center gap-4">
-          <div className="gradient-accent flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-lg shadow-indigo-500/30">
+          <div className="gradient-accent flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-lg shadow-neutral-500/30">
             <Rocket className="h-6 w-6" />
           </div>
           <div>
@@ -109,7 +108,7 @@ export function RunPanel({
               </p>
             )}
             {limits?.applies && (
-              <p className={`mt-1 text-xs font-medium ${limits.runs_today >= limits.run_limit ? "text-amber-600 dark:text-amber-400" : "text-muted"}`}>
+              <p className={`mt-1 text-xs font-medium ${limits.runs_today >= limits.run_limit ? "text-neutral-600 dark:text-neutral-400" : "text-muted"}`}>
                 AI runs today: {limits.runs_today} / {limits.run_limit}
                 {limits.runs_today >= limits.run_limit && " — limit reached, runs without AI still work"}
               </p>
@@ -128,7 +127,7 @@ export function RunPanel({
               }`}
             >
               <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
+                className={`inline-block h-4 w-4 transform rounded-full bg-surface shadow transition ${
                   useAi && aiOk ? "translate-x-[18px]" : "translate-x-0.5"
                 }`}
               />
@@ -160,7 +159,7 @@ export function RunPanel({
               <span
                 className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
                   done
-                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                    ? "bg-neutral-500/15 text-neutral-600 dark:text-neutral-400"
                     : active
                       ? "bg-accent-soft text-accent ring-2 ring-accent/40"
                       : "bg-surface-2 text-muted"
@@ -199,15 +198,6 @@ export function RunPanel({
                 accent
               />
             </div>
-          )}
-          {r && !running && r.filtered_out && Object.keys(r.filtered_out).length > 0 && (
-            <p className="text-xs leading-relaxed text-muted">
-              <span className="font-medium text-foreground">Filtered out for free: </span>
-              {Object.entries(r.filtered_out)
-                .sort((a, b) => b[1] - a[1])
-                .map(([why, n]) => `${n.toLocaleString()} ${why}`)
-                .join(" · ")}
-            </p>
           )}
           {r && r.errors.length > 0 && (
             <ErrorBox

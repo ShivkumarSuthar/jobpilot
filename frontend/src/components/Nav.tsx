@@ -1,16 +1,21 @@
 "use client";
 
-import { Briefcase, KanbanSquare, LayoutDashboard, LogOut, Settings, ShieldCheck, Sparkles } from "lucide-react";
+import { BookOpen, Briefcase, Gauge, Globe, KanbanSquare, LayoutDashboard, LogOut, Megaphone, Settings, ShieldCheck, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { Stats, User } from "@/lib/types";
 
 const LINKS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/tracker", label: "Tracker", icon: KanbanSquare },
+  // Not in the phone bottom bar (no room); reachable there from the Jobs page.
+  { href: "/score", label: "Resume score", icon: Gauge, desktopOnly: true },
+  { href: "/portals", label: "Job portals", icon: Globe, desktopOnly: true },
+  { href: "/share", label: "Get found", icon: Megaphone, desktopOnly: true },
+  { href: "/guide", label: "Guide", icon: BookOpen },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 const ADMIN_LINK = { href: "/admin", label: "Admin", icon: ShieldCheck };
@@ -28,7 +33,7 @@ function useIsActive() {
 function Logo() {
   return (
     <Link href="/" className="flex items-center gap-2.5">
-      <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-md shadow-indigo-500/30">
+      <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-md shadow-neutral-500/30">
         <Sparkles className="h-[18px] w-[18px]" />
       </span>
       <span className="leading-tight">
@@ -41,44 +46,34 @@ function Logo() {
 
 function SystemStatus() {
   const [stats, setStats] = useState<Stats | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [offline, setOffline] = useState(false);
   const pathname = usePathname();
 
   useEffect(() => {
     api
       .stats()
-      .then((s) => (setStats(s), setProblem(null)))
-      .catch((e) => {
-        const status = e instanceof ApiError ? e.status : 0;
-        if (status === 401) return; // not logged in: request() already sends the browser to /login
-        // The Next.js proxy answers 500 when it cannot reach the backend, so 5xx = backend problem.
-        setProblem(status === 0 || status >= 500 ? "Backend not responding" : `Server error (${status})`);
-      });
+      .then((s) => (setStats(s), setOffline(false)))
+      .catch(() => setOffline(true));
   }, [pathname]);
 
-  const rows = problem
-    ? [{ ok: false, label: problem }]
+  // Plain words for job seekers: is my profile ready, and can the AI work for me?
+  const rows = offline
+    ? [{ ok: false, label: "Can't reach JobPilot. Retrying..." }]
     : stats
       ? [
-          { ok: true, label: "Backend connected" },
-          { ok: stats.resume_found, label: stats.resume_found ? "Resume loaded" : "No resume" },
-          {
-            ok: stats.ai_key_set,
-            label: stats.ai_key_set
-              ? `AI ready (${stats.ai_provider === "gemini" ? "Gemini" : "Claude"})`
-              : `${stats.ai_provider === "gemini" ? "Gemini" : "Claude"} key missing`,
-          },
-          { ok: stats.adzuna_key_set, label: stats.adzuna_key_set ? "India jobs on" : "Adzuna key missing" },
+          { ok: stats.resume_found, label: stats.resume_found ? "Resume added" : "Add your resume" },
+          { ok: stats.search_reviewed, label: stats.search_reviewed ? "Job search set" : "Set your job search" },
+          { ok: stats.ai_key_set, label: stats.ai_key_set ? "AI matching on" : "AI matching off" },
         ]
       : [];
 
   return (
-    <Link href="/settings#keys" className="block rounded-xl border border-border bg-surface-2/60 p-3 transition hover:border-accent/40">
-      <p className="mb-2 text-[11px] font-semibold tracking-wide text-muted uppercase">Setup</p>
+    <Link href="/settings" className="block rounded-xl border border-border bg-surface-2/60 p-3 transition hover:border-accent/40">
+      <p className="mb-2 text-[11px] font-semibold tracking-wide text-muted uppercase">Your setup</p>
       <ul className="space-y-1.5">
         {rows.map((r) => (
           <li key={r.label} className="flex items-center gap-2 text-xs">
-            <span className={`h-2 w-2 rounded-full ${r.ok ? "bg-emerald-500" : "bg-amber-500"}`} />
+            <span className={`h-2 w-2 rounded-full ${r.ok ? "bg-foreground" : "border border-muted"}`} />
             <span className={r.ok ? "text-foreground" : "text-muted"}>{r.label}</span>
           </li>
         ))}
@@ -173,7 +168,7 @@ export function Sidebar() {
 
 export function MobileNav() {
   const isActive = useIsActive();
-  const links = useLinks();
+  const links = useLinks().filter((l) => !("desktopOnly" in l && l.desktopOnly));
   return (
     <>
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-surface/85 px-4 py-3 backdrop-blur lg:hidden">
@@ -181,15 +176,14 @@ export function MobileNav() {
         <MobileLogout />
       </header>
       <nav
-        className={`fixed inset-x-0 bottom-0 z-20 grid border-t border-border bg-surface/95 backdrop-blur lg:hidden ${
-          links.length > 4 ? "grid-cols-5" : "grid-cols-4"
-        }`}
+        className="fixed inset-x-0 bottom-0 z-20 grid border-t border-border bg-surface/95 backdrop-blur lg:hidden"
+        style={{ gridTemplateColumns: `repeat(${links.length}, minmax(0, 1fr))` }}
       >
         {links.map(({ href, label, icon: Icon }) => (
           <Link
             key={href}
             href={href}
-            className={`flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium ${
+            className={`flex min-w-0 flex-col items-center gap-1 py-2.5 text-[10.5px] font-medium ${
               isActive(href) ? "text-accent" : "text-muted"
             }`}
           >

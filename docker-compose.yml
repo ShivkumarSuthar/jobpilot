@@ -1,0 +1,62 @@
+# JobPilot in production: one command on a fresh server (see DEPLOY.md).
+#   docker compose --env-file deploy/.env up -d --build
+services:
+  backend:
+    build: ./backend
+    env_file: ./backend/.env            # APP_SECRET, SMTP_*, PLATFORM_* keys (see backend/.env.example)
+    environment:
+      JOBPILOT_DATA_DIR: /data
+      COOKIE_SECURE: "true"
+      APP_URL: https://${DOMAIN}
+    volumes:
+      - jobpilot-data:/data
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_URL: http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.10
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - frontend
+    restart: unless-stopped
+
+  # A consistent copy of the database every day, kept 14 days, in ./backups on the server.
+  # Copy ./backups off the server too (another machine or cloud storage); a server can die with its disk.
+  backup:
+    build: ./backend
+    environment:
+      JOBPILOT_DATA_DIR: /data
+    volumes:
+      - jobpilot-data:/data
+      - ./backups:/backups
+    entrypoint: ["sh", "-c", "while true; do python -m agent.backup --dest /backups --keep 14 || echo 'BACKUP FAILED'; sleep 86400; done"]
+    healthcheck:
+      disable: true
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  jobpilot-data:
+  caddy-data:
+  caddy-config:

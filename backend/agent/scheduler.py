@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from . import account, backup, db, mailer, platform_settings, runs
+from . import account, db, errors, followup, mailer, platform_settings, runs
 from .providers import choose
 
 log = logging.getLogger(__name__)
@@ -67,55 +67,94 @@ def _digest(conn, ctx, since: str) -> None:
         """SELECT title, company, location, score, reason FROM jobs
            WHERE user_id = ? AND fetched_at >= ? AND score >= ? AND status = 'new'
            ORDER BY score DESC LIMIT ?""", (ctx.user_id, since, min_score, DIGEST_MAX_JOBS)).fetchall()
-    if not rows:
+    nudges = followup.due(conn, ctx.user_id)
+    if not rows and not nudges:
         return
     user = db.user_by_id(conn, ctx.user_id)
-    lines = [f"- {r['score']}  {r['title']} at {r['company']} ({r['location'] or 'location not listed'})\n"
-             f"      {r['reason'] or ''}" for r in rows]
-    mailer.send(user["email"], f"{len(rows)} new job match{'es' if len(rows) > 1 else ''} for you today",
-                f"""Hi {user['name']},
+    parts = []
+    if rows:
+        lines = [f"- {r['score']}  {r['title']} at {r['company']} ({r['location'] or 'location not listed'})\n"
+                 f"      {r['reason'] or ''}" for r in rows]
+        parts.append("Today's search found these jobs that fit your resume:\n\n" + "\n".join(lines)
+                     + f"\n\nReview them and apply: {mailer.app_url()}/")
+    if nudges:
+        lines = [f"- {r['title']} at {r['company']} (applied {str(r['applied_at'])[:10]})" for r in nudges]
+        parts.append(f"No answer yet on {len(nudges)} application{'s' if len(nudges) > 1 else ''}. "
+                     "A short follow-up often gets a reply:\n\n" + "\n".join(lines)
+                     + f"\n\nReady-made messages: {mailer.app_url()}/tracker")
+    if rows:
+        subject = f"{len(rows)} new job match{'es' if len(rows) > 1 else ''} for you today"
+        if nudges:
+            subject += f" + {len(nudges)} follow-up{'s' if len(nudges) > 1 else ''}"
+    else:
+        subject = f"{len(nudges)} application{'s' if len(nudges) > 1 else ''} to follow up on"
+    body = "\n\n".join(parts)
+    mailer.send(user["email"], subject, f"""Hi {user['name']},
 
-Today's search found these jobs that fit your resume:
-
-{chr(10).join(lines)}
-
-Review them and apply: {mailer.app_url()}/
+{body}
 
 You can turn off these emails or the daily search in Settings.
 """)
 
 
+PARALLEL_USERS = 4  # users searched at the same time (default; admin setting "auto_run_parallel")
+
+
+def _run_one(uid: int, force: bool, report: PassReport, lock: threading.Lock) -> None:
+    """One user's daily search + digest, on its own database connection (runs in a worker thread)."""
+    conn = db.connect()
+    try:
+        ctx = account.context(conn, uid)
+        if not force and not ctx.cfg.get("schedule", {}).get("daily_run", True):
+            with lock:
+                report.users_skipped += 1
+            return
+        if runs.begin(uid, trigger="auto") is None:  # user is running one by hand
+            with lock:
+                report.users_skipped += 1
+            return
+        use_ai = bool(choose(ctx) and ctx.resume) and not runs.limit_reached(conn, ctx, "run")[0]
+        since = datetime.now().isoformat(timespec="seconds")
+        runs.execute(ctx, use_ai)
+        before = len(mailer.OUTBOX)
+        _digest(conn, ctx, since)
+        sent = len(mailer.OUTBOX) > before
+        with lock:
+            report.users_run += 1
+            report.with_ai += int(use_ai)
+            report.emails_sent += int(sent)
+    except Exception as e:  # noqa: BLE001 - one user's problem must not stop the others
+        log.exception("Daily run failed for user %s", uid)
+        errors.record("scheduler", "daily run", e, user_id=uid)
+        with lock:
+            report.errors.append(f"user {uid}: {e}")
+    finally:
+        conn.close()
+
+
 def run_pass(force: bool = False) -> PassReport | None:
-    """One daily pass over all eligible users. Returns None if another pass is already running."""
+    """One daily pass over all eligible users, several at a time. Returns None if a pass is already running.
+
+    Most of a user's run is waiting on the network (job APIs, the AI), so a few in parallel cut the morning pass
+    from hours to minutes: about 1 minute per user with AI scoring -> 500 users took ~8 h one by one, ~2 h with 4.
+    The shared job pool means users with similar searches mostly reuse each other's fetches."""
     global LAST_REPORT
     if not _running.acquire(blocking=False):
         return None
     report = PassReport(started_at=datetime.now().isoformat(timespec="seconds"))
+    lock = threading.Lock()
     try:
         conn = db.connect()
         try:
-            for uid in eligible_users(conn):
-                try:
-                    ctx = account.context(conn, uid)
-                    if not force and not ctx.cfg.get("schedule", {}).get("daily_run", True):
-                        report.users_skipped += 1
-                        continue
-                    if runs.begin(uid, trigger="auto") is None:  # user is running one by hand
-                        report.users_skipped += 1
-                        continue
-                    use_ai = bool(choose(ctx) and ctx.resume) and not runs.limit_reached(conn, ctx, "run")[0]
-                    since = datetime.now().isoformat(timespec="seconds")
-                    runs.execute(ctx, use_ai)
-                    report.users_run += 1
-                    report.with_ai += int(use_ai)
-                    before = len(mailer.OUTBOX)
-                    _digest(conn, ctx, since)
-                    report.emails_sent += int(len(mailer.OUTBOX) > before)
-                except Exception as e:  # noqa: BLE001 - one user's problem must not stop the others
-                    log.exception("Daily run failed for user %s", uid)
-                    report.errors.append(f"user {uid}: {e}")
+            users = eligible_users(conn)
+            workers = int(platform_settings.settings(conn).get("auto_run_parallel") or PARALLEL_USERS)
         finally:
             conn.close()
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=max(1, workers), thread_name_prefix="daily-run") as pool:
+            for uid in users:
+                pool.submit(_run_one, uid, force, report, lock)
     finally:
         report.finished_at = datetime.now().isoformat(timespec="seconds")
         LAST_REPORT = report
@@ -144,9 +183,9 @@ def _loop() -> None:
     while True:
         try:
             tick()
-        except Exception:  # noqa: BLE001 - keep the scheduler alive
+        except Exception as e:  # noqa: BLE001 - keep the scheduler alive
             log.exception("Scheduler tick failed")
-        backup.auto_backup("daily")  # no-op unless the last backup is ~a day old
+            errors.record("scheduler", "scheduler tick", e)
         time.sleep(CHECK_EVERY_SECONDS)
 
 

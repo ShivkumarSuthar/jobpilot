@@ -1,0 +1,26 @@
+/* How long ago a job was posted, when the source gives a real posting date.
+   Greenhouse's date is the last *update* (an edit makes an old job look new), so it is treated as unknown.
+   Keep in sync with backend/agent/trust.py, which ignores it for the same reason. */
+import type { Job } from "./types";
+
+const UNRELIABLE_DATE = new Set(["greenhouse"]);
+export const FRESH_HOURS = 48;
+
+export function postedHoursAgo(job: Pick<Job, "posted" | "source">, now = Date.now()): number | null {
+  if (!job.posted || UNRELIABLE_DATE.has(job.source)) return null;
+  const t = Date.parse(job.posted);
+  if (Number.isNaN(t)) return null;
+  return Math.max(0, (now - t) / 3_600_000);
+}
+
+export function isFresh(job: Pick<Job, "posted" | "source">): boolean {
+  const h = postedHoursAgo(job);
+  return h !== null && h <= FRESH_HOURS;
+}
+
+export function agoLabel(hours: number): string {
+  if (hours < 1) return "Posted just now";
+  if (hours < 24) return `Posted ${Math.round(hours)}h ago`;
+  const d = Math.round(hours / 24);
+  return `Posted ${d} day${d > 1 ? "s" : ""} ago`;
+}

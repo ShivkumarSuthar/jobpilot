@@ -13,9 +13,9 @@ from .llm import Claude, LLMError
 PROVIDERS = ("claude", "gemini")
 
 # Every on-demand AI document counts toward the same daily allowance.
-AI_DOC_KINDS = ("kit", "resume", "cover_letter", "email")
+AI_DOC_KINDS = ("kit", "resume", "cover_letter", "email", "linkedin_note", "score")  # score: added-by-hand jobs
 
-NO_AI_MSG = "No AI key available. Add your own Gemini or Claude key in Settings -> API keys."
+NO_AI_MSG = "AI matching isn't available on this site yet. You can add your own free Gemini key in Settings -> Advanced."
 VERIFY_MSG = "Confirm your email address to use the included AI (check your inbox, or resend the link)."
 
 # Available Gemini models per key, cached for the life of the process (listing is a free call).
@@ -120,8 +120,13 @@ def limits(conn, ctx) -> dict:
     applies = bool(c and c.billing == "platform" and not ctx.is_admin)
     u = db.user_by_id(conn, ctx.user_id)
     plat = ctx.platform or {}
-    run_limit = u["run_limit"] if u and u["run_limit"] is not None else plat.get("default_run_limit", 3)
-    kit_limit = u["kit_limit"] if u and u["kit_limit"] is not None else plat.get("default_kit_limit", 5)
+    from . import billing
+    pro = billing.is_pro(conn, ctx.user_id)
+    run_default = plat.get("pro_run_limit", 10) if pro else plat.get("default_run_limit", 3)
+    kit_default = plat.get("pro_kit_limit", 30) if pro else plat.get("default_kit_limit", 5)
+    # An admin's per-user number wins over both plans.
+    run_limit = u["run_limit"] if u and u["run_limit"] is not None else run_default
+    kit_limit = u["kit_limit"] if u and u["kit_limit"] is not None else kit_default
     since = db.today()
     return {
         "applies": applies,
@@ -130,4 +135,5 @@ def limits(conn, ctx) -> dict:
         "run_limit": run_limit,
         "kits_today": db.usage_count(conn, ctx.user_id, AI_DOC_KINDS, since),  # all AI documents
         "kit_limit": kit_limit,
+        "pro": pro,
     }

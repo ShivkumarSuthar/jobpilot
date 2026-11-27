@@ -1,0 +1,151 @@
+"use client";
+
+import { AlarmClock, Check, ChevronDown, Copy, Mail } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
+import type { FollowUp } from "@/lib/types";
+import { inputCls } from "./AuthForm";
+import { useToast } from "./Toast";
+import { Button, buttonClass, Card, SectionTitle } from "./ui";
+
+const SHOW_FIRST = 5; // oldest first; the rest behind "Show all" so the board stays in view
+
+/* Applications with no answer after a week, each with a ready (editable) follow-up message.
+   Free: the message is a template from the backend, no AI call. */
+export function FollowUps({ refreshKey = 0, onSent }: { refreshKey?: number; onSent?: () => void }) {
+  const [items, setItems] = useState<FollowUp[] | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
+  const [all, setAll] = useState(false);
+
+  useEffect(() => {
+    api
+      .followups()
+      .then((f) => {
+        setItems(f);
+        setOpen((o) => o ?? (f.length === 1 ? f[0].job.id : null));
+      })
+      .catch(() => setItems([]));
+  }, [refreshKey]);
+
+  if (!items || items.length === 0) return null;
+
+  return (
+    <Card>
+      <SectionTitle icon={<AlarmClock className="h-4 w-4" />}>
+        Follow up today
+        <span className="text-xs font-normal text-muted">
+          {items.length} application{items.length > 1 ? "s" : ""} with no answer for a week
+        </span>
+      </SectionTitle>
+      <ul className="divide-y divide-border">
+        {(all ? items : items.slice(0, SHOW_FIRST)).map((it) => (
+          <FollowUpItem
+            key={it.job.id}
+            item={it}
+            open={open === it.job.id}
+            onToggle={() => setOpen((o) => (o === it.job.id ? null : it.job.id))}
+            onSent={() => {
+              setItems((xs) => (xs ?? []).filter((x) => x.job.id !== it.job.id));
+              onSent?.();
+            }}
+          />
+        ))}
+      </ul>
+      {items.length > SHOW_FIRST && (
+        <button onClick={() => setAll((a) => !a)} className={buttonClass("ghost", "sm", "mt-1 w-full")}>
+          {all ? "Show fewer" : `Show all ${items.length}`}
+          <ChevronDown className={`h-3.5 w-3.5 transition ${all ? "rotate-180" : ""}`} />
+        </button>
+      )}
+    </Card>
+  );
+}
+
+function FollowUpItem({
+  item,
+  open,
+  onToggle,
+  onSent,
+}: {
+  item: FollowUp;
+  open: boolean;
+  onToggle: () => void;
+  onSent: () => void;
+}) {
+  const { job, message } = item;
+  const [subject, setSubject] = useState(message.subject);
+  const [body, setBody] = useState(message.body);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const applied = job.applied_at ? new Date(job.applied_at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(`Subject: ${subject}\n\n${body}`);
+      toast("Copied. Send it by email or as a LinkedIn message.");
+    } catch {
+      toast("Couldn't copy. Select the text and copy it.", "error");
+    }
+  }
+
+  async function sent() {
+    setBusy(true);
+    try {
+      await api.followupSent(job.id);
+      toast(message.last ? "Marked as sent. No more reminders for this one." : "Marked as sent. Next reminder in a week.");
+      onSent();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed", "error");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className="py-3">
+      <button onClick={onToggle} className="focus-ring flex w-full items-center gap-3 rounded-lg text-left" aria-expanded={open}>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{job.title}</span>
+          <span className="block truncate text-xs text-muted">
+            {job.company} · applied {applied} · follow-up {message.number} of 2
+          </span>
+        </span>
+        <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition ${open ? "rotate-180" : ""}`} />
+      </button>
+
+      {open && (
+        <div className="mt-3 space-y-2.5">
+          <input value={subject} onChange={(e) => setSubject(e.target.value)} className={inputCls} aria-label="Subject" />
+          <textarea
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            rows={9}
+            className={`${inputCls} leading-relaxed`}
+            aria-label="Message"
+          />
+          <p className="text-xs text-muted">
+            Send it to the recruiter or hiring manager (find them on the{" "}
+            <Link href={`/jobs/${job.id}`} className="font-medium text-foreground underline">
+              job page
+            </Link>
+            ), by email or LinkedIn. Then mark it as sent.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" onClick={copy}>
+              <Copy className="h-3.5 w-3.5" /> Copy
+            </Button>
+            <a
+              href={`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
+              className={buttonClass("secondary", "sm")}
+            >
+              <Mail className="h-3.5 w-3.5" /> Open in email
+            </a>
+            <Button variant="primary" size="sm" loading={busy} onClick={sent}>
+              <Check className="h-3.5 w-3.5" /> I sent it
+            </Button>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}

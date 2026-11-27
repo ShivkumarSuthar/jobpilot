@@ -5,13 +5,15 @@ import logging
 from dataclasses import asdict, dataclass, field
 from typing import Callable
 
-from . import db, jobpool
+from . import curated, db, jobpool
+from .dedupe import Seen, dedupe
 from .account import UserContext
 from .llm import LLMError
-from .prefilter import run_filter, signature
+from .prefilter import prefilter
 from .providers import choose, make_ai, no_key_message
 from .scorer import build_system_prompt, score_job
 from .sources import SourceKeys, plan, too_old
+from .trust import is_scam_text
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +25,7 @@ class RunResult:
     fetched: int = 0
     passed_filter: int = 0
     new_jobs: int = 0
+    duplicates: int = 0            # same job found again (other search/source/ID), not saved twice
     scored: int = 0
     failed: int = 0
     top_matches: int = 0
@@ -32,7 +35,6 @@ class RunResult:
     cost_tracked: bool = True      # False for Gemini: the price is not known here
     sources_fetched: int = 0
     sources_cached: int = 0
-    filtered_out: dict = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -51,6 +53,15 @@ def source_keys(ctx: UserContext) -> SourceKeys:
     )
 
 
+def quotas(ctx: UserContext) -> dict[str, jobpool.Quota]:
+    """Request limits for the platform's paid/limited API keys (a user's own Adzuna key isn't limited here)."""
+    plat = ctx.platform or {}
+    out = {"jsearch": jobpool.Quota(int(plat.get("jsearch_monthly_limit", 200)), "month")}
+    if not (ctx.adzuna_app_id and ctx.adzuna_app_key):
+        out["adzuna"] = jobpool.Quota(int(plat.get("adzuna_daily_limit", 200)), "day")
+    return out
+
+
 def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] = log.info) -> RunResult:
     res = RunResult()
     cfg, uid = ctx.cfg, ctx.user_id
@@ -62,7 +73,10 @@ def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] =
         progress(f"Fetching jobs from {len({q.source for q in queries})} sources ({len(queries)} searches)...")
         for n in notes:
             progress(n)
-        pooled = jobpool.collect(conn, queries)
+        pooled = jobpool.collect(conn, queries, quotas(ctx))
+        for n in pooled.notes:
+            progress(n)
+            res.errors.append(n)
         res.sources_fetched, res.sources_cached = pooled.fetched_queries, pooled.cached_queries
         if pooled.errors:
             progress(f"{len(pooled.errors)} searches failed (kept older results where possible).")
@@ -73,22 +87,23 @@ def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] =
         progress(f"{len(jobs)} recent jobs ({pooled.cached_queries} searches reused from today's shared cache).")
 
         progress(f"Filtering {len(jobs)} jobs (free, no AI)...")
-        already = {signature(t, c) for t, c in db.job_titles(conn, uid)}
-        report = run_filter(jobs, cfg, seen_signatures=already)
-        kept = report.kept
+        kept = prefilter(jobs, cfg)
         res.passed_filter = len(kept)
-        res.filtered_out = dict(report.rejected)
-        progress(f"Filtered out: {report.summary()}.")
-        if cfg.get("profile", {}).get("experience_years") is None:
-            progress("Tip: set your years of experience in Settings so too-senior jobs are filtered out.")
 
         known = db.known_keys(conn, uid)
-        for job, matched in kept:
-            if job.key not in known:
-                db.insert_job(conn, uid, job, matched)
-                known.add(job.key)
-                res.new_jobs += 1
-        progress(f"{res.passed_filter} passed the filter, {res.new_jobs} are new.")
+        fresh = [(job, matched) for job, matched in kept if job.key not in known]
+        # The same posting under another ID - from another search today, or saved on an earlier day.
+        seen = Seen()
+        for row in db.job_fingerprints(conn, uid):
+            seen.add(row["title"], row["company"], row["location"], row["source"] or "")
+        fresh, res.duplicates = dedupe(fresh, seen)
+        for job, matched in fresh:
+            db.insert_job(conn, uid, job, matched)
+            res.new_jobs += 1
+        # Jobs the admin posted for users (from sites JobPilot doesn't fetch) that fit this user's search.
+        res.new_jobs += curated.deliver_to(conn, uid, cfg, curated.active(conn))
+        dup_note = f" ({res.duplicates} duplicates skipped)" if res.duplicates else ""
+        progress(f"{res.passed_filter} passed the filter, {res.new_jobs} are new{dup_note}.")
 
         choice = choose(ctx) if use_ai else None
         if use_ai and not choice:
@@ -106,7 +121,8 @@ def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] =
             cap = int(cfg["ai"]["max_jobs_to_score_per_run"])
             if choice.billing == "platform":
                 cap = min(cap, int((ctx.platform or {}).get("max_jobs_to_score_per_run", 15)))
-            todo = db.unscored(conn, uid, cap)
+            # Obvious scams (fee requests, WhatsApp-only contact, ...) are not worth AI money.
+            todo = db.unscored(conn, uid, cap, skip=is_scam_text)
             if todo:
                 try:
                     ai = make_ai(ctx)

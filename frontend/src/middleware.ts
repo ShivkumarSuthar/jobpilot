@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 // Only for logged-out visitors (a logged-in user is sent to the dashboard).
-const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];
+const AUTH_PAGES = ["/welcome", "/login", "/signup", "/forgot-password"];
 // Work either way: the link in an email may be opened while logged in or not.
-const OPEN_PAGES = ["/reset-password", "/verify-email"];
+const OPEN_PAGES = ["/reset-password", "/verify-email", "/privacy", "/terms", "/resume-score"];
 
 /**
  * Fast redirect for logged-out visitors. This only checks that a session cookie exists;
@@ -16,8 +16,10 @@ export function middleware(req: NextRequest) {
   const isPublic = AUTH_PAGES.some((p) => pathname.startsWith(p));
 
   if (!hasSession && !isPublic) {
+    // The home page explains the product to new visitors; deeper links go to login and come back after.
+    if (pathname === "/") return NextResponse.redirect(new URL("/welcome", req.url));
     const url = new URL("/login", req.url);
-    if (pathname !== "/") url.searchParams.set("next", pathname + search);
+    url.searchParams.set("next", pathname + search);
     return NextResponse.redirect(url);
   }
   if (hasSession && isPublic) {

@@ -1,0 +1,90 @@
+"""Client IP for rate limits, and per-IP login limiting."""
+from types import SimpleNamespace
+
+from agent import api
+from tests.test_api import client, signup  # noqa: F401  (fixture)
+
+
+def req(peer, xff=None):
+    return SimpleNamespace(client=SimpleNamespace(host=peer), headers={"x-forwarded-for": xff} if xff else {})
+
+
+def test_client_ip_trusts_forwarded_only_from_own_proxy():
+    assert api._client(req("127.0.0.1")) == "127.0.0.1"
+    # Behind Next.js + Caddy/nginx: the proxy appends the real visitor last.
+    assert api._client(req("127.0.0.1", "203.0.113.7")) == "203.0.113.7"
+    assert api._client(req("127.0.0.1", "6.6.6.6, 203.0.113.7")) == "203.0.113.7"  # spoofed first entry ignored
+    assert api._client(req("10.0.0.5", "203.0.113.7")) == "203.0.113.7"  # private network proxy
+    # Someone reaching the backend directly can't pick their own IP.
+    assert api._client(req("8.8.8.8", "1.2.3.4")) == "8.8.8.8"
+    assert api._client(req("127.0.0.1", "not-an-ip")) == "127.0.0.1"
+
+
+def test_attacker_cannot_lock_out_a_user_everywhere(client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(api, "_is_local", lambda host: True)  # as if behind our Next.js + Caddy/nginx
+    signup(client, "victim@x.com")
+    client.post("/api/auth/logout")
+    attacker, victim = {"x-forwarded-for": "6.6.6.6"}, {"x-forwarded-for": "49.36.10.20"}
+    for _ in range(5):
+        client.post("/api/auth/login", json={"email": "victim@x.com", "password": "wrong-pass"}, headers=attacker)
+    body = {"email": "victim@x.com", "password": "password123"}
+    assert client.post("/api/auth/login", json=body, headers=attacker).status_code == 429
+    assert client.post("/api/auth/login", json=body, headers=victim).status_code == 200  # the real user still can
+
+
+def test_ip_limiter_stops_password_spraying(client):  # noqa: F811
+    for i in range(30):
+        client.post("/api/auth/login", json={"email": f"user{i}@x.com", "password": "wrong-pass"})
+    r = client.post("/api/auth/login", json={"email": "someone@x.com", "password": "wrong-pass"})
+    assert r.status_code == 429 and "network" in r.json()["detail"]
+
+
+def _fresh_client(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from agent import api, db, security
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
+    monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
+    monkeypatch.setattr(security, "DATA_DIR", tmp_path)
+    monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)
+    return TestClient(api.app)
+
+
+def _signup(c, email):
+    return c.post("/api/auth/signup", json={"name": "X", "email": email, "password": "password123"})
+
+
+def test_signups_rate_limited_per_address(tmp_path, monkeypatch):
+    c = _fresh_client(tmp_path, monkeypatch)
+    for i in range(5):
+        assert _signup(c, f"u{i}@x.com").status_code == 200
+    r = _signup(c, "u6@x.com")
+    assert r.status_code == 429 and "Too many new accounts" in r.json()["detail"]
+
+
+def test_failed_signups_dont_count(tmp_path, monkeypatch):
+    c = _fresh_client(tmp_path, monkeypatch)
+    for _ in range(8):
+        assert c.post("/api/auth/signup", json={"name": "X", "email": "bad", "password": "password123"}).status_code == 400
+    assert _signup(c, "ok@x.com").status_code == 200
+
+
+def test_admin_email_decides_who_is_admin(tmp_path, monkeypatch):
+    monkeypatch.setenv("ADMIN_EMAIL", "Owner@Site.com")
+    c = _fresh_client(tmp_path, monkeypatch)
+    assert _signup(c, "stranger@x.com").json()["role"] == "user"       # first, but not the owner
+    assert _signup(c, "owner@site.com").json()["role"] == "admin"
+    assert _signup(c, "third@x.com").json()["role"] == "user"
+
+
+def test_without_admin_email_first_account_is_admin(tmp_path, monkeypatch):
+    c = _fresh_client(tmp_path, monkeypatch)
+    assert _signup(c, "first@x.com").json()["role"] == "admin"
+    assert _signup(c, "second@x.com").json()["role"] == "user"
+
+
+def test_migration_never_promotes_a_stranger_when_admin_email_is_set(tmp_path, monkeypatch):
+    monkeypatch.setenv("ADMIN_EMAIL", "owner@site.com")
+    c = _fresh_client(tmp_path, monkeypatch)
+    _signup(c, "stranger@x.com")
+    for _ in range(3):  # every request reconnects (and runs the migration check)
+        assert c.get("/api/auth/me").json()["role"] == "user"

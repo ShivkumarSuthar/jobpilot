@@ -1,18 +1,37 @@
 import type {
   AdminOverview,
+  AdminPayments,
+  AlertImportResult,
+  AlertSettings,
+  BillingStatus,
   AdminUser,
   AppConfig,
+  AppErrorRow,
+  FollowUp,
+  Funnel,
   Job,
+  MarketScore,
+  JobReportRow,
+  LiveCheck,
   JobStatus,
   KeyStatus,
+  PeopleResponse,
   PlatformKeyName,
   PlatformKeyStatus,
   PlatformSettings,
+  PostedJob,
+  ReportReason,
+  ResumeCheckResult,
+  SocialPosts,
+  SourceHealth,
+  SourceQuota,
   RunState,
   Stats,
   HrEmail,
+  InterviewPrompts,
   TailoredResume,
   User,
+  WarmResponse,
 } from "./types";
 
 export class ApiError extends Error {
@@ -45,7 +64,7 @@ async function request<T>(path: string, init?: RequestInit, opts: { redirectOn40
       cache: "no-store",
     });
   } catch {
-    throw new ApiError("Could not reach the server. Is the backend running?", 0);
+    throw new ApiError("Could not reach JobPilot. Check your internet connection and try again.", 0);
   }
   if (res.status === 401 && opts.redirectOn401 !== false) {
     goToLogin();
@@ -99,9 +118,58 @@ export const api = {
     return request<Job[]>(`/jobs${qs ? `?${qs}` : ""}`);
   },
   job: (id: number) => request<Job>(`/jobs/${id}`),
+  scoreJob: (id: number) => request<Job>(`/jobs/${id}/score`, { method: "POST" }),
+  checkOpen: (id: number, force = false) =>
+    request<LiveCheck>(`/jobs/${id}/check-open${force ? "?force=true" : ""}`, { method: "POST" }),
   setStatus: (id: number, status: JobStatus, note = "") => request<Job>(`/jobs/${id}`, json("PATCH", { status, note })),
-  generateKit: (id: number) =>
-    request<{ kit: string; cost_usd: number; cost_summary: string }>(`/jobs/${id}/kit`, { method: "POST" }),
+  setReplied: (id: number, replied: boolean) => request<Job>(`/jobs/${id}/replied`, json("POST", { replied })),
+  funnel: (days = 0) => request<Funnel>(`/stats/funnel?days=${days}`),
+  followups: () => request<FollowUp[]>("/followups"),
+  resumeCheck: () => request<ResumeCheckResult>("/resume/check"),
+  marketScore: () => request<MarketScore>("/resume/market-score"),
+  publicResumeScore: (form: FormData) =>
+    request<MarketScore>("/public/resume-score", { method: "POST", body: form }, { redirectOn401: false }),
+  socialPost: () => request<SocialPosts>("/social/post"),
+  billing: () => request<BillingStatus>("/billing"),
+  billingOrder: () =>
+    request<{ order_id: string; amount: number; currency: string; key_id: string; days: number; name: string; email: string }>(
+      "/billing/order",
+      { method: "POST" },
+    ),
+  billingVerify: (r: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
+    request<BillingStatus>("/billing/verify", json("POST", r)),
+  alertSettings: () => request<AlertSettings>("/alerts"),
+  importAlert: (html: string, text: string) => request<AlertImportResult>("/alerts/import", json("POST", { html, text })),
+  uploadAlert: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<AlertImportResult>("/alerts/upload", { method: "POST", body: fd });
+  },
+  lookupJob: (url: string) =>
+    request<{ title: string; company: string; location: string; description: string; posted: string; remote: boolean }>(
+      "/jobs/lookup",
+      json("POST", { url }),
+    ),
+  addJob: (body: { url: string; title: string; company: string; location: string; description: string; posted: string }) =>
+    request<{ job: Job; duplicate: boolean; scored: boolean; note: string }>("/jobs/manual", json("POST", body)),
+  followupSent: (id: number) => request<Job>(`/jobs/${id}/followup`, { method: "POST" }),
+  people: (id: number) => request<PeopleResponse>(`/jobs/${id}/people`),
+  findPeople: (id: number) => request<PeopleResponse>(`/jobs/${id}/people`, { method: "POST" }),
+  warm: (id: number) => request<WarmResponse>(`/jobs/${id}/warm`),
+  findWarm: (id: number) => request<WarmResponse>(`/jobs/${id}/warm`, { method: "POST" }),
+  suggestColleges: () => request<{ colleges: string[] }>("/profile/suggest-colleges"),
+  linkedinNote: (id: number, name = "", headline = "") =>
+    request<{ note: string; cost_summary: string }>(`/jobs/${id}/linkedin-note`, json("POST", { name, headline })),
+  interviewPrompts: (id: number, round: "mixed" | "technical" | "hr", questions: number) =>
+    request<InterviewPrompts>(`/jobs/${id}/interview-prompts?round=${round}&questions=${questions}`),
+  deleteAccount: (password: string) => request<{ ok: boolean }>("/account/delete", json("POST", { password })),
+  legalInfo: () =>
+    request<{
+      operator_name: string;
+      contact_email: string;
+      billing?: { enabled: boolean; price_inr: number; days: number; refund_days: number };
+    }>("/public/legal"),
+  reportJob: (id: number, reason: ReportReason | null) => request<Job>(`/jobs/${id}/report`, json("POST", { reason })),
 
   createJobResume: (id: number) =>
     request<{ tailored_resume: TailoredResume; cost_usd: number; cost_summary: string }>(`/jobs/${id}/resume`, {
@@ -150,6 +218,23 @@ export const api = {
     settings: () => request<PlatformSettings>("/admin/settings"),
     saveSettings: (patch: Partial<PlatformSettings>) => request<PlatformSettings>("/admin/settings", json("PUT", patch)),
     keys: () => request<PlatformKeyStatus>("/admin/keys"),
+    reports: () => request<JobReportRow[]>("/admin/reports"),
+    sources: () => request<{ sources: SourceHealth[]; quotas: SourceQuota[] }>("/admin/sources"),
+    postJob: (body: {
+      url: string;
+      title: string;
+      company: string;
+      location: string;
+      description: string;
+      posted: string;
+      audience: "match" | "all";
+    }) => request<{ id: number; users: number; delivered: number }>("/admin/jobs", json("POST", body)),
+    postedJobs: () => request<PostedJob[]>("/admin/jobs"),
+    errors: () => request<AppErrorRow[]>("/admin/errors"),
+    payments: () => request<AdminPayments>("/admin/payments"),
+    grantPro: (id: number, days: number) => request<{ pro_until: string }>(`/admin/users/${id}/pro`, json("POST", { days })),
+    resolveError: (fp: string) => request<{ ok: boolean }>(`/admin/errors/${fp}`, { method: "DELETE" }),
+    removePostedJob: (id: number) => request<{ removed_from_lists: number }>(`/admin/jobs/${id}`, { method: "DELETE" }),
     runDailyNow: () => request<{ ok: boolean }>("/admin/auto-run", { method: "POST" }),
     saveKeys: (body: Partial<Record<PlatformKeyName, string>>) =>
       request<PlatformKeyStatus>("/admin/keys", json("PUT", body)),

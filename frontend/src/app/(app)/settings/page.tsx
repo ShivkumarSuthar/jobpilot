@@ -1,7 +1,10 @@
 "use client";
 
-import { AlarmClock, Bot, Check, CloudUpload, Database, FileText, Search, Settings2, User, X } from "lucide-react";
+import { AlarmClock, Bot, Check, ChevronDown, CloudUpload, Database, FileText, Search, Settings2, User, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { AccountDataCard } from "@/components/AccountDataCard";
+import { PlanCard } from "@/components/PlanCard";
+import { ResumeCheck } from "@/components/ResumeCheck";
 import { ApiKeysCard } from "@/components/ApiKeysCard";
 import { useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
@@ -20,6 +23,15 @@ export default function SettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [companies, setCompanies] = useState<{ count: number; companies: string[] } | null>(null);
+  const [resumeVersion, setResumeVersion] = useState(0); // re-runs the resume check after an upload
+  const [advanced, setAdvanced] = useState(false);
+  useEffect(() => {
+    // Links like /settings#keys (from the dashboard checklist) open the Advanced section.
+    if (!["#keys", "#advanced"].includes(window.location.hash)) return;
+    setAdvanced(true);
+    const t = setTimeout(() => document.getElementById(window.location.hash.slice(1))?.scrollIntoView(), 300);
+    return () => clearTimeout(t);
+  }, [cfg !== null]); // eslint-disable-line react-hooks/exhaustive-deps -- run once the page has rendered
   const toast = useToast();
 
   useEffect(() => {
@@ -68,9 +80,10 @@ export default function SettingsPage() {
       <PageHeader title="Settings" subtitle="Tell your agent who you are and what you are looking for." />
       <ErrorBox message={error} />
 
-      <ApiKeysCard />
+      <PlanCard />
 
-      <ResumeCard />
+      <ResumeCard onUploaded={() => setResumeVersion((n) => n + 1)} />
+      <ResumeCheck refreshKey={resumeVersion} />
 
       <Section icon={<User />} title="Profile" desc="Used by the AI to judge fit and write in your voice.">
         <Grid>
@@ -81,7 +94,7 @@ export default function SettingsPage() {
             <TextInput
               type="number"
               value={cfg.profile.experience_years ?? ""}
-              placeholder="Set this to hide too-senior jobs"
+              placeholder="Not set (AI reads it from your resume)"
               onChange={(v) => update("profile", "experience_years", v === "" ? null : Number(v))}
             />
           </Field>
@@ -97,6 +110,33 @@ export default function SettingsPage() {
             <TextInput value={cfg.profile.notes ?? ""} onChange={(v) => update("profile", "notes", v)} placeholder="e.g. open to relocation" />
           </Field>
         </Grid>
+        <div className="mt-6 border-t border-border pt-5">
+          <p className="text-sm font-semibold">For referrals</p>
+          <p className="mb-4 text-sm text-muted">
+            On each job, JobPilot looks for people from your college and your past companies who work there now. A
+            referral from them is the strongest way to get shortlisted. Up to 5 each; the first 2 are searched.
+          </p>
+          <Grid>
+            <Field label="Your colleges">
+              <TagInput
+                value={cfg.profile.colleges ?? []}
+                onChange={(v) => update("profile", "colleges", v.slice(0, 5))}
+                placeholder="IIT Delhi"
+              />
+              <SuggestColleges
+                current={cfg.profile.colleges ?? []}
+                onAdd={(names) => update("profile", "colleges", [...(cfg.profile.colleges ?? []), ...names].slice(0, 5))}
+              />
+            </Field>
+            <Field label="Past companies">
+              <TagInput
+                value={cfg.profile.past_companies ?? []}
+                onChange={(v) => update("profile", "past_companies", v.slice(0, 5))}
+                placeholder="Infosys"
+              />
+            </Field>
+          </Grid>
+        </div>
       </Section>
 
       <Section icon={<Search />} title="What to search" desc="Type and press Enter to add. Click × to remove.">
@@ -122,20 +162,10 @@ export default function SettingsPage() {
             <Field label="Only jobs posted in the last" hint="days">
               <TextInput type="number" value={cfg.search.max_job_age_days} onChange={(v) => update("search", "max_job_age_days", Number(v))} />
             </Field>
-            <div className="flex flex-col justify-end gap-3 pb-2">
+            <div className="flex items-end pb-2">
               <Switch label="Include remote jobs" checked={cfg.search.remote_ok} onChange={(v) => update("search", "remote_ok", v)} />
-              <Switch
-                label="Hide jobs above my experience"
-                checked={cfg.search.seniority_filter ?? true}
-                onChange={(v) => update("search", "seniority_filter", v)}
-              />
             </div>
           </Grid>
-          {(cfg.search.seniority_filter ?? true) && cfg.profile.experience_years == null && (
-            <p className="text-xs text-amber-600 dark:text-amber-400">
-              Set your years of experience under Profile, otherwise senior roles can&apos;t be filtered out.
-            </p>
-          )}
         </div>
       </Section>
 
@@ -165,7 +195,7 @@ export default function SettingsPage() {
             checked={cfg.sources.adzuna.enabled}
             onChange={(v) => update("sources", "adzuna", { ...cfg.sources.adzuna, enabled: v })}
           />
-          <SourceToggle name="Jooble" desc="Aggregator of many job sites" checked={!!cfg.sources.jooble} onChange={(v) => update("sources", "jooble", v)} />
+          <SourceToggle name="Jooble" desc="Aggregator. Weak for Indian city searches: most results only say India, so the city filter drops them" checked={!!cfg.sources.jooble} onChange={(v) => update("sources", "jooble", v)} />
           <SourceToggle
             name="Google Jobs"
             desc="LinkedIn, Indeed, Glassdoor & more via Google for Jobs"
@@ -218,46 +248,66 @@ export default function SettingsPage() {
         </div>
       </Section>
 
-      <Section icon={<Bot />} title="AI provider & model" desc="Choose who runs the AI. Every run shows its exact cost.">
-        <div className="space-y-5">
-          <ProviderPicker value={cfg.ai.provider ?? "gemini"} onChange={(v) => update("ai", "provider", v)} />
-          {(cfg.ai.provider ?? "gemini") === "gemini" ? (
-            <GeminiModels
-              scoring={cfg.ai.gemini_scoring_model ?? ""}
-              writing={cfg.ai.gemini_writing_model ?? ""}
-              onScoring={(v) => update("ai", "gemini_scoring_model", v)}
-              onWriting={(v) => update("ai", "gemini_writing_model", v)}
-            />
-          ) : (
-            <>
-              <p className="text-xs text-muted">Prices per 1M tokens (input / output).</p>
-              <Field label="Model for scoring jobs">
-                <ModelPicker value={cfg.ai.scoring_model} onChange={(v) => update("ai", "scoring_model", v)} />
-              </Field>
-              <Field label="Model for cover letters">
-                <ModelPicker value={cfg.ai.writing_model} onChange={(v) => update("ai", "writing_model", v)} />
-              </Field>
-            </>
-          )}
-        </div>
-      </Section>
+      {/* Technical options most people never need: own API keys, AI model choice, per-run limits. */}
+      <details
+        id="advanced"
+        open={advanced}
+        onToggle={(e) => setAdvanced((e.target as HTMLDetailsElement).open)}
+        className="group rounded-2xl border border-border"
+      >
+        <summary className="focus-ring flex cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-5 py-4 sm:px-6">
+          <span>
+            <span className="block text-[15px] font-semibold">Advanced</span>
+            <span className="block text-sm text-muted">Your own AI keys, AI model choice and cost limits. Optional.</span>
+          </span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-muted transition group-open:rotate-180" />
+        </summary>
+        <div className="space-y-6 p-3 pt-0 sm:p-4 sm:pt-0">
+          <ApiKeysCard />
+        <Section icon={<Bot />} title="AI provider & model" desc="Choose who runs the AI. Every run shows its exact cost.">
+          <div className="space-y-5">
+            <ProviderPicker value={cfg.ai.provider ?? "gemini"} onChange={(v) => update("ai", "provider", v)} />
+            {(cfg.ai.provider ?? "gemini") === "gemini" ? (
+              <GeminiModels
+                scoring={cfg.ai.gemini_scoring_model ?? ""}
+                writing={cfg.ai.gemini_writing_model ?? ""}
+                onScoring={(v) => update("ai", "gemini_scoring_model", v)}
+                onWriting={(v) => update("ai", "gemini_writing_model", v)}
+              />
+            ) : (
+              <>
+                <p className="text-xs text-muted">Prices per 1M tokens (input / output).</p>
+                <Field label="Model for scoring jobs">
+                  <ModelPicker value={cfg.ai.scoring_model} onChange={(v) => update("ai", "scoring_model", v)} />
+                </Field>
+                <Field label="Model for cover letters">
+                  <ModelPicker value={cfg.ai.writing_model} onChange={(v) => update("ai", "writing_model", v)} />
+                </Field>
+              </>
+            )}
+          </div>
+        </Section>
 
-      <Section icon={<Settings2 />} title="Cost limits" desc="Lower numbers mean fewer AI calls per run.">
-        <Grid>
-          <Field label="Max jobs AI scores per run">
-            <TextInput type="number" value={cfg.ai.max_jobs_to_score_per_run} onChange={(v) => update("ai", "max_jobs_to_score_per_run", Number(v))} />
-          </Field>
-          <Field label="Min skill matches before AI looks">
-            <TextInput type="number" value={cfg.ai.min_skill_matches} onChange={(v) => update("ai", "min_skill_matches", Number(v))} />
-          </Field>
-          <Field label="Show jobs scoring at least">
-            <TextInput type="number" value={cfg.ai.show_min_score} onChange={(v) => update("ai", "show_min_score", Number(v))} />
-          </Field>
-          <Field label="Max job description length" hint="characters">
-            <TextInput type="number" value={cfg.ai.max_description_chars} onChange={(v) => update("ai", "max_description_chars", Number(v))} />
-          </Field>
-        </Grid>
-      </Section>
+        <Section icon={<Settings2 />} title="Cost limits" desc="Lower numbers mean fewer AI calls per run.">
+          <Grid>
+            <Field label="Max jobs AI scores per run">
+              <TextInput type="number" value={cfg.ai.max_jobs_to_score_per_run} onChange={(v) => update("ai", "max_jobs_to_score_per_run", Number(v))} />
+            </Field>
+            <Field label="Min skill matches before AI looks">
+              <TextInput type="number" value={cfg.ai.min_skill_matches} onChange={(v) => update("ai", "min_skill_matches", Number(v))} />
+            </Field>
+            <Field label="Show jobs scoring at least">
+              <TextInput type="number" value={cfg.ai.show_min_score} onChange={(v) => update("ai", "show_min_score", Number(v))} />
+            </Field>
+            <Field label="Max job description length" hint="characters">
+              <TextInput type="number" value={cfg.ai.max_description_chars} onChange={(v) => update("ai", "max_description_chars", Number(v))} />
+            </Field>
+          </Grid>
+        </Section>
+        </div>
+      </details>
+
+      <AccountDataCard />
 
       {/* sticky save bar */}
       <div
@@ -275,7 +325,7 @@ export default function SettingsPage() {
 }
 
 /* ------------------------------------------------------------------ pieces */
-function ResumeCard() {
+function ResumeCard({ onUploaded }: { onUploaded?: () => void }) {
   const [status, setStatus] = useState<{ found: boolean; name: string | null } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -297,6 +347,7 @@ function ResumeCard() {
       setInfo({ name: r.saved_as, chars: r.characters, preview: r.preview });
       setStatus({ found: true, name: r.saved_as });
       toast("Resume uploaded");
+      onUploaded?.();
     } catch (e) {
       toast(e instanceof Error ? e.message : "Upload failed", "error");
     } finally {
@@ -328,7 +379,7 @@ function ResumeCard() {
         {status && (
           <span
             className={`mt-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
-              status.found ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+              status.found ? "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300" : "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300"
             }`}
           >
             {status.found ? <Check className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
@@ -377,13 +428,14 @@ function Grid({ children, className = "" }: { children: ReactNode; className?: s
 }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  // A real <label>, so the input inside is announced with its name (screen readers, Lighthouse).
   return (
-    <div className="space-y-1.5">
-      <span className="text-sm font-medium">
+    <label className="block space-y-1.5">
+      <span className="block text-sm font-medium">
         {label} {hint && <span className="font-normal text-muted">({hint})</span>}
       </span>
       {children}
-    </div>
+    </label>
   );
 }
 
@@ -436,7 +488,7 @@ function TagInput({
 
   const chip =
     tone === "bad"
-      ? "bg-rose-500/10 text-rose-700 dark:text-rose-300"
+      ? "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300"
       : "bg-accent-soft text-accent";
 
   return (
@@ -470,7 +522,7 @@ function Switch({ label, checked, onChange }: { label: string; checked: boolean;
   return (
     <label className="flex cursor-pointer items-center gap-3 text-sm">
       <span className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${checked ? "gradient-accent" : "bg-border"}`}>
-        <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition ${checked ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+        <span className={`inline-block h-5 w-5 rounded-full bg-surface shadow transition ${checked ? "translate-x-[22px]" : "translate-x-0.5"}`} />
       </span>
       <input type="checkbox" className="sr-only" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       {label}
@@ -536,7 +588,7 @@ function ProviderPicker({ value, onChange }: { value: AiProvider; onChange: (v: 
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
                   p.tag === "Free"
-                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    ? "bg-neutral-500/15 text-neutral-700 dark:text-neutral-300"
                     : active
                       ? "gradient-accent text-white"
                       : "bg-surface-2 text-muted"
@@ -633,5 +685,33 @@ function ModelPicker({ value, onChange }: { value: string; onChange: (v: string)
         );
       })}
     </div>
+  );
+}
+
+/* College names found in the resume, offered as one-click additions (the user decides). */
+function SuggestColleges({ current, onAdd }: { current: string[]; onAdd: (names: string[]) => void }) {
+  const [found, setFound] = useState<string[] | null>(null);
+  useEffect(() => {
+    api
+      .suggestColleges()
+      .then((r) => setFound(r.colleges))
+      .catch(() => setFound([]));
+  }, []);
+  const fresh = (found ?? []).filter((c) => !current.some((x) => x.toLowerCase() === c.toLowerCase()));
+  if (!fresh.length) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
+      From your resume:
+      {fresh.map((c) => (
+        <button
+          key={c}
+          type="button"
+          onClick={() => onAdd([c])}
+          className="focus-ring rounded-full border border-border px-2 py-0.5 font-medium text-foreground hover:border-foreground"
+        >
+          + {c}
+        </button>
+      ))}
+    </p>
   );
 }

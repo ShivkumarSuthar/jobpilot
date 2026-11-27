@@ -1,0 +1,193 @@
+"use client";
+
+import { ArrowUpRight, Copy, Lightbulb, Megaphone, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { PromptBlock } from "@/components/InterviewPrep";
+import { useToast } from "@/components/Toast";
+import { Button, Card, ErrorBox, PageHeader, SectionTitle, Skeleton } from "@/components/ui";
+import { api } from "@/lib/api";
+import type { SocialPosts } from "@/lib/types";
+
+/* "Get found": an open-to-work post so recruiters come to you. Built from the user's own facts (free);
+   the buttons open LinkedIn / X with the text filled in, and the user posts it themselves. */
+
+const LINKEDIN_LIMIT = 3000;
+const X_LIMIT = 280;
+const linkedinShare = (text: string) => `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(text)}`;
+const xShare = (text: string) => `https://x.com/intent/post?text=${encodeURIComponent(text)}`;
+
+export default function SharePage() {
+  const [data, setData] = useState<SocialPosts | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [li, setLi] = useState("");
+  const [x, setX] = useState("");
+
+  useEffect(() => {
+    api
+      .socialPost()
+      .then((d) => (setData(d), setLi(d.linkedin), setX(d.x)))
+      .catch((e) => setError(e instanceof Error ? e.message : "Couldn't build the post"));
+  }, []);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Get found by recruiters"
+        subtitle="Recruiters search LinkedIn every day. Tell them you're looking: a short, honest post brings messages to you."
+      />
+      {error && (
+        <Card>
+          <ErrorBox message={error} />
+          {error.includes("resume") && (
+            <Link href="/settings" className="mt-3 inline-block text-sm font-medium underline">
+              Upload it in Settings
+            </Link>
+          )}
+        </Card>
+      )}
+
+      {!data && !error ? (
+        <Skeleton className="h-72" />
+      ) : data ? (
+        <>
+          {data.missing.length > 0 && (
+            <Card>
+              <p className="mb-2 text-sm font-semibold">Make the post stronger</p>
+              <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+                {data.missing.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
+          <PostCard
+            title="LinkedIn post"
+            hint="Written only from your resume and settings. Edit anything, then post it from your own account."
+            text={li}
+            setText={setLi}
+            limit={LINKEDIN_LIMIT}
+            rows={14}
+            share={linkedinShare}
+            network="LinkedIn"
+          />
+          <PostCard
+            title="X (Twitter) version"
+            hint="Shorter, for X's 280-character limit."
+            text={x}
+            setText={setX}
+            limit={X_LIMIT}
+            rows={4}
+            share={xShare}
+            network="X"
+          />
+
+          <Card>
+            <SectionTitle icon={<Sparkles className="h-4 w-4" />}>Want a richer post?</SectionTitle>
+            <PromptBlock
+              step={1}
+              icon={<Megaphone className="h-4 w-4" />}
+              title="Write it with your AI assistant (free)"
+              body="Your resume and target roles are inside. It writes a 120-200 word post with a strong first line and your real achievements, plus an X version, and never invents numbers."
+              note="You paste it yourself; JobPilot sends nothing anywhere."
+              prompt={data.prompt}
+            />
+          </Card>
+
+          <Card>
+            <SectionTitle icon={<Lightbulb className="h-4 w-4" />}>Get more out of it</SectionTitle>
+            <ul className="list-disc space-y-2 pl-5 text-sm text-muted">
+              <li>
+                <b className="text-foreground">Turn on &quot;Open to work&quot;</b> on LinkedIn (profile → Open to → Finding a
+                new job). Choose <b className="text-foreground">Recruiters only</b> if you&apos;re employed and want it private.
+              </li>
+              <li>
+                <b className="text-foreground">Headline:</b> role + main skills + what you&apos;ve done, e.g. &quot;React
+                developer · TypeScript, Node.js · Built checkout used by 40k users&quot;.
+              </li>
+              <li>
+                <b className="text-foreground">Post Tuesday to Thursday, 8-10 am.</b> Reply to every comment in the first hour:
+                it shows the post to more people.
+              </li>
+              <li>
+                <b className="text-foreground">Ask 3-5 friends or ex-colleagues to comment</b> (not just like). Comments reach
+                their networks too.
+              </li>
+              <li>
+                <b className="text-foreground">Naukri:</b> update your profile once a week (even a small edit). Recently
+                updated profiles show higher in recruiter searches.
+              </li>
+            </ul>
+          </Card>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function PostCard({
+  title,
+  hint,
+  text,
+  setText,
+  limit,
+  rows,
+  share,
+  network,
+}: {
+  title: string;
+  hint: string;
+  text: string;
+  setText: (t: string) => void;
+  limit: number;
+  rows: number;
+  share: (t: string) => string;
+  network: string;
+}) {
+  const toast = useToast();
+
+  async function copy(quiet = false) {
+    try {
+      await navigator.clipboard.writeText(text);
+      if (!quiet) toast("Copied");
+      return true;
+    } catch {
+      if (!quiet) toast("Couldn't copy. Select the text and copy it.", "error");
+      return false;
+    }
+  }
+
+  function post() {
+    // Open first (inside the click, so pop-up blockers allow it); also copy, in case the site drops the text.
+    window.open(share(text), "_blank", "noopener,noreferrer");
+    copy(true).then((ok) =>
+      toast(ok ? `${network} opened with your post. If the box is empty, paste it (Ctrl+V).` : `${network} opened.`),
+    );
+  }
+
+  return (
+    <Card>
+      <SectionTitle icon={<Megaphone className="h-4 w-4" />}>{title}</SectionTitle>
+      <p className="-mt-2 mb-3 text-sm text-muted">{hint}</p>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value.slice(0, limit))}
+        rows={rows}
+        className="focus-ring w-full rounded-xl border border-border bg-background p-3 text-sm leading-relaxed"
+        aria-label={title}
+      />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button variant="primary" onClick={post} disabled={!text.trim()}>
+          Post on {network} <ArrowUpRight className="h-4 w-4" />
+        </Button>
+        <Button variant="secondary" onClick={() => copy()}>
+          <Copy className="h-4 w-4" /> Copy
+        </Button>
+        <span className={`ml-auto text-xs tabular-nums ${text.length >= limit ? "font-semibold" : "text-muted"}`}>
+          {text.length}/{limit}
+        </span>
+      </div>
+    </Card>
+  );
+}

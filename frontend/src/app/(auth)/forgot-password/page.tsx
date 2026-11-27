@@ -30,8 +30,8 @@ export default function ForgotPasswordPage() {
     <AuthShell title="Reset your password" subtitle="We'll email you a link to choose a new password.">
       {sent ? (
         <div className="space-y-4">
-          <div className="flex gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-sm">
-            <MailCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
+          <div className="flex gap-3 rounded-xl border border-neutral-500/30 bg-neutral-500/5 p-4 text-sm">
+            <MailCheck className="mt-0.5 h-5 w-5 shrink-0 text-neutral-500" />
             <span>
               {sent} The link expires in 1 hour. Check your spam folder if it doesn&apos;t arrive in a few minutes.
             </span>

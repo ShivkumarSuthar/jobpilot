@@ -29,14 +29,14 @@ export default function PrintCoverLetterPage({ params }: { params: Promise<{ id:
         {text && (
           <button
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-700"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-600 px-3 py-1.5 font-medium text-white hover:bg-neutral-700"
           >
             <Download className="h-4 w-4" /> Save as PDF
           </button>
         )}
       </div>
       {error ? (
-        <p className="text-center text-sm text-rose-600">{error}</p>
+        <p className="text-center text-sm text-neutral-600">{error}</p>
       ) : text !== null ? (
         <div className="resume-doc mx-auto max-w-[210mm] bg-white px-14 py-14 text-[14px] leading-relaxed whitespace-pre-line text-neutral-900 shadow-lg print:shadow-none">
           {text}

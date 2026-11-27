@@ -4,23 +4,40 @@ import {
   Activity,
   AlarmClock,
   Ban,
+  Bug,
+  Briefcase,
   Check,
   Coins,
   Database,
+  Flag,
   KeyRound,
   Mail,
   Play,
+  Plus,
   RotateCcw,
   Settings2,
   ShieldCheck,
   Users,
 } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { AddJob } from "@/components/AddJob";
 import { KeyRow } from "@/components/ApiKeysCard";
 import { useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, PageHeader, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { AdminOverview, AdminUser, PlatformKeyName, PlatformKeyStatus, PlatformSettings } from "@/lib/types";
+import type {
+  AdminOverview,
+  AdminPayments,
+  AdminUser,
+  AppErrorRow,
+  JobReportRow,
+  PlatformKeyName,
+  PlatformKeyStatus,
+  PlatformSettings,
+  PostedJob,
+  SourceHealth,
+  SourceQuota,
+} from "@/lib/types";
 
 const USD_TO_INR = 85;
 
@@ -61,7 +78,12 @@ export default function AdminPage() {
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat icon={<Users />} label="Users" value={overview?.users} sub={overview ? `${overview.active_today} active today` : ""} />
-        <Stat icon={<Activity />} label="AI runs today" value={overview?.runs_today} sub={overview ? `${overview.kits_today} kits today` : ""} />
+        <Stat
+          icon={<Activity />}
+          label="Agent runs today"
+          value={overview?.runs_today}
+          sub={overview ? `${overview.ai_runs_today} with AI · ${overview.kits_today} AI documents` : ""}
+        />
         <Stat
           icon={<Coins />}
           label="AI cost this month"
@@ -75,6 +97,11 @@ export default function AdminPage() {
       <PlatformKeys />
       <PlatformSettingsCard />
       <UsersTable users={users} onChange={(u) => setUsers((list) => list?.map((x) => (x.id === u.id ? u : x)) ?? null)} />
+      <PaymentsCard />
+      <ErrorsCard />
+      <PostedJobsCard />
+      <SourcesCard />
+      <ReportsCard />
     </div>
   );
 }
@@ -165,10 +192,10 @@ function DailyRunCard({ overview, onRefresh }: { overview: AdminOverview; onRefr
             <Mail className="h-3 w-3" /> Email
           </p>
           {overview.email_configured ? (
-            <p className="mt-1 font-medium text-emerald-600 dark:text-emerald-400">Sending enabled</p>
+            <p className="mt-1 font-medium text-neutral-600 dark:text-neutral-400">Sending enabled</p>
           ) : (
             <>
-              <p className="mt-1 font-medium text-amber-600 dark:text-amber-400">Not set up</p>
+              <p className="mt-1 font-medium text-neutral-600 dark:text-neutral-400">Not set up</p>
               <p className="text-xs text-muted">
                 Add SMTP_* settings to backend/.env. Until then, reset and verification links are printed in the
                 server log, and email verification is not enforced.
@@ -228,6 +255,23 @@ const KEY_ROWS: {
     link: { href: "https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch", label: "RapidAPI" },
     fields: [{ name: "jsearch_key", placeholder: "X-RapidAPI-Key", secret: true }],
     tag: { label: "Paid", tone: "neutral" },
+  },
+  {
+    title: "Serper.dev key (recruiter search)",
+    help: "Finds recruiters and hiring managers on a job's page from Google results (name, title, LinkedIn link). LinkedIn itself is never scraped. About $1 per 1,000 searches; results are saved per company for 14 days and shared by all users.",
+    link: { href: "https://serper.dev", label: "Get a key" },
+    fields: [{ name: "serper_key", placeholder: "Serper API key", secret: true }],
+    tag: { label: "Paid", tone: "neutral" },
+  },
+  {
+    title: "Razorpay keys (payments)",
+    help: "To sell the Pro pass (UPI, cards, netbanking). Dashboard → Account & Settings → API Keys. Start with test keys (rzp_test_...), switch to live keys after Razorpay activates your account. Also add a webhook (Settings → Webhooks) to https://<your site>/api/billing/webhook for the order.paid event, and put its secret in backend/.env as RAZORPAY_WEBHOOK_SECRET.",
+    link: { href: "https://dashboard.razorpay.com/app/website-app-settings/api-keys", label: "Get keys" },
+    fields: [
+      { name: "razorpay_key_id", placeholder: "rzp_live_... (Key ID)", secret: false },
+      { name: "razorpay_key_secret", placeholder: "Key Secret", secret: true },
+    ],
+    tag: { label: "Payments", tone: "neutral" },
   },
 ];
 
@@ -365,11 +409,51 @@ function PlatformSettingsCard() {
           <Labeled label="Application kits per user per day">
             <input type="number" min={0} max={100} className={INPUT} value={s.default_kit_limit} onChange={(e) => set("default_kit_limit", Number(e.target.value))} />
           </Labeled>
+          <Labeled label="Recruiter searches per user per day" hint="Only new companies count; already-searched companies are free.">
+            <input type="number" min={0} max={200} className={INPUT} value={s.default_people_limit} onChange={(e) => set("default_people_limit", Number(e.target.value))} />
+          </Labeled>
+          <Labeled label="JSearch requests per month" hint="Match your RapidAPI plan (free plan: 200). Searches stop at the limit instead of failing. 0 = no limit.">
+            <input type="number" min={0} className={INPUT} value={s.jsearch_monthly_limit} onChange={(e) => set("jsearch_monthly_limit", Number(e.target.value))} />
+          </Labeled>
+          <Labeled label="Adzuna requests per day" hint="On the platform's Adzuna key (users with their own key aren't limited). 0 = no limit.">
+            <input type="number" min={0} className={INPUT} value={s.adzuna_daily_limit} onChange={(e) => set("adzuna_daily_limit", Number(e.target.value))} />
+          </Labeled>
+          <Labeled label="Site operator name" hint="Shown on the Privacy and Terms pages (you or your company).">
+            <input className={INPUT} value={s.operator_name} maxLength={120} placeholder="e.g. Asha Labs" onChange={(e) => set("operator_name", e.target.value)} />
+          </Labeled>
+          <Labeled label="Privacy contact email" hint="Where users send data or deletion requests.">
+            <input type="email" className={INPUT} value={s.contact_email} maxLength={200} placeholder="privacy@yourdomain.com" onChange={(e) => set("contact_email", e.target.value)} />
+          </Labeled>
+          <Labeled label="Sell the Pro pass" hint="Needs the Razorpay keys above. Off: everyone uses the free limits.">
+            <select className={INPUT} value={s.billing_enabled ? "on" : "off"} onChange={(e) => set("billing_enabled", e.target.value === "on")}>
+              <option value="off">Off</option>
+              <option value="on">On — users can buy Pro</option>
+            </select>
+          </Labeled>
+          <Labeled label="Pro price (₹) and days" hint="One payment, no auto-renewal.">
+            <div className="flex gap-2">
+              <input type="number" min={1} className={INPUT} value={s.pro_price_inr} onChange={(e) => set("pro_price_inr", Number(e.target.value))} aria-label="Pro price in rupees" />
+              <input type="number" min={1} max={365} className={INPUT} value={s.pro_days} onChange={(e) => set("pro_days", Number(e.target.value))} aria-label="Pro days" />
+            </div>
+          </Labeled>
+          <Labeled label="Pro daily limits" hint="Searches with AI · AI documents · people searches">
+            <div className="flex gap-2">
+              <input type="number" min={0} className={INPUT} value={s.pro_run_limit} onChange={(e) => set("pro_run_limit", Number(e.target.value))} aria-label="Pro AI searches per day" />
+              <input type="number" min={0} className={INPUT} value={s.pro_kit_limit} onChange={(e) => set("pro_kit_limit", Number(e.target.value))} aria-label="Pro AI documents per day" />
+              <input type="number" min={0} className={INPUT} value={s.pro_people_limit} onChange={(e) => set("pro_people_limit", Number(e.target.value))} aria-label="Pro people searches per day" />
+            </div>
+          </Labeled>
+          <Labeled label="Refund window (days)" hint="Shown in the Terms and on the plan card. 0 = no refund promise.">
+            <input type="number" min={0} max={30} className={INPUT} value={s.refund_days} onChange={(e) => set("refund_days", Number(e.target.value))} />
+          </Labeled>
           <Labeled label="Daily automatic search">
             <select className={INPUT} value={s.auto_run_enabled ? "on" : "off"} onChange={(e) => set("auto_run_enabled", e.target.value === "on")}>
               <option value="on">On — search for every active user each morning</option>
               <option value="off">Off — users click &quot;Find jobs now&quot; themselves</option>
             </select>
+          </Labeled>
+          <Labeled label="Users searched at the same time" hint="Daily search. 4 suits a 2 GB server; raise it with more users (1-16).">
+            <input type="number" min={1} max={16} className={INPUT} value={s.auto_run_parallel} onChange={(e) => set("auto_run_parallel", Number(e.target.value))} />
           </Labeled>
           <Labeled label="Time of the daily search" hint="Server time">
             <select className={INPUT} value={s.auto_run_hour} onChange={(e) => set("auto_run_hour", Number(e.target.value))}>
@@ -414,6 +498,369 @@ function Labeled({ label, hint, children }: { label: string; hint?: string; chil
 }
 
 /* ------------------------------------------------------------------ users */
+/* Pro pass sales. Shown once there is at least one payment or payments are on. */
+function PaymentsCard() {
+  const [data, setData] = useState<AdminPayments | null>(null);
+  useEffect(() => {
+    api.admin.payments().then(setData).catch(() => {});
+  }, []);
+  if (!data || (data.payments.length === 0 && data.active_pro === 0)) return null;
+  return (
+    <Card>
+      <SectionTitle icon={<Coins className="h-4 w-4" />}>
+        Payments
+        <span className="text-xs font-normal text-muted">
+          ₹{(data.revenue_month_paise / 100).toLocaleString("en-IN")} this month · {data.active_pro} Pro users now
+        </span>
+      </SectionTitle>
+      {data.payments.length > 0 && (
+        <ul className="divide-y divide-border text-sm">
+          {data.payments.slice(0, 20).map((p) => (
+            <li key={p.order_id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+              <span className="font-medium">{p.email}</span>
+              <span className="text-xs text-muted tabular-nums">
+                ₹{(p.amount_paise / 100).toLocaleString("en-IN")} · {p.days} days · {new Date(p.paid_at).toLocaleString()} · {p.payment_id}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/* Unexpected errors users hit (grouped). Empty is the goal. */
+function ErrorsCard() {
+  const [rows, setRows] = useState<AppErrorRow[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const toast = useToast();
+  const load = useCallback(() => {
+    api.admin.errors().then(setRows).catch(() => setRows([]));
+  }, []);
+  useEffect(load, [load]);
+
+  async function resolve(fp: string) {
+    try {
+      await api.admin.resolveError(fp);
+      setRows((r) => (r ?? []).filter((x) => x.fingerprint !== fp));
+      toast("Marked as fixed. It comes back if it happens again.");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed", "error");
+    }
+  }
+
+  return (
+    <Card>
+      <div id="errors" className="scroll-mt-24" />
+      <SectionTitle icon={<Bug className="h-4 w-4" />}>
+        Errors
+        {rows && rows.length > 0 && <span className="text-xs font-normal text-muted">{rows.length} open</span>}
+      </SectionTitle>
+      {!rows ? (
+        <Skeleton className="h-16" />
+      ) : rows.length === 0 ? (
+        <p className="text-sm text-muted">No errors. Unexpected failures (server, agent runs, users&apos; browsers) show up here, and you get an email for new ones when email is set up.</p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {rows.map((r) => (
+            <li key={r.fingerprint} className="py-3">
+              <div className="flex items-start gap-3">
+                <button onClick={() => setOpen((o) => (o === r.fingerprint ? null : r.fingerprint))} className="min-w-0 flex-1 text-left">
+                  <p className="truncate text-sm font-semibold">
+                    {r.kind}: {r.message || "(no message)"}
+                  </p>
+                  <p className="text-xs text-muted">
+                    {r.source} · {r.place} · {r.count}× · last {new Date(r.last_at).toLocaleString()}
+                  </p>
+                </button>
+                <Button size="sm" variant="ghost" onClick={() => resolve(r.fingerprint)}>
+                  Mark fixed
+                </Button>
+              </div>
+              {open === r.fingerprint && r.detail && (
+                <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-surface-2 p-3 text-[11px] leading-relaxed whitespace-pre-wrap">{r.detail}</pre>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/* Jobs the admin posts for users: openings from LinkedIn, Naukri, groups... that JobPilot doesn't fetch. */
+function PostedJobsCard() {
+  const [rows, setRows] = useState<PostedJob[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<number | null>(null);
+  const toast = useToast();
+  const load = useCallback(() => {
+    api.admin.postedJobs().then(setRows).catch(() => setRows([]));
+  }, []);
+  useEffect(load, [load]);
+
+  async function remove(r: PostedJob) {
+    if (!window.confirm(`Remove "${r.title}"? It disappears from lists where users haven't acted on it.`)) return;
+    setBusy(r.id);
+    try {
+      const res = await api.admin.removePostedJob(r.id);
+      toast(`Removed from ${res.removed_from_lists} job list${res.removed_from_lists === 1 ? "" : "s"}`);
+      load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed", "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      {open ? (
+        <AddJob admin onClose={() => setOpen(false)} onPosted={load} />
+      ) : (
+        <Card>
+          <SectionTitle
+            icon={<Briefcase className="h-4 w-4" />}
+            aside={
+              <Button variant="primary" size="sm" onClick={() => setOpen(true)}>
+                <Plus className="h-4 w-4" /> Post a job
+              </Button>
+            }
+          >
+            Jobs you posted for users
+          </SectionTitle>
+          <p className="-mt-2 text-xs text-muted">
+            Found a good opening on LinkedIn, Naukri or in a group? Post it here and it goes into the job list of every
+            user whose search fits.
+          </p>
+        </Card>
+      )}
+      {rows && rows.length > 0 && (
+        <Card padded={false}>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead>
+                <tr className="border-b border-border text-left text-xs text-muted uppercase">
+                  <th className="px-6 py-3 font-medium">Job</th>
+                  <th className="px-3 py-3 font-medium">For</th>
+                  <th className="px-3 py-3 font-medium">In lists</th>
+                  <th className="px-3 py-3 font-medium">Applied</th>
+                  <th className="px-6 py-3 font-medium" />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id} className={`border-b border-border last:border-0 ${r.removed_at ? "opacity-50" : ""}`}>
+                    <td className="px-6 py-3">
+                      {r.url ? (
+                        <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
+                          {r.title}
+                        </a>
+                      ) : (
+                        <span className="font-medium">{r.title}</span>
+                      )}
+                      <div className="text-xs text-muted">
+                        {r.company}
+                        {r.location && ` · ${r.location}`} · {new Date(r.created_at).toLocaleDateString()}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 text-xs text-muted">{r.audience === "all" ? "Everyone" : "Matching users"}</td>
+                    <td className="px-3 py-3 tabular-nums">{r.delivered}</td>
+                    <td className="px-3 py-3 tabular-nums">{r.applied}</td>
+                    <td className="px-6 py-3 text-right">
+                      {r.removed_at ? (
+                        <span className="text-xs text-muted">Removed</span>
+                      ) : (
+                        <Button size="sm" variant="ghost" loading={busy === r.id} onClick={() => remove(r)}>
+                          Remove
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+const SOURCE_LABEL: Record<string, string> = {
+  jsearch: "JSearch (Google Jobs)",
+  adzuna: "Adzuna",
+  jooble: "Jooble",
+  greenhouse: "Greenhouse boards",
+  lever: "Lever boards",
+  ashby: "Ashby boards",
+  recruitee: "Recruitee boards",
+  remotive: "Remotive",
+  remoteok: "Remote OK",
+  jobicy: "Jobicy",
+  himalayas: "Himalayas",
+  weworkremotely: "We Work Remotely",
+  arbeitnow: "Arbeitnow",
+};
+
+/* Which job sources work, which fail, and how much of the paid API quotas is used. */
+function SourcesCard() {
+  const [data, setData] = useState<{ sources: SourceHealth[]; quotas: SourceQuota[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.admin.sources().then(setData).catch((e) => setError(e.message));
+  }, []);
+
+  return (
+    <Card padded={false}>
+      <div className="p-5 pb-0 sm:p-6 sm:pb-0">
+        <SectionTitle icon={<Activity className="h-4 w-4" />}>Job sources</SectionTitle>
+        <p className="-mt-2 mb-4 text-xs text-muted">
+          Requests and jobs per source. A source with errors and no jobs for days probably changed its API: check it.
+        </p>
+        <ErrorBox message={error} />
+        {data && (
+          <div className="mb-5 grid gap-3 sm:grid-cols-2">
+            {data.quotas.map((q) => {
+              const pct = q.limit ? Math.min(100, Math.round((q.used / q.limit) * 100)) : 0;
+              return (
+                <div key={q.source} className={`rounded-xl border p-4 ${pct >= 80 ? "border-2 border-foreground" : "border-border"}`}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-sm font-semibold">{SOURCE_LABEL[q.source] ?? q.source}</span>
+                    <span className="text-xs text-muted tabular-nums">
+                      {q.limit ? `${q.used} / ${q.limit}` : `${q.used}, no limit`} {q.period === "month" ? "this month" : "today"}
+                    </span>
+                  </div>
+                  {q.limit > 0 && (
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
+                      <div className="h-full rounded-full bg-foreground" style={{ width: `${pct}%` }} />
+                    </div>
+                  )}
+                  {pct >= 100 ? (
+                    <p className="mt-2 text-xs font-medium">Limit reached: these searches are skipped until it resets.</p>
+                  ) : pct >= 80 ? (
+                    <p className="mt-2 text-xs font-medium">Over 80% used. Consider a bigger plan or a higher limit.</p>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      {!data && !error ? (
+        <div className="p-6">
+          <Skeleton className="h-20 !rounded-xl" />
+        </div>
+      ) : data && data.sources.length === 0 ? (
+        <p className="px-6 pb-6 text-sm text-muted">No searches in the last 7 days.</p>
+      ) : data ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-xs text-muted uppercase">
+                <th className="px-6 py-3 font-medium">Source</th>
+                <th className="px-3 py-3 font-medium">Today</th>
+                <th className="px-3 py-3 font-medium">Last 7 days</th>
+                <th className="px-3 py-3 font-medium">Errors (7d)</th>
+                <th className="px-6 py-3 font-medium">Last jobs</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.sources.map((s) => {
+                const broken = s.errors_week > 0 && s.jobs_week === 0;
+                return (
+                  <tr key={s.source} className="border-b border-border last:border-0">
+                    <td className="px-6 py-3 font-medium">
+                      {SOURCE_LABEL[s.source] ?? s.source}
+                      {broken && (
+                        <span className="ml-2">
+                          <Chip tone="bad">failing</Chip>
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-3 text-xs text-muted tabular-nums">
+                      {s.calls_today} req · {s.jobs_today} jobs
+                    </td>
+                    <td className="px-3 py-3 text-xs text-muted tabular-nums">
+                      {s.calls_week} req · {s.jobs_week.toLocaleString("en-IN")} jobs
+                      {s.skipped_week > 0 && ` · ${s.skipped_week} skipped (limit)`}
+                    </td>
+                    <td className={`px-3 py-3 tabular-nums ${s.errors_week ? "font-semibold" : "text-muted"}`}>{s.errors_week}</td>
+                    <td className="px-6 py-3 text-xs text-muted">{s.last_jobs_day ?? "none this week"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
+function ReportsCard() {
+  const [rows, setRows] = useState<JobReportRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.admin.reports().then(setRows).catch((e) => (setError(e.message), setRows([])));
+  }, []);
+
+  return (
+    <Card padded={false}>
+      <div className="p-5 pb-0 sm:p-6 sm:pb-0">
+        <SectionTitle icon={<Flag className="h-4 w-4" />}>Fake-hiring reports</SectionTitle>
+        <p className="-mt-2 mb-4 text-xs text-muted">
+          Jobs users reported. A job reported as a scam by 2 or more users is labelled &quot;Scam risk&quot; for everyone.
+        </p>
+        <ErrorBox message={error} />
+      </div>
+      {!rows ? (
+        <div className="p-6">
+          <Skeleton className="h-20 !rounded-xl" />
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="px-6 pb-6 text-sm text-muted">No reports yet.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-xs text-muted uppercase">
+                <th className="px-6 py-3 font-medium">Job</th>
+                <th className="px-3 py-3 font-medium">Scam</th>
+                <th className="px-3 py-3 font-medium">Not hiring</th>
+                <th className="px-3 py-3 font-medium">Closed</th>
+                <th className="px-6 py-3 font-medium">Last report</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.job_key} className="border-b border-border last:border-0">
+                  <td className="px-6 py-3">
+                    {r.url ? (
+                      <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
+                        {r.title || r.job_key}
+                      </a>
+                    ) : (
+                      <span className="font-medium">{r.title || r.job_key}</span>
+                    )}
+                    <div className="text-xs text-muted">
+                      {r.company || "Unknown company"} · {r.job_key.split(":")[0]}
+                    </div>
+                  </td>
+                  <td className="px-3 py-3 tabular-nums">{r.scam}</td>
+                  <td className="px-3 py-3 tabular-nums">{r.not_hiring}</td>
+                  <td className="px-3 py-3 tabular-nums">{r.closed}</td>
+                  <td className="px-6 py-3 text-xs text-muted">{new Date(r.last_at).toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function UsersTable({ users, onChange }: { users: AdminUser[] | null; onChange: (u: AdminUser) => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState<number | null>(null);
@@ -467,7 +914,7 @@ function UsersTable({ users, onChange }: { users: AdminUser[] | null; onChange: 
                   </td>
                   <td className="px-3 py-3 tabular-nums">{u.jobs}</td>
                   <td className="px-3 py-3 text-xs text-muted tabular-nums">
-                    {u.runs_today} runs · {u.kits_today} kits
+                    {u.runs_today} runs · {u.kits_today} AI docs
                   </td>
                   <td className="px-3 py-3 tabular-nums">{money(u.platform_cost_month)}</td>
                   <td className="px-3 py-3">
@@ -482,6 +929,22 @@ function UsersTable({ users, onChange }: { users: AdminUser[] | null; onChange: 
                         onClick={() => patch(u, { role: u.role === "admin" ? "user" : "admin" }, "Role updated")}
                       >
                         {u.role === "admin" ? "Make user" : "Make admin"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy === u.id}
+                        onClick={async () => {
+                          if (!window.confirm(`Give ${u.name} 30 days of Pro for free?`)) return;
+                          try {
+                            const r = await api.admin.grantPro(u.id, 30);
+                            toast(`Pro until ${new Date(r.pro_until).toLocaleDateString()}`);
+                          } catch (e) {
+                            toast(e instanceof Error ? e.message : "Failed", "error");
+                          }
+                        }}
+                      >
+                        +30d Pro
                       </Button>
                       <Button
                         size="sm"

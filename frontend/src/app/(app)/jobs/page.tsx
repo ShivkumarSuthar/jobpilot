@@ -1,19 +1,32 @@
 "use client";
 
-import { Briefcase, Search } from "lucide-react";
+import { Briefcase, Globe, Inbox, Plus, Search } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { AddJob } from "@/components/AddJob";
 import { JobCard } from "@/components/JobCard";
-import { EmptyState, ErrorBox, JobCardSkeleton, PageHeader } from "@/components/ui";
+import { buttonClass, EmptyState, ErrorBox, JobCardSkeleton, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
 import { STATUSES, type Job, type JobStatus } from "@/lib/types";
 
 type Filter = JobStatus | "all";
+
+const PAGE = 25;
 
 export default function JobsPage() {
   const [all, setAll] = useState<Job[] | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [minScore, setMinScore] = useState(0);
   const [query, setQuery] = useState("");
+  const [hideScam, setHideScam] = useState(false);
+  const [adding, setAdding] = useState(false);
+  // Drawing hundreds of cards at once makes phones sluggish: show a page at a time.
+  const [shown, setShown] = useState(PAGE);
+  useEffect(() => setShown(PAGE), [filter, minScore, query, hideScam]);
+  useEffect(() => {
+    // /jobs?add=1 (from the Job portals page) opens the form straight away.
+    if (new URLSearchParams(window.location.search).get("add")) setAdding(true);
+  }, []);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -32,13 +45,32 @@ export default function JobsPage() {
       (j) =>
         (filter === "all" || j.status === filter) &&
         (minScore === 0 || (j.score ?? 0) >= minScore) &&
+        (!hideScam || j.trust?.level !== "scam") &&
         (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)),
     );
-  }, [all, filter, minScore, query]);
+  }, [all, filter, minScore, query, hideScam]);
+  const scamCount = useMemo(() => (all ?? []).filter((j) => j.trust?.level === "scam").length, [all]);
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Jobs" subtitle="Every job your agent found, best match first." />
+      <PageHeader
+        title="Jobs"
+        subtitle="Every job your agent found, best match first."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => setAdding(true)} className={buttonClass("primary", "sm")}>
+              <Plus className="h-4 w-4" /> Add a job
+            </button>
+            <Link href="/portals#alerts" className={buttonClass("secondary", "sm")}>
+              <Inbox className="h-4 w-4" /> Import job alerts
+            </Link>
+            <Link href="/portals" className={buttonClass("secondary", "sm")}>
+              <Globe className="h-4 w-4" /> Check other job sites
+            </Link>
+          </div>
+        }
+      />
+      {adding && <AddJob onClose={() => setAdding(false)} />}
 
       <div className="card flex flex-col gap-4 p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row">
@@ -63,6 +95,10 @@ export default function JobsPage() {
               </option>
             ))}
           </select>
+          <label className="flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-border bg-background px-3 text-sm">
+            <input type="checkbox" checked={hideScam} onChange={(e) => setHideScam(e.target.checked)} className="accent-current" />
+            Hide scam risk{scamCount > 0 ? ` (${scamCount})` : ""}
+          </label>
         </div>
 
         <div className="-mx-1 flex gap-1 overflow-x-auto px-1">
@@ -95,13 +131,20 @@ export default function JobsPage() {
             {all.length === 0 ? "Run the agent from the Dashboard to find jobs." : "Try a different status or score."}
           </EmptyState>
         ) : (
-          visible.map((j) => (
-            <JobCard
-              key={j.id}
-              job={j}
-              onChange={(u) => setAll((prev) => (prev ?? []).map((x) => (x.id === u.id ? { ...x, ...u } : x)))}
-            />
-          ))
+          <>
+            {visible.slice(0, shown).map((j) => (
+              <JobCard
+                key={j.id}
+                job={j}
+                onChange={(u) => setAll((prev) => (prev ?? []).map((x) => (x.id === u.id ? { ...x, ...u } : x)))}
+              />
+            ))}
+            {visible.length > shown && (
+              <button onClick={() => setShown((n) => n + PAGE)} className={buttonClass("secondary", "md", "w-full")}>
+                Show {Math.min(PAGE, visible.length - shown)} more ({visible.length - shown} left)
+              </button>
+            )}
+          </>
         )}
       </div>
     </div>

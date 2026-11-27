@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import threading
 from datetime import datetime
 
 from .paths import DATA_DIR
@@ -68,9 +70,88 @@ CREATE TABLE IF NOT EXISTS jobs (
     tailored_resume TEXT,               -- JSON, see writer.RESUME_SCHEMA
     cover_letter  TEXT,
     hr_email      TEXT,                 -- JSON {subject, body}
+    ai_flags      TEXT,                 -- JSON list: fake-hiring red flags the AI noticed while scoring
     UNIQUE (user_id, job_key)
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_user_status ON jobs(user_id, status);
+
+-- Resume market score history (agent/market.py): one row per new score.
+CREATE TABLE IF NOT EXISTS resume_scores (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    at          TEXT NOT NULL,
+    total       INTEGER NOT NULL,
+    parts       TEXT NOT NULL,
+    resume_hash TEXT NOT NULL,
+    role        TEXT,
+    years       REAL,
+    sample      INTEGER
+);
+
+-- Pro pass purchases (agent/billing.py).
+CREATE TABLE IF NOT EXISTS payments (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    order_id     TEXT NOT NULL UNIQUE,
+    payment_id   TEXT,
+    amount_paise INTEGER NOT NULL,
+    days         INTEGER NOT NULL,
+    status       TEXT NOT NULL,          -- created / paid
+    created_at   TEXT NOT NULL,
+    paid_at      TEXT
+);
+
+-- Job-alert emails received at a user's forwarding address (agent/alerts.py): last few, for the setup screen.
+CREATE TABLE IF NOT EXISTS alert_inbox (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    received_at  TEXT NOT NULL,
+    subject      TEXT,
+    found        INTEGER NOT NULL DEFAULT 0,
+    added        INTEGER NOT NULL DEFAULT 0,
+    confirmation TEXT
+);
+
+-- Unexpected errors, grouped (agent/errors.py).
+CREATE TABLE IF NOT EXISTS app_errors (
+    fingerprint TEXT PRIMARY KEY,
+    source      TEXT NOT NULL,      -- 'api', 'run', 'scheduler', 'browser'
+    place       TEXT NOT NULL,      -- 'POST /api/jobs/{id}/resume', 'jobs/[id] page', ...
+    kind        TEXT NOT NULL,      -- exception class
+    message     TEXT NOT NULL,
+    detail      TEXT,               -- traceback / stack (secrets scrubbed)
+    count       INTEGER NOT NULL DEFAULT 1,
+    first_at    TEXT NOT NULL,
+    last_at     TEXT NOT NULL,
+    last_user   INTEGER,
+    emailed_at  TEXT
+);
+
+-- Jobs the admin posts for users (found on LinkedIn, Naukri, groups... anywhere JobPilot doesn't fetch).
+CREATE TABLE IF NOT EXISTS curated_jobs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT NOT NULL,
+    company     TEXT NOT NULL,
+    location    TEXT,
+    url         TEXT,
+    description TEXT NOT NULL,
+    posted      TEXT,
+    audience    TEXT NOT NULL DEFAULT 'match',   -- 'match': users whose search fits; 'all': everyone
+    created_at  TEXT NOT NULL,
+    created_by  INTEGER,
+    removed_at  TEXT
+);
+
+-- Requests to each job source per day: API quotas (JSearch, Adzuna) and source health for the admin.
+CREATE TABLE IF NOT EXISTS source_usage (
+    day     TEXT NOT NULL,
+    source  TEXT NOT NULL,
+    calls   INTEGER NOT NULL DEFAULT 0,
+    jobs    INTEGER NOT NULL DEFAULT 0,
+    errors  INTEGER NOT NULL DEFAULT 0,
+    skipped INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, source)
+);
 
 -- Platform-wide settings set by the admin (JSON values; API keys encrypted).
 CREATE TABLE IF NOT EXISTS app_settings (
@@ -107,7 +188,22 @@ CREATE TABLE IF NOT EXISTS job_pool (
     salary      TEXT,
     posted      TEXT,
     remote      INTEGER,
-    fetched_at  TEXT
+    fetched_at  TEXT,                   -- last time any search returned it
+    first_seen  TEXT                    -- first time any search returned it (fake-hiring check)
+);
+-- Recruiter / hiring-manager search results per company (agent/people.py), shared by all users.
+CREATE TABLE IF NOT EXISTS people_cache (
+    cache_key  TEXT PRIMARY KEY,
+    fetched_at TEXT NOT NULL,
+    data       TEXT NOT NULL           -- JSON list of {name, headline, url, snippet}
+);
+-- Users flagging fake hiring. Shared: reports on a job_key are seen by every user who has that job.
+CREATE TABLE IF NOT EXISTS job_reports (
+    job_key    TEXT NOT NULL,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reason     TEXT NOT NULL,          -- 'scam' | 'not_hiring' | 'closed'
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (job_key, user_id)
 );
 -- One-time tokens for password reset and email verification (only the SHA-256 hash is stored).
 CREATE TABLE IF NOT EXISTS auth_tokens (
@@ -130,14 +226,33 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+_READY: set[str] = set()      # database files whose schema/migrations already ran in this process
+_READY_LOCK = threading.Lock()
+
+
 def connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    """A connection per request. Creating tables and checking migrations is done once per database file per
+    process (it used to run on every request: ~8 ms each, most of a fast request's time)."""
     conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")  # runs write while the web app reads
-    conn.executescript(SCHEMA)
-    _migrate(conn)
+    conn.execute("PRAGMA foreign_keys = ON")    # per connection in SQLite (ON DELETE CASCADE needs it)
+    conn.execute("PRAGMA synchronous = NORMAL")  # safe with WAL, much faster commits
+    key = str(DB_PATH)
+    if key not in _READY:
+        with _READY_LOCK:
+            if key not in _READY:
+                DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+                conn.execute("PRAGMA journal_mode=WAL")  # stored in the file: once is enough
+                conn.executescript(SCHEMA)
+                _migrate(conn)
+                _READY.add(key)
     return conn
+
+
+def reset_ready() -> None:
+    """Run schema setup again on the next connect (after restoring a backup over the file, or in tests)."""
+    with _READY_LOCK:
+        _READY.clear()
 
 
 def _migrate(conn) -> None:
@@ -146,21 +261,54 @@ def _migrate(conn) -> None:
     if "gemini_key" not in cols:
         conn.execute("ALTER TABLE user_settings ADD COLUMN gemini_key TEXT")
     jcols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
-    for col in ("tailored_resume", "cover_letter", "hr_email"):
+    for col in ("tailored_resume", "cover_letter", "hr_email", "ai_flags"):
         if jcols and col not in jcols:
             conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")
+    for col in ("live_state", "live_reason", "live_checked_at"):  # "is it still open?" (agent/liveness.py)
+        if jcols and col not in jcols:
+            conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")
+    # Results funnel: when each stage was first reached (status alone forgets "had an interview, then rejected").
+    new_stage_cols = [c for c in FUNNEL_COLS if jcols and c not in jcols]
+    for col in new_stage_cols:
+        conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} {'INTEGER NOT NULL DEFAULT 0' if col == 'followup_count' else 'TEXT'}")
+    if "applied_at" in new_stage_cols:  # best guess for jobs moved before this existed
+        conn.execute("""UPDATE jobs SET applied_at = status_at
+                        WHERE status IN ('applied','interview','offer','rejected')""")
+        conn.execute("""UPDATE jobs SET replied_at = status_at
+                        WHERE status IN ('interview','offer','rejected')""")
+        conn.execute("UPDATE jobs SET interview_at = status_at WHERE status IN ('interview','offer')")
+        conn.execute("UPDATE jobs SET offer_at = status_at WHERE status = 'offer'")
+        conn.execute("UPDATE jobs SET rejected_at = status_at WHERE status = 'rejected'")
+    pcols = {r[1] for r in conn.execute("PRAGMA table_info(job_pool)")}
+    for col, ddl in (("skills", "TEXT"), ("exp_min", "REAL"), ("exp_max", "REAL"), ("tagged", "INTEGER NOT NULL DEFAULT 0")):
+        if pcols and col not in pcols:  # resume market score (agent/market.py)
+            conn.execute(f"ALTER TABLE job_pool ADD COLUMN {col} {ddl}")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_tagged ON job_pool(tagged)")
+    if pcols and "first_seen" not in pcols:
+        conn.execute("ALTER TABLE job_pool ADD COLUMN first_seen TEXT")
+        conn.execute("UPDATE job_pool SET first_seen = fetched_at")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_company ON job_pool(company)")
     ucols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
     for col, ddl in (("role", "TEXT NOT NULL DEFAULT 'user'"), ("disabled", "INTEGER NOT NULL DEFAULT 0"),
                      ("run_limit", "INTEGER"), ("kit_limit", "INTEGER"),
                      ("email_verified", "INTEGER NOT NULL DEFAULT 0"),
-                     ("session_epoch", "INTEGER NOT NULL DEFAULT 0"), ("last_seen_at", "TEXT")):
+                     ("session_epoch", "INTEGER NOT NULL DEFAULT 0"), ("last_seen_at", "TEXT"),
+                     ("alert_token", "TEXT"), ("pro_until", "TEXT")):
         if ucols and col not in ucols:
             conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             if col == "email_verified":  # accounts made before verification existed count as verified
                 conn.execute("UPDATE users SET email_verified = 1")
-    # Existing installs: the oldest account becomes the admin, so its owner keeps control.
+    if ucols:
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_alert_token ON users(alert_token) WHERE alert_token IS NOT NULL")
+    # No admin yet (installs from before roles existed): with ADMIN_EMAIL set only that account may become
+    # admin; otherwise the oldest account, so its owner keeps control. Never "whoever signed up first" when the
+    # owner said who they are: on a public server that would hand the site to a stranger.
     if not conn.execute("SELECT 1 FROM users WHERE role = 'admin'").fetchone():
-        conn.execute("UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users)")
+        admin_email = (os.getenv("ADMIN_EMAIL") or "").strip().lower()
+        if admin_email:
+            conn.execute("UPDATE users SET role = 'admin', email_verified = 1 WHERE email = ?", (admin_email,))
+        else:
+            conn.execute("UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users)")
     conn.commit()
 
 
@@ -233,14 +381,13 @@ def update_settings(conn, user_id: int, **fields) -> None:
 
 
 # ================================================================== jobs (always scoped by user_id)
-def job_titles(conn, user_id: int) -> list[tuple[str, str]]:
-    """(title, company) of every job this user already has, for cross-board duplicate checks."""
-    return [(r[0] or "", r[1] or "") for r in conn.execute(
-        "SELECT title, company FROM jobs WHERE user_id = ?", (user_id,))]
-
-
 def known_keys(conn, user_id: int) -> set[str]:
     return {r[0] for r in conn.execute("SELECT job_key FROM jobs WHERE user_id = ?", (user_id,))}
+
+
+def job_fingerprints(conn, user_id: int):
+    """Title/company/location of every saved job, for spotting the same posting under a new ID."""
+    return conn.execute("SELECT title, company, location, source FROM jobs WHERE user_id = ?", (user_id,)).fetchall()
 
 
 def insert_job(conn, user_id: int, job: Job, matched: list[str]) -> int:
@@ -260,29 +407,109 @@ def insert_job(conn, user_id: int, job: Job, matched: list[str]) -> int:
     ).fetchone()[0]
 
 
-def unscored(conn, user_id: int, limit: int):
-    return conn.execute(
+def unscored(conn, user_id: int, limit: int, skip=None):
+    """Jobs waiting for an AI score, best keyword match first. `skip(row)` drops rows (e.g. obvious scams)
+    without counting them towards the limit."""
+    out = []
+    for row in conn.execute(
         """SELECT * FROM jobs WHERE user_id = ? AND score IS NULL AND status = 'new'
-           ORDER BY json_array_length(skill_matches) DESC, id DESC LIMIT ?""",
-        (user_id, limit),
-    ).fetchall()
+           ORDER BY json_array_length(skill_matches) DESC, id DESC""",
+        (user_id,),
+    ):
+        if skip and skip(row):
+            continue
+        out.append(row)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def report_job(conn, user_id: int, job_key: str, reason: str | None) -> None:
+    """Save (or with reason=None remove) this user's fake-hiring report on a job."""
+    if reason is None:
+        conn.execute("DELETE FROM job_reports WHERE job_key = ? AND user_id = ?", (job_key, user_id))
+    else:
+        conn.execute(
+            """INSERT INTO job_reports (job_key, user_id, reason, created_at) VALUES (?,?,?,?)
+               ON CONFLICT(job_key, user_id) DO UPDATE SET reason=excluded.reason, created_at=excluded.created_at""",
+            (job_key, user_id, reason, _now()),
+        )
+    conn.commit()
 
 
 def save_score(conn, user_id: int, job_id: int, result: dict):
     conn.execute(
-        """UPDATE jobs SET score=?, verdict=?, matching=?, missing=?, reason=?
+        """UPDATE jobs SET score=?, verdict=?, matching=?, missing=?, reason=?, ai_flags=?
            WHERE id=? AND user_id=?""",
         (result["score"], result["verdict"], json.dumps(result["matching_skills"]),
-         json.dumps(result["missing_skills"]), result["reason"], job_id, user_id),
+         json.dumps(result["missing_skills"]), result["reason"], json.dumps(result.get("red_flags") or []),
+         job_id, user_id),
     )
     conn.commit()
 
 
+FUNNEL_COLS = ("applied_at", "replied_at", "interview_at", "offer_at", "rejected_at", "apply_meta",
+               "followup_at", "followup_count")
+
+# Moving to a status sets the first-reached time of that stage and the stages it implies (an interview means
+# you applied and they replied). Moving back undoes later stages, so a mis-click doesn't stay in the numbers.
+# Stages: (set if empty, clear).
+_STAGES = {
+    "new": ((), ("applied_at", "replied_at", "interview_at", "offer_at", "rejected_at", "apply_meta",
+                      "followup_at")),
+    "shortlisted": ((), ("applied_at", "replied_at", "interview_at", "offer_at", "rejected_at", "apply_meta",
+                      "followup_at")),
+    "skipped": ((), ("applied_at", "replied_at", "interview_at", "offer_at", "rejected_at", "apply_meta",
+                      "followup_at")),
+    "applied": (("applied_at",), ("interview_at", "offer_at", "rejected_at")),
+    "interview": (("applied_at", "replied_at", "interview_at"), ("offer_at", "rejected_at")),
+    "offer": (("applied_at", "replied_at", "interview_at", "offer_at"), ("rejected_at",)),
+    "rejected": (("applied_at", "replied_at", "rejected_at"), ()),
+}
+
+
 def set_status(conn, user_id: int, job_id: int, status: str, note: str = ""):
+    now = _now()
+    set_cols, clear_cols = _STAGES.get(status, ((), ()))
+    parts = [f"{c} = COALESCE({c}, :now)" for c in set_cols] + [f"{c} = NULL" for c in clear_cols]
+    if "applied_at" in clear_cols:
+        parts.append("followup_count = 0")
+    if "applied_at" in set_cols:
+        # What the application went out with, frozen now so later edits don't rewrite history.
+        parts.append("""apply_meta = COALESCE(apply_meta, json_object(
+            'tailored', tailored_resume IS NOT NULL, 'email', hr_email IS NOT NULL))""")
+    extra = (", " + ", ".join(parts)) if parts else ""
     conn.execute(
-        """UPDATE jobs SET status=?, status_at=?, notes=COALESCE(notes,'') || ?
-           WHERE id=? AND user_id=?""",
-        (status, _now(), f"\n[{status}] {note}" if note else "", job_id, user_id),
+        f"""UPDATE jobs SET status = :status, status_at = :now, notes = COALESCE(notes,'') || :note{extra}
+            WHERE id = :id AND user_id = :uid""",
+        {"status": status, "now": now, "note": f"\n[{status}] {note}" if note else "", "id": job_id, "uid": user_id},
+    )
+    conn.commit()
+
+
+def set_live(conn, user_id: int, job_id: int, state: str, reason: str) -> None:
+    conn.execute("UPDATE jobs SET live_state = ?, live_reason = ?, live_checked_at = ? WHERE id = ? AND user_id = ?",
+                 (state, reason[:300], _now(), job_id, user_id))
+    conn.commit()
+
+
+def mark_followup(conn, user_id: int, job_id: int) -> None:
+    """The user sent a follow-up: count it and restart the wait."""
+    conn.execute(
+        "UPDATE jobs SET followup_at = ?, followup_count = followup_count + 1 "
+        "WHERE id = ? AND user_id = ? AND applied_at IS NOT NULL",
+        (_now(), job_id, user_id),
+    )
+    conn.commit()
+
+
+def set_replied(conn, user_id: int, job_id: int, replied: bool) -> None:
+    """A recruiter answered (before any interview). Only meaningful once applied."""
+    conn.execute(
+        "UPDATE jobs SET replied_at = CASE WHEN ? THEN COALESCE(replied_at, ?) "
+        "WHEN interview_at IS NOT NULL OR rejected_at IS NOT NULL THEN replied_at ELSE NULL END "
+        "WHERE id = ? AND user_id = ? AND applied_at IS NOT NULL",
+        (int(replied), _now(), job_id, user_id),
     )
     conn.commit()
 
@@ -417,3 +644,20 @@ def claim_daily(conn, key: str, day: str) -> bool:
                        (json.dumps(day), key, json.dumps(day)))
     conn.commit()
     return cur.rowcount == 1
+
+
+# ================================================================== job source usage (quotas, health)
+def record_source_usage(conn, source: str, calls: int = 0, jobs: int = 0, errors: int = 0, skipped: int = 0) -> None:
+    day = datetime.now().strftime("%Y-%m-%d")
+    conn.execute(
+        """INSERT INTO source_usage (day, source, calls, jobs, errors, skipped) VALUES (?,?,?,?,?,?)
+           ON CONFLICT(day, source) DO UPDATE SET calls = calls + excluded.calls, jobs = jobs + excluded.jobs,
+             errors = errors + excluded.errors, skipped = skipped + excluded.skipped""",
+        (day, source, calls, jobs, errors, skipped),
+    )
+    conn.commit()
+
+
+def source_calls(conn, source: str, since_day: str) -> int:
+    return conn.execute("SELECT COALESCE(SUM(calls), 0) FROM source_usage WHERE source = ? AND day >= ?",
+                        (source, since_day)).fetchone()[0]

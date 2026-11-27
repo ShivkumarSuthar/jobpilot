@@ -1,109 +1,65 @@
-"""Backups of the database and the secret key (without the secret, saved API keys can't be read).
+"""Back up the database: a consistent copy even while the app is running (SQLite's online backup API).
 
-Backups live in backend/backups/ - OUTSIDE backend/data/, so losing the data folder doesn't lose them.
+    python -m agent.backup                    # -> backend/data/backups/app-YYYYmmdd-HHMMSS.db
+    python -m agent.backup --dest /mnt/backup --keep 14
 
-  python -m agent.backup              make a backup now
-  python -m agent.backup list         show backups
-  python -m agent.backup restore NAME restore one (stop the server first)
+Run it once a day (cron example in README). Copies older than --keep days are deleted.
 
-The server also makes one automatically at start-up and once a day (JOBPILOT_BACKUP=off disables).
+IMPORTANT: saved API keys inside the database are encrypted with APP_SECRET (or data/secret.key).
+A backup is only useful together with that secret, so keep the secret somewhere safe too, but NOT in the
+same place as the backups (whoever has both can read the keys).
 """
 from __future__ import annotations
 
-import logging
-import os
-import shutil
+import argparse
 import sqlite3
 import sys
-from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .paths import BASE_DIR, DATA_DIR
+from . import db
 
-log = logging.getLogger(__name__)
-
-BACKUP_DIR = Path(os.getenv("JOBPILOT_BACKUP_DIR") or BASE_DIR / "backups")
-KEEP = 14                       # newest backups to keep
-AUTO_EVERY = timedelta(hours=20)
+PREFIX = "app-"
 
 
-def _db_path() -> Path:
-    from . import db  # late import: tests patch db.DB_PATH
-
-    return Path(db.DB_PATH)
-
-
-def enabled() -> bool:
-    return os.getenv("JOBPILOT_BACKUP", "on").lower() != "off"
-
-
-def list_backups() -> list[Path]:
-    if not BACKUP_DIR.exists():
-        return []
-    return sorted((p for p in BACKUP_DIR.iterdir() if p.is_dir() and p.name.startswith("backup-")), reverse=True)
-
-
-def make_backup(reason: str = "manual") -> Path | None:
-    """Consistent copy even while the server is running (SQLite online backup API)."""
-    src = _db_path()
-    if not src.exists():
-        log.info("Backup skipped: no database yet")
-        return None
-    target = BACKUP_DIR / f"backup-{datetime.now():%Y%m%d-%H%M%S}-{reason}"
-    target.mkdir(parents=True, exist_ok=True)
-    # closing(): sqlite3's own "with" only commits; an open handle would lock the file on Windows.
-    with closing(sqlite3.connect(src)) as live, closing(sqlite3.connect(target / src.name)) as copy:
-        live.backup(copy)
-    secret = DATA_DIR / "secret.key"
-    if secret.exists():
-        shutil.copy2(secret, target / "secret.key")
-    for old in list_backups()[KEEP:]:
-        shutil.rmtree(old, ignore_errors=True)
-    log.info("Backup written to %s", target)
-    return target
-
-
-def auto_backup(reason: str) -> Path | None:
-    """Back up if the newest backup is older than AUTO_EVERY. Never raises."""
-    if not enabled():
-        return None
+def backup(dest: Path, keep_days: int) -> Path:
+    if not db.DB_PATH.exists():
+        raise SystemExit(f"No database at {db.DB_PATH}")
+    dest.mkdir(parents=True, exist_ok=True)
+    out = dest / f"{PREFIX}{datetime.now():%Y%m%d-%H%M%S}.db"
+    tmp = out.with_suffix(".tmp")
+    src = sqlite3.connect(f"file:{db.DB_PATH}?mode=ro", uri=True)
+    dst = sqlite3.connect(tmp)
     try:
-        newest = list_backups()[:1]
-        if newest and datetime.now() - datetime.fromtimestamp(newest[0].stat().st_mtime) < AUTO_EVERY:
-            return None
-        return make_backup(reason)
-    except Exception:  # noqa: BLE001 - a failed backup must never stop the app
-        log.exception("Automatic backup failed")
-        return None
+        src.backup(dst)
+        ok = dst.execute("PRAGMA integrity_check").fetchone()[0]
+    finally:
+        dst.close()
+        src.close()
+    if ok != "ok":
+        tmp.unlink(missing_ok=True)
+        raise SystemExit(f"Backup failed the integrity check: {ok}")
+    tmp.replace(out)  # only a complete, checked file gets the final name
+    out.chmod(0o600)  # it holds personal data
+
+    cutoff = datetime.now() - timedelta(days=keep_days)
+    for old in dest.glob(f"{PREFIX}*.db"):
+        try:
+            stamp = datetime.strptime(old.stem[len(PREFIX):], "%Y%m%d-%H%M%S")
+        except ValueError:
+            continue  # not one of ours
+        if stamp < cutoff and old != out:
+            old.unlink()
+    return out
 
 
-def restore(name: str) -> None:
-    src = BACKUP_DIR / name
-    db_file = src / _db_path().name
-    if not db_file.exists():
-        raise SystemExit(f"No backup named {name}. Run: python -m agent.backup list")
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    if _db_path().exists():
-        make_backup("before-restore")  # never lose the current state by restoring
-    shutil.copy2(db_file, _db_path())
-    if (src / "secret.key").exists():
-        shutil.copy2(src / "secret.key", DATA_DIR / "secret.key")
-    print(f"Restored {name}. Start the server again.")
-
-
-def main(argv: list[str]) -> None:
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-    if not argv:
-        path = make_backup("manual")
-        print(f"Backup saved: {path}" if path else "Nothing to back up yet (no database).")
-    elif argv[0] == "list":
-        backups = list_backups()
-        print("\n".join(p.name for p in backups) if backups else "No backups yet.")
-    elif argv[0] == "restore" and len(argv) == 2:
-        restore(argv[1])
-    else:
-        raise SystemExit(__doc__)
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--dest", type=Path, default=db.DB_PATH.parent / "backups", help="folder for backups")
+    p.add_argument("--keep", type=int, default=14, help="delete backups older than this many days")
+    args = p.parse_args(argv)
+    out = backup(args.dest, max(1, args.keep))
+    print(f"Backup written: {out} ({out.stat().st_size // 1024} KB)")
 
 
 if __name__ == "__main__":

@@ -3,11 +3,8 @@ before any agent module is imported."""
 import os
 import tempfile
 
-import pytest
-
 os.environ["JOBPILOT_DATA_DIR"] = tempfile.mkdtemp(prefix="jobpilot-test-")
 os.environ["JOBPILOT_SCHEDULER"] = "off"
-os.environ["JOBPILOT_BACKUP"] = "off"
 for _var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "APP_URL", "ADMIN_EMAIL"):
     os.environ.pop(_var, None)
 
@@ -16,16 +13,25 @@ for _var in list(os.environ):
     if _var.startswith("PLATFORM_"):
         del os.environ[_var]
 
+# ...nor from backend/.env, which agent.api loads on import. load_dotenv never overrides a variable that
+# already exists, so pin every key-like name found there to "" (the app treats "" as "not set").
+_env_file = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+if os.path.exists(_env_file):
+    with open(_env_file, encoding="utf-8") as _f:
+        for _line in _f:
+            _name = _line.split("=", 1)[0].strip().removeprefix("export ").strip()
+            if _name.startswith(("PLATFORM_", "SMTP_")) or _name == "APP_URL":
+                os.environ[_name] = ""
+
+
+import pytest  # noqa: E402
+
 
 @pytest.fixture(autouse=True)
-def _fresh_limits_and_open_signup(monkeypatch):
-    """Rate limiters are module-level; reset them per test. Most tests create several users,
-    so signup is open here (the real default is closed; test_personal.py covers that)."""
-    from agent import api, platform_settings
+def _clear_rate_limits():
+    """Rate limiters are process-wide; start every test with a clean slate."""
+    from agent import api
 
-    for name in ("LIMITER", "EMAIL_LIMITER", "SIGNUP_LIMITER"):
-        lim = getattr(api, name, None)
-        if lim is not None:
-            lim.fails.clear()
-    monkeypatch.setitem(platform_settings.DEFAULTS, "signup_open", True)
+    for lim in (api.LIMITER, api.IP_LIMITER, api.EMAIL_LIMITER, api.SIGNUP_LIMITER):
+        lim.fails.clear()
     yield

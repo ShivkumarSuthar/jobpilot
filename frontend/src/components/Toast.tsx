@@ -17,8 +17,8 @@ export function useToast() {
 }
 
 const ICONS = {
-  success: <CheckCircle2 className="h-4 w-4 text-emerald-500" />,
-  error: <XCircle className="h-4 w-4 text-rose-500" />,
+  success: <CheckCircle2 className="h-4 w-4 text-neutral-500" />,
+  error: <XCircle className="h-4 w-4 text-neutral-500" />,
   info: <Info className="h-4 w-4 text-accent" />,
 };
 

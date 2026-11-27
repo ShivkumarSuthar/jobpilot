@@ -37,16 +37,13 @@ def cfg(**sources_patch):
 
 # ------------------------------------------------------------------ planning
 def test_plan_reports_missing_keys():
-    _, notes = plan(cfg(), SourceKeys())
+    _, notes = plan(cfg(jooble=True), SourceKeys())
     text = " ".join(notes)
     assert "Adzuna" in text and "Jooble" in text and "JSearch" in text
 
 
 def test_plan_uses_keys_and_caps_paid_queries():
-    c = cfg()
-    c["search"]["keywords"] = ["react", "frontend", "next.js"]
-    c["search"]["locations"] = ["Jaipur", "Pune", "Noida"]   # fixed here; defaults may change
-    queries, notes = plan(c, SourceKeys("id", "key", "jk", "jsk"))
+    queries, notes = plan(cfg(jooble=True), SourceKeys("id", "key", "jk", "jsk"))
     by_source = {}
     for q in queries:
         by_source.setdefault(q.source, []).append(q)
@@ -164,13 +161,21 @@ def test_jooble_and_jsearch_parsers(monkeypatch):
     seen = {}
 
     def fake_get(url, **k):
-        seen.update(k["headers"])
+        seen.update(k["headers"], url=url)
         return FakeResp(jsearch)
 
     monkeypatch.setattr(sources.requests, "get", fake_get)
     [j] = sources.fetch_jsearch("react in Pune", "in", "RAPID")
     assert j.location == "Pune, IN" and j.extra["publisher"] == "LinkedIn"
     assert seen["X-RapidAPI-Key"] == "RAPID"
+    assert seen["url"].endswith("/search-v2")  # the old /search endpoint answers 404 now
+
+    # current v2 shape: jobs nested under data.jobs, city can be missing (job_location only)
+    jsearch = {"status": "OK", "data": {"cursor": "x", "jobs": [
+        {"job_id": "v2", "job_title": "React Lead", "employer_name": "Bar", "job_location": "Bengaluru, Karnataka",
+         "job_apply_link": "https://y", "job_description": "react", "job_publisher": "Naukri"}]}}
+    [j] = sources.fetch_jsearch("react in Bangalore", "in", "RAPID")
+    assert j.title == "React Lead" and j.location == "Bengaluru, Karnataka" and j.key == "jsearch:v2"
 
 
 # ------------------------------------------------------------------ pipeline end to end (no AI)
@@ -186,3 +191,42 @@ def test_pipeline_run_without_ai_records_usage(conn, tmp_path, monkeypatch):
     res = pipeline.run(account.context(conn, uid), use_ai=False, progress=lambda m: None)
     assert res.fetched == 1 and res.new_jobs == 1 and res.billing == "none"
     assert tuple(db.connect().execute("SELECT kind, billing FROM usage").fetchone()) == ("run", "none")
+
+
+def test_jooble_is_off_by_default():
+    # Tested live: city searches in India return nothing usable from Jooble, so new profiles don't spend calls on it.
+    queries, _ = plan(default_config(), SourceKeys("id", "key", "jk", "jsk"))
+    assert not any(q.source == "jooble" for q in queries)
+
+
+def test_adzuna_pages_only_while_full(monkeypatch):
+    def page(n, size, count):
+        return {"count": count, "results": [{"id": f"{n}-{i}", "title": "React Dev", "company": {"display_name": "A"},
+                                             "location": {"display_name": "Pune"}, "description": "react",
+                                             "redirect_url": "u", "created": "2026-11-20T00:00:00Z"}
+                                            for i in range(size)]}
+    calls = []
+
+    def fake_get(url, **k):
+        n = int(url.rsplit("/", 1)[1])
+        calls.append(n)
+        assert k["params"]["sort_by"] == "date"
+        return FakeResp(page(n, 50 if n < 3 else 20, 425))
+
+    monkeypatch.setattr(sources.requests, "get", fake_get)
+    jobs = sources.fetch_adzuna("react", "Bangalore", "in", "id", "key")
+    assert calls == [1, 2, 3] and len(jobs) == 120
+
+    calls.clear()
+    monkeypatch.setattr(sources.requests, "get", lambda url, **k: (calls.append(1), FakeResp(page(1, 12, 12)))[1])
+    assert len(sources.fetch_adzuna("rare skill", "Pune", "in", "id", "key")) == 12 and calls == [1]  # one call
+
+
+def test_adzuna_later_page_failure_keeps_first(monkeypatch):
+    def fake_get(url, **k):
+        if url.endswith("/2"):
+            raise requests.ConnectionError("boom")
+        return FakeResp({"count": 400, "results": [{"id": i, "title": "x", "redirect_url": "u"} for i in range(50)]})
+
+    monkeypatch.setattr(sources.requests, "get", fake_get)
+    assert len(sources.fetch_adzuna("react", "", "in", "id", "key")) == 50

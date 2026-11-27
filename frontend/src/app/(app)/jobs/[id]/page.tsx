@@ -1,15 +1,20 @@
 "use client";
 
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowUpRight,
   Calendar,
   Check,
+  CheckCircle2,
+  CircleHelp,
+  CircleSlash,
   Copy,
   Download,
   FilePenLine,
   FileText,
   Mail,
+  MessagesSquare,
   ScrollText,
   Globe,
   MapPin,
@@ -23,6 +28,9 @@ import { use, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { ResumeDocument } from "@/components/ResumeDocument";
 import { useToast } from "@/components/Toast";
+import { InterviewPrep } from "@/components/InterviewPrep";
+import { hiringEmails, RecruiterCard } from "@/components/RecruiterCard";
+import { TRUST, TrustBadge, TrustPanel } from "@/components/Trust";
 import {
   Button,
   buttonClass,
@@ -36,17 +44,16 @@ import {
   StatusBadge,
 } from "@/components/ui";
 import { api } from "@/lib/api";
-import { STATUSES, type HrEmail, type Job, type JobStatus, type TailoredResume } from "@/lib/types";
+import { STATUSES, type HrEmail, type Job, type JobStatus, type LiveCheck, type TailoredResume } from "@/lib/types";
 
 type DocKind = "resume" | "cover" | "email";
-type Tab = DocKind | "kit" | "description";
+type Tab = DocKind | "kit" | "description" | "interview";
 
 export default function JobDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const jobId = Number(id);
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [generating, setGenerating] = useState(false);
   const [costNote, setCostNote] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("resume");
   const [creating, setCreating] = useState<DocKind | null>(null);
@@ -56,21 +63,10 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
     api.job(jobId).then(setJob).catch((e) => setError(e.message));
   }, [jobId]);
 
-  async function generate() {
-    setGenerating(true);
-    setError(null);
-    setTab("kit");
-    try {
-      const res = await api.generateKit(jobId);
-      setCostNote(res.cost_summary);
-      setJob(await api.job(jobId));
-      toast("Application kit is ready");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to generate");
-    } finally {
-      setGenerating(false);
-    }
-  }
+  // Links like /jobs/12?tab=interview (from the Tracker) open that tab.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "interview") setTab("interview");
+  }, []);
 
   /** Create one AI document (tailored resume, cover letter or HR mail) and open its tab. */
   async function createDoc(kind: DocKind) {
@@ -140,18 +136,38 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               <Meta icon={<MapPin />}>{job.location || "Location n/a"}</Meta>
               {job.salary && <Meta icon={<Wallet />}>{job.salary}</Meta>}
               {posted && !isNaN(posted.getTime()) && <Meta icon={<Calendar />}>Posted {posted.toLocaleDateString()}</Meta>}
-              <Meta icon={<Globe />}>via {job.source}</Meta>
+              <Meta icon={<Globe />}>{job.source === "manual"
+                  ? "Added by you"
+                  : job.source === "curated"
+                    ? "Posted by the JobPilot team"
+                    : job.source === "alert"
+                      ? "From your job-alert email"
+                      : `via ${job.source}`}</Meta>
+              <TrustBadge job={job} full />
             </div>
           </div>
           <a href={job.url} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "lg")}>
             Apply now <ArrowUpRight className="h-4 w-4" />
           </a>
         </div>
+        <StillOpen job={job} />
+        {(job.trust?.level === "scam" || job.trust?.level === "ghost") && (
+          <div
+            className={`mt-5 flex items-start gap-3 rounded-xl px-4 py-3 text-sm ${
+              job.trust.level === "scam" ? "bg-foreground text-background" : "border-2 border-dashed border-foreground"
+            }`}
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <b>{TRUST[job.trust.level].label}:</b> {job.trust.reasons.filter((r) => r.kind === job.trust.level).map((r) => r.text).join("; ")}.{" "}
+              {TRUST[job.trust.level].hint}
+            </div>
+          </div>
+        )}
         <div className="mt-5 flex flex-wrap gap-2 border-t border-border pt-4">
           {(
             [
               { kind: "resume", label: "Job Resume", icon: <FilePenLine className="h-4 w-4" />, has: !!job.tailored_resume },
-              { kind: "cover", label: "Cover Letter", icon: <ScrollText className="h-4 w-4" />, has: !!job.cover_letter },
               { kind: "email", label: "Mail", icon: <Mail className="h-4 w-4" />, has: !!job.hr_email },
             ] as const
           ).map((d) =>
@@ -166,6 +182,17 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               </Button>
             ),
           )}
+          {/* Most Indian tech jobs don't ask for one: offered, not pushed. */}
+          {job.cover_letter ? (
+            <Button variant="ghost" onClick={() => setTab("cover")}>
+              <ScrollText className="h-4 w-4" /> View cover letter
+            </Button>
+          ) : (
+            <Button variant="ghost" onClick={() => createDoc("cover")} loading={creating === "cover"} disabled={!!creating}>
+              {creating !== "cover" && <ScrollText className="h-4 w-4" />}
+              {creating === "cover" ? "Creating..." : "Cover letter (optional)"}
+            </Button>
+          )}
         </div>
       </Card>
 
@@ -174,31 +201,34 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         {/* main */}
         <Card padded={false} className="overflow-hidden">
-          <div className="flex items-center justify-between gap-3 border-b border-border px-5 sm:px-6">
-            <div className="-mb-px flex overflow-x-auto">
+          <div className="flex items-center justify-between gap-3 border-b border-border px-3 sm:px-4">
+            <div className="-mb-px flex overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <TabButton active={tab === "resume"} onClick={() => setTab("resume")}>
-                <FilePenLine className="h-4 w-4" /> Job resume
-              </TabButton>
-              <TabButton active={tab === "cover"} onClick={() => setTab("cover")}>
-                <ScrollText className="h-4 w-4" /> Cover letter
+                <FilePenLine className="h-4 w-4" /> Resume
               </TabButton>
               <TabButton active={tab === "email"} onClick={() => setTab("email")}>
                 <Mail className="h-4 w-4" /> Mail
               </TabButton>
-              <TabButton active={tab === "kit"} onClick={() => setTab("kit")}>
-                <Sparkles className="h-4 w-4" /> Full kit
+              <TabButton active={tab === "interview"} onClick={() => setTab("interview")}>
+                <MessagesSquare className="h-4 w-4" /> Interview prep
               </TabButton>
               <TabButton active={tab === "description"} onClick={() => setTab("description")}>
-                <FileText className="h-4 w-4" /> Job description
+                <FileText className="h-4 w-4" /> Description
               </TabButton>
+              <TabButton active={tab === "cover"} onClick={() => setTab("cover")}>
+                <ScrollText className="h-4 w-4" /> Cover letter
+              </TabButton>
+              {/* Older jobs may still have an all-in-one "kit" from before it was split into the documents above. */}
+              {job.kit && (
+                <TabButton active={tab === "kit"} onClick={() => setTab("kit")}>
+                  <Sparkles className="h-4 w-4" /> Old kit
+                </TabButton>
+              )}
             </div>
             {tab === "kit" && job.kit && (
               <div className="hidden gap-2 sm:flex">
                 <Button size="sm" onClick={copyKit}>
                   <Copy className="h-3.5 w-3.5" /> Copy
-                </Button>
-                <Button size="sm" variant="ghost" onClick={generate} loading={generating}>
-                  <RefreshCw className="h-3.5 w-3.5" /> Regenerate
                 </Button>
               </div>
             )}
@@ -226,44 +256,23 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               <MailPanel
                 jobId={jobId}
                 email={job.hr_email ?? null}
+                defaultTo={hiringEmails(job.description)[0] ?? ""}
                 creating={creating === "email"}
                 onCreate={() => createDoc("email")}
                 onSaved={(m) => setJob((j) => (j ? { ...j, hr_email: m } : j))}
               />
+            ) : tab === "interview" ? (
+              <InterviewPrep jobId={jobId} />
             ) : tab === "description" ? (
               <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/85">
                 {job.description || "No description available."}
               </p>
-            ) : generating ? (
-              <GeneratingState />
             ) : job.kit ? (
-              <>
-                <article className="prose-kit text-sm">
-                  <ReactMarkdown>{job.kit}</ReactMarkdown>
-                </article>
-                {costNote && <p className="mt-6 border-t border-border pt-3 text-xs text-muted">{costNote}</p>}
-              </>
+              <article className="prose-kit text-sm">
+                <ReactMarkdown>{job.kit}</ReactMarkdown>
+              </article>
             ) : (
-              <div className="flex flex-col items-center py-10 text-center">
-                <div className="gradient-accent mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-indigo-500/30">
-                  <Sparkles className="h-6 w-6" />
-                </div>
-                <h3 className="text-[15px] font-semibold">Get ready to apply in one click</h3>
-                <p className="mt-1.5 max-w-md text-sm text-muted">
-                  AI writes tailored resume bullet points, a cover letter, a message for HR, and tips for your skill gaps.
-                  It only uses facts from your resume.
-                </p>
-                <ul className="mt-5 grid gap-2 text-left text-sm sm:grid-cols-2">
-                  {["Resume tweaks", "Cover letter", "HR / LinkedIn message", "Interview gap tips"].map((x) => (
-                    <li key={x} className="flex items-center gap-2 text-muted">
-                      <Check className="h-4 w-4 text-emerald-500" /> {x}
-                    </li>
-                  ))}
-                </ul>
-                <Button variant="primary" size="lg" className="mt-6" onClick={generate}>
-                  <Sparkles className="h-4 w-4" /> Generate with AI
-                </Button>
-              </div>
+              <p className="text-sm text-muted">Nothing here.</p>
             )}
           </div>
         </Card>
@@ -277,7 +286,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               {job.reason ? (
                 <p className="mt-2 text-sm leading-relaxed text-muted">{job.reason}</p>
               ) : (
-                <p className="mt-2 text-sm text-muted">Not scored yet. Run the agent with AI scoring on.</p>
+                <ScoreNow jobId={job.id} onScored={setJob} />
               )}
             </div>
 
@@ -287,6 +296,16 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
             {job.missing.length > 0 && (
               <SkillList title="Missing" tone="bad" icon={<X className="h-3 w-3" />} skills={job.missing} />
             )}
+          </Card>
+
+          <Card>
+            <SectionTitle>Reach the recruiter</SectionTitle>
+            <RecruiterCard job={job} />
+          </Card>
+
+          <Card>
+            <SectionTitle>Is this hiring real?</SectionTitle>
+            <TrustPanel job={job} onChange={setJob} />
           </Card>
 
           <Card>
@@ -334,7 +353,7 @@ function useAutosave<T>(save: (v: T) => Promise<void>) {
 function EmptyDoc({ icon, title, body, action, onCreate }: { icon: React.ReactNode; title: string; body: string; action: string; onCreate: () => void }) {
   return (
     <div className="flex flex-col items-center py-10 text-center">
-      <div className="gradient-accent mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-indigo-500/30 [&_svg]:h-6 [&_svg]:w-6">
+      <div className="gradient-accent mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-neutral-500/30 [&_svg]:h-6 [&_svg]:w-6">
         {icon}
       </div>
       <h3 className="text-[15px] font-semibold">{title}</h3>
@@ -428,15 +447,17 @@ function MailPanel({
   creating,
   onCreate,
   onSaved,
+  defaultTo,
 }: {
   jobId: number;
   email: HrEmail | null;
+  defaultTo: string; // the hiring email written in the job post, if any
   creating: boolean;
   onCreate: () => void;
   onSaved: (m: HrEmail) => void;
 }) {
   const [draft, setDraft] = useState<HrEmail>(email ?? { subject: "", body: "" });
-  const [to, setTo] = useState("");
+  const [to, setTo] = useState(defaultTo);
   const toast = useToast();
   const { queue, label } = useAutosave<HrEmail>(async (m) => onSaved((await api.saveHrEmail(jobId, m)).hr_email));
   useEffect(() => setDraft(email ?? { subject: "", body: "" }), [email]);
@@ -555,7 +576,7 @@ function JobResumePanel({
   if (!draft) {
     return (
       <div className="flex flex-col items-center py-10 text-center">
-        <div className="gradient-accent mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-indigo-500/30">
+        <div className="gradient-accent mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-neutral-500/30">
           <FilePenLine className="h-6 w-6" />
         </div>
         <h3 className="text-[15px] font-semibold">A complete resume made for this job</h3>
@@ -634,7 +655,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   return (
     <button
       onClick={onClick}
-      className={`-mb-px flex items-center gap-2 border-b-2 px-3 py-4 text-sm font-medium transition ${
+      className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 whitespace-nowrap py-4 text-sm font-medium transition ${
         active ? "border-accent text-foreground" : "border-transparent text-muted hover:text-foreground"
       }`}
     >
@@ -668,23 +689,6 @@ function SkillList({
   );
 }
 
-function GeneratingState() {
-  return (
-    <div className="space-y-6 py-2">
-      <div className="flex items-center gap-3 text-sm text-accent">
-        <Sparkles className="h-4 w-4 animate-pulse" /> AI is writing your application kit. This takes 30-60 seconds...
-      </div>
-      {[0, 1, 2].map((i) => (
-        <div key={i} className="space-y-2.5">
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="h-3 w-full" />
-          <Skeleton className="h-3 w-11/12" />
-          <Skeleton className="h-3 w-4/5" />
-        </div>
-      ))}
-    </div>
-  );
-}
 
 function DetailSkeleton() {
   return (
@@ -703,5 +707,95 @@ function DetailSkeleton() {
         <Skeleton className="h-80 !rounded-2xl" />
       </div>
     </div>
+  );
+}
+
+/* An unscored job (added by hand, or not reached by a run): score just this one. Counts toward the daily AI limit. */
+function ScoreNow({ jobId, onScored }: { jobId: number; onScored: (j: Job) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [why, setWhy] = useState<string | null>(null);
+  const toast = useToast();
+
+  async function score() {
+    setBusy(true);
+    setWhy(null);
+    try {
+      onScored(await api.scoreJob(jobId));
+      toast("Scored");
+    } catch (e) {
+      setWhy(e instanceof Error ? e.message : "Couldn't score this job");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-2 space-y-2">
+      <p className="text-sm text-muted">Not scored yet.</p>
+      <Button variant="secondary" size="sm" loading={busy} onClick={score}>
+        Score this job
+      </Button>
+      {why && <p className="text-xs text-muted">{why}</p>}
+    </div>
+  );
+}
+
+/* "Is it still open?": checked when the page opens (the backend does it at most once a day per job). */
+function StillOpen({ job }: { job: Job }) {
+  const [live, setLive] = useState<LiveCheck>({
+    state: job.live_state ?? null,
+    reason: job.live_reason ?? null,
+    checked_at: job.live_checked_at ?? null,
+  });
+  const [busy, setBusy] = useState(false);
+  const active = !["rejected", "offer", "skipped"].includes(job.status);
+
+  useEffect(() => {
+    if (!active || !job.url) return;
+    api.checkOpen(job.id).then(setLive).catch(() => {});
+  }, [job.id, job.url, active]);
+
+  async function recheck() {
+    setBusy(true);
+    try {
+      setLive(await api.checkOpen(job.id, true));
+    } catch {
+      /* keep the last result */
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!active || !job.url || !live.state) return null;
+  const when = live.checked_at ? new Date(live.checked_at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
+  const again = (
+    <button onClick={recheck} disabled={busy} className="font-medium underline disabled:opacity-50">
+      {busy ? "Checking..." : "Check again"}
+    </button>
+  );
+
+  if (live.state === "closed") {
+    return (
+      <div className="mt-5 flex items-start gap-3 rounded-xl border-2 border-foreground px-4 py-3 text-sm">
+        <CircleSlash className="mt-0.5 h-4 w-4 shrink-0" />
+        <div>
+          <b>This job looks closed.</b> {live.reason} Open the link to confirm before spending time on it. {again}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <p className="mt-4 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+      {live.state === "open" ? (
+        <CheckCircle2 className="h-3.5 w-3.5 text-foreground" />
+      ) : (
+        <CircleHelp className="h-3.5 w-3.5" />
+      )}
+      <span>
+        {live.state === "open" ? "Still open" : "Couldn't check if it's still open"}
+        {when && ` (checked ${when})`}. {live.state === "unknown" && live.reason}
+      </span>
+      {again}
+    </p>
   );
 }

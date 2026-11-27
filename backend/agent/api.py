@@ -5,29 +5,41 @@ Docs: http://localhost:8000/docs
 """
 from __future__ import annotations
 
+import hashlib
+from datetime import datetime
+import hmac
+import ipaddress
 import json
 import logging
 import os
+import re
 import threading
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from typing import Literal
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from . import account, admin_api, backup, db, mailer, pipeline, runs, scheduler, security
+from . import account, admin_api, alerts, billing, db, market, errors, followup, social, funnel, interview, jobpage, liveness, resume_check, mailer, people, pipeline, platform_settings, runs, scheduler, security, trust
 from .account import AccountError
 from .config import ConfigError
 from .deps import COOKIE, current_user, get_conn
 from .llm import LLMError, verify_api_key
 from .providers import choose, gemini_models, limits, make_ai, no_key_message, provider_of
+from .dedupe import Seen
 from .paths import BASE_DIR
+from .prefilter import skill_matches
+from .scorer import build_system_prompt, score_job
+from .sources import Job
 from .resume import ResumeError, extract_text
 from .writer import (
     clean_email,
+    write_connection_note,
     clean_resume,
     tailor_resume,
     write_application,
@@ -41,13 +53,60 @@ log = logging.getLogger("api")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    backup.auto_backup("startup")  # data folder was lost once; never again without a copy
     scheduler.start()  # daily automatic run (no-op when JOBPILOT_SCHEDULER=off)
     yield
 
 
 app = FastAPI(title="JobPilot - Job Hunting AI Agent", version="0.4.0", lifespan=lifespan)
 app.include_router(admin_api.router)
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, exc: Exception):
+    """A bug, not a user mistake: record it for the admin and give the user a calm message."""
+    route = request.scope.get("route")
+    place = f"{request.method} {getattr(route, 'path', request.url.path)}"
+    log.exception("Unhandled error in %s", place)
+    errors.record("api", place, exc)
+    return JSONResponse(status_code=500, content={"detail": "Something went wrong on our side. It has been reported; "
+                                                            "please try again in a moment."})
+
+
+@app.get("/api/health")
+def health():
+    """For uptime monitors: 200 when the app and its database answer, 503 otherwise. No login, no data."""
+    try:
+        conn = db.connect()
+        try:
+            conn.execute("SELECT 1").fetchone()
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001
+        return JSONResponse(status_code=503, content={"ok": False, "db": False})
+    return {"ok": True, "db": True, "version": app.version}
+
+
+CLIENT_ERRORS: dict[str, list[float]] = {}
+
+
+class ClientError(BaseModel):
+    message: str = Field(max_length=500)
+    stack: str = Field(default="", max_length=4000)
+    page: str = Field(default="", max_length=200)
+
+
+@app.post("/api/client-error", status_code=204)
+def client_error(body: ClientError, request: Request):
+    """A crash in someone's browser (the page's error screen reports it). Rate-limited per address."""
+    ip = _client(request)
+    now = time.time()
+    recent = [t for t in CLIENT_ERRORS.get(ip, []) if now - t < 3600]
+    if len(recent) >= 20:
+        return Response(status_code=204)
+    CLIENT_ERRORS[ip] = recent + [now]
+    page = re.sub(r"/\d+", "/{id}", body.page.split("?")[0])[:200]
+    errors.record("browser", page or "unknown page", kind="BrowserError", message=body.message, detail=body.stack)
+    return Response(status_code=204)
 # Set COOKIE_SECURE=true when serving over HTTPS (any real deployment).
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
 
@@ -80,7 +139,10 @@ class LoginLimiter:
 
     def check(self, key: str) -> None:
         with self.lock:
-            if len(self._recent(key)) >= self.MAX_FAILS:
+            q = self._recent(key)
+            if not q:
+                self.fails.pop(key, None)  # don't keep empty entries forever
+            elif len(q) >= self.MAX_FAILS:
                 raise HTTPException(429, self.message)
 
     def fail(self, key: str) -> None:
@@ -93,10 +155,12 @@ class LoginLimiter:
 
 
 LIMITER = LoginLimiter()
+# Password spraying (many emails from one address): 30 failed logins per IP per 15 min.
+IP_LIMITER = LoginLimiter(max_fails=30, message="Too many failed logins from your network. Try again in 15 minutes.")
 # Each email costs us a send and could be used to spam someone: 3 per address+IP per hour.
 EMAIL_LIMITER = LoginLimiter(window=3600, max_fails=3, message="Too many emails requested. Try again in an hour.")
-# Stops scripted mass sign-ups: 5 attempts per IP per hour.
-SIGNUP_LIMITER = LoginLimiter(window=3600, max_fails=5, message="Too many sign-up attempts. Try again in an hour.")
+# New accounts per visitor address: stops bots from mass-creating accounts (each one sends a verification email).
+SIGNUP_LIMITER = LoginLimiter(window=3600, max_fails=5, message="Too many new accounts from your network. Try again in an hour.")
 
 
 # ================================================================== auth routes
@@ -119,25 +183,55 @@ def _me(conn, uid: int) -> dict:
 
 @app.post("/api/auth/signup")
 def signup(body: SignupBody, request: Request, response: Response, conn=Depends(get_conn)):
-    ip = request.client.host if request.client else ""
+    ip = _client(request)
     SIGNUP_LIMITER.check(ip)
-    SIGNUP_LIMITER.fail(ip)
     try:
         uid = account.signup(conn, body.email, body.name, body.password)
     except AccountError as e:
         raise HTTPException(400, str(e)) from e
+    SIGNUP_LIMITER.fail(ip)  # counts successful signups
     _set_session(response, conn, uid)
     return _me(conn, uid)
 
 
+def _is_local(host: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_private
+
+
+def _client(request: Request) -> str:
+    """The visitor's IP address, for rate limits.
+
+    The browser talks to the Next.js server, which forwards /api/* here, so the direct peer is that server.
+    In production a reverse proxy in front (Caddy / nginx, for HTTPS) adds the visitor's address as the
+    last entry of X-Forwarded-For. That header is only trusted when the request came from our own
+    server (a local / private address); a request reaching the backend directly can't fake it.
+    """
+    peer = request.client.host if request.client else ""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded and _is_local(peer):
+        last = forwarded.split(",")[-1].strip()
+        try:
+            return str(ipaddress.ip_address(last))
+        except ValueError:
+            pass
+    return peer
+
+
 @app.post("/api/auth/login")
 def login(body: LoginBody, request: Request, response: Response, conn=Depends(get_conn)):
-    key = f"{body.email.strip().lower()}|{request.client.host if request.client else ''}"
+    ip = _client(request)
+    key = f"{body.email.strip().lower()}|{ip}"
     LIMITER.check(key)
+    IP_LIMITER.check(f"ip|{ip}")
     try:
         uid = account.login(conn, body.email, body.password)
     except AccountError as e:
         LIMITER.fail(key)
+        IP_LIMITER.fail(f"ip|{ip}")
         raise HTTPException(401, str(e)) from e
     LIMITER.reset(key)
     db.touch_user(conn, uid)
@@ -167,10 +261,6 @@ class ResetBody(BaseModel):
 
 class TokenBody(BaseModel):
     token: str = Field(max_length=200)
-
-
-def _client(request: Request) -> str:
-    return request.client.host if request.client else ""
 
 
 @app.post("/api/auth/forgot")
@@ -302,11 +392,13 @@ def run_status(uid: int = Depends(current_user)):
 def _job_dict(row, full: bool = False) -> dict:
     d = dict(row)
     d.pop("user_id", None)
-    for k in ("skill_matches", "matching", "missing"):
+    d["company"] = people.display_company(d.get("company") or "")  # board slugs ("okta") read as names
+    for k in ("skill_matches", "matching", "missing", "ai_flags"):
         try:
             d[k] = json.loads(d[k]) if d.get(k) else []
         except json.JSONDecodeError:
             d[k] = []
+    d.pop("apply_meta", None)  # internal: feeds the results page only
     d["has_kit"] = bool(d.get("kit"))
     for k in ("tailored_resume", "cover_letter", "hr_email"):
         d[f"has_{k}"] = bool(d.get(k))
@@ -316,16 +408,24 @@ def _job_dict(row, full: bool = False) -> dict:
                 d[k] = json.loads(d[k])
             except json.JSONDecodeError:
                 d[k] = None
-    if not full:
-        for k in ("description", "kit", "tailored_resume", "cover_letter", "hr_email"):
-            d.pop(k, None)
     return d
+
+
+def _jobs_out(conn, uid: int, rows, full: bool = False) -> list[dict]:
+    """Job dicts with the fake-hiring check ("trust") added. The check reads the description,
+    so it runs before list views drop the long fields."""
+    out = trust.annotate(conn, uid, [_job_dict(r, full) for r in rows])
+    if not full:
+        for d in out:
+            for k in ("description", "kit", "tailored_resume", "cover_letter", "hr_email"):
+                d.pop(k, None)
+    return out
 
 
 @app.get("/api/jobs")
 def list_jobs(status: Status | None = None, min_score: int | None = None,
               uid: int = Depends(current_user), conn=Depends(get_conn)):
-    return [_job_dict(r) for r in db.search(conn, uid, status, min_score)]
+    return _jobs_out(conn, uid, db.search(conn, uid, status, min_score))
 
 
 @app.get("/api/jobs/{job_id}")
@@ -333,7 +433,23 @@ def get_job(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn
     row = db.get(conn, uid, job_id)
     if not row:
         raise HTTPException(404, "Job not found")
-    return _job_dict(row, full=True)
+    return _jobs_out(conn, uid, [row], full=True)[0]
+
+
+class JobReport(BaseModel):
+    reason: Literal["scam", "not_hiring", "closed"] | None = None  # None withdraws the report
+
+
+@app.post("/api/jobs/{job_id}/report")
+def report_job(job_id: int, body: JobReport, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Flag fake hiring. Reports are shared: other users with the same job see them."""
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    db.report_job(conn, uid, row["job_key"], body.reason)
+    if body.reason and row["status"] in ("new", "shortlisted"):
+        db.set_status(conn, uid, job_id, "skipped", f"reported: {trust.REPORT_REASONS[body.reason]}")
+    return _jobs_out(conn, uid, [db.get(conn, uid, job_id)], full=True)[0]
 
 
 class StatusUpdate(BaseModel):
@@ -341,12 +457,418 @@ class StatusUpdate(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
+class Replied(BaseModel):
+    replied: bool = True
+
+
+@app.post("/api/jobs/{job_id}/replied")
+def mark_replied(job_id: int, body: Replied, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """"They answered" (a recruiter replied, before any interview). Counts toward the reply rate."""
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if not row["applied_at"]:
+        raise HTTPException(400, "Mark the job as applied first.")
+    db.set_replied(conn, uid, job_id, body.replied)
+    return _jobs_out(conn, uid, [db.get(conn, uid, job_id)])[0]
+
+
+# ---------------------------------------------------------------- add a job by hand (any site)
+LOOKUPS: dict[int, list[float]] = {}
+LOOKUPS_PER_HOUR = 30
+
+
+class LinkIn(BaseModel):
+    url: str = Field(min_length=8, max_length=2000)
+
+
+@app.post("/api/jobs/lookup")
+def lookup_job(body: LinkIn, uid: int = Depends(current_user)):
+    """Read title/company/location/description from a job link (structured data on the page). Saves nothing."""
+    now = time.time()
+    recent = [t for t in LOOKUPS.get(uid, []) if now - t < 3600]
+    if len(recent) >= LOOKUPS_PER_HOUR:
+        raise HTTPException(429, "Too many links in the last hour. Paste the job description instead.")
+    LOOKUPS[uid] = recent + [now]
+    try:
+        return jobpage.read(body.url)
+    except jobpage.JobPageError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+class ManualJob(BaseModel):
+    url: str = Field(default="", max_length=2000)
+    title: str = Field(min_length=2, max_length=200)
+    company: str = Field(min_length=1, max_length=120)
+    location: str = Field(default="", max_length=120)
+    description: str = Field(min_length=80, max_length=20000)
+    posted: str = Field(default="", max_length=40)
+
+
+@app.post("/api/jobs/manual")
+def add_manual_job(body: ManualJob, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Save a job the user found anywhere (Naukri, Instahyre, a company site...), then score it if AI is set up."""
+    url = body.url.strip()
+    if url and not re.match(r"^https?://", url, re.I):
+        raise HTTPException(400, "The link must start with http:// or https://")
+    # Same job already saved (by the agent or by hand)? Open that one instead of making a copy.
+    existing = conn.execute("SELECT id FROM jobs WHERE user_id = ? AND url = ? AND url != ''", (uid, url)).fetchone()
+    if not existing:
+        for r in conn.execute("SELECT id, title, company, location FROM jobs WHERE user_id = ?", (uid,)):
+            one = Seen()
+            one.add(r["title"], r["company"], r["location"])
+            if one.has(body.title, body.company, body.location):
+                existing = r
+                break
+    if existing:
+        return {"job": _jobs_out(conn, uid, [db.get(conn, uid, existing["id"])])[0], "duplicate": True,
+                "scored": False, "note": "You already have this job saved."}
+    sid = hashlib.sha1((url or f"{body.title}|{body.company}|{body.description[:500]}").encode()).hexdigest()[:16]
+    job = Job(source="manual", source_id=sid, title=body.title.strip(), company=body.company.strip(),
+              location=body.location.strip(), url=url, description=body.description.strip(), posted=body.posted.strip())
+    ctx = account.context(conn, uid)
+    job_id = db.insert_job(conn, uid, job, skill_matches(job, ctx.cfg["search"].get("skills", [])))
+    if not job_id:  # same key already there
+        row = conn.execute("SELECT id FROM jobs WHERE user_id = ? AND job_key = ?", (uid, job.key)).fetchone()
+        return {"job": _jobs_out(conn, uid, [db.get(conn, uid, row["id"])])[0], "duplicate": True,
+                "scored": False, "note": "You already have this job saved."}
+    db.set_status(conn, uid, job_id, "shortlisted")
+
+    scored, note = _score_one(conn, uid, job_id)
+    return {"job": _jobs_out(conn, uid, [db.get(conn, uid, job_id)])[0], "duplicate": False,
+            "scored": scored, "note": ("Saved and scored." if scored else f"Saved. {note}")}
+
+
+def _score_one(conn, uid: int, job_id: int) -> tuple[bool, str]:
+    """AI-score one job now (added by hand, or skipped by a run). Counts toward the daily AI limit.
+    Returns (scored, why not)."""
+    ctx = account.context(conn, uid)
+    if not choose(ctx):
+        return False, "Add an AI key in Settings to get a match score."
+    if not ctx.resume:
+        return False, pipeline.NO_RESUME_MSG
+    if runs.limit_reached(conn, ctx, "kit")[0]:
+        return False, "Today's AI limit is reached. Try again tomorrow."
+    try:
+        ai = make_ai(ctx)
+    except LLMError as e:
+        return False, str(e)
+    try:
+        db.save_score(conn, uid, job_id, score_job(ai.llm, ai.scoring_model, ctx.cfg,
+                                                  build_system_prompt(ctx.cfg, ctx.resume), db.get(conn, uid, job_id)))
+        return True, ""
+    except (LLMError, ValueError) as e:
+        return False, f"Scoring failed: {e}"
+    finally:
+        db.record_usage(conn, uid, "score", ai.billing, ai.provider, ai.scoring_model, ai.llm.cost)
+
+
+@app.post("/api/jobs/{job_id}/check-open")
+def check_open(job_id: int, force: bool = False, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Is the job still open? Checked at most once a day per job unless force=true (one request to the job page)."""
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if force or liveness.due(row["live_checked_at"]):
+        state, reason = liveness.check(row["url"] or "", row["title"] or "")
+        db.set_live(conn, uid, job_id, state, reason)
+        row = db.get(conn, uid, job_id)
+    return {"state": row["live_state"], "reason": row["live_reason"], "checked_at": row["live_checked_at"]}
+
+
+@app.post("/api/jobs/{job_id}/score")
+def score_one_job(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    if not db.get(conn, uid, job_id):
+        raise HTTPException(404, "Job not found")
+    scored, why = _score_one(conn, uid, job_id)
+    if not scored:
+        raise HTTPException(400, why)
+    return _jobs_out(conn, uid, [db.get(conn, uid, job_id)], full=True)[0]
+
+
+@app.get("/api/resume/check")
+def check_resume(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Free checks on the base resume + a review prompt for the user's own AI assistant (no AI runs here)."""
+    ctx = account.context(conn, uid)
+    if not ctx.resume:
+        raise HTTPException(400, "Upload your resume first.")
+    return {"checks": resume_check.checks(ctx.resume),
+            "prompt": resume_check.prompt(ctx.resume, ctx.cfg, [s for s, _ in _top_missing(conn, uid)])}
+
+
+@app.get("/api/social/post")
+def open_to_work_post(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Ready "open to work" posts (LinkedIn + X) from the user's own facts, and a prompt for a richer one. Free."""
+    ctx = account.context(conn, uid)
+    if not ctx.resume:
+        raise HTTPException(400, "Upload your resume first: the post is built from it.")
+    name = (db.user_by_id(conn, uid)["name"] or "").strip()
+    return {**social.posts(ctx.cfg, ctx.resume, name), "prompt": social.prompt(ctx.cfg, ctx.resume)}
+
+
+# ---------------------------------------------------------------- job-alert emails (Naukri, LinkedIn, Indeed...)
+class AlertPaste(BaseModel):
+    html: str = Field(default="", max_length=3_000_000)
+    text: str = Field(default="", max_length=500_000)
+
+
+def _alert_result(conn, uid: int, items: list[dict]) -> dict:
+    if not items:
+        raise HTTPException(422, "No job links found. Paste the whole alert email (open it, select all, copy), "
+                                 "or upload it as an .eml file.")
+    return alerts.ingest(conn, uid, items)
+
+
+@app.post("/api/alerts/import")
+def import_alert(body: AlertPaste, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """A pasted alert email. Copying from Gmail keeps the HTML (with the links), which the page sends here."""
+    items = alerts.parse_html(body.html) if body.html.strip() else alerts.parse_text(body.text)
+    return _alert_result(conn, uid, items)
+
+
+@app.post("/api/alerts/upload")
+async def upload_alert(file: UploadFile = File(...), uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """An alert email saved as .eml (Gmail: ⋮ -> Download message)."""
+    raw = await file.read(3_000_001)
+    if len(raw) > 3_000_000:
+        raise HTTPException(413, "That email file is too large (max 3 MB).")
+    try:
+        _, items = alerts.parse_email(raw)
+    except Exception as e:  # noqa: BLE001 - malformed email
+        raise HTTPException(422, "Couldn't read that file. Upload the .eml file of the alert email.") from e
+    return _alert_result(conn, uid, items)
+
+
+def _inbound_domain() -> str:
+    return (os.getenv("INBOUND_EMAIL_DOMAIN") or "").strip().lower()
+
+
+@app.get("/api/alerts")
+def alert_settings(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The user's private forwarding address (when the site receives email) and what arrived recently."""
+    domain = _inbound_domain()
+    address = f"alerts+{alerts.user_token(conn, uid)}@{domain}" if domain else None
+    recent = [dict(r) for r in conn.execute(
+        "SELECT received_at, subject, found, added, confirmation FROM alert_inbox WHERE user_id = ? "
+        "ORDER BY id DESC LIMIT 8", (uid,))]
+    return {"address": address, "recent": recent}
+
+
+INBOUND_PER_DAY = 60
+
+
+@app.post("/api/alerts/inbound", status_code=200)
+async def inbound_alert(request: Request, conn=Depends(get_conn)):
+    """Webhook for incoming email (Cloudflare Email Worker / Mailgun / Postmark ...), shared secret required.
+    The user is found from the alerts+<token>@ address the email was sent to."""
+    secret = os.getenv("INBOUND_EMAIL_SECRET") or ""
+    given = request.headers.get("x-inbound-secret") or request.query_params.get("secret") or ""
+    if not secret or not hmac.compare_digest(secret, given):
+        raise HTTPException(403, "Forbidden")
+    ctype = (request.headers.get("content-type") or "").lower()
+    recipient, subject, html_body, raw = "", "", "", b""
+    if "application/json" in ctype:  # Postmark style
+        data = await request.json()
+        recipient = str(data.get("OriginalRecipient") or data.get("To") or data.get("recipient") or "")
+        subject = str(data.get("Subject") or data.get("subject") or "")
+        html_body = str(data.get("HtmlBody") or data.get("html") or "")
+        raw = (data.get("raw") or "").encode() if isinstance(data.get("raw"), str) else b""
+    elif "form" in ctype:  # Mailgun style
+        form = await request.form()
+        recipient = str(form.get("recipient") or form.get("To") or "")
+        subject = str(form.get("subject") or "")
+        html_body = str(form.get("body-html") or "")
+    else:  # raw MIME (Cloudflare Email Worker posts message.raw)
+        raw = await request.body()
+    if len(raw) > 3_000_000 or len(html_body) > 3_000_000:
+        raise HTTPException(413, "Too large")
+    if raw:
+        msg = __import__("email").message_from_bytes(raw)
+        recipient = recipient or " ".join(str(msg.get(h) or "") for h in ("X-Original-To", "Delivered-To", "To"))
+        subject, items = alerts.parse_email(raw)
+        body_text = raw.decode("utf-8", "replace")
+    else:
+        items = alerts.parse_html(html_body)
+        body_text = html_body
+    m = re.search(r"alerts\+([0-9a-f]{8,32})@", recipient, re.I)
+    row = conn.execute("SELECT id FROM users WHERE alert_token = ? AND disabled = 0",
+                       (m.group(1).lower(),)).fetchone() if m else None
+    if not row:
+        return {"ok": False, "reason": "unknown recipient"}  # 200 so the sender doesn't retry forever
+    uid = row["id"]
+    today = datetime.now().strftime("%Y-%m-%d")
+    if conn.execute("SELECT COUNT(*) FROM alert_inbox WHERE user_id = ? AND received_at >= ?", (uid, today)).fetchone()[0] >= INBOUND_PER_DAY:
+        return {"ok": False, "reason": "daily limit"}
+    confirmation = alerts.gmail_confirmation(subject, body_text)
+    result = alerts.ingest(conn, uid, items) if items else {"found": 0, "added": 0}
+    conn.execute("INSERT INTO alert_inbox (user_id, received_at, subject, found, added, confirmation) VALUES (?,?,?,?,?,?)",
+                 (uid, datetime.now().isoformat(timespec="seconds"), subject[:200], result["found"], result["added"], confirmation))
+    conn.execute("DELETE FROM alert_inbox WHERE user_id = ? AND id NOT IN "
+                 "(SELECT id FROM alert_inbox WHERE user_id = ? ORDER BY id DESC LIMIT 30)", (uid, uid))
+    conn.commit()
+    return {"ok": True, **result}
+
+
+def _people_cap(conn, ctx) -> int:
+    plat = ctx.platform or {}
+    key = "pro_people_limit" if billing.is_pro(conn, ctx.user_id) else "default_people_limit"
+    return int(plat.get(key, 40 if key.startswith("pro") else 10))
+
+
+# ---------------------------------------------------------------- Pro pass (Razorpay)
+@app.get("/api/billing")
+def billing_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    s = platform_settings.settings(conn)
+    until = billing.pro_until(conn, uid)
+    return {
+        "enabled": billing.enabled(s, platform_settings.keys(conn)),
+        "price_inr": s["pro_price_inr"], "days": s["pro_days"], "refund_days": s["refund_days"],
+        "pro": billing.is_pro(conn, uid), "pro_until": until.isoformat(timespec="seconds") if until else None,
+        "free": {"runs": s["default_run_limit"], "docs": s["default_kit_limit"], "people": s["default_people_limit"]},
+        "pro_limits": {"runs": s["pro_run_limit"], "docs": s["pro_kit_limit"], "people": s["pro_people_limit"]},
+    }
+
+
+@app.post("/api/billing/order")
+def billing_order(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    s, keys = platform_settings.settings(conn), platform_settings.keys(conn)
+    if not billing.enabled(s, keys):
+        raise HTTPException(400, "Payments aren't switched on for this site.")
+    try:
+        order = billing.create_order(conn, uid, s, keys)
+    except billing.BillingError as e:
+        raise HTTPException(502, str(e)) from e
+    user = db.user_by_id(conn, uid)
+    return {**order, "name": user["name"], "email": user["email"]}
+
+
+class PaymentDone(BaseModel):
+    razorpay_order_id: str = Field(max_length=100)
+    razorpay_payment_id: str = Field(max_length=100)
+    razorpay_signature: str = Field(max_length=200)
+
+
+@app.post("/api/billing/verify")
+def billing_verify(body: PaymentDone, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    try:
+        billing.verify_payment(conn, uid, platform_settings.keys(conn), body.razorpay_order_id,
+                               body.razorpay_payment_id, body.razorpay_signature)
+    except billing.BillingError as e:
+        raise HTTPException(400, str(e)) from e
+    return billing_status(uid, conn)
+
+
+@app.post("/api/billing/webhook")
+async def billing_webhook(request: Request, conn=Depends(get_conn)):
+    """Razorpay → us, signed with RAZORPAY_WEBHOOK_SECRET. Activates Pro even if the browser closed after paying."""
+    body = await request.body()
+    try:
+        done = billing.webhook(conn, body, request.headers.get("x-razorpay-signature", ""),
+                               os.getenv("RAZORPAY_WEBHOOK_SECRET") or "")
+    except billing.BillingError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"ok": True, "activated": done}
+
+
+# ---------------------------------------------------------------- resume market score
+def _score_history(conn, uid: int, limit: int = 12) -> list[dict]:
+    rows = conn.execute("SELECT at, total, role, years FROM resume_scores WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+                        (uid, limit)).fetchall()
+    return [dict(r) for r in reversed(rows)]
+
+
+@app.get("/api/resume/market-score")
+def resume_market_score(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The user's resume vs what matching job posts ask for (role from their search keywords, experience from
+    their profile or resume). Saved to the history whenever the resume or the score changes."""
+    ctx = account.context(conn, uid)
+    if not ctx.resume:
+        raise HTTPException(400, "Upload your resume first.")
+    result = market.evaluate(conn, ctx.resume, ctx.cfg)
+    rhash = hashlib.sha1(ctx.resume.encode()).hexdigest()[:16]
+    last = conn.execute("SELECT total, resume_hash FROM resume_scores WHERE user_id = ? ORDER BY id DESC LIMIT 1",
+                        (uid,)).fetchone()
+    if not last or last["resume_hash"] != rhash or last["total"] != result["total"]:
+        conn.execute("""INSERT INTO resume_scores (user_id, at, total, parts, resume_hash, role, years, sample)
+                        VALUES (?,?,?,?,?,?,?,?)""",
+                     (uid, datetime.now().isoformat(timespec="seconds"), result["total"], json.dumps(result["parts"]),
+                      rhash, result["role"], result["years"], result["market"]["n"]))
+        conn.commit()
+    return {**result, "history": _score_history(conn, uid)}
+
+
+PUBLIC_SCORES: dict[str, list[float]] = {}
+PUBLIC_SCORES_PER_HOUR = 5
+
+
+@app.post("/api/public/resume-score")
+async def public_resume_score(request: Request, role: str = Form(..., min_length=2, max_length=80),
+                              years: float = Form(..., ge=0, le=50), city: str = Form(default="", max_length=60),
+                              file: UploadFile | None = File(default=None), text: str = Form(default="", max_length=60000),
+                              conn=Depends(get_conn)):
+    """Free score without an account (the landing page). Nothing is saved: the resume is read, scored and dropped.
+    Rate-limited per visitor. Shows the score and the top fixes; the full plan needs an account."""
+    ip = _client(request)
+    now = time.time()
+    recent = [t for t in PUBLIC_SCORES.get(ip, []) if now - t < 3600]
+    if len(recent) >= PUBLIC_SCORES_PER_HOUR:
+        raise HTTPException(429, "You've checked a few resumes already. Try again in an hour, or sign up for unlimited checks.")
+    if file is not None:
+        data = await file.read(5_000_001)
+        if len(data) > 5_000_000:
+            raise HTTPException(413, "The file is too large (max 5 MB).")
+        try:
+            resume = extract_text(file.filename or "resume", data)
+        except ResumeError as e:
+            raise HTTPException(400, str(e)) from e
+    else:
+        resume = text
+    if len(resume.strip()) < 200:
+        raise HTTPException(400, "Upload your resume (PDF, TXT or MD) or paste its full text.")
+    PUBLIC_SCORES[ip] = recent + [now]
+    from .config import default_config
+    cfg = default_config()
+    cfg["search"]["keywords"] = [role]
+    cfg["search"]["locations"] = [city] if city.strip() else []
+    cfg["search"]["remote_ok"] = True
+    r = market.evaluate(conn, resume, cfg, years=years, role_text=role)
+    return {"total": r["total"], "parts": r["parts"], "weights": r["weights"], "band": r["band"], "years": r["years"],
+            "role": role, "market": {**r["market"], "demand": r["market"]["demand"][:10]}, "fit": r["fit"],
+            "actions": r["actions"][:3], "more_actions": max(0, len(r["actions"]) - 3)}
+
+
+@app.get("/api/followups")
+def followups_due(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Applications waiting a week or more with no answer, each with a ready follow-up message."""
+    name = (db.user_by_id(conn, uid)["name"] or "").strip()
+    rows = followup.due(conn, uid)
+    jobs = _jobs_out(conn, uid, rows)
+    return [{"job": j, "message": followup.message(r, name)} for j, r in zip(jobs, rows)]
+
+
+@app.post("/api/jobs/{job_id}/followup")
+def followup_sent(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if not row["applied_at"]:
+        raise HTTPException(400, "Mark the job as applied first.")
+    db.mark_followup(conn, uid, job_id)
+    return _jobs_out(conn, uid, [db.get(conn, uid, job_id)])[0]
+
+
+@app.get("/api/stats/funnel")
+def results_funnel(days: int = Query(0, ge=0, le=3650), uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Applied -> replied -> interview -> offer, overall and by habit. days=0 means all time."""
+    return funnel.funnel(conn, uid, days)
+
+
 @app.patch("/api/jobs/{job_id}")
 def update_status(job_id: int, body: StatusUpdate, uid: int = Depends(current_user), conn=Depends(get_conn)):
     if not db.get(conn, uid, job_id):
         raise HTTPException(404, "Job not found")
     db.set_status(conn, uid, job_id, body.status, body.note)
-    return _job_dict(db.get(conn, uid, job_id))
+    return _jobs_out(conn, uid, [db.get(conn, uid, job_id)])[0]
 
 
 @app.post("/api/jobs/{job_id}/kit")
@@ -470,12 +992,160 @@ def save_hr_email(job_id: int, body: EmailBody, uid: int = Depends(current_user)
     return {"hr_email": email}
 
 
-# ================================================================== stats / settings / resume
-@app.get("/api/stats")
-def stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
+# ================================================================== reach the recruiter
+def _serper_key(conn) -> str | None:
+    return platform_settings.keys(conn).get("serper_key")
+
+
+@app.get("/api/jobs/{job_id}/people")
+def get_people(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Saved recruiter / hiring-manager results for this job's company. Never runs a (paid) search."""
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    return {"configured": bool(_serper_key(conn)), "company": people.display_company(row["company"]),
+            "result": people.cached(conn, row["company"], row["title"])}
+
+
+@app.post("/api/jobs/{job_id}/people")
+def find_people(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Search Google (via Serper.dev) for this company's recruiters and hiring managers on LinkedIn."""
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    key = _serper_key(conn)
+    if not key:
+        raise HTTPException(400, "Recruiter search is not set up on this platform yet (the admin needs to add a "
+                                 "Serper.dev key). Use the LinkedIn search buttons meanwhile.")
     ctx = account.context(conn, uid)
-    choice = choose(ctx)
-    one = lambda q: conn.execute(q, (uid,)).fetchone()[0]  # noqa: E731
+    if people.cached(conn, row["company"], row["title"]) is None and not ctx.is_admin:
+        cap = _people_cap(conn, ctx)
+        if db.usage_count(conn, uid, "people", db.today()) >= cap:
+            raise HTTPException(429, f"Daily limit reached: {cap} recruiter searches for new companies per day. "
+                                     "Companies already searched stay free. It resets at midnight.")
+    try:
+        result = people.find(conn, key, row["company"], row["title"])
+    except people.PeopleError as e:
+        raise HTTPException(502, str(e)) from e
+    if result["searches"]:
+        cost = SimpleNamespace(calls=result["searches"], input_tokens=0, output_tokens=0,
+                               usd=result["searches"] * people.COST_PER_SEARCH_USD)
+        db.record_usage(conn, uid, "people", "platform", "serper", None, cost)
+    return {"configured": True, "company": people.display_company(row["company"]), "result": result}
+
+
+@app.get("/api/profile/suggest-colleges")
+def suggest_colleges(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    return {"colleges": people.suggest_colleges(account.context(conn, uid).resume or "")}
+
+
+@app.get("/api/jobs/{job_id}/warm")
+def get_warm(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """People you may know at this company (your college / past companies): saved results only, no search."""
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    ctx = account.context(conn, uid)
+    terms = people.warm_terms(ctx.cfg)
+    return {"configured": bool(_serper_key(conn)), "company": people.display_company(row["company"]),
+            "groups": people.warm_cached(conn, row["company"], terms)}
+
+
+@app.post("/api/jobs/{job_id}/warm")
+def find_warm(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    key = _serper_key(conn)
+    if not key:
+        raise HTTPException(400, "People search is not set up on this platform yet. Use the LinkedIn buttons.")
+    ctx = account.context(conn, uid)
+    terms = people.warm_terms(ctx.cfg)
+    if not terms:
+        raise HTTPException(400, "Add your college or past companies in Settings first.")
+    uncached = [g for g in people.warm_cached(conn, row["company"], terms) if g["people"] is None]
+    if uncached and not ctx.is_admin:
+        cap = _people_cap(conn, ctx)
+        if db.usage_count(conn, uid, "people", db.today()) >= cap:
+            raise HTTPException(429, f"Daily limit reached: {cap} people searches per day. Saved results stay free.")
+    try:
+        groups, searches = people.find_warm(conn, key, row["company"], terms)
+    except people.PeopleError as e:
+        raise HTTPException(502, str(e)) from e
+    if searches:
+        cost = SimpleNamespace(calls=searches, input_tokens=0, output_tokens=0,
+                               usd=searches * people.COST_PER_SEARCH_USD)
+        db.record_usage(conn, uid, "people", "platform", "serper", None, cost)
+    return {"configured": True, "company": people.display_company(row["company"]), "groups": groups}
+
+
+class NoteBody(BaseModel):
+    name: str = Field(default="", max_length=100)
+    headline: str = Field(default="", max_length=200)
+
+
+@app.post("/api/jobs/{job_id}/linkedin-note")
+def create_linkedin_note(job_id: int, body: NoteBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """A LinkedIn connection-request note (max 300 characters) for this job, optionally to a named person."""
+    note, cost = _create_doc(conn, uid, job_id, "linkedin_note", lambda ai, ctx, row: write_connection_note(
+        ai.llm, ai.writing_model, ctx.cfg, ctx.resume, row, body.name.strip(), body.headline.strip()))
+    return {"note": note, **cost}
+
+
+# ================================================================== interview prep (prompts only, no AI cost)
+@app.get("/api/jobs/{job_id}/interview-prompts")
+def interview_prompts(job_id: int, round: Literal["mixed", "technical", "hr"] = "mixed",
+                      questions: int = 8, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Ready-made prompts (job + resume inside) for the user to paste into Gemini / ChatGPT / Claude."""
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    ctx = account.context(conn, uid)
+    return interview.prompts(row, ctx.resume, round, max(3, min(15, questions)))
+
+
+# ================================================================== account data (privacy)
+class DeleteAccountBody(BaseModel):
+    password: str = Field(max_length=200)
+
+
+@app.get("/api/account/export")
+def export_account(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Download everything stored about me (JSON)."""
+    data = json.dumps(account.export_data(conn, uid), indent=2, ensure_ascii=False, default=str)
+    return Response(data, media_type="application/json",
+                    headers={"Content-Disposition": 'attachment; filename="jobpilot-my-data.json"'})
+
+
+@app.post("/api/account/delete")
+def delete_account(body: DeleteAccountBody, request: Request, response: Response,
+                   uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Permanently delete my account and my data. Needs the password (rate limited like login)."""
+    key = f"delete|{uid}|{_client(request)}"
+    LIMITER.check(key)
+    try:
+        account.delete_account(conn, uid, body.password)
+    except AccountError as e:
+        if "password" in str(e).lower():
+            LIMITER.fail(key)
+        raise HTTPException(400, str(e)) from e
+    runs.RUNS.pop(uid, None)
+    response.delete_cookie(COOKIE, path="/")
+    return {"ok": True}
+
+
+@app.get("/api/public/legal")
+def legal_info(conn=Depends(get_conn)):
+    """Who runs this site, for the Privacy and Terms pages (no login needed)."""
+    st = platform_settings.settings(conn)
+    return {"operator_name": st.get("operator_name") or "", "contact_email": st.get("contact_email") or "",
+            "billing": {"enabled": billing.enabled(st, platform_settings.keys(conn)), "price_inr": st["pro_price_inr"],
+                        "days": st["pro_days"], "refund_days": st["refund_days"]}}
+
+
+# ================================================================== stats / settings / resume
+def _top_missing(conn, uid: int, n: int = 8) -> list[tuple[str, int]]:
+    """Skills that well-matched jobs asked for and the resume lacks, most frequent first."""
     missing: dict[str, int] = {}
     shown: dict[str, str] = {}  # keep the spelling the jobs use ("GraphQL", not "Graphql")
     for (m,) in conn.execute("SELECT missing FROM jobs WHERE user_id = ? AND score >= 50", (uid,)):
@@ -485,7 +1155,15 @@ def stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
                 continue
             missing[key] = missing.get(key, 0) + 1
             shown.setdefault(key, skill.strip())
-    top_missing = [(shown[k], c) for k, c in sorted(missing.items(), key=lambda x: -x[1])[:8]]
+    return [(shown[k], c) for k, c in sorted(missing.items(), key=lambda x: -x[1])[:n]]
+
+
+@app.get("/api/stats")
+def stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    ctx = account.context(conn, uid)
+    choice = choose(ctx)
+    one = lambda q: conn.execute(q, (uid,)).fetchone()[0]  # noqa: E731
+    top_missing = _top_missing(conn, uid)
     return {
         "counts": db.counts(conn, uid),
         "scored": one("SELECT COUNT(*) FROM jobs WHERE user_id = ? AND score IS NOT NULL"),
@@ -503,6 +1181,7 @@ def stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
         "is_admin": ctx.is_admin,
         # New users start from example search settings; ask them to review until they save their own.
         "search_reviewed": bool(ctx.cfg.get("meta", {}).get("search_reviewed")),
+        "referrals_set": bool(ctx.cfg.get("profile", {}).get("colleges") or ctx.cfg.get("profile", {}).get("past_companies")),
         "email_verified": ctx.email_verified,
         "verification_required": ctx.verification_required,
         "ai_blocked_reason": None if choice else no_key_message(ctx),

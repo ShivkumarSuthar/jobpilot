@@ -9,7 +9,7 @@ import threading
 from collections import defaultdict
 from datetime import datetime
 
-from . import pipeline
+from . import errors, pipeline
 from .account import UserContext
 from .pipeline import RunResult
 from .providers import limits
@@ -72,6 +72,7 @@ def execute(ctx: UserContext, use_ai: bool) -> RunResult | None:
             state.result = result.to_dict()
     except Exception as e:  # surface any failure in the UI instead of dying silently
         log.exception("Run failed for user %s", ctx.user_id)
+        errors.record("run", "agent run", e, user_id=ctx.user_id)
         with RUNS_LOCK:
             state.error = str(e)
     finally:

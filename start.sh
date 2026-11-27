@@ -10,5 +10,5 @@ if [ ! -f backend/.env ]; then
   cp backend/.env.example backend/.env
   echo "Created backend/.env"
 fi
-( sleep 90; command -v xdg-open >/dev/null && xdg-open http://localhost:3000 || open http://localhost:3000 ) >/dev/null 2>&1 &
-npm start   # fast mode; use "npm run dev" while editing code
+( sleep 8; command -v xdg-open >/dev/null && xdg-open http://localhost:3000 || open http://localhost:3000 ) >/dev/null 2>&1 &
+npm run dev

@@ -1,6 +1,8 @@
 """AI step 2 (on demand only): tailored resume points, cover letter, HR message."""
 from __future__ import annotations
 
+import re
+
 from .scorer import format_job
 
 
@@ -217,3 +219,38 @@ def clean_email(data) -> dict:
         raise ValueError("Email must be an object")
     return {"subject": str(data.get("subject") or "").strip()[:300],
             "body": str(data.get("body") or "").strip()[:10000]}
+
+
+# ================================================================== LinkedIn connection note (on demand)
+NOTE_LIMIT = 300  # LinkedIn's limit for a connection-request note
+
+NOTE_TASK = """Write a LinkedIn connection-request note from the candidate to {who} about this job.
+
+<job>
+{job}
+</job>
+
+- At most 280 characters (LinkedIn allows 300). Plain text, no emoji, no hashtags, no links.
+- Greet the person by first name if given ("Hi Priya,"), otherwise "Hi,".
+- Name the role, give ONE concrete reason the candidate fits (a fact from the resume), and ask politely
+  if they'd be open to a quick look at the profile / to connect. No begging, no "Dear Sir/Madam".
+- Only facts from the resume. Return only the note text."""
+
+
+def write_connection_note(llm, model: str, cfg: dict, resume: str, row, name: str = "", headline: str = "") -> str:
+    who = f"{name} ({headline})" if name and headline else (name or "a recruiter at the company")
+    text = llm.ask(
+        model=model, system=build_writer_prompt(cfg, resume), effort="low", max_tokens=2000,
+        user=NOTE_TASK.format(who=who, job=format_job(row, int(cfg["ai"]["max_description_chars"]))),
+    )
+    return clean_note(text)
+
+
+def clean_note(text) -> str:
+    """Plain text within LinkedIn's limit; cut at a sentence/word end, never mid-word."""
+    t = re.sub(r"\s+", " ", str(text or "")).strip().strip('"').strip()
+    if len(t) <= NOTE_LIMIT:
+        return t
+    cut = t[:NOTE_LIMIT]
+    end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
+    return cut[:end + 1] if end > 150 else cut[:cut.rfind(" ")].rstrip(",;:") + "…"

@@ -1,14 +1,18 @@
-anthropic
-google-genai
-fastapi
-uvicorn[standard]
-python-multipart
-requests
-pyyaml
-pypdf
-python-dotenv
-pyjwt
-bcrypt
-cryptography
-pytest
-httpx
+# Exact versions this app is tested with, so a fresh install on a server behaves the same.
+# To upgrade: change a version here, reinstall, and run `python -m pytest` before deploying.
+anthropic==2.14.0
+google-genai==3.6.1
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+python-multipart==0.0.34
+requests==2.34.2
+pyyaml==6.0.4
+pypdf==7.1.1
+python-dotenv==1.2.4
+pyjwt==2.15.1
+bcrypt==5.0.0
+cryptography==50.0.2
+
+# tests
+pytest==9.2.0
+httpx==0.28.1

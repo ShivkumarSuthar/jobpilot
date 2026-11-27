@@ -8,9 +8,9 @@ import { api } from "@/lib/api";
 import { Button, ErrorBox } from "./ui";
 
 const FEATURES = [
-  { icon: Sparkles, title: "Finds jobs daily", body: "From free job boards. No scraping, no risk to your accounts." },
-  { icon: Brain, title: "Ranks them for you", body: "AI reads each job against your resume and explains the fit." },
-  { icon: KeyRound, title: "Claude or Gemini AI", body: "Uses this platform's AI or your own key. Keys are stored encrypted." },
+  { icon: Sparkles, title: "Fresh jobs every morning", body: "From job portals, LinkedIn and company career pages, with scam and ghost jobs flagged." },
+  { icon: Brain, title: "The best fits first", body: "AI reads each job against your resume, and writes a resume tailored to it." },
+  { icon: KeyRound, title: "A way in, not just an application", body: "Recruiters, alumni and ex-colleagues at the company, with messages ready to send." },
 ];
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
@@ -44,9 +44,8 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
       {/* brand panel */}
-      <div className="gradient-accent relative hidden overflow-hidden p-12 text-white lg:flex lg:flex-col">
-        <div className="absolute -top-32 -right-32 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
-        <div className="absolute -bottom-40 -left-20 h-96 w-96 rounded-full bg-black/10 blur-3xl" />
+      {/* Always black with white text (in light and dark mode), so its white text stays readable. */}
+      <div className="relative hidden overflow-hidden border-r border-border bg-neutral-950 p-12 text-white lg:flex lg:flex-col">
         <div className="relative flex items-center gap-3">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 backdrop-blur">
             <Sparkles className="h-5 w-5" />
@@ -54,9 +53,10 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           <span className="text-lg font-semibold tracking-tight">JobPilot</span>
         </div>
         <div className="relative mt-auto mb-auto max-w-md">
-          <h2 className="text-4xl leading-tight font-semibold tracking-tight">Your AI co-pilot for the job hunt.</h2>
+          <h2 className="text-4xl leading-tight font-semibold tracking-tight">Get shortlisted, not just applied.</h2>
           <p className="mt-4 text-white/80">
-            Spend 15 minutes a day reviewing great matches instead of hours scrolling job boards.
+            Your job-hunting agent finds the right jobs, tailors your resume, finds who to contact and reminds you to
+            follow up. 30 minutes a day instead of hours of scrolling.
           </p>
           <ul className="mt-10 space-y-5">
             {FEATURES.map(({ icon: Icon, title, body }) => (
@@ -73,7 +73,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           </ul>
         </div>
         <p className="relative flex items-center gap-2 text-xs text-white/70">
-          <ShieldCheck className="h-4 w-4" /> Passwords are hashed. API keys are encrypted at rest.
+          <ShieldCheck className="h-4 w-4" /> Your data stays private. Delete it any time.
         </p>
       </div>
 
@@ -138,12 +138,39 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
               {isSignup ? "Create account" : "Log in"}
             </Button>
+            {isSignup && (
+              <p className="text-center text-xs leading-relaxed text-muted">
+                By creating an account you agree to the{" "}
+                <Link href="/terms" className="font-medium text-foreground underline">
+                  Terms of Use
+                </Link>{" "}
+                and{" "}
+                <Link href="/privacy" className="font-medium text-foreground underline">
+                  Privacy Policy
+                </Link>
+                .
+              </p>
+            )}
           </form>
 
+          {isSignup && params.get("deleted") && (
+            <p className="mt-6 rounded-xl border border-border bg-surface-2 px-4 py-3 text-center text-sm">
+              Your account and data were deleted.
+            </p>
+          )}
           <p className="mt-6 text-center text-sm text-muted">
             {isSignup ? "Already have an account? " : "New here? "}
             <Link href={isSignup ? "/login" : "/signup"} className="font-medium text-accent hover:underline">
               {isSignup ? "Log in" : "Create an account"}
+            </Link>
+          </p>
+          <p className="mt-8 text-center text-xs text-muted">
+            <Link href="/privacy" className="hover:underline">
+              Privacy
+            </Link>{" "}
+            ·{" "}
+            <Link href="/terms" className="hover:underline">
+              Terms
             </Link>
           </p>
         </div>

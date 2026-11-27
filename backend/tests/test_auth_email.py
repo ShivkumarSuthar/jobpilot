@@ -221,3 +221,46 @@ def test_admin_can_trigger_daily_run(env, fake_jobs):
     assert scheduler.LAST_REPORT.users_run == 1
     status = admin.get("/api/admin/overview").json()["auto_run"]
     assert status["hour"] == 7 and status["email_configured"] is False
+
+
+def test_digest_includes_follow_ups(env, smtp):
+    signup("boss@x.com")
+    conn = db.connect()
+    uid = db.user_by_email(conn, "boss@x.com")["id"]
+    jid = db.insert_job(conn, uid, Job("t", "5", "Frontend Engineer", "Zeta", "Pune", "u", "react"), [])
+    db.set_status(conn, uid, jid, "applied")
+    conn.execute("UPDATE jobs SET applied_at = ? WHERE id = ?", ((datetime.now() - timedelta(days=8)).isoformat(), jid))
+    conn.commit()
+    mailer.OUTBOX.clear()
+    scheduler._digest(conn, account.context(conn, uid), datetime.now().isoformat(timespec="seconds"))
+    msg = mailer.OUTBOX[-1]
+    assert msg["Subject"] == "1 application to follow up on"
+    assert "Frontend Engineer at Zeta" in msg.get_content() and "/tracker" in msg.get_content()
+
+
+def test_daily_pass_runs_users_in_parallel(env, monkeypatch):
+    import threading
+    import time as _t
+    conn = db.connect()
+    for i in range(12):
+        account.signup(conn, f"p{i}@x.com", f"P{i}", "password123")
+    active, peak, done = [0], [0], []
+    lock = threading.Lock()
+
+    def slow_run(ctx, use_ai):
+        with lock:
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+        _t.sleep(0.5)
+        with lock:
+            active[0] -= 1
+            done.append(ctx.user_id)
+        runs_state = api.RUNS[ctx.user_id]
+        runs_state.running = False
+
+    monkeypatch.setattr(scheduler.runs, "execute", slow_run)
+    start = _t.time()
+    report = scheduler.run_pass(force=True)
+    took = _t.time() - start
+    assert report.users_run == 12 and len(set(done)) == 12 and not report.errors
+    assert peak[0] == scheduler.PARALLEL_USERS and took < 3.5  # one by one would take 6 s

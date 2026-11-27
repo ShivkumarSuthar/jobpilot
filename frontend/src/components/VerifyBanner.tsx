@@ -31,9 +31,9 @@ export function VerifyBanner() {
   }
 
   return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm">
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-500/30 bg-neutral-500/5 px-4 py-3 text-sm">
       <span className="flex items-center gap-2.5">
-        <MailWarning className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <MailWarning className="h-4 w-4 shrink-0 text-neutral-600 dark:text-neutral-400" />
         <span>
           <b>Confirm your email</b> to use the included AI and get daily match emails. We sent you a link.
         </span>

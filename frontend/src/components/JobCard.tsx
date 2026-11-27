@@ -1,11 +1,13 @@
 "use client";
 
-import { ArrowUpRight, Check, CheckCircle2, MapPin, Wallet, X } from "lucide-react";
+import { ArrowUpRight, Check, CheckCircle2, Clock, MapPin, Wallet, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import type { Job, JobStatus } from "@/lib/types";
 import { useToast } from "./Toast";
+import { TrustBadge } from "./Trust";
+import { agoLabel, FRESH_HOURS, postedHoursAgo } from "@/lib/freshness";
 import { Button, buttonClass, Chip, CompanyAvatar, ScoreRing, StatusBadge } from "./ui";
 
 export function JobCard({ job, onChange }: { job: Job; onChange?: (job: Job) => void }) {
@@ -55,7 +57,10 @@ export function JobCard({ job, onChange }: { job: Job; onChange?: (job: Job) => 
                 {job.salary}
               </span>
             )}
+            <PostedAgo job={job} />
+            {job.source === "curated" && <span className="font-semibold text-foreground">From the JobPilot team</span>}
             <StatusBadge status={job.status} />
+            <TrustBadge job={job} />
           </div>
 
           {job.reason && <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-foreground/85">{job.reason}</p>}
@@ -84,7 +89,7 @@ export function JobCard({ job, onChange }: { job: Job; onChange?: (job: Job) => 
 
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
             <Link href={`/jobs/${job.id}`} className={buttonClass("primary", "sm")}>
-              {job.has_kit ? "View application kit" : "Prepare to apply"}
+              Prepare to apply
             </Link>
             {job.status !== "applied" && (
               <Button size="sm" loading={busy === "applied"} onClick={() => mark("applied")}>
@@ -108,5 +113,17 @@ export function JobCard({ job, onChange }: { job: Job; onChange?: (job: Job) => 
         </div>
       </div>
     </article>
+  );
+}
+
+function PostedAgo({ job }: { job: Job }) {
+  const h = postedHoursAgo(job);
+  if (h === null || h > 7 * 24) return null;
+  const fresh = h <= FRESH_HOURS;
+  return (
+    <span className={`inline-flex items-center gap-1 ${fresh ? "font-semibold text-foreground" : ""}`}>
+      <Clock className="h-3.5 w-3.5" />
+      {agoLabel(h)}
+    </span>
   );
 }

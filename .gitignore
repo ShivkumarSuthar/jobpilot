@@ -10,7 +10,6 @@ __pycache__/
 
 # Personal data (never commit your resume or job history)
 backend/data/
-backend/backups/
 backend/reports/
 backend/output/
 backend/resume.*
@@ -27,7 +26,9 @@ Thumbs.db
 # Node / Next.js
 node_modules/
 frontend/.next/
-frontend/.next-prod/
 frontend/out/
 frontend/next-env.d.ts
 *.log
+
+# Server backups (docker compose backup service)
+backups/

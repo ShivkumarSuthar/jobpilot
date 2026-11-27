@@ -1,22 +1,22 @@
 "use client";
 
-import { AlarmClock, Bookmark, Send, Trophy, Users, XCircle } from "lucide-react";
+import { AlarmClock, Bookmark, MailCheck, MessagesSquare, Send, Trophy, Users, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
+import { FollowUps } from "@/components/FollowUps";
+import { interviewTabHref } from "@/components/InterviewPrep";
 import { useToast } from "@/components/Toast";
-import { CompanyAvatar, ErrorBox, PageHeader, ScoreRing, Skeleton } from "@/components/ui";
+import { buttonClass, CompanyAvatar, ErrorBox, PageHeader, ScoreRing, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { Job, JobStatus } from "@/lib/types";
 
 const COLUMNS: { status: JobStatus; label: string; icon: ReactNode; bar: string }[] = [
-  { status: "shortlisted", label: "Shortlisted", icon: <Bookmark />, bar: "bg-indigo-500" },
-  { status: "applied", label: "Applied", icon: <Send />, bar: "bg-sky-500" },
-  { status: "interview", label: "Interview", icon: <Users />, bar: "bg-emerald-500" },
-  { status: "offer", label: "Offer", icon: <Trophy />, bar: "bg-amber-500" },
-  { status: "rejected", label: "Rejected", icon: <XCircle />, bar: "bg-rose-500" },
+  { status: "shortlisted", label: "Shortlisted", icon: <Bookmark />, bar: "bg-neutral-500" },
+  { status: "applied", label: "Applied", icon: <Send />, bar: "bg-neutral-500" },
+  { status: "interview", label: "Interview", icon: <Users />, bar: "bg-neutral-500" },
+  { status: "offer", label: "Offer", icon: <Trophy />, bar: "bg-neutral-500" },
+  { status: "rejected", label: "Rejected", icon: <XCircle />, bar: "bg-neutral-500" },
 ];
-
-const FOLLOW_UP_DAYS = 7;
 
 function daysSince(iso: string | null): number | null {
   if (!iso) return null;
@@ -28,11 +28,19 @@ export default function TrackerPage() {
   const [error, setError] = useState<string | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
   const [over, setOver] = useState<JobStatus | null>(null);
+  const [due, setDue] = useState<Set<number>>(new Set()); // follow-up due (from the backend's rules)
+  const [refresh, setRefresh] = useState(0);
   const toast = useToast();
 
   useEffect(() => {
     api.jobs().then(setJobs).catch((e) => (setError(e.message), setJobs([])));
-  }, []);
+  }, [refresh]);
+  useEffect(() => {
+    api
+      .followups()
+      .then((f) => setDue(new Set(f.map((x) => x.job.id))))
+      .catch(() => {});
+  }, [refresh, jobs?.length]);
 
   async function move(id: number, status: JobStatus) {
     const job = jobs?.find((j) => j.id === id);
@@ -42,15 +50,26 @@ export default function TrackerPage() {
     try {
       await api.setStatus(id, status);
       toast(`Moved to ${status}`);
+      setRefresh((n) => n + 1);
     } catch (e) {
       setJobs(prev);
       toast(e instanceof Error ? e.message : "Failed", "error");
     }
   }
 
-  const followUps = (jobs ?? []).filter(
-    (j) => j.status === "applied" && (daysSince(j.status_at) ?? 0) >= FOLLOW_UP_DAYS,
-  ).length;
+  async function toggleReplied(job: Job) {
+    const on = !job.replied_at;
+    try {
+      const updated = await api.setReplied(job.id, on);
+      setJobs((js) => (js ?? []).map((j) => (j.id === job.id ? { ...j, replied_at: updated.replied_at } : j)));
+      toast(on ? "Marked: they replied" : "Reply mark removed");
+      setRefresh((n) => n + 1);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed", "error");
+    }
+  }
+
+  const followUps = due.size;
 
   return (
     <div className="space-y-6">
@@ -59,13 +78,14 @@ export default function TrackerPage() {
         subtitle="Drag cards between columns to update their status."
         actions={
           followUps > 0 && (
-            <span className="inline-flex items-center gap-2 rounded-full bg-amber-500/10 px-3 py-1.5 text-sm font-medium text-amber-700 dark:text-amber-300">
+            <span className="inline-flex items-center gap-2 rounded-full bg-neutral-500/10 px-3 py-1.5 text-sm font-medium text-neutral-700 dark:text-neutral-300">
               <AlarmClock className="h-4 w-4" /> {followUps} need a follow-up
             </span>
           )
         }
       />
       <ErrorBox message={error} />
+      <FollowUps refreshKey={refresh} onSent={() => setRefresh((n) => n + 1)} />
 
       <div className="flex snap-x gap-3 overflow-x-auto pb-4">
         {COLUMNS.map((col) => {
@@ -96,7 +116,7 @@ export default function TrackerPage() {
                 {jobs === null && <Skeleton className="h-24 !rounded-xl" />}
                 {items.map((job) => {
                   const days = daysSince(job.status_at);
-                  const followUp = job.status === "applied" && days !== null && days >= FOLLOW_UP_DAYS;
+                  const followUp = due.has(job.id);
                   return (
                     <div
                       key={job.id}
@@ -120,12 +140,29 @@ export default function TrackerPage() {
                       {days !== null && (
                         <p
                           className={`mt-3 flex items-center gap-1.5 text-xs ${
-                            followUp ? "font-medium text-amber-600 dark:text-amber-400" : "text-muted"
+                            followUp ? "font-medium text-neutral-600 dark:text-neutral-400" : "text-muted"
                           }`}
                         >
                           {followUp && <AlarmClock className="h-3.5 w-3.5" />}
-                          {followUp ? `${days} days, send a follow-up` : days === 0 ? "Moved today" : `${days}d in this stage`}
+                          {followUp ? "No answer yet: follow up (see above)" : days === 0 ? "Moved today" : `${days}d in this stage`}
                         </p>
+                      )}
+                      {job.status === "applied" && (
+                        <button
+                          onClick={() => toggleReplied(job)}
+                          aria-pressed={!!job.replied_at}
+                          className={buttonClass(job.replied_at ? "primary" : "soft", "sm", "mt-3 w-full")}
+                        >
+                          <MailCheck className="h-3.5 w-3.5" /> {job.replied_at ? "They replied" : "Got a reply?"}
+                        </button>
+                      )}
+                      {job.status === "interview" && (
+                        <Link
+                          href={interviewTabHref(job.id)}
+                          className={buttonClass("soft", "sm", "mt-3 w-full")}
+                        >
+                          <MessagesSquare className="h-3.5 w-3.5" /> Interview prep
+                        </Link>
                       )}
                       {/* keyboard / touch fallback for drag and drop */}
                       <select
