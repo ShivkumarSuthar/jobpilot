@@ -1,6 +1,7 @@
 """Admin API: platform keys and settings, users, usage. Every route requires an admin."""
 from __future__ import annotations
 
+import os
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -49,7 +50,36 @@ def overview(_: int = Depends(require_admin), conn=Depends(get_conn)):
         "email_configured": mailer.is_configured(),
         "auto_run": scheduler.status(conn),
         "daily": [dict(r) for r in daily],
+        "setup_warnings": setup_warnings(conn),
     }
+
+
+def setup_warnings(conn) -> list[str]:
+    """Things that make a public, paid site unsafe or unapprovable. Shown at the top of the Admin page."""
+    s = platform_settings.settings(conn)
+    keys = platform_settings.keys(conn)
+    public = mailer.is_public_deployment()
+    out = []
+    has_platform_ai = bool(keys.get("anthropic_key") or keys.get("gemini_key"))
+    if public and not mailer.is_configured():
+        out.append("Email (SMTP) is not set up. New users can't verify their email, so they get no included AI, "
+                   "and nobody can reset a password. Set SMTP_* in backend/.env.")
+    if public and not s["require_email_verification"] and has_platform_ai:
+        out.append("Email verification is off: anyone can sign up many accounts and spend your platform AI key.")
+    if has_platform_ai and not int(s.get("platform_daily_budget_usd") or 0):
+        out.append("No daily AI budget for the whole site. Set one under Platform settings, and a spend limit "
+                   "in your AI provider's console.")
+    if s["billing_enabled"]:
+        if not os.getenv("RAZORPAY_WEBHOOK_SECRET"):
+            out.append("Payments are on but RAZORPAY_WEBHOOK_SECRET is not set: a user who closes the tab right "
+                       "after paying won't get Pro.")
+        missing = [label for key, label in (("operator_name", "business name"), ("contact_email", "contact email"),
+                                             ("operator_address", "address"), ("operator_phone", "phone"))
+                   if not str(s.get(key) or "").strip()]
+        if missing:
+            out.append("Payments are on but the Contact page is missing your " + ", ".join(missing)
+                       + ". Razorpay requires these details.")
+    return out
 
 
 # ------------------------------------------------------------------ users

@@ -103,15 +103,19 @@ Database changes are applied automatically when the API starts. Run the tests be
 
 Users get a free plan with daily limits; Pro (one payment, default ₹199 for 30 days, no auto-renewal) raises them.
 
-1. Create a Razorpay account and complete KYC (Razorpay checks that your site shows Terms, Privacy, a refund
-   policy, contact details and prices: JobPilot's Terms page shows the Pro section once payments are on).
-2. Admin → Platform API keys → **Razorpay keys**: start with **test** keys (`rzp_test_...`) and pay with
+1. Admin → Platform settings: fill in **business name, contact email, phone and address** first. Razorpay's KYC
+   reviews these public pages: `/terms`, `/privacy`, `/refund-policy` (refunds, cancellation, delivery) and
+   `/contact`. Give Razorpay those URLs. The Admin page lists anything still missing under "Fix before going live".
+2. Create a Razorpay account and complete KYC.
+3. Admin → Platform API keys → **Razorpay keys**: start with **test** keys (`rzp_test_...`) and pay with
    Razorpay's test cards/UPI to try it; switch to **live** keys after activation.
-3. Razorpay dashboard → Webhooks → add `https://your-domain/api/billing/webhook`, event **order.paid**, with a
-   secret; put the same secret in `backend/.env` as `RAZORPAY_WEBHOOK_SECRET` and restart. (This activates Pro
-   even if the user closes the tab right after paying.)
-4. Admin → Platform settings: **Sell the Pro pass** → On; set the price, days, Pro limits and refund window.
-5. Payments and active Pro users show under Admin → Payments. "+30d Pro" on a user gives Pro for free.
+4. Razorpay dashboard → Webhooks → add `https://your-domain/api/billing/webhook` with the events **order.paid**
+   and **refund.processed**, and a secret; put the same secret in `backend/.env` as `RAZORPAY_WEBHOOK_SECRET` and
+   restart. order.paid activates Pro even if the user closes the tab right after paying; refund.processed takes the
+   pass's days back after a full refund (also for Razorpay's automatic refunds).
+5. Admin → Platform settings: **Sell the Pro pass** → On; set the price, days, Pro limits and refund window.
+6. Payments and active Pro users show under Admin → Payments. "+30d Pro" on a user gives Pro for free.
+   Refunds: make them in the Razorpay dashboard; the refund.processed webhook updates JobPilot.
 
 ## Job-alert forwarding (optional)
 
@@ -137,9 +141,10 @@ service that receives mail for your domain and POSTs it to JobPilot. With **Clou
 3. Route the **catch-all** address (or a rule matching `alerts+...`) to that worker.
 4. In `backend/.env`: `INBOUND_EMAIL_DOMAIN=your-domain` and `INBOUND_EMAIL_SECRET=` the same string. Restart.
 
-Mailgun (form posts) and Postmark (JSON) inbound webhooks work too: point them at the same URL with
-`?secret=...`. Gmail's forwarding-confirmation email arrives like any other, and its confirm link is shown to
-the user on the Job portals page.
+Mailgun (form posts) and Postmark (JSON) inbound webhooks work too: point them at
+`https://inbound:SECRET@your-domain/api/alerts/inbound` (HTTP Basic auth, the password is the secret).
+A `?secret=...` in the URL is **not** accepted: URLs are written to access logs. Gmail's forwarding-confirmation
+email arrives like any other, and its confirm link is shown to the user on the Job portals page.
 
 ## Limits of this setup
 

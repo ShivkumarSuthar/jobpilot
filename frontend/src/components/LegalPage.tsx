@@ -8,6 +8,8 @@ import { api } from "@/lib/api";
 type Info = {
   operator_name: string;
   contact_email: string;
+  operator_address?: string;
+  operator_phone?: string;
   billing?: { enabled: boolean; price_inr: number; days: number; refund_days: number };
 };
 const InfoCtx = createContext<Info>({ operator_name: "", contact_email: "" });
@@ -31,6 +33,27 @@ export function Contact() {
     </a>
   ) : (
     <span>the site admin (contact email not published yet)</span>
+  );
+}
+
+/** Full contact block for the Contact and Refund pages. Missing details are said plainly, never invented. */
+export function ContactDetails() {
+  const { operator_name, operator_address, operator_phone } = useContext(InfoCtx);
+  const rows: [string, ReactNode][] = [
+    ["Business", operator_name || <span className="text-muted">not published yet</span>],
+    ["Email", <Contact key="e" />],
+    ["Phone", operator_phone ? <a href={`tel:${operator_phone.replace(/[^\d+]/g, "")}`} className="font-semibold underline">{operator_phone}</a> : <span className="text-muted">not published yet</span>],
+    ["Address", operator_address ? <span className="whitespace-pre-line">{operator_address}</span> : <span className="text-muted">not published yet</span>],
+  ];
+  return (
+    <dl className="grid gap-x-6 gap-y-3 rounded-2xl border border-border p-5 sm:grid-cols-[120px_1fr]">
+      {rows.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="text-sm text-muted">{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -64,6 +87,14 @@ export function LegalPage({ title, updated, children }: { title: string; updated
           ·{" "}
           <Link href="/terms" className="underline">
             Terms of Use
+          </Link>{" "}
+          ·{" "}
+          <Link href="/refund-policy" className="underline">
+            Refunds & Cancellation
+          </Link>{" "}
+          ·{" "}
+          <Link href="/contact" className="underline">
+            Contact
           </Link>
         </p>
       </div>

@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS payments (
     payment_id   TEXT,
     amount_paise INTEGER NOT NULL,
     days         INTEGER NOT NULL,
-    status       TEXT NOT NULL,          -- created / paid
+    status       TEXT NOT NULL,          -- created / paid / partially_refunded / refunded
     created_at   TEXT NOT NULL,
     paid_at      TEXT
 );
@@ -381,6 +381,14 @@ def update_settings(conn, user_id: int, **fields) -> None:
 
 
 # ================================================================== jobs (always scoped by user_id)
+def platform_cost_since(conn, since: str) -> float:
+    """AI cost paid with the platform's key since a date, all users together."""
+    row = conn.execute(
+        "SELECT COALESCE(SUM(cost_usd), 0) FROM usage WHERE billing = 'platform' AND created_at >= ?", (since,)
+    ).fetchone()
+    return float(row[0] or 0)
+
+
 def known_keys(conn, user_id: int) -> set[str]:
     return {r[0] for r in conn.execute("SELECT job_key FROM jobs WHERE user_id = ?", (user_id,))}
 

@@ -142,3 +142,55 @@ def test_order_service_down(env, monkeypatch):
     monkeypatch.setattr(billing.requests, "post", lambda *a, **k: R(401, {}))
     r = user.post("/api/billing/order")
     assert r.status_code == 502 and "refused" in r.json()["detail"]
+
+
+# ------------------------------------------------------------------ refunds (M3 of the 27 Nov launch audit)
+def _hook(event: str, order_id: str, **payment):
+    body = json.dumps({"event": event, "payload": {"payment": {"entity": {"id": "pay_1", "order_id": order_id,
+                                                                            **payment}}}}).encode()
+    good = hmac.new(HOOK.encode(), body, hashlib.sha256).hexdigest()
+    return TestClient(api.app).post("/api/billing/webhook", content=body, headers={"x-razorpay-signature": good})
+
+
+def _paid_order(admin, user):
+    turn_on(admin)
+    o = user.post("/api/billing/order").json()
+    assert _hook("order.paid", o["order_id"]).status_code == 200
+    assert user.get("/api/billing").json()["pro"]
+    return o["order_id"]
+
+
+def test_full_refund_takes_pro_back_once(env):
+    admin, user, _ = env
+    order = _paid_order(admin, user)
+    for _ in range(2):  # Razorpay may deliver the same event twice
+        _hook("refund.processed", order, amount=19900, amount_refunded=19900, status="refunded")
+    assert user.get("/api/billing").json()["pro"] is False
+    row = db.connect().execute("SELECT status FROM payments WHERE order_id = ?", (order,)).fetchone()
+    assert row["status"] == "refunded"
+
+
+def test_refund_only_removes_that_pass(env):
+    admin, user, _ = env
+    order = _paid_order(admin, user)                       # pass 1: 30 days
+    conn = db.connect()
+    billing.extend_pro(conn, uid(), 30)                     # pass 2 bought later: 60 days in total
+    before = billing.pro_until(conn, uid())
+    _hook("refund.processed", order, amount=19900, amount_refunded=19900, status="refunded")
+    after = billing.pro_until(db.connect(), uid())
+    assert timedelta(days=29) < before - after <= timedelta(days=30, seconds=5)
+    assert user.get("/api/billing").json()["pro"]            # still has the other pass
+
+
+def test_partial_refund_keeps_pro(env):
+    admin, user, _ = env
+    order = _paid_order(admin, user)
+    _hook("refund.processed", order, amount=19900, amount_refunded=5000, status="captured")
+    assert user.get("/api/billing").json()["pro"]
+    row = db.connect().execute("SELECT status FROM payments WHERE order_id = ?", (order,)).fetchone()
+    assert row["status"] == "partially_refunded"
+
+
+def test_refund_for_unknown_order_is_ignored(env):
+    r = _hook("refund.processed", "order_not_ours", amount=100, amount_refunded=100, status="refunded")
+    assert r.status_code == 200

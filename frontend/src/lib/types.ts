@@ -191,6 +191,8 @@ export interface KeyStatus {
 }
 
 export interface AppConfig {
+  /** Bookkeeping: search_reviewed = the user saved Settings; from_resume = filled from the resume. */
+  meta?: { search_reviewed?: boolean; from_resume?: boolean };
   profile: {
     name: string;
     experience_years: number | null;
@@ -209,6 +211,7 @@ export interface AppConfig {
     skills: string[];
     remote_allowed_regions: string[];
     max_job_age_days: number;
+    seniority_filter?: boolean;
   };
   sources: {
     remotive: boolean;
@@ -260,6 +263,9 @@ export interface PlatformSettings {
   adzuna_daily_limit: number;
   operator_name: string;
   contact_email: string;
+  operator_address: string;
+  operator_phone: string;
+  platform_daily_budget_usd: number;
   ai_provider: AiProvider;
   scoring_model: string;
   writing_model: string;
@@ -319,6 +325,7 @@ export interface AdminOverview {
   pooled_jobs: number;
   unverified_users: number;
   email_configured: boolean;
+  setup_warnings: string[];
   auto_run: {
     enabled: boolean;
     hour: number;

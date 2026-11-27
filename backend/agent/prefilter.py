@@ -95,6 +95,74 @@ def other_stack(title: str, mine: set[str]) -> bool:
     return bool(named) and not (named & mine)
 
 
+# ------------------------------------------------------------------ seniority
+# A real search (Nov 2026, React profile with 3 years) had 29 of 54 matches titled Senior / Sr / III.
+_LEVEL_PATTERNS = (
+    ("staff", r"staff|principal|distinguished|head of|director|vp|vice president|architect|chief"),
+    ("senior", r"senior|sr\.?|iii|iv|lead|sde[\s-]?3|sde[\s-]?iii|level[\s-]?3|l5|l6|expert"),
+    ("mid", r"ii|sde[\s-]?2|level[\s-]?2|mid|intermediate"),
+    ("junior", r"junior|jr\.?|associate|entry[\s-]?level|graduate|fresher|trainee|intern|sde[\s-]?1|level[\s-]?1"),
+)
+_LEVEL_RES = [(lvl, re.compile(rf"(?<![a-z0-9])(?:{p})(?![a-z0-9])")) for lvl, p in _LEVEL_PATTERNS]
+
+
+def title_level(title: str) -> str | None:
+    """'staff' / 'senior' / 'mid' / 'junior' from the job title, or None when the title doesn't say."""
+    t = (title or "").lower()
+    for level, rx in _LEVEL_RES:
+        if rx.search(t):
+            return level
+    if re.search(r"\b(engineer|developer)\s+i\b", t):   # "Software Engineer I"
+        return "junior"
+    return None
+
+
+def allowed_levels(years: float | None) -> set[str] | None:
+    """Title levels that fit this much experience. None = experience unknown: allow everything."""
+    if years is None:
+        return None
+    if years < 1:
+        return {"junior"}
+    if years < 5:
+        return {"junior", "mid"}        # "Senior" usually asks for 5+ years
+    if years < 8:
+        return {"mid", "senior"}
+    return {"mid", "senior", "staff"}
+
+
+_YEARS_RE = re.compile(r"(?<![\d.])(\d{1,2})\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*\d{1,2}\s*)?\+?\s*(?:years?|yrs?)",
+                       re.IGNORECASE)
+
+
+def years_required(description: str) -> int | None:
+    """Minimum years of experience a job asks for ('5+ years of experience' -> 5). Numbers that aren't about
+    experience ('10 years in business') are ignored. With several, the highest counts."""
+    best = None
+    text = description or ""
+    for m in _YEARS_RE.finditer(text):
+        around = (text[max(0, m.start() - 40): m.start()] + " " + text[m.end(): m.end() + 60]).lower()
+        if "experience" not in around and "exp " not in around:
+            continue
+        n = int(m.group(1))
+        if 0 < n <= 25:
+            best = n if best is None else max(best, n)
+    return best
+
+
+YEARS_TOLERANCE = 1  # "4+ years" is still worth showing to someone with 3
+
+
+def seniority_ok(job: Job, years: float | None) -> bool:
+    if years is None:
+        return True
+    allowed = allowed_levels(years)
+    level = title_level(job.title)
+    if level and allowed is not None and level not in allowed:
+        return False
+    need = years_required(job.description)
+    return need is None or need <= years + YEARS_TOLERANCE
+
+
 def location_ok(job: Job, s: dict) -> bool:
     loc = (job.location or "").lower()
     if job.remote:
@@ -113,6 +181,7 @@ def prefilter(jobs: list[Job], cfg: dict) -> list[tuple[Job, list[str]]]:
     s = cfg["search"]
     min_matches = cfg["ai"].get("min_skill_matches", 2)
     mine = user_stacks(s)
+    years = (cfg.get("profile") or {}).get("experience_years") if s.get("seniority_filter", True) else None
     kept = []
     for job in jobs:
         if not _has_any(job.title, s.get("title_must_include", [])):
@@ -122,6 +191,8 @@ def prefilter(jobs: list[Job], cfg: dict) -> list[tuple[Job, list[str]]]:
         if other_stack(job.title, mine):
             continue
         if not location_ok(job, s):
+            continue
+        if not seniority_ok(job, years):
             continue
         matched = skill_matches(job, s.get("skills", []))
         if len(matched) < min_matches:

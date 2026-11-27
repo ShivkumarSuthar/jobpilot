@@ -29,6 +29,13 @@ def is_configured() -> bool:
     return bool(os.getenv("SMTP_HOST"))
 
 
+def is_public_deployment() -> bool:
+    """Served to the internet (HTTPS address or secure cookies), not a laptop. On a public site a missing
+    SMTP setup must not quietly switch email verification off - that would let fake sign-ups use the
+    platform's paid AI key."""
+    return app_url().startswith("https://") or os.getenv("COOKIE_SECURE", "false").lower() == "true"
+
+
 def app_url() -> str:
     return (os.getenv("APP_URL") or "http://localhost:3000").rstrip("/")
 

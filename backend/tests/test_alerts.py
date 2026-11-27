@@ -117,6 +117,17 @@ def test_inbound_webhook(client, monkeypatch):
     msg.replace_header("To", "alerts+ffffffffffff@jobs.example.com")
     assert anon.post("/api/alerts/inbound", content=msg.as_bytes(),
                      headers={"content-type": "message/rfc822", "x-inbound-secret": "s3cret"}).json()["ok"] is False
+    # oversized mail is refused before it is read (declared size), and while streaming (no size declared)
+    big = b"x" * (api.INBOUND_MAX_BYTES + 1)
+    assert anon.post("/api/alerts/inbound", content=big,
+                     headers={"content-type": "message/rfc822", "x-inbound-secret": "s3cret"}).status_code == 413
+
+    def chunks():
+        for _ in range(4):
+            yield b"y" * 1_000_000
+
+    assert anon.post("/api/alerts/inbound", content=chunks(),
+                     headers={"content-type": "message/rfc822", "x-inbound-secret": "s3cret"}).status_code == 413
 
 
 def test_mailgun_style_and_gmail_confirmation(client, monkeypatch):
@@ -125,9 +136,11 @@ def test_mailgun_style_and_gmail_confirmation(client, monkeypatch):
     addr = client.get("/api/alerts").json()["address"]
     body = ("<p>Confirmation code: 123456789</p><a href='https://mail-settings.google.com/mail/vf-%5BANGjdJ%5D-abc'>"
             "confirm</a>")
-    r = TestClient(api.app).post("/api/alerts/inbound?secret=s3cret", data={
-        "recipient": addr, "subject": "(#123456789) Gmail Forwarding Confirmation - Receive Mail from a@x.com",
-        "body-html": body})
+    form = {"recipient": addr, "subject": "(#123456789) Gmail Forwarding Confirmation - Receive Mail from a@x.com",
+            "body-html": body}
+    # Mailgun/Postmark: HTTP Basic auth (https://inbound:SECRET@host/...). The secret in the URL is refused.
+    assert TestClient(api.app).post("/api/alerts/inbound?secret=s3cret", data=form).status_code == 403
+    r = TestClient(api.app).post("/api/alerts/inbound", data=form, auth=("inbound", "s3cret"))
     assert r.json()["ok"]
     rec = client.get("/api/alerts").json()["recent"][0]
     assert rec["confirmation"].startswith("https://mail-settings.google.com/mail/")

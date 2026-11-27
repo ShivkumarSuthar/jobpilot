@@ -171,6 +171,14 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             ·{" "}
             <Link href="/terms" className="hover:underline">
               Terms
+            </Link>{" "}
+            ·{" "}
+            <Link href="/refund-policy" className="hover:underline">
+              Refunds
+            </Link>{" "}
+            ·{" "}
+            <Link href="/contact" className="hover:underline">
+              Contact
             </Link>
           </p>
         </div>

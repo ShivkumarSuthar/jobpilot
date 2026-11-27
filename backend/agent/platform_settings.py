@@ -41,16 +41,24 @@ DEFAULTS: dict = {
     "pro_run_limit": 10,              # Pro daily limits (instead of the default_* ones)
     "pro_kit_limit": 30,
     "pro_people_limit": 40,
+    # Safety net for the platform's AI key: once today's platform AI cost (all users) reaches this, users
+    # without their own key get no AI until tomorrow. 0 = no cap. Only priced models count (Claude);
+    # Gemini's free tier has no price here, so set a spend limit in Google's console too.
+    "platform_daily_budget_usd": 5,
     "refund_days": 7,                 # shown in the Terms: full refund if asked within this many days
     "operator_name": "",              # who runs this site: shown on the Privacy and Terms pages
-    "contact_email": "",              # where users send privacy / deletion requests
+    "contact_email": "",
+    # Shown on the public Contact page. Razorpay (and Indian consumer rules) require a way to reach the seller.
+    "operator_address": "",
+    "operator_phone": "",              # where users send privacy / deletion requests
 }
 
 LIMITS = {"default_run_limit": (0, 100), "default_kit_limit": (0, 100), "max_jobs_to_score_per_run": (1, 50),
           "auto_run_hour": (0, 23), "auto_run_parallel": (1, 16), "default_people_limit": (0, 200),
           "jsearch_monthly_limit": (0, 1_000_000), "adzuna_daily_limit": (0, 1_000_000),
           "pro_price_inr": (1, 100_000), "pro_days": (1, 365), "pro_run_limit": (0, 100), "pro_kit_limit": (0, 200),
-          "pro_people_limit": (0, 500), "refund_days": (0, 30)}
+          "pro_people_limit": (0, 500), "refund_days": (0, 30),
+          "platform_daily_budget_usd": (0, 100_000)}
 BOOLS = ("signup_open", "require_email_verification", "auto_run_enabled", "billing_enabled")
 
 # setting name -> environment variable used as a fallback
@@ -99,6 +107,10 @@ def save_settings(conn, patch: dict) -> dict:
     new["contact_email"] = str(new.get("contact_email") or "").strip()[:200]
     if new["contact_email"] and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", new["contact_email"]):
         raise SettingsError("'contact_email' must be an email address")
+    new["operator_address"] = str(new.get("operator_address") or "").strip()[:400]
+    new["operator_phone"] = str(new.get("operator_phone") or "").strip()[:40]
+    if new["operator_phone"] and not re.fullmatch(r"\+?[\d\s()-]{7,20}", new["operator_phone"]):
+        raise SettingsError("'operator_phone' must be a phone number")
     for k in ("gemini_scoring_model", "gemini_writing_model"):
         new[k] = (new[k] or "").strip()
         if new[k] and not GEMINI_MODEL_RE.match(new[k]):

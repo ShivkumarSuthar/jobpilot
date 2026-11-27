@@ -15,7 +15,9 @@ def test_backup_and_retention(tmp_path, monkeypatch):
     (dest / "notes.txt").write_text("mine")
 
     out = backup.backup(dest, keep_days=14)
-    assert out.exists() and oct(out.stat().st_mode)[-3:] == "600"
+    assert out.exists()
+    if os.name != "nt":  # Windows has no Unix permission bits; the server (Linux, Docker) does
+        assert oct(out.stat().st_mode)[-3:] == "600"
     copy = sqlite3.connect(out)
     assert copy.execute("SELECT email FROM users").fetchone()[0] == "a@x.com"
     copy.close()

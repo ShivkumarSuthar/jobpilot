@@ -17,6 +17,8 @@ AI_DOC_KINDS = ("kit", "resume", "cover_letter", "email", "linkedin_note", "scor
 
 NO_AI_MSG = "AI matching isn't available on this site yet. You can add your own free Gemini key in Settings -> Advanced."
 VERIFY_MSG = "Confirm your email address to use the included AI (check your inbox, or resend the link)."
+BUDGET_MSG = ("The included AI has reached today's limit for the whole site. It is back tomorrow, "
+              "or add your own Gemini (free) or Claude key in Settings -> API keys.")
 
 # Available Gemini models per key, cached for the life of the process (listing is a free call).
 _gemini_models: dict[str, list[str]] = {}
@@ -65,6 +67,8 @@ def choose(ctx) -> Choice | None:
     pk = _key(ctx.platform_keys, pp)
     if pk and needs_verification(ctx):
         return None  # fake sign-ups must not spend the platform's AI credit
+    if pk and over_budget(ctx):
+        return None  # site-wide safety net for the admin's bill
     if pk:
         if pp == "gemini":
             return Choice(pp, pk, "platform", plat.get("gemini_scoring_model") or "", plat.get("gemini_writing_model") or "")
@@ -81,9 +85,17 @@ def needs_verification(ctx) -> bool:
     return bool(getattr(ctx, "verification_required", False)) and not getattr(ctx, "email_verified", True)
 
 
+def over_budget(ctx) -> bool:
+    budget = float((ctx.platform or {}).get("platform_daily_budget_usd") or 0)
+    return budget > 0 and float(getattr(ctx, "platform_spent_today", 0) or 0) >= budget
+
+
 def no_key_message(ctx) -> str:
-    if needs_verification(ctx) and _key(ctx.platform_keys, (ctx.platform or {}).get("ai_provider", "claude")):
+    has_platform_key = _key(ctx.platform_keys, (ctx.platform or {}).get("ai_provider", "claude"))
+    if needs_verification(ctx) and has_platform_key:
         return VERIFY_MSG
+    if over_budget(ctx) and has_platform_key:
+        return BUDGET_MSG
     return NO_AI_MSG
 
 

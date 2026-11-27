@@ -113,6 +113,8 @@ def validate_config(cfg: dict) -> dict:
         src[k] = [x.strip() for x in val if x.strip()]
     sched = cfg.get("schedule") if isinstance(cfg.get("schedule"), dict) else {}
     cfg["schedule"] = {k: bool(sched.get(k, v)) for k, v in SCHEDULE_DEFAULTS.items()}
+    # Hide jobs above the user's experience (title level and "X+ years"); needs profile.experience_years.
+    cfg["search"]["seniority_filter"] = bool(cfg["search"].get("seniority_filter", True))
     if not isinstance(src.get("adzuna"), dict):
         src["adzuna"] = {"enabled": False, "country": "in"}
     cfg["profile"].pop("resume_path", None)  # resumes are stored per user now
@@ -130,6 +132,7 @@ def fill_defaults(cfg: dict) -> dict:
         cfg.setdefault("ai", {}).setdefault(k, v)
     for k, v in SCHEDULE_DEFAULTS.items():
         cfg.setdefault("schedule", {}).setdefault(k, v)
+    cfg.setdefault("search", {}).setdefault("seniority_filter", True)
     for k in ("colleges", "past_companies"):
         cfg.setdefault("profile", {}).setdefault(k, [])
     return cfg

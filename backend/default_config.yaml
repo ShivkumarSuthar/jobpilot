@@ -19,6 +19,7 @@ search:
   skills: ["javascript", "typescript", "react", "node.js", "sql", "git", "html", "css", "rest"]
   remote_allowed_regions: ["worldwide", "anywhere", "india", "asia", "apac"]
   max_job_age_days: 14
+  seniority_filter: true   # hide jobs above your experience (uses profile.experience_years)
 
 sources:
   # Remote job boards (free, no key)

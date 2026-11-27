@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 // Only for logged-out visitors (a logged-in user is sent to the dashboard).
 const AUTH_PAGES = ["/welcome", "/login", "/signup", "/forgot-password"];
 // Work either way: the link in an email may be opened while logged in or not.
-const OPEN_PAGES = ["/reset-password", "/verify-email", "/privacy", "/terms", "/resume-score"];
+const OPEN_PAGES = ["/reset-password", "/verify-email", "/privacy", "/terms", "/resume-score", "/contact",
+  "/refund-policy"];
 
 /**
  * Fast redirect for logged-out visitors. This only checks that a session cookie exists;

@@ -167,6 +167,8 @@ export const api = {
     request<{
       operator_name: string;
       contact_email: string;
+      operator_address?: string;
+      operator_phone?: string;
       billing?: { enabled: boolean; price_inr: number; days: number; refund_days: number };
     }>("/public/legal"),
   reportJob: (id: number, reason: ReportReason | null) => request<Job>(`/jobs/${id}/report`, json("POST", { reason })),
@@ -198,7 +200,13 @@ export const api = {
   uploadResume: (file: File) => {
     const form = new FormData();
     form.append("file", file);
-    return request<{ saved_as: string; characters: number; preview: string }>("/resume", {
+    return request<{
+      saved_as: string;
+      characters: number;
+      preview: string;
+      /** Set when the upload filled role, skills and experience into settings the user hadn't saved yet. */
+      personalized: { role: string | null; skills: string[]; keywords: string[]; experience_years: number | null } | null;
+    }>("/resume", {
       method: "POST",
       body: form,
     });

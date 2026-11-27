@@ -255,15 +255,27 @@ function SecretInput({
   secret: boolean;
 }): ReactNode {
   const [show, setShow] = useState(false);
+  const masked = secret && !show;
   return (
     <div className="relative flex-1">
+      {/* Not type="password": browsers ignore autocomplete="off" on password fields, filled in the user's saved
+          JobPilot login password here, and offered to "save the password" after a key was saved. A text field
+          masked with CSS gets neither; password managers are told to skip it too. */}
       <input
-        type={secret && !show ? "password" : "text"}
+        type="text"
+        name={`api-key-${placeholder.replace(/\W+/g, "").toLowerCase() || "value"}`}
         autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
         spellCheck={false}
+        data-1p-ignore=""
+        data-lpignore="true"
+        data-bwignore=""
+        data-form-type="other"
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
+        style={masked ? ({ WebkitTextSecurity: "disc" } as React.CSSProperties) : undefined}
         className="focus-ring h-10 w-full rounded-xl border border-border bg-background px-3.5 pr-10 font-mono text-sm placeholder:font-sans placeholder:text-muted/70 focus:border-accent"
       />
       {secret && (

@@ -5,6 +5,7 @@ Docs: http://localhost:8000/docs
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 from datetime import datetime
 import hmac
@@ -25,7 +26,7 @@ from fastapi.responses import JSONResponse
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from . import account, admin_api, alerts, billing, db, market, errors, followup, social, funnel, interview, jobpage, liveness, resume_check, mailer, people, pipeline, platform_settings, runs, scheduler, security, trust
+from . import account, admin_api, alerts, billing, db, market, errors, followup, social, funnel, interview, jobpage, liveness, resume_check, mailer, people, personalize, pipeline, platform_settings, runs, scheduler, security, trust
 from .account import AccountError
 from .config import ConfigError
 from .deps import COOKIE, current_user, get_conn
@@ -655,6 +656,17 @@ def alert_settings(uid: int = Depends(current_user), conn=Depends(get_conn)):
 
 
 INBOUND_PER_DAY = 60
+INBOUND_MAX_BYTES = 3_000_000
+
+
+def _basic_auth_password(header: str | None) -> str:
+    if not header or not header.lower().startswith("basic "):
+        return ""
+    try:
+        decoded = base64.b64decode(header[6:].strip(), validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return ""
+    return decoded.partition(":")[2]
 
 
 @app.post("/api/alerts/inbound", status_code=200)
@@ -662,9 +674,19 @@ async def inbound_alert(request: Request, conn=Depends(get_conn)):
     """Webhook for incoming email (Cloudflare Email Worker / Mailgun / Postmark ...), shared secret required.
     The user is found from the alerts+<token>@ address the email was sent to."""
     secret = os.getenv("INBOUND_EMAIL_SECRET") or ""
-    given = request.headers.get("x-inbound-secret") or request.query_params.get("secret") or ""
+    # Header only: a secret in the URL (?secret=) ends up in proxy and server access logs.
+    # x-inbound-secret (Cloudflare Worker), or HTTP Basic auth with the secret as password (Mailgun / Postmark:
+    # https://inbound:SECRET@your-domain/api/alerts/inbound - the browser-style credentials travel in a header).
+    given = request.headers.get("x-inbound-secret") or _basic_auth_password(request.headers.get("authorization"))
     if not secret or not hmac.compare_digest(secret, given):
         raise HTTPException(403, "Forbidden")
+    # Refuse oversized mail before reading it into memory (Caddy also caps bodies at 10 MB).
+    try:
+        declared = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        declared = 0
+    if declared > INBOUND_MAX_BYTES:
+        raise HTTPException(413, "Too large")
     ctype = (request.headers.get("content-type") or "").lower()
     recipient, subject, html_body, raw = "", "", "", b""
     if "application/json" in ctype:  # Postmark style
@@ -678,9 +700,15 @@ async def inbound_alert(request: Request, conn=Depends(get_conn)):
         recipient = str(form.get("recipient") or form.get("To") or "")
         subject = str(form.get("subject") or "")
         html_body = str(form.get("body-html") or "")
-    else:  # raw MIME (Cloudflare Email Worker posts message.raw)
-        raw = await request.body()
-    if len(raw) > 3_000_000 or len(html_body) > 3_000_000:
+    else:  # raw MIME (Cloudflare Email Worker posts message.raw); read in chunks, stop at the cap
+        chunks, size = [], 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > INBOUND_MAX_BYTES:
+                raise HTTPException(413, "Too large")
+            chunks.append(chunk)
+        raw = b"".join(chunks)
+    if len(raw) > INBOUND_MAX_BYTES or len(html_body) > INBOUND_MAX_BYTES:
         raise HTTPException(413, "Too large")
     if raw:
         msg = __import__("email").message_from_bytes(raw)
@@ -1136,9 +1164,10 @@ def delete_account(body: DeleteAccountBody, request: Request, response: Response
 
 @app.get("/api/public/legal")
 def legal_info(conn=Depends(get_conn)):
-    """Who runs this site, for the Privacy and Terms pages (no login needed)."""
+    """Who runs this site, for the Privacy, Terms, Contact and Refund pages (no login needed)."""
     st = platform_settings.settings(conn)
     return {"operator_name": st.get("operator_name") or "", "contact_email": st.get("contact_email") or "",
+            "operator_address": st.get("operator_address") or "", "operator_phone": st.get("operator_phone") or "",
             "billing": {"enabled": billing.enabled(st, platform_settings.keys(conn)), "price_inr": st["pro_price_inr"],
                         "days": st["pro_days"], "refund_days": st["refund_days"]}}
 
@@ -1181,6 +1210,7 @@ def stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
         "is_admin": ctx.is_admin,
         # New users start from example search settings; ask them to review until they save their own.
         "search_reviewed": bool(ctx.cfg.get("meta", {}).get("search_reviewed")),
+        "search_from_resume": bool(ctx.cfg.get("meta", {}).get("from_resume")),
         "referrals_set": bool(ctx.cfg.get("profile", {}).get("colleges") or ctx.cfg.get("profile", {}).get("past_companies")),
         "email_verified": ctx.email_verified,
         "verification_required": ctx.verification_required,
@@ -1218,7 +1248,19 @@ async def upload_resume(file: UploadFile = File(...), uid: int = Depends(current
     except ResumeError as e:
         raise HTTPException(400, str(e)) from e
     account.save_resume(conn, uid, file.filename or "resume", text)
-    return {"saved_as": file.filename, "characters": len(text), "preview": text[:600]}
+    # Starter settings (React in Bangalore...) don't fit most people: fill role, skills and experience from the
+    # resume, unless the user already saved their own search settings.
+    personalized = None
+    cfg = account.context(conn, uid).cfg
+    if personalize.may_personalize(cfg):
+        new_cfg, personalized = personalize.from_resume(cfg, text)
+        if personalized:
+            try:
+                account.save_config(conn, uid, new_cfg)
+            except ConfigError:
+                personalized = None  # keep the old settings rather than fail the upload
+    return {"saved_as": file.filename, "characters": len(text), "preview": text[:600],
+            "personalized": personalized}
 
 
 @app.get("/api/models/gemini")

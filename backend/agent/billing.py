@@ -112,8 +112,34 @@ def verify_payment(conn, uid: int, platform_keys: dict, order_id: str, payment_i
     return _activate(conn, order_id, payment_id)
 
 
+def _refund(conn, order_id: str, full: bool) -> dict | None:
+    """A refund for one of our orders. A full refund takes that pass's days back off Pro, once.
+    A partial refund is only recorded: the admin decides (it is usually a goodwill gesture)."""
+    row = conn.execute("SELECT * FROM payments WHERE order_id = ?", (order_id,)).fetchone()
+    if not row:
+        return None
+    if not full:
+        conn.execute("UPDATE payments SET status = 'partially_refunded' WHERE order_id = ? AND status = 'paid'",
+                     (order_id,))
+        conn.commit()
+    else:
+        cur = conn.execute("UPDATE payments SET status = 'refunded' WHERE order_id = ? AND status IN "
+                           "('paid', 'partially_refunded')", (order_id,))
+        conn.commit()
+        if cur.rowcount:  # first time we see this refund: take the days back exactly once
+            now = datetime.now()
+            until = pro_until(conn, row["user_id"])
+            if until:
+                new_until = max(now, until - timedelta(days=row["days"]))
+                conn.execute("UPDATE users SET pro_until = ? WHERE id = ?",
+                             (new_until.isoformat(timespec="seconds"), row["user_id"]))
+                conn.commit()
+    return dict(conn.execute("SELECT * FROM payments WHERE order_id = ?", (order_id,)).fetchone())
+
+
 def webhook(conn, body: bytes, signature: str, webhook_secret: str) -> bool:
-    """Razorpay webhook (order.paid / payment.captured). True when it activated or confirmed a payment."""
+    """Razorpay webhook. order.paid / payment.captured activate Pro; refund.processed (also sent for
+    auto-refunds) takes it back after a full refund. True when it changed or confirmed one of our payments."""
     import json
 
     if not webhook_secret or not hmac.compare_digest(
@@ -121,6 +147,13 @@ def webhook(conn, body: bytes, signature: str, webhook_secret: str) -> bool:
         raise BillingError("bad signature")
     event = json.loads(body or b"{}")
     pay = (((event.get("payload") or {}).get("payment") or {}).get("entity")) or {}
-    if event.get("event") not in ("order.paid", "payment.captured") or not pay.get("order_id"):
+    if not pay.get("order_id"):
         return False
-    return _activate(conn, pay["order_id"], pay.get("id") or "") is not None
+    kind = event.get("event")
+    if kind in ("order.paid", "payment.captured"):
+        return _activate(conn, pay["order_id"], pay.get("id") or "") is not None
+    if kind == "refund.processed":
+        amount, refunded = int(pay.get("amount") or 0), int(pay.get("amount_refunded") or 0)
+        full = pay.get("status") == "refunded" or (amount > 0 and refunded >= amount)
+        return _refund(conn, pay["order_id"], full) is not None
+    return False

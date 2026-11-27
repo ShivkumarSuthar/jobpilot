@@ -41,6 +41,7 @@ class UserContext:
     platform_keys: dict | None = None   # decrypted platform API keys
     email_verified: bool = True
     verification_required: bool = False  # platform setting on AND email can actually be sent
+    platform_spent_today: float = 0.0    # platform-billed AI cost today, all users (for the daily budget)
 
     @property
     def is_admin(self) -> bool:
@@ -141,7 +142,11 @@ def context(conn, user_id: int) -> UserContext:
         platform=plat,
         platform_keys=platform_settings.keys(conn),
         email_verified=bool(u["email_verified"]) if u else False,
-        verification_required=bool(plat["require_email_verification"]) and mailer.is_configured(),
+        # Locally without SMTP nobody could ever verify, so it's skipped there. On a public site it stays on
+        # even without SMTP: unverified accounts then simply don't get the platform's AI.
+        verification_required=bool(plat["require_email_verification"])
+        and (mailer.is_configured() or mailer.is_public_deployment()),
+        platform_spent_today=db.platform_cost_since(conn, db.today()),
     )
 
 

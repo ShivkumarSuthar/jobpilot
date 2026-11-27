@@ -82,8 +82,34 @@ export default function SettingsPage() {
 
       <PlanCard />
 
-      <ResumeCard onUploaded={() => setResumeVersion((n) => n + 1)} />
+      <ResumeCard
+        onUploaded={(personalized) => {
+          setResumeVersion((n) => n + 1);
+          if (personalized) {
+            // The server filled role, skills and experience from the resume: show them.
+            api.config().then(setCfg).catch(() => {});
+            toast(`Search set from your resume: ${personalized.keywords.join(", ")}. Check it below and save.`);
+          }
+        }}
+      />
       <ResumeCheck refreshKey={resumeVersion} />
+
+      {!cfg.meta?.search_reviewed && (
+        <div className="rounded-2xl border border-accent/30 bg-accent-soft/60 p-4 text-sm">
+          {cfg.meta?.from_resume ? (
+            <>
+              <b>Your search was filled from your resume</b> (role, skills and experience). Check it below, add the
+              cities you want, and press <b>Save</b>.
+            </>
+          ) : (
+            <>
+              <b>These are example settings</b> (a React developer in Bangalore, Pune or Hyderabad), not yours yet.
+              Upload your resume above to fill role, skills and experience automatically, or change them below and
+              press <b>Save</b>.
+            </>
+          )}
+        </div>
+      )}
 
       <Section icon={<User />} title="Profile" desc="Used by the AI to judge fit and write in your voice.">
         <Grid>
@@ -162,10 +188,20 @@ export default function SettingsPage() {
             <Field label="Only jobs posted in the last" hint="days">
               <TextInput type="number" value={cfg.search.max_job_age_days} onChange={(v) => update("search", "max_job_age_days", Number(v))} />
             </Field>
-            <div className="flex items-end pb-2">
+            <div className="flex flex-col justify-end gap-3 pb-2">
               <Switch label="Include remote jobs" checked={cfg.search.remote_ok} onChange={(v) => update("search", "remote_ok", v)} />
+              <Switch
+                label="Hide jobs above my experience"
+                checked={cfg.search.seniority_filter ?? true}
+                onChange={(v) => update("search", "seniority_filter", v)}
+              />
             </div>
           </Grid>
+          {(cfg.search.seniority_filter ?? true) && cfg.profile.experience_years == null && (
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              Add your years of experience under Profile, otherwise Senior and Staff roles can&apos;t be hidden.
+            </p>
+          )}
         </div>
       </Section>
 
@@ -325,7 +361,9 @@ export default function SettingsPage() {
 }
 
 /* ------------------------------------------------------------------ pieces */
-function ResumeCard({ onUploaded }: { onUploaded?: () => void }) {
+type Personalized = Awaited<ReturnType<typeof api.uploadResume>>["personalized"];
+
+function ResumeCard({ onUploaded }: { onUploaded?: (personalized: Personalized) => void }) {
   const [status, setStatus] = useState<{ found: boolean; name: string | null } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -346,8 +384,8 @@ function ResumeCard({ onUploaded }: { onUploaded?: () => void }) {
       const r = await api.uploadResume(file);
       setInfo({ name: r.saved_as, chars: r.characters, preview: r.preview });
       setStatus({ found: true, name: r.saved_as });
-      toast("Resume uploaded");
-      onUploaded?.();
+      if (!r.personalized) toast("Resume uploaded");
+      onUploaded?.(r.personalized);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Upload failed", "error");
     } finally {

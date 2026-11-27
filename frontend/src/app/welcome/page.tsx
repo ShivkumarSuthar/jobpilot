@@ -235,12 +235,18 @@ export default function WelcomePage() {
       <footer className="border-t border-border">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-sm text-muted">
           <span>© {new Date().getFullYear()} JobPilot</span>
-          <nav className="flex gap-4">
+          <nav className="flex flex-wrap gap-4">
             <Link href="/privacy" className="hover:text-foreground">
               Privacy
             </Link>
             <Link href="/terms" className="hover:text-foreground">
               Terms
+            </Link>
+            <Link href="/refund-policy" className="hover:text-foreground">
+              Refunds
+            </Link>
+            <Link href="/contact" className="hover:text-foreground">
+              Contact
             </Link>
             <Link href="/login" className="hover:text-foreground">
               Log in

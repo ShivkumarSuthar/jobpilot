@@ -3,6 +3,7 @@
 import {
   Activity,
   AlarmClock,
+  AlertTriangle,
   Ban,
   Bug,
   Briefcase,
@@ -75,6 +76,19 @@ export default function AdminPage() {
     <div className="space-y-6">
       <PageHeader title="Admin" subtitle="Platform keys, limits and users. Changes apply to everyone immediately." />
       <ErrorBox message={error} />
+
+      {overview && overview.setup_warnings.length > 0 && (
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-5">
+          <p className="flex items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-300">
+            <AlertTriangle className="h-4 w-4" /> Fix before going live ({overview.setup_warnings.length})
+          </p>
+          <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-amber-900 dark:text-amber-200">
+            {overview.setup_warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat icon={<Users />} label="Users" value={overview?.users} sub={overview ? `${overview.active_today} active today` : ""} />
@@ -421,8 +435,17 @@ function PlatformSettingsCard() {
           <Labeled label="Site operator name" hint="Shown on the Privacy and Terms pages (you or your company).">
             <input className={INPUT} value={s.operator_name} maxLength={120} placeholder="e.g. Asha Labs" onChange={(e) => set("operator_name", e.target.value)} />
           </Labeled>
-          <Labeled label="Privacy contact email" hint="Where users send data or deletion requests.">
-            <input type="email" className={INPUT} value={s.contact_email} maxLength={200} placeholder="privacy@yourdomain.com" onChange={(e) => set("contact_email", e.target.value)} />
+          <Labeled label="Contact email" hint="Shown on the Contact, Refund, Privacy and Terms pages.">
+            <input type="email" className={INPUT} value={s.contact_email} maxLength={200} placeholder="support@yourdomain.com" onChange={(e) => set("contact_email", e.target.value)} />
+          </Labeled>
+          <Labeled label="Contact phone" hint="Shown on the Contact page. Razorpay requires one.">
+            <input type="tel" className={INPUT} value={s.operator_phone} maxLength={40} placeholder="+91 98765 43210" onChange={(e) => set("operator_phone", e.target.value)} />
+          </Labeled>
+          <Labeled label="Business address" hint="Shown on the Contact page. Razorpay requires one.">
+            <textarea className={`${INPUT} h-auto min-h-20 py-2`} value={s.operator_address} maxLength={400} placeholder="Street, city, state, PIN" onChange={(e) => set("operator_address", e.target.value)} />
+          </Labeled>
+          <Labeled label="Daily AI budget for the whole site ($)" hint="When today's platform AI cost reaches this, users without their own key get no AI until tomorrow. 0 = no cap.">
+            <input type="number" min={0} className={INPUT} value={s.platform_daily_budget_usd} onChange={(e) => set("platform_daily_budget_usd", Number(e.target.value))} />
           </Labeled>
           <Labeled label="Sell the Pro pass" hint="Needs the Razorpay keys above. Off: everyone uses the free limits.">
             <select className={INPUT} value={s.billing_enabled ? "on" : "off"} onChange={(e) => set("billing_enabled", e.target.value === "on")}>
@@ -464,7 +487,7 @@ function PlatformSettingsCard() {
               ))}
             </select>
           </Labeled>
-          <Labeled label="Email verification" hint="Needs email (SMTP) set up">
+          <Labeled label="Email verification" hint="On a public (https) site it stays required even without SMTP; unverified users just get no included AI">
             <select
               className={INPUT}
               value={s.require_email_verification ? "on" : "off"}
