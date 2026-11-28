@@ -98,3 +98,88 @@ Then ask me the [ASK] questions one by one, and give me the final improved resum
 <resume>
 {_clip(resume, MAX_RESUME_CHARS)}
 </resume>"""
+
+
+_STR = {"type": "string"}
+_INT = {"type": "integer"}
+
+
+def _obj(**props) -> dict:
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+
+REVIEW_SCHEMA = _obj(
+    scores={
+        "type": "array",
+        "items": _obj(area=_STR, score=_INT, reason=_STR),
+    },
+    top_fixes={
+        "type": "array",
+        "items": _obj(issue=_STR, current_line=_STR, suggested_wording=_STR),
+    },
+    bullet_rewrites={
+        "type": "array",
+        "items": _obj(before=_STR, after=_STR, ask_metric=_STR),
+    },
+    suggested_summary=_STR,
+)
+
+
+def ai_review(llm, model: str, resume: str, cfg: dict, missing_skills: list[str]) -> dict:
+    """Run an in-app structured AI deep review of the candidate's base resume."""
+    s = cfg.get("search", {})
+    p = cfg.get("profile", {})
+    roles = ", ".join(s.get("keywords", [])) or "the roles in the resume"
+    cities = ", ".join(s.get("locations", [])) or "India"
+    exp = p.get("experience_years")
+    gaps = ", ".join(missing_skills[:10]) if missing_skills else ""
+
+    system = (
+        "You are a senior tech recruiter who screens thousands of resumes and understands ATS parsing. "
+        "Use ONLY facts written in the resume. Never invent numbers, metrics, tools, companies, or titles. "
+        "Where a metric would make a bullet stronger, keep the text truthful and put the missing metric question in ask_metric."
+    )
+    user = (
+        f"Target roles: {roles}\nLocation: {cities}"
+        + (f"\nExperience: {exp} years" if exp not in (None, "") else "")
+        + (f"\nIn-demand skills seen in matched jobs that are missing from resume: {gaps}" if gaps else "")
+        + f"\n\n<resume>\n{_clip(resume, MAX_RESUME_CHARS)}\n</resume>\n\n"
+        "Return:\n"
+        "- 4 scores (1-10) for: 'ATS readability', 'Impact & numbers', 'Role relevance', 'Clarity', each with a 1-line reason.\n"
+        "- Up to 6 prioritized top_fixes with issue, current_line (or 'Missing'), and suggested_wording.\n"
+        "- Up to 5 bullet_rewrites of the weakest bullets (before, truthful stronger after, and ask_metric if a number would help else '').\n"
+        "- A crisp 2-3 sentence suggested_summary tailored to the target roles."
+    )
+    raw = llm.ask(model=model, system=system, user=user, effort="medium", max_tokens=6000, schema=REVIEW_SCHEMA)
+    if not isinstance(raw, dict):
+        raise ValueError("Expected object from resume review")
+    return {
+        "scores": [
+            {
+                "area": str(x.get("area") or "").strip()[:80],
+                "score": max(1, min(10, int(x.get("score") or 5))),
+                "reason": str(x.get("reason") or "").strip()[:300],
+            }
+            for x in (raw.get("scores") or [])[:6]
+            if isinstance(x, dict) and str(x.get("area") or "").strip()
+        ],
+        "top_fixes": [
+            {
+                "issue": str(x.get("issue") or "").strip()[:300],
+                "current_line": str(x.get("current_line") or "").strip()[:400],
+                "suggested_wording": str(x.get("suggested_wording") or "").strip()[:600],
+            }
+            for x in (raw.get("top_fixes") or [])[:8]
+            if isinstance(x, dict) and str(x.get("issue") or "").strip()
+        ],
+        "bullet_rewrites": [
+            {
+                "before": str(x.get("before") or "").strip()[:500],
+                "after": str(x.get("after") or "").strip()[:500],
+                "ask_metric": str(x.get("ask_metric") or "").strip()[:300],
+            }
+            for x in (raw.get("bullet_rewrites") or [])[:6]
+            if isinstance(x, dict) and str(x.get("after") or "").strip()
+        ],
+        "suggested_summary": str(raw.get("suggested_summary") or "").strip()[:1000],
+    }

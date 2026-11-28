@@ -61,3 +61,18 @@ def test_api(tmp_path, monkeypatch):
     conn.commit()
     r = c.get("/api/social/post").json()
     assert "React developer" in r["linkedin"] and "Never invent" in r["prompt"] and len(r["x"]) <= 280
+
+    from agent.llm import CostTracker
+    from agent.providers import AI
+
+    class FakeLLM:
+        def __init__(self):
+            self.cost = CostTracker()
+
+        def ask(self, **kwargs):
+            return {"linkedin": "Built React checkout for 40k users. Looking for React roles. #OpenToWork", "x": "React dev looking for roles. #OpenToWork"}
+
+    monkeypatch.setattr(api, "make_ai", lambda ctx: AI(FakeLLM(), "claude", "m", "m", "own"))
+    ai_res = c.post("/api/social/post")
+    assert ai_res.status_code == 200
+    assert "40k users" in ai_res.json()["linkedin"]

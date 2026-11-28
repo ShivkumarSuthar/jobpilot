@@ -41,7 +41,7 @@ def uid_of(email: str) -> int:
 
 
 # ------------------------------------------------------------------ roles
-def test_first_account_is_admin(admin, user):
+def test_admin_email_account_is_admin(admin, user):
     assert admin.get("/api/auth/me").json()["role"] == "admin"
     assert user.get("/api/auth/me").json()["role"] == "user"
 
@@ -75,7 +75,9 @@ def test_admin_cannot_lock_themselves_out(admin):
     assert admin.patch(f"/api/admin/users/{me}", json={"role": "user"}).status_code == 400
 
 
-def test_existing_install_oldest_user_becomes_admin(tmp_path, monkeypatch):
+def test_existing_install_only_admin_emails_become_admin(tmp_path, monkeypatch):
+    """Installs from before roles existed: the owner's ADMIN_EMAILS account becomes admin, never "the oldest"."""
+    monkeypatch.setenv("ADMIN_EMAILS", "b@x.com")
     path = tmp_path / "old.db"
     old = sqlite3.connect(path)
     old.executescript("""
@@ -87,7 +89,7 @@ def test_existing_install_oldest_user_becomes_admin(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", path)
     conn = db.connect()
     roles = dict(conn.execute("SELECT email, role FROM users").fetchall())
-    assert roles == {"a@x.com": "admin", "b@x.com": "user"}
+    assert roles == {"a@x.com": "user", "b@x.com": "admin"}
 
 
 # ------------------------------------------------------------------ platform keys + settings

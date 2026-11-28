@@ -99,12 +99,20 @@ def from_resume(cfg: dict, resume: str) -> tuple[dict, dict | None]:
         if role == "full stack":
             titles += ROLE_TITLES["frontend"] + ROLE_TITLES["backend"]
         s["title_must_include"] = list(dict.fromkeys([*titles, *stack_terms, *GENERIC_TITLES]))
+    elif not s.get("keywords"):
+        # No clear tech role (e.g. analyst, marketing): search by the resume's strongest skills rather than leave
+        # the search empty; the user can rename it in Settings.
+        s["keywords"] = list(dict.fromkeys(_search_term(k) for k in ranked))[:2]
 
     years = S.resume_years(resume)
     filled_years = False
     if profile.get("experience_years") is None and years is not None:
         profile["experience_years"] = round(years, 1) if years % 1 else int(years)
         filled_years = True
+    # Someone with work experience rarely wants internships; levels above them are handled by the seniority filter.
+    exp = profile.get("experience_years")
+    if not s.get("title_exclude") and isinstance(exp, (int, float)) and exp >= 1:
+        s["title_exclude"] = ["intern", "internship", "trainee"]
 
     new["meta"] = {**(new.get("meta") if isinstance(new.get("meta"), dict) else {}), "from_resume": True}
     return new, {

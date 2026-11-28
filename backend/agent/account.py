@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from . import db, mailer, platform_settings, security
-from .config import ConfigError, default_config, fill_defaults, validate_config
+from .config import ConfigError, blank_template_search, default_config, fill_defaults, validate_config
 from .paths import BASE_DIR
 from .resume import ResumeError, extract_text
 
@@ -60,21 +60,24 @@ def signup(conn, email: str, name: str, password: str) -> int:
         raise AccountError("An account with this email already exists. Log in instead.")
 
     first_user = db.count_users(conn) == 0
-    # Who becomes the admin: with ADMIN_EMAIL set (recommended on a public server), only that address, and only
-    # while there's no admin yet; otherwise the first account, which is fine on your own machine but lets a
-    # stranger who signs up first on a fresh public server take over.
-    admin_email = (os.getenv("ADMIN_EMAIL") or "").strip().lower()
-    no_admin = not conn.execute("SELECT 1 FROM users WHERE role = 'admin'").fetchone()
-    make_admin = (email == admin_email and no_admin) if admin_email else first_user
+    # Admin is never automatic (not even for the first account): only the owner's addresses in ADMIN_EMAILS,
+    # people an admin promotes on the Admin page, or `npm run admin -- add <email>` on the server.
+    make_admin = email in admin_emails()
     if not make_admin and not platform_settings.settings(conn)["signup_open"]:
         raise AccountError("New signups are closed. Ask the admin for access.")
     uid = db.create_user(conn, email, name, security.hash_password(password), default_config(name.strip()),
                          role="admin" if make_admin else "user", email_verified=make_admin)
-    if first_user and make_admin:
+    if first_user:
         _import_legacy_single_user_data(conn, uid)
-    elif not make_admin:
+    if not make_admin:
         send_verification(conn, uid)
     return uid
+
+
+def admin_emails() -> set[str]:
+    """The owner's admin addresses from the server settings: ADMIN_EMAILS (comma separated) or ADMIN_EMAIL."""
+    raw = ",".join(v for v in (os.getenv("ADMIN_EMAILS"), os.getenv("ADMIN_EMAIL")) if v)
+    return {e.strip().lower() for e in raw.split(",") if e.strip()}
 
 
 def login(conn, email: str, password: str) -> int:
@@ -84,6 +87,13 @@ def login(conn, email: str, password: str) -> int:
         raise AccountError("Incorrect email or password.")
     if user["disabled"]:
         raise AccountError("This account is disabled. Contact the admin.")
+    # An address added to ADMIN_EMAILS after signup becomes admin at its next login, once the email is verified
+    # (so nobody can claim it by signing up with the owner's address first). Without email set up (a local
+    # install), verifying is impossible and the server owner's setting is trusted.
+    verified = user["email_verified"] or not mailer.is_configured()
+    if user["role"] != "admin" and verified and user["email"] in admin_emails():
+        conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (user["id"],))
+        conn.commit()
     return user["id"]
 
 
@@ -132,7 +142,7 @@ def context(conn, user_id: int) -> UserContext:
     plat = platform_settings.settings(conn)
     return UserContext(
         user_id=user_id,
-        cfg=fill_defaults(json.loads(s["config_json"])),
+        cfg=blank_template_search(fill_defaults(json.loads(s["config_json"]))),
         resume=s["resume_text"],
         anthropic_key=security.decrypt(s["anthropic_key"]),
         gemini_key=security.decrypt(s["gemini_key"]),

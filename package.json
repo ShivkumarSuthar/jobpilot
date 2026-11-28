@@ -7,6 +7,7 @@
     "setup:web": "npm --prefix frontend install",
     "predev": "node scripts/check-ports.mjs",
     "dev": "concurrently -k -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "admin": "node scripts/py.mjs -m agent.admin_cli",
     "dev:api": "node scripts/py.mjs -m uvicorn agent.api:app --port 8000",
     "dev:api:watch": "node scripts/py.mjs -m uvicorn agent.api:app --reload --port 8000",
     "dev:web": "npm --prefix frontend run dev",

@@ -1,0 +1,407 @@
+"use client";
+
+import { Activity, AlarmClock, Briefcase, Bug, Flag, Mail, Play, Plus } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { AddJob } from "@/components/AddJob";
+import { useToast } from "@/components/Toast";
+import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
+import { api } from "@/lib/api";
+import type { AdminOverview, AppErrorRow, JobReportRow, PostedJob, SourceHealth, SourceQuota } from "@/lib/types";
+import { hourLabel } from "./AdminKeysAndSettings";
+
+export function DailyRunCard({ overview, onRefresh }: { overview: AdminOverview; onRefresh: () => void }) {
+  const a = overview.auto_run;
+  const r = a.last_report;
+  const [starting, setStarting] = useState(false);
+  const toast = useToast();
+
+  useEffect(() => {
+    if (!a.running) return;
+    const t = setInterval(onRefresh, 3000);
+    return () => clearInterval(t);
+  }, [a.running, onRefresh]);
+
+  async function runNow() {
+    setStarting(true);
+    try {
+      await api.admin.runDailyNow();
+      toast("Daily search started for all active users");
+      onRefresh();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not start", "error");
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  return (
+    <Card>
+      <SectionTitle
+        icon={<AlarmClock className="h-4 w-4" />}
+        aside={
+          <Button size="sm" variant="soft" onClick={runNow} loading={starting || a.running}>
+            <Play className="h-3.5 w-3.5" /> {a.running ? "Running..." : "Run now"}
+          </Button>
+        }
+      >
+        Daily automatic search
+      </SectionTitle>
+      <div className="grid gap-4 text-sm sm:grid-cols-3">
+        <div>
+          <p className="text-xs text-muted uppercase">Schedule</p>
+          <p className="mt-1 font-medium">{a.enabled ? `Every day at ${hourLabel(a.hour)}` : "Off"}</p>
+          <p className="text-xs text-muted">Server time. Change it in Keys &amp; Settings.</p>
+        </div>
+        <div>
+          <p className="text-xs text-muted uppercase">Last run</p>
+          {r ? (
+            <>
+              <p className="mt-1 font-medium">
+                {r.users_run} users ({r.with_ai} with AI), {r.emails_sent} emails
+              </p>
+              <p className="text-xs text-muted">
+                {r.started_at.replace("T", " ")}
+                {r.errors.length > 0 && ` · ${r.errors.length} errors (see server log)`}
+              </p>
+            </>
+          ) : (
+            <p className="mt-1 font-medium">{a.last_date ? `On ${a.last_date}` : "Not yet"}</p>
+          )}
+        </div>
+        <div>
+          <p className="flex items-center gap-1.5 text-xs text-muted uppercase">
+            <Mail className="h-3 w-3" /> Email
+          </p>
+          {overview.email_configured ? (
+            <p className="mt-1 font-medium text-neutral-600 dark:text-neutral-400">Sending enabled</p>
+          ) : (
+            <>
+              <p className="mt-1 font-medium text-neutral-600 dark:text-neutral-400">Not set up</p>
+              <p className="text-xs text-muted">Add SMTP_* settings to backend/.env.</p>
+            </>
+          )}
+          {overview.unverified_users > 0 && (
+            <p className="mt-1 text-xs text-muted">{overview.unverified_users} users haven&apos;t confirmed their email.</p>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+export function ErrorsCard() {
+  const [rows, setRows] = useState<AppErrorRow[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const toast = useToast();
+  const load = useCallback(() => {
+    api.admin.errors().then(setRows).catch(() => setRows([]));
+  }, []);
+  useEffect(load, [load]);
+
+  async function resolve(fp: string) {
+    try {
+      await api.admin.resolveError(fp);
+      setRows((r) => (r ?? []).filter((x) => x.fingerprint !== fp));
+      toast("Marked as fixed. It comes back if it happens again.");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed", "error");
+    }
+  }
+
+  return (
+    <Card>
+      <div id="errors" className="scroll-mt-24" />
+      <SectionTitle icon={<Bug className="h-4 w-4" />}>
+        Errors
+        {rows && rows.length > 0 && <span className="text-xs font-normal text-muted">{rows.length} open</span>}
+      </SectionTitle>
+      {!rows ? (
+        <Skeleton className="h-16" />
+      ) : rows.length === 0 ? (
+        <p className="text-sm text-muted">No errors. Unexpected failures show up here.</p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {rows.map((r) => (
+            <li key={r.fingerprint} className="py-3">
+              <div className="flex items-start gap-3">
+                <button onClick={() => setOpen((o) => (o === r.fingerprint ? null : r.fingerprint))} className="min-w-0 flex-1 text-left">
+                  <p className="truncate text-sm font-semibold">
+                    {r.kind}: {r.message || "(no message)"}
+                  </p>
+                  <p className="text-xs text-muted">
+                    {r.source} · {r.place} · {r.count}× · last {new Date(r.last_at).toLocaleString()}
+                  </p>
+                </button>
+                <Button size="sm" variant="ghost" onClick={() => resolve(r.fingerprint)}>
+                  Mark fixed
+                </Button>
+              </div>
+              {open === r.fingerprint && r.detail && (
+                <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-surface-2 p-3 text-[11px] leading-relaxed whitespace-pre-wrap">{r.detail}</pre>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+export function PostedJobsCard() {
+  const [rows, setRows] = useState<PostedJob[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<number | null>(null);
+  const toast = useToast();
+  const load = useCallback(() => {
+    api.admin.postedJobs().then(setRows).catch(() => setRows([]));
+  }, []);
+  useEffect(load, [load]);
+
+  async function remove(r: PostedJob) {
+    if (!window.confirm(`Remove "${r.title}"? It disappears from lists where users haven't acted on it.`)) return;
+    setBusy(r.id);
+    try {
+      const res = await api.admin.removePostedJob(r.id);
+      toast(`Removed from ${res.removed_from_lists} job list${res.removed_from_lists === 1 ? "" : "s"}`);
+      load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed", "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      {open ? (
+        <AddJob admin onClose={() => setOpen(false)} onPosted={load} />
+      ) : (
+        <Card>
+          <SectionTitle
+            icon={<Briefcase className="h-4 w-4" />}
+            aside={
+              <Button variant="primary" size="sm" onClick={() => setOpen(true)}>
+                <Plus className="h-4 w-4" /> Post a job
+              </Button>
+            }
+          >
+            Jobs you posted for users
+          </SectionTitle>
+          <p className="-mt-2 text-xs text-muted">
+            Found a good opening on LinkedIn, Naukri or in a group? Post it here and it goes into the job list of every user whose search fits.
+          </p>
+        </Card>
+      )}
+      {rows && rows.length > 0 && (
+        <Card padded={false}>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead>
+                <tr className="border-b border-border text-left text-xs text-muted uppercase">
+                  <th className="px-6 py-3 font-medium">Job</th>
+                  <th className="px-3 py-3 font-medium">For</th>
+                  <th className="px-3 py-3 font-medium">In lists</th>
+                  <th className="px-3 py-3 font-medium">Applied</th>
+                  <th className="px-6 py-3 font-medium" />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id} className={`border-b border-border last:border-0 ${r.removed_at ? "opacity-50" : ""}`}>
+                    <td className="px-6 py-3">
+                      {r.url ? (
+                        <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
+                          {r.title}
+                        </a>
+                      ) : (
+                        <span className="font-medium">{r.title}</span>
+                      )}
+                      <div className="text-xs text-muted">
+                        {r.company}
+                        {r.location && ` · ${r.location}`} · {new Date(r.created_at).toLocaleDateString()}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 text-xs text-muted">{r.audience === "all" ? "Everyone" : "Matching users"}</td>
+                    <td className="px-3 py-3 tabular-nums">{r.delivered}</td>
+                    <td className="px-3 py-3 tabular-nums">{r.applied}</td>
+                    <td className="px-6 py-3 text-right">
+                      {r.removed_at ? (
+                        <span className="text-xs text-muted">Removed</span>
+                      ) : (
+                        <Button size="sm" variant="ghost" loading={busy === r.id} onClick={() => remove(r)}>
+                          Remove
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+const SOURCE_LABEL: Record<string, string> = {
+  jsearch: "JSearch (Google Jobs)",
+  adzuna: "Adzuna",
+  jooble: "Jooble",
+  greenhouse: "Greenhouse boards",
+  lever: "Lever boards",
+  ashby: "Ashby boards",
+  recruitee: "Recruitee boards",
+  remotive: "Remotive",
+  remoteok: "Remote OK",
+  jobicy: "Jobicy",
+  himalayas: "Himalayas",
+  weworkremotely: "We Work Remotely",
+  arbeitnow: "Arbeitnow",
+};
+
+export function SourcesCard() {
+  const [data, setData] = useState<{ sources: SourceHealth[]; quotas: SourceQuota[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.admin.sources().then(setData).catch((e) => setError(e.message));
+  }, []);
+
+  return (
+    <Card padded={false}>
+      <div className="p-5 pb-0 sm:p-6 sm:pb-0">
+        <SectionTitle icon={<Activity className="h-4 w-4" />}>Job sources</SectionTitle>
+        <p className="-mt-2 mb-4 text-xs text-muted">Requests and jobs per source over the last 7 days.</p>
+        <ErrorBox message={error} />
+        {data && (
+          <div className="mb-5 grid gap-3 sm:grid-cols-2">
+            {data.quotas.map((q) => {
+              const pct = q.limit ? Math.min(100, Math.round((q.used / q.limit) * 100)) : 0;
+              return (
+                <div key={q.source} className={`rounded-xl border p-4 ${pct >= 80 ? "border-2 border-foreground" : "border-border"}`}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-sm font-semibold">{SOURCE_LABEL[q.source] ?? q.source}</span>
+                    <span className="text-xs text-muted tabular-nums">
+                      {q.limit ? `${q.used} / ${q.limit}` : `${q.used}, no limit`} {q.period === "month" ? "this month" : "today"}
+                    </span>
+                  </div>
+                  {q.limit > 0 && (
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
+                      <div className="h-full rounded-full bg-foreground" style={{ width: `${pct}%` }} />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      {!data && !error ? (
+        <div className="p-6">
+          <Skeleton className="h-20 !rounded-xl" />
+        </div>
+      ) : data && data.sources.length === 0 ? (
+        <p className="px-6 pb-6 text-sm text-muted">No searches in the last 7 days.</p>
+      ) : data ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-xs text-muted uppercase">
+                <th className="px-6 py-3 font-medium">Source</th>
+                <th className="px-3 py-3 font-medium">Today</th>
+                <th className="px-3 py-3 font-medium">Last 7 days</th>
+                <th className="px-3 py-3 font-medium">Errors (7d)</th>
+                <th className="px-6 py-3 font-medium">Last jobs</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.sources.map((s) => {
+                const broken = s.errors_week > 0 && s.jobs_week === 0;
+                return (
+                  <tr key={s.source} className="border-b border-border last:border-0">
+                    <td className="px-6 py-3 font-medium">
+                      {SOURCE_LABEL[s.source] ?? s.source}
+                      {broken && (
+                        <span className="ml-2">
+                          <Chip tone="bad">failing</Chip>
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-3 text-xs text-muted tabular-nums">{s.calls_today} req · {s.jobs_today} jobs</td>
+                    <td className="px-3 py-3 text-xs text-muted tabular-nums">
+                      {s.calls_week} req · {s.jobs_week.toLocaleString("en-IN")} jobs
+                      {s.skipped_week > 0 && ` · ${s.skipped_week} skipped`}
+                    </td>
+                    <td className={`px-3 py-3 tabular-nums ${s.errors_week ? "font-semibold" : "text-muted"}`}>{s.errors_week}</td>
+                    <td className="px-6 py-3 text-xs text-muted">{s.last_jobs_day ?? "none this week"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
+export function ReportsCard() {
+  const [rows, setRows] = useState<JobReportRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.admin.reports().then(setRows).catch((e) => (setError(e.message), setRows([])));
+  }, []);
+
+  return (
+    <Card padded={false}>
+      <div className="p-5 pb-0 sm:p-6 sm:pb-0">
+        <SectionTitle icon={<Flag className="h-4 w-4" />}>Fake-hiring reports</SectionTitle>
+        <p className="-mt-2 mb-4 text-xs text-muted">
+          Jobs users reported. A job reported as a scam by 2 or more users is labelled &quot;Scam risk&quot; for everyone.
+        </p>
+        <ErrorBox message={error} />
+      </div>
+      {!rows ? (
+        <div className="p-6">
+          <Skeleton className="h-20 !rounded-xl" />
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="px-6 pb-6 text-sm text-muted">No reports yet.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-xs text-muted uppercase">
+                <th className="px-6 py-3 font-medium">Job</th>
+                <th className="px-3 py-3 font-medium">Scam</th>
+                <th className="px-3 py-3 font-medium">Not hiring</th>
+                <th className="px-3 py-3 font-medium">Closed</th>
+                <th className="px-6 py-3 font-medium">Last report</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.job_key} className="border-b border-border last:border-0">
+                  <td className="px-6 py-3">
+                    {r.url ? (
+                      <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
+                        {r.title || r.job_key}
+                      </a>
+                    ) : (
+                      <span className="font-medium">{r.title || r.job_key}</span>
+                    )}
+                    <div className="text-xs text-muted">{r.company || "Unknown company"} · {r.job_key.split(":")[0]}</div>
+                  </td>
+                  <td className="px-3 py-3 tabular-nums">{r.scam}</td>
+                  <td className="px-3 py-3 tabular-nums">{r.not_hiring}</td>
+                  <td className="px-3 py-3 tabular-nums">{r.closed}</td>
+                  <td className="px-6 py-3 text-xs text-muted">{new Date(r.last_at).toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}

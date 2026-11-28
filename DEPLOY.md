@@ -34,7 +34,7 @@ Edit **`backend/.env`**:
 
 | Setting | Value |
 |---|---|
-| `ADMIN_EMAIL` | Your email. Only this address can become the admin. |
+| `ADMIN_EMAILS` | Your email (comma-separate several). Only these accounts become admin; nobody is admin automatically. |
 | `APP_SECRET` | Run `openssl rand -hex 32` and paste the result. **Save a copy somewhere off the server**: backups can't be decrypted without it. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | From your email provider. |
 | `PLATFORM_*` keys | Optional here: you can add them later in the admin panel. |
@@ -50,7 +50,7 @@ docker compose ps          # all services "Up", backend "healthy"
 
 Open `https://your-domain`. The first start takes a minute while Caddy gets the certificate.
 
-**Sign up with the `ADMIN_EMAIL` address**: that account becomes the admin. (Without `ADMIN_EMAIL`, the first account to sign up becomes admin, so sign up immediately.)
+**Sign up with an `ADMIN_EMAILS` address**: that account becomes the admin. Without `ADMIN_EMAILS` nobody is admin; make one on the server with `npm run admin -- add you@example.com` (`list` and `remove` work too). With Docker: `docker compose exec backend python -m agent.admin_cli add you@example.com`.
 
 ## 4. In the admin panel
 

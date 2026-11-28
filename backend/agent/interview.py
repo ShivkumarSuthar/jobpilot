@@ -115,3 +115,193 @@ def prompts(row, resume: str | None, round_type: str, questions: int) -> dict:
         "mock": mock_prompt(row, resume, round_type, questions) if resume else None,
         "experiences": experiences_prompt(row),
     }
+
+
+# ================================================================== native in-app AI interview coach & mock simulator
+_STR = {"type": "string"}
+_INT = {"type": "integer"}
+_BOOL = {"type": "boolean"}
+_STRS = {"type": "array", "items": _STR}
+
+
+def _obj(**props) -> dict:
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+
+PREP_PACK_SCHEMA = _obj(
+    questions={
+        "type": "array",
+        "items": _obj(
+            category=_STR,
+            question=_STR,
+            why_likely=_STR,
+            what_they_test=_STR,
+            star_outline=_STR,
+        ),
+    },
+    weak_spots={
+        "type": "array",
+        "items": _obj(topic=_STR, honest_angle=_STR, study_plan=_STR),
+    },
+    questions_to_ask=_STRS,
+    research_checklist=_STRS,
+)
+
+MOCK_STEP_SCHEMA = _obj(
+    has_feedback=_BOOL,
+    score=_INT,
+    good=_STR,
+    missing=_STR,
+    better_answer=_STR,
+    next_question=_STR,
+    finished=_BOOL,
+    overall_score=_INT,
+    summary=_STR,
+    strengths=_STRS,
+    improvements=_STRS,
+    practice_plan=_STR,
+)
+
+
+def generate_prep_pack(llm, model: str, row, resume: str) -> dict:
+    """Generate a structured, job-tailored interview prep pack in-app."""
+    company = display_company(row["company"])
+    system = (
+        f"You are an experienced interviewer and career coach for {row['title']} roles. "
+        "Base everything strictly on the job post and the candidate's real resume. "
+        "Never invent experience, numbers, employers, or skills not in the resume. "
+        "Present predicted questions clearly as likely predictions, not guaranteed company questions."
+    )
+    user = (
+        f"{_job_block(row)}\n\n{_resume_block(resume)}\n\n"
+        "Generate:\n"
+        "- 9 likely questions (3 technical, 3 resume/projects, 3 behavioral). "
+        "Set category to 'technical', 'resume', or 'behavioral'. For each: the question, why_likely, "
+        "what_they_test, and star_outline grounded strictly in facts from the resume (or what honest gap to mention).\n"
+        "- 3-4 weak_spots: skills the job asks for that the resume lacks, with honest_angle and a 1-2 day study_plan.\n"
+        "- 5 thoughtful questions_to_ask the interviewer.\n"
+        f"- 4 research_checklist items to check about {company} before the interview."
+    )
+    raw = llm.ask(model=model, system=system, user=user, effort="medium", max_tokens=8000, schema=PREP_PACK_SCHEMA)
+    if not isinstance(raw, dict):
+        raise ValueError("Expected object from interview prep")
+    qs = [
+        {
+            "category": str(q.get("category") or "technical").strip().lower()[:20],
+            "question": str(q.get("question") or "").strip()[:600],
+            "why_likely": str(q.get("why_likely") or "").strip()[:500],
+            "what_they_test": str(q.get("what_they_test") or "").strip()[:400],
+            "star_outline": str(q.get("star_outline") or "").strip()[:1200],
+        }
+        for q in (raw.get("questions") or [])[:15]
+        if isinstance(q, dict) and str(q.get("question") or "").strip()
+    ]
+    weak = [
+        {
+            "topic": str(w.get("topic") or "").strip()[:200],
+            "honest_angle": str(w.get("honest_angle") or "").strip()[:500],
+            "study_plan": str(w.get("study_plan") or "").strip()[:500],
+        }
+        for w in (raw.get("weak_spots") or [])[:8]
+        if isinstance(w, dict) and str(w.get("topic") or "").strip()
+    ]
+    return {
+        "questions": qs,
+        "weak_spots": weak,
+        "questions_to_ask": [str(x).strip()[:400] for x in (raw.get("questions_to_ask") or [])[:8] if str(x).strip()],
+        "research_checklist": [str(x).strip()[:400] for x in (raw.get("research_checklist") or [])[:8] if str(x).strip()],
+    }
+
+
+def run_mock_step(
+    llm,
+    model: str,
+    row,
+    resume: str,
+    *,
+    round_type: str = "mixed",
+    total_questions: int = 5,
+    history: list[dict] | None = None,
+    action: str = "start",
+    user_answer: str = "",
+) -> dict:
+    """Advance an interactive mock interview by one step (start, answer, skip, or finish)."""
+    company = display_company(row["company"])
+    round_desc = ROUNDS.get(round_type, ROUNDS["mixed"])
+    hist = (history or [])[-15:]
+    answered = len(hist)
+    done_now = action == "finish" or (action in ("answer", "skip") and answered + 1 >= total_questions)
+
+    transcript_lines = []
+    for idx, turn in enumerate(hist, 1):
+        q = str(turn.get("question") or "").strip()
+        a = str(turn.get("answer") or "").strip() or "(skipped)"
+        transcript_lines.append(f"Q{idx}: {q}\nCandidate: {a}")
+    transcript = "\n\n".join(transcript_lines) or "(No questions asked yet.)"
+
+    system = (
+        f"You are conducting a realistic live mock interview at {company} for the {row['title']} role ({round_desc}). "
+        "Use ONLY facts from the candidate's resume when suggesting better answers — never invent projects, numbers, or employers."
+    )
+
+    if action == "start":
+        instruction = (
+            f"Ask Question 1 of {total_questions} (warm, clear opening question suited to this round). "
+            "Set has_feedback=false, score=0, good='', missing='', better_answer='', "
+            "finished=false, overall_score=0, summary='', strengths=[], improvements=[], practice_plan=''."
+        )
+    elif action in ("answer", "skip"):
+        last_q = hist[-1].get("question", "") if hist else ""
+        ans_text = "(Candidate skipped this question)" if action == "skip" else user_answer.strip()
+        next_num = answered + 1
+        eval_part = (
+            f"Latest question (Q{answered}): {last_q}\n"
+            f"Candidate's latest response: {ans_text}\n\n"
+            "Evaluate the candidate's latest response with has_feedback=true, score (1-10, 0 if skipped), "
+            "good (what worked), missing (what a strong answer adds), and better_answer (max 120 words using only true resume facts)."
+        )
+        if done_now:
+            instruction = (
+                f"{eval_part}\n\nThis was the final question. Set finished=true, next_question='', "
+                "and provide overall_score (1-10), summary, 3 strengths, 3 improvements, and a concise practice_plan."
+            )
+        else:
+            instruction = (
+                f"{eval_part}\n\nNow ask Question {next_num} of {total_questions} (progressively deeper, not repeating prior questions). "
+                "Set finished=false, overall_score=0, summary='', strengths=[], improvements=[], practice_plan=''."
+            )
+    else:
+        instruction = (
+            "The candidate ended the mock interview early. Set has_feedback=false, score=0, good='', missing='', better_answer='', "
+            "next_question='', finished=true, and provide overall_score (1-10), summary, strengths, improvements, and practice_plan "
+            "based on the transcript so far."
+        )
+
+    user = f"{_job_block(row)}\n\n{_resume_block(resume)}\n\n<transcript>\n{transcript}\n</transcript>\n\n{instruction}"
+    raw = llm.ask(model=model, system=system, user=user, effort="medium", max_tokens=4000, schema=MOCK_STEP_SCHEMA)
+    if not isinstance(raw, dict):
+        raise ValueError("Expected object from mock interview")
+
+    feedback = None
+    if raw.get("has_feedback"):
+        feedback = {
+            "score": max(0, min(10, int(raw.get("score") or 0))),
+            "good": str(raw.get("good") or "").strip()[:800],
+            "missing": str(raw.get("missing") or "").strip()[:800],
+            "better_answer": str(raw.get("better_answer") or "").strip()[:1200],
+        }
+    final_report = None
+    if raw.get("finished"):
+        final_report = {
+            "overall_score": max(0, min(10, int(raw.get("overall_score") or 0))),
+            "summary": str(raw.get("summary") or "").strip()[:1000],
+            "strengths": [str(x).strip()[:300] for x in (raw.get("strengths") or [])[:5] if str(x).strip()],
+            "improvements": [str(x).strip()[:300] for x in (raw.get("improvements") or [])[:5] if str(x).strip()],
+            "practice_plan": str(raw.get("practice_plan") or "").strip()[:1000],
+        }
+    return {
+        "feedback": feedback,
+        "next_question": str(raw.get("next_question") or "").strip()[:800] or None,
+        "finished": bool(raw.get("finished")),
+        "final_report": final_report,
+    }

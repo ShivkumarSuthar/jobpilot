@@ -1,28 +1,46 @@
 "use client";
 
-import { BookOpen, Briefcase, Gauge, Globe, KanbanSquare, LayoutDashboard, LogOut, Megaphone, Settings, ShieldCheck, Sparkles } from "lucide-react";
+import {
+  BookOpen,
+  Briefcase,
+  ChevronDown,
+  Gauge,
+  Globe,
+  KanbanSquare,
+  LayoutDashboard,
+  LogOut,
+  Megaphone,
+  Search,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Wrench,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { Stats, User } from "@/lib/types";
 
-const LINKS = [
+const PRIMARY_LINKS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/tracker", label: "Tracker", icon: KanbanSquare },
-  // Not in the phone bottom bar (no room); reachable there from the Jobs page.
-  { href: "/score", label: "Resume score", icon: Gauge, desktopOnly: true },
-  { href: "/portals", label: "Job portals", icon: Globe, desktopOnly: true },
-  { href: "/share", label: "Get found", icon: Megaphone, desktopOnly: true },
-  { href: "/guide", label: "Guide", icon: BookOpen },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
+
+const TOOL_LINKS = [
+  { href: "/score", label: "Resume score", icon: Gauge },
+  { href: "/portals", label: "Job portals", icon: Globe },
+  { href: "/share", label: "Get found", icon: Megaphone },
+  { href: "/guide", label: "Daily guide", icon: BookOpen },
+];
+
 const ADMIN_LINK = { href: "/admin", label: "Admin", icon: ShieldCheck };
 
-function useLinks() {
+function usePrimaryLinks() {
   const user = useUser();
-  return user?.role === "admin" ? [...LINKS, ADMIN_LINK] : LINKS;
+  return user?.role === "admin" ? [...PRIMARY_LINKS, ADMIN_LINK] : PRIMARY_LINKS;
 }
 
 function useIsActive() {
@@ -44,7 +62,7 @@ function Logo() {
   );
 }
 
-function SystemStatus() {
+function SetupPill() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [offline, setOffline] = useState(false);
   const pathname = usePathname();
@@ -56,41 +74,75 @@ function SystemStatus() {
       .catch(() => setOffline(true));
   }, [pathname]);
 
-  // Plain words for job seekers: is my profile ready, and can the AI work for me?
-  const rows = offline
-    ? [{ ok: false, label: "Can't reach JobPilot. Retrying..." }]
-    : stats
-      ? [
-          { ok: stats.resume_found, label: stats.resume_found ? "Resume added" : "Add your resume" },
-          { ok: stats.search_reviewed, label: stats.search_reviewed ? "Job search set" : "Set your job search" },
-          { ok: stats.ai_key_set, label: stats.ai_key_set ? "AI matching on" : "AI matching off" },
-        ]
-      : [];
+  if (offline) {
+    return (
+      <div className="rounded-xl border border-border bg-surface-2/60 px-3 py-2 text-xs text-muted">
+        Can&apos;t reach JobPilot. Retrying...
+      </div>
+    );
+  }
+  if (!stats) return null;
+
+  const checks = [stats.resume_found, stats.search_reviewed, stats.ai_key_set];
+  const done = checks.filter(Boolean).length;
+  const setupIncomplete = done < checks.length;
+  const lim = stats.limits;
 
   return (
-    <Link href="/settings" className="block rounded-xl border border-border bg-surface-2/60 p-3 transition hover:border-accent/40">
-      <p className="mb-2 text-[11px] font-semibold tracking-wide text-muted uppercase">Your setup</p>
-      <ul className="space-y-1.5">
-        {rows.map((r) => (
-          <li key={r.label} className="flex items-center gap-2 text-xs">
-            <span className={`h-2 w-2 rounded-full ${r.ok ? "bg-foreground" : "border border-muted"}`} />
-            <span className={r.ok ? "text-foreground" : "text-muted"}>{r.label}</span>
-          </li>
-        ))}
-        {rows.length === 0 && <li className="skeleton h-3 w-24" />}
-      </ul>
-    </Link>
+    <div className="space-y-2">
+      {setupIncomplete && (
+        <Link
+          href="/"
+          className="flex items-center justify-between rounded-xl border border-border bg-surface-2/60 px-3 py-2.5 text-xs transition hover:border-foreground/40"
+        >
+          <span className="font-medium">Finish setup</span>
+          <span className="rounded-md bg-surface px-1.5 py-0.5 font-medium tabular-nums text-muted">
+            {done}/{checks.length}
+          </span>
+        </Link>
+      )}
+      {lim?.applies && (
+        <Link
+          href="/settings#billing"
+          className="block rounded-xl border border-border bg-surface-2/50 px-3 py-2.5 text-xs transition hover:border-foreground/40"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-medium">Daily AI quota</span>
+            <span className="tabular-nums text-muted">
+              {lim.runs_today}/{lim.run_limit} runs
+            </span>
+          </div>
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-border">
+            <div
+              className="gradient-accent h-full rounded-full transition-all"
+              style={{ width: `${Math.min(100, (lim.runs_today / Math.max(1, lim.run_limit)) * 100)}%` }}
+            />
+          </div>
+        </Link>
+      )}
+    </div>
   );
 }
 
 // One /api/auth/me request per page load, shared by the sidebar, mobile nav and user menu.
+// Cleared on login, signup and logout so a new account never sees the previous one's name or Admin link.
 let mePromise: Promise<User> | null = null;
+
+export function resetUserCache() {
+  mePromise = null;
+}
 
 function useUser() {
   const [user, setUser] = useState<User | null>(null);
   useEffect(() => {
-    mePromise ??= api.me();
-    mePromise.then(setUser).catch(() => (mePromise = null));
+    const p = (mePromise ??= api.me());
+    let alive = true;
+    p.then((u) => alive && setUser(u)).catch(() => {
+      if (mePromise === p) mePromise = null;
+    });
+    return () => {
+      alive = false;
+    };
   }, []);
   return user;
 }
@@ -118,8 +170,8 @@ function UserMenu() {
         {initials}
       </span>
       <span className="min-w-0 flex-1 leading-tight">
-        <span className="block truncate text-sm font-medium">{user?.name ?? " "}</span>
-        <span className="block truncate text-xs text-muted">{user?.email ?? " "}</span>
+        <span className="block truncate text-sm font-medium">{user?.name ?? "\u00a0"}</span>
+        <span className="block truncate text-xs text-muted">{user?.email ?? "\u00a0"}</span>
       </span>
       <button
         onClick={logout}
@@ -135,11 +187,29 @@ function UserMenu() {
 
 export function Sidebar() {
   const isActive = useIsActive();
-  const links = useLinks();
+  const pathname = usePathname();
+  const links = usePrimaryLinks();
+  const onToolPage = TOOL_LINKS.some((t) => pathname.startsWith(t.href));
+  const [toolsOpen, setToolsOpen] = useState(onToolPage);
+
+  useEffect(() => {
+    if (onToolPage) setToolsOpen(true);
+  }, [onToolPage]);
+
   return (
     <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col border-r border-border bg-surface px-4 py-5 lg:flex">
       <Logo />
-      <nav className="mt-8 flex flex-col gap-1">
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new Event("jobpilot:command"))}
+        className="focus-ring mt-5 flex w-full items-center justify-between rounded-xl border border-border bg-surface-2/50 px-3 py-2 text-xs text-muted transition hover:border-foreground/30 hover:text-foreground"
+      >
+        <span className="flex items-center gap-2">
+          <Search className="h-3.5 w-3.5" /> Quick jump...
+        </span>
+        <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium">Ctrl K</kbd>
+      </button>
+      <nav className="mt-4 flex flex-col gap-1">
         {links.map(({ href, label, icon: Icon }) => {
           const active = isActive(href);
           return (
@@ -155,9 +225,45 @@ export function Sidebar() {
             </Link>
           );
         })}
+
+        <div className="mt-3 border-t border-border pt-3">
+          <button
+            type="button"
+            onClick={() => setToolsOpen((v) => !v)}
+            aria-expanded={toolsOpen}
+            className={`focus-ring flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold tracking-wide uppercase transition-colors ${
+              onToolPage ? "text-foreground" : "text-muted hover:bg-surface-2 hover:text-foreground"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Wrench className="h-3.5 w-3.5" />
+              Tools
+            </span>
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${toolsOpen ? "rotate-180" : ""}`} />
+          </button>
+          {toolsOpen && (
+            <div className="mt-1 flex flex-col gap-0.5 pl-1">
+              {TOOL_LINKS.map(({ href, label, icon: Icon }) => {
+                const active = isActive(href);
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    className={`focus-ring flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
+                      active ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-foreground"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                    {label}
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </nav>
       <div className="mt-auto space-y-3">
-        <SystemStatus />
+        <SetupPill />
         <div className="border-t border-border pt-3">
           <UserMenu />
         </div>
@@ -168,12 +274,61 @@ export function Sidebar() {
 
 export function MobileNav() {
   const isActive = useIsActive();
-  const links = useLinks().filter((l) => !("desktopOnly" in l && l.desktopOnly));
+  const pathname = usePathname();
+  const links = usePrimaryLinks();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [menuOpen]);
+
   return (
     <>
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-surface/85 px-4 py-3 backdrop-blur lg:hidden">
         <Logo />
-        <MobileLogout />
+        <div className="flex items-center gap-1" ref={menuRef}>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-expanded={menuOpen}
+              className="focus-ring flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted hover:bg-surface-2 hover:text-foreground"
+            >
+              <Wrench className="h-4 w-4" />
+              Tools
+            </button>
+            {menuOpen && (
+              <div
+                className="card absolute top-full right-0 mt-2 w-48 p-1.5"
+                style={{ boxShadow: "var(--shadow-lg)" }}
+              >
+                {TOOL_LINKS.map(({ href, label, icon: Icon }) => (
+                  <Link
+                    key={href}
+                    href={href}
+                    className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium ${
+                      isActive(href) ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-foreground"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                    {label}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+          <MobileLogout />
+        </div>
       </header>
       <nav
         className="fixed inset-x-0 bottom-0 z-20 grid border-t border-border bg-surface/95 backdrop-blur lg:hidden"

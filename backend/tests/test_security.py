@@ -76,10 +76,37 @@ def test_admin_email_decides_who_is_admin(tmp_path, monkeypatch):
     assert _signup(c, "third@x.com").json()["role"] == "user"
 
 
-def test_without_admin_email_first_account_is_admin(tmp_path, monkeypatch):
+def test_without_admin_emails_nobody_is_admin(tmp_path, monkeypatch):
+    """Admin is never automatic: the first account on a fresh server is a normal user."""
+    monkeypatch.delenv("ADMIN_EMAILS", raising=False)
     c = _fresh_client(tmp_path, monkeypatch)
-    assert _signup(c, "first@x.com").json()["role"] == "admin"
+    assert _signup(c, "first@x.com").json()["role"] == "user"
     assert _signup(c, "second@x.com").json()["role"] == "user"
+    for _ in range(2):  # the startup migration doesn't promote "the oldest account" either
+        assert c.get("/api/auth/me").json()["role"] == "user"
+
+
+def test_admin_email_added_later_takes_effect_at_login(tmp_path, monkeypatch):
+    monkeypatch.delenv("ADMIN_EMAILS", raising=False)
+    c = _fresh_client(tmp_path, monkeypatch)
+    assert _signup(c, "owner@site.com").json()["role"] == "user"
+    monkeypatch.setenv("ADMIN_EMAILS", "someone@else.com, Owner@Site.com")
+    assert c.post("/api/auth/login", json={"email": "owner@site.com", "password": "password123"}).status_code == 200
+    assert c.get("/api/auth/me").json()["role"] == "admin"
+
+
+def test_admin_command_adds_and_removes(tmp_path, monkeypatch, capsys):
+    from agent import admin_cli
+
+    monkeypatch.delenv("ADMIN_EMAILS", raising=False)
+    c = _fresh_client(tmp_path, monkeypatch)
+    _signup(c, "me@x.com")
+    assert admin_cli.main(["add", "ME@x.com"]) == 0
+    assert c.get("/api/auth/me").json()["role"] == "admin"
+    assert admin_cli.main(["list"]) == 0 and "admin  me@x.com" in capsys.readouterr().out
+    assert admin_cli.main(["remove", "me@x.com"]) == 0
+    assert c.get("/api/auth/me").json()["role"] == "user"
+    assert admin_cli.main(["add", "nobody@x.com"]) == 1
 
 
 def test_migration_never_promotes_a_stranger_when_admin_email_is_set(tmp_path, monkeypatch):

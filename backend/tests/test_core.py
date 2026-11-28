@@ -78,7 +78,7 @@ def test_default_config_is_valid():
 @pytest.mark.parametrize("patch", [
     {"ai": {"scoring_model": "gpt-4"}},                        # unknown model
     {"ai": {"max_jobs_to_score_per_run": 5000}},               # cost guard
-    {"search": {"keywords": []}},                              # required list empty
+    {"search": {"keywords": "react"}},                         # must be a list
 ])
 def test_config_validation_rejects(patch):
     cfg = default_config()
@@ -86,6 +86,17 @@ def test_config_validation_rejects(patch):
         cfg[section].update(vals)
     with pytest.raises(ConfigError):
         validate_config(cfg)
+
+
+def test_config_without_a_role_saves_but_cannot_search():
+    """A new user can save their name before adding a resume; searching waits for a role."""
+    from agent.config import search_ready
+
+    cfg = default_config()
+    cfg["search"].update(keywords=[], title_must_include=[])
+    saved = validate_config(cfg)
+    assert saved["search"]["keywords"] == [] and saved["search"]["title_must_include"] == []
+    assert not search_ready(saved)
 
 
 def test_claude_without_key_raises_clear_error():

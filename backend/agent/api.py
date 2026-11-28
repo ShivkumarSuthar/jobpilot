@@ -26,12 +26,12 @@ from fastapi.responses import JSONResponse
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from . import account, admin_api, alerts, billing, db, market, errors, followup, social, funnel, interview, jobpage, liveness, resume_check, mailer, people, personalize, pipeline, platform_settings, runs, scheduler, security, trust
+from . import account, admin_api, alerts, billing, db, market, errors, followup, social, funnel, interview, jobpage, liveness, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_public, runs, scheduler, security, trust
 from .account import AccountError
-from .config import ConfigError
+from .config import ConfigError, search_ready
 from .deps import COOKIE, current_user, get_conn
 from .llm import LLMError, verify_api_key
-from .providers import choose, gemini_models, limits, make_ai, no_key_message, provider_of
+from .providers import BUDGET_MSG, choose, gemini_models, limits, make_ai, no_key_message, over_budget, provider_of
 from .dedupe import Seen
 from .paths import BASE_DIR
 from .prefilter import skill_matches
@@ -60,6 +60,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="JobPilot - Job Hunting AI Agent", version="0.4.0", lifespan=lifespan)
 app.include_router(admin_api.router)
+app.include_router(routes_public.router)
 
 
 @app.exception_handler(Exception)
@@ -374,6 +375,9 @@ def _check_limit(conn, ctx, kind: str) -> None:
 @app.post("/api/run")
 def start_run(body: RunRequest, uid: int = Depends(current_user), conn=Depends(get_conn)):
     ctx = account.context(conn, uid)
+    if not search_ready(ctx.cfg):
+        raise HTTPException(400, "Tell the agent what to search for first: add your target role in Settings "
+                                 "(or upload your resume and we'll fill it in).")
     if body.use_ai:
         _check_limit(conn, ctx, "run")
     snap = runs.begin(uid)
@@ -401,9 +405,9 @@ def _job_dict(row, full: bool = False) -> dict:
             d[k] = []
     d.pop("apply_meta", None)  # internal: feeds the results page only
     d["has_kit"] = bool(d.get("kit"))
-    for k in ("tailored_resume", "cover_letter", "hr_email"):
+    for k in ("tailored_resume", "cover_letter", "hr_email", "interview_prep"):
         d[f"has_{k}"] = bool(d.get(k))
-    for k in ("tailored_resume", "hr_email"):  # stored as JSON
+    for k in ("tailored_resume", "hr_email", "interview_prep", "mock_history"):  # stored as JSON
         if full and d.get(k):
             try:
                 d[k] = json.loads(d[k])
@@ -418,7 +422,7 @@ def _jobs_out(conn, uid: int, rows, full: bool = False) -> list[dict]:
     out = trust.annotate(conn, uid, [_job_dict(r, full) for r in rows])
     if not full:
         for d in out:
-            for k in ("description", "kit", "tailored_resume", "cover_letter", "hr_email"):
+            for k in ("description", "kit", "tailored_resume", "cover_letter", "hr_email", "interview_prep", "mock_history"):
                 d.pop(k, None)
     return out
 
@@ -504,6 +508,7 @@ class ManualJob(BaseModel):
     location: str = Field(default="", max_length=120)
     description: str = Field(min_length=80, max_length=20000)
     posted: str = Field(default="", max_length=40)
+    score: bool = True  # False = "save for later": keep it now, score when the user opens it (no AI use yet)
 
 
 @app.post("/api/jobs/manual")
@@ -534,6 +539,9 @@ def add_manual_job(body: ManualJob, uid: int = Depends(current_user), conn=Depen
         return {"job": _jobs_out(conn, uid, [db.get(conn, uid, row["id"])])[0], "duplicate": True,
                 "scored": False, "note": "You already have this job saved."}
     db.set_status(conn, uid, job_id, "shortlisted")
+    if not body.score:
+        return {"job": _jobs_out(conn, uid, [db.get(conn, uid, job_id)])[0], "duplicate": False,
+                "scored": False, "note": "Saved for later."}
 
     scored, note = _score_one(conn, uid, job_id)
     return {"job": _jobs_out(conn, uid, [db.get(conn, uid, job_id)])[0], "duplicate": False,
@@ -597,6 +605,29 @@ def check_resume(uid: int = Depends(current_user), conn=Depends(get_conn)):
             "prompt": resume_check.prompt(ctx.resume, ctx.cfg, [s for s, _ in _top_missing(conn, uid)])}
 
 
+@app.post("/api/resume/review")
+def review_resume_ai(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Run an in-app AI deep review on the user's base resume (scores, fixes, bullet rewrites)."""
+    ctx = account.context(conn, uid)
+    if not ctx.resume:
+        raise HTTPException(400, "Upload your resume first.")
+    _check_limit(conn, ctx, "kit")
+    try:
+        ai = make_ai(ctx)
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    try:
+        review = resume_check.ai_review(ai.llm, ai.writing_model, ctx.resume, ctx.cfg,
+                                        [s for s, _ in _top_missing(conn, uid)])
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+    finally:
+        db.record_usage(conn, uid, "resume_review", ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
+    return {"review": review, "cost_summary": ai.llm.cost.summary()}
+
+
 @app.get("/api/social/post")
 def open_to_work_post(uid: int = Depends(current_user), conn=Depends(get_conn)):
     """Ready "open to work" posts (LinkedIn + X) from the user's own facts, and a prompt for a richer one. Free."""
@@ -605,6 +636,28 @@ def open_to_work_post(uid: int = Depends(current_user), conn=Depends(get_conn)):
         raise HTTPException(400, "Upload your resume first: the post is built from it.")
     name = (db.user_by_id(conn, uid)["name"] or "").strip()
     return {**social.posts(ctx.cfg, ctx.resume, name), "prompt": social.prompt(ctx.cfg, ctx.resume)}
+
+
+@app.post("/api/social/post")
+def generate_social_post_ai(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Write richer LinkedIn and X 'open to work' posts in-app with AI."""
+    ctx = account.context(conn, uid)
+    if not ctx.resume:
+        raise HTTPException(400, "Upload your resume first: the post is built from it.")
+    _check_limit(conn, ctx, "kit")
+    try:
+        ai = make_ai(ctx)
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    try:
+        posts = social.ai_posts(ai.llm, ai.writing_model, ctx.cfg, ctx.resume)
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+    finally:
+        db.record_usage(conn, uid, "social_post", ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
+    return {**posts, "cost_summary": ai.llm.cost.summary()}
 
 
 # ---------------------------------------------------------------- job-alert emails (Naukri, LinkedIn, Indeed...)
@@ -885,12 +938,6 @@ def followup_sent(job_id: int, uid: int = Depends(current_user), conn=Depends(ge
     return _jobs_out(conn, uid, [db.get(conn, uid, job_id)])[0]
 
 
-@app.get("/api/stats/funnel")
-def results_funnel(days: int = Query(0, ge=0, le=3650), uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """Applied -> replied -> interview -> offer, overall and by habit. days=0 means all time."""
-    return funnel.funnel(conn, uid, days)
-
-
 @app.patch("/api/jobs/{job_id}")
 def update_status(job_id: int, body: StatusUpdate, uid: int = Depends(current_user), conn=Depends(get_conn)):
     if not db.get(conn, uid, job_id):
@@ -1120,7 +1167,7 @@ def create_linkedin_note(job_id: int, body: NoteBody, uid: int = Depends(current
     return {"note": note, **cost}
 
 
-# ================================================================== interview prep (prompts only, no AI cost)
+# ================================================================== interview prep (prompts + native AI coach)
 @app.get("/api/jobs/{job_id}/interview-prompts")
 def interview_prompts(job_id: int, round: Literal["mixed", "technical", "hr"] = "mixed",
                       questions: int = 8, uid: int = Depends(current_user), conn=Depends(get_conn)):
@@ -1132,17 +1179,115 @@ def interview_prompts(job_id: int, round: Literal["mixed", "technical", "hr"] = 
     return interview.prompts(row, ctx.resume, round, max(3, min(15, questions)))
 
 
+@app.post("/api/jobs/{job_id}/interview-prep")
+def create_interview_prep(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Generate a structured, job-tailored interview prep pack inside JobPilot and save it with the job."""
+    prep, cost = _create_doc(
+        conn,
+        uid,
+        job_id,
+        "interview_prep",
+        lambda ai, ctx, row: interview.generate_prep_pack(ai.llm, ai.writing_model, row, ctx.resume),
+    )
+    db.save_job_doc(conn, uid, job_id, "interview_prep", prep)
+    return {"prep": prep, **cost}
+
+
+class MockTurn(BaseModel):
+    question: str = Field(max_length=1000)
+    answer: str = Field(default="", max_length=5000)
+
+
+class MockInterviewBody(BaseModel):
+    round: Literal["mixed", "technical", "hr"] = "mixed"
+    total_questions: int = Field(default=5, ge=3, le=10)
+    history: list[MockTurn] = Field(default_factory=list, max_length=15)
+    action: Literal["start", "answer", "skip", "finish"] = "start"
+    user_answer: str = Field(default="", max_length=5000)
+    session_id: str | None = Field(default=None, max_length=40)
+
+
+@app.post("/api/jobs/{job_id}/mock-interview")
+def mock_interview_step(job_id: int, body: MockInterviewBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Run one turn of an interactive in-app mock interview and persist session progress."""
+    import uuid
+
+    ctx = account.context(conn, uid)
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if not ctx.resume:
+        raise HTTPException(400, pipeline.NO_RESUME_MSG)
+    if body.action == "start":
+        _check_limit(conn, ctx, "kit")
+    elif over_budget(ctx):
+        raise HTTPException(429, BUDGET_MSG)
+    try:
+        ai = make_ai(ctx)
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    kind = "mock_interview" if body.action == "start" else "mock_turn"
+    try:
+        res = interview.run_mock_step(
+            ai.llm,
+            ai.writing_model,
+            row,
+            ctx.resume,
+            round_type=body.round,
+            total_questions=body.total_questions,
+            history=[t.model_dump() for t in body.history],
+            action=body.action,
+            user_answer=body.user_answer,
+        )
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+    finally:
+        db.record_usage(conn, uid, kind, ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
+
+    try:
+        sessions = json.loads(row["mock_history"]) if row["mock_history"] else []
+        if not isinstance(sessions, list):
+            sessions = []
+    except (json.JSONDecodeError, KeyError, TypeError):
+        sessions = []
+
+    sid = body.session_id or uuid.uuid4().hex[:10]
+    existing = next((s for s in sessions if isinstance(s, dict) and s.get("id") == sid), None)
+    if body.action == "start" or existing is None:
+        existing = {
+            "id": sid,
+            "round": body.round,
+            "total_questions": body.total_questions,
+            "started_at": datetime.now().isoformat(timespec="seconds"),
+            "turns": [],
+            "current_question": res.get("next_question"),
+            "finished": res.get("finished", False),
+            "final_report": res.get("final_report"),
+        }
+        sessions.insert(0, existing)
+        sessions = sessions[:10]
+    else:
+        if body.action in ("answer", "skip") and body.history:
+            latest = body.history[-1]
+            existing.setdefault("turns", []).append({
+                "question": latest.question,
+                "answer": "(Skipped)" if body.action == "skip" else body.user_answer.strip(),
+                "skipped": body.action == "skip",
+                "feedback": res.get("feedback"),
+            })
+        existing["current_question"] = res.get("next_question")
+        existing["finished"] = bool(res.get("finished"))
+        if res.get("final_report"):
+            existing["final_report"] = res.get("final_report")
+    db.save_job_doc(conn, uid, job_id, "mock_history", sessions)
+    return {**res, "session_id": sid, "mock_history": sessions, "cost_summary": ai.llm.cost.summary()}
+
+
 # ================================================================== account data (privacy)
 class DeleteAccountBody(BaseModel):
     password: str = Field(max_length=200)
-
-
-@app.get("/api/account/export")
-def export_account(uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """Download everything stored about me (JSON)."""
-    data = json.dumps(account.export_data(conn, uid), indent=2, ensure_ascii=False, default=str)
-    return Response(data, media_type="application/json",
-                    headers={"Content-Disposition": 'attachment; filename="jobpilot-my-data.json"'})
 
 
 @app.post("/api/account/delete")
@@ -1160,16 +1305,6 @@ def delete_account(body: DeleteAccountBody, request: Request, response: Response
     runs.RUNS.pop(uid, None)
     response.delete_cookie(COOKIE, path="/")
     return {"ok": True}
-
-
-@app.get("/api/public/legal")
-def legal_info(conn=Depends(get_conn)):
-    """Who runs this site, for the Privacy, Terms, Contact and Refund pages (no login needed)."""
-    st = platform_settings.settings(conn)
-    return {"operator_name": st.get("operator_name") or "", "contact_email": st.get("contact_email") or "",
-            "operator_address": st.get("operator_address") or "", "operator_phone": st.get("operator_phone") or "",
-            "billing": {"enabled": billing.enabled(st, platform_settings.keys(conn)), "price_inr": st["pro_price_inr"],
-                        "days": st["pro_days"], "refund_days": st["refund_days"]}}
 
 
 # ================================================================== stats / settings / resume
@@ -1227,27 +1362,19 @@ def get_config(uid: int = Depends(current_user), conn=Depends(get_conn)):
 def put_config(cfg: dict, uid: int = Depends(current_user), conn=Depends(get_conn)):
     try:
         if isinstance(cfg, dict):
-            cfg["meta"] = {**(cfg.get("meta") if isinstance(cfg.get("meta"), dict) else {}), "search_reviewed": True}
+            meta = cfg.get("meta") if isinstance(cfg.get("meta"), dict) else {}
+            # Only a saved search counts as "reviewed": saving just a name keeps the resume autofill available.
+            search = cfg.get("search") if isinstance(cfg.get("search"), dict) else {}
+            if any(str(k).strip() for k in (search.get("keywords") or [])):
+                meta = {**meta, "search_reviewed": True}
+            cfg["meta"] = meta
         return account.save_config(conn, uid, cfg)
     except ConfigError as e:
         raise HTTPException(400, str(e)) from e
 
 
-@app.get("/api/resume")
-def get_resume(uid: int = Depends(current_user), conn=Depends(get_conn)):
-    s = db.settings(conn, uid)
-    text = s["resume_text"] or ""
-    return {"name": s["resume_name"], "characters": len(text), "preview": text[:600]}
-
-
-@app.post("/api/resume")
-async def upload_resume(file: UploadFile = File(...), uid: int = Depends(current_user), conn=Depends(get_conn)):
-    data = await file.read()
-    try:
-        text = extract_text(file.filename or "", data)
-    except ResumeError as e:
-        raise HTTPException(400, str(e)) from e
-    account.save_resume(conn, uid, file.filename or "resume", text)
+def _save_and_personalize_resume(conn, uid: int, filename: str, text: str) -> dict:
+    account.save_resume(conn, uid, filename, text)
     # Starter settings (React in Bangalore...) don't fit most people: fill role, skills and experience from the
     # resume, unless the user already saved their own search settings.
     personalized = None
@@ -1258,9 +1385,42 @@ async def upload_resume(file: UploadFile = File(...), uid: int = Depends(current
             try:
                 account.save_config(conn, uid, new_cfg)
             except ConfigError:
-                personalized = None  # keep the old settings rather than fail the upload
-    return {"saved_as": file.filename, "characters": len(text), "preview": text[:600],
+                personalized = None
+    return {"saved_as": filename, "characters": len(text), "preview": text[:600], "text": text,
             "personalized": personalized}
+
+
+@app.get("/api/resume")
+def get_resume(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    s = db.settings(conn, uid)
+    text = s["resume_text"] or ""
+    return {"name": s["resume_name"], "characters": len(text), "preview": text[:600], "text": text}
+
+
+@app.post("/api/resume")
+async def upload_resume(file: UploadFile = File(...), uid: int = Depends(current_user), conn=Depends(get_conn)):
+    data = await file.read()
+    try:
+        text = extract_text(file.filename or "", data)
+    except ResumeError as e:
+        raise HTTPException(400, str(e)) from e
+    return _save_and_personalize_resume(conn, uid, file.filename or "resume", text)
+
+
+class ResumeTextBody(BaseModel):
+    text: str = Field(min_length=50, max_length=60000)
+    name: str = Field(default="", max_length=120)
+
+
+@app.put("/api/resume")
+def save_resume_text(body: ResumeTextBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Save pasted or edited master resume text directly."""
+    clean = body.text.strip()
+    if len(clean) < 50:
+        raise HTTPException(400, "Resume text must be at least 50 characters.")
+    existing = db.settings(conn, uid)
+    name = body.name.strip() or existing["resume_name"] or "master-resume.txt"
+    return _save_and_personalize_resume(conn, uid, name, clean)
 
 
 @app.get("/api/models/gemini")
@@ -1277,17 +1437,3 @@ def list_gemini_models(uid: int = Depends(current_user), conn=Depends(get_conn))
         raise HTTPException(400, str(e)) from e
     return {"models": models, "auto_scoring": pick_model(models, "scoring"),
             "auto_writing": pick_model(models, "writing")}
-
-
-@app.get("/api/sources/companies")
-def builtin_companies(_: int = Depends(current_user)):
-    """The built-in company career boards (the real list, so the UI never guesses a number)."""
-    from .sources import BUILTIN_COMPANIES
-
-    names = sorted({c for board in BUILTIN_COMPANIES.values() for c in board})
-    return {"count": len(names), "companies": names}
-
-
-@app.get("/api/health")
-def health():
-    return {"ok": True}

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Copy, Lightbulb, Megaphone, Sparkles } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Copy, Lightbulb, Megaphone, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PromptBlock } from "@/components/InterviewPrep";
@@ -9,8 +9,8 @@ import { Button, Card, ErrorBox, PageHeader, SectionTitle, Skeleton } from "@/co
 import { api } from "@/lib/api";
 import type { SocialPosts } from "@/lib/types";
 
-/* "Get found": an open-to-work post so recruiters come to you. Built from the user's own facts (free);
-   the buttons open LinkedIn / X with the text filled in, and the user posts it themselves. */
+/* "Get found": an open-to-work post so recruiters come to you. Built from the user's own facts (free),
+   with optional one-click AI polish right inside JobPilot. Posting itself happens on LinkedIn / X. */
 
 const LINKEDIN_LIMIT = 3000;
 const X_LIMIT = 280;
@@ -22,6 +22,8 @@ export default function SharePage() {
   const [error, setError] = useState<string | null>(null);
   const [li, setLi] = useState("");
   const [x, setX] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
+  const toast = useToast();
 
   useEffect(() => {
     api
@@ -30,11 +32,33 @@ export default function SharePage() {
       .catch((e) => setError(e instanceof Error ? e.message : "Couldn't build the post"));
   }, []);
 
+  async function rewriteWithAi() {
+    setAiBusy(true);
+    setError(null);
+    try {
+      const res = await api.generateSocialPost();
+      setLi(res.linkedin);
+      setX(res.x);
+      toast("Posts rewritten with AI");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't polish posts with AI");
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Get found by recruiters"
         subtitle="Recruiters search LinkedIn every day. Tell them you're looking: a short, honest post brings messages to you."
+        actions={
+          data && (
+            <Button variant="primary" size="sm" loading={aiBusy} onClick={rewriteWithAi}>
+              <Sparkles className="h-4 w-4" /> Rewrite with AI
+            </Button>
+          )
+        }
       />
       {error && (
         <Card>
@@ -83,17 +107,21 @@ export default function SharePage() {
             network="X"
           />
 
-          <Card>
-            <SectionTitle icon={<Sparkles className="h-4 w-4" />}>Want a richer post?</SectionTitle>
-            <PromptBlock
-              step={1}
-              icon={<Megaphone className="h-4 w-4" />}
-              title="Write it with your AI assistant (free)"
-              body="Your resume and target roles are inside. It writes a 120-200 word post with a strong first line and your real achievements, plus an X version, and never invents numbers."
-              note="You paste it yourself; JobPilot sends nothing anywhere."
-              prompt={data.prompt}
-            />
-          </Card>
+          <details className="rounded-2xl border border-border">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-3.5 text-xs font-medium text-muted hover:text-foreground">
+              <span>Or copy prompt for ChatGPT / Gemini (optional)</span>
+              <ChevronDown className="h-3.5 w-3.5" />
+            </summary>
+            <div className="border-t border-border p-4">
+              <PromptBlock
+                step={1}
+                icon={<Megaphone className="h-4 w-4" />}
+                title="Write it with an external AI"
+                body="Your resume and target roles are inside. Never invents numbers."
+                prompt={data.prompt}
+              />
+            </div>
+          </details>
 
           <Card>
             <SectionTitle icon={<Lightbulb className="h-4 w-4" />}>Get more out of it</SectionTitle>

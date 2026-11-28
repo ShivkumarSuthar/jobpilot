@@ -7,6 +7,8 @@ os.environ["JOBPILOT_DATA_DIR"] = tempfile.mkdtemp(prefix="jobpilot-test-")
 os.environ["JOBPILOT_SCHEDULER"] = "off"
 for _var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "APP_URL", "ADMIN_EMAIL"):
     os.environ.pop(_var, None)
+# Nobody is admin automatically: tests name their owner/admin accounts here, like ADMIN_EMAILS on a server.
+os.environ["ADMIN_EMAILS"] = "boss@x.com,admin@x.com,a@x.com"
 
 # Platform keys from the developer's shell must not leak into tests.
 for _var in list(os.environ):
@@ -35,3 +37,18 @@ def _clear_rate_limits():
     for lim in (api.LIMITER, api.IP_LIMITER, api.EMAIL_LIMITER, api.SIGNUP_LIMITER):
         lim.fails.clear()
     yield
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "blank_new_user: a new account starts with an empty search, as in the app")
+
+
+@pytest.fixture(autouse=True)
+def _example_search(request, monkeypatch):
+    """Most tests need a user who can run a search right away, so they keep the template's example search.
+    The real app starts new users with an empty one: tests of that are marked blank_new_user."""
+    if request.node.get_closest_marker("blank_new_user"):
+        return
+    from agent import account
+
+    monkeypatch.setattr(account, "blank_template_search", lambda cfg: cfg)

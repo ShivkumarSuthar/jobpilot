@@ -28,7 +28,10 @@ import type {
   RunState,
   Stats,
   HrEmail,
+  InterviewPrepPack,
   InterviewPrompts,
+  MockStepResponse,
+  ResumeAiReview,
   TailoredResume,
   User,
   WarmResponse,
@@ -126,10 +129,12 @@ export const api = {
   funnel: (days = 0) => request<Funnel>(`/stats/funnel?days=${days}`),
   followups: () => request<FollowUp[]>("/followups"),
   resumeCheck: () => request<ResumeCheckResult>("/resume/check"),
+  resumeReview: () => request<{ review: ResumeAiReview; cost_summary: string }>("/resume/review", { method: "POST" }),
   marketScore: () => request<MarketScore>("/resume/market-score"),
   publicResumeScore: (form: FormData) =>
     request<MarketScore>("/public/resume-score", { method: "POST", body: form }, { redirectOn401: false }),
   socialPost: () => request<SocialPosts>("/social/post"),
+  generateSocialPost: () => request<{ linkedin: string; x: string; cost_summary: string }>("/social/post", { method: "POST" }),
   billing: () => request<BillingStatus>("/billing"),
   billingOrder: () =>
     request<{ order_id: string; amount: number; currency: string; key_id: string; days: number; name: string; email: string }>(
@@ -162,6 +167,19 @@ export const api = {
     request<{ note: string; cost_summary: string }>(`/jobs/${id}/linkedin-note`, json("POST", { name, headline })),
   interviewPrompts: (id: number, round: "mixed" | "technical" | "hr", questions: number) =>
     request<InterviewPrompts>(`/jobs/${id}/interview-prompts?round=${round}&questions=${questions}`),
+  createInterviewPrep: (id: number) =>
+    request<{ prep: InterviewPrepPack; cost_summary: string }>(`/jobs/${id}/interview-prep`, { method: "POST" }),
+  mockInterviewStep: (
+    id: number,
+    body: {
+      round: "mixed" | "technical" | "hr";
+      total_questions: number;
+      history: { question: string; answer: string }[];
+      action: "start" | "answer" | "skip" | "finish";
+      user_answer?: string;
+      session_id?: string | null;
+    },
+  ) => request<MockStepResponse>(`/jobs/${id}/mock-interview`, json("POST", body)),
   deleteAccount: (password: string) => request<{ ok: boolean }>("/account/delete", json("POST", { password })),
   legalInfo: () =>
     request<{
@@ -196,7 +214,15 @@ export const api = {
   // settings
   config: () => request<AppConfig>("/config"),
   saveConfig: (cfg: AppConfig) => request<AppConfig>("/config", json("PUT", cfg)),
-  resume: () => request<{ name: string | null; characters: number; preview: string }>("/resume"),
+  resume: () => request<{ name: string | null; characters: number; preview: string; text?: string }>("/resume"),
+  saveResumeText: (text: string, name = "") =>
+    request<{
+      saved_as: string;
+      characters: number;
+      preview: string;
+      text: string;
+      personalized: { role: string | null; skills: string[]; keywords: string[]; experience_years: number | null } | null;
+    }>("/resume", json("PUT", { text, name })),
   uploadResume: (file: File) => {
     const form = new FormData();
     form.append("file", file);

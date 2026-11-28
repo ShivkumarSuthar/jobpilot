@@ -233,3 +233,33 @@ def test_builtin_company_count_is_real(client):
     signup(client, "a@x.com")
     r = client.get("/api/sources/companies").json()
     assert r["count"] == len({c for b in BUILTIN_COMPANIES.values() for c in b}) == len(r["companies"])
+
+
+@pytest.mark.blank_new_user
+def test_new_user_starts_with_empty_search_and_cannot_run_yet(client):
+    signup(client, "a@x.com")
+    cfg = client.get("/api/config").json()
+    for k in ("keywords", "locations", "skills", "title_must_include"):
+        assert cfg["search"][k] == [], k  # no example React/Bangalore values shown as if they were the user's
+    r = client.post("/api/run", json={"use_ai": False})
+    assert r.status_code == 400 and "Settings" in r.json()["detail"]
+    # Saving without a role is allowed (e.g. just the name) but doesn't count as a reviewed search
+    assert client.put("/api/config", json=cfg).status_code == 200
+    assert client.get("/api/stats").json()["search_reviewed"] is False
+    assert client.post("/api/run", json={"use_ai": False}).status_code == 400  # still can't search
+
+    cfg["search"]["keywords"] = ["Java developer"]
+    saved = client.put("/api/config", json=cfg).json()
+    assert saved["search"]["keywords"] == ["Java developer"]
+    assert "java developer" in saved["search"]["title_must_include"]  # filled from the role
+    assert client.get("/api/config").json()["search"]["keywords"] == ["Java developer"]  # kept once saved
+
+
+@pytest.mark.blank_new_user
+def test_resume_fills_empty_search_for_new_user(client):
+    signup(client, "a@x.com")
+    resume = b"Frontend developer. 3 years of React, TypeScript, JavaScript, Next.js, HTML, CSS and Redux. " * 5
+    assert client.post("/api/resume", files={"file": ("cv.txt", resume, "text/plain")}).status_code == 200
+    s = client.get("/api/config").json()["search"]
+    assert s["keywords"] and s["skills"] and s["title_must_include"]
+    assert s["locations"] == []  # cities are never guessed

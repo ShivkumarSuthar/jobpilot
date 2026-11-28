@@ -1,15 +1,27 @@
 "use client";
 
-import { ArrowUpRight, ChevronDown, ClipboardCopy, Globe, Lightbulb, Mic, ShieldAlert, Swords } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronDown,
+  ClipboardCopy,
+  Flag,
+  Globe,
+  Lightbulb,
+  MessageSquare,
+  Send,
+  ShieldAlert,
+  SkipForward,
+  Sparkles,
+  Swords,
+} from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
-import type { InterviewPrompts } from "@/lib/types";
+import type { InterviewPrepPack, InterviewPrompts, MockFinalReport, MockSession, MockTurnFeedback } from "@/lib/types";
 import { useToast } from "./Toast";
-import { Button, Skeleton } from "./ui";
-
-/* Interview prep without AI cost: ready-made prompts the user pastes into their own Gemini / ChatGPT / Claude.
-   One click copies the prompt and opens the assistant in a new tab. */
+import { Button, ErrorBox, Skeleton } from "./ui";
 
 const ASSISTANTS = [
   { name: "Gemini", href: "https://gemini.google.com/app" },
@@ -18,39 +30,190 @@ const ASSISTANTS = [
 ];
 
 type Round = "mixed" | "technical" | "hr";
+type Mode = "prep" | "mock";
 
-export function InterviewPrep({ jobId }: { jobId: number }) {
+interface MockTurn {
+  question: string;
+  answer: string;
+  skipped?: boolean;
+  feedback?: MockTurnFeedback | null;
+}
+
+export function InterviewPrep({
+  jobId,
+  initialPrep = null,
+  initialMockHistory = [],
+  onPrepSaved,
+  onMockSaved,
+}: {
+  jobId: number;
+  initialPrep?: InterviewPrepPack | null;
+  initialMockHistory?: MockSession[];
+  onPrepSaved?: (prep: InterviewPrepPack) => void;
+  onMockSaved?: (sessions: MockSession[]) => void;
+}) {
+  const [mode, setMode] = useState<Mode>("prep");
   const [round, setRound] = useState<Round>("mixed");
-  const [questions, setQuestions] = useState(8);
-  const [data, setData] = useState<InterviewPrompts | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [totalQuestions, setTotalQuestions] = useState(5);
+  const [prompts, setPrompts] = useState<InterviewPrompts | null>(null);
+  const [promptError, setPromptError] = useState<string | null>(null);
 
-  const load = useCallback(() => {
+  // In-app AI Prep Pack state (initialized from saved job document if present)
+  const [prep, setPrep] = useState<InterviewPrepPack | null>(initialPrep);
+  const [prepLoading, setPrepLoading] = useState(false);
+  const [prepError, setPrepError] = useState<string | null>(null);
+  const [openQ, setOpenQ] = useState<number | null>(0);
+
+  // Interactive Mock Interview state (latest saved session loaded automatically)
+  const [sessions, setSessions] = useState<MockSession[]>(initialMockHistory);
+  const [sessionId, setSessionId] = useState<string | null>(initialMockHistory[0]?.id ?? null);
+  const [turns, setTurns] = useState<MockTurn[]>(initialMockHistory[0]?.turns ?? []);
+  const [currentQuestion, setCurrentQuestion] = useState<string | null>(initialMockHistory[0]?.current_question ?? null);
+  const [answerInput, setAnswerInput] = useState("");
+  const [mockBusy, setMockBusy] = useState(false);
+  const [mockError, setMockError] = useState<string | null>(null);
+  const [finalReport, setFinalReport] = useState<MockFinalReport | null>(initialMockHistory[0]?.final_report ?? null);
+  const toast = useToast();
+
+  useEffect(() => {
+    if (initialPrep) setPrep(initialPrep);
+  }, [initialPrep]);
+
+  useEffect(() => {
+    if (initialMockHistory.length > 0 && sessions.length === 0) {
+      setSessions(initialMockHistory);
+      const latest = initialMockHistory[0];
+      setSessionId(latest.id);
+      setTurns(latest.turns);
+      setCurrentQuestion(latest.current_question);
+      setFinalReport(latest.final_report);
+    }
+  }, [initialMockHistory, sessions.length]);
+
+  function loadSession(s: MockSession) {
+    setSessionId(s.id);
+    setRound(s.round);
+    setTotalQuestions(s.total_questions);
+    setTurns(s.turns);
+    setCurrentQuestion(s.current_question);
+    setFinalReport(s.final_report);
+    setAnswerInput("");
+    setMockError(null);
+  }
+
+  const loadPrompts = useCallback(() => {
     api
-      .interviewPrompts(jobId, round, questions)
-      .then((d) => (setData(d), setError(null)))
-      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load"));
-  }, [jobId, round, questions]);
-  useEffect(load, [load]);
+      .interviewPrompts(jobId, round, totalQuestions)
+      .then((d) => (setPrompts(d), setPromptError(null)))
+      .catch((e) => setPromptError(e instanceof Error ? e.message : "Failed to load"));
+  }, [jobId, round, totalQuestions]);
 
-  if (error) return <p className="text-sm text-muted">{error}</p>;
-  if (!data) return <Skeleton className="h-64 !rounded-xl" />;
+  useEffect(loadPrompts, [loadPrompts]);
+
+  async function generatePrep() {
+    setPrepLoading(true);
+    setPrepError(null);
+    try {
+      const res = await api.createInterviewPrep(jobId);
+      setPrep(res.prep);
+      onPrepSaved?.(res.prep);
+      setOpenQ(0);
+      toast("Interview prep pack saved to this job");
+    } catch (e) {
+      setPrepError(e instanceof Error ? e.message : "Couldn't generate interview prep");
+    } finally {
+      setPrepLoading(false);
+    }
+  }
+
+  async function startMock() {
+    setMockBusy(true);
+    setMockError(null);
+    setTurns([]);
+    setFinalReport(null);
+    setCurrentQuestion(null);
+    setSessionId(null);
+    try {
+      const res = await api.mockInterviewStep(jobId, {
+        round,
+        total_questions: totalQuestions,
+        history: [],
+        action: "start",
+      });
+      if (res.session_id) setSessionId(res.session_id);
+      if (res.mock_history) {
+        setSessions(res.mock_history);
+        onMockSaved?.(res.mock_history);
+      }
+      setCurrentQuestion(res.next_question);
+      setAnswerInput("");
+    } catch (e) {
+      setMockError(e instanceof Error ? e.message : "Couldn't start mock interview");
+    } finally {
+      setMockBusy(false);
+    }
+  }
+
+  async function submitMock(action: "answer" | "skip" | "finish") {
+    if (action === "answer" && !answerInput.trim()) return;
+    setMockBusy(true);
+    setMockError(null);
+
+    const historyForApi = [
+      ...turns.map((t) => ({ question: t.question, answer: t.skipped ? "" : t.answer })),
+      ...(currentQuestion && action !== "finish"
+        ? [{ question: currentQuestion, answer: action === "skip" ? "" : answerInput.trim() }]
+        : []),
+    ];
+
+    try {
+      const res = await api.mockInterviewStep(jobId, {
+        round,
+        total_questions: totalQuestions,
+        history: historyForApi,
+        action,
+        user_answer: action === "answer" ? answerInput.trim() : "",
+        session_id: sessionId,
+      });
+      if (res.session_id) setSessionId(res.session_id);
+      if (res.mock_history) {
+        setSessions(res.mock_history);
+        onMockSaved?.(res.mock_history);
+      }
+
+      if (currentQuestion && action !== "finish") {
+        setTurns((prev) => [
+          ...prev,
+          {
+            question: currentQuestion,
+            answer: action === "skip" ? "(Skipped)" : answerInput.trim(),
+            skipped: action === "skip",
+            feedback: res.feedback,
+          },
+        ]);
+      }
+      setAnswerInput("");
+      if (res.finished) {
+        setCurrentQuestion(null);
+        setFinalReport(res.final_report);
+      } else {
+        setCurrentQuestion(res.next_question);
+      }
+    } catch (e) {
+      setMockError(e instanceof Error ? e.message : "Couldn't continue mock interview");
+    } finally {
+      setMockBusy(false);
+    }
+  }
+
+  if (promptError) return <p className="text-sm text-muted">{promptError}</p>;
+  if (!prompts) return <Skeleton className="h-64 !rounded-xl" />;
+
+  const mockActive = currentQuestion !== null || turns.length > 0 || finalReport !== null;
 
   return (
     <div className="space-y-6">
-      <div className="flex gap-3 rounded-xl border-2 border-foreground p-4 text-sm leading-relaxed">
-        <Lightbulb className="mt-0.5 h-4 w-4 shrink-0" />
-        <div>
-          <p className="font-semibold">Free: use your own AI assistant</p>
-          <p className="mt-1 text-muted">
-            Each button <b className="text-foreground">copies a ready-made prompt</b> (this job and your resume are
-            already inside) and opens the assistant. Just <b className="text-foreground">paste</b> (Ctrl+V) and send.
-            Works with the free versions of Gemini, ChatGPT and Claude.
-          </p>
-        </div>
-      </div>
-
-      {!data.has_resume && (
+      {!prompts.has_resume && (
         <div className="flex gap-3 rounded-xl border border-dashed border-foreground p-4 text-sm">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
           <p>
@@ -58,78 +221,427 @@ export function InterviewPrep({ jobId }: { jobId: number }) {
             <Link href="/settings" className="font-semibold underline">
               Settings
             </Link>{" "}
-            to unlock the prep pack and mock interview. They are built from your resume.
+            to generate a tailored prep pack or run a live mock interview.
           </p>
         </div>
       )}
 
-      {data.prep && (
-        <PromptBlock
-          step={1}
-          icon={<Lightbulb className="h-4 w-4" />}
-          title="Interview prep pack"
-          body="15 likely questions (each with why it's likely and an answer outline from your resume), your weak spots, questions to ask them, and a company research checklist."
-          note="Predicted from the job post and your resume, not this company's real questions."
-          prompt={data.prep}
-        />
-      )}
+      {/* Mode switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl border border-border bg-surface-2/60 p-1 text-sm font-medium">
+          <button
+            type="button"
+            onClick={() => setMode("prep")}
+            className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 transition ${
+              mode === "prep" ? "bg-foreground text-background" : "text-muted hover:text-foreground"
+            }`}
+          >
+            <Lightbulb className="h-4 w-4" /> Prep pack
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("mock")}
+            className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 transition ${
+              mode === "mock" ? "bg-foreground text-background" : "text-muted hover:text-foreground"
+            }`}
+          >
+            <Swords className="h-4 w-4" /> Live mock interview
+          </button>
+        </div>
+      </div>
 
-      {data.mock && (
-        <PromptBlock
-          step={2}
-          icon={<Swords className="h-4 w-4" />}
-          title="Mock interview"
-          body="The assistant plays the interviewer: one question at a time, a score and a better answer after each of yours, and a final report."
-          prompt={data.mock}
-          options={
-            <div className="flex flex-wrap gap-2">
-              <select
-                value={round}
-                onChange={(e) => setRound(e.target.value as Round)}
-                className="focus-ring h-9 rounded-lg border border-border bg-background px-2.5 text-sm"
-                aria-label="Interview round"
-              >
-                <option value="mixed">Mixed round</option>
-                <option value="technical">Technical round</option>
-                <option value="hr">HR round</option>
-              </select>
-              <select
-                value={questions}
-                onChange={(e) => setQuestions(Number(e.target.value))}
-                className="focus-ring h-9 rounded-lg border border-border bg-background px-2.5 text-sm"
-                aria-label="Number of questions"
-              >
-                {[5, 8, 10, 15].map((n) => (
-                  <option key={n} value={n}>
-                    {n} questions
-                  </option>
-                ))}
-              </select>
+      {/* Mode 1: In-app AI Prep Pack */}
+      {mode === "prep" && (
+        <div className="space-y-6">
+          <ErrorBox message={prepError} />
+
+          {prepLoading ? (
+            <div className="space-y-3 py-4">
+              <p className="flex items-center gap-2 text-sm text-muted">
+                <Sparkles className="h-4 w-4 animate-pulse" /> Building likely questions and STAR outlines from your resume...
+              </p>
+              <Skeleton className="h-24 !rounded-xl" />
+              <Skeleton className="h-24 !rounded-xl" />
             </div>
-          }
-          tip={
-            <span className="inline-flex items-start gap-1.5">
-              <Mic className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Want to practise speaking? Use the voice mode in the Gemini or ChatGPT mobile app: paste the prompt, then
-              answer out loud.
-            </span>
-          }
-        />
+          ) : !prep ? (
+            <div className="flex flex-col items-center rounded-2xl border border-border bg-surface-2/40 px-6 py-10 text-center">
+              <div className="gradient-accent mb-4 flex h-12 w-12 items-center justify-center rounded-2xl text-white">
+                <Lightbulb className="h-5 w-5" />
+              </div>
+              <h3 className="text-base font-semibold">Tailored interview prep pack</h3>
+              <p className="mt-1.5 max-w-md text-sm text-muted">
+                Generate likely technical, resume, and behavioral questions with STAR answer outlines built strictly from
+                your real experience, plus weak spots to revise.
+              </p>
+              <Button
+                variant="primary"
+                size="md"
+                className="mt-5"
+                disabled={!prompts.has_resume}
+                onClick={generatePrep}
+              >
+                <Sparkles className="h-4 w-4" /> Generate prep pack
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-muted">
+                  Predicted from this job post and your resume ({prep.questions.length} questions).
+                </p>
+                <Button size="sm" variant="secondary" onClick={generatePrep} loading={prepLoading}>
+                  Regenerate
+                </Button>
+              </div>
+
+              <div className="divide-y divide-border rounded-2xl border border-border">
+                {prep.questions.map((q, idx) => {
+                  const isOpen = openQ === idx;
+                  return (
+                    <div key={idx} className="p-4">
+                      <button
+                        type="button"
+                        onClick={() => setOpenQ(isOpen ? null : idx)}
+                        className="focus-ring flex w-full items-start justify-between gap-3 text-left"
+                        aria-expanded={isOpen}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <span className="mb-1 inline-block rounded-md bg-surface-2 px-2 py-0.5 text-[11px] font-medium uppercase text-muted">
+                            {q.category}
+                          </span>
+                          <p className="text-sm font-semibold leading-snug">{q.question}</p>
+                        </div>
+                        <ChevronDown className={`mt-1 h-4 w-4 shrink-0 text-muted transition ${isOpen ? "rotate-180" : ""}`} />
+                      </button>
+                      {isOpen && (
+                        <div className="mt-3 space-y-2.5 border-t border-border pt-3 text-sm">
+                          {q.why_likely && (
+                            <p className="text-xs text-muted">
+                              <b className="text-foreground">Why likely:</b> {q.why_likely}
+                            </p>
+                          )}
+                          {q.what_they_test && (
+                            <p className="text-xs text-muted">
+                              <b className="text-foreground">What they&apos;re checking:</b> {q.what_they_test}
+                            </p>
+                          )}
+                          {q.star_outline && (
+                            <div className="rounded-xl bg-surface-2/70 p-3 text-xs leading-relaxed whitespace-pre-line">
+                              <b className="mb-1 block text-foreground">Answer outline (from your resume)</b>
+                              {q.star_outline}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {prep.weak_spots.length > 0 && (
+                <div>
+                  <h4 className="mb-2.5 text-xs font-semibold tracking-wide text-muted uppercase">Skill gaps &amp; prep plan</h4>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {prep.weak_spots.map((w, i) => (
+                      <div key={i} className="rounded-xl border border-border p-3.5 text-xs space-y-1.5">
+                        <p className="text-sm font-semibold">{w.topic}</p>
+                        <p className="text-muted">
+                          <b className="text-foreground">How to answer honestly:</b> {w.honest_angle}
+                        </p>
+                        <p className="text-muted">
+                          <b className="text-foreground">Revise:</b> {w.study_plan}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                {prep.questions_to_ask.length > 0 && (
+                  <div className="rounded-xl border border-border p-4">
+                    <h4 className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Questions you can ask</h4>
+                    <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed">
+                      {prep.questions_to_ask.map((q, i) => (
+                        <li key={i}>{q}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {prep.research_checklist.length > 0 && (
+                  <div className="rounded-xl border border-border p-4">
+                    <h4 className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Company research checklist</h4>
+                    <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed">
+                      {prep.research_checklist.map((item, i) => (
+                        <li key={i}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
-      <PromptBlock
-        step={data.has_resume ? 3 : 1}
-        icon={<Globe className="h-4 w-4" />}
-        title="Real interview experiences"
-        body="Asks the assistant to search the web for what candidates reported about this company's interviews (rounds, questions, tips), with a source link for each."
-        note="Needs web search: Gemini and ChatGPT search by default; in Claude turn on web search. If nothing is found, it should say so."
-        prompt={data.experiences}
-      />
+      {/* Mode 2: Interactive In-App Mock Interview */}
+      {mode === "mock" && (
+        <div className="space-y-5">
+          <ErrorBox message={mockError} />
 
-      <p className="text-[11px] leading-relaxed text-muted">
-        Prompts 1 and 2 contain your resume. You paste them yourself into the assistant you choose; JobPilot sends
-        nothing anywhere. The web-search prompt does not include your resume.
-      </p>
+          {!mockActive && !mockBusy ? (
+            <div className="rounded-2xl border border-border bg-surface-2/40 p-6">
+              <div className="flex items-start gap-3.5">
+                <div className="gradient-accent flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white">
+                  <MessageSquare className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-base font-semibold">Interactive mock interview</h3>
+                  <p className="mt-1 text-sm text-muted">
+                    Practice answering one question at a time. Get an immediate score (/10), honest feedback, a stronger
+                    sample answer from your resume, and a final report.
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                    <select
+                      value={round}
+                      onChange={(e) => setRound(e.target.value as Round)}
+                      className="focus-ring h-9 rounded-xl border border-border bg-surface px-3 text-sm"
+                      aria-label="Interview round"
+                    >
+                      <option value="mixed">Mixed round</option>
+                      <option value="technical">Technical round</option>
+                      <option value="hr">HR round</option>
+                    </select>
+                    <select
+                      value={totalQuestions}
+                      onChange={(e) => setTotalQuestions(Number(e.target.value))}
+                      className="focus-ring h-9 rounded-xl border border-border bg-surface px-3 text-sm"
+                      aria-label="Number of questions"
+                    >
+                      {[3, 5, 8].map((n) => (
+                        <option key={n} value={n}>
+                          {n} questions
+                        </option>
+                      ))}
+                    </select>
+                    <Button variant="primary" size="sm" disabled={!prompts.has_resume} onClick={startMock}>
+                      Start mock interview <ArrowRight className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {/* Progress header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-2/50 px-4 py-2.5 text-xs">
+                <span className="font-medium capitalize">
+                  {round} round ·{" "}
+                  {finalReport
+                    ? "Completed"
+                    : `Question ${Math.min(turns.length + 1, totalQuestions)} of ${totalQuestions}`}
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  {sessions.length > 1 && (
+                    <select
+                      value={sessionId ?? ""}
+                      onChange={(e) => {
+                        const found = sessions.find((s) => s.id === e.target.value);
+                        if (found) loadSession(found);
+                      }}
+                      aria-label="Past mock sessions"
+                      className="focus-ring rounded-lg border border-border bg-surface px-2 py-1 text-xs"
+                    >
+                      {sessions.map((s, idx) => (
+                        <option key={s.id} value={s.id}>
+                          Attempt #{sessions.length - idx} ({s.round}
+                          {s.final_report ? ` · ${s.final_report.overall_score}/10` : " · in progress"})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {currentQuestion && !finalReport && (
+                    <button
+                      type="button"
+                      disabled={mockBusy}
+                      onClick={() => submitMock("finish")}
+                      className="font-medium text-muted hover:text-foreground"
+                    >
+                      End &amp; get report
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={mockBusy}
+                    onClick={startMock}
+                    className="font-medium text-muted underline hover:text-foreground"
+                  >
+                    New session
+                  </button>
+                </div>
+              </div>
+
+              {/* Completed turns */}
+              {turns.map((t, i) => (
+                <div key={i} className="space-y-3 rounded-2xl border border-border p-4">
+                  <p className="text-xs font-semibold text-muted uppercase">Question {i + 1}</p>
+                  <p className="text-sm font-semibold">{t.question}</p>
+                  <div className="rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm">
+                    <span className="mb-0.5 block text-[11px] font-medium text-muted uppercase">Your answer</span>
+                    {t.answer}
+                  </div>
+                  {t.feedback && (
+                    <div className="space-y-2 border-t border-border pt-3 text-xs leading-relaxed">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-foreground">Interviewer feedback</span>
+                        <span className="rounded-full bg-foreground px-2.5 py-0.5 font-bold text-background tabular-nums">
+                          {t.feedback.score}/10
+                        </span>
+                      </div>
+                      {t.feedback.good && (
+                        <p>
+                          <b>Worked well:</b> {t.feedback.good}
+                        </p>
+                      )}
+                      {t.feedback.missing && (
+                        <p className="text-muted">
+                          <b className="text-foreground">What to add:</b> {t.feedback.missing}
+                        </p>
+                      )}
+                      {t.feedback.better_answer && (
+                        <div className="rounded-xl border border-border bg-surface-2/40 p-3">
+                          <b className="mb-1 block">Stronger sample answer</b>
+                          {t.feedback.better_answer}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {/* Active question */}
+              {currentQuestion && !finalReport && (
+                <div className="rounded-2xl border-2 border-foreground p-4 sm:p-5 space-y-3">
+                  <p className="text-xs font-semibold uppercase text-muted">
+                    Question {turns.length + 1} of {totalQuestions}
+                  </p>
+                  <p className="text-[15px] font-semibold leading-snug">{currentQuestion}</p>
+                  <textarea
+                    value={answerInput}
+                    onChange={(e) => setAnswerInput(e.target.value)}
+                    rows={4}
+                    disabled={mockBusy}
+                    placeholder="Type your answer here (bullet points or conversational)..."
+                    className="focus-ring w-full rounded-xl border border-border bg-background p-3 text-sm leading-relaxed"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={mockBusy}
+                      onClick={() => submitMock("skip")}
+                    >
+                      <SkipForward className="h-3.5 w-3.5" /> Skip question
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      loading={mockBusy}
+                      disabled={!answerInput.trim()}
+                      onClick={() => submitMock("answer")}
+                    >
+                      <Send className="h-3.5 w-3.5" /> Submit answer
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {mockBusy && !currentQuestion && !finalReport && (
+                <div className="flex items-center gap-2 rounded-xl border border-border p-4 text-sm text-muted">
+                  <Sparkles className="h-4 w-4 animate-pulse" /> Interviewer is reviewing and preparing next step...
+                </div>
+              )}
+
+              {/* Final Report */}
+              {finalReport && (
+                <div className="rounded-2xl border-2 border-foreground p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <Flag className="h-5 w-5" />
+                      <h3 className="text-base font-semibold">Mock interview report</h3>
+                    </div>
+                    <span className="rounded-full bg-foreground px-3 py-1 text-sm font-bold text-background tabular-nums">
+                      Overall: {finalReport.overall_score}/10
+                    </span>
+                  </div>
+                  <p className="text-sm leading-relaxed text-muted">{finalReport.summary}</p>
+                  <div className="grid gap-4 sm:grid-cols-2 text-xs">
+                    <div className="rounded-xl bg-surface-2/60 p-3.5 space-y-1.5">
+                      <p className="font-semibold uppercase text-muted">Strengths</p>
+                      <ul className="space-y-1">
+                        {finalReport.strengths.map((s, i) => (
+                          <li key={i} className="flex items-start gap-1.5">
+                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {s}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="rounded-xl bg-surface-2/60 p-3.5 space-y-1.5">
+                      <p className="font-semibold uppercase text-muted">Areas to improve</p>
+                      <ul className="list-disc space-y-1 pl-4">
+                        {finalReport.improvements.map((s, i) => (
+                          <li key={i}>{s}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                  {finalReport.practice_plan && (
+                    <div className="rounded-xl border border-border p-3.5 text-xs leading-relaxed">
+                      <b className="mb-1 block">What to practice before the real interview</b>
+                      {finalReport.practice_plan}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Optional external AI prompt export (collapsed by default) */}
+      <details className="rounded-2xl border border-border">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-xs font-medium text-muted hover:text-foreground">
+          <span>Prefer running prompts in ChatGPT, Gemini, or Claude? (Optional export)</span>
+          <ChevronDown className="h-3.5 w-3.5" />
+        </summary>
+        <div className="space-y-4 border-t border-border p-4">
+          {prompts.prep && (
+            <PromptBlock
+              step={1}
+              icon={<Lightbulb className="h-4 w-4" />}
+              title="Interview prep prompt"
+              body="Paste into any AI assistant to generate a 15-question prep pack."
+              prompt={prompts.prep}
+            />
+          )}
+          {prompts.mock && (
+            <PromptBlock
+              step={2}
+              icon={<Swords className="h-4 w-4" />}
+              title="Mock interview prompt"
+              body="Paste into any AI assistant (great for voice mode on mobile)."
+              prompt={prompts.mock}
+            />
+          )}
+          <PromptBlock
+            step={prompts.has_resume ? 3 : 1}
+            icon={<Globe className="h-4 w-4" />}
+            title="Real interview experiences (web search)"
+            body="Searches Glassdoor, AmbitionBox, LeetCode Discuss, and Reddit for candidate reports."
+            prompt={prompts.experiences}
+          />
+        </div>
+      </details>
     </div>
   );
 }
@@ -159,7 +671,6 @@ export function PromptBlock({
   useEffect(() => setText(prompt), [prompt]);
 
   function copy(openUrl?: string, name?: string) {
-    // Open first (still inside the click, so pop-up blockers allow it), then copy.
     if (openUrl) window.open(openUrl, "_blank", "noopener,noreferrer");
     navigator.clipboard.writeText(text).then(
       () => toast(name ? `Prompt copied. Paste it in ${name} (Ctrl+V)` : "Prompt copied", "success"),

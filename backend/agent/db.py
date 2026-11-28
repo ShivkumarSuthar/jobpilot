@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     tailored_resume TEXT,               -- JSON, see writer.RESUME_SCHEMA
     cover_letter  TEXT,
     hr_email      TEXT,                 -- JSON {subject, body}
+    interview_prep TEXT,                -- JSON, see interview.PREP_PACK_SCHEMA
+    mock_history  TEXT,                 -- JSON list of mock interview sessions
     ai_flags      TEXT,                 -- JSON list: fake-hiring red flags the AI noticed while scoring
     UNIQUE (user_id, job_key)
 );
@@ -261,7 +263,7 @@ def _migrate(conn) -> None:
     if "gemini_key" not in cols:
         conn.execute("ALTER TABLE user_settings ADD COLUMN gemini_key TEXT")
     jcols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
-    for col in ("tailored_resume", "cover_letter", "hr_email", "ai_flags"):
+    for col in ("tailored_resume", "cover_letter", "hr_email", "interview_prep", "mock_history", "ai_flags"):
         if jcols and col not in jcols:
             conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")
     for col in ("live_state", "live_reason", "live_checked_at"):  # "is it still open?" (agent/liveness.py)
@@ -300,15 +302,12 @@ def _migrate(conn) -> None:
                 conn.execute("UPDATE users SET email_verified = 1")
     if ucols:
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_alert_token ON users(alert_token) WHERE alert_token IS NOT NULL")
-    # No admin yet (installs from before roles existed): with ADMIN_EMAIL set only that account may become
-    # admin; otherwise the oldest account, so its owner keeps control. Never "whoever signed up first" when the
-    # owner said who they are: on a public server that would hand the site to a stranger.
+    # No admin yet (installs from before roles existed): only the owner's ADMIN_EMAILS accounts become admin.
+    # Never "the oldest account" or "whoever signed up first"; without ADMIN_EMAILS, use `npm run admin`.
     if not conn.execute("SELECT 1 FROM users WHERE role = 'admin'").fetchone():
-        admin_email = (os.getenv("ADMIN_EMAIL") or "").strip().lower()
-        if admin_email:
-            conn.execute("UPDATE users SET role = 'admin', email_verified = 1 WHERE email = ?", (admin_email,))
-        else:
-            conn.execute("UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users)")
+        raw = ",".join(v for v in (os.getenv("ADMIN_EMAILS"), os.getenv("ADMIN_EMAIL")) if v)
+        for email in {e.strip().lower() for e in raw.split(",") if e.strip()}:
+            conn.execute("UPDATE users SET role = 'admin', email_verified = 1 WHERE email = ?", (email,))
     conn.commit()
 
 
@@ -522,14 +521,14 @@ def set_replied(conn, user_id: int, job_id: int, replied: bool) -> None:
     conn.commit()
 
 
-JOB_DOCS = {"tailored_resume", "cover_letter", "hr_email"}
+JOB_DOCS = {"tailored_resume", "cover_letter", "hr_email", "interview_prep", "mock_history"}
 
 
 def save_job_doc(conn, user_id: int, job_id: int, field: str, value) -> None:
-    """Save an AI document on a job. Dicts are stored as JSON."""
+    """Save an AI document on a job. Dicts and lists are stored as JSON."""
     if field not in JOB_DOCS:
         raise ValueError(field)
-    stored = json.dumps(value) if isinstance(value, dict) else value
+    stored = json.dumps(value) if isinstance(value, (dict, list)) else value
     conn.execute(f"UPDATE jobs SET {field}=? WHERE id=? AND user_id=?", (stored, job_id, user_id))
     conn.commit()
 

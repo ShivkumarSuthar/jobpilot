@@ -1,15 +1,19 @@
 "use client";
 
-import { Briefcase, Globe, Inbox, Plus, Search } from "lucide-react";
+import { Bookmark, Briefcase, CheckCircle2, Globe, Inbox, LayoutGrid, List, Plus, Search, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AddJob } from "@/components/AddJob";
 import { JobCard } from "@/components/JobCard";
-import { buttonClass, EmptyState, ErrorBox, JobCardSkeleton, PageHeader } from "@/components/ui";
+import { JobDrawer } from "@/components/JobDrawer";
+import { useToast } from "@/components/Toast";
+import { Button, buttonClass, EmptyState, ErrorBox, JobCardSkeleton, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
+import { isFresh, postedHoursAgo } from "@/lib/freshness";
 import { STATUSES, type Job, type JobStatus } from "@/lib/types";
 
 type Filter = JobStatus | "all";
+type SortBy = "score" | "newest" | "company";
 
 const PAGE = 25;
 
@@ -19,15 +23,23 @@ export default function JobsPage() {
   const [minScore, setMinScore] = useState(0);
   const [query, setQuery] = useState("");
   const [hideScam, setHideScam] = useState(false);
+  const [onlyRemote, setOnlyRemote] = useState(false);
+  const [onlyFresh, setOnlyFresh] = useState(false);
+  const [sortBy, setSortBy] = useState<SortBy>("score");
+  const [compact, setCompact] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [adding, setAdding] = useState(false);
-  // Drawing hundreds of cards at once makes phones sluggish: show a page at a time.
+  const [previewId, setPreviewId] = useState<number | null>(null);
   const [shown, setShown] = useState(PAGE);
-  useEffect(() => setShown(PAGE), [filter, minScore, query, hideScam]);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+
+  useEffect(() => setShown(PAGE), [filter, minScore, query, hideScam, onlyRemote, onlyFresh, sortBy]);
   useEffect(() => {
-    // /jobs?add=1 (from the Job portals page) opens the form straight away.
     if (new URLSearchParams(window.location.search).get("add")) setAdding(true);
   }, []);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     api.jobs().then(setAll).catch((e) => (setError(e.message), setAll([])));
@@ -41,31 +53,71 @@ export default function JobsPage() {
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (all ?? []).filter(
+    const list = (all ?? []).filter(
       (j) =>
         (filter === "all" || j.status === filter) &&
         (minScore === 0 || (j.score ?? 0) >= minScore) &&
         (!hideScam || j.trust?.level !== "scam") &&
+        (!onlyRemote || /remote/i.test(`${j.location} ${j.title}`)) &&
+        (!onlyFresh || isFresh(j)) &&
         (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)),
     );
-  }, [all, filter, minScore, query, hideScam]);
+    return [...list].sort((a, b) => {
+      if (sortBy === "newest") {
+        const ha = postedHoursAgo(a) ?? Number.MAX_SAFE_INTEGER;
+        const hb = postedHoursAgo(b) ?? Number.MAX_SAFE_INTEGER;
+        return ha - hb;
+      }
+      if (sortBy === "company") return a.company.localeCompare(b.company);
+      return (b.score ?? -1) - (a.score ?? -1);
+    });
+  }, [all, filter, minScore, query, hideScam, onlyRemote, onlyFresh, sortBy]);
+
   const scamCount = useMemo(() => (all ?? []).filter((j) => j.trust?.level === "scam").length, [all]);
+  const previewIdx = useMemo(() => (previewId === null ? -1 : visible.findIndex((j) => j.id === previewId)), [previewId, visible]);
+
+  function toggleOne(id: number, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  async function applyBulk(status: JobStatus) {
+    if (selectedIds.size === 0) return;
+    setBulkBusy(true);
+    try {
+      const ids = [...selectedIds];
+      const updated = await Promise.all(ids.map((id) => api.setStatus(id, status)));
+      const map = new Map(updated.map((j) => [j.id, j]));
+      setAll((prev) => (prev ?? []).map((j) => (map.has(j.id) ? { ...j, ...map.get(j.id)! } : j)));
+      toast(`Updated ${ids.length} ${ids.length === 1 ? "job" : "jobs"} to ${status}`);
+      setSelectedIds(new Set());
+      setSelectMode(false);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Bulk update failed", "error");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Jobs"
-        subtitle="Every job your agent found, best match first."
+        subtitle="Browse, filter, sort, and act on every job in your pipeline."
         actions={
           <div className="flex flex-wrap gap-2">
             <button onClick={() => setAdding(true)} className={buttonClass("primary", "sm")}>
               <Plus className="h-4 w-4" /> Add a job
             </button>
             <Link href="/portals#alerts" className={buttonClass("secondary", "sm")}>
-              <Inbox className="h-4 w-4" /> Import job alerts
+              <Inbox className="h-4 w-4" /> Import alerts
             </Link>
             <Link href="/portals" className={buttonClass("secondary", "sm")}>
-              <Globe className="h-4 w-4" /> Check other job sites
+              <Globe className="h-4 w-4" /> Job portals
             </Link>
           </div>
         }
@@ -95,13 +147,65 @@ export default function JobsPage() {
               </option>
             ))}
           </select>
-          <label className="flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-border bg-background px-3 text-sm">
-            <input type="checkbox" checked={hideScam} onChange={(e) => setHideScam(e.target.checked)} className="accent-current" />
-            Hide scam risk{scamCount > 0 ? ` (${scamCount})` : ""}
-          </label>
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as SortBy)}
+            className="focus-ring h-10 rounded-xl border border-border bg-background px-3 text-sm"
+            aria-label="Sort jobs"
+          >
+            <option value="score">Sort: Best match</option>
+            <option value="newest">Sort: Newest posted</option>
+            <option value="company">Sort: Company A–Z</option>
+          </select>
+          <div className="flex h-10 shrink-0 items-center rounded-xl border border-border bg-background p-1">
+            <button
+              type="button"
+              onClick={() => setCompact(false)}
+              title="Card view"
+              aria-label="Card view"
+              className={`rounded-lg p-1.5 transition ${!compact ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
+            >
+              <LayoutGrid className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setCompact(true)}
+              title="Compact list view"
+              aria-label="Compact list view"
+              className={`rounded-lg p-1.5 transition ${compact ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
+            >
+              <List className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
-        <div className="-mx-1 flex gap-1 overflow-x-auto px-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <FilterPill active={onlyFresh} onClick={() => setOnlyFresh((v) => !v)}>
+              Last 48 hours
+            </FilterPill>
+            <FilterPill active={onlyRemote} onClick={() => setOnlyRemote((v) => !v)}>
+              Remote only
+            </FilterPill>
+            <FilterPill active={hideScam} onClick={() => setHideScam((v) => !v)}>
+              Hide scam risk{scamCount > 0 ? ` (${scamCount})` : ""}
+            </FilterPill>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectMode((v) => !v);
+              setSelectedIds(new Set());
+            }}
+            className={`text-xs font-medium transition ${
+              selectMode ? "text-accent" : "text-muted hover:text-foreground"
+            }`}
+          >
+            {selectMode ? "Done selecting" : "Select multiple"}
+          </button>
+        </div>
+
+        <div className="-mx-1 flex gap-1 overflow-x-auto border-t border-border px-1 pt-3">
           {(["all", ...STATUSES] as Filter[]).map((s) => (
             <button
               key={s}
@@ -121,14 +225,49 @@ export default function JobsPage() {
         </div>
       </div>
 
+      {selectMode && (
+        <div className="card flex flex-wrap items-center justify-between gap-3 border-foreground/30 bg-surface-2/60 px-4 py-3">
+          <div className="flex items-center gap-3 text-sm">
+            <span className="font-semibold tabular-nums">{selectedIds.size} selected</span>
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set(visible.slice(0, shown).map((j) => j.id)))}
+              className="text-xs font-medium text-accent hover:underline"
+            >
+              Select visible ({Math.min(shown, visible.length)})
+            </button>
+            {selectedIds.size > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="text-xs text-muted hover:text-foreground"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={selectedIds.size === 0 || bulkBusy} onClick={() => applyBulk("shortlisted")}>
+              <Bookmark className="h-3.5 w-3.5" /> Shortlist
+            </Button>
+            <Button size="sm" disabled={selectedIds.size === 0 || bulkBusy} onClick={() => applyBulk("applied")}>
+              <CheckCircle2 className="h-3.5 w-3.5" /> Mark applied
+            </Button>
+            <Button size="sm" variant="ghost" disabled={selectedIds.size === 0 || bulkBusy} onClick={() => applyBulk("skipped")}>
+              <XCircle className="h-3.5 w-3.5" /> Skip
+            </Button>
+          </div>
+        </div>
+      )}
+
       <ErrorBox message={error} />
 
-      <div className="space-y-4">
+      <div className={compact ? "space-y-2.5" : "space-y-4"}>
         {all === null ? (
           [0, 1, 2].map((i) => <JobCardSkeleton key={i} />)
         ) : visible.length === 0 ? (
           <EmptyState icon={<Briefcase className="h-6 w-6" />} title="No jobs match these filters">
-            {all.length === 0 ? "Run the agent from the Dashboard to find jobs." : "Try a different status or score."}
+            {all.length === 0 ? "Run the agent from the Dashboard to find jobs." : "Try clearing a filter or lowering the minimum score."}
           </EmptyState>
         ) : (
           <>
@@ -136,6 +275,10 @@ export default function JobsPage() {
               <JobCard
                 key={j.id}
                 job={j}
+                compact={compact}
+                onPreview={(item) => setPreviewId(item.id)}
+                selected={selectMode ? selectedIds.has(j.id) : undefined}
+                onSelect={selectMode ? (checked) => toggleOne(j.id, checked) : undefined}
                 onChange={(u) => setAll((prev) => (prev ?? []).map((x) => (x.id === u.id ? { ...x, ...u } : x)))}
               />
             ))}
@@ -147,6 +290,40 @@ export default function JobsPage() {
           </>
         )}
       </div>
+
+      <JobDrawer
+        jobId={previewId}
+        hasPrev={previewIdx > 0}
+        hasNext={previewIdx >= 0 && previewIdx < visible.length - 1}
+        onPrev={() => previewIdx > 0 && setPreviewId(visible[previewIdx - 1].id)}
+        onNext={() => previewIdx >= 0 && previewIdx < visible.length - 1 && setPreviewId(visible[previewIdx + 1].id)}
+        onClose={() => setPreviewId(null)}
+        onChange={(u) => setAll((prev) => (prev ?? []).map((x) => (x.id === u.id ? { ...x, ...u } : x)))}
+      />
     </div>
+  );
+}
+
+function FilterPill({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`focus-ring rounded-full border px-3 py-1 text-xs font-medium transition ${
+        active
+          ? "border-foreground bg-foreground text-background"
+          : "border-border bg-background text-muted hover:border-foreground/30 hover:text-foreground"
+      }`}
+    >
+      {children}
+    </button>
   );
 }

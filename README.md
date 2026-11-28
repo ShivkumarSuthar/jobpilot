@@ -26,7 +26,8 @@ The agent never applies on anyone's behalf. Users click the company link and app
 ## Accounts, admin and API keys
 
 - Sign up with name, email and password at `/signup`. Each user has their own resume, settings, jobs and tracker.
-- **The first account is the admin.** On an existing install, the oldest account becomes admin.
+- **Admins are chosen, never automatic.** Put your email in `ADMIN_EMAILS` (backend/.env) and sign up with it,
+  or run `npm run admin -- add you@example.com`. Admins can promote others on the Admin page.
   The admin sees an **Admin** page with:
   - **Platform API keys** shared by all users: Claude or Gemini (AI), Adzuna and Jooble (city jobs),
     JSearch (Google Jobs). AI keys are verified with a free call before saving.
@@ -66,7 +67,7 @@ every active user, one after another, and emails each user their good new matche
   account out on every other device.
 - New users get a **confirmation link** (valid 48 hours). Until confirmed they cannot use the
   platform's AI key, so throwaway sign-ups can't spend your credit. Accounts that existed before
-  this feature count as confirmed; the first account (admin) is confirmed automatically.
+  this feature count as confirmed; accounts listed in `ADMIN_EMAILS` are confirmed automatically.
 - Set `SMTP_*` and `APP_URL` in `backend/.env`. Without SMTP, emails are printed in the server log
   and verification is not enforced.
 

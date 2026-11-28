@@ -1,0 +1,182 @@
+"use client";
+
+import {
+  ArrowRight,
+  BookOpen,
+  Briefcase,
+  Gauge,
+  Globe,
+  KanbanSquare,
+  LayoutDashboard,
+  Megaphone,
+  Plus,
+  Search,
+  Settings,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "@/lib/api";
+import type { Job } from "@/lib/types";
+import { ScoreRing } from "./ui";
+
+const NAV_COMMANDS = [
+  { id: "dash", label: "Go to Dashboard", hint: "Overview & agent run", href: "/", icon: LayoutDashboard },
+  { id: "jobs", label: "Go to Jobs", hint: "Browse & filter matches", href: "/jobs", icon: Briefcase },
+  { id: "add", label: "Add a job manually", hint: "Paste URL or description", href: "/jobs?add=1", icon: Plus },
+  { id: "tracker", label: "Go to Tracker", hint: "Kanban & list pipeline", href: "/tracker", icon: KanbanSquare },
+  { id: "score", label: "Resume market score", hint: "Benchmark against real jobs", href: "/score", icon: Gauge },
+  { id: "portals", label: "Job portals & alert import", hint: "Naukri, LinkedIn, Indeed", href: "/portals", icon: Globe },
+  { id: "share", label: "Get found (LinkedIn & X post)", hint: "Open-to-work generator", href: "/share", icon: Megaphone },
+  { id: "guide", label: "Daily routine guide", hint: "30-minute workflow", href: "/guide", icon: BookOpen },
+  { id: "settings", label: "Settings & resume", hint: "Profile, search, keys, plan", href: "/settings", icon: Settings },
+];
+
+/**
+ * Global Ctrl+K / Cmd+K quick command & job jump palette.
+ */
+export function CommandPalette() {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setOpen((v) => !v);
+      } else if (e.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    const onOpenEvent = () => setOpen(true);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("jobpilot:command", onOpenEvent);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("jobpilot:command", onOpenEvent);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery("");
+    setTimeout(() => inputRef.current?.focus(), 20);
+    if (!loaded) {
+      api
+        .jobs()
+        .then((j) => {
+          setJobs(j);
+          setLoaded(true);
+        })
+        .catch(() => {});
+    }
+  }, [open, loaded]);
+
+  const q = query.trim().toLowerCase();
+
+  const matchingNav = useMemo(
+    () => NAV_COMMANDS.filter((c) => !q || `${c.label} ${c.hint}`.toLowerCase().includes(q)),
+    [q],
+  );
+
+  const matchingJobs = useMemo(() => {
+    if (!q) return jobs.slice(0, 5);
+    return jobs.filter((j) => `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)).slice(0, 8);
+  }, [jobs, q]);
+
+  function go(href: string) {
+    setOpen(false);
+    router.push(href);
+  }
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-4 pt-[12vh] backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) setOpen(false);
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Quick command palette"
+    >
+      <div className="card w-full max-w-xl overflow-hidden shadow-[var(--shadow-lg)]">
+        <div className="flex items-center gap-3 border-b border-border px-4 py-3">
+          <Search className="h-4 w-4 shrink-0 text-muted" />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                if (matchingJobs.length > 0 && q) go(`/jobs/${matchingJobs[0].id}`);
+                else if (matchingNav.length > 0) go(matchingNav[0].href);
+              }
+            }}
+            placeholder="Jump to a job, company, page, or action..."
+            className="w-full bg-transparent text-sm outline-none placeholder:text-muted"
+          />
+          <kbd className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted">ESC</kbd>
+        </div>
+
+        <div className="max-h-[60vh] overflow-y-auto p-2 space-y-3">
+          {matchingJobs.length > 0 && (
+            <div>
+              <p className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                {q ? "Matching jobs" : "Recent / top jobs"}
+              </p>
+              <div className="space-y-0.5">
+                {matchingJobs.map((j) => (
+                  <button
+                    key={j.id}
+                    type="button"
+                    onClick={() => go(`/jobs/${j.id}`)}
+                    className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition hover:bg-surface-2"
+                  >
+                    <ScoreRing score={j.score} size={32} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{j.title}</p>
+                      <p className="truncate text-xs text-muted">
+                        {j.company}
+                        {j.location ? ` · ${j.location}` : ""}
+                      </p>
+                    </div>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {matchingNav.length > 0 && (
+            <div>
+              <p className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Actions &amp; Pages</p>
+              <div className="space-y-0.5">
+                {matchingNav.map(({ id, label, hint, href, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => go(href)}
+                    className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition hover:bg-surface-2"
+                  >
+                    <Icon className="h-4 w-4 shrink-0 text-muted" />
+                    <span className="min-w-0 flex-1 text-sm font-medium">{label}</span>
+                    <span className="hidden text-xs text-muted sm:inline">{hint}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {matchingJobs.length === 0 && matchingNav.length === 0 && (
+            <p className="py-8 text-center text-sm text-muted">No matching jobs or pages.</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

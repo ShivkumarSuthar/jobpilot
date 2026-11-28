@@ -129,3 +129,13 @@ def test_score_endpoint_explains_why_not(client):
     r = client.post(f"/api/jobs/{jid}/score")
     assert r.status_code == 400 and "AI key" in r.json()["detail"]
     assert client.post("/api/jobs/99999/score").status_code == 404
+
+
+def test_save_for_later_skips_scoring(client, monkeypatch):
+    """The extension's "Save for later": keep the job now, no AI call (and no quota) until the user asks."""
+    monkeypatch.setattr(api, "choose", lambda ctx: object())
+    monkeypatch.setattr(api, "_score_one", lambda *a, **k: pytest.fail("must not score"))
+    r = client.post("/api/jobs/manual", json={"title": "React Developer", "company": "Zeta", "description": DESC,
+                                               "score": False}).json()
+    assert r["scored"] is False and r["note"] == "Saved for later."
+    assert r["job"]["status"] == "shortlisted" and r["job"]["score"] is None

@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 const AUTH_PAGES = ["/welcome", "/login", "/signup", "/forgot-password"];
 // Work either way: the link in an email may be opened while logged in or not.
 const OPEN_PAGES = ["/reset-password", "/verify-email", "/privacy", "/terms", "/resume-score", "/contact",
-  "/refund-policy"];
+  "/refund-policy", "/extension/download"];
 
 /**
  * Fast redirect for logged-out visitors. This only checks that a session cookie exists;

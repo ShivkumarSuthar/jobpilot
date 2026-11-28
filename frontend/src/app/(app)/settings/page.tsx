@@ -1,6 +1,6 @@
 "use client";
 
-import { AlarmClock, Bot, Check, ChevronDown, CloudUpload, Database, FileText, Search, Settings2, User, X } from "lucide-react";
+import { AlarmClock, Bot, Check, CloudUpload, CreditCard, Database, FileText, Search, Settings2, Sliders, User, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AccountDataCard } from "@/components/AccountDataCard";
 import { PlanCard } from "@/components/PlanCard";
@@ -9,7 +9,7 @@ import { ApiKeysCard } from "@/components/ApiKeysCard";
 import { useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { AiProvider, AppConfig } from "@/lib/types";
+import type { AiProvider, AppConfig, Stats } from "@/lib/types";
 
 const MODELS = [
   { id: "claude-haiku-5-5", name: "Haiku 5.5", tag: "Cheapest", price: "$0.10 / $0.50", note: "Great for scoring jobs" },
@@ -17,27 +17,50 @@ const MODELS = [
   { id: "claude-opus-5-5", name: "Opus 5.5", tag: "Best", price: "$4 / $20", note: "Best writing quality" },
 ];
 
+type SettingsTab = "profile" | "search" | "billing" | "advanced";
+
+const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
+  { id: "profile", label: "Profile & Resume", icon: <User className="h-4 w-4" /> },
+  { id: "search", label: "Job Search", icon: <Search className="h-4 w-4" /> },
+  { id: "billing", label: "Plan & Usage", icon: <CreditCard className="h-4 w-4" /> },
+  { id: "advanced", label: "Advanced", icon: <Sliders className="h-4 w-4" /> },
+];
+
 export default function SettingsPage() {
   const [cfg, setCfg] = useState<AppConfig | null>(null);
+  const [stats, setStats] = useState<Stats | null>(null);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [companies, setCompanies] = useState<{ count: number; companies: string[] } | null>(null);
   const [resumeVersion, setResumeVersion] = useState(0); // re-runs the resume check after an upload
-  const [advanced, setAdvanced] = useState(false);
-  useEffect(() => {
-    // Links like /settings#keys (from the dashboard checklist) open the Advanced section.
-    if (!["#keys", "#advanced"].includes(window.location.hash)) return;
-    setAdvanced(true);
-    const t = setTimeout(() => document.getElementById(window.location.hash.slice(1))?.scrollIntoView(), 300);
-    return () => clearTimeout(t);
-  }, [cfg !== null]); // eslint-disable-line react-hooks/exhaustive-deps -- run once the page has rendered
+  const [tab, setTab] = useState<SettingsTab>("profile");
   const toast = useToast();
 
   useEffect(() => {
     api.config().then(setCfg).catch((e) => setError(e.message));
+    api.stats().then(setStats).catch(() => {});
     api.builtinCompanies().then(setCompanies).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const syncHash = () => {
+      const h = window.location.hash;
+      if (h === "#keys" || h === "#advanced" || h === "#sources") setTab("advanced");
+      else if (h === "#billing") setTab("billing");
+      else if (h === "#search") setTab("search");
+    };
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, []);
+
+  useEffect(() => {
+    if (!cfg || !window.location.hash) return;
+    const id = window.location.hash.slice(1);
+    const t = setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" }), 150);
+    return () => clearTimeout(t);
+  }, [cfg !== null, tab]); // eslint-disable-line react-hooks/exhaustive-deps -- scroll once tab content renders
 
   function update<S extends keyof AppConfig>(section: S, key: keyof AppConfig[S], value: unknown) {
     setCfg((c) => (c ? { ...c, [section]: { ...c[section], [key]: value } } : c));
@@ -75,275 +98,347 @@ export default function SettingsPage() {
     );
   }
 
+  const enabledRemoteCount = [
+    cfg.sources.remotive,
+    cfg.sources.remoteok,
+    cfg.sources.jobicy,
+    cfg.sources.himalayas,
+    cfg.sources.weworkremotely,
+    cfg.sources.arbeitnow,
+  ].filter(Boolean).length;
+  const enabledCityCount = [cfg.sources.adzuna.enabled, cfg.sources.jooble, cfg.sources.jsearch].filter(Boolean).length;
+  const companyCount =
+    (cfg.sources.company_list ? companies?.count ?? 29 : 0) +
+    cfg.sources.greenhouse_companies.length +
+    cfg.sources.lever_companies.length +
+    (cfg.sources.ashby_companies?.length ?? 0) +
+    (cfg.sources.recruitee_companies?.length ?? 0);
+
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" subtitle="Tell your agent who you are and what you are looking for." />
+      <PageHeader title="Settings" subtitle="Manage your resume, job preferences, plan, and account." />
       <ErrorBox message={error} />
 
-      <PlanCard />
-
-      <ResumeCard
-        onUploaded={(personalized) => {
-          setResumeVersion((n) => n + 1);
-          if (personalized) {
-            // The server filled role, skills and experience from the resume: show them.
-            api.config().then(setCfg).catch(() => {});
-            toast(`Search set from your resume: ${personalized.keywords.join(", ")}. Check it below and save.`);
-          }
-        }}
-      />
-      <ResumeCheck refreshKey={resumeVersion} />
+      <div className="-mx-1 flex gap-1.5 overflow-x-auto border-b border-border px-1 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {TABS.map((t) => {
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`focus-ring flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition ${
+                active ? "bg-foreground text-background" : "text-muted hover:bg-surface-2 hover:text-foreground"
+              }`}
+            >
+              {t.icon}
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
 
       {!cfg.meta?.search_reviewed && (
         <div className="rounded-2xl border border-accent/30 bg-accent-soft/60 p-4 text-sm">
           {cfg.meta?.from_resume ? (
             <>
-              <b>Your search was filled from your resume</b> (role, skills and experience). Check it below, add the
-              cities you want, and press <b>Save</b>.
+              <b>Your search was filled from your resume</b> (role, skills and experience). Check it under{" "}
+              <button type="button" onClick={() => setTab("search")} className="font-semibold underline">
+                Job Search
+              </button>
+              , add your cities, and press <b>Save</b>.
             </>
           ) : (
             <>
-              <b>These are example settings</b> (a React developer in Bangalore, Pune or Hyderabad), not yours yet.
-              Upload your resume above to fill role, skills and experience automatically, or change them below and
-              press <b>Save</b>.
+              <b>These are starter settings.</b> Upload your resume below to auto-fill your role and skills, or adjust them
+              under{" "}
+              <button type="button" onClick={() => setTab("search")} className="font-semibold underline">
+                Job Search
+              </button>{" "}
+              and press <b>Save</b>.
             </>
           )}
         </div>
       )}
 
-      <Section icon={<User />} title="Profile" desc="Used by the AI to judge fit and write in your voice.">
-        <Grid>
-          <Field label="Full name">
-            <TextInput value={cfg.profile.name} onChange={(v) => update("profile", "name", v)} />
-          </Field>
-          <Field label="Experience" hint="years">
-            <TextInput
-              type="number"
-              value={cfg.profile.experience_years ?? ""}
-              placeholder="Not set (AI reads it from your resume)"
-              onChange={(v) => update("profile", "experience_years", v === "" ? null : Number(v))}
-            />
-          </Field>
-          <Field label="Minimum salary" hint="LPA">
-            <TextInput
-              type="number"
-              value={cfg.profile.min_salary_lpa ?? ""}
-              placeholder="Not set"
-              onChange={(v) => update("profile", "min_salary_lpa", v === "" ? null : Number(v))}
-            />
-          </Field>
-          <Field label="Notes for the AI">
-            <TextInput value={cfg.profile.notes ?? ""} onChange={(v) => update("profile", "notes", v)} placeholder="e.g. open to relocation" />
-          </Field>
-        </Grid>
-        <div className="mt-6 border-t border-border pt-5">
-          <p className="text-sm font-semibold">For referrals</p>
-          <p className="mb-4 text-sm text-muted">
-            On each job, JobPilot looks for people from your college and your past companies who work there now. A
-            referral from them is the strongest way to get shortlisted. Up to 5 each; the first 2 are searched.
-          </p>
-          <Grid>
-            <Field label="Your colleges">
-              <TagInput
-                value={cfg.profile.colleges ?? []}
-                onChange={(v) => update("profile", "colleges", v.slice(0, 5))}
-                placeholder="IIT Delhi"
-              />
-              <SuggestColleges
-                current={cfg.profile.colleges ?? []}
-                onAdd={(names) => update("profile", "colleges", [...(cfg.profile.colleges ?? []), ...names].slice(0, 5))}
-              />
-            </Field>
-            <Field label="Past companies">
-              <TagInput
-                value={cfg.profile.past_companies ?? []}
-                onChange={(v) => update("profile", "past_companies", v.slice(0, 5))}
-                placeholder="Infosys"
-              />
-            </Field>
-          </Grid>
-        </div>
-      </Section>
+      {tab === "profile" && (
+        <div className="space-y-6">
+          <ResumeCard
+            refreshKey={resumeVersion}
+            onUploaded={(personalized) => {
+              setResumeVersion((n) => n + 1);
+              if (personalized) {
+                api.config().then(setCfg).catch(() => {});
+                toast(`Search set from your resume: ${personalized.keywords.join(", ")}. Review under Job Search and save.`);
+              }
+            }}
+          />
+          <ResumeCheck refreshKey={resumeVersion} onResumeUpdated={() => setResumeVersion((n) => n + 1)} />
 
-      <Section icon={<Search />} title="What to search" desc="Type and press Enter to add. Click × to remove.">
-        <div className="space-y-5">
-          <Field label="Search keywords">
-            <TagInput value={cfg.search.keywords} onChange={(v) => update("search", "keywords", v)} placeholder="react, full stack..." />
-          </Field>
-          <Field label="Your skills" hint="jobs mentioning more of these rank higher">
-            <TagInput value={cfg.search.skills} onChange={(v) => update("search", "skills", v)} placeholder="next.js" />
-          </Field>
-          <Field label="Cities">
-            <TagInput value={cfg.search.locations} onChange={(v) => update("search", "locations", v)} placeholder="Jaipur" />
-          </Field>
-          <Grid>
-            <Field label="Title must include one of">
-              <TagInput value={cfg.search.title_must_include} onChange={(v) => update("search", "title_must_include", v)} />
-            </Field>
-            <Field label="Skip titles containing">
-              <TagInput value={cfg.search.title_exclude} onChange={(v) => update("search", "title_exclude", v)} tone="bad" />
-            </Field>
-          </Grid>
-          <Grid>
-            <Field label="Only jobs posted in the last" hint="days">
-              <TextInput type="number" value={cfg.search.max_job_age_days} onChange={(v) => update("search", "max_job_age_days", Number(v))} />
-            </Field>
-            <div className="flex flex-col justify-end gap-3 pb-2">
-              <Switch label="Include remote jobs" checked={cfg.search.remote_ok} onChange={(v) => update("search", "remote_ok", v)} />
+          <Section icon={<User />} title="Profile" desc="Used by the AI to judge fit and write in your voice.">
+            <Grid>
+              <Field label="Full name">
+                <TextInput value={cfg.profile.name} onChange={(v) => update("profile", "name", v)} />
+              </Field>
+              <Field label="Experience" hint="years">
+                <TextInput
+                  type="number"
+                  value={cfg.profile.experience_years ?? ""}
+                  placeholder="Not set (AI reads it from your resume)"
+                  onChange={(v) => update("profile", "experience_years", v === "" ? null : Number(v))}
+                />
+              </Field>
+              <Field label="Minimum salary" hint="LPA">
+                <TextInput
+                  type="number"
+                  value={cfg.profile.min_salary_lpa ?? ""}
+                  placeholder="Not set"
+                  onChange={(v) => update("profile", "min_salary_lpa", v === "" ? null : Number(v))}
+                />
+              </Field>
+              <Field label="Notes for the AI">
+                <TextInput value={cfg.profile.notes ?? ""} onChange={(v) => update("profile", "notes", v)} placeholder="e.g. open to relocation" />
+              </Field>
+            </Grid>
+            <div className="mt-6 border-t border-border pt-5">
+              <p className="text-sm font-semibold">For referrals</p>
+              <p className="mb-4 text-sm text-muted">
+                On each job, JobPilot looks for alumni from your college and ex-colleagues who work there now.
+              </p>
+              <Grid>
+                <Field label="Your colleges">
+                  <TagInput
+                    value={cfg.profile.colleges ?? []}
+                    onChange={(v) => update("profile", "colleges", v.slice(0, 5))}
+                    placeholder="e.g. IIT Delhi"
+                  />
+                  <SuggestColleges
+                    current={cfg.profile.colleges ?? []}
+                    onAdd={(names) => update("profile", "colleges", [...(cfg.profile.colleges ?? []), ...names].slice(0, 5))}
+                  />
+                </Field>
+                <Field label="Past companies">
+                  <TagInput
+                    value={cfg.profile.past_companies ?? []}
+                    onChange={(v) => update("profile", "past_companies", v.slice(0, 5))}
+                    placeholder="e.g. Infosys"
+                  />
+                </Field>
+              </Grid>
+            </div>
+          </Section>
+        </div>
+      )}
+
+      {tab === "search" && (
+        <div className="space-y-6">
+          {cfg.search.keywords.length === 0 && cfg.search.skills.length === 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-border bg-surface p-4 sm:p-5">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">Your search is empty</p>
+                <p className="mt-0.5 text-sm text-muted">
+                  Upload your resume and JobPilot fills your role, skills and experience from it. Or type them below.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab("profile")}
+                className="focus-ring btn-press btn-press-fill inline-flex h-10 items-center rounded-xl px-4 text-sm font-bold"
+              >
+                Upload resume
+              </button>
+            </div>
+          )}
+          <Section icon={<Search />} title="What to search" desc="Type and press Enter to add. Click × to remove.">
+            <div className="space-y-5">
+              <Field label="Search keywords">
+                <TagInput value={cfg.search.keywords} onChange={(v) => update("search", "keywords", v)} placeholder="e.g. frontend developer" />
+              </Field>
+              <Field label="Your skills" hint="jobs mentioning more of these rank higher">
+                <TagInput value={cfg.search.skills} onChange={(v) => update("search", "skills", v)} placeholder="e.g. react, sql, excel" />
+              </Field>
+              <Field label="Cities">
+                <TagInput value={cfg.search.locations} onChange={(v) => update("search", "locations", v)} placeholder="e.g. Jaipur (empty = anywhere)" />
+              </Field>
+              <Grid>
+                <Field label="Title must include one of" hint="leave empty to use your keywords">
+                  <TagInput value={cfg.search.title_must_include} onChange={(v) => update("search", "title_must_include", v)} placeholder="e.g. developer, analyst" />
+                </Field>
+                <Field label="Skip titles containing">
+                  <TagInput value={cfg.search.title_exclude} onChange={(v) => update("search", "title_exclude", v)} tone="bad" />
+                </Field>
+              </Grid>
+              <Grid>
+                <Field label="Only jobs posted in the last" hint="days">
+                  <TextInput type="number" value={cfg.search.max_job_age_days} onChange={(v) => update("search", "max_job_age_days", Number(v))} />
+                </Field>
+                <div className="flex flex-col justify-end gap-3 pb-2">
+                  <Switch label="Include remote jobs" checked={cfg.search.remote_ok} onChange={(v) => update("search", "remote_ok", v)} />
+                  <Switch
+                    label="Hide jobs above my experience"
+                    checked={cfg.search.seniority_filter ?? true}
+                    onChange={(v) => update("search", "seniority_filter", v)}
+                  />
+                </div>
+              </Grid>
+              {(cfg.search.seniority_filter ?? true) && cfg.profile.experience_years == null && (
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  Add your years of experience under Profile &amp; Resume so Senior and Staff roles can be filtered accurately.
+                </p>
+              )}
+            </div>
+          </Section>
+
+          <Section icon={<AlarmClock />} title="Daily search" desc="Your agent searches automatically every morning.">
+            <div className="space-y-4">
               <Switch
-                label="Hide jobs above my experience"
-                checked={cfg.search.seniority_filter ?? true}
-                onChange={(v) => update("search", "seniority_filter", v)}
+                label="Search for new jobs every morning"
+                checked={cfg.schedule?.daily_run ?? true}
+                onChange={(v) => setSchedule("daily_run", v)}
+              />
+              <Switch
+                label="Email me when it finds good new matches"
+                checked={cfg.schedule?.email_digest ?? true}
+                onChange={(v) => setSchedule("email_digest", v)}
+              />
+              <p className="text-xs text-muted">Accounts not opened for 14 days are paused automatically until you log in again.</p>
+            </div>
+          </Section>
+
+          <Card>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="text-[15px] font-semibold">Where JobPilot searches</h2>
+                <p className="mt-1 text-sm text-muted">
+                  Active: {enabledRemoteCount} remote boards, {enabledCityCount} city job sources, and {companyCount} company career pages.
+                </p>
+              </div>
+              <Button variant="secondary" size="sm" onClick={() => setTab("advanced")}>
+                Customize sources
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {tab === "billing" && (
+        <div id="billing" className="space-y-6">
+          <PlanCard />
+          <UsageCard stats={stats} onGoKeys={() => setTab("advanced")} />
+        </div>
+      )}
+
+      {tab === "advanced" && (
+        <div id="advanced" className="space-y-6">
+          <Section
+            icon={<Database />}
+            title="Job sources"
+            desc="Public job APIs and career pages only. Results are shared and cached across users."
+          >
+            <p className="mb-3 text-xs font-semibold tracking-wide text-muted uppercase">Remote job boards</p>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <SourceToggle name="Remotive" desc="Remote jobs" checked={cfg.sources.remotive} onChange={(v) => update("sources", "remotive", v)} />
+              <SourceToggle name="RemoteOK" desc="Remote tech jobs" checked={!!cfg.sources.remoteok} onChange={(v) => update("sources", "remoteok", v)} />
+              <SourceToggle name="Jobicy" desc="Remote jobs" checked={!!cfg.sources.jobicy} onChange={(v) => update("sources", "jobicy", v)} />
+              <SourceToggle name="Himalayas" desc="Remote jobs, many open to India" checked={!!cfg.sources.himalayas} onChange={(v) => update("sources", "himalayas", v)} />
+              <SourceToggle name="We Work Remotely" desc="Remote developer jobs" checked={!!cfg.sources.weworkremotely} onChange={(v) => update("sources", "weworkremotely", v)} />
+              <SourceToggle name="Arbeitnow" desc="Mostly Europe" checked={!!cfg.sources.arbeitnow} onChange={(v) => update("sources", "arbeitnow", v)} />
+            </div>
+            {!cfg.search.remote_ok && (
+              <p className="mt-2 text-xs text-muted">Remote boards are skipped while &quot;Include remote jobs&quot; is off.</p>
+            )}
+
+            <p className="mt-6 mb-3 text-xs font-semibold tracking-wide text-muted uppercase">Jobs in your cities</p>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <SourceToggle
+                name="Adzuna"
+                desc="India city jobs (your keys or the platform's)"
+                checked={cfg.sources.adzuna.enabled}
+                onChange={(v) => update("sources", "adzuna", { ...cfg.sources.adzuna, enabled: v })}
+              />
+              <SourceToggle name="Jooble" desc="Aggregator (broad India results)" checked={!!cfg.sources.jooble} onChange={(v) => update("sources", "jooble", v)} />
+              <SourceToggle
+                name="Google Jobs"
+                desc="LinkedIn, Indeed, Glassdoor & more via Google for Jobs"
+                checked={!!cfg.sources.jsearch}
+                onChange={(v) => update("sources", "jsearch", v)}
               />
             </div>
-          </Grid>
-          {(cfg.search.seniority_filter ?? true) && cfg.profile.experience_years == null && (
-            <p className="text-xs text-amber-700 dark:text-amber-400">
-              Add your years of experience under Profile, otherwise Senior and Staff roles can&apos;t be hidden.
-            </p>
-          )}
-        </div>
-      </Section>
+            <p className="mt-2 text-xs text-muted">Jooble and Google Jobs run only when the admin has added platform keys.</p>
 
-      <Section
-        icon={<Database />}
-        title="Job sources"
-        desc="Public job APIs only, no scraping. Results are shared and cached, so searches stay fast."
-      >
-        <p className="mb-3 text-xs font-semibold tracking-wide text-muted uppercase">Remote job boards</p>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <SourceToggle name="Remotive" desc="Remote jobs" checked={cfg.sources.remotive} onChange={(v) => update("sources", "remotive", v)} />
-          <SourceToggle name="RemoteOK" desc="Remote tech jobs" checked={!!cfg.sources.remoteok} onChange={(v) => update("sources", "remoteok", v)} />
-          <SourceToggle name="Jobicy" desc="Remote jobs" checked={!!cfg.sources.jobicy} onChange={(v) => update("sources", "jobicy", v)} />
-          <SourceToggle name="Himalayas" desc="Remote jobs, many open to India" checked={!!cfg.sources.himalayas} onChange={(v) => update("sources", "himalayas", v)} />
-          <SourceToggle name="We Work Remotely" desc="Remote developer jobs" checked={!!cfg.sources.weworkremotely} onChange={(v) => update("sources", "weworkremotely", v)} />
-          <SourceToggle name="Arbeitnow" desc="Mostly Europe" checked={!!cfg.sources.arbeitnow} onChange={(v) => update("sources", "arbeitnow", v)} />
-        </div>
-        {!cfg.search.remote_ok && (
-          <p className="mt-2 text-xs text-muted">Remote boards are skipped while &quot;Include remote jobs&quot; is off.</p>
-        )}
+            <p className="mt-6 mb-3 text-xs font-semibold tracking-wide text-muted uppercase">Company career pages</p>
+            <SourceToggle
+              name={`Built-in company list${companies ? ` (${companies.count} companies)` : ""}`}
+              desc={
+                companies
+                  ? `Career pages with open roles in India: ${companies.companies.join(", ")}`
+                  : "Loading the list..."
+              }
+              checked={!!cfg.sources.company_list}
+              onChange={(v) => update("sources", "company_list", v)}
+            />
+            <Grid className="mt-5">
+              <Field label="Greenhouse boards" hint="boards.greenhouse.io/<name>">
+                <TagInput value={cfg.sources.greenhouse_companies} onChange={(v) => update("sources", "greenhouse_companies", v)} placeholder="company-name" />
+              </Field>
+              <Field label="Lever boards" hint="jobs.lever.co/<name>">
+                <TagInput value={cfg.sources.lever_companies} onChange={(v) => update("sources", "lever_companies", v)} placeholder="company-name" />
+              </Field>
+              <Field label="Ashby boards" hint="jobs.ashbyhq.com/<name>">
+                <TagInput value={cfg.sources.ashby_companies ?? []} onChange={(v) => update("sources", "ashby_companies", v)} placeholder="company-name" />
+              </Field>
+              <Field label="Recruitee boards" hint="<name>.recruitee.com">
+                <TagInput value={cfg.sources.recruitee_companies ?? []} onChange={(v) => update("sources", "recruitee_companies", v)} placeholder="company-name" />
+              </Field>
+            </Grid>
+          </Section>
 
-        <p className="mt-6 mb-3 text-xs font-semibold tracking-wide text-muted uppercase">Jobs in your cities</p>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <SourceToggle
-            name="Adzuna"
-            desc="India city jobs (your keys or the platform's)"
-            checked={cfg.sources.adzuna.enabled}
-            onChange={(v) => update("sources", "adzuna", { ...cfg.sources.adzuna, enabled: v })}
-          />
-          <SourceToggle name="Jooble" desc="Aggregator. Weak for Indian city searches: most results only say India, so the city filter drops them" checked={!!cfg.sources.jooble} onChange={(v) => update("sources", "jooble", v)} />
-          <SourceToggle
-            name="Google Jobs"
-            desc="LinkedIn, Indeed, Glassdoor & more via Google for Jobs"
-            checked={!!cfg.sources.jsearch}
-            onChange={(v) => update("sources", "jsearch", v)}
-          />
-        </div>
-        <p className="mt-2 text-xs text-muted">Jooble and Google Jobs run only when the admin has added their keys.</p>
-
-        <p className="mt-6 mb-3 text-xs font-semibold tracking-wide text-muted uppercase">Company career pages</p>
-        <SourceToggle
-          name={`Built-in company list${companies ? ` (${companies.count} companies)` : ""}`}
-          desc={
-            companies
-              ? `Career pages that had open roles in India when the list was made: ${companies.companies.join(", ")}`
-              : "Loading the list..."
-          }
-          checked={!!cfg.sources.company_list}
-          onChange={(v) => update("sources", "company_list", v)}
-        />
-        <Grid className="mt-5">
-          <Field label="Greenhouse boards" hint="boards.greenhouse.io/<name>">
-            <TagInput value={cfg.sources.greenhouse_companies} onChange={(v) => update("sources", "greenhouse_companies", v)} placeholder="company-name" />
-          </Field>
-          <Field label="Lever boards" hint="jobs.lever.co/<name>">
-            <TagInput value={cfg.sources.lever_companies} onChange={(v) => update("sources", "lever_companies", v)} placeholder="company-name" />
-          </Field>
-          <Field label="Ashby boards" hint="jobs.ashbyhq.com/<name>">
-            <TagInput value={cfg.sources.ashby_companies ?? []} onChange={(v) => update("sources", "ashby_companies", v)} placeholder="company-name" />
-          </Field>
-          <Field label="Recruitee boards" hint="<name>.recruitee.com">
-            <TagInput value={cfg.sources.recruitee_companies ?? []} onChange={(v) => update("sources", "recruitee_companies", v)} placeholder="company-name" />
-          </Field>
-        </Grid>
-      </Section>
-
-      <Section icon={<AlarmClock />} title="Daily search" desc="Your agent searches automatically every morning.">
-        <div className="space-y-4">
-          <Switch
-            label="Search for new jobs every morning"
-            checked={cfg.schedule?.daily_run ?? true}
-            onChange={(v) => setSchedule("daily_run", v)}
-          />
-          <Switch
-            label="Email me when it finds good new matches"
-            checked={cfg.schedule?.email_digest ?? true}
-            onChange={(v) => setSchedule("email_digest", v)}
-          />
-          <p className="text-xs text-muted">Accounts not opened for 14 days are paused automatically until you log in again.</p>
-        </div>
-      </Section>
-
-      {/* Technical options most people never need: own API keys, AI model choice, per-run limits. */}
-      <details
-        id="advanced"
-        open={advanced}
-        onToggle={(e) => setAdvanced((e.target as HTMLDetailsElement).open)}
-        className="group rounded-2xl border border-border"
-      >
-        <summary className="focus-ring flex cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-5 py-4 sm:px-6">
-          <span>
-            <span className="block text-[15px] font-semibold">Advanced</span>
-            <span className="block text-sm text-muted">Your own AI keys, AI model choice and cost limits. Optional.</span>
-          </span>
-          <ChevronDown className="h-4 w-4 shrink-0 text-muted transition group-open:rotate-180" />
-        </summary>
-        <div className="space-y-6 p-3 pt-0 sm:p-4 sm:pt-0">
           <ApiKeysCard />
-        <Section icon={<Bot />} title="AI provider & model" desc="Choose who runs the AI. Every run shows its exact cost.">
-          <div className="space-y-5">
-            <ProviderPicker value={cfg.ai.provider ?? "gemini"} onChange={(v) => update("ai", "provider", v)} />
-            {(cfg.ai.provider ?? "gemini") === "gemini" ? (
-              <GeminiModels
-                scoring={cfg.ai.gemini_scoring_model ?? ""}
-                writing={cfg.ai.gemini_writing_model ?? ""}
-                onScoring={(v) => update("ai", "gemini_scoring_model", v)}
-                onWriting={(v) => update("ai", "gemini_writing_model", v)}
-              />
-            ) : (
-              <>
-                <p className="text-xs text-muted">Prices per 1M tokens (input / output).</p>
-                <Field label="Model for scoring jobs">
-                  <ModelPicker value={cfg.ai.scoring_model} onChange={(v) => update("ai", "scoring_model", v)} />
-                </Field>
-                <Field label="Model for cover letters">
-                  <ModelPicker value={cfg.ai.writing_model} onChange={(v) => update("ai", "writing_model", v)} />
-                </Field>
-              </>
-            )}
-          </div>
-        </Section>
 
-        <Section icon={<Settings2 />} title="Cost limits" desc="Lower numbers mean fewer AI calls per run.">
-          <Grid>
-            <Field label="Max jobs AI scores per run">
-              <TextInput type="number" value={cfg.ai.max_jobs_to_score_per_run} onChange={(v) => update("ai", "max_jobs_to_score_per_run", Number(v))} />
-            </Field>
-            <Field label="Min skill matches before AI looks">
-              <TextInput type="number" value={cfg.ai.min_skill_matches} onChange={(v) => update("ai", "min_skill_matches", Number(v))} />
-            </Field>
-            <Field label="Show jobs scoring at least">
-              <TextInput type="number" value={cfg.ai.show_min_score} onChange={(v) => update("ai", "show_min_score", Number(v))} />
-            </Field>
-            <Field label="Max job description length" hint="characters">
-              <TextInput type="number" value={cfg.ai.max_description_chars} onChange={(v) => update("ai", "max_description_chars", Number(v))} />
-            </Field>
-          </Grid>
-        </Section>
+          <Section icon={<Bot />} title="AI provider & model" desc="Choose who runs the AI. Every run shows its exact cost.">
+            <div className="space-y-5">
+              <ProviderPicker value={cfg.ai.provider ?? "gemini"} onChange={(v) => update("ai", "provider", v)} />
+              {(cfg.ai.provider ?? "gemini") === "gemini" ? (
+                <GeminiModels
+                  scoring={cfg.ai.gemini_scoring_model ?? ""}
+                  writing={cfg.ai.gemini_writing_model ?? ""}
+                  onScoring={(v) => update("ai", "gemini_scoring_model", v)}
+                  onWriting={(v) => update("ai", "gemini_writing_model", v)}
+                />
+              ) : (
+                <>
+                  <p className="text-xs text-muted">Prices per 1M tokens (input / output).</p>
+                  <Field label="Model for scoring jobs">
+                    <ModelPicker value={cfg.ai.scoring_model} onChange={(v) => update("ai", "scoring_model", v)} />
+                  </Field>
+                  <Field label="Model for cover letters">
+                    <ModelPicker value={cfg.ai.writing_model} onChange={(v) => update("ai", "writing_model", v)} />
+                  </Field>
+                </>
+              )}
+            </div>
+          </Section>
+
+          <Section icon={<Settings2 />} title="Cost limits" desc="Lower numbers mean fewer AI calls per run.">
+            <Grid>
+              <Field label="Max jobs AI scores per run">
+                <TextInput type="number" value={cfg.ai.max_jobs_to_score_per_run} onChange={(v) => update("ai", "max_jobs_to_score_per_run", Number(v))} />
+              </Field>
+              <Field label="Min skill matches before AI looks">
+                <TextInput type="number" value={cfg.ai.min_skill_matches} onChange={(v) => update("ai", "min_skill_matches", Number(v))} />
+              </Field>
+              <Field label="Show jobs scoring at least">
+                <TextInput type="number" value={cfg.ai.show_min_score} onChange={(v) => update("ai", "show_min_score", Number(v))} />
+              </Field>
+              <Field label="Max job description length" hint="characters">
+                <TextInput type="number" value={cfg.ai.max_description_chars} onChange={(v) => update("ai", "max_description_chars", Number(v))} />
+              </Field>
+            </Grid>
+          </Section>
+
+          <AccountDataCard />
         </div>
-      </details>
-
-      <AccountDataCard />
+      )}
 
       {/* sticky save bar */}
       <div
@@ -360,13 +455,77 @@ export default function SettingsPage() {
   );
 }
 
+function UsageCard({ stats, onGoKeys }: { stats: Stats | null; onGoKeys: () => void }) {
+  if (!stats) return <Skeleton className="h-36 !rounded-2xl" />;
+  const lim = stats.limits;
+  const billingLabel =
+    stats.ai_billing === "own"
+      ? "Your own API key (unlimited)"
+      : stats.ai_billing === "platform"
+        ? "Included with your account"
+        : "Not configured yet";
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-[15px] font-semibold">AI allowance &amp; usage</h2>
+          <p className="mt-1 text-sm text-muted">Billing mode: {billingLabel}</p>
+        </div>
+        <Button variant="secondary" size="sm" onClick={onGoKeys}>
+          Manage API keys
+        </Button>
+      </div>
+
+      {lim.applies ? (
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <QuotaBar label="AI job searches today" used={lim.runs_today} limit={lim.run_limit} />
+          <QuotaBar label="AI resumes & letters today" used={lim.kits_today} limit={lim.kit_limit} />
+        </div>
+      ) : (
+        <p className="mt-4 text-sm text-muted">
+          {stats.ai_billing === "own"
+            ? "You're using your own API key, so daily platform limits don't apply."
+            : stats.ai_blocked_reason ?? "No daily limits apply to your account."}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function QuotaBar({ label, used, limit }: { label: string; used: number; limit: number }) {
+  const pct = Math.min(100, (used / Math.max(1, limit)) * 100);
+  return (
+    <div className="rounded-xl border border-border p-4">
+      <div className="flex items-center justify-between text-sm">
+        <span className="text-muted">{label}</span>
+        <span className="font-semibold tabular-nums">
+          {used} / {limit}
+        </span>
+      </div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface-2">
+        <div className="gradient-accent h-full rounded-full transition-all" style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ pieces */
 type Personalized = Awaited<ReturnType<typeof api.uploadResume>>["personalized"];
 
-function ResumeCard({ onUploaded }: { onUploaded?: (personalized: Personalized) => void }) {
+function ResumeCard({
+  refreshKey = 0,
+  onUploaded,
+}: {
+  refreshKey?: number;
+  onUploaded?: (personalized: Personalized) => void;
+}) {
   const [status, setStatus] = useState<{ found: boolean; name: string | null } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [drag, setDrag] = useState(false);
+  const [editingText, setEditingText] = useState(false);
+  const [resumeText, setResumeText] = useState("");
+  const [savingText, setSavingText] = useState(false);
   const [info, setInfo] = useState<{ name: string; chars: number; preview: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
@@ -374,9 +533,12 @@ function ResumeCard({ onUploaded }: { onUploaded?: (personalized: Personalized) 
   useEffect(() => {
     api
       .resume()
-      .then((r) => setStatus({ found: r.characters > 0, name: r.name }))
+      .then((r) => {
+        setStatus({ found: r.characters > 0, name: r.name });
+        setResumeText(r.text || "");
+      })
       .catch(() => {});
-  }, []);
+  }, [refreshKey]);
 
   async function upload(file: File) {
     setUploading(true);
@@ -384,6 +546,7 @@ function ResumeCard({ onUploaded }: { onUploaded?: (personalized: Personalized) 
       const r = await api.uploadResume(file);
       setInfo({ name: r.saved_as, chars: r.characters, preview: r.preview });
       setStatus({ found: true, name: r.saved_as });
+      setEditingText(false);
       if (!r.personalized) toast("Resume uploaded");
       onUploaded?.(r.personalized);
     } catch (e) {
@@ -393,46 +556,91 @@ function ResumeCard({ onUploaded }: { onUploaded?: (personalized: Personalized) 
     }
   }
 
+  async function saveText() {
+    if (resumeText.trim().length < 50) {
+      toast("Resume text must be at least 50 characters", "error");
+      return;
+    }
+    setSavingText(true);
+    try {
+      const r = await api.saveResumeText(resumeText);
+      setInfo({ name: r.saved_as, chars: r.characters, preview: r.preview });
+      setStatus({ found: true, name: r.saved_as });
+      setEditingText(false);
+      if (!r.personalized) toast("Resume text saved");
+      onUploaded?.(r.personalized);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Save failed", "error");
+    } finally {
+      setSavingText(false);
+    }
+  }
+
   return (
-    <Section icon={<FileText />} title="Resume" desc="PDF, TXT or MD, up to 5 MB. Only you can see it.">
-      <div
-        onDragOver={(e) => (e.preventDefault(), setDrag(true))}
-        onDragLeave={() => setDrag(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDrag(false);
-          const f = e.dataTransfer.files?.[0];
-          if (f) upload(f);
-        }}
-        onClick={() => inputRef.current?.click()}
-        className={`flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed px-6 py-8 text-center transition ${
-          drag ? "border-accent bg-accent-soft" : "border-border hover:border-accent/50 hover:bg-surface-2"
-        }`}
-      >
-        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent">
-          <CloudUpload className={`h-6 w-6 ${uploading ? "animate-bounce" : ""}`} />
-        </div>
-        <p className="text-sm font-medium">{uploading ? "Uploading..." : "Drop your resume here, or click to browse"}</p>
-        <p className="mt-1 text-xs text-muted">Uploading a new file replaces the current one.</p>
+    <Section icon={<FileText />} title="Resume" desc="Upload a file (PDF, TXT, MD) or edit your master resume text directly.">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         {status && (
-          <span
-            className={`mt-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
-              status.found ? "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300" : "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300"
-            }`}
-          >
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-neutral-500/10 px-3 py-1 text-xs font-medium text-neutral-700 dark:text-neutral-300">
             {status.found ? <Check className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
             {status.found ? `Loaded: ${status.name ?? "resume"}` : "No resume yet"}
           </span>
         )}
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".pdf,.txt,.md"
-          className="hidden"
-          onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
-        />
+        <Button size="sm" variant="secondary" onClick={() => setEditingText((v) => !v)}>
+          {editingText ? "Back to file upload" : status?.found ? "Edit resume text" : "Paste resume text"}
+        </Button>
       </div>
-      {info && (
+
+      {editingText ? (
+        <div className="space-y-3">
+          <textarea
+            value={resumeText}
+            onChange={(e) => setResumeText(e.target.value)}
+            rows={12}
+            placeholder="Paste or edit your master resume text here..."
+            className="focus-ring w-full rounded-xl border border-border bg-background p-3.5 font-mono text-xs leading-relaxed"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-muted">{resumeText.trim().length.toLocaleString()} characters</span>
+            <div className="flex gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setEditingText(false)}>
+                Cancel
+              </Button>
+              <Button size="sm" variant="primary" loading={savingText} onClick={saveText}>
+                Save resume text
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div
+          onDragOver={(e) => (e.preventDefault(), setDrag(true))}
+          onDragLeave={() => setDrag(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDrag(false);
+            const f = e.dataTransfer.files?.[0];
+            if (f) upload(f);
+          }}
+          onClick={() => inputRef.current?.click()}
+          className={`flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed px-6 py-8 text-center transition ${
+            drag ? "border-accent bg-accent-soft" : "border-border hover:border-accent/50 hover:bg-surface-2"
+          }`}
+        >
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent">
+            <CloudUpload className={`h-6 w-6 ${uploading ? "animate-bounce" : ""}`} />
+          </div>
+          <p className="text-sm font-medium">{uploading ? "Uploading..." : "Drop your resume here, or click to browse"}</p>
+          <p className="mt-1 text-xs text-muted">Uploading a new file replaces the current one.</p>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".pdf,.txt,.md"
+            className="hidden"
+            onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
+          />
+        </div>
+      )}
+      {info && !editingText && (
         <div className="mt-4 rounded-xl bg-surface-2 p-4">
           <p className="text-xs font-medium text-muted">
             {info.name} · {info.chars.toLocaleString()} characters read

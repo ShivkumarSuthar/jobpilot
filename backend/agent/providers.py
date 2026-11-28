@@ -13,7 +13,18 @@ from .llm import Claude, LLMError
 PROVIDERS = ("claude", "gemini")
 
 # Every on-demand AI document counts toward the same daily allowance.
-AI_DOC_KINDS = ("kit", "resume", "cover_letter", "email", "linkedin_note", "score")  # score: added-by-hand jobs
+AI_DOC_KINDS = (
+    "kit",
+    "resume",
+    "cover_letter",
+    "email",
+    "linkedin_note",
+    "score",
+    "interview_prep",
+    "mock_interview",
+    "resume_review",
+    "social_post",
+)  # score: added-by-hand jobs
 
 NO_AI_MSG = "AI matching isn't available on this site yet. You can add your own free Gemini key in Settings -> Advanced."
 VERIFY_MSG = "Confirm your email address to use the included AI (check your inbox, or resend the link)."

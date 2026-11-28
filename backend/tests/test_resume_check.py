@@ -85,3 +85,29 @@ def test_api(tmp_path, monkeypatch):
     r = c.get("/api/resume/check").json()
     assert r["checks"]["total"] == 9 and "Kubernetes" in r["prompt"]
     assert c.get("/api/stats").json()["top_missing_skills"] == [{"skill": "Kubernetes", "count": 1}]
+
+    from agent.llm import CostTracker
+    from agent.providers import AI
+
+    class FakeLLM:
+        def __init__(self):
+            self.cost = CostTracker()
+
+        def ask(self, **kwargs):
+            return {
+                "scores": [{"area": "ATS readability", "score": 8, "reason": "Clean headings"}],
+                "top_fixes": [{"issue": "Add summary", "current_line": "Missing", "suggested_wording": "React dev with 4y"}],
+                "bullet_rewrites": [{"before": "Worked on UI", "after": "Built React checkout", "ask_metric": "Conversion %?"}],
+                "suggested_summary": "Senior React engineer with 4 years building high-traffic web apps.",
+            }
+
+    monkeypatch.setattr(api, "make_ai", lambda ctx: AI(FakeLLM(), "claude", "m", "m", "own"))
+    rv = c.post("/api/resume/review")
+    assert rv.status_code == 200
+    assert rv.json()["review"]["scores"][0]["score"] == 8
+    assert rv.json()["review"]["bullet_rewrites"][0]["ask_metric"] == "Conversion %?"
+
+    put_res = c.put("/api/resume", json={"text": GOOD.replace("40,000 users", "50,000 users")})
+    assert put_res.status_code == 200
+    assert "50,000 users" in put_res.json()["text"]
+    assert "50,000 users" in c.get("/api/resume").json()["text"]

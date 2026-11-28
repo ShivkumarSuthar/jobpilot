@@ -9,17 +9,44 @@ import { Plus, X } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import type { TailoredResume } from "@/lib/types";
 
-type Props = { resume: TailoredResume; onChange?: (r: TailoredResume) => void };
+export type ResumeTemplate = "classic" | "compact" | "skills";
 
-export function ResumeDocument({ resume: r, onChange }: Props) {
+type Props = { resume: TailoredResume; onChange?: (r: TailoredResume) => void; template?: ResumeTemplate };
+
+export function ResumeDocument({ resume: r, onChange, template = "classic" }: Props) {
   const editable = !!onChange;
   const set = (patch: Partial<TailoredResume>) => onChange?.({ ...r, ...patch });
   const contact = [r.contact.email, r.contact.phone, r.contact.location, ...r.contact.links].filter(Boolean);
+  const compact = template === "compact";
+
+  const summaryBlock = (r.summary || editable) && (
+    <Section title="Summary" compact={compact}>
+      <Text value={r.summary} editable={editable} multiline placeholder="Summary" onSave={(v) => set({ summary: v })} />
+    </Section>
+  );
+
+  const skillsBlock = r.skills.length > 0 && (
+    <Section title="Skills" compact={compact}>
+      <div className="space-y-0.5">
+        {r.skills.map((g, i) => (
+          <div key={i} className="flex gap-1.5">
+            <Text className="shrink-0 font-semibold" value={g.group} editable={editable} placeholder="Group" onSave={(v) => set({ skills: replace(r.skills, i, { ...g, group: v }) })} />
+            <span className="font-semibold">:</span>
+            <Text value={g.items.join(", ")} editable={editable} placeholder="skills, comma separated" onSave={(v) => set({ skills: replace(r.skills, i, { ...g, items: splitBy(v, ",") }) })} />
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
 
   return (
-    <div className="resume-doc mx-auto w-full max-w-[210mm] bg-white px-8 py-9 text-[13px] leading-snug text-neutral-900 sm:px-12">
+    <div
+      className={`resume-doc mx-auto w-full max-w-[210mm] bg-white text-neutral-900 ${
+        compact ? "px-7 py-6 text-[12px] leading-tight sm:px-9" : "px-8 py-9 text-[13px] leading-snug sm:px-12"
+      }`}
+    >
       <header className="text-center">
-        <Text as="h1" className="text-[22px] font-bold tracking-tight" value={r.name} editable={editable} placeholder="Your name" onSave={(v) => set({ name: v })} />
+        <Text as="h1" className={compact ? "text-[20px] font-bold tracking-tight" : "text-[22px] font-bold tracking-tight"} value={r.name} editable={editable} placeholder="Your name" onSave={(v) => set({ name: v })} />
         <Text className="mt-0.5 text-[14px] text-neutral-700" value={r.headline} editable={editable} placeholder="Headline" onSave={(v) => set({ headline: v })} />
         {editable ? (
           <div className="mt-1.5 flex flex-wrap justify-center gap-x-2 text-[12px] text-neutral-600">
@@ -33,24 +60,16 @@ export function ResumeDocument({ resume: r, onChange }: Props) {
         )}
       </header>
 
-      {(r.summary || editable) && (
-        <Section title="Summary">
-          <Text value={r.summary} editable={editable} multiline placeholder="Summary" onSave={(v) => set({ summary: v })} />
-        </Section>
-      )}
-
-      {r.skills.length > 0 && (
-        <Section title="Skills">
-          <div className="space-y-0.5">
-            {r.skills.map((g, i) => (
-              <div key={i} className="flex gap-1.5">
-                <Text className="shrink-0 font-semibold" value={g.group} editable={editable} placeholder="Group" onSave={(v) => set({ skills: replace(r.skills, i, { ...g, group: v }) })} />
-                <span className="font-semibold">:</span>
-                <Text value={g.items.join(", ")} editable={editable} placeholder="skills, comma separated" onSave={(v) => set({ skills: replace(r.skills, i, { ...g, items: splitBy(v, ",") }) })} />
-              </div>
-            ))}
-          </div>
-        </Section>
+      {template === "skills" ? (
+        <>
+          {skillsBlock}
+          {summaryBlock}
+        </>
+      ) : (
+        <>
+          {summaryBlock}
+          {skillsBlock}
+        </>
       )}
 
       {r.experience.length > 0 && (
@@ -139,9 +158,9 @@ export function ResumeDocument({ resume: r, onChange }: Props) {
 }
 
 /* ------------------------------------------------------------------ pieces */
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, compact = false, children }: { title: string; compact?: boolean; children: ReactNode }) {
   return (
-    <section className="mt-4">
+    <section className={compact ? "mt-2.5" : "mt-4"}>
       <h2 className="mb-1.5 border-b border-neutral-300 pb-0.5 text-[12px] font-bold tracking-[0.08em] text-neutral-800 uppercase">
         {title}
       </h2>

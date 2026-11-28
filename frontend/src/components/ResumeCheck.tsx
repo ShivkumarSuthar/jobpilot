@@ -1,19 +1,31 @@
 "use client";
 
-import { Check, ChevronDown, ClipboardCheck, Sparkles, X } from "lucide-react";
+import { Check, ChevronDown, ClipboardCheck, Copy, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import type { ResumeCheckResult } from "@/lib/types";
+import type { ResumeAiReview, ResumeCheckResult } from "@/lib/types";
 import { PromptBlock } from "./InterviewPrep";
-import { Card, Skeleton } from "./ui";
+import { useToast } from "./Toast";
+import { Button, Card, ErrorBox, Skeleton } from "./ui";
 
-/* Base resume check: tailoring can't rescue a weak master resume. Instant free checks + a deep-review
-   prompt for the user's own AI assistant (no AI runs on our side, cost zero). */
-export function ResumeCheck({ refreshKey = 0 }: { refreshKey?: number }) {
+/* Base resume check: instant free checks + built-in AI deep review (scores, fixes, bullet rewrites)
+   and optional external prompt export. */
+export function ResumeCheck({
+  refreshKey = 0,
+  onResumeUpdated,
+}: {
+  refreshKey?: number;
+  onResumeUpdated?: () => void;
+}) {
   const [data, setData] = useState<ResumeCheckResult | null>(null);
   const [missing, setMissing] = useState(false);
   const [open, setOpen] = useState(false);
+  const [review, setReview] = useState<ResumeAiReview | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [applying, setApplying] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const toast = useToast();
 
   useEffect(() => {
     api
@@ -22,12 +34,57 @@ export function ResumeCheck({ refreshKey = 0 }: { refreshKey?: number }) {
       .catch(() => setMissing(true));
   }, [refreshKey]);
 
-  if (missing) return null; // no resume yet: the upload card says so
+  async function runReview() {
+    setReviewing(true);
+    setReviewError(null);
+    try {
+      const res = await api.resumeReview();
+      setReview(res.review);
+      toast("AI resume review complete");
+    } catch (e) {
+      setReviewError(e instanceof Error ? e.message : "Couldn't run AI review");
+    } finally {
+      setReviewing(false);
+    }
+  }
+
+  function copyText(t: string, label: string) {
+    navigator.clipboard.writeText(t).then(
+      () => toast(`${label} copied`),
+      () => toast("Couldn't copy", "error"),
+    );
+  }
+
+  async function applyToResume(key: string, before: string, after: string) {
+    setApplying(key);
+    try {
+      const r = await api.resume();
+      const current = r.text || "";
+      let next = current;
+      if (before && current.includes(before)) {
+        next = current.replace(before, after);
+      } else if (key === "summary") {
+        next = `Summary\n${after}\n\n${current}`;
+      } else {
+        toast("Exact line not found in resume text — copied instead so you can paste it.", "info");
+        copyText(after, "Suggested wording");
+        return;
+      }
+      await api.saveResumeText(next);
+      toast("Applied directly to your master resume");
+      onResumeUpdated?.();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not update resume", "error");
+    } finally {
+      setApplying(null);
+    }
+  }
+
+  if (missing) return null;
   const c = data?.checks;
 
   return (
     <Card>
-      {/* Collapsed to one fixed-height row by default: the page doesn't jump when the check loads. */}
       <button
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
@@ -37,9 +94,11 @@ export function ResumeCheck({ refreshKey = 0 }: { refreshKey?: number }) {
           <ClipboardCheck className="h-4 w-4" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-semibold">Check your resume</span>
+          <span className="block text-[15px] font-semibold">Check &amp; review your resume</span>
           <span className="block truncate text-sm text-muted">
-            {c ? `${c.passed} of ${c.total} checks passed. ${c.passed < c.total ? "See what to fix" : "Looks good"}, plus a free deep review.` : "Checking..."}
+            {c
+              ? `${c.passed} of ${c.total} quick checks passed. ${c.passed < c.total ? "See what to fix" : "Looks good"} + AI deep review.`
+              : "Checking..."}
           </span>
         </span>
         <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition ${open ? "rotate-180" : ""}`} />
@@ -48,10 +107,7 @@ export function ResumeCheck({ refreshKey = 0 }: { refreshKey?: number }) {
       {!open ? null : !c ? (
         <Skeleton className="mt-4 h-40" />
       ) : (
-        <>
-          <p className="mt-4 mb-4 text-sm text-muted">
-            Every tailored resume starts from this one. Fix these once and every application gets better.
-          </p>
+        <div className="mt-4 space-y-5 border-t border-border pt-4">
           <ul className="space-y-2.5">
             {c.items.map((i) => (
               <li key={i.id} className="flex items-start gap-2.5 text-sm">
@@ -69,41 +125,147 @@ export function ResumeCheck({ refreshKey = 0 }: { refreshKey?: number }) {
               </li>
             ))}
           </ul>
-          {(c.examples.weak.length > 0 || c.examples.no_numbers.length > 0) && (
-            <div className="mt-4 rounded-xl bg-surface-2 p-4 text-xs">
-              <p className="mb-1.5 font-semibold">Points to improve first</p>
-              <ul className="list-disc space-y-1 pl-4 text-muted">
-                {[...c.examples.weak, ...c.examples.no_numbers.filter((x) => !c.examples.weak.includes(x))]
-                  .slice(0, 4)
-                  .map((x) => (
-                    <li key={x} className="line-clamp-2">
-                      {x}
-                    </li>
-                  ))}
-              </ul>
-            </div>
-          )}
-          <p className="mt-3 text-sm">
+
+          <p className="text-sm">
             <Link href="/score" className="font-semibold underline">
               See your market score
             </Link>{" "}
-            <span className="text-muted">: how your skills compare with what jobs like yours ask for.</span>
+            <span className="text-muted">— how your skills compare with recent jobs.</span>
           </p>
-          <p className="mt-3 text-xs text-muted">
-            These are quick text checks. For a real review (scores, rewritten points, a summary for your target roles),
-            use the prompt below.
-          </p>
-          <div className="mt-4">
-            <PromptBlock
-              step={1}
-              icon={<Sparkles className="h-4 w-4" />}
-              title="Deep review with your AI assistant (free)"
-              body="Your resume, target roles and the skills real job posts asked for are already inside. The assistant gives scores, the 10 most important fixes and rewritten points, and asks you for numbers instead of making them up."
-              note="You paste it yourself; JobPilot sends nothing anywhere."
-              prompt={data!.prompt}
-            />
+
+          {/* In-app AI Deep Review */}
+          <div className="rounded-2xl border border-border bg-surface-2/40 p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold">AI deep resume review</h3>
+                <p className="text-xs text-muted">
+                  Scores ATS readability, impact, relevance, and clarity, then rewrites weak bullets without inventing facts.
+                </p>
+              </div>
+              <Button variant="primary" size="sm" loading={reviewing} onClick={runReview}>
+                <Sparkles className="h-3.5 w-3.5" /> {review ? "Run again" : "Run AI review"}
+              </Button>
+            </div>
+
+            <ErrorBox message={reviewError} />
+
+            {review && (
+              <div className="space-y-5 pt-2">
+                {review.scores.length > 0 && (
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {review.scores.map((s) => (
+                      <div key={s.area} className="rounded-xl border border-border bg-surface p-3.5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-xs font-medium text-muted">{s.area}</span>
+                          <span className="text-lg font-bold tabular-nums">{s.score}/10</span>
+                        </div>
+                        <p className="mt-1.5 text-xs leading-relaxed text-muted">{s.reason}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {review.suggested_summary && (
+                  <div className="rounded-xl border border-border bg-surface p-4">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold uppercase text-muted">Suggested top summary</span>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={applying === "summary"}
+                          onClick={() => applyToResume("summary", "", review.suggested_summary)}
+                        >
+                          <Check className="h-3.5 w-3.5" /> Add to resume
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => copyText(review.suggested_summary, "Summary")}>
+                          <Copy className="h-3.5 w-3.5" /> Copy
+                        </Button>
+                      </div>
+                    </div>
+                    <p className="text-sm leading-relaxed">{review.suggested_summary}</p>
+                  </div>
+                )}
+
+                {review.top_fixes.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase text-muted">Top prioritized fixes</p>
+                    <div className="divide-y divide-border rounded-xl border border-border bg-surface">
+                      {review.top_fixes.map((f, i) => (
+                        <div key={i} className="p-3.5 text-xs space-y-1.5">
+                          <p className="text-sm font-semibold">{f.issue}</p>
+                          {f.current_line && (
+                            <p className="text-muted">
+                              <b>Current:</b> {f.current_line}
+                            </p>
+                          )}
+                          <p>
+                            <b>Suggested:</b> {f.suggested_wording}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {review.bullet_rewrites.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase text-muted">Stronger bullet rewrites</p>
+                    <div className="space-y-2.5">
+                      {review.bullet_rewrites.map((b, i) => (
+                        <div key={i} className="rounded-xl border border-border bg-surface p-3.5 text-xs space-y-2">
+                          <p className="text-muted line-through">{b.before}</p>
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <p className="min-w-0 flex-1 text-sm font-medium leading-relaxed">{b.after}</p>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                loading={applying === `b-${i}`}
+                                onClick={() => applyToResume(`b-${i}`, b.before, b.after)}
+                              >
+                                Apply
+                              </Button>
+                              <button
+                                type="button"
+                                onClick={() => copyText(b.after, "Bullet")}
+                                className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
+                                aria-label="Copy bullet"
+                              >
+                                <Copy className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          {b.ask_metric && (
+                            <p className="text-muted">
+                              <b className="text-foreground">Add a metric if you know it:</b> {b.ask_metric}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-        </>
+
+          <details className="rounded-xl border border-border">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-xs font-medium text-muted hover:text-foreground">
+              <span>Or copy deep-review prompt for ChatGPT / Gemini (optional)</span>
+              <ChevronDown className="h-3.5 w-3.5" />
+            </summary>
+            <div className="border-t border-border p-3">
+              <PromptBlock
+                step={1}
+                icon={<Sparkles className="h-4 w-4" />}
+                title="Deep review prompt"
+                body="Paste into any external AI assistant if you prefer."
+                prompt={data!.prompt}
+              />
+            </div>
+          </details>
+        </div>
       )}
     </Card>
   );

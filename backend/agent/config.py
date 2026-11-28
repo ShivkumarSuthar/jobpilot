@@ -18,7 +18,7 @@ class ConfigError(Exception):
 
 REQUIRED = {
     "profile": [],
-    "search": ["keywords", "title_must_include", "skills"],
+    "search": [],
     "sources": [],
     "ai": ["scoring_model", "writing_model"],
 }
@@ -41,6 +41,8 @@ BOARD_LISTS = ("greenhouse_companies", "lever_companies", "ashby_companies", "re
 ALLOWED_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}
 PROVIDERS = ("claude", "gemini")
 GEMINI_MODEL_RE = re.compile(r"^gemini-[a-z0-9.\-]{1,60}$")
+
+GENERIC_TITLES = ["software engineer", "software developer", "developer", "engineer"]
 
 MAX_CONNECTIONS = 5  # colleges / past companies used by the referral finder
 
@@ -113,6 +115,16 @@ def validate_config(cfg: dict) -> dict:
         src[k] = [x.strip() for x in val if x.strip()]
     sched = cfg.get("schedule") if isinstance(cfg.get("schedule"), dict) else {}
     cfg["schedule"] = {k: bool(sched.get(k, v)) for k, v in SCHEDULE_DEFAULTS.items()}
+    search = cfg["search"]
+    for k in ("keywords", "locations", "skills", "title_must_include", "title_exclude"):
+        val = search.get(k) or []
+        if not isinstance(val, list) or not all(isinstance(x, str) for x in val):
+            raise ConfigError(f"'search.{k}' must be a list")
+        search[k] = list(dict.fromkeys(x.strip() for x in val if x.strip()))
+    # No role yet is allowed (a new user saving their name before adding a resume); searches wait for one
+    # (see search_ready).
+    if search["keywords"] and not search["title_must_include"]:  # only a role given: accept titles naming it + generic ones
+        search["title_must_include"] = list(dict.fromkeys([*(k.lower() for k in search["keywords"]), *GENERIC_TITLES]))
     # Hide jobs above the user's experience (title level and "X+ years"); needs profile.experience_years.
     cfg["search"]["seniority_filter"] = bool(cfg["search"].get("seniority_filter", True))
     if not isinstance(src.get("adzuna"), dict):
@@ -136,6 +148,27 @@ def fill_defaults(cfg: dict) -> dict:
     for k in ("colleges", "past_companies"):
         cfg.setdefault("profile", {}).setdefault(k, [])
     return cfg
+
+
+# The template's search values (React developer in Bangalore...) only exist so the starter config validates.
+# Until the user saves their own search or a resume fills it, these stay empty so Settings never shows someone
+# else's role, skills and cities as if they were theirs.
+PERSONAL_SEARCH = ("keywords", "locations", "skills", "title_must_include", "title_exclude")
+
+
+def blank_template_search(cfg: dict) -> dict:
+    meta = cfg.get("meta") if isinstance(cfg.get("meta"), dict) else {}
+    if not meta.get("search_reviewed") and not meta.get("from_resume"):
+        search = cfg.setdefault("search", {})
+        for k in PERSONAL_SEARCH:
+            search[k] = []
+    return cfg
+
+
+def search_ready(cfg: dict) -> bool:
+    """Enough search settings to look for jobs: at least a role to search for."""
+    s = cfg.get("search") or {}
+    return bool(s.get("keywords"))
 
 
 def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> dict:

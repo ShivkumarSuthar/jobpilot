@@ -2,15 +2,14 @@
 
 import { Link2, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { inputCls } from "./AuthForm";
 import { useToast } from "./Toast";
 import { Button, Card, ErrorBox, SectionTitle } from "./ui";
 
-/* Add a job found anywhere (Naukri, Instahyre, a company site...). Paste the link and JobPilot tries to read
-   the details from the page; if the site doesn't allow that, paste the description. Saved jobs get the same
-   score, tailored resume, recruiter search and tracker as the ones the agent finds. */
+/* Add a job found anywhere (Naukri, Instahyre, a company site...). Opens as a centered modal for users
+   so adding a job never pushes the job list or tracker board down; stays inline for admin posting. */
 export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => void; admin?: boolean; onPosted?: () => void }) {
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
@@ -22,9 +21,18 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
-  const [everyone, setEveryone] = useState(false); // admin: send to all users, not only matching ones
+  const [everyone, setEveryone] = useState(false);
   const router = useRouter();
   const toast = useToast();
+
+  useEffect(() => {
+    if (admin) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [admin, onClose]);
 
   async function read() {
     setReading(true);
@@ -79,8 +87,8 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
 
   const ready = title.trim().length >= 2 && company.trim() && description.trim().length >= 80;
 
-  return (
-    <Card>
+  const content = (
+    <Card className={admin ? "" : "w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-[var(--shadow-lg)]"}>
       <SectionTitle
         icon={<Plus className="h-4 w-4" />}
         aside={
@@ -94,7 +102,7 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
       <p className="-mt-2 mb-4 text-sm text-muted">
         {admin
           ? "A job from LinkedIn, Naukri, a group or anywhere JobPilot doesn't fetch. It goes into the job list of every user whose search matches (role, stack, city), now and on their next search."
-          : "From Naukri, Instahyre, LinkedIn, a company site, anywhere. It gets a match score, tailored resume, recruiter search and a place in your tracker."}
+          : "Paste a link from LinkedIn, Naukri, Instahyre, or a company page to score it, tailor your resume, and track it."}
       </p>
 
       <div className="flex flex-col gap-2 sm:flex-row">
@@ -105,6 +113,7 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
           className={inputCls}
           aria-label="Job link"
           inputMode="url"
+          autoFocus={!admin}
         />
         <Button variant="secondary" loading={reading} disabled={!/^https?:\/\/\S+\.\S+/i.test(url.trim())} onClick={read}>
           <Link2 className="h-4 w-4" /> Fetch details
@@ -120,14 +129,14 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
       <textarea
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        rows={8}
+        rows={7}
         placeholder="Job description: paste the full text from the job page (responsibilities, requirements, skills)."
-        className={`${inputCls} mt-3 leading-relaxed`}
+        className={`${inputCls} mt-3 h-auto py-2.5 leading-relaxed`}
         aria-label="Job description"
       />
       <p className="mt-1 text-xs text-muted">
         {description.trim().length < 80
-          ? "Paste the full description: the score and tailored resume are only as good as what's here."
+          ? "Paste the full description (at least 80 characters) so the AI score and resume match accurately."
           : `${description.trim().length.toLocaleString()} characters`}
       </p>
 
@@ -141,14 +150,30 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
         </label>
       )}
       <ErrorBox message={error} />
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Button variant="primary" loading={saving} disabled={!ready} onClick={save}>
-          <Plus className="h-4 w-4" /> {admin ? "Post to users" : "Save job"}
-        </Button>
+      <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-border pt-4">
         <Button variant="ghost" onClick={onClose}>
           Cancel
         </Button>
+        <Button variant="primary" loading={saving} disabled={!ready} onClick={save}>
+          <Plus className="h-4 w-4" /> {admin ? "Post to users" : "Save job"}
+        </Button>
       </div>
     </Card>
+  );
+
+  if (admin) return content;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Add a job"
+    >
+      {content}
+    </div>
   );
 }

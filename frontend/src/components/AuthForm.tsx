@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import { Button, ErrorBox } from "./ui";
+import { resetUserCache } from "@/components/Nav";
 
 const FEATURES = [
   { icon: Sparkles, title: "Fresh jobs every morning", body: "From job portals, LinkedIn and company career pages, with scam and ghost jobs flagged." },
@@ -33,7 +34,8 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       else await api.login(email, password);
       const next = params.get("next");
       // Only allow same-site relative paths to prevent open redirects.
-      router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : isSignup ? "/settings" : "/");
+      resetUserCache();
+      router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");

@@ -8,6 +8,10 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname),
   // Self-contained server build for Docker (node server.js); no effect on `npm run dev`.
   output: "standalone",
+  // The extension download route zips these files at request time; ship them with the standalone server.
+  outputFileTracingIncludes: { "/extension/download": ["./extension/**/*"] },
+  // A second dev server (e.g. a test copy on another port) needs its own build folder, or it breaks the first.
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   // Hide the floating Next.js dev badge; it overlaps the sidebar.
   devIndicators: false,
   // Browser calls /api/* on the Next.js server, which forwards to FastAPI.

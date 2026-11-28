@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 
 from . import account, db, errors, followup, mailer, platform_settings, runs
 from .providers import choose
+from .config import search_ready
 
 log = logging.getLogger(__name__)
 
@@ -105,7 +106,7 @@ def _run_one(uid: int, force: bool, report: PassReport, lock: threading.Lock) ->
     conn = db.connect()
     try:
         ctx = account.context(conn, uid)
-        if not force and not ctx.cfg.get("schedule", {}).get("daily_run", True):
+        if not search_ready(ctx.cfg) or (not force and not ctx.cfg.get("schedule", {}).get("daily_run", True)):
             with lock:
                 report.users_skipped += 1
             return

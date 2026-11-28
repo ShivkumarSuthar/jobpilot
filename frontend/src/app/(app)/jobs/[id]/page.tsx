@@ -26,7 +26,7 @@ import {
 import Link from "next/link";
 import { use, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { ResumeDocument } from "@/components/ResumeDocument";
+import { ResumeDocument, type ResumeTemplate } from "@/components/ResumeDocument";
 import { useToast } from "@/components/Toast";
 import { InterviewPrep } from "@/components/InterviewPrep";
 import { hiringEmails, RecruiterCard } from "@/components/RecruiterCard";
@@ -47,7 +47,7 @@ import { api } from "@/lib/api";
 import { STATUSES, type HrEmail, type Job, type JobStatus, type LiveCheck, type TailoredResume } from "@/lib/types";
 
 type DocKind = "resume" | "cover" | "email";
-type Tab = DocKind | "kit" | "description" | "interview";
+type Tab = DocKind | "kit" | "overview" | "interview";
 
 export default function JobDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -55,18 +55,24 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [costNote, setCostNote] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("resume");
+  const [tab, setTab] = useState<Tab>("overview");
   const [creating, setCreating] = useState<DocKind | null>(null);
+  const [bundling, setBundling] = useState(false);
+  const [noteInput, setNoteInput] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
-    api.job(jobId).then(setJob).catch((e) => setError(e.message));
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    api
+      .job(jobId)
+      .then((j) => {
+        setJob(j);
+        if (requested === "interview") setTab("interview");
+        else if (j.tailored_resume) setTab("resume");
+      })
+      .catch((e) => setError(e.message));
   }, [jobId]);
-
-  // Links like /jobs/12?tab=interview (from the Tracker) open that tab.
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("tab") === "interview") setTab("interview");
-  }, []);
 
   /** Create one AI document (tailored resume, cover letter or HR mail) and open its tab. */
   async function createDoc(kind: DocKind) {
@@ -97,6 +103,31 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
     }
   }
 
+  /** One-click prepare: creates tailored resume and outreach email together when missing. */
+  async function prepareBundle() {
+    if (!job) return;
+    setBundling(true);
+    setError(null);
+    try {
+      if (!job.tailored_resume) {
+        const r = await api.createJobResume(jobId);
+        setJob((j) => (j ? { ...j, tailored_resume: r.tailored_resume } : j));
+        setCostNote(r.cost_summary);
+      }
+      if (!job.hr_email) {
+        const m = await api.createHrEmail(jobId);
+        setJob((j) => (j ? { ...j, hr_email: m.hr_email } : j));
+        setCostNote(m.cost_summary);
+      }
+      setTab("resume");
+      toast("Tailored resume and outreach mail are ready");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to prepare kit");
+    } finally {
+      setBundling(false);
+    }
+  }
+
   async function changeStatus(status: JobStatus) {
     try {
       const updated = await api.setStatus(jobId, status);
@@ -104,6 +135,21 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
       toast(`Status changed to ${status}`);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Failed", "error");
+    }
+  }
+
+  async function addNote() {
+    if (!job || !noteInput.trim()) return;
+    setSavingNote(true);
+    try {
+      const updated = await api.setStatus(jobId, job.status, noteInput.trim());
+      setJob((j) => (j ? { ...j, notes: updated.notes, status_at: updated.status_at } : j));
+      setNoteInput("");
+      toast("Note added");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed to save note", "error");
+    } finally {
+      setSavingNote(false);
     }
   }
 
@@ -146,9 +192,16 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               <TrustBadge job={job} full />
             </div>
           </div>
-          <a href={job.url} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "lg")}>
-            Apply now <ArrowUpRight className="h-4 w-4" />
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            {job.status !== "applied" && (
+              <Button variant="secondary" size="lg" onClick={() => changeStatus("applied")}>
+                <CheckCircle2 className="h-4 w-4" /> Mark applied
+              </Button>
+            )}
+            <a href={job.url} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "lg")}>
+              Apply now <ArrowUpRight className="h-4 w-4" />
+            </a>
+          </div>
         </div>
         <StillOpen job={job} />
         {(job.trust?.level === "scam" || job.trust?.level === "ghost") && (
@@ -164,36 +217,6 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
             </div>
           </div>
         )}
-        <div className="mt-5 flex flex-wrap gap-2 border-t border-border pt-4">
-          {(
-            [
-              { kind: "resume", label: "Job Resume", icon: <FilePenLine className="h-4 w-4" />, has: !!job.tailored_resume },
-              { kind: "email", label: "Mail", icon: <Mail className="h-4 w-4" />, has: !!job.hr_email },
-            ] as const
-          ).map((d) =>
-            d.has ? (
-              <Button key={d.kind} onClick={() => setTab(d.kind)}>
-                {d.icon} View {d.label}
-              </Button>
-            ) : (
-              <Button key={d.kind} variant="soft" onClick={() => createDoc(d.kind)} loading={creating === d.kind} disabled={!!creating}>
-                {creating !== d.kind && d.icon}
-                {creating === d.kind ? "Creating..." : d.kind === "email" ? "Write Mail" : `Create ${d.label}`}
-              </Button>
-            ),
-          )}
-          {/* Most Indian tech jobs don't ask for one: offered, not pushed. */}
-          {job.cover_letter ? (
-            <Button variant="ghost" onClick={() => setTab("cover")}>
-              <ScrollText className="h-4 w-4" /> View cover letter
-            </Button>
-          ) : (
-            <Button variant="ghost" onClick={() => createDoc("cover")} loading={creating === "cover"} disabled={!!creating}>
-              {creating !== "cover" && <ScrollText className="h-4 w-4" />}
-              {creating === "cover" ? "Creating..." : "Cover letter (optional)"}
-            </Button>
-          )}
-        </div>
       </Card>
 
       <ErrorBox message={error} />
@@ -203,20 +226,24 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         <Card padded={false} className="overflow-hidden">
           <div className="flex items-center justify-between gap-3 border-b border-border px-3 sm:px-4">
             <div className="-mb-px flex overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <TabButton active={tab === "overview"} onClick={() => setTab("overview")}>
+                <FileText className="h-4 w-4" /> Overview
+              </TabButton>
               <TabButton active={tab === "resume"} onClick={() => setTab("resume")}>
                 <FilePenLine className="h-4 w-4" /> Resume
+                {job.tailored_resume && <span className="h-1.5 w-1.5 rounded-full bg-foreground" title="Ready" />}
               </TabButton>
               <TabButton active={tab === "email"} onClick={() => setTab("email")}>
-                <Mail className="h-4 w-4" /> Mail
-              </TabButton>
-              <TabButton active={tab === "interview"} onClick={() => setTab("interview")}>
-                <MessagesSquare className="h-4 w-4" /> Interview prep
-              </TabButton>
-              <TabButton active={tab === "description"} onClick={() => setTab("description")}>
-                <FileText className="h-4 w-4" /> Description
+                <Mail className="h-4 w-4" /> Outreach
+                {job.hr_email && <span className="h-1.5 w-1.5 rounded-full bg-foreground" title="Ready" />}
               </TabButton>
               <TabButton active={tab === "cover"} onClick={() => setTab("cover")}>
                 <ScrollText className="h-4 w-4" /> Cover letter
+                {job.cover_letter && <span className="h-1.5 w-1.5 rounded-full bg-foreground" title="Ready" />}
+              </TabButton>
+              <TabButton active={tab === "interview"} onClick={() => setTab("interview")}>
+                <MessagesSquare className="h-4 w-4" /> Interview prep
+                {job.interview_prep && <span className="h-1.5 w-1.5 rounded-full bg-foreground" title="Saved" />}
               </TabButton>
               {/* Older jobs may still have an all-in-one "kit" from before it was split into the documents above. */}
               {job.kit && (
@@ -235,7 +262,50 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
           </div>
 
           <div className="p-5 sm:p-6">
-            {tab === "resume" ? (
+            {tab === "overview" ? (
+              <div className="space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-2/50 p-4">
+                  <div>
+                    <p className="text-sm font-semibold">Next step: tailor &amp; reach out</p>
+                    <p className="text-xs text-muted">
+                      Rewrite your resume for this role&apos;s keywords, or find recruiters &amp; alumni to message.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {(!job.tailored_resume || !job.hr_email) && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        loading={bundling}
+                        disabled={!!creating}
+                        onClick={prepareBundle}
+                      >
+                        <Sparkles className="h-3.5 w-3.5" /> Prepare Resume + Mail
+                      </Button>
+                    )}
+                    <Button
+                      variant={job.tailored_resume && job.hr_email ? "primary" : "secondary"}
+                      size="sm"
+                      loading={creating === "resume"}
+                      disabled={bundling}
+                      onClick={() => (job.tailored_resume ? setTab("resume") : createDoc("resume"))}
+                    >
+                      <FilePenLine className="h-3.5 w-3.5" />
+                      {job.tailored_resume ? "View tailored resume" : "Tailor resume"}
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => setTab("email")}>
+                      <Mail className="h-3.5 w-3.5" /> Outreach &amp; referrals
+                    </Button>
+                  </div>
+                </div>
+                <div>
+                  <p className="mb-2.5 text-xs font-semibold tracking-wide text-muted uppercase">Job description</p>
+                  <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/85">
+                    {job.description || "No description available."}
+                  </p>
+                </div>
+              </div>
+            ) : tab === "resume" ? (
               <JobResumePanel
                 jobId={jobId}
                 resume={job.tailored_resume ?? null}
@@ -253,20 +323,31 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 onSaved={(t) => setJob((j) => (j ? { ...j, cover_letter: t } : j))}
               />
             ) : tab === "email" ? (
-              <MailPanel
-                jobId={jobId}
-                email={job.hr_email ?? null}
-                defaultTo={hiringEmails(job.description)[0] ?? ""}
-                creating={creating === "email"}
-                onCreate={() => createDoc("email")}
-                onSaved={(m) => setJob((j) => (j ? { ...j, hr_email: m } : j))}
-              />
+              <div className="space-y-8">
+                <div>
+                  <SectionTitle icon={<Mail className="h-4 w-4" />}>Message to recruiter</SectionTitle>
+                  <MailPanel
+                    jobId={jobId}
+                    email={job.hr_email ?? null}
+                    defaultTo={hiringEmails(job.description)[0] ?? ""}
+                    creating={creating === "email"}
+                    onCreate={() => createDoc("email")}
+                    onSaved={(m) => setJob((j) => (j ? { ...j, hr_email: m } : j))}
+                  />
+                </div>
+                <div className="border-t border-border pt-6">
+                  <SectionTitle>Who to contact &amp; referrals</SectionTitle>
+                  <RecruiterCard job={job} />
+                </div>
+              </div>
             ) : tab === "interview" ? (
-              <InterviewPrep jobId={jobId} />
-            ) : tab === "description" ? (
-              <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/85">
-                {job.description || "No description available."}
-              </p>
+              <InterviewPrep
+                jobId={jobId}
+                initialPrep={job.interview_prep ?? null}
+                initialMockHistory={job.mock_history ?? []}
+                onPrepSaved={(p) => setJob((j) => (j ? { ...j, interview_prep: p } : j))}
+                onMockSaved={(m) => setJob((j) => (j ? { ...j, mock_history: m } : j))}
+              />
             ) : job.kit ? (
               <article className="prose-kit text-sm">
                 <ReactMarkdown>{job.kit}</ReactMarkdown>
@@ -299,35 +380,54 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
           </Card>
 
           <Card>
-            <SectionTitle>Reach the recruiter</SectionTitle>
-            <RecruiterCard job={job} />
-          </Card>
-
-          <Card>
             <SectionTitle>Is this hiring real?</SectionTitle>
             <TrustPanel job={job} onChange={setJob} />
           </Card>
 
           <Card>
             <SectionTitle aside={<StatusBadge status={job.status} />}>Application status</SectionTitle>
-            <div className="grid grid-cols-2 gap-2">
-              {STATUSES.filter((s) => s !== "new").map((s) => (
-                <button
-                  key={s}
-                  onClick={() => changeStatus(s)}
-                  className={`focus-ring rounded-lg border px-3 py-2 text-sm capitalize transition ${
-                    job.status === s
-                      ? "border-accent bg-accent-soft font-medium text-accent"
-                      : "border-border text-muted hover:border-accent/40 hover:text-foreground"
-                  }`}
-                >
+            <select
+              value={job.status}
+              onChange={(e) => changeStatus(e.target.value as JobStatus)}
+              aria-label="Application status"
+              className="focus-ring h-10 w-full rounded-xl border border-border bg-background px-3 text-sm capitalize"
+            >
+              {STATUSES.map((s) => (
+                <option key={s} value={s} className="capitalize">
                   {s}
-                </button>
+                </option>
               ))}
-            </div>
+            </select>
             {job.status_at && (
-              <p className="mt-3 text-xs text-muted">Updated {new Date(job.status_at).toLocaleString()}</p>
+              <p className="mt-2.5 text-xs text-muted">Updated {new Date(job.status_at).toLocaleString()}</p>
             )}
+
+            <div className="mt-4 border-t border-border pt-4">
+              <p className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Notes</p>
+              {job.notes?.trim() && (
+                <div className="mb-3 max-h-32 space-y-1 overflow-y-auto rounded-xl bg-surface-2/80 p-2.5 text-xs leading-relaxed whitespace-pre-line text-foreground/85">
+                  {job.notes.trim()}
+                </div>
+              )}
+              <div className="flex gap-2">
+                <input
+                  value={noteInput}
+                  onChange={(e) => setNoteInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addNote();
+                    }
+                  }}
+                  placeholder="Add a quick note (e.g. referral, HR call)"
+                  maxLength={500}
+                  className="focus-ring h-9 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-xs"
+                />
+                <Button size="sm" variant="secondary" loading={savingNote} disabled={!noteInput.trim()} onClick={addNote}>
+                  Save
+                </Button>
+              </div>
+            </div>
           </Card>
         </aside>
       </div>
@@ -537,6 +637,7 @@ function JobResumePanel({
   onSaved: (r: TailoredResume) => void;
 }) {
   const [draft, setDraft] = useState<TailoredResume | null>(resume);
+  const [template, setTemplate] = useState<ResumeTemplate>("classic");
   const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -599,11 +700,21 @@ function JobResumePanel({
           Click any text to edit it.{" "}
           {saving === "saving" ? "Saving..." : saving === "saved" ? "All changes saved." : saving === "error" ? "Could not save, try again." : ""}
         </p>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={template}
+            onChange={(e) => setTemplate(e.target.value as ResumeTemplate)}
+            aria-label="Resume template"
+            className="focus-ring h-8 rounded-lg border border-border bg-background px-2.5 text-xs font-medium"
+          >
+            <option value="classic">Classic layout</option>
+            <option value="compact">Compact 1-page</option>
+            <option value="skills">Skills-first</option>
+          </select>
           <Button size="sm" variant="ghost" onClick={onCreate}>
             <RefreshCw className="h-3.5 w-3.5" /> Create again
           </Button>
-          <a href={`/print/resume/${jobId}`} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "sm")}>
+          <a href={`/print/resume/${jobId}?template=${template}`} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "sm")}>
             <Download className="h-3.5 w-3.5" /> Download PDF
           </a>
         </div>
@@ -634,7 +745,7 @@ function JobResumePanel({
 
       <div className="overflow-x-auto rounded-xl border border-border bg-neutral-100 p-3 sm:p-6">
         <div className="shadow-md">
-          <ResumeDocument resume={draft} onChange={change} />
+          <ResumeDocument resume={draft} onChange={change} template={template} />
         </div>
       </div>
       {costNote && <p className="text-xs text-muted">{costNote}</p>}

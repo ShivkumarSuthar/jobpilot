@@ -51,6 +51,9 @@ export interface Job {
   tailored_resume?: TailoredResume | null;
   cover_letter?: string | null;
   hr_email?: HrEmail | null;
+  interview_prep?: InterviewPrepPack | null;
+  has_interview_prep?: boolean;
+  mock_history?: MockSession[];
   ai_flags?: string[];
   trust: JobTrust;
 }
@@ -510,4 +513,60 @@ export interface MarketScore {
   actions: { kind: string; gain: number; title: string; detail: string }[];
   more_actions?: number;
   history?: { at: string; total: number; role: string; years: number | null }[];
+}
+
+export interface InterviewPrepPack {
+  questions: {
+    category: string;
+    question: string;
+    why_likely: string;
+    what_they_test: string;
+    star_outline: string;
+  }[];
+  weak_spots: { topic: string; honest_angle: string; study_plan: string }[];
+  questions_to_ask: string[];
+  research_checklist: string[];
+}
+
+export interface MockTurnFeedback {
+  score: number;
+  good: string;
+  missing: string;
+  better_answer: string;
+}
+
+export interface MockFinalReport {
+  overall_score: number;
+  summary: string;
+  strengths: string[];
+  improvements: string[];
+  practice_plan: string;
+}
+
+export interface MockSession {
+  id: string;
+  round: "mixed" | "technical" | "hr";
+  total_questions: number;
+  started_at: string;
+  turns: { question: string; answer: string; skipped?: boolean; feedback?: MockTurnFeedback | null }[];
+  current_question: string | null;
+  finished: boolean;
+  final_report: MockFinalReport | null;
+}
+
+export interface MockStepResponse {
+  feedback: MockTurnFeedback | null;
+  next_question: string | null;
+  finished: boolean;
+  final_report: MockFinalReport | null;
+  session_id?: string;
+  mock_history?: MockSession[];
+  cost_summary: string;
+}
+
+export interface ResumeAiReview {
+  scores: { area: string; score: number; reason: string }[];
+  top_fixes: { issue: string; current_line: string; suggested_wording: string }[];
+  bullet_rewrites: { before: string; after: string; ask_metric: string }[];
+  suggested_summary: string;
 }

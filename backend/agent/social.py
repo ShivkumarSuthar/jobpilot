@@ -116,3 +116,37 @@ Also give me a 260-character version for X.
 <resume>
 {_clip(resume, MAX_RESUME_CHARS)}
 </resume>"""
+
+
+_STR = {"type": "string"}
+SOCIAL_SCHEMA = {
+    "type": "object",
+    "properties": {"linkedin": _STR, "x": _STR},
+    "required": ["linkedin", "x"],
+    "additionalProperties": False,
+}
+
+
+def ai_posts(llm, model: str, cfg: dict, resume: str) -> dict:
+    """Write tailored LinkedIn and X open-to-work posts in-app using only real resume facts."""
+    roles = ", ".join(cfg.get("search", {}).get("keywords", [])) or "the roles in the resume"
+    places = _places(cfg) or "India"
+    system = (
+        "You write authentic, human LinkedIn and X 'open to work' posts for job seekers. "
+        "Use ONLY facts from the candidate's resume. Never invent numbers, employers, tools, or achievements. "
+        "No corporate buzzwords or emoji overload (max 2 emojis)."
+    )
+    user = (
+        f"Target roles: {roles}\nPreferred locations: {places}\n\n"
+        "Write:\n"
+        "- linkedin: 120-200 words, a compelling hook on the first line, 2-3 real achievements with numbers from the resume, "
+        "what the candidate is looking for, a clear call for messages/referrals, and 3-5 relevant hashtags.\n"
+        "- x: under 260 characters, crisp summary + #OpenToWork.\n\n"
+        f"<resume>\n{_clip(resume, MAX_RESUME_CHARS)}\n</resume>"
+    )
+    raw = llm.ask(model=model, system=system, user=user, effort="low", max_tokens=2000, schema=SOCIAL_SCHEMA)
+    if not isinstance(raw, dict):
+        raise ValueError("Expected object from social post writer")
+    li = str(raw.get("linkedin") or "").strip()[:LINKEDIN_LIMIT]
+    x = str(raw.get("x") or "").strip()[:X_LIMIT]
+    return {"linkedin": li, "x": x}

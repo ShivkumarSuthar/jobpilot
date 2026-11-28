@@ -1,5 +1,6 @@
 """Starter settings come from the resume (M4 of the 27 Nov launch audit): new users no longer all get
 'React developer in Bangalore' settings."""
+import pytest
 from fastapi.testclient import TestClient
 
 from agent import api, db, personalize, security
@@ -93,3 +94,44 @@ def test_new_resume_refreshes_resume_made_settings(tmp_path, monkeypatch):
     upload(c, FRONTEND)
     upload(c, BACKEND)
     assert "django" in c.get("/api/config").json()["search"]["skills"]
+
+
+# ------------------------------------------------------------------ new accounts start empty (no template data)
+def _blank(cfg):
+    from agent.config import blank_template_search
+
+    return blank_template_search(cfg)
+
+
+def test_no_clear_role_searches_by_top_skills(monkeypatch):
+    monkeypatch.setattr(personalize, "role_of", lambda found, counts: None)
+    cfg, summary = personalize.from_resume(_blank(default_config("N")), BACKEND)
+    assert summary and 1 <= len(cfg["search"]["keywords"]) <= 2
+    assert set(cfg["search"]["keywords"]) <= set(cfg["search"]["skills"])
+    validate_config(cfg)
+
+
+def test_experienced_resume_skips_internships():
+    cfg, _ = personalize.from_resume(_blank(default_config("R")), BACKEND)
+    assert cfg["search"]["title_exclude"] == ["intern", "internship", "trainee"]
+
+
+@pytest.mark.blank_new_user
+def test_new_account_shows_no_template_search(tmp_path, monkeypatch):
+    c = _client(tmp_path, monkeypatch)
+    s = c.get("/api/config").json()["search"]
+    for k in ("keywords", "locations", "skills", "title_must_include", "title_exclude"):
+        assert s[k] == [], k
+
+
+@pytest.mark.blank_new_user
+def test_saving_only_a_name_keeps_resume_autofill(tmp_path, monkeypatch):
+    c = _client(tmp_path, monkeypatch)
+    cfg = c.get("/api/config").json()
+    cfg["profile"]["name"] = "Ravi"
+    assert c.put("/api/config", json=cfg).status_code == 200  # no role yet is fine
+    assert c.get("/api/stats").json()["search_reviewed"] is False
+    r = upload(c, BACKEND)
+    assert r["personalized"] and r["personalized"]["role"] == "backend"
+    after = c.get("/api/config").json()
+    assert after["profile"]["name"] == "Ravi" and "django" in after["search"]["skills"]

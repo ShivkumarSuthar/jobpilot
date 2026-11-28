@@ -195,7 +195,7 @@ def prefilter(jobs: list[Job], cfg: dict) -> list[tuple[Job, list[str]]]:
         if not seniority_ok(job, years):
             continue
         matched = skill_matches(job, s.get("skills", []))
-        if len(matched) < min_matches:
+        if s.get("skills") and len(matched) < min_matches:  # no skills listed yet: let the AI score decide
             continue
         kept.append((job, matched))
     kept.sort(key=lambda x: len(x[1]), reverse=True)

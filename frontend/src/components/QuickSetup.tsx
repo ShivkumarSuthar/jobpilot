@@ -1,0 +1,305 @@
+"use client";
+
+import { ArrowRight, Check, CloudUpload, FileText, MapPin, Search, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { useRef, useState } from "react";
+import { api } from "@/lib/api";
+import type { AppConfig, Stats } from "@/lib/types";
+import { useToast } from "./Toast";
+import { Button, Card } from "./ui";
+
+/**
+ * Inline 2-step onboarding shown on the Dashboard until the user has uploaded
+ * a resume and confirmed their job-search role & cities.
+ */
+export function QuickSetup({
+  stats,
+  config,
+  onDone,
+}: {
+  stats: Stats;
+  config: AppConfig;
+  onDone: () => void;
+}) {
+  const [uploading, setUploading] = useState(false);
+  const [pasteMode, setPasteMode] = useState(false);
+  const [pastedText, setPastedText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [keywordsText, setKeywordsText] = useState(config.search.keywords.join(", "));
+  const [citiesText, setCitiesText] = useState(config.search.locations.join(", "));
+  const [remoteOk, setRemoteOk] = useState(config.search.remote_ok);
+  const [fromResume, setFromResume] = useState(!!config.meta?.from_resume);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const toast = useToast();
+
+  const step1Done = stats.resume_found;
+  const step2Done = stats.search_reviewed;
+  const completed = Number(step1Done) + Number(step2Done);
+
+  async function handleUpload(file: File) {
+    setUploading(true);
+    try {
+      const res = await api.uploadResume(file);
+      if (res.personalized) {
+        setKeywordsText(res.personalized.keywords.join(", "));
+        setFromResume(true);
+        toast(`Resume read — suggested search: ${res.personalized.keywords.join(", ")}`);
+      } else {
+        toast("Resume uploaded");
+      }
+      onDone();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Upload failed", "error");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleSavePasted() {
+    if (pastedText.trim().length < 50) {
+      toast("Paste at least 50 characters from your resume", "error");
+      return;
+    }
+    setUploading(true);
+    try {
+      const res = await api.saveResumeText(pastedText.trim());
+      if (res.personalized) {
+        setKeywordsText(res.personalized.keywords.join(", "));
+        setFromResume(true);
+        toast(`Resume saved — suggested search: ${res.personalized.keywords.join(", ")}`);
+      } else {
+        toast("Resume saved");
+      }
+      setPasteMode(false);
+      onDone();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not save resume", "error");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function confirmSearch() {
+    const parseList = (s: string) =>
+      s
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+
+    const keywords = parseList(keywordsText);
+    const locations = parseList(citiesText);
+    if (keywords.length === 0) {
+      toast("Add at least one job role or keyword", "error");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const fresh = await api.config();
+      await api.saveConfig({
+        ...fresh,
+        search: {
+          ...fresh.search,
+          keywords,
+          locations,
+          remote_ok: remoteOk,
+        },
+      });
+      toast("Search preferences saved — you're ready to find jobs");
+      onDone();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not save search settings", "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card className="border-2 !border-foreground/15">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase">
+            <Sparkles className="h-3.5 w-3.5" /> Quick setup · {completed} of 2 done
+          </span>
+          <h2 className="mt-1 text-lg font-semibold tracking-tight">Get ready in two quick steps</h2>
+        </div>
+        <div className="h-2 w-28 rounded-full bg-surface-2">
+          <div
+            className="gradient-accent h-2 rounded-full transition-all"
+            style={{ width: `${(completed / 2) * 100}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* Step 1: Resume */}
+        <div
+          className={`rounded-xl border p-4 transition ${
+            step1Done ? "border-border bg-surface-2/50" : "border-foreground/30 bg-surface"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span
+                className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
+                  step1Done ? "bg-foreground text-background" : "bg-surface-2 text-foreground"
+                }`}
+              >
+                {step1Done ? <Check className="h-4 w-4" /> : "1"}
+              </span>
+              <span className="text-sm font-semibold">Upload your resume</span>
+            </div>
+            {step1Done && (
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="text-xs font-medium text-muted underline hover:text-foreground"
+              >
+                Replace
+              </button>
+            )}
+          </div>
+
+          {step1Done ? (
+            <p className="mt-2.5 flex items-center gap-2 text-xs text-muted">
+              <FileText className="h-3.5 w-3.5 shrink-0" />
+              Resume ready. JobPilot uses it to score jobs and tailor applications.
+            </p>
+          ) : pasteMode ? (
+            <div className="mt-3 space-y-2.5">
+              <textarea
+                value={pastedText}
+                onChange={(e) => setPastedText(e.target.value)}
+                rows={5}
+                placeholder="Paste your resume text here..."
+                className="focus-ring w-full rounded-xl border border-border bg-background p-2.5 text-xs leading-relaxed"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPasteMode(false)}
+                  className="text-xs font-medium text-muted hover:text-foreground"
+                >
+                  Upload file instead
+                </button>
+                <Button variant="primary" size="sm" loading={uploading} onClick={handleSavePasted}>
+                  Save resume
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-3 space-y-2">
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={uploading}
+                className="flex w-full cursor-pointer flex-col items-center rounded-xl border-2 border-dashed border-border px-4 py-5 text-center transition hover:border-foreground/50 hover:bg-surface-2"
+              >
+                <CloudUpload className={`mb-2 h-6 w-6 ${uploading ? "animate-bounce" : ""}`} />
+                <span className="text-sm font-medium">{uploading ? "Reading resume..." : "Click to upload PDF, TXT or MD"}</span>
+                <span className="mt-0.5 text-xs text-muted">Auto-fills your role, skills &amp; experience</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPasteMode(true)}
+                className="w-full text-center text-xs font-medium text-muted hover:text-foreground"
+              >
+                Or paste resume text directly
+              </button>
+            </div>
+          )}
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".pdf,.txt,.md"
+            className="hidden"
+            onChange={(e) => e.target.files?.[0] && handleUpload(e.target.files[0])}
+          />
+        </div>
+
+        {/* Step 2: Role & Cities */}
+        <div
+          className={`rounded-xl border p-4 transition ${
+            step2Done ? "border-border bg-surface-2/50" : "border-foreground/30 bg-surface"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span
+                className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
+                  step2Done ? "bg-foreground text-background" : "bg-surface-2 text-foreground"
+                }`}
+              >
+                {step2Done ? <Check className="h-4 w-4" /> : "2"}
+              </span>
+              <span className="text-sm font-semibold">Confirm what to search</span>
+            </div>
+            <Link href="/settings" className="text-xs font-medium text-muted underline hover:text-foreground">
+              All options
+            </Link>
+          </div>
+
+          {step2Done ? (
+            <p className="mt-2.5 text-xs text-muted">
+              Searching for <b>{config.search.keywords.join(", ")}</b>
+              {config.search.locations.length > 0 ? ` in ${config.search.locations.join(", ")}` : ""}
+              {config.search.remote_ok ? " + remote" : ""}.
+            </p>
+          ) : (
+            <div className="mt-3 space-y-3">
+              {fromResume && (
+                <p className="text-xs text-muted">Pre-filled from your resume — adjust if needed:</p>
+              )}
+              <label className="block">
+                <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted">
+                  <Search className="h-3 w-3" /> Roles / keywords (comma separated)
+                </span>
+                <input
+                  value={keywordsText}
+                  onChange={(e) => setKeywordsText(e.target.value)}
+                  placeholder="e.g. frontend developer, data analyst"
+                  className="focus-ring h-9 w-full rounded-lg border border-border bg-background px-3 text-sm"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted">
+                  <MapPin className="h-3 w-3" /> Cities (comma separated)
+                </span>
+                <input
+                  value={citiesText}
+                  onChange={(e) => setCitiesText(e.target.value)}
+                  placeholder="e.g. Jaipur, Pune (empty = anywhere)"
+                  className="focus-ring h-9 w-full rounded-lg border border-border bg-background px-3 text-sm"
+                />
+              </label>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <label className="flex cursor-pointer items-center gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={remoteOk}
+                    onChange={(e) => setRemoteOk(e.target.checked)}
+                    className="accent-current"
+                  />
+                  Include remote jobs
+                </label>
+                <Button variant="primary" size="sm" onClick={confirmSearch} loading={saving}>
+                  Save &amp; continue <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {!stats.ai_key_set && stats.ai_billing !== "platform" && (
+        <p className="mt-4 text-xs text-muted">
+          Tip: Add a free Gemini or Claude API key in{" "}
+          <Link href="/settings#keys" className="font-medium text-foreground underline">
+            Settings → Advanced
+          </Link>{" "}
+          to turn on AI fit scoring and tailored resumes.
+        </p>
+      )}
+    </Card>
+  );
+}
