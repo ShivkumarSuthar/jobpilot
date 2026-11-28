@@ -14,7 +14,8 @@
     "test": "node scripts/py.mjs -m pytest -q && npm --prefix frontend run lint",
     "setup:api:deps": "node scripts/setup-api.mjs",
     "agent": "node scripts/py.mjs main.py",
-    "backup": "node scripts/py.mjs -m agent.backup"
+    "backup": "node scripts/py.mjs -m agent.backup",
+    "build:extension": "node scripts/build-extension.mjs"
   },
   "devDependencies": {
     "concurrently": "9.1.2"

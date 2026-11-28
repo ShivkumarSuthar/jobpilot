@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Privacy Policy" };
    update this page too. */
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="26 November 2026">
+    <LegalPage title="Privacy Policy" updated="29 November 2026">
       <p>
         ApplyAlter is run by <Operator />. This page explains what we store about you, why, who else receives it, and
         how you can see or delete it. Questions or requests: <Contact />.
@@ -41,6 +41,32 @@ export default function PrivacyPage() {
       <p>
         One cookie: <b>session</b>, which keeps you logged in (it is http-only and lasts 7 days after you log in,
         or until you log out). No advertising or tracking cookies, and no analytics tools.
+      </p>
+
+      <H>Chrome extension</H>
+      <p>The ApplyAlter Chrome extension works only while you have its side panel open:</p>
+      <List>
+        <li>
+          <b>What it reads:</b> the job post on the tab you are looking at (job title, company, location, description
+          and link), so it can show whether that job is already saved. It reads nothing while the panel is closed.
+        </li>
+        <li>
+          <b>What it sends:</b> the job details are sent to ApplyAlter only when you save the job, and are then stored
+          with your account like any other job (see &quot;What we store&quot;). Your browsing history, the other tabs
+          you visit, and your passwords on other sites are never collected or sent.
+        </li>
+        <li>
+          <b>What it keeps in your browser:</b> only the ApplyAlter site address. You stay logged in through the same
+          session cookie as the website.
+        </li>
+        <li>
+          <b>Who it talks to:</b> only ApplyAlter. To read a LinkedIn job it may also load that job&apos;s public
+          LinkedIn page, without your LinkedIn login.
+        </li>
+      </List>
+      <p>
+        The extension&apos;s use of this information is limited to the features above. We don&apos;t sell it, use it
+        for advertising, or use it to decide creditworthiness.
       </p>
 
       <H>Who else receives data</H>
