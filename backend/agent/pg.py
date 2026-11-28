@@ -179,6 +179,14 @@ class Connection:
             self._pool.putconn(self._conn)
             self._conn = None
 
+    def __del__(self):
+        # A connection dropped without close() goes back to the pool, as a sqlite3 one would just be freed;
+        # otherwise the pool runs dry and every later request waits.
+        try:
+            self.close()
+        except Exception:  # noqa: BLE001 - interpreter shutdown / pool already closed
+            pass
+
     def __enter__(self):
         return self
 

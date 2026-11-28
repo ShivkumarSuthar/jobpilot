@@ -48,6 +48,22 @@ def _clear_rate_limits():
     yield
 
 
+def pytest_collection_modifyitems(config, items):
+    """On Postgres, skip tests that build an old SQLite file by hand (upgrades of SQLite databases, backups)."""
+    if not PG_TESTS:
+        return
+    import inspect
+
+    skip = pytest.mark.skip(reason="SQLite-file test (upgrade/backup); not applicable to Postgres")
+    for item in items:
+        try:
+            src = inspect.getsource(item.function)
+        except (OSError, TypeError):
+            continue
+        if "sqlite3" in src or "executescript" in src or "reset_ready" in src or "backup" in item.nodeid:
+            item.add_marker(skip)
+
+
 def pytest_configure(config):
     config.addinivalue_line("markers", "blank_new_user: a new account starts with an empty search, as in the app")
 
