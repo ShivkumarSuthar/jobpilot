@@ -88,6 +88,28 @@ def health():
     return {"ok": True, "db": True, "version": app.version}
 
 
+@app.post("/api/cron/daily", status_code=202)
+def cron_daily(request: Request):
+    """For an outside cron service (cron-job.org) on hosts that may sleep: starts today's automatic run if it is
+    due (same hour and once-a-day rules as the built-in scheduler) and the plan reminder emails. Needs the header
+    `X-Cron-Secret: <CRON_SECRET>`; without CRON_SECRET set on the server it is switched off."""
+    secret = os.getenv("CRON_SECRET", "")
+    given = request.headers.get("x-cron-secret", "")
+    if not secret or not hmac.compare_digest(given.encode(), secret.encode()):
+        raise HTTPException(403, "Forbidden")
+
+    def work():
+        for name, fn in (("cron daily run", scheduler.tick), ("cron plan reminders", scheduler.send_plan_reminders)):
+            try:
+                fn()
+            except Exception as e:  # noqa: BLE001
+                log.exception("%s failed", name)
+                errors.record("scheduler", name, e)
+
+    threading.Thread(target=work, name="cron-daily", daemon=True).start()  # the run takes minutes
+    return {"started": True}
+
+
 CLIENT_ERRORS: dict[str, list[float]] = {}
 
 
@@ -216,7 +238,10 @@ def _client(request: Request) -> str:
     peer = request.client.host if request.client else ""
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded and _is_local(peer):
-        last = forwarded.split(",")[-1].strip()
+        # PROXY_HOPS=2 when two proxies add an entry (Vercel -> Render): the visitor is 2nd from the end.
+        parts = [p.strip() for p in forwarded.split(",")]
+        hops = max(1, int(os.getenv("PROXY_HOPS") or 1))
+        last = parts[-hops] if len(parts) >= hops else parts[0]
         try:
             return str(ipaddress.ip_address(last))
         except ValueError:

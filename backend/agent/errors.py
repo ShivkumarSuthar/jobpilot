@@ -56,7 +56,7 @@ def record(source: str, place: str, exc: BaseException | None = None, *, kind: s
             conn.execute(
                 """INSERT INTO app_errors (fingerprint, source, place, kind, message, detail, first_at, last_at, last_user)
                    VALUES (?,?,?,?,?,?,?,?,?)
-                   ON CONFLICT(fingerprint) DO UPDATE SET count = count + 1, last_at = excluded.last_at,
+                   ON CONFLICT(fingerprint) DO UPDATE SET count = app_errors.count + 1, last_at = excluded.last_at,
                      message = excluded.message, detail = excluded.detail, last_user = excluded.last_user""",
                 (fp, source, place, kind, message, detail, now, now, user_id))
             conn.commit()

@@ -1,4 +1,5 @@
-"""SQLite storage. Every user-owned row carries user_id and every query filters on it."""
+"""Storage: a SQLite file by default, Postgres when DATABASE_URL is set (see agent/pg.py).
+Every user-owned row carries user_id and every query filters on it."""
 from __future__ import annotations
 
 import json
@@ -11,6 +12,14 @@ from .paths import DATA_DIR
 from .sources import Job
 
 DB_PATH = DATA_DIR / "app.db"
+# postgresql://user:password@host/db: use Postgres instead of the SQLite file (hosts without a lasting disk).
+DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
+# Tests against Postgres: a new DB_PATH (each test sets one) means "start from an empty database".
+PG_RESET_PER_PATH = False
+
+
+def is_postgres() -> bool:
+    return bool(DATABASE_URL)
 
 STATUSES = ["new", "shortlisted", "skipped", "applied", "interview", "rejected", "offer"]
 
@@ -280,6 +289,8 @@ _READY_LOCK = threading.Lock()
 def connect() -> sqlite3.Connection:
     """A connection per request. Creating tables and checking migrations is done once per database file per
     process (it used to run on every request: ~8 ms each, most of a fast request's time)."""
+    if DATABASE_URL:
+        return _connect_postgres()
     if str(DB_PATH) not in _READY:
         DB_PATH.parent.mkdir(parents=True, exist_ok=True)  # before connect: SQLite won't create the folder
     conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30)
@@ -293,6 +304,22 @@ def connect() -> sqlite3.Connection:
                 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
                 conn.execute("PRAGMA journal_mode=WAL")  # stored in the file: once is enough
                 conn.executescript(SCHEMA)
+                _migrate(conn)
+                _READY.add(key)
+    return conn
+
+
+def _connect_postgres():
+    from . import pg
+
+    conn = pg.connect(DATABASE_URL)
+    key = f"pg:{DB_PATH}" if PG_RESET_PER_PATH else "pg"
+    if key not in _READY:
+        with _READY_LOCK:
+            if key not in _READY:
+                if PG_RESET_PER_PATH:
+                    pg.reset_schema(DATABASE_URL)
+                conn.executescript(pg.schema_sql(SCHEMA))
                 _migrate(conn)
                 _READY.add(key)
     return conn
@@ -554,8 +581,12 @@ def set_status(conn, user_id: int, job_id: int, status: str, note: str = ""):
         parts.append("followup_count = 0")
     if "applied_at" in set_cols:
         # What the application went out with, frozen now so later edits don't rewrite history.
-        parts.append("""apply_meta = COALESCE(apply_meta, json_object(
-            'tailored', tailored_resume IS NOT NULL, 'email', hr_email IS NOT NULL))""")
+        if is_postgres():
+            parts.append("""apply_meta = COALESCE(apply_meta, json_build_object(
+                'tailored', (tailored_resume IS NOT NULL)::int, 'email', (hr_email IS NOT NULL)::int)::text)""")
+        else:
+            parts.append("""apply_meta = COALESCE(apply_meta, json_object(
+                'tailored', tailored_resume IS NOT NULL, 'email', hr_email IS NOT NULL))""")
     extra = (", " + ", ".join(parts)) if parts else ""
     conn.execute(
         f"""UPDATE jobs SET status = :status, status_at = :now, notes = COALESCE(notes,'') || :note{extra}
@@ -584,7 +615,7 @@ def mark_followup(conn, user_id: int, job_id: int) -> None:
 def set_replied(conn, user_id: int, job_id: int, replied: bool) -> None:
     """A recruiter answered (before any interview). Only meaningful once applied."""
     conn.execute(
-        "UPDATE jobs SET replied_at = CASE WHEN ? THEN COALESCE(replied_at, ?) "
+        "UPDATE jobs SET replied_at = CASE WHEN ? = 1 THEN COALESCE(replied_at, ?) "
         "WHEN interview_at IS NOT NULL OR rejected_at IS NOT NULL THEN replied_at ELSE NULL END "
         "WHERE id = ? AND user_id = ? AND applied_at IS NOT NULL",
         (int(replied), _now(), job_id, user_id),
@@ -729,8 +760,9 @@ def record_source_usage(conn, source: str, calls: int = 0, jobs: int = 0, errors
     day = datetime.now().strftime("%Y-%m-%d")
     conn.execute(
         """INSERT INTO source_usage (day, source, calls, jobs, errors, skipped) VALUES (?,?,?,?,?,?)
-           ON CONFLICT(day, source) DO UPDATE SET calls = calls + excluded.calls, jobs = jobs + excluded.jobs,
-             errors = errors + excluded.errors, skipped = skipped + excluded.skipped""",
+           ON CONFLICT(day, source) DO UPDATE SET calls = source_usage.calls + excluded.calls,
+             jobs = source_usage.jobs + excluded.jobs, errors = source_usage.errors + excluded.errors,
+             skipped = source_usage.skipped + excluded.skipped""",
         (day, source, calls, jobs, errors, skipped),
     )
     conn.commit()

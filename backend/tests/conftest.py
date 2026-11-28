@@ -5,6 +5,10 @@ import tempfile
 
 os.environ["APPLYALTER_DATA_DIR"] = tempfile.mkdtemp(prefix="applyalter-test-")
 os.environ["APPLYALTER_SCHEDULER"] = "off"
+# Never the real database from backend/.env. Set APPLYALTER_TEST_DATABASE_URL to run the tests on a Postgres
+# test database (emptied before each test); without it they use throwaway SQLite files.
+os.environ["DATABASE_URL"] = os.environ.get("APPLYALTER_TEST_DATABASE_URL", "")
+PG_TESTS = bool(os.environ["DATABASE_URL"])
 for _var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "APP_URL", "ADMIN_EMAIL"):
     os.environ.pop(_var, None)
 # Nobody is admin automatically: tests name their owner/admin accounts here, like ADMIN_EMAILS on a server.
@@ -27,6 +31,11 @@ if os.path.exists(_env_file):
 
 
 import pytest  # noqa: E402
+
+if PG_TESTS:
+    from agent import db as _db
+
+    _db.PG_RESET_PER_PATH = True
 
 
 @pytest.fixture(autouse=True)

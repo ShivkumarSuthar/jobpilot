@@ -12,6 +12,9 @@ python-dotenv==1.2.4
 pyjwt==2.15.1
 bcrypt==5.0.0
 cryptography==50.0.2
+# Postgres (only used when DATABASE_URL is set)
+psycopg[binary]==3.3.9
+psycopg-pool==3.3.3
 
 # tests
 pytest==9.2.0
