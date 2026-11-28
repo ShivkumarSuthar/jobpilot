@@ -134,15 +134,40 @@ export interface RunResult {
   errors: string[];
 }
 
-export type Billing = "own" | "platform" | "none";
+export type Billing = "platform" | "none";
 
+export type PlanCode = "free" | "base" | "max" | "sprint" | "month";
+
+/** One plan (backend agent/plans.py). days 0 = no end (free). */
+export interface PlanInfo {
+  code: PlanCode;
+  name: string;
+  price_inr: number;
+  days: number;
+  score_per_day: number;
+  applications: number;
+  practice: number;
+  recruiter: number;
+  jobs_per_day?: number | null;
+  packs: string[];
+}
+
+export interface Counter {
+  used: number;
+  limit: number;
+}
+
+/** The user's plan, its dates and every counter (backend plans.usage). */
 export interface Limits {
-  applies: boolean;
-  billing: Billing;
-  runs_today: number;
-  run_limit: number;
-  kits_today: number;
-  kit_limit: number;
+  plan: PlanInfo;
+  admin: boolean;
+  pass: { starts_at: string; ends_at: string; days_left: number } | null;
+  upcoming: { plan: PlanCode; starts_at: string; ends_at: string }[];
+  score: { used_today: number; per_day: number; extra: number; extra_left: number };
+  applications: Counter;
+  practice: Counter;
+  recruiter: Counter;
+  jobs_per_day: number | null;
 }
 
 export interface RunState {
@@ -161,14 +186,13 @@ export interface Stats {
   avg_score: number;
   top_missing_skills: { skill: string; count: number }[];
   resume_found: boolean;
-  anthropic_key_set: boolean;
-  gemini_key_set: boolean;
   ai_provider: AiProvider;
   ai_key_set: boolean;
   ai_billing: Billing;
   adzuna_key_set: boolean;
   total_jobs: number;
   limits: Limits;
+  jobs_hidden: number;
   is_admin: boolean;
   search_reviewed: boolean;
   referrals_set?: boolean;
@@ -186,12 +210,6 @@ export interface User {
 }
 
 export type AiProvider = "gemini" | "claude";
-
-export interface KeyStatus {
-  anthropic: { set: boolean; preview: string | null };
-  gemini: { set: boolean; preview: string | null };
-  adzuna: { set: boolean; preview: string | null };
-}
 
 export interface AppConfig {
   /** Bookkeeping: search_reviewed = the user saved Settings; from_resume = filled from the resume. */
@@ -252,6 +270,12 @@ export interface AppConfig {
 /* ------------------------------------------------------------------ admin */
 export interface PlatformSettings {
   signup_open: boolean;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_user: string;
+  smtp_from: string;
+  app_url: string;
+  inbound_email_domain: string;
   default_run_limit: number;
   default_kit_limit: number;
   default_people_limit: number;
@@ -275,6 +299,9 @@ export interface PlatformSettings {
   gemini_scoring_model: string;
   gemini_writing_model: string;
   max_jobs_to_score_per_run: number;
+  min_skill_matches: number;
+  show_min_score: number;
+  max_description_chars: number;
   require_email_verification: boolean;
   auto_run_enabled: boolean;
   auto_run_hour: number;
@@ -290,7 +317,10 @@ export type PlatformKeyName =
   | "jsearch_key"
   | "serper_key"
   | "razorpay_key_id"
-  | "razorpay_key_secret";
+  | "razorpay_key_secret"
+  | "razorpay_webhook_secret"
+  | "smtp_password"
+  | "inbound_email_secret";
 
 export type PlatformKeyStatus = Record<
   PlatformKeyName,
@@ -303,15 +333,15 @@ export interface AdminUser {
   name: string;
   role: "admin" | "user";
   disabled: boolean;
-  run_limit: number | null;
-  kit_limit: number | null;
   created_at: string;
   jobs: number;
-  runs_today: number;
-  kits_today: number;
+  plan: PlanCode;
+  plan_ends_at: string | null;
+  scores_today: number;
+  docs_today: number;
+  paid_total_paise: number;
   platform_cost_month: number;
   last_active: string | null;
-  has_own_ai_key: boolean;
   email_verified: boolean;
   last_seen_at: string | null;
 }
@@ -320,11 +350,13 @@ export interface AdminOverview {
   users: number;
   disabled_users: number;
   active_today: number;
-  runs_today: number;
-  ai_runs_today: number;
-  kits_today: number;
+  new_users_today: number;
+  searches_today: number;
+  ai_scores_today: number;
+  ai_docs_today: number;
   platform_cost_today: number;
   platform_cost_month: number;
+  usd_to_inr: number;
   pooled_jobs: number;
   unverified_users: number;
   email_configured: boolean;
@@ -345,7 +377,89 @@ export interface AdminOverview {
       errors: string[];
     } | null;
   };
-  daily: { day: string; cost_usd: number; runs: number; kits: number }[];
+}
+
+export interface AdminUsersPage {
+  users: AdminUser[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AdminPass {
+  id: number;
+  plan: PlanCode;
+  starts_at: string;
+  ends_at: string;
+  amount_paise: number;
+  source: "payment" | "admin" | "legacy";
+  status: "active" | "replaced" | "refunded" | "cancelled";
+  order_id: string | null;
+  created_at: string;
+}
+
+export interface AuditRow {
+  id?: number;
+  admin_email: string | null;
+  action: string;
+  target_email?: string | null;
+  detail: string | null;
+  created_at: string;
+}
+
+export interface AdminUserDetail {
+  user: AdminUser;
+  usage: Limits;
+  passes: AdminPass[];
+  packs: { pass_id: number; pack: string; amount_paise: number; created_at: string }[];
+  payments: { order_id: string; payment_id: string | null; item: string | null; amount_paise: number; status: string; created_at: string; paid_at: string | null }[];
+  ai_last_30_days: { kind: string; n: number; cost_usd: number }[];
+  audit: AuditRow[];
+}
+
+export interface AdminRevenue {
+  month: {
+    sales: number;
+    refunds: number;
+    razorpay_fees: number;
+    ai_cost: number;
+    profit: number;
+    payers: number;
+    new_payers: number;
+    arpu: number;
+  };
+  by_item: { item: string; name: string; kind: "plan" | "pack"; sold: number; revenue: number }[];
+  paid_now: Partial<Record<PlanCode, number>>;
+  users: number;
+  paying_ever: number;
+  conversion_pct: number;
+  renewal_pct: number;
+  usd_to_inr: number;
+  series: { day: string; revenue: number; ai_cost: number; signups: number }[];
+  note: string;
+}
+
+export interface PlansConfigRow {
+  code: string;
+  name: string;
+  values: Record<string, number>;
+  defaults: Record<string, number>;
+  min_passes?: number;
+  feature?: string;
+  plans?: string[];
+}
+
+export interface PlansConfig {
+  plans: PlansConfigRow[];
+  packs: PlansConfigRow[];
+  limits: { plan: Record<string, [number, number]>; free: Record<string, [number, number]>; pack: Record<string, [number, number]> };
+}
+
+export interface Announcement {
+  text: string;
+  link: string;
+  until: string;
+  created_at?: string;
 }
 
 /** Results funnel (backend agent/funnel.py). Stages are cumulative: an interview also counts as a reply. */
@@ -473,21 +587,52 @@ export interface AlertSettings {
 }
 
 /** Pro pass (backend agent/billing.py). */
+export interface PlanQuote {
+  plan: PlanCode;
+  price_paise: number;
+  discount_paise: number;
+  credit_paise: number;
+  amount_paise: number;
+  starts_at: string;
+  starts_now: boolean;
+  replaces_pass: number | null;
+  days: number;
+}
+
+export interface PackInfo {
+  code: string;
+  name: string;
+  price_inr: number;
+  feature: "score" | "applications" | "practice" | "recruiter";
+  amount: number;
+}
+
 export interface BillingStatus {
   enabled: boolean;
-  price_inr: number;
-  days: number;
-  refund_days: number;
-  pro: boolean;
-  pro_until: string | null;
-  free: { runs: number; docs: number; people: number };
-  pro_limits: { runs: number; docs: number; people: number };
+  current: Limits;
+  free: PlanInfo;
+  plans: (PlanInfo & { quote: PlanQuote | null })[];
+  packs: PackInfo[];
+  refund_hours: number;
+  refund_max_use_pct: number;
 }
 
 export interface AdminPayments {
-  payments: { order_id: string; payment_id: string | null; amount_paise: number; days: number; paid_at: string; email: string }[];
+  payments: {
+    order_id: string;
+    payment_id: string | null;
+    amount_paise: number;
+    days: number;
+    paid_at: string | null;
+    created_at: string;
+    status: string;
+    email: string;
+    user_id: number;
+    item: string | null;
+  }[];
   revenue_month_paise: number;
   active_pro: number;
+  active_by_plan: Partial<Record<PlanCode, number>>;
 }
 
 /** Resume market score (backend agent/market.py). parts.skills is null when there isn't enough market data. */
@@ -569,4 +714,27 @@ export interface ResumeAiReview {
   top_fixes: { issue: string; current_line: string; suggested_wording: string }[];
   bullet_rewrites: { before: string; after: string; ask_metric: string }[];
   suggested_summary: string;
+}
+
+/** Where a user's jobs come from (backend GET /api/sources/status). On/off comes from the user's settings. */
+export interface SourceInfo {
+  id: string;
+  name: string;
+  url: string;
+  about: string;
+  group: "remote" | "city";
+  available: boolean; // false = the site needs a key the admin hasn't added
+  jobs_7d: number;
+}
+export interface BoardInfo {
+  id: "greenhouse" | "lever" | "ashby" | "recruitee";
+  name: string;
+  example: string;
+  jobs_7d: number;
+  companies: { slug: string; name: string; url: string }[];
+}
+export interface SourcesStatus {
+  sources: SourceInfo[];
+  boards: BoardInfo[];
+  other_7d: number;
 }

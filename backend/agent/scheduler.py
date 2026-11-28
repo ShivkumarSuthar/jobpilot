@@ -7,10 +7,11 @@
   the run still fetches and filters jobs (free) and the AI scores them on a later run.
 - Users inactive for INACTIVE_DAYS are skipped, so nobody pays for accounts nobody uses.
 
-Disable entirely with JOBPILOT_SCHEDULER=off (tests do this).
+Disable entirely with APPLYALTER_SCHEDULER=off (tests do this; JOBPILOT_SCHEDULER also works).
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
@@ -18,8 +19,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from . import account, db, errors, followup, mailer, platform_settings, runs
-from .providers import choose
+from . import account, db, errors, followup, mailer, plans, platform_settings, runs
 from .config import search_ready
 
 log = logging.getLogger(__name__)
@@ -63,21 +63,30 @@ def _digest(conn, ctx, since: str) -> None:
     """Email the user the good matches today's run found (only if there are any)."""
     if not (ctx.cfg.get("schedule", {}).get("email_digest") and mailer.is_configured() and ctx.email_verified):
         return
-    min_score = int(ctx.cfg["ai"].get("show_min_score", 60))
+    # Searches don't run AI (a job is scored when the user asks), so the best new jobs are the ones that share
+    # the most skills with the user's list. The free plan's job list shows only the day's best few, same here.
+    limit = DIGEST_MAX_JOBS
+    plan, _ = plans.plan_of(conn, ctx.user_id)
+    if plan.jobs_per_day is not None and not ctx.is_admin:
+        limit = min(limit, plan.jobs_per_day)
     rows = conn.execute(
-        """SELECT title, company, location, score, reason FROM jobs
-           WHERE user_id = ? AND fetched_at >= ? AND score >= ? AND status = 'new'
-           ORDER BY score DESC LIMIT ?""", (ctx.user_id, since, min_score, DIGEST_MAX_JOBS)).fetchall()
+        """SELECT title, company, location, skill_matches FROM jobs
+           WHERE user_id = ? AND fetched_at >= ? AND status = 'new' AND json_array_length(skill_matches) > 0
+           ORDER BY json_array_length(skill_matches) DESC, id DESC LIMIT ?""",
+        (ctx.user_id, since, limit)).fetchall()
     nudges = followup.due(conn, ctx.user_id)
     if not rows and not nudges:
         return
     user = db.user_by_id(conn, ctx.user_id)
     parts = []
     if rows:
-        lines = [f"- {r['score']}  {r['title']} at {r['company']} ({r['location'] or 'location not listed'})\n"
-                 f"      {r['reason'] or ''}" for r in rows]
-        parts.append("Today's search found these jobs that fit your resume:\n\n" + "\n".join(lines)
-                     + f"\n\nReview them and apply: {mailer.app_url()}/")
+        lines = []
+        for r in rows:
+            skills = json.loads(r["skill_matches"] or "[]")
+            lines.append(f"- {r['title']} at {r['company']} ({r['location'] or 'location not listed'})\n"
+                         f"      Matches your skills: {', '.join(skills[:6])}")
+        parts.append("Today's search found these jobs that fit your skills:\n\n" + "\n".join(lines)
+                     + f"\n\nOpen a job to check your AI match score and apply: {mailer.app_url()}/jobs")
     if nudges:
         lines = [f"- {r['title']} at {r['company']} (applied {str(r['applied_at'])[:10]})" for r in nudges]
         parts.append(f"No answer yet on {len(nudges)} application{'s' if len(nudges) > 1 else ''}. "
@@ -114,7 +123,7 @@ def _run_one(uid: int, force: bool, report: PassReport, lock: threading.Lock) ->
             with lock:
                 report.users_skipped += 1
             return
-        use_ai = bool(choose(ctx) and ctx.resume) and not runs.limit_reached(conn, ctx, "run")[0]
+        use_ai = False  # jobs get their AI score when the user asks for it (agent/plans.py)
         since = datetime.now().isoformat(timespec="seconds")
         runs.execute(ctx, use_ai)
         before = len(mailer.OUTBOX)
@@ -180,6 +189,29 @@ def tick(now: datetime | None = None) -> bool:
     return True
 
 
+def send_plan_reminders(now: datetime | None = None) -> int:
+    """Emails about passes: about 2 days before one ends, and when it has ended (once each, see plans.py).
+    Runs on every scheduler check, whether or not the daily search is switched on. Returns emails sent."""
+    conn = db.connect()
+    sent = 0
+    try:
+        for row, kind in plans.due_reminders(conn, now):
+            user = db.user_by_id(conn, row["user_id"])
+            if not user or user["disabled"]:
+                continue
+            subject, text = plans.reminder_email(conn, row, kind, mailer.app_url(), now)
+            try:
+                mailer.send(user["email"], subject, f"Hi {user['name']},\n\n{text}\n\nNothing renews on its own: "
+                                                    "you only pay if you choose to.\n")
+                sent += 1
+            except Exception as e:  # noqa: BLE001 - one bad address must not stop the others
+                log.warning("Plan reminder to user %s failed: %s", row["user_id"], e)
+                errors.record("scheduler", "plan reminder", e, user_id=row["user_id"])
+    finally:
+        conn.close()
+    return sent
+
+
 def _loop() -> None:
     while True:
         try:
@@ -187,12 +219,17 @@ def _loop() -> None:
         except Exception as e:  # noqa: BLE001 - keep the scheduler alive
             log.exception("Scheduler tick failed")
             errors.record("scheduler", "scheduler tick", e)
+        try:
+            send_plan_reminders()
+        except Exception as e:  # noqa: BLE001 - keep the scheduler alive
+            log.exception("Plan reminders failed")
+            errors.record("scheduler", "plan reminders", e)
         time.sleep(CHECK_EVERY_SECONDS)
 
 
 def start() -> None:
     global _thread
-    if os.getenv("JOBPILOT_SCHEDULER", "on").lower() == "off" or (_thread and _thread.is_alive()):
+    if (os.getenv("APPLYALTER_SCHEDULER") or os.getenv("JOBPILOT_SCHEDULER") or "on").lower() == "off" or (_thread and _thread.is_alive()):
         return
     _thread = threading.Thread(target=_loop, name="daily-scheduler", daemon=True)
     _thread.start()

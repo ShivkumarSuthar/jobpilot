@@ -5,7 +5,7 @@ import { PublicScore } from "@/components/PublicScore";
 import { buttonClass } from "@/components/ui";
 
 export const metadata: Metadata = {
-  title: "Free resume score · JobPilot",
+  title: "Free resume score",
   description:
     "See how your resume compares with what real job posts ask for your role and experience: a score out of 100, the skills in demand, and what to fix first. Free, nothing saved.",
 };
@@ -18,7 +18,7 @@ export default function ResumeScorePage() {
           <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white">
             <Sparkles className="h-[18px] w-[18px]" />
           </span>
-          <span className="text-lg font-semibold">JobPilot</span>
+          <span className="text-lg font-semibold">ApplyAlter</span>
         </Link>
         <nav className="flex items-center gap-2">
           <Link href="/login" className={buttonClass("ghost", "md")}>

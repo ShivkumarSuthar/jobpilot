@@ -122,7 +122,7 @@ def funnel(conn, uid: int, days: int = 0, now: datetime | None = None) -> dict:
             meta = {}
         _add(by_tailored["Tailored resume" if meta.get("tailored") else "Same resume"], r)
 
-        # How fast: posting date if the source gives a real one, else when JobPilot first saw it.
+        # How fast: posting date if the source gives a real one, else when ApplyAlter first saw it.
         lag = _days_between(r["posted"] or r["fetched_at"], r["applied_at"])
         if lag is None or lag < -1:
             _add(by_speed["Posting date unknown"], r)

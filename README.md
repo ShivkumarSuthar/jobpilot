@@ -1,9 +1,10 @@
-# JobPilot: Job Hunting AI Agent
+# ApplyAlter: AI Job Search Agent
 
 A multi-user web app with an AI agent that finds jobs, filters and ranks them against each user's
 resume, writes tailored cover letters on request, and tracks applications.
-It runs like a small SaaS: an **admin** can supply shared API keys (the admin pays, with daily
-limits per user), and any user can still add their **own key** for unlimited use.
+It runs like a small SaaS: the **admin** supplies all API keys (the admin pays), and users buy short passes
+(Base, Max, Max Sprint) for more AI. Rules and prices: `backend/agent/plans.py`.
+Users cannot add their own keys.
 
 ```
 frontend/  Next.js 15 + React 19 + Tailwind web app   (http://localhost:3000)
@@ -13,7 +14,7 @@ backend/   Python FastAPI + Claude API agent           (http://localhost:8000/do
 ## How it works
 
 ```
- Job sources (shared pool)  Python filter (free)        AI (own or platform key)     User
+ Job sources (shared pool)  Python filter (free)        AI (platform key)           User
  remote boards, Adzuna,──►  title, city, skills   ──►   score 0-100 + reason   ──►  reviews in web app
  Jooble, Google Jobs,       dedupe per user             top N only per run           │
  company career pages                                                                ▼
@@ -28,15 +29,21 @@ The agent never applies on anyone's behalf. Users click the company link and app
 - Sign up with name, email and password at `/signup`. Each user has their own resume, settings, jobs and tracker.
 - **Admins are chosen, never automatic.** Put your email in `ADMIN_EMAILS` (backend/.env) and sign up with it,
   or run `npm run admin -- add you@example.com`. Admins can promote others on the Admin page.
-  The admin sees an **Admin** page with:
+  The admin sees an **Admin** page with: **Revenue** (sales, refunds, Razorpay fees, AI cost, profit, what sold,
+    free-to-paid and renewal rates, a 30-day chart), **Users** (search, filters, a detail panel to give, extend or end a
+    pass, confirm an email, send a password reset, disable or delete), **Plans & Payments** (edit every plan's price,
+    days and limits, and the add-on packs), **Announce** (an in-app banner and/or email), and an **Audit log** of every
+    admin action. It also has:
   - **Platform API keys** shared by all users: Claude or Gemini (AI), Adzuna and Jooble (city jobs),
     JSearch (Google Jobs). AI keys are verified with a free call before saving.
   - **Platform settings**: signups open or closed, AI model for scoring and for cover letters,
-    daily limits per user (AI runs, application kits), max jobs scored per run.
+    max jobs scored per run, and the switch to sell plans.
   - **Users**: usage today, AI cost this month, per-user limits, make admin, disable.
-- Which key pays for AI: the user's **own key** if they added one (no limits), otherwise the
-  **platform key** (daily limits apply; admins are exempt). Runs without AI are never limited.
-- Users can still add their own keys in **Settings → API keys** (Claude, Gemini, Adzuna).
+- All AI and job-source calls use the **platform keys**. Users have no API-key settings.
+- **Plans** (one UPI payment, no auto-renewal): Free (1 AI score a day, 1 application, top 20 jobs a day),
+  Base ₹199 / 7 days, Max ₹349 / 7 days, Max Sprint ₹599 / 14 days, and Max 30 days ₹999 after 2 passes.
+  Searches are free and never run AI; a job gets its AI score when the user asks for it. Admins are never limited.
+  Users get an email about 2 days before a pass ends and when it has ended (not if they already bought the next one).
 
 ## Applying to a job: resume, cover letter, mail
 
@@ -68,7 +75,8 @@ every active user, one after another, and emails each user their good new matche
 - New users get a **confirmation link** (valid 48 hours). Until confirmed they cannot use the
   platform's AI key, so throwaway sign-ups can't spend your credit. Accounts that existed before
   this feature count as confirmed; accounts listed in `ADMIN_EMAILS` are confirmed automatically.
-- Set `SMTP_*` and `APP_URL` in `backend/.env`. Without SMTP, emails are printed in the server log
+- Set up email under **Admin → Email & site** (SMTP host, port, user, password, from address, site address) and
+  press **Send me a test email**. Without SMTP, emails are printed in the server log
   and verification is not enforced.
 
 ## Job sources
@@ -108,11 +116,11 @@ grow. Filtering, deduping and scoring still happen per user.
 | Daily limits on the platform key | Admin → Platform settings | Caps what each user can cost you |
 | Free Python pre-filter | Settings → What to search | Drops most jobs before AI sees them |
 | Never score a job twice | per-user `job_key` | Re-runs only pay for new jobs |
-| Per-run cap (max 50) | Settings → Cost limits | Hard limit on AI calls per run |
+| Per-run cap (max 50) | Admin → Platform settings | Hard limit on AI calls per run, for every user |
 | Low reasoning effort for scoring | `agent/scorer.py` | Fewer tokens per score |
 | Prompt caching of resume | `agent/llm.py` | Repeated resume text billed at ~10% when cached |
 | Cover letters on demand only | Job page button | Pay only for jobs you actually want |
-| Model choice | Admin / Settings → AI model | Haiku 5.5 is ~40x cheaper than Opus 5.5 |
+| Model choice | Admin → Platform settings | Haiku 5.5 is ~40x cheaper than Opus 5.5 |
 
 Every run shows its exact cost on the dashboard.
 
@@ -128,8 +136,8 @@ npm run setup     # first time only: installs Python + Node packages
 npm run dev       # starts backend (port 8000) + frontend (port 3000) together
 ```
 
-Open http://localhost:3000 and create an account (the first one is the admin). Add platform keys
-under **Admin**, or your own keys under **Settings**, and upload your resume.
+Open http://localhost:3000 and create an account (use an `ADMIN_EMAILS` address to be admin). Add platform
+keys under **Admin**, and upload your resume.
 Press `Ctrl+C` once to stop both servers.
 
 | Command | What it does |
@@ -143,17 +151,20 @@ Press `Ctrl+C` once to stop both servers.
 The first account created inherits search settings and the resume from the old single-user
 setup (`backend/config.yaml`, `backend/resume.*`) if those files exist.
 
-## Server configuration (`backend/.env`)
+## Server configuration
+
+**Every key and secret is set in the admin panel** (stored encrypted): AI keys, job-source keys, Razorpay keys and
+webhook secret, SMTP email, the site address, job-alert forwarding. `backend/.env` only needs:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `APP_SECRET` | auto-generated | Signs logins and encrypts API keys |
-| `COOKIE_SECURE` | `false` | Set `true` when served over HTTPS |
-| `JOBPILOT_DATA_DIR` | `backend/data` | Where the SQLite database and secret live |
-| `PLATFORM_*_KEY` | empty | Optional platform keys (see `.env.example`); the Admin page is easier |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | empty | Outgoing email |
-| `APP_URL` | `http://localhost:3000` | Public web address used in email links |
-| `JOBPILOT_SCHEDULER` | `on` | `off` disables the daily automatic search in this process |
+| `ADMIN_EMAILS` | empty | Accounts that become admin when they sign up (or use `npm run admin -- add`) |
+| `APP_SECRET` | auto-generated in `data/secret.key` | Signs logins and encrypts the saved keys. Back it up |
+| `APPLYALTER_DATA_DIR` | `backend/data` | Where the SQLite database and secret live (`JOBPILOT_DATA_DIR` still works) |
+| `APPLYALTER_SCHEDULER` | `on` | `off` disables the daily automatic search in this process (`JOBPILOT_SCHEDULER` still works) |
+
+Older setups with `PLATFORM_*`, `SMTP_*`, `APP_URL`, `RAZORPAY_WEBHOOK_SECRET` or `INBOUND_EMAIL_*` in `.env` keep
+working; a value saved in the admin panel wins. Login cookies are marked secure when the site address is `https://`.
 
 ## Tests
 
@@ -172,7 +183,8 @@ backend/
     deps.py        login / admin checks shared by both
     account.py     signup/login, roles, per-user settings, encrypted keys
     platform_settings.py  platform keys, limits, models, signup switch
-    providers.py   which key pays (own vs platform) + daily limits
+    providers.py   AI provider and models (platform keys)
+    plans.py       plans, passes, packs and what each plan includes
     security.py    password hashing, JWT sessions, key encryption
     pipeline.py    fetch -> filter -> dedupe -> score (per user), usage record
     sources.py     all job sources, split into cacheable searches
@@ -210,10 +222,11 @@ Checklist before real users sign up:
 
    The backend (port 8000) should only listen on localhost (`--host 127.0.0.1`, the default); it
    trusts `X-Forwarded-For` only from local / private addresses.
-2. **`backend/.env`:** `COOKIE_SECURE=true`, `APP_URL=https://your-domain`, and a fixed
-   `APP_SECRET` (e.g. `python -c "import secrets; print(secrets.token_urlsafe(48))"`). Keep a copy of
+2. **Admin → Email & site:** the site address `https://your-domain` (this also makes login cookies secure). In
+   `backend/.env`, optionally a fixed `APP_SECRET` (e.g. `python -c "import secrets; print(secrets.token_urlsafe(48))"`). Keep a copy of
    the secret somewhere safe: without it, saved API keys can't be decrypted and everyone is logged out.
-3. **Email:** fill in `SMTP_*` so password reset and email confirmation work.
+3. **Email:** fill in the SMTP settings under Admin → Email & site and send a test email, so password reset and
+   email confirmation work.
 4. **One backend process.** Run uvicorn with a single worker (run progress is kept in memory).
    Fine for hundreds of users; beyond that, move to Postgres and a shared store.
 5. **Daily backups** (consistent copy while the app runs, old copies pruned):
@@ -221,11 +234,11 @@ Checklist before real users sign up:
    ```bash
    npm run backup                                    # -> backend/data/backups/
    # cron, every night at 02:30, keep 14 days, copy to another disk:
-   30 2 * * * cd /path/to/jobpilot-main/backend && .venv/bin/python -m agent.backup --dest /mnt/backups/jobpilot --keep 14
+   30 2 * * * cd /path/to/applyalter/backend && .venv/bin/python -m agent.backup --dest /mnt/backups/applyalter --keep 14
    ```
 
    Store `APP_SECRET` separately from the backups.
-6. **Admin panel:** add platform keys, set daily limits, and fill in **Site operator name** and
+6. **Admin panel:** add platform keys, switch on plan sales, and fill in **Site operator name** and
    **Privacy contact email** (shown on `/privacy` and `/terms`).
 7. **Spend limit** in the Anthropic Console / Google AI Studio.
 

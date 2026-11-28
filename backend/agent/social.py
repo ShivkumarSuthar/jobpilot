@@ -3,7 +3,7 @@
 Free templates built only from facts the user wrote: their search roles/cities/experience, skills that appear
 in BOTH their skills list and their resume text, and resume bullet points that contain a result number.
 Nothing is invented. A prompt is also offered for a richer version in the user's own AI assistant.
-Posting itself happens on LinkedIn / X (prefilled composer link); JobPilot never posts on anyone's behalf.
+Posting itself happens on LinkedIn / X (prefilled composer link); ApplyAlter never posts on anyone's behalf.
 """
 from __future__ import annotations
 

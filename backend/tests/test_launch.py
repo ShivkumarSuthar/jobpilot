@@ -36,7 +36,7 @@ def give_platform_ai(conn):
 
 # ------------------------------------------------------------------ H1
 def test_public_site_without_smtp_still_requires_verification(env, monkeypatch):
-    monkeypatch.setenv("APP_URL", "https://jobpilot.example")
+    monkeypatch.setenv("APP_URL", "https://applyalter.example")
     signup("boss@x.com")
     signup("fake@x.com")
     give_platform_ai(db.connect())
@@ -58,15 +58,6 @@ def test_laptop_without_smtp_skips_verification(env):
 def test_cookie_secure_counts_as_public(env, monkeypatch):
     monkeypatch.setenv("COOKIE_SECURE", "true")
     assert mailer.is_public_deployment()
-
-
-def test_own_key_never_needs_verification(env, monkeypatch):
-    monkeypatch.setenv("APP_URL", "https://jobpilot.example")
-    signup("boss@x.com")
-    signup("fake@x.com")
-    conn = db.connect()
-    account.set_key(conn, db.user_by_email(conn, "fake@x.com")["id"], "gemini_key", "AIza-own")  # default provider
-    assert providers.choose(ctx_of("fake@x.com")).billing == "own"
 
 
 # ------------------------------------------------------------------ M1
@@ -99,20 +90,6 @@ def test_budget_zero_means_no_cap(env):
     assert providers.choose(ctx_of("boss@x.com")) is not None
 
 
-def test_budget_does_not_block_own_key(env):
-    signup("boss@x.com")
-    conn = db.connect()
-    give_platform_ai(conn)
-    platform_settings.save_settings(conn, {"platform_daily_budget_usd": 1})
-    spend(conn, 1, 5)
-    account.set_key(conn, 1, "gemini_key", "AIza-own")
-    conn2 = db.connect()
-    cfg = account.context(conn2, 1).cfg
-    cfg["ai"]["provider"] = "gemini"
-    account.save_config(conn2, 1, cfg)
-    assert providers.choose(ctx_of("boss@x.com")).billing == "own"
-
-
 def test_budget_default_is_on():
     assert platform_settings.DEFAULTS["platform_daily_budget_usd"] > 0
 
@@ -135,13 +112,13 @@ def test_bad_phone_rejected(env):
 
 # ------------------------------------------------------------------ setup warnings
 def test_setup_warnings_for_public_paid_site(env, monkeypatch):
-    monkeypatch.setenv("APP_URL", "https://jobpilot.example")
-    admin = signup("boss@x.com")
+    admin = signup("boss@x.com")   # over http here; on https the login cookie is marked secure
+    monkeypatch.setenv("APP_URL", "https://applyalter.example")
     conn = db.connect()
     give_platform_ai(conn)
     platform_settings.save_settings(conn, {"billing_enabled": True, "platform_daily_budget_usd": 0})
     warnings = " ".join(admin.get("/api/admin/overview").json()["setup_warnings"])
-    for expected in ("SMTP", "daily AI budget", "RAZORPAY_WEBHOOK_SECRET", "phone"):
+    for expected in ("SMTP", "daily AI budget", "webhook secret", "phone"):
         assert expected in warnings
 
 

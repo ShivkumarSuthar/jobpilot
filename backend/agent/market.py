@@ -1,6 +1,6 @@
 """Resume market score: how a resume compares with what real, recent job posts ask of someone like this person.
 
-The "market" is JobPilot's shared job pool (thousands of current posts from company career pages, Google Jobs
+The "market" is ApplyAlter's shared job pool (thousands of current posts from company career pages, Google Jobs
 and job boards). For a role (e.g. MERN developer), an experience level (e.g. 4 years) and cities, we take the
 matching posts, read which skills they ask for and how often, and score the resume in five parts:
 

@@ -2,7 +2,7 @@
    (sites that block bots answer 403 to scripts but open normally in a browser). Where a site's search URL
    could not be confirmed, only its home page is linked: better than a link that silently drops the search.
 
-   coverage = how much of this site JobPilot already brings in on its own:
+   coverage = how much of this site ApplyAlter already brings in on its own:
      "in"     fetched directly
      "partly" some jobs arrive through Google Jobs (JSearch), roughly 10 a day or fewer
      "no"     not fetched: check it yourself
@@ -39,12 +39,12 @@ export const PORTAL_GROUPS: PortalGroup[] = [
     portals: [
       {
         id: "naukri", name: "Naukri", home: "https://www.naukri.com", coverage: "no",
-        note: "India's biggest portal. No public API, so JobPilot can't fetch it.",
+        note: "India's biggest portal. No public API, so ApplyAlter can't fetch it.",
         search: (kw, city) => `https://www.naukri.com/${inCity(kw, city)}`,
       },
       {
         id: "linkedin", name: "LinkedIn Jobs", home: "https://www.linkedin.com/jobs", coverage: "partly",
-        note: "Opens jobs from the last 24 hours. Only about 10 a day reach JobPilot.",
+        note: "Opens jobs from the last 24 hours. Only about 10 a day reach ApplyAlter.",
         search: (kw, city) =>
           `https://www.linkedin.com/jobs/search/?keywords=${enc(kw)}&location=${enc(city || "India")}&f_TPR=r86400`,
       },
@@ -85,12 +85,12 @@ export const PORTAL_GROUPS: PortalGroup[] = [
       },
       {
         id: "adzuna", name: "Adzuna", home: "https://www.adzuna.in", coverage: "in",
-        note: "Fetched by JobPilot (when the Adzuna key is set).",
+        note: "Fetched by ApplyAlter (when the Adzuna key is set).",
         search: (kw, city) => `https://www.adzuna.in/search?q=${enc(kw)}&w=${enc(city)}`,
       },
       {
         id: "jooble", name: "Jooble", home: "https://in.jooble.org", coverage: "no",
-        note: "Off in JobPilot: its API gives no city-level results for India.",
+        note: "Off in ApplyAlter: its API gives no city-level results for India.",
         search: (kw, city) => `https://in.jooble.org/SearchResult?ukw=${enc(kw)}&rgns=${enc(city)}`,
       },
       {
@@ -147,17 +147,17 @@ export const PORTAL_GROUPS: PortalGroup[] = [
   {
     id: "remote",
     title: "Remote job boards (worldwide)",
-    hint: "Most are already in JobPilot. Check the others for remote roles.",
+    hint: "Most are already in ApplyAlter. Check the others for remote roles.",
     portals: [
-      { id: "remotive", name: "Remotive", home: "https://remotive.com/remote-jobs/software-dev", coverage: "in", note: "Fetched by JobPilot." },
+      { id: "remotive", name: "Remotive", home: "https://remotive.com/remote-jobs/software-dev", coverage: "in", note: "Fetched by ApplyAlter." },
       {
-        id: "remoteok", name: "Remote OK", home: "https://remoteok.com", coverage: "in", note: "Fetched by JobPilot.",
+        id: "remoteok", name: "Remote OK", home: "https://remoteok.com", coverage: "in", note: "Fetched by ApplyAlter.",
         search: (kw) => `https://remoteok.com/remote-${slug(kw)}-jobs`,
       },
-      { id: "jobicy", name: "Jobicy", home: "https://jobicy.com", coverage: "in", note: "Fetched by JobPilot." },
-      { id: "himalayas", name: "Himalayas", home: "https://himalayas.app/jobs", coverage: "in", note: "Fetched by JobPilot." },
+      { id: "jobicy", name: "Jobicy", home: "https://jobicy.com", coverage: "in", note: "Fetched by ApplyAlter." },
+      { id: "himalayas", name: "Himalayas", home: "https://himalayas.app/jobs", coverage: "in", note: "Fetched by ApplyAlter." },
       {
-        id: "wwr", name: "We Work Remotely", home: "https://weworkremotely.com", coverage: "in", note: "Fetched by JobPilot.",
+        id: "wwr", name: "We Work Remotely", home: "https://weworkremotely.com", coverage: "in", note: "Fetched by ApplyAlter.",
         search: (kw) => `https://weworkremotely.com/remote-jobs/search?term=${enc(kw)}`,
       },
       {
@@ -189,7 +189,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
       },
       {
         id: "boards", name: "Greenhouse, Lever & Ashby", home: "https://www.google.com/search?q=site%3Ajob-boards.greenhouse.io",
-        coverage: "partly", note: "JobPilot fetches 29 companies. This search finds the rest.",
+        coverage: "partly", note: "ApplyAlter fetches 29 companies. This search finds the rest.",
         search: (kw, city) =>
           `https://www.google.com/search?q=${enc(`(site:boards.greenhouse.io OR site:job-boards.greenhouse.io OR site:jobs.lever.co OR site:jobs.ashbyhq.com) "${kw}" ${city || "India"}`)}`,
       },
@@ -230,3 +230,14 @@ export const PORTAL_GROUPS: PortalGroup[] = [
 ];
 
 export const ALL_PORTALS = PORTAL_GROUPS.flatMap((g) => g.portals);
+
+/** Which of ApplyAlter's own feeds are really running for this user (site has the key and the user has it on).
+    "partly" portals reach ApplyAlter only through Google Jobs, Adzuna's own site only through Adzuna. */
+export type ActiveFeeds = { jsearch: boolean; adzuna: boolean };
+
+export function effectiveCoverage(p: Portal, active: ActiveFeeds | null): Coverage {
+  if (!active) return p.coverage;
+  if (p.id === "adzuna") return active.adzuna ? "in" : "no";
+  if (p.coverage === "partly" && !active.jsearch) return "no";
+  return p.coverage;
+}

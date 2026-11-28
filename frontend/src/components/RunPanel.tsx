@@ -1,6 +1,6 @@
 "use client";
 
-import { Brain, Check, ChevronDown, Download, Filter, Flag, Loader2, Pencil, Rocket } from "lucide-react";
+import { ListOrdered, Check, ChevronDown, Download, Filter, Flag, Loader2, Pencil, Rocket } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { AppConfig, Limits, RunState } from "@/lib/types";
@@ -12,7 +12,7 @@ const POLL_MS = 1200;
 const STEPS = [
   { key: "Fetching", label: "Fetch jobs", hint: "Free job APIs", icon: Download },
   { key: "Filtering", label: "Smart filter", hint: "Free, no AI", icon: Filter },
-  { key: "AI scoring", label: "AI scoring", hint: "Top matches only", icon: Brain },
+  { key: "passed the filter", label: "Rank by skills", hint: "Best matches first", icon: ListOrdered },
   { key: "Done", label: "Ready", hint: "Review results", icon: Flag },
 ];
 
@@ -23,7 +23,6 @@ function currentStep(state: RunState | null): number {
     STEPS.forEach((s, i) => {
       if (line.includes(s.key) && i > step) step = i;
     });
-    if (line.includes("Nothing new to score")) step = Math.max(step, 2);
   }
   return step;
 }
@@ -41,10 +40,10 @@ export function RunPanel({
   config?: AppConfig | null;
   onConfigSaved?: () => void;
 }) {
-  const limitHit = !!limits?.applies && limits.runs_today >= limits.run_limit;
-  const aiOk = aiReady && !limitHit;
+  // Searches are free and never run AI: a job gets its AI match score when the user asks for it on the job.
+  void aiReady;
+  void limits;
   const [state, setState] = useState<RunState | null>(null);
-  const [useAi, setUseAi] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showLog, setShowLog] = useState(false);
   const [editingSearch, setEditingSearch] = useState(false);
@@ -123,7 +122,7 @@ export function RunPanel({
   async function start() {
     setError(null);
     try {
-      const s = await api.startRun(useAi && aiOk);
+      const s = await api.startRun(false);
       wasRunning.current = true;
       setState(s);
     } catch (e) {
@@ -134,8 +133,6 @@ export function RunPanel({
   const running = !!state?.running;
   const step = running ? currentStep(state) : state?.result ? STEPS.length : -1;
   const r = state?.result;
-  // After a run without AI, the AI step was skipped, not done.
-  const aiSkipped = !running && !!r && r.scored === 0 && r.billing === "none";
   const [expanded, setExpanded] = useState(false);
   const showDetails = running || expanded || !!error || !!state?.error || (!!r && r.errors.length > 0);
 
@@ -158,19 +155,13 @@ export function RunPanel({
                       ? "free (no AI)"
                       : `$${r.cost_usd.toFixed(3)}`
                   }`
-                  : "Searches job boards, filters for free, then AI ranks the best fits."}
+                  : "Searches job boards and ranks jobs by how many of your skills they ask for. Free."}
             </p>
-            {(state?.trigger === "auto" && state.started_at) || limits?.applies ? (
+            {state?.trigger === "auto" && state.started_at ? (
               <p className="mt-0.5 text-xs text-muted">
                 {state?.trigger === "auto" && state.started_at && (
                   <span className="mr-2 font-medium text-accent">
                     {state.running ? "Daily search running..." : `Auto-ran at ${state.started_at.slice(11, 16)}`}
-                  </span>
-                )}
-                {limits?.applies && (
-                  <span>
-                    AI runs today: {limits.runs_today}/{limits.run_limit}
-                    {limitHit && " (limit reached — free search still works)"}
                   </span>
                 )}
               </p>
@@ -199,28 +190,6 @@ export function RunPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-          <label
-            className={`flex items-center gap-2 text-sm ${aiOk ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}
-            title={aiOk ? "" : limitHit ? "Daily AI limit reached" : "Add your AI key in Settings to enable AI"}
-          >
-            <span
-              className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${useAi && aiOk ? "gradient-accent" : "bg-border"
-                }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-surface shadow transition ${useAi && aiOk ? "translate-x-[18px]" : "translate-x-0.5"
-                  }`}
-              />
-            </span>
-            <input
-              type="checkbox"
-              className="sr-only"
-              checked={useAi && aiOk}
-              disabled={running || !aiOk}
-              onChange={(e) => setUseAi(e.target.checked)}
-            />
-            AI scoring
-          </label>
           <Button variant="primary" size="md" onClick={start} loading={running}>
             {running ? "Running..." : "Find jobs now"}
           </Button>
@@ -282,8 +251,7 @@ export function RunPanel({
           {/* stepper */}
           <ol className="relative grid grid-cols-2 gap-3 border-t border-border px-6 py-4 sm:grid-cols-4">
             {STEPS.map((s, i) => {
-              const skipped = aiSkipped && s.key === "AI scoring";
-              const done = step > i && !skipped;
+              const done = step > i;
               const active = running && step === i;
               const Icon = s.icon;
               return (
@@ -300,7 +268,7 @@ export function RunPanel({
                   </span>
                   <span className="min-w-0">
                     <span className={`block text-xs font-medium sm:text-sm ${done || active ? "" : "text-muted"}`}>{s.label}</span>
-                    <span className="block truncate text-[11px] text-muted">{skipped ? "Skipped" : s.hint}</span>
+                    <span className="block truncate text-[11px] text-muted">{s.hint}</span>
                   </span>
                 </li>
               );

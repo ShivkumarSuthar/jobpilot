@@ -1,4 +1,4 @@
-# JobPilot web app (Next.js, standalone build). The browser only talks to this; /api/* is forwarded to the API.
+# ApplyAlter web app (Next.js, standalone build). The browser only talks to this; /api/* is forwarded to the API.
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./

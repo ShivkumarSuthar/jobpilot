@@ -1,8 +1,8 @@
-# JobPilot API (FastAPI). One worker on purpose: the daily scheduler and the in-memory rate limits live in this
+# ApplyAlter API (FastAPI). One worker on purpose: the daily scheduler and the in-memory rate limits live in this
 # process, and SQLite is happiest with a single writer. Scale up the machine before adding workers.
 FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 JOBPILOT_DATA_DIR=/data
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 APPLYALTER_DATA_DIR=/data
 WORKDIR /app
 
 COPY requirements.txt .
@@ -12,8 +12,8 @@ COPY agent ./agent
 COPY default_config.yaml main.py ./
 
 # Run as a normal user; the database lives on the /data volume.
-RUN useradd --create-home --uid 10001 jobpilot && mkdir -p /data /backups && chown jobpilot /data /backups
-USER jobpilot
+RUN useradd --create-home --uid 10001 applyalter && mkdir -p /data /backups && chown applyalter /data /backups
+USER applyalter
 VOLUME ["/data"]
 EXPOSE 8000
 

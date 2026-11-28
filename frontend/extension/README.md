@@ -1,9 +1,9 @@
-# JobPilot Chrome extension (Manifest V3, side panel)
+# ApplyAlter Chrome extension (Manifest V3, side panel)
 
-Click the JobPilot icon on any job post and a side panel opens next to the page. It stays open while you browse,
+Click the ApplyAlter icon on any job post and a side panel opens next to the page. It stays open while you browse,
 and follows you when you pick another job on LinkedIn, Indeed or Naukri.
 
-What it does, using the same JobPilot account and API as the website:
+What it does, using the same ApplyAlter account and API as the website:
 
 - **Save & score**: reads the job (LinkedIn, Indeed, Naukri, Internshala, Greenhouse, Lever, Ashby, most career
   pages), saves it and scores it against your resume. Already-saved jobs open straight away.

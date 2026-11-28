@@ -1,4 +1,4 @@
-"""Jobs the admin posts for users: openings found on LinkedIn, Naukri, WhatsApp groups... anywhere JobPilot
+"""Jobs the admin posts for users: openings found on LinkedIn, Naukri, WhatsApp groups... anywhere ApplyAlter
 doesn't fetch from.
 
 Who gets one:

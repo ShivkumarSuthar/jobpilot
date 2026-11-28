@@ -1,4 +1,4 @@
-"""Job-alert emails -> jobs. Naukri, LinkedIn, Indeed... email you their alerts; JobPilot reads those emails.
+"""Job-alert emails -> jobs. Naukri, LinkedIn, Indeed... email you their alerts; ApplyAlter reads those emails.
 
 No portal is scraped and no password is shared: the user pastes an alert, uploads it (.eml), or forwards
 alerts automatically to a private address (see inbound()). We pick out links that point at a job posting,

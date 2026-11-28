@@ -200,13 +200,12 @@ def test_digest_email_lists_new_matches(env, smtp):
     conn = db.connect()
     uid = db.user_by_email(conn, "boss@x.com")["id"]
     since = datetime.now().isoformat(timespec="seconds")
-    jid = db.insert_job(conn, uid, Job("t", "9", "React Developer", "Acme", "Pune", "u", "react"), [])
-    db.save_score(conn, uid, jid, {"score": 88, "verdict": "strong", "matching_skills": [], "missing_skills": [],
-                                   "reason": "Great fit."})
+    db.insert_job(conn, uid, Job("t", "9", "React Developer", "Acme", "Pune", "u", "react"), ["react", "node.js"])
+    db.insert_job(conn, uid, Job("t", "10", "Painter", "Brush Co", "Pune", "u", "walls"), [])  # no skill match
     mailer.OUTBOX.clear()
     scheduler._digest(conn, account.context(conn, uid), since)
     body = mailer.OUTBOX[-1].get_content()
-    assert "88  React Developer at Acme" in body and "Great fit." in body
+    assert "React Developer at Acme" in body and "react, node.js" in body and "Painter" not in body
 
 
 def test_admin_can_trigger_daily_run(env, fake_jobs):

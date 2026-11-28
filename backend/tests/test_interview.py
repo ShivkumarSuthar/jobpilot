@@ -87,6 +87,8 @@ def test_in_app_interview_prep_and_mock(client, monkeypatch):  # noqa: F811
     conn = db.connect()
     uid = db.user_by_email(conn, "coach@x.com")["id"]
     db.update_settings(conn, uid, resume_text="Asha Sharma. 4 years Python, payments APIs.")
+    from agent import plans
+    plans.add_pass(conn, uid, "max")  # interview practice is part of the paid plans
     job_id = db.insert_job(conn, uid, Job("greenhouse", "stripe-2", "Backend Engineer", "stripe", "Remote", "https://j",
                                           "We need Kafka and PostgreSQL experience."), [])
 

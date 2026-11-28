@@ -17,7 +17,7 @@ from agent.llm import LLMError
 
 def main():
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
-    p = argparse.ArgumentParser(description="JobPilot CLI")
+    p = argparse.ArgumentParser(description="ApplyAlter CLI")
     p.add_argument("--email", required=True, help="account email (create it in the web app first)")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")

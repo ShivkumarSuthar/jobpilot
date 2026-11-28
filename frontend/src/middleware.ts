@@ -6,6 +6,9 @@ const AUTH_PAGES = ["/welcome", "/login", "/signup", "/forgot-password"];
 const OPEN_PAGES = ["/reset-password", "/verify-email", "/privacy", "/terms", "/resume-score", "/contact",
   "/refund-policy", "/extension/download"];
 
+const SEO_FILES = ["/robots.txt", "/sitemap.xml", "/manifest.webmanifest", "/icon.svg", "/apple-icon",
+  "/opengraph-image", "/favicon.ico"];
+
 /**
  * Fast redirect for logged-out visitors. This only checks that a session cookie exists;
  * the backend verifies the token on every API call, so a fake cookie gets nothing.
@@ -13,6 +16,8 @@ const OPEN_PAGES = ["/reset-password", "/verify-email", "/privacy", "/terms", "/
 export function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   const hasSession = req.cookies.has("session");
+  // Search engines and link previews must reach these without logging in.
+  if (SEO_FILES.some((p) => pathname === p || pathname.startsWith(p))) return NextResponse.next();
   if (OPEN_PAGES.some((p) => pathname.startsWith(p))) return NextResponse.next();
   const isPublic = AUTH_PAGES.some((p) => pathname.startsWith(p));
 

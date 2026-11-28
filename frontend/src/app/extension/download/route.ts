@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const SRC = path.join(process.cwd(), "extension");
-const FOLDER = "jobpilot-extension";
+const FOLDER = "applyalter-extension";
 const DEFAULT_BASE = "http://localhost:3000";
 const SKIP = new Set(["README.md"]);
 // Only a plain host[:port] is ever written into the extension's code.

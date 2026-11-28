@@ -37,10 +37,10 @@ CREATE TABLE IF NOT EXISTS user_settings (
     config_json     TEXT NOT NULL,
     resume_text     TEXT,
     resume_name     TEXT,
-    anthropic_key   TEXT,   -- encrypted
-    gemini_key      TEXT,   -- encrypted
-    adzuna_app_id   TEXT,   -- encrypted
-    adzuna_app_key  TEXT,   -- encrypted
+    anthropic_key   TEXT,   -- unused: users can't add their own keys (always NULL)
+    gemini_key      TEXT,   -- unused
+    adzuna_app_id   TEXT,   -- unused
+    adzuna_app_key  TEXT,   -- unused
     updated_at      TEXT
 );
 
@@ -100,7 +100,51 @@ CREATE TABLE IF NOT EXISTS payments (
     days         INTEGER NOT NULL,
     status       TEXT NOT NULL,          -- created / paid / partially_refunded / refunded
     created_at   TEXT NOT NULL,
-    paid_at      TEXT
+    paid_at      TEXT,
+    item         TEXT,                   -- plan code (base/max/sprint/month) or pack code (agent/plans.py)
+    replaces_pass INTEGER,               -- upgrade: the pass this one replaces
+    pass_id      INTEGER                 -- pack: the pass it is added to
+);
+
+-- Paid (or admin-given) passes: plan + dates. See agent/plans.py.
+CREATE TABLE IF NOT EXISTS passes (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    plan         TEXT NOT NULL,
+    starts_at    TEXT NOT NULL,
+    ends_at      TEXT NOT NULL,
+    order_id     TEXT,
+    amount_paise INTEGER NOT NULL DEFAULT 0,
+    source       TEXT NOT NULL DEFAULT 'payment',   -- payment / admin / legacy
+    status       TEXT NOT NULL DEFAULT 'active',    -- active / replaced / refunded
+    created_at   TEXT NOT NULL,
+    reminded_soon_at TEXT,                          -- "ends in 2 days" email sent
+    reminded_end_at  TEXT                           -- "has ended" email sent
+);
+CREATE INDEX IF NOT EXISTS idx_passes_user ON passes(user_id, ends_at);
+
+-- What admins did (plans given, users disabled, settings changed...): who, what, to whom, when.
+CREATE TABLE IF NOT EXISTS admin_audit (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    admin_id    INTEGER,
+    admin_email TEXT,
+    action      TEXT NOT NULL,
+    target_user INTEGER,
+    target_email TEXT,
+    detail      TEXT,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_time ON admin_audit(created_at);
+
+-- Add-on packs bought for one pass (extra AI scores, applications...).
+CREATE TABLE IF NOT EXISTS pass_packs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    pass_id      INTEGER NOT NULL REFERENCES passes(id) ON DELETE CASCADE,
+    pack         TEXT NOT NULL,
+    order_id     TEXT,
+    amount_paise INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL
 );
 
 -- Job-alert emails received at a user's forwarding address (agent/alerts.py): last few, for the setup screen.
@@ -129,7 +173,7 @@ CREATE TABLE IF NOT EXISTS app_errors (
     emailed_at  TEXT
 );
 
--- Jobs the admin posts for users (found on LinkedIn, Naukri, groups... anywhere JobPilot doesn't fetch).
+-- Jobs the admin posts for users (found on LinkedIn, Naukri, groups... anywhere ApplyAlter doesn't fetch).
 CREATE TABLE IF NOT EXISTS curated_jobs (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     title       TEXT NOT NULL,
@@ -173,7 +217,8 @@ CREATE TABLE IF NOT EXISTS usage (
     input_tokens  INTEGER DEFAULT 0,
     output_tokens INTEGER DEFAULT 0,
     cost_usd      REAL DEFAULT 0,
-    created_at    TEXT NOT NULL
+    created_at    TEXT NOT NULL,
+    job_id        INTEGER               -- the job an AI document / score was for (plan counting)
 );
 CREATE INDEX IF NOT EXISTS idx_usage_user_time ON usage(user_id, created_at);
 
@@ -235,6 +280,8 @@ _READY_LOCK = threading.Lock()
 def connect() -> sqlite3.Connection:
     """A connection per request. Creating tables and checking migrations is done once per database file per
     process (it used to run on every request: ~8 ms each, most of a fast request's time)."""
+    if str(DB_PATH) not in _READY:
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)  # before connect: SQLite won't create the folder
     conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")    # per connection in SQLite (ON DELETE CASCADE needs it)
@@ -262,6 +309,13 @@ def _migrate(conn) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(user_settings)")}
     if "gemini_key" not in cols:
         conn.execute("ALTER TABLE user_settings ADD COLUMN gemini_key TEXT")
+    # Users can no longer bring their own API keys (only the admin's platform keys are used), so keys saved
+    # before that change are wiped: an unused secret should not sit in the database or in backups.
+    key_cols = [c for c in ("anthropic_key", "gemini_key", "adzuna_app_id", "adzuna_app_key")
+                if c in cols or c == "gemini_key"]
+    if cols:
+        conn.execute(f"UPDATE user_settings SET {', '.join(f'{c} = NULL' for c in key_cols)} "
+                     f"WHERE {' OR '.join(f'{c} IS NOT NULL' for c in key_cols)}")
     jcols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
     for col in ("tailored_resume", "cover_letter", "hr_email", "interview_prep", "mock_history", "ai_flags"):
         if jcols and col not in jcols:
@@ -300,6 +354,24 @@ def _migrate(conn) -> None:
             conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             if col == "email_verified":  # accounts made before verification existed count as verified
                 conn.execute("UPDATE users SET email_verified = 1")
+    gcols = {r[1] for r in conn.execute("PRAGMA table_info(usage)")}
+    if gcols and "job_id" not in gcols:
+        conn.execute("ALTER TABLE usage ADD COLUMN job_id INTEGER")
+    paycols = {r[1] for r in conn.execute("PRAGMA table_info(payments)")}
+    for col in ("item", "replaces_pass", "pass_id"):
+        if paycols and col not in paycols:
+            conn.execute(f"ALTER TABLE payments ADD COLUMN {col} {'TEXT' if col == 'item' else 'INTEGER'}")
+    passcols = {r[1] for r in conn.execute("PRAGMA table_info(passes)")}
+    for col in ("reminded_soon_at", "reminded_end_at"):
+        if passcols and col not in passcols:
+            conn.execute(f"ALTER TABLE passes ADD COLUMN {col} TEXT")
+    # The old single "Pro pass" (users.pro_until) becomes a Max 30 days pass until the same date, once.
+    if ucols and "pro_until" in {r[1] for r in conn.execute("PRAGMA table_info(users)")}:
+        now = _now()
+        for r in conn.execute("SELECT id, pro_until FROM users WHERE pro_until > ? AND id NOT IN "
+                              "(SELECT user_id FROM passes)", (now,)).fetchall():
+            conn.execute("INSERT INTO passes (user_id, plan, starts_at, ends_at, source, status, created_at) "
+                         "VALUES (?, 'month', ?, ?, 'legacy', 'active', ?)", (r[0], now, r[1], now))
     if ucols:
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_alert_token ON users(alert_token) WHERE alert_token IS NOT NULL")
     # No admin yet (installs from before roles existed): only the owner's ADMIN_EMAILS accounts become admin.
@@ -366,8 +438,7 @@ def settings(conn, user_id: int):
 
 
 def update_settings(conn, user_id: int, **fields) -> None:
-    allowed = {"config_json", "resume_text", "resume_name", "anthropic_key", "gemini_key",
-               "adzuna_app_id", "adzuna_app_key"}
+    allowed = {"config_json", "resume_text", "resume_name"}
     bad = set(fields) - allowed
     if bad:
         raise ValueError(f"Unknown settings fields: {bad}")
@@ -597,14 +668,14 @@ def month_start() -> str:
 
 
 def record_usage(conn, user_id: int, kind: str, billing: str, provider: str | None = None,
-                 model: str | None = None, cost=None) -> None:
-    """`cost` is an llm.CostTracker (or None when no AI ran)."""
+                 model: str | None = None, cost=None, job_id: int | None = None) -> None:
+    """`cost` is an llm.CostTracker (or None when no AI ran). `job_id`: the job it was for (plan counting)."""
     conn.execute(
         """INSERT INTO usage (user_id, kind, billing, provider, model, calls, input_tokens,
-                              output_tokens, cost_usd, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                              output_tokens, cost_usd, created_at, job_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
         (user_id, kind, billing, provider, model,
          getattr(cost, "calls", 0), getattr(cost, "input_tokens", 0), getattr(cost, "output_tokens", 0),
-         round(getattr(cost, "usd", 0.0), 6), _now()),
+         round(getattr(cost, "usd", 0.0), 6), _now(), job_id),
     )
     conn.commit()
 

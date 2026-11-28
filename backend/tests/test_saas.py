@@ -62,10 +62,12 @@ def test_signup_can_be_closed(admin):
 def test_disable_user_blocks_access(admin, user):
     uid = uid_of("u@x.com")
     assert admin.patch(f"/api/admin/users/{uid}", json={"disabled": True}).json()["disabled"] is True
-    assert user.get("/api/jobs").status_code == 403
+    assert user.get("/api/jobs").status_code == 401   # logged out everywhere at once
     r = TestClient(api.app).post("/api/auth/login", json={"email": "u@x.com", "password": "password123"})
     assert r.status_code == 401 and "disabled" in r.json()["detail"]
     admin.patch(f"/api/admin/users/{uid}", json={"disabled": False})
+    assert user.get("/api/jobs").status_code == 401   # disabling logged them out everywhere
+    user.post("/api/auth/login", json={"email": "u@x.com", "password": "password123"})
     assert user.get("/api/jobs").status_code == 200
 
 
@@ -93,7 +95,7 @@ def test_existing_install_only_admin_emails_become_admin(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------ platform keys + settings
-def test_platform_key_powers_users_without_own_key(admin, user):
+def test_platform_key_powers_all_users(admin, user):
     assert user.get("/api/stats").json()["ai_billing"] == "none"
     r = admin.put("/api/admin/keys", json={"anthropic_key": "sk-ant-api03-PLATFORMKEY99"})
     assert r.status_code == 200 and r.json()["anthropic_key"]["set"]
@@ -103,14 +105,7 @@ def test_platform_key_powers_users_without_own_key(admin, user):
 
     stats = user.get("/api/stats").json()
     assert stats["ai_key_set"] and stats["ai_billing"] == "platform" and stats["ai_provider"] == "claude"
-    assert stats["limits"]["applies"] is True
-
-    user.put("/api/keys", json={"anthropic_key": "sk-ant-api03-USERSOWNKEY1"})
-    cfg = user.get("/api/config").json()
-    cfg["ai"]["provider"] = "claude"
-    user.put("/api/config", json=cfg)
-    stats = user.get("/api/stats").json()
-    assert stats["ai_billing"] == "own" and stats["limits"]["applies"] is False
+    assert stats["limits"]["plan"]["code"] == "free" and stats["limits"]["admin"] is False
 
 
 def test_platform_settings_validation(admin):
@@ -126,37 +121,34 @@ def test_platform_adzuna_needs_both(admin):
 
 
 # ------------------------------------------------------------------ limits
-def test_daily_run_limit_on_platform_key(admin, user):
+def test_search_is_never_limited(admin, user):
+    """Searches don't run AI any more (a job is scored when the user asks), so they have no daily limit."""
     admin.put("/api/admin/keys", json={"anthropic_key": "sk-ant-api03-PLATFORMKEY99"})
-    admin.put("/api/admin/settings", json={"default_run_limit": 1})
     conn = db.connect()
-    db.record_usage(conn, uid_of("u@x.com"), "run", "platform")
-    r = user.post("/api/run", json={"use_ai": True})
-    assert r.status_code == 429 and "Daily limit" in r.json()["detail"]
-
-    # A per-user override lifts it; a run without AI is never limited.
-    uid = uid_of("u@x.com")
-    assert admin.patch(f"/api/admin/users/{uid}", json={"run_limit": 5}).json()["run_limit"] == 5
-    assert user.get("/api/stats").json()["limits"]["run_limit"] == 5
-    assert admin.patch(f"/api/admin/users/{uid}", json={"reset_run_limit": True}).json()["run_limit"] is None
+    for _ in range(10):
+        db.record_usage(conn, uid_of("u@x.com"), "run", "platform")
+    cfg = user.get("/api/config").json()
+    cfg["search"]["keywords"] = ["react"]
+    user.put("/api/config", json=cfg)
+    assert user.post("/api/run", json={"use_ai": True}).status_code == 200
 
 
-def test_admin_has_no_daily_limit(admin):
-    admin.put("/api/admin/keys", json={"anthropic_key": "sk-ant-api03-PLATFORMKEY99"})
-    admin.put("/api/admin/settings", json={"default_run_limit": 0})
-    assert admin.get("/api/stats").json()["limits"]["applies"] is False
+def test_admin_has_no_plan_limits(admin):
+    assert admin.get("/api/stats").json()["limits"]["admin"] is True
 
 
-def test_kit_limit_checked_before_ai_call(admin, user, monkeypatch):
+def test_plan_checked_before_ai_call(admin, user, monkeypatch):
     from agent.sources import Job
 
     admin.put("/api/admin/keys", json={"anthropic_key": "sk-ant-api03-PLATFORMKEY99"})
-    admin.put("/api/admin/settings", json={"default_kit_limit": 0})
     user.post("/api/resume", files={"file": ("cv.txt", b"Experienced React developer. " * 20, "text/plain")})
     conn = db.connect()
-    job_id = db.insert_job(conn, uid_of("u@x.com"), Job("t", "1", "React Dev", "Acme", "Pune", "u", "react"), [])
+    uid = uid_of("u@x.com")
+    db.record_usage(conn, uid, "resume", "platform", job_id=999)   # the free plan's one application is used
+    job_id = db.insert_job(conn, uid, Job("t", "1", "React Dev", "Acme", "Pune", "u", "react"), [])
     monkeypatch.setattr(api, "make_ai", lambda ctx: pytest.fail("AI must not be called over the limit"))
-    assert user.post(f"/api/jobs/{job_id}/kit").status_code == 429
+    r = user.post(f"/api/jobs/{job_id}/kit")
+    assert r.status_code == 402 and "plan" in r.json()["detail"]
 
 
 def test_usage_shows_in_admin_users(admin, user):
@@ -164,8 +156,27 @@ def test_usage_shows_in_admin_users(admin, user):
         calls, input_tokens, output_tokens, usd = 3, 1000, 200, 0.0123
 
     db.record_usage(db.connect(), uid_of("u@x.com"), "run", "platform", "claude", "claude-haiku-5-5", Cost())
-    rows = {u["email"]: u for u in admin.get("/api/admin/users").json()}
-    assert rows["u@x.com"]["runs_today"] == 1
+    rows = {u["email"]: u for u in admin.get("/api/admin/users").json()["users"]}
+    assert rows["u@x.com"]["plan"] == "free" and rows["u@x.com"]["docs_today"] == 0
     assert rows["u@x.com"]["platform_cost_month"] == pytest.approx(0.0123)
     ov = admin.get("/api/admin/overview").json()
-    assert ov["users"] == 2 and ov["runs_today"] == 1 and ov["daily"][0]["runs"] == 1
+    assert ov["users"] == 2 and ov["searches_today"] == 1 and ov["ai_docs_today"] == 0
+
+
+# ------------------------------------------------------------------ AI cost settings are admin-only
+def test_admin_cost_settings_override_user_config(admin, user):
+    r = admin.put("/api/admin/settings", json={"max_jobs_to_score_per_run": 7, "min_skill_matches": 4,
+                                               "show_min_score": 75, "max_description_chars": 3000})
+    assert r.status_code == 200
+    cfg = user.get("/api/config").json()
+    cfg["ai"].update(max_jobs_to_score_per_run=50, min_skill_matches=0, show_min_score=0, max_description_chars=20000)
+    saved = user.put("/api/config", json=cfg).json()["ai"]
+    again = user.get("/api/config").json()["ai"]
+    for ai in (saved, again):
+        assert (ai["max_jobs_to_score_per_run"], ai["min_skill_matches"], ai["show_min_score"],
+                ai["max_description_chars"]) == (7, 4, 75, 3000)
+
+
+def test_cost_settings_validated(admin):
+    assert admin.put("/api/admin/settings", json={"show_min_score": 101}).status_code == 400
+    assert admin.put("/api/admin/settings", json={"max_description_chars": 10}).status_code == 400

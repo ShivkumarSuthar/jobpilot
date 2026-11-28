@@ -32,10 +32,6 @@ class UserContext:
     user_id: int
     cfg: dict
     resume: str | None
-    anthropic_key: str | None
-    gemini_key: str | None
-    adzuna_app_id: str | None
-    adzuna_app_key: str | None
     role: str = "user"
     platform: dict | None = None        # admin settings (limits, models, signup)
     platform_keys: dict | None = None   # decrypted platform API keys
@@ -111,7 +107,7 @@ def delete_account(conn, user_id: int, password: str) -> None:
 
 
 def export_data(conn, user_id: int) -> dict:
-    """Everything stored about this user, as JSON. API keys are not included (only whether one is saved)."""
+    """Everything stored about this user, as JSON."""
     def rows(q):
         return [dict(r) for r in conn.execute(q, (user_id,))]
 
@@ -119,12 +115,12 @@ def export_data(conn, user_id: int) -> dict:
     for k in ("password_hash", "session_epoch"):
         user.pop(k, None)
     s = dict(db.settings(conn, user_id) or {})
-    keys = {k: bool(s.pop(k, None)) for k in ("anthropic_key", "gemini_key", "adzuna_app_id", "adzuna_app_key")}
+    for k in ("anthropic_key", "gemini_key", "adzuna_app_id", "adzuna_app_key"):  # unused columns
+        s.pop(k, None)
     return {
         "exported_at": datetime.now().isoformat(timespec="seconds"),
         "account": user,
         "settings": s,
-        "api_keys_saved": keys,
         "jobs": rows("SELECT * FROM jobs WHERE user_id = ? ORDER BY id"),
         "usage": rows("SELECT kind, billing, provider, model, calls, input_tokens, output_tokens, cost_usd, created_at "
                       "FROM usage WHERE user_id = ? ORDER BY id"),
@@ -142,12 +138,8 @@ def context(conn, user_id: int) -> UserContext:
     plat = platform_settings.settings(conn)
     return UserContext(
         user_id=user_id,
-        cfg=blank_template_search(fill_defaults(json.loads(s["config_json"]))),
+        cfg=platform_settings.apply_ai_settings(blank_template_search(fill_defaults(json.loads(s["config_json"]))), plat),
         resume=s["resume_text"],
-        anthropic_key=security.decrypt(s["anthropic_key"]),
-        gemini_key=security.decrypt(s["gemini_key"]),
-        adzuna_app_id=security.decrypt(s["adzuna_app_id"]),
-        adzuna_app_key=security.decrypt(s["adzuna_app_key"]),
         role=u["role"] if u else "user",
         platform=plat,
         platform_keys=platform_settings.keys(conn),
@@ -175,9 +167,9 @@ def request_password_reset(conn, email: str) -> None:
         return
     token = _issue_token(conn, user["id"], "reset", RESET_HOURS)
     link = f"{mailer.app_url()}/reset-password?token={token}"
-    mailer.send(user["email"], "Reset your JobPilot password", f"""Hi {user['name']},
+    mailer.send(user["email"], "Reset your ApplyAlter password", f"""Hi {user['name']},
 
-Someone (hopefully you) asked to reset your JobPilot password. Open this link to choose a new one:
+Someone (hopefully you) asked to reset your ApplyAlter password. Open this link to choose a new one:
 
 {link}
 
@@ -206,9 +198,9 @@ def send_verification(conn, user_id: int) -> None:
         return
     token = _issue_token(conn, user_id, "verify", VERIFY_HOURS)
     link = f"{mailer.app_url()}/verify-email?token={token}"
-    mailer.send(user["email"], "Confirm your email for JobPilot", f"""Hi {user['name']},
+    mailer.send(user["email"], "Confirm your email for ApplyAlter", f"""Hi {user['name']},
 
-Welcome to JobPilot! Please confirm your email address:
+Welcome to ApplyAlter! Please confirm your email address:
 
 {link}
 
@@ -232,22 +224,6 @@ def save_config(conn, user_id: int, cfg: dict) -> dict:
 
 def save_resume(conn, user_id: int, filename: str, text: str) -> None:
     db.update_settings(conn, user_id, resume_text=text, resume_name=filename)
-
-
-def set_key(conn, user_id: int, field: str, value: str | None) -> None:
-    db.update_settings(conn, user_id, **{field: security.encrypt(value) if value else None})
-
-
-def key_status(ctx: UserContext) -> dict:
-    """What the UI may see about keys: whether set + a masked preview. Never the key itself."""
-    return {
-        "anthropic": {"set": bool(ctx.anthropic_key), "preview": security.mask(ctx.anthropic_key)},
-        "gemini": {"set": bool(ctx.gemini_key), "preview": security.mask(ctx.gemini_key)},
-        "adzuna": {
-            "set": bool(ctx.adzuna_app_id and ctx.adzuna_app_key),
-            "preview": security.mask(ctx.adzuna_app_id),
-        },
-    }
 
 
 def _import_legacy_single_user_data(conn, user_id: int) -> None:

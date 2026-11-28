@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { ContactDetails, H, LegalPage, List } from "@/components/LegalPage";
 
-export const metadata: Metadata = { title: "Contact · JobPilot" };
+export const metadata: Metadata = { title: "Contact" };
 
 export default function ContactPage() {
   return (
@@ -12,7 +12,7 @@ export default function ContactPage() {
 
       <H>What to include</H>
       <List>
-        <li>The email address of your JobPilot account.</li>
+        <li>The email address of your ApplyAlter account.</li>
         <li>For a payment: the date, the amount, and the Razorpay payment ID from your receipt (it starts with <code>pay_</code>).</li>
         <li>Never send your password, OTPs or full card numbers.</li>
       </List>

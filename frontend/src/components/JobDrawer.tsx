@@ -210,14 +210,16 @@ export function JobDrawer({
                   <p className="text-xs font-semibold tracking-wide text-muted uppercase">Fit summary</p>
                   {job.score === null && (
                     <Button size="sm" variant="secondary" loading={scoring} onClick={scoreNow}>
-                      <Sparkles className="h-3.5 w-3.5" /> Score with AI
+                      <Sparkles className="h-3.5 w-3.5" /> Check AI match score
                     </Button>
                   )}
                 </div>
                 {job.reason ? (
                   <p className="mt-2 text-sm leading-relaxed text-foreground/90">{job.reason}</p>
                 ) : (
-                  <p className="mt-2 text-sm text-muted">Not scored by AI yet.</p>
+                  <p className="mt-2 text-sm text-muted">
+                    Not scored by AI yet. Checking uses 1 of today&apos;s AI scores; the score stays saved.
+                  </p>
                 )}
                 {(job.matching.length > 0 || job.missing.length > 0) && (
                   <div className="mt-3 flex flex-wrap gap-1.5">

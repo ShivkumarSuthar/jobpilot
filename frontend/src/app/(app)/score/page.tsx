@@ -70,7 +70,7 @@ export default function ScorePage() {
       {s && (
         <p className="text-xs text-muted">
           The role comes from your job-search keywords ({s.role || "not set"}) and your years of experience from your
-          profile. The &quot;market&quot; is the jobs JobPilot has seen in the last 60 days; each company counts at most 3
+          profile. The &quot;market&quot; is the jobs ApplyAlter has seen in the last 60 days; each company counts at most 3
           times so one big hirer can&apos;t skew it. It&apos;s a guide, not a recruiter&apos;s verdict.
         </p>
       )}

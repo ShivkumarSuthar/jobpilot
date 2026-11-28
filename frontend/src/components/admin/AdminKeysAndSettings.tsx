@@ -16,6 +16,16 @@ const CLAUDE_MODELS = [
 
 export const hourLabel = (h: number) => `${((h + 11) % 12) + 1}:00 ${h < 12 ? "AM" : "PM"}`;
 
+export type KeyGroup = "ai" | "sources" | "payments" | "email";
+const KEY_GROUP: Record<string, KeyGroup> = {
+  anthropic_key: "ai",
+  gemini_key: "ai",
+  razorpay_key_id: "payments",
+  razorpay_webhook_secret: "payments",
+  smtp_password: "email",
+  inbound_email_secret: "email",
+};
+
 const KEY_ROWS: {
   title: string;
   help: string;
@@ -25,7 +35,7 @@ const KEY_ROWS: {
 }[] = [
   {
     title: "Claude API key",
-    help: "Powers AI scoring and cover letters for every user without their own key. Set a monthly spend limit in the Anthropic Console.",
+    help: "Powers every AI feature for all users (scores, resumes, letters, interview practice). Set a monthly spend limit in the Anthropic Console.",
     link: { href: "https://console.anthropic.com/settings/keys", label: "Get a key" },
     fields: [{ name: "anthropic_key", placeholder: "sk-ant-...", secret: true }],
     tag: { label: "Paid", tone: "neutral" },
@@ -38,7 +48,7 @@ const KEY_ROWS: {
   },
   {
     title: "Adzuna keys",
-    help: "Jobs in Indian cities. Users with their own Adzuna keys use those instead.",
+    help: "Jobs in Indian cities, for every user's search.",
     link: { href: "https://developer.adzuna.com/signup", label: "Get free keys" },
     fields: [
       { name: "adzuna_app_id", placeholder: "App ID" },
@@ -69,7 +79,7 @@ const KEY_ROWS: {
   },
   {
     title: "Razorpay keys (payments)",
-    help: "To sell the Pro pass (UPI, cards, netbanking). Dashboard -> Account & Settings -> API Keys. Also configure webhook /api/billing/webhook with RAZORPAY_WEBHOOK_SECRET in backend/.env.",
+    help: "To sell plans and packs (UPI, cards, netbanking). Razorpay Dashboard -> Account & Settings -> API Keys.",
     link: { href: "https://dashboard.razorpay.com/app/website-app-settings/api-keys", label: "Get keys" },
     fields: [
       { name: "razorpay_key_id", placeholder: "rzp_live_... (Key ID)", secret: false },
@@ -77,9 +87,44 @@ const KEY_ROWS: {
     ],
     tag: { label: "Payments", tone: "neutral" },
   },
+  {
+    title: "Razorpay webhook secret",
+    help: "In the Razorpay Dashboard -> Webhooks, add https://<your site>/api/billing/webhook with the event order.paid (and refund.processed), type any secret there, and paste the same secret here. It switches on a pass even if the user closes the tab after paying.",
+    link: { href: "https://dashboard.razorpay.com/app/webhooks", label: "Webhooks" },
+    fields: [{ name: "razorpay_webhook_secret", placeholder: "The webhook secret", secret: true }],
+    tag: { label: "Payments", tone: "neutral" },
+  },
+  {
+    title: "SMTP password",
+    help: "The password or API key of your email service (Resend: the API key; Gmail: an app password). Host, port and user are under Email settings above.",
+    link: { href: "https://resend.com/docs/send-with-smtp", label: "Resend SMTP" },
+    fields: [{ name: "smtp_password", placeholder: "SMTP password / API key", secret: true }],
+    tag: { label: "Email", tone: "neutral" },
+  },
+  {
+    title: "Job-alert forwarding secret",
+    help: "Optional. The secret your inbound-email service sends (header X-Inbound-Secret) when it posts forwarded job alerts to /api/alerts/inbound.",
+    link: { href: "https://developers.cloudflare.com/email-routing/email-workers/", label: "Email Workers" },
+    fields: [{ name: "inbound_email_secret", placeholder: "Inbound secret", secret: true }],
+    tag: { label: "Optional", tone: "neutral" },
+  },
 ];
 
-export function PlatformKeys() {
+const KEY_TITLES: Record<KeyGroup, string> = {
+  ai: "AI keys",
+  sources: "Job source keys",
+  payments: "Razorpay keys",
+  email: "Email secrets",
+};
+
+const KEY_NOTES: Record<KeyGroup, string> = {
+  ai: "Shared by all users: you pay for what they use, within what each plan includes.",
+  sources: "Shared by all users; results are cached and reused, so cost stays flat as users grow.",
+  payments: "Used to take payments for plans and packs.",
+  email: "Used to send email and to receive forwarded job alerts.",
+};
+
+export function PlatformKeys({ group }: { group: KeyGroup }) {
   const [status, setStatus] = useState<PlatformKeyStatus | null>(null);
   const toast = useToast();
 
@@ -89,16 +134,15 @@ export function PlatformKeys() {
 
   return (
     <Card>
-      <SectionTitle icon={<KeyRound className="h-4 w-4" />}>Platform API keys</SectionTitle>
+      <SectionTitle icon={<KeyRound className="h-4 w-4" />}>{KEY_TITLES[group]}</SectionTitle>
       <p className="-mt-2 mb-4 text-sm text-muted">
-        Shared by all users. You pay for what they use, within the limits below. Users who add their own AI key use
-        that instead and have no limits.
+        {KEY_NOTES[group]} Stored encrypted; never shown again in full. No server restart or .env file needed.
       </p>
       {!status ? (
         <Skeleton className="h-40 !rounded-xl" />
       ) : (
         <div className="space-y-4">
-          {KEY_ROWS.map((row) => {
+          {KEY_ROWS.filter((row) => (KEY_GROUP[row.fields[0].name] ?? "sources") === group).map((row) => {
             const states = row.fields.map((f) => status[f.name]);
             const state = { set: states.every((s) => s.set), preview: states[0].preview };
             const fromEnv = states.some((s) => s.source === "env");
@@ -110,7 +154,7 @@ export function PlatformKeys() {
                 help={row.help}
                 link={row.link}
                 tag={row.tag}
-                note={fromEnv ? "Set in the server's .env file. Saving here overrides it." : undefined}
+                note={fromEnv ? "Found in the server's old .env file. Save it here once; then it can go from .env." : undefined}
                 state={state}
                 fields={row.fields}
                 onSave={async (v) => {
@@ -144,7 +188,17 @@ function Labeled({ label, hint, children }: { label: string; hint?: string; chil
   );
 }
 
-export function PlatformSettingsCard() {
+export type SettingsSection = "ai" | "sources" | "payments" | "site" | "automation" | "email";
+const SECTION_TITLES: Record<SettingsSection, string> = {
+  email: "Email settings (SMTP) and site address",
+  ai: "AI settings",
+  sources: "Job source limits",
+  payments: "Selling plans",
+  site: "Site, sign-ups and contact details",
+  automation: "Daily automatic search",
+};
+
+export function PlatformSettingsCard({ section }: { section: SettingsSection }) {
   const [s, setS] = useState<PlatformSettings | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -167,7 +221,7 @@ export function PlatformSettingsCard() {
     try {
       setS(await api.admin.saveSettings(s));
       setDirty(false);
-      toast("Platform settings saved");
+      toast(`${SECTION_TITLES[section]} saved`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Save failed");
     } finally {
@@ -175,6 +229,7 @@ export function PlatformSettingsCard() {
     }
   }
 
+  const pricey = s && s.ai_provider === "claude" && (s.scoring_model !== "claude-haiku-5-5" || s.writing_model !== "claude-haiku-5-5");
   return (
     <Card>
       <SectionTitle
@@ -185,126 +240,176 @@ export function PlatformSettingsCard() {
           </Button>
         }
       >
-        Platform settings
+        {SECTION_TITLES[section]}
       </SectionTitle>
       <ErrorBox message={error} />
       {!s ? (
         <Skeleton className="h-40 !rounded-xl" />
       ) : (
         <div className="grid gap-5 sm:grid-cols-2">
-          <Labeled label="New signups" hint="Close when you only want existing users">
-            <select className={INPUT} value={s.signup_open ? "open" : "closed"} onChange={(e) => set("signup_open", e.target.value === "open")}>
-              <option value="open">Open — anyone can sign up</option>
-              <option value="closed">Closed — existing users only</option>
-            </select>
-          </Labeled>
-          <Labeled label="AI provider for the platform key">
-            <select className={INPUT} value={s.ai_provider} onChange={(e) => set("ai_provider", e.target.value as PlatformSettings["ai_provider"])}>
-              <option value="claude">Anthropic Claude</option>
-              <option value="gemini">Google Gemini</option>
-            </select>
-          </Labeled>
-          {s.ai_provider === "claude" ? (
+          {section === "ai" && (
             <>
-              <Labeled label="Model for scoring jobs" hint="Runs on every job; keep it cheap">
-                <select className={INPUT} value={s.scoring_model} onChange={(e) => set("scoring_model", e.target.value)}>
-                  {CLAUDE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              <Labeled label="AI provider for the platform key">
+                <select className={INPUT} value={s.ai_provider} onChange={(e) => set("ai_provider", e.target.value as PlatformSettings["ai_provider"])}>
+                  <option value="claude">Anthropic Claude</option>
+                  <option value="gemini">Google Gemini</option>
                 </select>
               </Labeled>
-              <Labeled label="Model for cover letters" hint="Only when a user asks">
-                <select className={INPUT} value={s.writing_model} onChange={(e) => set("writing_model", e.target.value)}>
-                  {CLAUDE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              <Labeled label="Daily AI budget for the whole site ($)" hint="0 = no cap. AI stops for the day when reached.">
+                <input type="number" min={0} className={INPUT} value={s.platform_daily_budget_usd} onChange={(e) => set("platform_daily_budget_usd", Number(e.target.value))} />
+              </Labeled>
+              {s.ai_provider === "claude" ? (
+                <>
+                  <Labeled label="Model for AI match scores" hint="Runs when a user checks a job">
+                    <select className={INPUT} value={s.scoring_model} onChange={(e) => set("scoring_model", e.target.value)}>
+                      {CLAUDE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                    </select>
+                  </Labeled>
+                  <Labeled label="Model for resumes, letters, mails, interview practice" hint="Only when a user asks">
+                    <select className={INPUT} value={s.writing_model} onChange={(e) => set("writing_model", e.target.value)}>
+                      {CLAUDE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                    </select>
+                  </Labeled>
+                  {pricey && (
+                    <p className="rounded-xl border border-foreground px-4 py-3 text-sm sm:col-span-2">
+                      <b>Plan prices assume Haiku 5.5.</b> Sonnet costs about 20x and Opus about 40x more per call, so a paid
+                      plan can cost more in AI than it earns.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="text-sm text-muted sm:col-span-2">Gemini models are picked automatically from what the key can use.</p>
+              )}
+              <Labeled label="Email verification">
+                <select className={INPUT} value={s.require_email_verification ? "on" : "off"} onChange={(e) => set("require_email_verification", e.target.value === "on")}>
+                  <option value="on">Required before using the AI</option>
+                  <option value="off">Not required</option>
                 </select>
+              </Labeled>
+              <Labeled label="Min skill matches for a job to be listed" hint="0-20">
+                <input type="number" min={0} max={20} className={INPUT} value={s.min_skill_matches} onChange={(e) => set("min_skill_matches", Number(e.target.value))} />
+              </Labeled>
+              <Labeled label="Top matches: AI score at least" hint="0-100, the dashboard list">
+                <input type="number" min={0} max={100} className={INPUT} value={s.show_min_score} onChange={(e) => set("show_min_score", Number(e.target.value))} />
+              </Labeled>
+              <Labeled label="Job text sent to the AI" hint="500-20000 characters; shorter is cheaper">
+                <input type="number" min={500} max={20000} className={INPUT} value={s.max_description_chars} onChange={(e) => set("max_description_chars", Number(e.target.value))} />
               </Labeled>
             </>
-          ) : (
-            <p className="text-sm text-muted sm:col-span-2">Gemini models are picked automatically from what the key can use.</p>
           )}
-          <Labeled label="AI runs per user per day">
-            <input type="number" min={0} max={100} className={INPUT} value={s.default_run_limit} onChange={(e) => set("default_run_limit", Number(e.target.value))} />
-          </Labeled>
-          <Labeled label="Application kits per user per day">
-            <input type="number" min={0} max={100} className={INPUT} value={s.default_kit_limit} onChange={(e) => set("default_kit_limit", Number(e.target.value))} />
-          </Labeled>
-          <Labeled label="Recruiter searches per user per day" hint="Only new companies count.">
-            <input type="number" min={0} max={200} className={INPUT} value={s.default_people_limit} onChange={(e) => set("default_people_limit", Number(e.target.value))} />
-          </Labeled>
-          <Labeled label="JSearch requests per month" hint="0 = no limit.">
-            <input type="number" min={0} className={INPUT} value={s.jsearch_monthly_limit} onChange={(e) => set("jsearch_monthly_limit", Number(e.target.value))} />
-          </Labeled>
-          <Labeled label="Adzuna requests per day" hint="0 = no limit.">
-            <input type="number" min={0} className={INPUT} value={s.adzuna_daily_limit} onChange={(e) => set("adzuna_daily_limit", Number(e.target.value))} />
-          </Labeled>
-          <Labeled label="Site operator name" hint="Shown on legal pages.">
-            <input className={INPUT} value={s.operator_name} maxLength={120} placeholder="e.g. Asha Labs" onChange={(e) => set("operator_name", e.target.value)} />
-          </Labeled>
-          <Labeled label="Contact email" hint="Shown on Contact & legal pages.">
-            <input type="email" className={INPUT} value={s.contact_email} maxLength={200} placeholder="support@yourdomain.com" onChange={(e) => set("contact_email", e.target.value)} />
-          </Labeled>
-          <Labeled label="Contact phone" hint="Shown on Contact page.">
-            <input type="tel" className={INPUT} value={s.operator_phone} maxLength={40} placeholder="+91 98765 43210" onChange={(e) => set("operator_phone", e.target.value)} />
-          </Labeled>
-          <Labeled label="Business address" hint="Shown on Contact page.">
-            <textarea className={`${INPUT} h-auto min-h-20 py-2`} value={s.operator_address} maxLength={400} placeholder="Street, city, state, PIN" onChange={(e) => set("operator_address", e.target.value)} />
-          </Labeled>
-          <Labeled label="Daily AI budget for the whole site ($)" hint="0 = no cap.">
-            <input type="number" min={0} className={INPUT} value={s.platform_daily_budget_usd} onChange={(e) => set("platform_daily_budget_usd", Number(e.target.value))} />
-          </Labeled>
-          <Labeled label="Sell the Pro pass" hint="Needs Razorpay keys.">
-            <select className={INPUT} value={s.billing_enabled ? "on" : "off"} onChange={(e) => set("billing_enabled", e.target.value === "on")}>
-              <option value="off">Off</option>
-              <option value="on">On — users can buy Pro</option>
-            </select>
-          </Labeled>
-          <Labeled label="Pro price (₹) and days" hint="One payment, no auto-renewal.">
-            <div className="flex gap-2">
-              <input type="number" min={1} className={INPUT} value={s.pro_price_inr} onChange={(e) => set("pro_price_inr", Number(e.target.value))} aria-label="Pro price in rupees" />
-              <input type="number" min={1} max={365} className={INPUT} value={s.pro_days} onChange={(e) => set("pro_days", Number(e.target.value))} aria-label="Pro days" />
-            </div>
-          </Labeled>
-          <Labeled label="Pro daily limits" hint="Searches · AI documents · people">
-            <div className="flex gap-2">
-              <input type="number" min={0} className={INPUT} value={s.pro_run_limit} onChange={(e) => set("pro_run_limit", Number(e.target.value))} aria-label="Pro AI searches per day" />
-              <input type="number" min={0} className={INPUT} value={s.pro_kit_limit} onChange={(e) => set("pro_kit_limit", Number(e.target.value))} aria-label="Pro AI documents per day" />
-              <input type="number" min={0} className={INPUT} value={s.pro_people_limit} onChange={(e) => set("pro_people_limit", Number(e.target.value))} aria-label="Pro people searches per day" />
-            </div>
-          </Labeled>
-          <Labeled label="Refund window (days)" hint="0 = no refund promise.">
-            <input type="number" min={0} max={30} className={INPUT} value={s.refund_days} onChange={(e) => set("refund_days", Number(e.target.value))} />
-          </Labeled>
-          <Labeled label="Daily automatic search">
-            <select className={INPUT} value={s.auto_run_enabled ? "on" : "off"} onChange={(e) => set("auto_run_enabled", e.target.value === "on")}>
-              <option value="on">On — search for every active user each morning</option>
-              <option value="off">Off — users click &quot;Find jobs now&quot; themselves</option>
-            </select>
-          </Labeled>
-          <Labeled label="Users searched at the same time" hint="1-16.">
-            <input type="number" min={1} max={16} className={INPUT} value={s.auto_run_parallel} onChange={(e) => set("auto_run_parallel", Number(e.target.value))} />
-          </Labeled>
-          <Labeled label="Time of the daily search" hint="Server time">
-            <select className={INPUT} value={s.auto_run_hour} onChange={(e) => set("auto_run_hour", Number(e.target.value))}>
-              {Array.from({ length: 24 }, (_, h) => (
-                <option key={h} value={h}>
-                  {hourLabel(h)}
-                </option>
-              ))}
-            </select>
-          </Labeled>
-          <Labeled label="Email verification">
-            <select
-              className={INPUT}
-              value={s.require_email_verification ? "on" : "off"}
-              onChange={(e) => set("require_email_verification", e.target.value === "on")}
-            >
-              <option value="on">Required before using the platform AI</option>
-              <option value="off">Not required</option>
-            </select>
-          </Labeled>
-          <Labeled label="Max jobs AI scores per run" hint="1-50">
-            <input type="number" min={1} max={50} className={INPUT} value={s.max_jobs_to_score_per_run} onChange={(e) => set("max_jobs_to_score_per_run", Number(e.target.value))} />
-          </Labeled>
+          {section === "sources" && (
+            <>
+              <Labeled label="JSearch requests per month" hint="0 = no limit. Match your RapidAPI plan.">
+                <input type="number" min={0} className={INPUT} value={s.jsearch_monthly_limit} onChange={(e) => set("jsearch_monthly_limit", Number(e.target.value))} />
+              </Labeled>
+              <Labeled label="Adzuna requests per day" hint="0 = no limit.">
+                <input type="number" min={0} className={INPUT} value={s.adzuna_daily_limit} onChange={(e) => set("adzuna_daily_limit", Number(e.target.value))} />
+              </Labeled>
+            </>
+          )}
+          {section === "payments" && (
+            <Labeled label="Sell plans" hint="Needs Razorpay keys + webhook secret">
+              <select className={INPUT} value={s.billing_enabled ? "on" : "off"} onChange={(e) => set("billing_enabled", e.target.value === "on")}>
+                <option value="off">Off</option>
+                <option value="on">On — users can buy plans</option>
+              </select>
+            </Labeled>
+          )}
+          {section === "site" && (
+            <>
+              <Labeled label="New signups" hint="Close when you only want existing users">
+                <select className={INPUT} value={s.signup_open ? "open" : "closed"} onChange={(e) => set("signup_open", e.target.value === "open")}>
+                  <option value="open">Open — anyone can sign up</option>
+                  <option value="closed">Closed — existing users only</option>
+                </select>
+              </Labeled>
+              <Labeled label="Site operator name" hint="Shown on legal pages.">
+                <input className={INPUT} value={s.operator_name} maxLength={120} placeholder="e.g. Asha Labs" onChange={(e) => set("operator_name", e.target.value)} />
+              </Labeled>
+              <Labeled label="Contact email" hint="Shown on Contact & legal pages.">
+                <input type="email" className={INPUT} value={s.contact_email} maxLength={200} placeholder="support@yourdomain.com" onChange={(e) => set("contact_email", e.target.value)} />
+              </Labeled>
+              <Labeled label="Contact phone" hint="Shown on Contact page.">
+                <input type="tel" className={INPUT} value={s.operator_phone} maxLength={40} placeholder="+91 98765 43210" onChange={(e) => set("operator_phone", e.target.value)} />
+              </Labeled>
+              <Labeled label="Business address" hint="Shown on Contact page.">
+                <textarea className={`${INPUT} h-auto min-h-20 py-2`} value={s.operator_address} maxLength={400} placeholder="Street, city, state, PIN" onChange={(e) => set("operator_address", e.target.value)} />
+              </Labeled>
+            </>
+          )}
+          {section === "email" && <EmailFields s={s} set={set} />}
+          {section === "automation" && (
+            <>
+              <Labeled label="Daily automatic search">
+                <select className={INPUT} value={s.auto_run_enabled ? "on" : "off"} onChange={(e) => set("auto_run_enabled", e.target.value === "on")}>
+                  <option value="on">On — search for every active user each morning</option>
+                  <option value="off">Off — users click &quot;Find jobs now&quot; themselves</option>
+                </select>
+              </Labeled>
+              <Labeled label="Time of the daily search" hint="Server time">
+                <select className={INPUT} value={s.auto_run_hour} onChange={(e) => set("auto_run_hour", Number(e.target.value))}>
+                  {Array.from({ length: 24 }, (_, h) => (
+                    <option key={h} value={h}>{hourLabel(h)}</option>
+                  ))}
+                </select>
+              </Labeled>
+              <Labeled label="Users searched at the same time" hint="1-16.">
+                <input type="number" min={1} max={16} className={INPUT} value={s.auto_run_parallel} onChange={(e) => set("auto_run_parallel", Number(e.target.value))} />
+              </Labeled>
+            </>
+          )}
         </div>
       )}
     </Card>
+  );
+}
+
+function EmailFields({
+  s,
+  set,
+}: {
+  s: PlatformSettings;
+  set: <K extends keyof PlatformSettings>(k: K, v: PlatformSettings[K]) => void;
+}) {
+  const [testing, setTesting] = useState(false);
+  const toast = useToast();
+  async function test() {
+    setTesting(true);
+    try {
+      const r = await api.admin.testEmail();
+      toast(`Test email sent to ${r.to}`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Test failed", "error");
+    } finally {
+      setTesting(false);
+    }
+  }
+  return (
+    <>
+      <Labeled label="Site address" hint="Used in email links. https:// also makes login cookies secure.">
+        <input className={INPUT} value={s.app_url} placeholder="https://applyalter.in" onChange={(e) => set("app_url", e.target.value)} />
+      </Labeled>
+      <Labeled label="SMTP host" hint="e.g. smtp.resend.com, smtp-relay.brevo.com, smtp.gmail.com">
+        <input className={INPUT} value={s.smtp_host} placeholder="smtp.resend.com" onChange={(e) => set("smtp_host", e.target.value)} />
+      </Labeled>
+      <Labeled label="SMTP port" hint="587 (STARTTLS) or 465 (SSL)">
+        <input type="number" min={1} max={65535} className={INPUT} value={s.smtp_port} onChange={(e) => set("smtp_port", Number(e.target.value))} />
+      </Labeled>
+      <Labeled label="SMTP user" hint="Resend: resend">
+        <input className={INPUT} value={s.smtp_user} placeholder="resend" onChange={(e) => set("smtp_user", e.target.value)} />
+      </Labeled>
+      <Labeled label="From address" hint="A domain you verified with your email service">
+        <input className={INPUT} value={s.smtp_from} placeholder="ApplyAlter <no-reply@applyalter.in>" onChange={(e) => set("smtp_from", e.target.value)} />
+      </Labeled>
+      <Labeled label="Job-alert forwarding domain" hint="Optional: users forward alerts to alerts+…@this domain">
+        <input className={INPUT} value={s.inbound_email_domain} placeholder="jobs.applyalter.in" onChange={(e) => set("inbound_email_domain", e.target.value)} />
+      </Labeled>
+      <div className="flex items-end sm:col-span-2">
+        <Button size="sm" onClick={test} loading={testing}>
+          Send me a test email
+        </Button>
+        <span className="ml-3 text-xs text-muted">Save first, and add the SMTP password below.</span>
+      </div>
+    </>
   );
 }

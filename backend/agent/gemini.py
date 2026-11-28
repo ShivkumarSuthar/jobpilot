@@ -20,7 +20,7 @@ from .llm import CostTracker, LLMError
 
 log = logging.getLogger(__name__)
 
-NO_KEY_MSG = "Gemini API key not set. Add it in Settings -> API keys to enable AI."
+NO_KEY_MSG = "AI isn't set up on this site yet."
 
 MIN_SECONDS_BETWEEN_CALLS = 4.5  # ~13 requests/minute, under typical free-tier limits
 RATE_LIMIT_RETRIES = 2
@@ -38,7 +38,7 @@ def _key_error(e: errors.APIError) -> LLMError:
     if e.code == 429:
         return LLMError("Gemini free limit reached. Wait a minute (or until tomorrow for the daily limit) and try again.")
     if e.code == 404:
-        return LLMError("This Gemini model is not available for your key. Pick another model in Settings.")
+        return LLMError("This Gemini model is not available for this key.")
     return LLMError(f"Gemini API error {e.code}: {e.message}")
 
 
@@ -123,7 +123,14 @@ class Gemini:
                     log.info("Gemini rate limited, waiting %ss", RATE_LIMIT_WAIT)
                     time.sleep(RATE_LIMIT_WAIT)
                     continue
-                raise _key_error(e) from e
+                err = _key_error(e)
+                if "not valid" in str(err) or "does not have access" in str(err):
+                    from . import errors as app_errors  # tell the admin (Admin -> Errors, email once a day)
+                    app_errors.record("ai", "platform AI key rejected (Gemini)", e, kind="AIKeyRejected",
+                                  message="The Gemini key in Admin -> AI & Job sources was rejected. Replace it.")
+                    raise LLMError("The AI service isn't working right now (its key was rejected). The site admin "
+                                   "has been told; please try again later.") from e
+                raise err from e
             except Exception as e:
                 raise LLMError(f"Could not reach the Gemini API: {e}") from e
 

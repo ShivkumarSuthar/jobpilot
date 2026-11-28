@@ -1,21 +1,15 @@
 "use client";
 
-import { AlarmClock, Bot, Check, CloudUpload, CreditCard, Database, FileText, Search, Settings2, Sliders, User, X } from "lucide-react";
+import { AlarmClock, Check, CloudUpload, CreditCard, FileText, Radar, Search, Sliders, User, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AccountDataCard } from "@/components/AccountDataCard";
 import { PlanCard } from "@/components/PlanCard";
 import { ResumeCheck } from "@/components/ResumeCheck";
-import { ApiKeysCard } from "@/components/ApiKeysCard";
+import { SourcesPanel } from "@/components/SourcesPanel";
 import { useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { AiProvider, AppConfig, Stats } from "@/lib/types";
-
-const MODELS = [
-  { id: "claude-haiku-5-5", name: "Haiku 5.5", tag: "Cheapest", price: "$0.10 / $0.50", note: "Great for scoring jobs" },
-  { id: "claude-sonnet-5-5", name: "Sonnet 5.5", tag: "Balanced", price: "$2 / $10", note: "Good quality, mid cost" },
-  { id: "claude-opus-5-5", name: "Opus 5.5", tag: "Best", price: "$4 / $20", note: "Best writing quality" },
-];
+import type { AppConfig, Stats } from "@/lib/types";
 
 type SettingsTab = "profile" | "search" | "billing" | "advanced";
 
@@ -32,7 +26,6 @@ export default function SettingsPage() {
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [companies, setCompanies] = useState<{ count: number; companies: string[] } | null>(null);
   const [resumeVersion, setResumeVersion] = useState(0); // re-runs the resume check after an upload
   const [tab, setTab] = useState<SettingsTab>("profile");
   const toast = useToast();
@@ -40,13 +33,13 @@ export default function SettingsPage() {
   useEffect(() => {
     api.config().then(setCfg).catch((e) => setError(e.message));
     api.stats().then(setStats).catch(() => {});
-    api.builtinCompanies().then(setCompanies).catch(() => {});
   }, []);
 
   useEffect(() => {
     const syncHash = () => {
       const h = window.location.hash;
-      if (h === "#keys" || h === "#advanced" || h === "#sources") setTab("advanced");
+      if (h === "#advanced") setTab("advanced");
+      else if (h === "#sources") setTab("search");
       else if (h === "#billing") setTab("billing");
       else if (h === "#search") setTab("search");
     };
@@ -98,21 +91,8 @@ export default function SettingsPage() {
     );
   }
 
-  const enabledRemoteCount = [
-    cfg.sources.remotive,
-    cfg.sources.remoteok,
-    cfg.sources.jobicy,
-    cfg.sources.himalayas,
-    cfg.sources.weworkremotely,
-    cfg.sources.arbeitnow,
-  ].filter(Boolean).length;
-  const enabledCityCount = [cfg.sources.adzuna.enabled, cfg.sources.jooble, cfg.sources.jsearch].filter(Boolean).length;
-  const companyCount =
-    (cfg.sources.company_list ? companies?.count ?? 29 : 0) +
-    cfg.sources.greenhouse_companies.length +
-    cfg.sources.lever_companies.length +
-    (cfg.sources.ashby_companies?.length ?? 0) +
-    (cfg.sources.recruitee_companies?.length ?? 0);
+  const setSources = (patch: Partial<AppConfig["sources"]>) =>
+    (Object.entries(patch) as [keyof AppConfig["sources"], unknown][]).forEach(([k, v]) => update("sources", k, v));
 
   return (
     <div className="space-y-6">
@@ -203,7 +183,7 @@ export default function SettingsPage() {
             <div className="mt-6 border-t border-border pt-5">
               <p className="text-sm font-semibold">For referrals</p>
               <p className="mb-4 text-sm text-muted">
-                On each job, JobPilot looks for alumni from your college and ex-colleagues who work there now.
+                On each job, ApplyAlter looks for alumni from your college and ex-colleagues who work there now.
               </p>
               <Grid>
                 <Field label="Your colleges">
@@ -237,7 +217,7 @@ export default function SettingsPage() {
               <div className="min-w-0">
                 <p className="text-sm font-semibold">Your search is empty</p>
                 <p className="mt-0.5 text-sm text-muted">
-                  Upload your resume and JobPilot fills your role, skills and experience from it. Or type them below.
+                  Upload your resume and ApplyAlter fills your role, skills and experience from it. Or type them below.
                 </p>
               </div>
               <button
@@ -305,137 +285,35 @@ export default function SettingsPage() {
             </div>
           </Section>
 
-          <Card>
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="text-[15px] font-semibold">Where JobPilot searches</h2>
-                <p className="mt-1 text-sm text-muted">
-                  Active: {enabledRemoteCount} remote boards, {enabledCityCount} city job sources, and {companyCount} company career pages.
-                </p>
-              </div>
-              <Button variant="secondary" size="sm" onClick={() => setTab("advanced")}>
-                Customize sources
-              </Button>
-            </div>
-          </Card>
+          <div id="sources" className="scroll-mt-24">
+            <Section
+              icon={<Radar />}
+              title="Where your jobs come from"
+              desc="Every site ApplyAlter searches for you, with a link to each, and the sites it can't search. Open a group to see more."
+            >
+              <SourcesPanel
+                cfg={cfg}
+                set={setSources}
+                tagInput={(value, onChange, placeholder) => (
+                  <TagInput value={value} onChange={onChange} placeholder={placeholder} />
+                )}
+              />
+            </Section>
+          </div>
         </div>
       )}
 
       {tab === "billing" && (
         <div id="billing" className="space-y-6">
+          {stats?.ai_blocked_reason && (
+            <p className="rounded-xl border border-border bg-surface-2/60 px-4 py-3 text-sm text-muted">{stats.ai_blocked_reason}</p>
+          )}
           <PlanCard />
-          <UsageCard stats={stats} onGoKeys={() => setTab("advanced")} />
         </div>
       )}
 
       {tab === "advanced" && (
         <div id="advanced" className="space-y-6">
-          <Section
-            icon={<Database />}
-            title="Job sources"
-            desc="Public job APIs and career pages only. Results are shared and cached across users."
-          >
-            <p className="mb-3 text-xs font-semibold tracking-wide text-muted uppercase">Remote job boards</p>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <SourceToggle name="Remotive" desc="Remote jobs" checked={cfg.sources.remotive} onChange={(v) => update("sources", "remotive", v)} />
-              <SourceToggle name="RemoteOK" desc="Remote tech jobs" checked={!!cfg.sources.remoteok} onChange={(v) => update("sources", "remoteok", v)} />
-              <SourceToggle name="Jobicy" desc="Remote jobs" checked={!!cfg.sources.jobicy} onChange={(v) => update("sources", "jobicy", v)} />
-              <SourceToggle name="Himalayas" desc="Remote jobs, many open to India" checked={!!cfg.sources.himalayas} onChange={(v) => update("sources", "himalayas", v)} />
-              <SourceToggle name="We Work Remotely" desc="Remote developer jobs" checked={!!cfg.sources.weworkremotely} onChange={(v) => update("sources", "weworkremotely", v)} />
-              <SourceToggle name="Arbeitnow" desc="Mostly Europe" checked={!!cfg.sources.arbeitnow} onChange={(v) => update("sources", "arbeitnow", v)} />
-            </div>
-            {!cfg.search.remote_ok && (
-              <p className="mt-2 text-xs text-muted">Remote boards are skipped while &quot;Include remote jobs&quot; is off.</p>
-            )}
-
-            <p className="mt-6 mb-3 text-xs font-semibold tracking-wide text-muted uppercase">Jobs in your cities</p>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <SourceToggle
-                name="Adzuna"
-                desc="India city jobs (your keys or the platform's)"
-                checked={cfg.sources.adzuna.enabled}
-                onChange={(v) => update("sources", "adzuna", { ...cfg.sources.adzuna, enabled: v })}
-              />
-              <SourceToggle name="Jooble" desc="Aggregator (broad India results)" checked={!!cfg.sources.jooble} onChange={(v) => update("sources", "jooble", v)} />
-              <SourceToggle
-                name="Google Jobs"
-                desc="LinkedIn, Indeed, Glassdoor & more via Google for Jobs"
-                checked={!!cfg.sources.jsearch}
-                onChange={(v) => update("sources", "jsearch", v)}
-              />
-            </div>
-            <p className="mt-2 text-xs text-muted">Jooble and Google Jobs run only when the admin has added platform keys.</p>
-
-            <p className="mt-6 mb-3 text-xs font-semibold tracking-wide text-muted uppercase">Company career pages</p>
-            <SourceToggle
-              name={`Built-in company list${companies ? ` (${companies.count} companies)` : ""}`}
-              desc={
-                companies
-                  ? `Career pages with open roles in India: ${companies.companies.join(", ")}`
-                  : "Loading the list..."
-              }
-              checked={!!cfg.sources.company_list}
-              onChange={(v) => update("sources", "company_list", v)}
-            />
-            <Grid className="mt-5">
-              <Field label="Greenhouse boards" hint="boards.greenhouse.io/<name>">
-                <TagInput value={cfg.sources.greenhouse_companies} onChange={(v) => update("sources", "greenhouse_companies", v)} placeholder="company-name" />
-              </Field>
-              <Field label="Lever boards" hint="jobs.lever.co/<name>">
-                <TagInput value={cfg.sources.lever_companies} onChange={(v) => update("sources", "lever_companies", v)} placeholder="company-name" />
-              </Field>
-              <Field label="Ashby boards" hint="jobs.ashbyhq.com/<name>">
-                <TagInput value={cfg.sources.ashby_companies ?? []} onChange={(v) => update("sources", "ashby_companies", v)} placeholder="company-name" />
-              </Field>
-              <Field label="Recruitee boards" hint="<name>.recruitee.com">
-                <TagInput value={cfg.sources.recruitee_companies ?? []} onChange={(v) => update("sources", "recruitee_companies", v)} placeholder="company-name" />
-              </Field>
-            </Grid>
-          </Section>
-
-          <ApiKeysCard />
-
-          <Section icon={<Bot />} title="AI provider & model" desc="Choose who runs the AI. Every run shows its exact cost.">
-            <div className="space-y-5">
-              <ProviderPicker value={cfg.ai.provider ?? "gemini"} onChange={(v) => update("ai", "provider", v)} />
-              {(cfg.ai.provider ?? "gemini") === "gemini" ? (
-                <GeminiModels
-                  scoring={cfg.ai.gemini_scoring_model ?? ""}
-                  writing={cfg.ai.gemini_writing_model ?? ""}
-                  onScoring={(v) => update("ai", "gemini_scoring_model", v)}
-                  onWriting={(v) => update("ai", "gemini_writing_model", v)}
-                />
-              ) : (
-                <>
-                  <p className="text-xs text-muted">Prices per 1M tokens (input / output).</p>
-                  <Field label="Model for scoring jobs">
-                    <ModelPicker value={cfg.ai.scoring_model} onChange={(v) => update("ai", "scoring_model", v)} />
-                  </Field>
-                  <Field label="Model for cover letters">
-                    <ModelPicker value={cfg.ai.writing_model} onChange={(v) => update("ai", "writing_model", v)} />
-                  </Field>
-                </>
-              )}
-            </div>
-          </Section>
-
-          <Section icon={<Settings2 />} title="Cost limits" desc="Lower numbers mean fewer AI calls per run.">
-            <Grid>
-              <Field label="Max jobs AI scores per run">
-                <TextInput type="number" value={cfg.ai.max_jobs_to_score_per_run} onChange={(v) => update("ai", "max_jobs_to_score_per_run", Number(v))} />
-              </Field>
-              <Field label="Min skill matches before AI looks">
-                <TextInput type="number" value={cfg.ai.min_skill_matches} onChange={(v) => update("ai", "min_skill_matches", Number(v))} />
-              </Field>
-              <Field label="Show jobs scoring at least">
-                <TextInput type="number" value={cfg.ai.show_min_score} onChange={(v) => update("ai", "show_min_score", Number(v))} />
-              </Field>
-              <Field label="Max job description length" hint="characters">
-                <TextInput type="number" value={cfg.ai.max_description_chars} onChange={(v) => update("ai", "max_description_chars", Number(v))} />
-              </Field>
-            </Grid>
-          </Section>
-
           <AccountDataCard />
         </div>
       )}
@@ -450,61 +328,6 @@ export default function SettingsPage() {
             <Check className="h-4 w-4" /> Save changes
           </Button>
         </div>
-      </div>
-    </div>
-  );
-}
-
-function UsageCard({ stats, onGoKeys }: { stats: Stats | null; onGoKeys: () => void }) {
-  if (!stats) return <Skeleton className="h-36 !rounded-2xl" />;
-  const lim = stats.limits;
-  const billingLabel =
-    stats.ai_billing === "own"
-      ? "Your own API key (unlimited)"
-      : stats.ai_billing === "platform"
-        ? "Included with your account"
-        : "Not configured yet";
-
-  return (
-    <Card>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h2 className="text-[15px] font-semibold">AI allowance &amp; usage</h2>
-          <p className="mt-1 text-sm text-muted">Billing mode: {billingLabel}</p>
-        </div>
-        <Button variant="secondary" size="sm" onClick={onGoKeys}>
-          Manage API keys
-        </Button>
-      </div>
-
-      {lim.applies ? (
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <QuotaBar label="AI job searches today" used={lim.runs_today} limit={lim.run_limit} />
-          <QuotaBar label="AI resumes & letters today" used={lim.kits_today} limit={lim.kit_limit} />
-        </div>
-      ) : (
-        <p className="mt-4 text-sm text-muted">
-          {stats.ai_billing === "own"
-            ? "You're using your own API key, so daily platform limits don't apply."
-            : stats.ai_blocked_reason ?? "No daily limits apply to your account."}
-        </p>
-      )}
-    </Card>
-  );
-}
-
-function QuotaBar({ label, used, limit }: { label: string; used: number; limit: number }) {
-  const pct = Math.min(100, (used / Math.max(1, limit)) * 100);
-  return (
-    <div className="rounded-xl border border-border p-4">
-      <div className="flex items-center justify-between text-sm">
-        <span className="text-muted">{label}</span>
-        <span className="font-semibold tabular-nums">
-          {used} / {limit}
-        </span>
-      </div>
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface-2">
-        <div className="gradient-accent h-full rounded-full transition-all" style={{ width: `${pct}%` }} />
       </div>
     </div>
   );
@@ -773,164 +596,6 @@ function Switch({ label, checked, onChange }: { label: string; checked: boolean;
       <input type="checkbox" className="sr-only" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       {label}
     </label>
-  );
-}
-
-function SourceToggle({
-  name,
-  desc,
-  checked,
-  onChange,
-}: {
-  name: string;
-  desc: string;
-  checked: boolean;
-  onChange: (v: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={() => onChange(!checked)}
-      className={`focus-ring flex items-center gap-3 rounded-xl border p-4 text-left transition ${
-        checked ? "border-accent/50 bg-accent-soft/50" : "border-border hover:bg-surface-2"
-      }`}
-    >
-      <span
-        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
-          checked ? "gradient-accent border-transparent text-white" : "border-border"
-        }`}
-      >
-        {checked && <Check className="h-3.5 w-3.5" />}
-      </span>
-      <span>
-        <span className="block text-sm font-medium">{name}</span>
-        <span className="block text-xs text-muted">{desc}</span>
-      </span>
-    </button>
-  );
-}
-
-const PROVIDERS: { id: AiProvider; name: string; tag: string; note: string }[] = [
-  { id: "gemini", name: "Google Gemini", tag: "Free", note: "Free key from Google AI Studio. Daily limits." },
-  { id: "claude", name: "Anthropic Claude", tag: "Paid", note: "Best quality. Pay only for what you use." },
-];
-
-function ProviderPicker({ value, onChange }: { value: AiProvider; onChange: (v: AiProvider) => void }) {
-  return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      {PROVIDERS.map((p) => {
-        const active = value === p.id;
-        return (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => onChange(p.id)}
-            className={`focus-ring rounded-xl border p-4 text-left transition ${
-              active ? "border-accent bg-accent-soft/50 ring-1 ring-accent" : "border-border hover:bg-surface-2"
-            }`}
-          >
-            <span className="flex items-center justify-between">
-              <span className="text-sm font-semibold">{p.name}</span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                  p.tag === "Free"
-                    ? "bg-neutral-500/15 text-neutral-700 dark:text-neutral-300"
-                    : active
-                      ? "gradient-accent text-white"
-                      : "bg-surface-2 text-muted"
-                }`}
-              >
-                {p.tag}
-              </span>
-            </span>
-            <span className="mt-1.5 block text-xs text-muted">{p.note}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function GeminiModels({
-  scoring,
-  writing,
-  onScoring,
-  onWriting,
-}: {
-  scoring: string;
-  writing: string;
-  onScoring: (v: string) => void;
-  onWriting: (v: string) => void;
-}) {
-  const [data, setData] = useState<{ models: string[]; auto_scoring: string | null; auto_writing: string | null } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api.geminiModels().then(setData).catch((e) => setError(e.message));
-  }, []);
-
-  if (error) return <ErrorBox message={error} />;
-  if (!data) return <Skeleton className="h-20 !rounded-xl" />;
-  if (data.models.length === 0) {
-    return (
-      <p className="rounded-xl bg-surface-2 px-4 py-3 text-sm text-muted">
-        Add your free Gemini key in <a href="#keys" className="font-medium text-accent hover:underline">API keys</a> above to
-        choose a model. Until then the best free model is picked automatically.
-      </p>
-    );
-  }
-
-  const select = (value: string, onChange: (v: string) => void, auto: string | null) => (
-    <select value={value} onChange={(e) => onChange(e.target.value)} className={inputCls}>
-      <option value="">Automatic{auto ? ` (${auto})` : ""}</option>
-      {data.models.map((m) => (
-        <option key={m} value={m}>
-          {m}
-        </option>
-      ))}
-    </select>
-  );
-
-  return (
-    <Grid>
-      <Field label="Model for scoring jobs" hint="Flash-Lite has the highest free limits">
-        {select(scoring, onScoring, data.auto_scoring)}
-      </Field>
-      <Field label="Model for cover letters">{select(writing, onWriting, data.auto_writing)}</Field>
-    </Grid>
-  );
-}
-
-function ModelPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <div className="grid gap-3 sm:grid-cols-3">
-      {MODELS.map((m) => {
-        const active = value === m.id;
-        return (
-          <button
-            key={m.id}
-            type="button"
-            onClick={() => onChange(m.id)}
-            className={`focus-ring relative rounded-xl border p-4 text-left transition ${
-              active ? "border-accent bg-accent-soft/50 ring-1 ring-accent" : "border-border hover:bg-surface-2"
-            }`}
-          >
-            <span className="flex items-center justify-between">
-              <span className="text-sm font-semibold">{m.name}</span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                  active ? "gradient-accent text-white" : "bg-surface-2 text-muted"
-                }`}
-              >
-                {m.tag}
-              </span>
-            </span>
-            <span className="mt-2 block font-mono text-xs text-muted">{m.price}</span>
-            <span className="mt-1 block text-xs text-muted">{m.note}</span>
-          </button>
-        );
-      })}
-    </div>
   );
 }
 

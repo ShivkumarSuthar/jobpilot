@@ -44,7 +44,7 @@ function Verify() {
       </div>
       {state.kind !== "loading" && (
         <Link href="/" className={buttonClass("primary", "lg", "mt-6 w-full")}>
-          {state.kind === "ok" ? "Go to your dashboard" : "Open JobPilot"}
+          {state.kind === "ok" ? "Go to your dashboard" : "Open ApplyAlter"}
         </Link>
       )}
     </AuthShell>

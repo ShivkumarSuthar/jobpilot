@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { LegalPage } from "@/components/LegalPage";
 import { RefundPolicy } from "@/components/RefundPolicy";
 
-export const metadata: Metadata = { title: "Refunds & Cancellation · JobPilot" };
+export const metadata: Metadata = { title: "Refunds & Cancellation" };
 
 export default function RefundPolicyPage() {
   return (

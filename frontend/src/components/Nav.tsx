@@ -55,8 +55,8 @@ function Logo() {
         <Sparkles className="h-[18px] w-[18px]" />
       </span>
       <span className="leading-tight">
-        <span className="block text-[15px] font-semibold tracking-tight">JobPilot</span>
-        <span className="block text-[11px] text-muted">AI job hunting agent</span>
+        <span className="block text-[15px] font-semibold tracking-tight">ApplyAlter</span>
+        <span className="hidden text-[11px] text-muted sm:block">AI job hunting agent</span>
       </span>
     </Link>
   );
@@ -77,13 +77,13 @@ function SetupPill() {
   if (offline) {
     return (
       <div className="rounded-xl border border-border bg-surface-2/60 px-3 py-2 text-xs text-muted">
-        Can&apos;t reach JobPilot. Retrying...
+        Can&apos;t reach ApplyAlter. Retrying...
       </div>
     );
   }
   if (!stats) return null;
 
-  const checks = [stats.resume_found, stats.search_reviewed, stats.ai_key_set];
+  const checks = [stats.resume_found, stats.search_reviewed]; // same two steps as the dashboard's Quick setup
   const done = checks.filter(Boolean).length;
   const setupIncomplete = done < checks.length;
   const lim = stats.limits;
@@ -101,22 +101,22 @@ function SetupPill() {
           </span>
         </Link>
       )}
-      {lim?.applies && (
+      {lim && !lim.admin && (
         <Link
           href="/settings#billing"
           className="block rounded-xl border border-border bg-surface-2/50 px-3 py-2.5 text-xs transition hover:border-foreground/40"
         >
           <div className="flex items-center justify-between">
-            <span className="font-medium">Daily AI quota</span>
+            <span className="font-medium">{lim.plan.name} plan</span>
             <span className="tabular-nums text-muted">
-              {lim.runs_today}/{lim.run_limit} runs
+              {lim.pass ? `${lim.pass.days_left}d left` : "Upgrade"}
             </span>
           </div>
-          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-border">
-            <div
-              className="gradient-accent h-full rounded-full transition-all"
-              style={{ width: `${Math.min(100, (lim.runs_today / Math.max(1, lim.run_limit)) * 100)}%` }}
-            />
+          <div className="mt-1.5 flex items-center justify-between text-muted">
+            <span>AI scores today</span>
+            <span className="tabular-nums">
+              {Math.max(0, lim.score.per_day + lim.score.extra_left - Math.min(lim.score.used_today, lim.score.per_day))} left
+            </span>
           </div>
         </Link>
       )}
@@ -201,7 +201,7 @@ export function Sidebar() {
       <Logo />
       <button
         type="button"
-        onClick={() => window.dispatchEvent(new Event("jobpilot:command"))}
+        onClick={() => window.dispatchEvent(new Event("applyalter:command"))}
         className="focus-ring mt-5 flex w-full items-center justify-between rounded-xl border border-border bg-surface-2/50 px-3 py-2 text-xs text-muted transition hover:border-foreground/30 hover:text-foreground"
       >
         <span className="flex items-center gap-2">
@@ -272,6 +272,32 @@ export function Sidebar() {
   );
 }
 
+const SHORT_PLAN: Record<string, string> = { free: "Free", base: "Base", max: "Max", sprint: "Sprint", month: "Max 30d" };
+
+/* Phones have no sidebar: the plan and today's AI scores sit in the top bar, linking to the plan page. */
+function MobilePlanChip() {
+  const [lim, setLim] = useState<Stats["limits"] | null>(null);
+  const pathname = usePathname();
+  useEffect(() => {
+    api.stats().then((s) => setLim(s.limits)).catch(() => {});
+  }, [pathname]);
+  if (!lim || lim.admin) return null;
+  const left = Math.max(0, lim.score.per_day + lim.score.extra_left - Math.min(lim.score.used_today, lim.score.per_day));
+  return (
+    <Link
+      href="/settings#billing"
+      className="focus-ring flex shrink-0 items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs font-medium whitespace-nowrap"
+      aria-label={`${lim.plan.name} plan, ${left} AI scores left today`}
+      title={`${lim.plan.name} plan · ${left} AI scores left today`}
+    >
+      <span>{SHORT_PLAN[lim.plan.code] ?? lim.plan.name}</span>
+      <span className="text-muted tabular-nums">· {left}</span>
+      <Sparkles className="h-3 w-3 text-muted" aria-hidden />
+      {lim.plan.code === "free" && <span className="rounded bg-foreground px-1 text-[10px] font-semibold text-background">Upgrade</span>}
+    </Link>
+  );
+}
+
 export function MobileNav() {
   const isActive = useIsActive();
   const pathname = usePathname();
@@ -297,6 +323,7 @@ export function MobileNav() {
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-surface/85 px-4 py-3 backdrop-blur lg:hidden">
         <Logo />
         <div className="flex items-center gap-1" ref={menuRef}>
+          <MobilePlanChip />
           <div className="relative">
             <button
               type="button"

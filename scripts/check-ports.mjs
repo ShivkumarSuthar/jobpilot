@@ -41,7 +41,7 @@ if (busy.length) {
   console.error("\n  Cannot start: these ports are already in use:\n");
   for (const p of busy) console.error(`    - ${p.port}  ${p.name}`);
   console.error(`
-  Most likely JobPilot is already running in another terminal.
+  Most likely ApplyAlter is already running in another terminal.
   Either use that one (open http://localhost:3000), or stop it with Ctrl+C there.
 
   To find and stop whatever holds a port:

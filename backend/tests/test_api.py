@@ -23,7 +23,7 @@ def signup(c: TestClient, email: str, password: str = "password123") -> TestClie
 
 
 def test_routes_require_login(client):
-    for path in ("/api/jobs", "/api/stats", "/api/config", "/api/keys", "/api/run"):
+    for path in ("/api/jobs", "/api/stats", "/api/config", "/api/run"):
         assert client.get(path).status_code == 401
 
 
@@ -74,39 +74,13 @@ def test_users_cannot_see_each_others_jobs(client):
     assert db.get(conn, uid_a, job_id)["status"] == "new"
 
 
-def test_keys_are_encrypted_and_masked(client, monkeypatch):
-    monkeypatch.setattr(api, "verify_api_key", lambda k: None)  # skip the network check
+def test_users_cannot_add_own_keys(client):
+    """Only the admin's platform keys are used; the user key routes are gone."""
     signup(client, "a@x.com")
-    key = "sk-ant-api03-SECRETSECRET1234"
-    r = client.put("/api/keys", json={"anthropic_key": key})
-    assert r.status_code == 200
-    body = r.json()
-    assert body["anthropic"]["set"] and key not in str(body)
-    assert client.get("/api/stats").json()["anthropic_key_set"] is True
-
-    conn = db.connect()
-    stored = conn.execute("SELECT anthropic_key FROM user_settings").fetchone()[0]
-    assert key not in stored  # encrypted at rest
-
-    assert client.put("/api/keys", json={"anthropic_key": ""}).json()["anthropic"]["set"] is False
-
-
-def test_adzuna_needs_both_fields(client):
-    signup(client, "a@x.com")
-    r = client.put("/api/keys", json={"adzuna_app_id": "abc"})
-    assert r.status_code == 400
-
-
-def test_invalid_claude_key_rejected(client, monkeypatch):
-    from agent.llm import LLMError
-
-    def bad(_):
-        raise LLMError("This Claude API key is not valid.")
-
-    monkeypatch.setattr(api, "verify_api_key", bad)
-    signup(client, "a@x.com")
-    r = client.put("/api/keys", json={"anthropic_key": "sk-ant-wrong"})
-    assert r.status_code == 400 and "not valid" in r.json()["detail"]
+    assert client.put("/api/keys", json={"anthropic_key": "sk-ant-api03-USERSOWNKEY1"}).status_code in (404, 405)
+    assert client.get("/api/keys").status_code in (404, 405)
+    stats = client.get("/api/stats").json()
+    assert "anthropic_key_set" not in stats and stats["ai_billing"] == "none"
 
 
 def test_config_roundtrip_and_validation(client):

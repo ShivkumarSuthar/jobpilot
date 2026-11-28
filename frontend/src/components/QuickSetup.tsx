@@ -163,7 +163,7 @@ export function QuickSetup({
           {step1Done ? (
             <p className="mt-2.5 flex items-center gap-2 text-xs text-muted">
               <FileText className="h-3.5 w-3.5 shrink-0" />
-              Resume ready. JobPilot uses it to score jobs and tailor applications.
+              Resume ready. ApplyAlter uses it to score jobs and tailor applications.
             </p>
           ) : pasteMode ? (
             <div className="mt-3 space-y-2.5">
@@ -293,11 +293,7 @@ export function QuickSetup({
 
       {!stats.ai_key_set && stats.ai_billing !== "platform" && (
         <p className="mt-4 text-xs text-muted">
-          Tip: Add a free Gemini or Claude API key in{" "}
-          <Link href="/settings#keys" className="font-medium text-foreground underline">
-            Settings → Advanced
-          </Link>{" "}
-          to turn on AI fit scoring and tailored resumes.
+          AI fit scoring and tailored resumes turn on once the site admin adds an AI key.
         </p>
       )}
     </Card>

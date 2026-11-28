@@ -69,15 +69,12 @@ def test_failed_query_counts_its_calls_and_error(conn):
     assert (row["calls"], row["errors"]) == (1, 1)
 
 
-def test_own_adzuna_key_has_no_platform_quota():
+def test_platform_quotas_always_apply():
     from types import SimpleNamespace
     from agent import pipeline
-    ctx = SimpleNamespace(platform={"jsearch_monthly_limit": 50, "adzuna_daily_limit": 10},
-                          adzuna_app_id="mine", adzuna_app_key="mine")
+    ctx = SimpleNamespace(platform={"jsearch_monthly_limit": 50, "adzuna_daily_limit": 10})
     qs = pipeline.quotas(ctx)
-    assert qs["jsearch"].limit == 50 and "adzuna" not in qs
-    ctx.adzuna_app_id = None
-    assert pipeline.quotas(ctx)["adzuna"].limit == 10
+    assert qs["jsearch"].limit == 50 and qs["adzuna"].limit == 10
 
 
 def test_admin_sources_endpoint(tmp_path, monkeypatch):

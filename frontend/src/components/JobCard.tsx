@@ -156,7 +156,7 @@ export function JobCard({
               </span>
             )}
             <PostedAgo job={job} />
-            {job.source === "curated" && <span className="font-semibold text-accent">From the JobPilot team</span>}
+            {job.source === "curated" && <span className="font-semibold text-accent">From the ApplyAlter team</span>}
             <StatusBadge status={job.status} />
             <TrustBadge job={job} />
           </div>

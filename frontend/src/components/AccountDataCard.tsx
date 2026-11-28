@@ -54,7 +54,7 @@ export function AccountDataCard() {
         <div className="mt-5 space-y-3 rounded-xl border-2 border-foreground p-4">
           <p className="text-sm font-semibold">Delete your account permanently</p>
           <p className="text-sm text-muted">
-            This deletes your profile, resume, saved jobs, generated resumes and letters, API keys and usage history.
+            This deletes your profile, resume, saved jobs, generated resumes and letters and usage history.
             It can&apos;t be undone. Download your data first if you want a copy. (Copies in server backups are
             removed as backups expire, within 14 days.)
           </p>

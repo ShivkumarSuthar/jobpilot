@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start JobPilot (backend + frontend) on Linux/macOS and open the browser.
+# Start ApplyAlter (backend + frontend) on Linux/macOS and open the browser.
 set -e
 cd "$(dirname "$0")"
 if [ ! -d node_modules ] || [ ! -d frontend/node_modules ] || [ ! -d backend/.venv ]; then

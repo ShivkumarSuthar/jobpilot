@@ -1,7 +1,7 @@
 """Pick the AI provider, key and models for a user.
 
-Order: the user's own key for the provider they chose (they pay, no platform limits), else the
-platform key the admin set (the admin pays, daily limits apply, admin-chosen models).
+Only the platform keys the admin set are used (the admin pays, daily limits apply, admin-chosen models).
+Users cannot add their own keys.
 """
 from __future__ import annotations
 
@@ -12,24 +12,9 @@ from .llm import Claude, LLMError
 
 PROVIDERS = ("claude", "gemini")
 
-# Every on-demand AI document counts toward the same daily allowance.
-AI_DOC_KINDS = (
-    "kit",
-    "resume",
-    "cover_letter",
-    "email",
-    "linkedin_note",
-    "score",
-    "interview_prep",
-    "mock_interview",
-    "resume_review",
-    "social_post",
-)  # score: added-by-hand jobs
-
-NO_AI_MSG = "AI matching isn't available on this site yet. You can add your own free Gemini key in Settings -> Advanced."
+NO_AI_MSG = "AI matching isn't available on this site yet. The admin needs to add an AI key."
 VERIFY_MSG = "Confirm your email address to use the included AI (check your inbox, or resend the link)."
-BUDGET_MSG = ("The included AI has reached today's limit for the whole site. It is back tomorrow, "
-              "or add your own Gemini (free) or Claude key in Settings -> API keys.")
+BUDGET_MSG = "The included AI has reached today's limit for the whole site. It is back tomorrow."
 
 # Available Gemini models per key, cached for the life of the process (listing is a free call).
 _gemini_models: dict[str, list[str]] = {}
@@ -41,14 +26,14 @@ class AI:
     provider: str
     scoring_model: str
     writing_model: str
-    billing: str = "own"   # 'own' | 'platform'
+    billing: str = "platform"
 
 
 @dataclass
 class Choice:
     provider: str
     key: str
-    billing: str           # 'own' | 'platform'
+    billing: str           # always 'platform'
     scoring_model: str     # "" = pick a Gemini model automatically
     writing_model: str
 
@@ -65,14 +50,6 @@ def _key(keys: dict | None, provider: str) -> str | None:
 
 
 def choose(ctx) -> Choice | None:
-    ai_cfg = ctx.cfg.get("ai", {})
-    p = provider_of(ctx.cfg)
-    own = ctx.gemini_key if p == "gemini" else ctx.anthropic_key
-    if own:
-        if p == "gemini":
-            return Choice(p, own, "own", ai_cfg.get("gemini_scoring_model") or "", ai_cfg.get("gemini_writing_model") or "")
-        return Choice(p, own, "own", ai_cfg["scoring_model"], ai_cfg["writing_model"])
-
     plat = ctx.platform or {}
     pp = plat.get("ai_provider", "claude")
     pk = _key(ctx.platform_keys, pp)
@@ -132,31 +109,3 @@ def make_ai(ctx) -> AI:
             raise LLMError("No Gemini text model is available for this key.")
         return AI(llm, "gemini", scoring, writing, c.billing)
     return AI(Claude(c.key), "claude", c.scoring_model, c.writing_model, c.billing)
-
-
-# ------------------------------------------------------------------ daily limits (platform key only)
-def limits(conn, ctx) -> dict:
-    """Today's usage against the user's daily limits. Limits apply only to platform-billed AI."""
-    from . import db
-
-    c = choose(ctx)
-    applies = bool(c and c.billing == "platform" and not ctx.is_admin)
-    u = db.user_by_id(conn, ctx.user_id)
-    plat = ctx.platform or {}
-    from . import billing
-    pro = billing.is_pro(conn, ctx.user_id)
-    run_default = plat.get("pro_run_limit", 10) if pro else plat.get("default_run_limit", 3)
-    kit_default = plat.get("pro_kit_limit", 30) if pro else plat.get("default_kit_limit", 5)
-    # An admin's per-user number wins over both plans.
-    run_limit = u["run_limit"] if u and u["run_limit"] is not None else run_default
-    kit_limit = u["kit_limit"] if u and u["kit_limit"] is not None else kit_default
-    since = db.today()
-    return {
-        "applies": applies,
-        "billing": c.billing if c else "none",
-        "runs_today": db.usage_count(conn, ctx.user_id, "run", since),
-        "run_limit": run_limit,
-        "kits_today": db.usage_count(conn, ctx.user_id, AI_DOC_KINDS, since),  # all AI documents
-        "kit_limit": kit_limit,
-        "pro": pro,
-    }

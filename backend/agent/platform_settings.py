@@ -1,7 +1,7 @@
 """Platform-wide settings the admin controls: shared API keys, default limits, signup, AI models.
 
-The platform keys let users run the agent without bringing their own keys; the admin pays.
-A user who adds their own key uses it instead (no platform limits apply to them).
+All AI and job-source calls use the platform keys; users cannot add their own. The admin pays.
+The AI cost settings (AI_COST_FIELDS) are set here for everyone and override each user's config.
 Keys can also come from the server environment (backend/.env); a key saved in the admin
 panel takes precedence.
 """
@@ -27,7 +27,10 @@ DEFAULTS: dict = {
     "writing_model": "claude-sonnet-5-5",
     "gemini_scoring_model": "",
     "gemini_writing_model": "",
-    "max_jobs_to_score_per_run": 15,  # hard cap for platform-billed runs
+    "max_jobs_to_score_per_run": 15,  # AI scores per run, for every user
+    "min_skill_matches": 2,           # skills a job must share with the user's list before AI looks at it
+    "show_min_score": 60,             # jobs scoring below this are hidden from matches and digests
+    "max_description_chars": 5000,    # job text sent to the AI is cut to this length
     "require_email_verification": True,  # unverified users can't use platform AI (needs SMTP)
     "auto_run_enabled": True,         # daily automatic job search for every active user
     "auto_run_hour": 7,               # server local time, 0-23
@@ -51,14 +54,34 @@ DEFAULTS: dict = {
     # Shown on the public Contact page. Razorpay (and Indian consumer rules) require a way to reach the seller.
     "operator_address": "",
     "operator_phone": "",              # where users send privacy / deletion requests
+    # Email and site address (Admin -> Email & site). Empty = fall back to backend/.env (older setups).
+    "smtp_host": "",
+    "smtp_port": 587,                  # 587 = STARTTLS, 465 = SSL
+    "smtp_user": "",
+    "smtp_from": "",                   # e.g. ApplyAlter <no-reply@yourdomain.com>
+    "app_url": "",                     # public address of the web app, used in email links
+    "inbound_email_domain": "",        # job-alert forwarding: alerts+<token>@this domain
 }
 
 LIMITS = {"default_run_limit": (0, 100), "default_kit_limit": (0, 100), "max_jobs_to_score_per_run": (1, 50),
+          "min_skill_matches": (0, 20), "show_min_score": (0, 100), "max_description_chars": (500, 20000),
           "auto_run_hour": (0, 23), "auto_run_parallel": (1, 16), "default_people_limit": (0, 200),
           "jsearch_monthly_limit": (0, 1_000_000), "adzuna_daily_limit": (0, 1_000_000),
           "pro_price_inr": (1, 100_000), "pro_days": (1, 365), "pro_run_limit": (0, 100), "pro_kit_limit": (0, 200),
           "pro_people_limit": (0, 500), "refund_days": (0, 30),
-          "platform_daily_budget_usd": (0, 100_000)}
+          "platform_daily_budget_usd": (0, 100_000), "smtp_port": (1, 65535)}
+# Admin-only AI cost settings, copied into every user's cfg["ai"] (see apply_ai_settings).
+AI_COST_FIELDS = ("max_jobs_to_score_per_run", "min_skill_matches", "show_min_score", "max_description_chars")
+
+
+def apply_ai_settings(cfg: dict, plat: dict) -> dict:
+    """The admin's AI cost settings win over whatever a user's saved config says."""
+    ai = cfg.setdefault("ai", {})
+    for k in AI_COST_FIELDS:
+        ai[k] = int(plat.get(k, DEFAULTS[k]))
+    return cfg
+
+
 BOOLS = ("signup_open", "require_email_verification", "auto_run_enabled", "billing_enabled")
 
 # setting name -> environment variable used as a fallback
@@ -71,8 +94,11 @@ KEY_ENV = {
     "jooble_key": "PLATFORM_JOOBLE_API_KEY",
     "jsearch_key": "PLATFORM_JSEARCH_API_KEY",
     "serper_key": "PLATFORM_SERPER_API_KEY",
-    "razorpay_key_id": "PLATFORM_RAZORPAY_KEY_ID",          # payments (Pro pass)
-    "razorpay_key_secret": "PLATFORM_RAZORPAY_KEY_SECRET",  # recruiter search (Google results via serper.dev)
+    "razorpay_key_id": "PLATFORM_RAZORPAY_KEY_ID",          # payments (plans and packs)
+    "razorpay_key_secret": "PLATFORM_RAZORPAY_KEY_SECRET",
+    "razorpay_webhook_secret": "RAZORPAY_WEBHOOK_SECRET",   # the secret typed when adding the Razorpay webhook
+    "smtp_password": "SMTP_PASSWORD",                       # outgoing email
+    "inbound_email_secret": "INBOUND_EMAIL_SECRET",         # job-alert forwarding webhook
 }
 KEY_FIELDS = tuple(KEY_ENV)
 
@@ -111,6 +137,14 @@ def save_settings(conn, patch: dict) -> dict:
     new["operator_phone"] = str(new.get("operator_phone") or "").strip()[:40]
     if new["operator_phone"] and not re.fullmatch(r"\+?[\d\s()-]{7,20}", new["operator_phone"]):
         raise SettingsError("'operator_phone' must be a phone number")
+    for k in ("smtp_host", "smtp_user", "smtp_from", "app_url", "inbound_email_domain"):
+        new[k] = str(new.get(k) or "").strip()[:300]
+    new["app_url"] = new["app_url"].rstrip("/")
+    if new["app_url"] and not re.fullmatch(r"https?://[^\s/]+(:\d+)?(/[^\s]*)?", new["app_url"]):
+        raise SettingsError("'app_url' must look like https://yourdomain.com")
+    new["inbound_email_domain"] = new["inbound_email_domain"].lower().lstrip("@")
+    if new["inbound_email_domain"] and not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", new["inbound_email_domain"]):
+        raise SettingsError("'inbound_email_domain' must be a domain like jobs.yourdomain.com")
     for k in ("gemini_scoring_model", "gemini_writing_model"):
         new[k] = (new[k] or "").strip()
         if new[k] and not GEMINI_MODEL_RE.match(new[k]):
@@ -118,6 +152,8 @@ def save_settings(conn, patch: dict) -> dict:
 
     for k in patch:
         db.set_setting(conn, k, new[k])
+    from . import mailer
+    mailer.reset_cache()
     return new
 
 
@@ -134,6 +170,8 @@ def set_key(conn, field: str, value: str | None) -> None:
     if field not in KEY_FIELDS:
         raise SettingsError(f"Unknown key {field}")
     db.set_setting(conn, f"key:{field}", security.encrypt(value) if value else None)
+    from . import mailer
+    mailer.reset_cache()
 
 
 def key_status(conn) -> dict:

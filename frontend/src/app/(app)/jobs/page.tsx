@@ -13,7 +13,7 @@ import { isFresh, postedHoursAgo } from "@/lib/freshness";
 import { STATUSES, type Job, type JobStatus } from "@/lib/types";
 
 type Filter = JobStatus | "all";
-type SortBy = "score" | "newest" | "company";
+type SortBy = "match" | "newest" | "oldest" | "score" | "company";
 
 const PAGE = 25;
 
@@ -25,7 +25,8 @@ export default function JobsPage() {
   const [hideScam, setHideScam] = useState(false);
   const [onlyRemote, setOnlyRemote] = useState(false);
   const [onlyFresh, setOnlyFresh] = useState(false);
-  const [sortBy, setSortBy] = useState<SortBy>("score");
+  const [sortBy, setSortBy] = useState<SortBy>("match");
+  const [hidden, setHidden] = useState(0); // free plan: new jobs not shown today
   const [compact, setCompact] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -43,6 +44,7 @@ export default function JobsPage() {
 
   useEffect(() => {
     api.jobs().then(setAll).catch((e) => (setError(e.message), setAll([])));
+    api.stats().then((s) => setHidden(s.jobs_hidden ?? 0)).catch(() => {});
   }, []);
 
   const counts = useMemo(() => {
@@ -63,13 +65,18 @@ export default function JobsPage() {
         (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)),
     );
     return [...list].sort((a, b) => {
-      if (sortBy === "newest") {
+      if (sortBy === "newest" || sortBy === "oldest") {
+        // jobs without a posted date go last either way
         const ha = postedHoursAgo(a) ?? Number.MAX_SAFE_INTEGER;
         const hb = postedHoursAgo(b) ?? Number.MAX_SAFE_INTEGER;
-        return ha - hb;
+        if (ha === hb) return 0;
+        if (ha === Number.MAX_SAFE_INTEGER || hb === Number.MAX_SAFE_INTEGER) return ha - hb;
+        return sortBy === "newest" ? ha - hb : hb - ha;
       }
       if (sortBy === "company") return a.company.localeCompare(b.company);
-      return (b.score ?? -1) - (a.score ?? -1);
+      if (sortBy === "score") return (b.score ?? -1) - (a.score ?? -1);
+      // best match: how many of the user's skills the job asks for (free), then the AI score if there is one
+      return b.skill_matches.length - a.skill_matches.length || (b.score ?? -1) - (a.score ?? -1);
     });
   }, [all, filter, minScore, query, hideScam, onlyRemote, onlyFresh, sortBy]);
 
@@ -123,6 +130,16 @@ export default function JobsPage() {
         }
       />
       {adding && <AddJob onClose={() => setAdding(false)} />}
+      {hidden > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-2/60 px-4 py-3 text-sm">
+          <span>
+            The free plan shows today&apos;s top 20 jobs. <b>{hidden} more matching jobs</b> are waiting on the paid plans.
+          </span>
+          <Link href="/settings#billing" className={buttonClass("primary", "sm")}>
+            See plans
+          </Link>
+        </div>
+      )}
 
       <div className="card flex flex-col gap-4 p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row">
@@ -139,11 +156,11 @@ export default function JobsPage() {
             value={minScore}
             onChange={(e) => setMinScore(Number(e.target.value))}
             className="focus-ring h-10 rounded-xl border border-border bg-background px-3 text-sm"
-            aria-label="Minimum score"
+            aria-label="Minimum AI match score"
           >
             {[0, 40, 60, 75, 85].map((n) => (
               <option key={n} value={n}>
-                {n === 0 ? "Any match score" : `Score ${n}+`}
+                {n === 0 ? "Any AI score" : `AI score ${n}+`}
               </option>
             ))}
           </select>
@@ -153,8 +170,10 @@ export default function JobsPage() {
             className="focus-ring h-10 rounded-xl border border-border bg-background px-3 text-sm"
             aria-label="Sort jobs"
           >
-            <option value="score">Sort: Best match</option>
+            <option value="match">Sort: Best keyword match</option>
             <option value="newest">Sort: Newest posted</option>
+            <option value="oldest">Sort: Oldest posted</option>
+            <option value="score">Sort: AI match score</option>
             <option value="company">Sort: Company A–Z</option>
           </select>
           <div className="flex h-10 shrink-0 items-center rounded-xl border border-border bg-background p-1">

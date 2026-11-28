@@ -4,8 +4,6 @@ import {
   AlarmClock,
   ArrowRight,
   Briefcase,
-  ChevronDown,
-  Hourglass,
   Inbox,
   Send,
   Sparkles,
@@ -27,7 +25,6 @@ import type { AppConfig, Job, Stats } from "@/lib/types";
 
 const DEFAULT_MIN_SCORE = 60;
 const SHOW_MATCHES = 6;
-const SHOW_PENDING = 5;
 
 function greeting() {
   const h = new Date().getHours();
@@ -37,9 +34,9 @@ function greeting() {
 export default function DashboardPage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [config, setConfig] = useState<AppConfig | null>(null);
-  const [matches, setMatches] = useState<Job[] | null>(null); // AI-scored, at or above the user's threshold
-  const [pending, setPending] = useState<Job[]>([]); // found, not scored yet
-  const [showPending, setShowPending] = useState(false);
+  // Jobs to look at first: AI-scored at or above the threshold, then not-yet-scored jobs by how many of the
+  // user's skills they ask for (AI scores are checked one job at a time, so most jobs have none).
+  const [matches, setMatches] = useState<Job[] | null>(null);
   const [minScore, setMinScore] = useState(DEFAULT_MIN_SCORE);
   const [name, setName] = useState("");
   const [scamHidden, setScamHidden] = useState(0); // scam-risk jobs kept off the dashboard (still listed under Jobs)
@@ -58,11 +55,15 @@ export default function DashboardPage() {
       setConfig(cfg);
       setMinScore(threshold);
       setName(cfg.profile.name?.split(" ")[0] ?? "");
-      // Fresh good matches first (applying in the first day or two gets noticed more), then by score.
+      // AI-checked good fits first, then unchecked jobs by skill match; fresh ones first within each group
+      // (applying in the first day or two gets noticed more). Jobs the AI scored low are left out.
       const good = all.filter((j) => toReview(j) && j.score !== null && j.score >= threshold);
       good.sort((a, b) => Number(isFresh(b)) - Number(isFresh(a)) || (b.score ?? 0) - (a.score ?? 0));
-      setMatches(good);
-      setPending(all.filter((j) => j.status === "new" && j.score === null && !scam(j)));
+      const unchecked = all.filter((j) => toReview(j) && j.score === null);
+      unchecked.sort(
+        (a, b) => b.skill_matches.length - a.skill_matches.length || Number(isFresh(b)) - Number(isFresh(a)) || b.id - a.id,
+      );
+      setMatches([...good, ...unchecked]);
       setScamHidden(all.filter((j) => (j.status === "new" || j.status === "shortlisted") && scam(j)).length);
       setError(null);
     } catch (e) {
@@ -86,7 +87,6 @@ export default function DashboardPage() {
     const keep = (list: Job[]) =>
       list.flatMap((x) => (x.id !== u.id ? [x] : ["new", "shortlisted"].includes(u.status) ? [u] : []));
     setMatches((m) => keep(m ?? []));
-    setPending((p) => keep(p).filter((x) => x.status === "new"));
     api.stats().then(setStats).catch(() => { });
     setChanges((n) => n + 1);
   }
@@ -98,10 +98,7 @@ export default function DashboardPage() {
   const showInsights = !!stats && (stats.total_jobs > 0 || !needsOnboarding);
   const hasSidebar = followUps > 0 || (stats?.top_missing_skills.length ?? 0) > 0;
   const shownMatches = useMemo(() => (matches ?? []).slice(0, SHOW_MATCHES), [matches]);
-  const previewList = useMemo(
-    () => (showPending ? [...shownMatches, ...pending.slice(0, SHOW_PENDING)] : shownMatches),
-    [shownMatches, pending, showPending],
-  );
+  const previewList = shownMatches;
   const previewIdx = useMemo(() => (previewId === null ? -1 : previewList.findIndex((j) => j.id === previewId)), [previewId, previewList]);
 
   return (
@@ -148,7 +145,7 @@ export default function DashboardPage() {
                       }
                     >
                       Top matches for you
-                      <span className="text-xs font-normal text-muted">score {minScore}+</span>
+                      <span className="text-xs font-normal text-muted">AI score {minScore}+, then best skill match</span>
                     </SectionTitle>
                     {freshCount > 0 && (
                       <p className="-mt-2 mb-4 text-xs text-muted">
@@ -173,18 +170,14 @@ export default function DashboardPage() {
                         </>
                       ) : matches.length === 0 ? (
                         <EmptyState icon={<Briefcase className="h-6 w-6" />} title="No top matches yet">
-                          {pending.length === 0 ? (
+                          {(stats?.total_jobs ?? 0) === 0 ? (
                             <>
-                              Click <b>Find jobs now</b> above to search, filter and rank jobs for you.
-                            </>
-                          ) : stats?.ai_key_set ? (
-                            <>
-                              {pending.length} new jobs are waiting below. Run with <b>AI scoring</b> on to rank them by fit.
+                              Click <b>Find jobs now</b> above to search and rank jobs by how many of your skills they ask for.
                             </>
                           ) : (
                             <>
-                              {pending.length} new jobs are waiting below.{" "}
-                              {stats?.ai_blocked_reason ?? "Add an AI key in Settings to rank them by fit."}
+                              Nothing new to review right now. A new search runs every morning; to see more jobs, add roles
+                              or cities under <Link href="/settings#search" className="font-medium underline">Job Search</Link>.
                             </>
                           )}
                         </EmptyState>
@@ -196,35 +189,11 @@ export default function DashboardPage() {
                     </div>
                   </div>
 
-                  {pending.length > 0 && (
-                    <div className="card p-4 sm:p-5">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5 text-sm">
-                          <Hourglass className="h-4 w-4 text-muted" />
-                          <span className="font-medium">{pending.length} new jobs not scored yet</span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <button
-                            type="button"
-                            onClick={() => setShowPending((v) => !v)}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-foreground"
-                          >
-                            {showPending ? "Hide" : "Preview"}
-                            <ChevronDown className={`h-3.5 w-3.5 transition ${showPending ? "rotate-180" : ""}`} />
-                          </button>
-                          <Link href="/jobs" className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
-                            See all in Jobs <ArrowRight className="h-3 w-3" />
-                          </Link>
-                        </div>
-                      </div>
-                      {showPending && (
-                        <div className="mt-4 space-y-4 border-t border-border pt-4">
-                          {pending.slice(0, SHOW_PENDING).map((j) => (
-                            <JobCard key={j.id} job={j} onPreview={(item) => setPreviewId(item.id)} onChange={onJobChange} />
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                  {matches && matches.some((j) => j.score === null) && (
+                    <p className="text-xs text-muted">
+                      Open a job and press <b>Check AI match score</b> to see how well it fits your resume. Each score
+                      stays saved.
+                    </p>
                   )}
                 </section>
 

@@ -1,125 +1,10 @@
 "use client";
 
-import { CheckCircle2, ExternalLink, Eye, EyeOff, KeyRound, Lock, Trash2 } from "lucide-react";
+import { CheckCircle2, ExternalLink, Eye, EyeOff, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { api } from "@/lib/api";
-import type { KeyStatus, Stats } from "@/lib/types";
-import { useToast } from "./Toast";
-import { Button, Card, Skeleton } from "./ui";
+import { Button } from "./ui";
 
-export function ApiKeysCard() {
-  const [status, setStatus] = useState<KeyStatus | null>(null);
-  const [stats, setStats] = useState<Stats | null>(null);
-  const toast = useToast();
-
-  useEffect(() => {
-    api.keys().then(setStatus).catch(() => {});
-  }, []);
-
-  // Re-check billing after the user adds or removes a key (own key -> no platform limits).
-  useEffect(() => {
-    api.stats().then(setStats).catch(() => {});
-  }, [status]);
-
-  const lim = stats?.limits;
-
-  return (
-    <Card>
-      <div id="keys" className="mb-5 flex scroll-mt-24 items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
-          <KeyRound className="h-[18px] w-[18px]" />
-        </span>
-        <div>
-          <h2 className="text-[15px] font-semibold">API keys</h2>
-          <p className="text-sm text-muted">
-            {stats?.ai_billing === "platform"
-              ? "Optional: AI is already included for you. Add your own key for unlimited use; you then pay the provider directly."
-              : "Add a Gemini or Claude key to turn on AI scoring, tailored resumes and cover letters. You pay the provider directly."}{" "}
-            Keys are encrypted and never shown again in full.
-          </p>
-        </div>
-      </div>
-
-      {stats?.ai_billing === "platform" && lim && (
-        <div className="mb-4 rounded-xl border border-neutral-500/30 bg-neutral-500/5 px-4 py-3 text-sm">
-          <b>AI is included</b> — no key needed.{" "}
-          {lim.applies ? (
-            <span className="text-muted">
-              Daily allowance: {lim.run_limit} AI runs and {lim.kit_limit} application kits (used today: {lim.runs_today}{" "}
-              runs, {lim.kits_today} kits).
-            </span>
-          ) : (
-            <span className="text-muted">No daily limits on your account.</span>
-          )}
-        </div>
-      )}
-
-      {!status ? (
-        <div className="space-y-3">
-          <Skeleton className="h-24 !rounded-xl" />
-          <Skeleton className="h-24 !rounded-xl" />
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <KeyRow
-            title="Gemini API key"
-            tag={{ label: "Free", tone: "good" }}
-            help="Free AI scoring and cover letters from Google AI Studio. Daily limits apply. On the free tier Google may use what you send (resume, job text) to improve its products."
-            link={{ href: "https://aistudio.google.com/apikey", label: "Get a free key" }}
-            state={status.gemini}
-            fields={[{ name: "gemini_key", placeholder: "AIza...", secret: true }]}
-            onSave={async (v) => {
-              setStatus(await api.saveKeys({ gemini_key: v.gemini_key }));
-              toast("Gemini key verified and saved");
-            }}
-            onRemove={async () => {
-              setStatus(await api.saveKeys({ gemini_key: "" }));
-              toast("Gemini key removed", "info");
-            }}
-          />
-          <KeyRow
-            title="Claude API key"
-            tag={{ label: "Paid", tone: "neutral" }}
-            help="Optional. Higher quality, pay-as-you-go from Anthropic."
-            link={{ href: "https://console.anthropic.com/settings/keys", label: "Get a key" }}
-            state={status.anthropic}
-            fields={[{ name: "anthropic_key", placeholder: "sk-ant-...", secret: true }]}
-            onSave={async (v) => {
-              const s = await api.saveKeys({ anthropic_key: v.anthropic_key });
-              setStatus(s);
-              toast("Claude key verified and saved");
-            }}
-            onRemove={async () => {
-              setStatus(await api.saveKeys({ anthropic_key: "" }));
-              toast("Claude key removed", "info");
-            }}
-          />
-          <KeyRow
-            title="Adzuna keys"
-            help="Optional, free. Adds jobs from Indian cities (Bangalore, Pune, Jaipur...)."
-            link={{ href: "https://developer.adzuna.com/signup", label: "Get free keys" }}
-            state={status.adzuna}
-            fields={[
-              { name: "adzuna_app_id", placeholder: "App ID" },
-              { name: "adzuna_app_key", placeholder: "App Key", secret: true },
-            ]}
-            onSave={async (v) => {
-              setStatus(await api.saveKeys({ adzuna_app_id: v.adzuna_app_id, adzuna_app_key: v.adzuna_app_key }));
-              toast("Adzuna keys saved");
-            }}
-            onRemove={async () => {
-              setStatus(await api.saveKeys({ adzuna_app_id: "", adzuna_app_key: "" }));
-              toast("Adzuna keys removed", "info");
-            }}
-          />
-          <p className="flex items-center gap-1.5 text-xs text-muted">
-            <Lock className="h-3.5 w-3.5" /> Stored encrypted on the server. Only used to call these services for you.
-          </p>
-        </div>
-      )}
-    </Card>
-  );
-}
+/* Key input row, used by the admin page for platform API keys. */
 
 type Field = { name: string; placeholder: string; secret?: boolean };
 
@@ -259,7 +144,7 @@ function SecretInput({
   return (
     <div className="relative flex-1">
       {/* Not type="password": browsers ignore autocomplete="off" on password fields, filled in the user's saved
-          JobPilot login password here, and offered to "save the password" after a key was saved. A text field
+          ApplyAlter login password here, and offered to "save the password" after a key was saved. A text field
           masked with CSS gets neither; password managers are told to skip it too. */}
       <input
         type="text"

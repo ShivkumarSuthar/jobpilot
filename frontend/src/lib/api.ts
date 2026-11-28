@@ -1,6 +1,13 @@
 import type {
   AdminOverview,
   AdminPayments,
+  AdminRevenue,
+  AdminUserDetail,
+  AdminUsersPage,
+  Announcement,
+  AuditRow,
+  PlansConfig,
+  SourcesStatus,
   AlertImportResult,
   AlertSettings,
   BillingStatus,
@@ -14,8 +21,8 @@ import type {
   JobReportRow,
   LiveCheck,
   JobStatus,
-  KeyStatus,
   PeopleResponse,
+  PlanCode,
   PlatformKeyName,
   PlatformKeyStatus,
   PlatformSettings,
@@ -36,6 +43,9 @@ import type {
   User,
   WarmResponse,
 } from "./types";
+
+/** Fired (with the message as detail) when the backend says a plan is needed. */
+export const UPGRADE_EVENT = "applyalter:upgrade";
 
 export class ApiError extends Error {
   constructor(
@@ -67,7 +77,7 @@ async function request<T>(path: string, init?: RequestInit, opts: { redirectOn40
       cache: "no-store",
     });
   } catch {
-    throw new ApiError("Could not reach JobPilot. Check your internet connection and try again.", 0);
+    throw new ApiError("Could not reach ApplyAlter. Check your internet connection and try again.", 0);
   }
   if (res.status === 401 && opts.redirectOn401 !== false) {
     goToLogin();
@@ -80,6 +90,10 @@ async function request<T>(path: string, init?: RequestInit, opts: { redirectOn40
       else if (Array.isArray(body.detail)) message = body.detail[0]?.msg ?? message;
     } catch {
       /* non-JSON error body */
+    }
+    // 402 = the user's plan doesn't include this (or it is used up): offer the plans (components/UpgradeModal).
+    if (res.status === 402 && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(UPGRADE_EVENT, { detail: message }));
     }
     throw new ApiError(message, res.status);
   }
@@ -103,13 +117,6 @@ export const api = {
   verifyEmail: (token: string) =>
     request<{ ok: boolean; email: string }>("/auth/verify", json("POST", { token }), { redirectOn401: false }),
   resendVerification: () => request<{ ok: boolean; message: string }>("/auth/resend-verification", { method: "POST" }),
-
-  // keys
-  keys: () => request<KeyStatus>("/keys"),
-  saveKeys: (body: { anthropic_key?: string; gemini_key?: string; adzuna_app_id?: string; adzuna_app_key?: string }) =>
-    request<KeyStatus>("/keys", json("PUT", body)),
-  geminiModels: () =>
-    request<{ models: string[]; auto_scoring: string | null; auto_writing: string | null }>("/models/gemini"),
 
   // dashboard + jobs
   stats: () => request<Stats>("/stats"),
@@ -136,11 +143,20 @@ export const api = {
   socialPost: () => request<SocialPosts>("/social/post"),
   generateSocialPost: () => request<{ linkedin: string; x: string; cost_summary: string }>("/social/post", { method: "POST" }),
   billing: () => request<BillingStatus>("/billing"),
-  billingOrder: () =>
-    request<{ order_id: string; amount: number; currency: string; key_id: string; days: number; name: string; email: string }>(
-      "/billing/order",
-      { method: "POST" },
-    ),
+  announcement: () => request<{ announcement: Announcement | null }>("/announcement"),
+  sourcesStatus: () => request<SourcesStatus>("/sources/status"),
+  billingOrder: (item: string) =>
+    request<{
+      order_id: string;
+      amount: number;
+      currency: string;
+      key_id: string;
+      days: number;
+      item: string;
+      label: string;
+      name: string;
+      email: string;
+    }>("/billing/order", json("POST", { item })),
   billingVerify: (r: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
     request<BillingStatus>("/billing/verify", json("POST", r)),
   alertSettings: () => request<AlertSettings>("/alerts"),
@@ -187,7 +203,13 @@ export const api = {
       contact_email: string;
       operator_address?: string;
       operator_phone?: string;
-      billing?: { enabled: boolean; price_inr: number; days: number; refund_days: number };
+      billing?: {
+        enabled: boolean;
+        plans: { code: string; name: string; price_inr: number; days: number; min_passes: number }[];
+        packs: { code: string; name: string; price_inr: number }[];
+        refund_hours: number;
+        refund_max_use_pct: number;
+      };
     }>("/public/legal"),
   reportJob: (id: number, reason: ReportReason | null) => request<Job>(`/jobs/${id}/report`, json("POST", { reason })),
 
@@ -241,13 +263,44 @@ export const api = {
   // admin
   admin: {
     overview: () => request<AdminOverview>("/admin/overview"),
-    users: () => request<AdminUser[]>("/admin/users"),
+    users: (p: { q?: string; plan?: string; status?: string; limit?: number; offset?: number } = {}) => {
+      const qs = new URLSearchParams(
+        Object.entries(p).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]),
+      ).toString();
+      return request<AdminUsersPage>(`/admin/users${qs ? `?${qs}` : ""}`);
+    },
+    user: (id: number) => request<AdminUserDetail>(`/admin/users/${id}`),
+    verifyUser: (id: number) => request<AdminUser>(`/admin/users/${id}/verify`, { method: "POST" }),
+    resendVerification: (id: number) =>
+      request<{ ok: boolean; email_configured: boolean }>(`/admin/users/${id}/resend-verification`, { method: "POST" }),
+    sendReset: (id: number) =>
+      request<{ ok: boolean; email_configured: boolean }>(`/admin/users/${id}/reset-password`, { method: "POST" }),
+    deleteUser: (id: number, confirm_email: string) =>
+      request<{ ok: boolean }>(`/admin/users/${id}`, json("DELETE", { confirm_email })),
+    endPass: (id: number) => request<{ ok: boolean }>(`/admin/passes/${id}/end`, { method: "POST" }),
+    extendPass: (id: number, days: number) =>
+      request<{ ok: boolean; ends_at: string }>(`/admin/passes/${id}/extend`, json("POST", { days })),
+    markRefunded: (orderId: string) =>
+      request<{ ok: boolean }>(`/admin/payments/${encodeURIComponent(orderId)}/refunded`, { method: "POST" }),
+    revenue: (days = 30) => request<AdminRevenue>(`/admin/revenue?days=${days}`),
+    plans: () => request<PlansConfig>("/admin/plans"),
+    savePlans: (patch: { plans?: Record<string, Record<string, number>>; packs?: Record<string, Record<string, number>> }) =>
+      request<PlansConfig>("/admin/plans", json("PUT", patch)),
+    audit: (limit = 100) => request<AuditRow[]>(`/admin/audit?limit=${limit}`),
+    announce: (body: {
+      text: string;
+      link: string;
+      days: number;
+      banner: boolean;
+      email: boolean;
+      subject: string;
+      audience: "all" | "free" | "paid";
+    }) => request<{ ok: boolean; banner: boolean; emails: number; email_configured: boolean }>("/admin/announce", json("POST", body)),
+    clearAnnouncement: () => request<{ ok: boolean }>("/admin/announce", { method: "DELETE" }),
+    testEmail: () => request<{ ok: boolean; to: string }>("/admin/email/test", { method: "POST" }),
     updateUser: (
       id: number,
-      patch: Partial<Pick<AdminUser, "role" | "disabled" | "run_limit" | "kit_limit">> & {
-        reset_run_limit?: boolean;
-        reset_kit_limit?: boolean;
-      },
+      patch: Partial<Pick<AdminUser, "role" | "disabled">>,
     ) => request<AdminUser>(`/admin/users/${id}`, json("PATCH", patch)),
     settings: () => request<PlatformSettings>("/admin/settings"),
     saveSettings: (patch: Partial<PlatformSettings>) => request<PlatformSettings>("/admin/settings", json("PUT", patch)),
@@ -265,8 +318,9 @@ export const api = {
     }) => request<{ id: number; users: number; delivered: number }>("/admin/jobs", json("POST", body)),
     postedJobs: () => request<PostedJob[]>("/admin/jobs"),
     errors: () => request<AppErrorRow[]>("/admin/errors"),
-    payments: () => request<AdminPayments>("/admin/payments"),
-    grantPro: (id: number, days: number) => request<{ pro_until: string }>(`/admin/users/${id}/pro`, json("POST", { days })),
+    payments: (status = "") => request<AdminPayments>(`/admin/payments${status ? `?status=${status}` : ""}`),
+    grantPlan: (id: number, plan: Exclude<PlanCode, "free">) =>
+      request<{ plan: PlanCode; starts_at: string; ends_at: string }>(`/admin/users/${id}/plan`, json("POST", { plan })),
     resolveError: (fp: string) => request<{ ok: boolean }>(`/admin/errors/${fp}`, { method: "DELETE" }),
     removePostedJob: (id: number) => request<{ removed_from_lists: number }>(`/admin/jobs/${id}`, { method: "DELETE" }),
     runDailyNow: () => request<{ ok: boolean }>("/admin/auto-run", { method: "POST" }),

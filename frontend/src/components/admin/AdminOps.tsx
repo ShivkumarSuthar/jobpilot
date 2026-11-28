@@ -50,14 +50,14 @@ export function DailyRunCard({ overview, onRefresh }: { overview: AdminOverview;
         <div>
           <p className="text-xs text-muted uppercase">Schedule</p>
           <p className="mt-1 font-medium">{a.enabled ? `Every day at ${hourLabel(a.hour)}` : "Off"}</p>
-          <p className="text-xs text-muted">Server time. Change it in Keys &amp; Settings.</p>
+          <p className="text-xs text-muted">Server time. Change it below.</p>
         </div>
         <div>
           <p className="text-xs text-muted uppercase">Last run</p>
           {r ? (
             <>
               <p className="mt-1 font-medium">
-                {r.users_run} users ({r.with_ai} with AI), {r.emails_sent} emails
+                {r.users_run} users searched, {r.emails_sent} emails
               </p>
               <p className="text-xs text-muted">
                 {r.started_at.replace("T", " ")}
@@ -77,7 +77,7 @@ export function DailyRunCard({ overview, onRefresh }: { overview: AdminOverview;
           ) : (
             <>
               <p className="mt-1 font-medium text-neutral-600 dark:text-neutral-400">Not set up</p>
-              <p className="text-xs text-muted">Add SMTP_* settings to backend/.env.</p>
+              <p className="text-xs text-muted">Set it up under Admin → Email &amp; site.</p>
             </>
           )}
           {overview.unverified_users > 0 && (

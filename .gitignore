@@ -1,14 +1,33 @@
-# Secrets
+# ---------- Secrets ----------
 .env
-.env.local
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+credentials*.json
+service-account*.json
 
-# Python
+# ---------- Python ----------
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+.eggs/
 .venv/
+venv/
+env/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+dist/
+build/
 
-# Personal data (never commit your resume or job history)
+# ---------- Personal / runtime data (never commit resume or job history) ----------
 backend/data/
 backend/reports/
 backend/output/
@@ -16,19 +35,49 @@ backend/resume.*
 backend/config.yaml
 backend/config.yaml.bak
 backend/config.yaml.tmp
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
 
-# OS / editor
+# ---------- Node / Next.js ----------
+node_modules/
+frontend/.next/
+frontend/.next-*/
+frontend/out/
+frontend/build/
+frontend/coverage/
+frontend/next-env.d.ts
+*.tsbuildinfo
+.vercel/
+.turbo/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Browser extension packaged builds
+frontend/extension/*.zip
+frontend/extension/*.crx
+
+# ---------- Logs / temp ----------
+*.log
+logs/
+*.tmp
+*.bak
+*.swp
+
+# ---------- Server backups (docker compose backup service) ----------
+backups/
+
+# ---------- OS / editor ----------
 .DS_Store
 Thumbs.db
+desktop.ini
 .vscode/
 .idea/
 
-# Node / Next.js
-node_modules/
-frontend/.next/
-frontend/out/
-frontend/next-env.d.ts
-*.log
-
-# Server backups (docker compose backup service)
-backups/
+# ---------- Claude Code local settings ----------
+.claude/settings.local.json

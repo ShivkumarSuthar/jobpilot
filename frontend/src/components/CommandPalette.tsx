@@ -53,10 +53,10 @@ export function CommandPalette() {
     };
     const onOpenEvent = () => setOpen(true);
     window.addEventListener("keydown", onKey);
-    window.addEventListener("jobpilot:command", onOpenEvent);
+    window.addEventListener("applyalter:command", onOpenEvent);
     return () => {
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("jobpilot:command", onOpenEvent);
+      window.removeEventListener("applyalter:command", onOpenEvent);
     };
   }, []);
 

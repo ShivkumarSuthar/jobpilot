@@ -72,6 +72,8 @@ def test_find_warm_filters_and_caches(client, monkeypatch):
         return [org("Neha J", "Senior Engineer - Razorpay", "Previously at Acme for 3 years")]
 
     monkeypatch.setattr(people, "_serper", fake_serper)
+    from agent import plans
+    plans.add_pass(conn, uid, "max")  # people search is part of the paid plans
     r = client.post(f"/api/jobs/{jid}/warm").json()
     g = {x["term"]: x for x in r["groups"]}
     assert [p["name"] for p in g["IIT Delhi"]["people"]] == ["Priya Sharma"]

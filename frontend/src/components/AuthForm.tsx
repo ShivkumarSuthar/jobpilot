@@ -52,7 +52,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 backdrop-blur">
             <Sparkles className="h-5 w-5" />
           </span>
-          <span className="text-lg font-semibold tracking-tight">JobPilot</span>
+          <span className="text-lg font-semibold tracking-tight">ApplyAlter</span>
         </div>
         <div className="relative mt-auto mb-auto max-w-md">
           <h2 className="text-4xl leading-tight font-semibold tracking-tight">Get shortlisted, not just applied.</h2>
@@ -86,7 +86,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white">
               <Sparkles className="h-[18px] w-[18px]" />
             </span>
-            <span className="text-lg font-semibold">JobPilot</span>
+            <span className="text-lg font-semibold">ApplyAlter</span>
           </div>
 
           <h1 className="text-2xl font-semibold tracking-tight">{isSignup ? "Create your account" : "Welcome back"}</h1>
@@ -212,7 +212,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
           <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white">
             <Sparkles className="h-[18px] w-[18px]" />
           </span>
-          <span className="text-lg font-semibold">JobPilot</span>
+          <span className="text-lg font-semibold">ApplyAlter</span>
         </Link>
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         {subtitle && <p className="mt-1.5 text-sm text-muted">{subtitle}</p>}

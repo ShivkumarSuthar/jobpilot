@@ -174,6 +174,14 @@ export default function TrackerPage() {
         </div>
       </div>
 
+      {jobs && !jobs.some((j) => j.status !== "new" && j.status !== "skipped") && (
+        <div className="rounded-xl border border-border bg-surface-2/60 px-4 py-3 text-sm">
+          <b>Your tracker is empty.</b> Jobs land here when you press <b>Shortlist</b> or <b>Mark applied</b> on a job
+          (Dashboard or <Link href="/jobs" className="font-medium underline">Jobs</Link>), or when you add one with{" "}
+          <b>Add application</b>. Then drag a card along as things move: Applied → Interview → Offer.
+        </div>
+      )}
+
       {view === "board" ? (
         <div className="flex snap-x gap-3 overflow-x-auto pb-4">
           {COLUMNS.map((col) => {

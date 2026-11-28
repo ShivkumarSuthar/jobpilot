@@ -1,8 +1,8 @@
 const DEFAULT_BASE_URL = "http://localhost:3000";
 
-/* JobPilot side panel: read the job on the current tab, save and score it, and use JobPilot's tools on it
+/* ApplyAlter side panel: read the job on the current tab, save and score it, and use ApplyAlter's tools on it
    (tailored resume, recruiters and referrals, messages, interview prep, status and follow-ups) without leaving
-   the job page. Talks to the JobPilot site's own API with the user's login cookie. */
+   the job page. Talks to the ApplyAlter site's own API with the user's login cookie. */
 
 const MIN_DESC = 80;
 const STATUS_LABELS = { shortlisted: "Saved", applied: "Applied", interview: "Interview", offer: "Offer", rejected: "Rejected", skipped: "Skipped" };
@@ -17,7 +17,7 @@ const state = {
   baseUrl: DEFAULT_BASE_URL,
   me: null,
   page: null, // what was read from the tab
-  job: null, // the saved JobPilot job (full)
+  job: null, // the saved ApplyAlter job (full)
   tab: "match",
   busy: 0,
   pageChanged: false,
@@ -85,7 +85,8 @@ function errorText(body, status) {
       .map((e) => `${names[(e.loc || []).slice(-1)[0]] || "A field"}: ${String(e.msg || "is not valid").replace(/^Value error, /, "")}`)
       .join(" · ");
   }
-  if (status === 429) return "Today's limit is reached. It resets at midnight.";
+  if (status === 402) return "This isn't included in your plan, or you've used it up.";
+  if (status === 429) return "Too many requests. Try again in a minute.";
   return `Something went wrong (error ${status}). Try again in a moment.`;
 }
 
@@ -106,13 +107,13 @@ async function api(path, { method = "GET", body } = {}) {
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError("Couldn't reach JobPilot. Check your internet connection.", 0);
+    throw new ApiError("Couldn't reach ApplyAlter. Check your internet connection.", 0);
   }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) {
     state.me = null;
     render();
-    throw new ApiError("Please log in to JobPilot.", 401);
+    throw new ApiError("Please log in to ApplyAlter.", 401);
   }
   if (!res.ok) throw new ApiError(errorText(data, res.status), res.status);
   return data;
@@ -131,7 +132,12 @@ async function act(button, busyLabel, fn, errorSpot, progress) {
     await fn();
     if (errorSpot && errorSpot.isConnected) errorSpot.replaceChildren();
   } catch (e) {
-    if (e.status !== 401) {
+    if (e.status === 402) {
+      // Not in the user's plan (or used up): say why, with a way to the plans.
+      const plans = link(`${state.baseUrl}/settings#billing`, "See plans", "btn pri-btn sm");
+      if (errorSpot) errorSpot.replaceChildren(h("div", { class: "status error" }, h("p", { text: e.message }), plans));
+      else toast(`${e.message} Open ApplyAlter → Settings → Plan.`);
+    } else if (e.status !== 401) {
       if (errorSpot) errorSpot.replaceChildren(h("div", { class: "status error", text: e.message || String(e) }));
       else toast(e.message || String(e));
     }
@@ -381,7 +387,7 @@ async function readTab() {
   }
 }
 
-/* Is this page's job already in JobPilot? Match by link first, then by title + company. */
+/* Is this page's job already in ApplyAlter? Match by link first, then by title + company. */
 async function findSaved(page) {
   if (!page.url && !page.title) return null;
   const jobs = await api("/api/jobs");
@@ -436,7 +442,7 @@ async function checkLogin() {
 }
 
 async function start() {
-  renderLoading("Connecting to JobPilot…");
+  renderLoading("Connecting to ApplyAlter…");
   $("open-app").href = state.baseUrl;
   const s = await checkLogin();
   if (s !== "ok") return renderAuth(s);
@@ -460,14 +466,14 @@ function renderAuth(kind) {
     h(
       "section",
       { class: "card center" },
-      h("p", { class: "big", text: offline ? "Can't reach JobPilot" : "Log in to JobPilot" }),
+      h("p", { class: "big", text: offline ? "Can't reach ApplyAlter" : "Log in to ApplyAlter" }),
       h("p", {
         class: "muted",
         text: offline
           ? `Tried ${state.baseUrl}. Check your internet, or the site address in settings (gear icon).`
           : "Log in once in this browser. Then save jobs, tailor your resume and find recruiters from any job page.",
       }),
-      link(offline ? state.baseUrl : `${state.baseUrl}/login`, offline ? "Open JobPilot" : "Log in to JobPilot", "btn pri-btn full"),
+      link(offline ? state.baseUrl : `${state.baseUrl}/login`, offline ? "Open ApplyAlter" : "Log in to ApplyAlter", "btn pri-btn full"),
       h("button", { class: "link", type: "button", onclick: start }, "I've logged in, try again"),
     ),
   );
@@ -587,7 +593,7 @@ async function saveJob(btn, errorSpot, score = true) {
       ? (score ? res.note.replace(/^Saved\.\s*/, "") : "Saved for later. Score it when you're ready to apply.")
       : null;
     render();
-    toast(res.duplicate ? "Already in JobPilot. Opened it." : res.scored ? "Saved and scored" : score ? "Saved" : "Saved for later");
+    toast(res.duplicate ? "Already in ApplyAlter. Opened it." : res.scored ? "Saved and scored" : score ? "Saved" : "Saved for later");
   }, errorSpot, score ? "Saving and scoring against your resume… this can take up to 30 seconds." : null);
 }
 
@@ -624,7 +630,7 @@ function renderJob() {
     h(
       "div",
       { class: "row" },
-      link(`${state.baseUrl}/jobs/${j.id}`, "Open in JobPilot", "btn sec-btn sm grow"),
+      link(`${state.baseUrl}/jobs/${j.id}`, "Open in ApplyAlter", "btn sec-btn sm grow"),
       safeUrl(j.url) ? link(j.url, "Job post", "btn sec-btn sm grow") : null,
       h("button", { class: "sec-btn sm", type: "button", title: "Read the current page again", onclick: detect }, "Re-read"),
     ),
@@ -663,7 +669,7 @@ function statusPicker() {
         state.job = { ...state.job, ...updated };
         state.followup = undefined;
         renderJob();
-        toast(key === "applied" ? "Marked as applied. JobPilot will remind you to follow up." : `Moved to ${label}`);
+        toast(key === "applied" ? "Marked as applied. ApplyAlter will remind you to follow up." : `Moved to ${label}`);
       });
     });
     box.append(b);
@@ -762,7 +768,7 @@ async function renderFollowup(box) {
   const f = state.followup;
   if (!f) {
     const sent = j.followup_count ? `Follow-ups sent: ${j.followup_count}. ` : "";
-    box.replaceChildren(h("p", { class: "small muted", text: `${sent}JobPilot suggests a follow-up when a week passes with no reply.` }));
+    box.replaceChildren(h("p", { class: "small muted", text: `${sent}ApplyAlter suggests a follow-up when a week passes with no reply.` }));
     return;
   }
   // Due now: open it and flag it in the header
@@ -810,7 +816,7 @@ function resumeTab() {
       "section",
       { class: "card stack" },
       h("p", { class: "big", text: "A resume written for this job" }),
-      h("p", { class: "muted", text: "JobPilot rewrites your resume around this job's skills and keywords, using only facts already in your resume. Then download it as a PDF." }),
+      h("p", { class: "muted", text: "ApplyAlter rewrites your resume around this job's skills and keywords, using only facts already in your resume. Then download it as a PDF." }),
       gen,
       err,
     );
@@ -969,7 +975,7 @@ async function renderWarm(box) {
   const groups = d?.groups || [];
   if (!groups.length) {
     parts.push(
-      h("p", { class: "small muted", text: "Add your college and past companies in JobPilot settings to find alumni and ex-colleagues who can refer you." }),
+      h("p", { class: "small muted", text: "Add your college and past companies in ApplyAlter settings to find alumni and ex-colleagues who can refer you." }),
       link(`${state.baseUrl}/settings`, "Open settings"),
     );
   } else {
@@ -1167,8 +1173,10 @@ function onPageChange() {
 }
 
 async function init() {
-  const { jobpilotBaseUrl } = await chrome.storage.local.get("jobpilotBaseUrl");
-  state.baseUrl = (jobpilotBaseUrl || DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
+  // applyalterBaseUrl is the current key; jobpilotBaseUrl is read once as a fallback so older installs keep their address.
+  const saved = await chrome.storage.local.get(["applyalterBaseUrl", "jobpilotBaseUrl"]);
+  const stored = saved.applyalterBaseUrl || saved.jobpilotBaseUrl;
+  state.baseUrl = (stored || DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
   $("base-url").value = state.baseUrl;
   try {
     state.windowId = (await chrome.windows.getCurrent()).id;
@@ -1187,7 +1195,7 @@ async function init() {
       return;
     }
     $("base-url").classList.remove("invalid");
-    await chrome.storage.local.set({ jobpilotBaseUrl: next });
+    await chrome.storage.local.set({ applyalterBaseUrl: next });
     state.baseUrl = next;
     $("settings-box").classList.add("hidden");
     start();

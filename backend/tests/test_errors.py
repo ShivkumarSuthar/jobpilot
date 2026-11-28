@@ -42,15 +42,15 @@ def test_admin_emailed_once_per_error_per_day(env, monkeypatch):
     monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
     for _ in range(3):
         errors.record("run", "agent run", ValueError("bad"))
-    sent = [m for m in mailer.OUTBOX if m["Subject"].startswith("JobPilot error")]
+    sent = [m for m in mailer.OUTBOX if m["Subject"].startswith("ApplyAlter error")]
     assert len(sent) == 1 and sent[0]["To"] == "admin@x.com" and "agent run" in sent[0]["Subject"]
     errors.record("run", "agent run", KeyError("other"))  # a different error: its own email
-    assert len([m for m in mailer.OUTBOX if m["Subject"].startswith("JobPilot error")]) == 2
+    assert len([m for m in mailer.OUTBOX if m["Subject"].startswith("ApplyAlter error")]) == 2
 
 
 def test_no_email_without_smtp(env):
     errors.record("run", "agent run", ValueError("bad"))
-    assert not [m for m in mailer.OUTBOX if m["Subject"].startswith("JobPilot error")]
+    assert not [m for m in mailer.OUTBOX if m["Subject"].startswith("ApplyAlter error")]
 
 
 def test_browser_errors_and_rate_limit(env):

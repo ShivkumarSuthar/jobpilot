@@ -26,12 +26,12 @@ from fastapi.responses import JSONResponse
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from . import account, admin_api, alerts, billing, db, market, errors, followup, social, funnel, interview, jobpage, liveness, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_public, runs, scheduler, security, trust
+from . import account, admin_api, alerts, billing, db, plans, market, errors, followup, social, funnel, interview, jobpage, liveness, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_public, runs, scheduler, security, trust
 from .account import AccountError
 from .config import ConfigError, search_ready
 from .deps import COOKIE, current_user, get_conn
-from .llm import LLMError, verify_api_key
-from .providers import BUDGET_MSG, choose, gemini_models, limits, make_ai, no_key_message, over_budget, provider_of
+from .llm import LLMError, verify_api_key  # noqa: F401  (admin_api validates platform keys through api.*)
+from .providers import BUDGET_MSG, choose, gemini_models, make_ai, no_key_message, over_budget  # noqa: F401
 from .dedupe import Seen
 from .paths import BASE_DIR
 from .prefilter import skill_matches
@@ -54,11 +54,11 @@ log = logging.getLogger("api")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    scheduler.start()  # daily automatic run (no-op when JOBPILOT_SCHEDULER=off)
+    scheduler.start()  # daily automatic run (no-op when APPLYALTER_SCHEDULER=off)
     yield
 
 
-app = FastAPI(title="JobPilot - Job Hunting AI Agent", version="0.4.0", lifespan=lifespan)
+app = FastAPI(title="ApplyAlter - Job Search AI Agent", version="0.4.0", lifespan=lifespan)
 app.include_router(admin_api.router)
 app.include_router(routes_public.router)
 
@@ -109,8 +109,9 @@ def client_error(body: ClientError, request: Request):
     page = re.sub(r"/\d+", "/{id}", body.page.split("?")[0])[:200]
     errors.record("browser", page or "unknown page", kind="BrowserError", message=body.message, detail=body.stack)
     return Response(status_code=204)
-# Set COOKIE_SECURE=true when serving over HTTPS (any real deployment).
-COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
+def _cookie_secure() -> bool:
+    """Secure cookies on HTTPS: the site address in the admin panel starts with https:// (or COOKIE_SECURE=true)."""
+    return mailer.is_public_deployment()
 
 Status = Literal["new", "shortlisted", "skipped", "applied", "interview", "rejected", "offer"]
 
@@ -120,7 +121,7 @@ def _set_session(resp: Response, conn, user_id: int) -> None:
     epoch = db.user_by_id(conn, user_id)["session_epoch"]
     resp.set_cookie(
         COOKIE, security.create_token(user_id, epoch), max_age=security.SESSION_DAYS * 86400,
-        httponly=True, samesite="lax", secure=COOKIE_SECURE, path="/",
+        httponly=True, samesite="lax", secure=_cookie_secure(), path="/",
     )
 
 
@@ -313,48 +314,6 @@ def resend_verification(request: Request, uid: int = Depends(current_user), conn
     return {"ok": True, "message": "Confirmation link sent. Check your inbox (and spam folder)."}
 
 
-# ================================================================== API keys
-class KeysBody(BaseModel):
-    anthropic_key: str | None = Field(default=None, max_length=300)
-    gemini_key: str | None = Field(default=None, max_length=300)
-    adzuna_app_id: str | None = Field(default=None, max_length=100)
-    adzuna_app_key: str | None = Field(default=None, max_length=100)
-
-
-@app.get("/api/keys")
-def get_keys(uid: int = Depends(current_user), conn=Depends(get_conn)):
-    return account.key_status(account.context(conn, uid))
-
-
-@app.put("/api/keys")
-def put_keys(body: KeysBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """Only fields that are sent are changed. Empty string removes a key."""
-    if body.anthropic_key is not None:
-        k = body.anthropic_key.strip()
-        if k:
-            try:
-                verify_api_key(k)
-            except LLMError as e:
-                raise HTTPException(400, str(e)) from e
-        account.set_key(conn, uid, "anthropic_key", k or None)
-    if body.gemini_key is not None:
-        k = body.gemini_key.strip()
-        if k:
-            try:
-                gemini_models(k, refresh=True)  # free call that also validates the key
-            except LLMError as e:
-                raise HTTPException(400, str(e)) from e
-        account.set_key(conn, uid, "gemini_key", k or None)
-    if body.adzuna_app_id is not None or body.adzuna_app_key is not None:
-        app_id = (body.adzuna_app_id or "").strip()
-        app_key = (body.adzuna_app_key or "").strip()
-        if bool(app_id) != bool(app_key):
-            raise HTTPException(400, "Enter both the Adzuna App ID and App Key.")
-        account.set_key(conn, uid, "adzuna_app_id", app_id or None)
-        account.set_key(conn, uid, "adzuna_app_key", app_key or None)
-    return account.key_status(account.context(conn, uid))
-
-
 # ================================================================== runs (one at a time per user)
 RUNS = runs.RUNS  # kept here for tests and tools that inspect run state
 
@@ -363,13 +322,18 @@ class RunRequest(BaseModel):
     use_ai: bool = True
 
 
-def _check_limit(conn, ctx, kind: str) -> None:
-    hit, cap = runs.limit_reached(conn, ctx, kind)
-    if hit:
-        what = "AI runs" if kind == "run" else "AI application kits"
-        raise HTTPException(
-            429, f"Daily limit reached: {cap} {what} per day. It resets at midnight, "
-                 "or add your own AI key in Settings for unlimited use.")
+def _counted(kind: str, ok: bool) -> str:
+    """Usage kind to record: a failed AI call keeps its cost on record (admin costs) under '<kind>_failed',
+    which no plan counts, so the user doesn't lose a score or an application to an error."""
+    return kind if ok else f"{kind}_failed"
+
+
+def _check_plan(conn, ctx, feature: str, job_id: int | None = None) -> None:
+    """402 with an upgrade message when the user's plan doesn't include this (see agent/plans.py)."""
+    try:
+        plans.check(conn, ctx.user_id, feature, is_admin=ctx.is_admin, job_id=job_id)
+    except plans.QuotaError as e:
+        raise HTTPException(402, str(e)) from e
 
 
 @app.post("/api/run")
@@ -378,12 +342,11 @@ def start_run(body: RunRequest, uid: int = Depends(current_user), conn=Depends(g
     if not search_ready(ctx.cfg):
         raise HTTPException(400, "Tell the agent what to search for first: add your target role in Settings "
                                  "(or upload your resume and we'll fill it in).")
-    if body.use_ai:
-        _check_limit(conn, ctx, "run")
+    # Searches never run AI: a job gets its AI score when the user asks for it on the job (plans.py).
     snap = runs.begin(uid)
     if snap is None:
         raise HTTPException(409, "A run is already in progress.")
-    runs.start_background(ctx, body.use_ai)
+    runs.start_background(ctx, False)
     return snap
 
 
@@ -430,7 +393,11 @@ def _jobs_out(conn, uid: int, rows, full: bool = False) -> list[dict]:
 @app.get("/api/jobs")
 def list_jobs(status: Status | None = None, min_score: int | None = None,
               uid: int = Depends(current_user), conn=Depends(get_conn)):
-    return _jobs_out(conn, uid, db.search(conn, uid, status, min_score))
+    rows = db.search(conn, uid, status, min_score)
+    visible = plans.visible_job_ids(conn, uid, account.context(conn, uid).is_admin)
+    if visible is not None:
+        rows = [r for r in rows if r["id"] in visible]
+    return _jobs_out(conn, uid, rows)
 
 
 @app.get("/api/jobs/{job_id}")
@@ -543,33 +510,42 @@ def add_manual_job(body: ManualJob, uid: int = Depends(current_user), conn=Depen
         return {"job": _jobs_out(conn, uid, [db.get(conn, uid, job_id)])[0], "duplicate": False,
                 "scored": False, "note": "Saved for later."}
 
-    scored, note = _score_one(conn, uid, job_id)
+    try:
+        scored, note = _score_one(conn, uid, job_id)
+    except plans.QuotaError as e:
+        scored, note = False, str(e)
     return {"job": _jobs_out(conn, uid, [db.get(conn, uid, job_id)])[0], "duplicate": False,
             "scored": scored, "note": ("Saved and scored." if scored else f"Saved. {note}")}
 
 
 def _score_one(conn, uid: int, job_id: int) -> tuple[bool, str]:
-    """AI-score one job now (added by hand, or skipped by a run). Counts toward the daily AI limit.
+    """AI-score one job now, when the user asks. A job is scored once: asking again costs nothing.
+    Counts toward the plan's daily AI scores. Raises plans.QuotaError when none are left.
     Returns (scored, why not)."""
+    row = db.get(conn, uid, job_id)
+    if row and row["score"] is not None:
+        return True, ""
     ctx = account.context(conn, uid)
     if not choose(ctx):
-        return False, "Add an AI key in Settings to get a match score."
+        return False, no_key_message(ctx)
     if not ctx.resume:
         return False, pipeline.NO_RESUME_MSG
-    if runs.limit_reached(conn, ctx, "kit")[0]:
-        return False, "Today's AI limit is reached. Try again tomorrow."
+    plans.check(conn, uid, "score", is_admin=ctx.is_admin, job_id=job_id)
     try:
         ai = make_ai(ctx)
     except LLMError as e:
         return False, str(e)
+    ok = False
     try:
         db.save_score(conn, uid, job_id, score_job(ai.llm, ai.scoring_model, ctx.cfg,
-                                                  build_system_prompt(ctx.cfg, ctx.resume), db.get(conn, uid, job_id)))
+                                                  build_system_prompt(ctx.cfg, ctx.resume), row))
+        ok = True
         return True, ""
     except (LLMError, ValueError) as e:
         return False, f"Scoring failed: {e}"
     finally:
-        db.record_usage(conn, uid, "score", ai.billing, ai.provider, ai.scoring_model, ai.llm.cost)
+        db.record_usage(conn, uid, _counted("score", ok), ai.billing, ai.provider, ai.scoring_model, ai.llm.cost,
+                        job_id=job_id)
 
 
 @app.post("/api/jobs/{job_id}/check-open")
@@ -589,7 +565,10 @@ def check_open(job_id: int, force: bool = False, uid: int = Depends(current_user
 def score_one_job(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
     if not db.get(conn, uid, job_id):
         raise HTTPException(404, "Job not found")
-    scored, why = _score_one(conn, uid, job_id)
+    try:
+        scored, why = _score_one(conn, uid, job_id)
+    except plans.QuotaError as e:
+        raise HTTPException(402, str(e)) from e
     if not scored:
         raise HTTPException(400, why)
     return _jobs_out(conn, uid, [db.get(conn, uid, job_id)], full=True)[0]
@@ -611,20 +590,22 @@ def review_resume_ai(uid: int = Depends(current_user), conn=Depends(get_conn)):
     ctx = account.context(conn, uid)
     if not ctx.resume:
         raise HTTPException(400, "Upload your resume first.")
-    _check_limit(conn, ctx, "kit")
+    _check_plan(conn, ctx, "application")
     try:
         ai = make_ai(ctx)
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
+    ok = False
     try:
         review = resume_check.ai_review(ai.llm, ai.writing_model, ctx.resume, ctx.cfg,
                                         [s for s, _ in _top_missing(conn, uid)])
+        ok = True
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
     except ValueError as e:
         raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
     finally:
-        db.record_usage(conn, uid, "resume_review", ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
+        db.record_usage(conn, uid, _counted("resume_review", ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
     return {"review": review, "cost_summary": ai.llm.cost.summary()}
 
 
@@ -644,19 +625,21 @@ def generate_social_post_ai(uid: int = Depends(current_user), conn=Depends(get_c
     ctx = account.context(conn, uid)
     if not ctx.resume:
         raise HTTPException(400, "Upload your resume first: the post is built from it.")
-    _check_limit(conn, ctx, "kit")
+    _check_plan(conn, ctx, "application")
     try:
         ai = make_ai(ctx)
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
+    ok = False
     try:
         posts = social.ai_posts(ai.llm, ai.writing_model, ctx.cfg, ctx.resume)
+        ok = True
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
     except ValueError as e:
         raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
     finally:
-        db.record_usage(conn, uid, "social_post", ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
+        db.record_usage(conn, uid, _counted("social_post", ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
     return {**posts, "cost_summary": ai.llm.cost.summary()}
 
 
@@ -693,14 +676,21 @@ async def upload_alert(file: UploadFile = File(...), uid: int = Depends(current_
     return _alert_result(conn, uid, items)
 
 
-def _inbound_domain() -> str:
-    return (os.getenv("INBOUND_EMAIL_DOMAIN") or "").strip().lower()
+def _inbound_domain(conn=None) -> str:
+    """Admin panel (Email & site), else INBOUND_EMAIL_DOMAIN in backend/.env."""
+    own = conn or db.connect()
+    try:
+        domain = platform_settings.settings(own).get("inbound_email_domain") or ""
+    finally:
+        if conn is None:
+            own.close()
+    return (domain or os.getenv("INBOUND_EMAIL_DOMAIN") or "").strip().lower()
 
 
 @app.get("/api/alerts")
 def alert_settings(uid: int = Depends(current_user), conn=Depends(get_conn)):
     """The user's private forwarding address (when the site receives email) and what arrived recently."""
-    domain = _inbound_domain()
+    domain = _inbound_domain(conn)
     address = f"alerts+{alerts.user_token(conn, uid)}@{domain}" if domain else None
     recent = [dict(r) for r in conn.execute(
         "SELECT received_at, subject, found, added, confirmation FROM alert_inbox WHERE user_id = ? "
@@ -726,7 +716,7 @@ def _basic_auth_password(header: str | None) -> str:
 async def inbound_alert(request: Request, conn=Depends(get_conn)):
     """Webhook for incoming email (Cloudflare Email Worker / Mailgun / Postmark ...), shared secret required.
     The user is found from the alerts+<token>@ address the email was sent to."""
-    secret = os.getenv("INBOUND_EMAIL_SECRET") or ""
+    secret = platform_settings.keys(conn).get("inbound_email_secret") or ""
     # Header only: a secret in the URL (?secret=) ends up in proxy and server access logs.
     # x-inbound-secret (Cloudflare Worker), or HTTP Basic auth with the secret as password (Mailgun / Postmark:
     # https://inbound:SECRET@your-domain/api/alerts/inbound - the browser-style credentials travel in a header).
@@ -790,35 +780,50 @@ async def inbound_alert(request: Request, conn=Depends(get_conn)):
     return {"ok": True, **result}
 
 
-def _people_cap(conn, ctx) -> int:
-    plat = ctx.platform or {}
-    key = "pro_people_limit" if billing.is_pro(conn, ctx.user_id) else "default_people_limit"
-    return int(plat.get(key, 40 if key.startswith("pro") else 10))
+# ---------------------------------------------------------------- plans and passes (Razorpay)
+def _plan_card(conn, uid: int, code: str) -> dict:
+    p = plans.PLANS[code]
+    try:
+        q = plans.quote(conn, uid, code)
+    except plans.QuotaError:
+        q = None
+    return {"code": p.code, "name": p.name, "price_inr": p.price_inr, "days": p.days,
+            "score_per_day": p.score_per_day, "applications": p.applications, "practice": p.practice,
+            "recruiter": p.recruiter, "jobs_per_day": p.jobs_per_day, "packs": list(p.packs), "quote": q}
 
 
-# ---------------------------------------------------------------- Pro pass (Razorpay)
 @app.get("/api/billing")
 def billing_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
     s = platform_settings.settings(conn)
-    until = billing.pro_until(conn, uid)
+    ctx = account.context(conn, uid)
+    current = plans.usage(conn, uid, ctx.is_admin)
+    plan_code = current["plan"]["code"]
     return {
         "enabled": billing.enabled(s, platform_settings.keys(conn)),
-        "price_inr": s["pro_price_inr"], "days": s["pro_days"], "refund_days": s["refund_days"],
-        "pro": billing.is_pro(conn, uid), "pro_until": until.isoformat(timespec="seconds") if until else None,
-        "free": {"runs": s["default_run_limit"], "docs": s["default_kit_limit"], "people": s["default_people_limit"]},
-        "pro_limits": {"runs": s["pro_run_limit"], "docs": s["pro_kit_limit"], "people": s["pro_people_limit"]},
+        "current": current,
+        "free": _plan_card(conn, uid, "free") | {"quote": None},
+        "plans": [_plan_card(conn, uid, p.code) for p in plans.offered(conn, uid)],
+        "packs": [{"code": k.code, "name": k.name, "price_inr": k.price_inr, "feature": k.feature,
+                   "amount": k.amount} for code, k in plans.PACKS.items() if code in plans.PLANS[plan_code].packs],
+        "refund_hours": plans.REFUND_HOURS,
+        "refund_max_use_pct": int(plans.REFUND_MAX_USE * 100),
     }
 
 
+class OrderBody(BaseModel):
+    item: str = Field(default="max", max_length=20)
+
+
 @app.post("/api/billing/order")
-def billing_order(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def billing_order(body: OrderBody | None = None, uid: int = Depends(current_user), conn=Depends(get_conn)):
     s, keys = platform_settings.settings(conn), platform_settings.keys(conn)
     if not billing.enabled(s, keys):
         raise HTTPException(400, "Payments aren't switched on for this site.")
     try:
-        order = billing.create_order(conn, uid, s, keys)
+        order = billing.create_order(conn, uid, (body or OrderBody()).item, s, keys)
     except billing.BillingError as e:
-        raise HTTPException(502, str(e)) from e
+        raise HTTPException(400 if "isn't" in str(e) or "Unknown" in str(e) or "offered" in str(e)
+                            or "Choose a plan" in str(e) else 502, str(e)) from e
     user = db.user_by_id(conn, uid)
     return {**order, "name": user["name"], "email": user["email"]}
 
@@ -841,11 +846,11 @@ def billing_verify(body: PaymentDone, uid: int = Depends(current_user), conn=Dep
 
 @app.post("/api/billing/webhook")
 async def billing_webhook(request: Request, conn=Depends(get_conn)):
-    """Razorpay → us, signed with RAZORPAY_WEBHOOK_SECRET. Activates Pro even if the browser closed after paying."""
+    """Razorpay → us, signed with RAZORPAY_WEBHOOK_SECRET. Activates the pass even if the browser closed after paying."""
     body = await request.body()
     try:
         done = billing.webhook(conn, body, request.headers.get("x-razorpay-signature", ""),
-                               os.getenv("RAZORPAY_WEBHOOK_SECRET") or "")
+                               platform_settings.keys(conn).get("razorpay_webhook_secret") or "")
     except billing.BillingError as e:
         raise HTTPException(400, str(e)) from e
     return {"ok": True, "activated": done}
@@ -948,25 +953,27 @@ def update_status(job_id: int, body: StatusUpdate, uid: int = Depends(current_us
 
 @app.post("/api/jobs/{job_id}/kit")
 def generate_kit(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """Tailored resume points + cover letter + HR message (one AI call, user's own key)."""
+    """Tailored resume points + cover letter + HR message (one AI call). Uses one application."""
     ctx = account.context(conn, uid)
     row = db.get(conn, uid, job_id)
     if not row:
         raise HTTPException(404, "Job not found")
     if not ctx.resume:
         raise HTTPException(400, pipeline.NO_RESUME_MSG)
-    _check_limit(conn, ctx, "kit")
+    _check_plan(conn, ctx, "application", job_id)
     try:
         ai = make_ai(ctx)
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
     llm = ai.llm
+    ok = False
     try:
         kit = write_application(llm, ai.writing_model, ctx.cfg, ctx.resume, row)
+        ok = True
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
-    finally:  # count the attempt (and its cost) even if the model call failed
-        db.record_usage(conn, uid, "kit", ai.billing, ai.provider, ai.writing_model, llm.cost)
+    finally:  # the cost is recorded even if the model call failed; only a success uses the plan
+        db.record_usage(conn, uid, _counted("kit", ok), ai.billing, ai.provider, ai.writing_model, llm.cost, job_id=job_id)
     db.save_kit(conn, uid, job_id, kit)
     if row["status"] == "new":
         db.set_status(conn, uid, job_id, "shortlisted")
@@ -974,26 +981,30 @@ def generate_kit(job_id: int, uid: int = Depends(current_user), conn=Depends(get
 
 
 def _create_doc(conn, uid: int, job_id: int, kind: str, write):
-    """Run one on-demand AI document for a job: checks, limit, usage record. `write(ai, ctx, row)`."""
+    """Run one on-demand AI document for a job: checks, plan, usage record. `write(ai, ctx, row)`.
+    Interview prep uses interview practice; every other document uses the job's application."""
     ctx = account.context(conn, uid)
     row = db.get(conn, uid, job_id)
     if not row:
         raise HTTPException(404, "Job not found")
     if not ctx.resume:
         raise HTTPException(400, pipeline.NO_RESUME_MSG)
-    _check_limit(conn, ctx, "kit")
+    _check_plan(conn, ctx, "practice" if kind == "interview_prep" else "application", job_id)
     try:
         ai = make_ai(ctx)
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
+    ok = False
     try:
         doc = write(ai, ctx, row)
+        ok = True
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
     except ValueError as e:
         raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
     finally:
-        db.record_usage(conn, uid, kind, ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
+        db.record_usage(conn, uid, _counted(kind, ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost,
+                        job_id=job_id)
     if row["status"] == "new":
         db.set_status(conn, uid, job_id, "shortlisted")
     return doc, {"cost_usd": round(ai.llm.cost.usd, 4), "cost_summary": ai.llm.cost.summary()}
@@ -1093,11 +1104,8 @@ def find_people(job_id: int, uid: int = Depends(current_user), conn=Depends(get_
         raise HTTPException(400, "Recruiter search is not set up on this platform yet (the admin needs to add a "
                                  "Serper.dev key). Use the LinkedIn search buttons meanwhile.")
     ctx = account.context(conn, uid)
-    if people.cached(conn, row["company"], row["title"]) is None and not ctx.is_admin:
-        cap = _people_cap(conn, ctx)
-        if db.usage_count(conn, uid, "people", db.today()) >= cap:
-            raise HTTPException(429, f"Daily limit reached: {cap} recruiter searches for new companies per day. "
-                                     "Companies already searched stay free. It resets at midnight.")
+    if people.cached(conn, row["company"], row["title"]) is None:  # saved results stay free
+        _check_plan(conn, ctx, "recruiter", job_id)
     try:
         result = people.find(conn, key, row["company"], row["title"])
     except people.PeopleError as e:
@@ -1105,7 +1113,7 @@ def find_people(job_id: int, uid: int = Depends(current_user), conn=Depends(get_
     if result["searches"]:
         cost = SimpleNamespace(calls=result["searches"], input_tokens=0, output_tokens=0,
                                usd=result["searches"] * people.COST_PER_SEARCH_USD)
-        db.record_usage(conn, uid, "people", "platform", "serper", None, cost)
+        db.record_usage(conn, uid, "people", "platform", "serper", None, cost, job_id=job_id)
     return {"configured": True, "company": people.display_company(row["company"]), "result": result}
 
 
@@ -1139,10 +1147,8 @@ def find_warm(job_id: int, uid: int = Depends(current_user), conn=Depends(get_co
     if not terms:
         raise HTTPException(400, "Add your college or past companies in Settings first.")
     uncached = [g for g in people.warm_cached(conn, row["company"], terms) if g["people"] is None]
-    if uncached and not ctx.is_admin:
-        cap = _people_cap(conn, ctx)
-        if db.usage_count(conn, uid, "people", db.today()) >= cap:
-            raise HTTPException(429, f"Daily limit reached: {cap} people searches per day. Saved results stay free.")
+    if uncached:  # saved results stay free
+        _check_plan(conn, ctx, "recruiter", job_id)
     try:
         groups, searches = people.find_warm(conn, key, row["company"], terms)
     except people.PeopleError as e:
@@ -1150,7 +1156,7 @@ def find_warm(job_id: int, uid: int = Depends(current_user), conn=Depends(get_co
     if searches:
         cost = SimpleNamespace(calls=searches, input_tokens=0, output_tokens=0,
                                usd=searches * people.COST_PER_SEARCH_USD)
-        db.record_usage(conn, uid, "people", "platform", "serper", None, cost)
+        db.record_usage(conn, uid, "people", "platform", "serper", None, cost, job_id=job_id)
     return {"configured": True, "company": people.display_company(row["company"]), "groups": groups}
 
 
@@ -1181,7 +1187,7 @@ def interview_prompts(job_id: int, round: Literal["mixed", "technical", "hr"] = 
 
 @app.post("/api/jobs/{job_id}/interview-prep")
 def create_interview_prep(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """Generate a structured, job-tailored interview prep pack inside JobPilot and save it with the job."""
+    """Generate a structured, job-tailored interview prep pack inside ApplyAlter and save it with the job."""
     prep, cost = _create_doc(
         conn,
         uid,
@@ -1219,14 +1225,17 @@ def mock_interview_step(job_id: int, body: MockInterviewBody, uid: int = Depends
     if not ctx.resume:
         raise HTTPException(400, pipeline.NO_RESUME_MSG)
     if body.action == "start":
-        _check_limit(conn, ctx, "kit")
-    elif over_budget(ctx):
-        raise HTTPException(429, BUDGET_MSG)
+        _check_plan(conn, ctx, "practice", job_id)
+    else:  # every answer is an AI call: a mock interview has a fixed number of them
+        _check_plan(conn, ctx, plans.MOCK_TURN, job_id)
+        if over_budget(ctx):
+            raise HTTPException(429, BUDGET_MSG)
     try:
         ai = make_ai(ctx)
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
     kind = "mock_interview" if body.action == "start" else "mock_turn"
+    ok = False
     try:
         res = interview.run_mock_step(
             ai.llm,
@@ -1239,12 +1248,14 @@ def mock_interview_step(job_id: int, body: MockInterviewBody, uid: int = Depends
             action=body.action,
             user_answer=body.user_answer,
         )
+        ok = True
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
     except ValueError as e:
         raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
     finally:
-        db.record_usage(conn, uid, kind, ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
+        db.record_usage(conn, uid, _counted(kind, ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost,
+                        job_id=job_id)
 
     try:
         sessions = json.loads(row["mock_history"]) if row["mock_history"] else []
@@ -1322,26 +1333,46 @@ def _top_missing(conn, uid: int, n: int = 8) -> list[tuple[str, int]]:
     return [(shown[k], c) for k, c in sorted(missing.items(), key=lambda x: -x[1])[:n]]
 
 
+def _jobs_hidden(conn, uid: int, is_admin: bool) -> int:
+    """New jobs the free plan doesn't show (it shows the best few found each day)."""
+    visible = plans.visible_job_ids(conn, uid, is_admin)
+    if visible is None:
+        return 0
+    total = conn.execute("SELECT COUNT(*) FROM jobs WHERE user_id = ? AND status = 'new'", (uid,)).fetchone()[0]
+    return max(0, total - len(visible) +
+               conn.execute("SELECT COUNT(*) FROM jobs WHERE user_id = ? AND status != 'new'", (uid,)).fetchone()[0])
+
+
+@app.get("/api/announcement")
+def announcement(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The admin's current in-app message for this user (or null)."""
+    plan, _ = plans.plan_of(conn, uid)
+    return {"announcement": admin_api.current_announcement(conn, plan.code)}
+
+
 @app.get("/api/stats")
 def stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
     ctx = account.context(conn, uid)
     choice = choose(ctx)
     one = lambda q: conn.execute(q, (uid,)).fetchone()[0]  # noqa: E731
     top_missing = _top_missing(conn, uid)
+    hidden = _jobs_hidden(conn, uid, ctx.is_admin)
+    counts = db.counts(conn, uid)
+    if hidden and counts.get("new"):  # the free plan's list shows only the day's best few new jobs
+        counts["new"] = max(0, counts["new"] - hidden)
     return {
-        "counts": db.counts(conn, uid),
+        "counts": counts,
         "scored": one("SELECT COUNT(*) FROM jobs WHERE user_id = ? AND score IS NOT NULL"),
         "avg_score": round(one("SELECT AVG(score) FROM jobs WHERE user_id = ? AND score IS NOT NULL") or 0, 1),
         "total_jobs": one("SELECT COUNT(*) FROM jobs WHERE user_id = ?"),
         "top_missing_skills": [{"skill": s, "count": c} for s, c in top_missing],
         "resume_found": bool(ctx.resume),
-        "anthropic_key_set": bool(ctx.anthropic_key),
-        "gemini_key_set": bool(ctx.gemini_key),
-        "ai_provider": choice.provider if choice else provider_of(ctx.cfg),
+        "ai_provider": choice.provider if choice else (ctx.platform or {}).get("ai_provider", "claude"),
         "ai_key_set": choice is not None,
         "ai_billing": choice.billing if choice else "none",
         "adzuna_key_set": bool(pipeline.source_keys(ctx).adzuna_app_id),
-        "limits": limits(conn, ctx),
+        "limits": plans.usage(conn, uid, ctx.is_admin),
+        "jobs_hidden": hidden,
         "is_admin": ctx.is_admin,
         # New users start from example search settings; ask them to review until they save their own.
         "search_reviewed": bool(ctx.cfg.get("meta", {}).get("search_reviewed")),
@@ -1368,7 +1399,8 @@ def put_config(cfg: dict, uid: int = Depends(current_user), conn=Depends(get_con
             if any(str(k).strip() for k in (search.get("keywords") or [])):
                 meta = {**meta, "search_reviewed": True}
             cfg["meta"] = meta
-        return account.save_config(conn, uid, cfg)
+        saved = account.save_config(conn, uid, cfg)
+        return platform_settings.apply_ai_settings(saved, platform_settings.settings(conn))
     except ConfigError as e:
         raise HTTPException(400, str(e)) from e
 
@@ -1421,19 +1453,3 @@ def save_resume_text(body: ResumeTextBody, uid: int = Depends(current_user), con
     existing = db.settings(conn, uid)
     name = body.name.strip() or existing["resume_name"] or "master-resume.txt"
     return _save_and_personalize_resume(conn, uid, name, clean)
-
-
-@app.get("/api/models/gemini")
-def list_gemini_models(uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """Models this user's Gemini key can use, plus the ones the app would pick automatically."""
-    from .gemini import pick_model
-
-    ctx = account.context(conn, uid)
-    if not ctx.gemini_key:
-        return {"models": [], "auto_scoring": None, "auto_writing": None}
-    try:
-        models = gemini_models(ctx.gemini_key)
-    except LLMError as e:
-        raise HTTPException(400, str(e)) from e
-    return {"models": models, "auto_scoring": pick_model(models, "scoring"),
-            "auto_writing": pick_model(models, "writing")}

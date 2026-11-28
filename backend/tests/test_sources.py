@@ -230,3 +230,35 @@ def test_adzuna_later_page_failure_keeps_first(monkeypatch):
 
     monkeypatch.setattr(sources.requests, "get", fake_get)
     assert len(sources.fetch_adzuna("react", "", "in", "id", "key")) == 50
+
+
+# ------------------------------------------------------------------ "Where your jobs come from" (settings page)
+def test_sources_status_lists_every_source_with_links(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from agent import api, db, platform_settings, security
+    from agent.sources import Job as J
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
+    monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
+    monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)
+    c = TestClient(api.app)
+    c.post("/api/auth/signup", json={"name": "S", "email": "s@x.com", "password": "password123"})
+    conn = db.connect()
+    uid = db.user_by_email(conn, "s@x.com")["id"]
+    db.insert_job(conn, uid, J("himalayas", "1", "Dev", "A", "Remote", "u", "x"), [])
+    db.insert_job(conn, uid, J("greenhouse", "2", "Dev", "Stripe", "Bangalore", "u", "x"), [])
+    db.insert_job(conn, uid, J("manual", "3", "Dev", "B", "Pune", "u", "x"), [])
+    r = c.get("/api/sources/status").json()
+    by = {s["id"]: s for s in r["sources"]}
+    assert by["himalayas"]["jobs_7d"] == 1 and by["himalayas"]["url"].startswith("https://")
+    assert by["remotive"]["available"] is True
+    assert by["adzuna"]["available"] is False and by["jsearch"]["available"] is False   # no admin keys yet
+    gh = next(b for b in r["boards"] if b["id"] == "greenhouse")
+    assert gh["jobs_7d"] == 1
+    stripe = next(x for x in gh["companies"] if x["slug"] == "stripe")
+    assert stripe == {"slug": "stripe", "name": "Stripe", "url": "https://job-boards.greenhouse.io/stripe"}
+    assert any(x["name"] == "CRED" for b in r["boards"] for x in b["companies"])
+    assert r["other_7d"] == 1                                                            # the manual job
+    platform_settings.set_key(conn, "jsearch_key", "k")
+    assert {s["id"]: s for s in c.get("/api/sources/status").json()["sources"]}["jsearch"]["available"] is True
+    assert TestClient(api.app).get("/api/sources/status").status_code == 401

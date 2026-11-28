@@ -100,7 +100,7 @@ def test_config_without_a_role_saves_but_cannot_search():
 
 
 def test_claude_without_key_raises_clear_error():
-    with pytest.raises(LLMError, match="API key"):
+    with pytest.raises(LLMError, match="AI isn't set up"):
         Claude(None)
 
 

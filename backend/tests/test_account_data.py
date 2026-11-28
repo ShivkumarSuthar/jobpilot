@@ -11,13 +11,13 @@ def test_export_has_my_data_but_no_secrets(client):  # noqa: F811
     conn = db.connect()
     uid = db.user_by_email(conn, "a@x.com")["id"]
     db.insert_job(conn, uid, Job("t", "1", "Dev", "Acme", "Pune", "u", "python"), [])
-    db.update_settings(conn, uid, resume_text="My resume", gemini_key="encrypted-blob")
+    db.update_settings(conn, uid, resume_text="My resume")
     r = a.get("/api/account/export")
     assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
     data = r.json()
     assert data["account"]["email"] == "a@x.com" and "password_hash" not in data["account"]
     assert data["settings"]["resume_text"] == "My resume"
-    assert data["api_keys_saved"]["gemini_key"] is True and "encrypted-blob" not in r.text
+    assert "gemini_key" not in data["settings"] and "api_keys_saved" not in data
     assert len(data["jobs"]) == 1
 
 
@@ -47,7 +47,10 @@ def test_delete_account(client):  # noqa: F811
 def test_legal_info_is_public_and_validated(client):  # noqa: F811
     info = client.get("/api/public/legal").json()
     assert (info["operator_name"], info["contact_email"]) == ("", "")
-    assert info["billing"] == {"enabled": False, "price_inr": 199, "days": 30, "refund_days": 7}
+    b = info["billing"]
+    assert b["enabled"] is False and (b["refund_hours"], b["refund_max_use_pct"]) == (24, 10)
+    assert [(p["code"], p["price_inr"], p["days"]) for p in b["plans"]] == [
+        ("free", 0, 0), ("base", 199, 7), ("max", 349, 7), ("sprint", 599, 14), ("month", 999, 30)]
     conn = db.connect()
     platform_settings.save_settings(conn, {"operator_name": "Asha Labs", "contact_email": "privacy@asha.in"})
     assert client.get("/api/public/legal").json()["contact_email"] == "privacy@asha.in"
@@ -56,3 +59,13 @@ def test_legal_info_is_public_and_validated(client):  # noqa: F811
         raise AssertionError("should fail")
     except platform_settings.SettingsError:
         pass
+
+
+def test_old_user_keys_are_wiped_on_startup(client):  # noqa: F811
+    signup(client, "a@x.com")
+    conn = db.connect()
+    conn.execute("UPDATE user_settings SET anthropic_key = 'old', gemini_key = 'old'")
+    conn.commit()
+    db.reset_ready()
+    row = db.connect().execute("SELECT anthropic_key, gemini_key FROM user_settings").fetchone()
+    assert tuple(row) == (None, None)

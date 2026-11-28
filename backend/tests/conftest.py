@@ -3,8 +3,8 @@ before any agent module is imported."""
 import os
 import tempfile
 
-os.environ["JOBPILOT_DATA_DIR"] = tempfile.mkdtemp(prefix="jobpilot-test-")
-os.environ["JOBPILOT_SCHEDULER"] = "off"
+os.environ["APPLYALTER_DATA_DIR"] = tempfile.mkdtemp(prefix="applyalter-test-")
+os.environ["APPLYALTER_SCHEDULER"] = "off"
 for _var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "APP_URL", "ADMIN_EMAIL"):
     os.environ.pop(_var, None)
 # Nobody is admin automatically: tests name their owner/admin accounts here, like ADMIN_EMAILS on a server.

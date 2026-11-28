@@ -10,7 +10,13 @@ type Info = {
   contact_email: string;
   operator_address?: string;
   operator_phone?: string;
-  billing?: { enabled: boolean; price_inr: number; days: number; refund_days: number };
+  billing?: {
+    enabled: boolean;
+    plans: { code: string; name: string; price_inr: number; days: number; min_passes: number }[];
+    packs: { code: string; name: string; price_inr: number }[];
+    refund_hours: number;
+    refund_max_use_pct: number;
+  };
 };
 const InfoCtx = createContext<Info>({ operator_name: "", contact_email: "" });
 
@@ -71,7 +77,7 @@ export function LegalPage({ title, updated, children }: { title: string; updated
             <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl">
               <Sparkles className="h-[18px] w-[18px]" />
             </span>
-            <span className="text-lg font-semibold">JobPilot</span>
+            <span className="text-lg font-semibold">ApplyAlter</span>
           </Link>
           <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground">
             <ArrowLeft className="h-4 w-4" /> Back

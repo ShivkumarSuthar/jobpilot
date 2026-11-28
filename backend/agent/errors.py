@@ -85,12 +85,12 @@ def _maybe_email(conn, fp: str) -> None:
     _sent_today[day] = _sent_today.get(day, 0) + 1
     conn.execute("UPDATE app_errors SET emailed_at = ? WHERE fingerprint = ?", (now.isoformat(timespec="seconds"), fp))
     conn.commit()
-    body = (f"Something failed on JobPilot ({row['source']}).\n\nWhere: {row['place']}\nError: {row['kind']}: "
+    body = (f"Something failed on ApplyAlter ({row['source']}).\n\nWhere: {row['place']}\nError: {row['kind']}: "
             f"{row['message']}\nSeen {row['count']} time(s), last at {row['last_at']}.\n\n"
             f"Details are in the admin panel: {mailer.app_url()}/admin#errors\n\n"
             f"You get at most one email per error per day.")
     for to in admins:
-        mailer.send(to, f"JobPilot error: {row['kind']} in {row['place']}"[:150], body)
+        mailer.send(to, f"ApplyAlter error: {row['kind']} in {row['place']}"[:150], body)
 
 
 def recent(conn, limit: int = 50) -> list[dict]:

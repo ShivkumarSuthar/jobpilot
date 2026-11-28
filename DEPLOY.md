@@ -1,4 +1,4 @@
-# Deploying JobPilot
+# Deploying ApplyAlter
 
 One server, one command: the API, the web app, HTTPS (Caddy, automatic certificates) and daily database backups,
 all in Docker. Tested end to end with `docker compose` (HTTPS, security headers, secure login cookie, backups).
@@ -20,26 +20,25 @@ sudo usermod -aG docker $USER   # log out and back in after this
 
 ## 2. Put the code on the server and configure it
 
-Copy the project folder to the server (for example to `/opt/jobpilot`), then:
+Copy the project folder to the server (for example to `/opt/applyalter`), then:
 
 ```bash
-cd /opt/jobpilot
+cd /opt/applyalter
 cp backend/.env.example backend/.env
 cp deploy/.env.example deploy/.env
 ```
 
-Edit **`deploy/.env`**: `DOMAIN` (e.g. `jobpilot.in`) and `ACME_EMAIL`.
+Edit **`deploy/.env`**: `DOMAIN` (e.g. `applyalter.in`) and `ACME_EMAIL`.
 
 Edit **`backend/.env`**:
 
 | Setting | Value |
 |---|---|
 | `ADMIN_EMAILS` | Your email (comma-separate several). Only these accounts become admin; nobody is admin automatically. |
-| `APP_SECRET` | Run `openssl rand -hex 32` and paste the result. **Save a copy somewhere off the server**: backups can't be decrypted without it. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | From your email provider. |
-| `PLATFORM_*` keys | Optional here: you can add them later in the admin panel. |
+| `APP_SECRET` | Optional. Run `openssl rand -hex 32` and paste the result (or leave it empty: one is generated in the data volume). **Save a copy somewhere off the server**: backups can't be decrypted without it. |
 
-`COOKIE_SECURE`, `APP_URL` and the data folder are set by `docker-compose.yml`; leave them.
+That's all for `.env`. Every API key, the Razorpay keys and webhook secret, and email (SMTP) are entered in the admin
+panel after the first login (step 4). `COOKIE_SECURE`, `APP_URL` and the data folder are set by `docker-compose.yml`.
 
 ## 3. Start it
 
@@ -53,6 +52,9 @@ Open `https://your-domain`. The first start takes a minute while Caddy gets the 
 **Sign up with an `ADMIN_EMAILS` address**: that account becomes the admin. Without `ADMIN_EMAILS` nobody is admin; make one on the server with `npm run admin -- add you@example.com` (`list` and `remove` work too). With Docker: `docker compose exec backend python -m agent.admin_cli add you@example.com`.
 
 ## 4. In the admin panel
+
+First, **Email & site**: the site address (`https://your-domain`), SMTP host, port, user, password and from
+address; press **Send me a test email**. Then:
 
 1. **Platform API keys**: Claude or Gemini (AI matching), JSearch, Adzuna, Serper. Set a monthly spend limit in
    the Anthropic console.
@@ -74,24 +76,24 @@ A server can die with its disk, so **copy `./backups` off the server** regularly
 
 ```bash
 # from your own computer, daily (cron) or weekly
-rsync -az user@server:/opt/jobpilot/backups/ ~/jobpilot-backups/
+rsync -az user@server:/opt/applyalter/backups/ ~/applyalter-backups/
 ```
 
 Restore (stops the app for a minute):
 
 ```bash
 docker compose stop backend backup
-docker run --rm -v jobpilot_jobpilot-data:/data -v "$PWD/backups":/b alpine \
+docker run --rm -v applyalter_applyalter-data:/data -v "$PWD/backups":/b alpine \
   sh -c 'cp /b/app-YYYYmmdd-HHMMSS.db /data/app.db && rm -f /data/app.db-wal /data/app.db-shm && chown 10001 /data/app.db'
 docker compose start backend backup
 ```
 
-(The volume name is `<folder name>_jobpilot-data`; `docker volume ls` shows it.)
+(The volume name is `<folder name>_applyalter-data`; `docker volume ls` shows it.)
 
 ## 7. Updating
 
 ```bash
-cd /opt/jobpilot
+cd /opt/applyalter
 # replace the code with the new version, then:
 docker compose --env-file deploy/.env up -d --build
 ```
@@ -110,18 +112,19 @@ Users get a free plan with daily limits; Pro (one payment, default ₹199 for 30
 3. Admin → Platform API keys → **Razorpay keys**: start with **test** keys (`rzp_test_...`) and pay with
    Razorpay's test cards/UPI to try it; switch to **live** keys after activation.
 4. Razorpay dashboard → Webhooks → add `https://your-domain/api/billing/webhook` with the events **order.paid**
-   and **refund.processed**, and a secret; put the same secret in `backend/.env` as `RAZORPAY_WEBHOOK_SECRET` and
-   restart. order.paid activates Pro even if the user closes the tab right after paying; refund.processed takes the
+   and **refund.processed**, and a secret; paste the same secret in Admin → Plans & Payments → **Razorpay webhook
+   secret** (no restart needed). order.paid activates Pro even if the user closes the tab right after paying; refund.processed takes the
    pass's days back after a full refund (also for Razorpay's automatic refunds).
-5. Admin → Platform settings: **Sell the Pro pass** → On; set the price, days, Pro limits and refund window.
-6. Payments and active Pro users show under Admin → Payments. "+30d Pro" on a user gives Pro for free.
-   Refunds: make them in the Razorpay dashboard; the refund.processed webhook updates JobPilot.
+5. Admin → Plans & Payments: **Sell plans** → On, and check the prices and limits under **Plans & prices**.
+6. Sales, profit and payments show under Admin → Revenue. A user's detail panel (Admin → Users) gives, extends or
+   ends a pass. Refunds: make them in the Razorpay dashboard; the refund.processed webhook updates ApplyAlter (or press
+   **Mark refunded** on the payment).
 
 ## Job-alert forwarding (optional)
 
 Users can always paste or upload alert emails. Automatic forwarding gives each user a private address
 (`alerts+<token>@your-domain`) that their Gmail forwards Naukri/LinkedIn/Indeed alerts to. You need an email
-service that receives mail for your domain and POSTs it to JobPilot. With **Cloudflare Email Routing** (free):
+service that receives mail for your domain and POSTs it to ApplyAlter. With **Cloudflare Email Routing** (free):
 
 1. Add your domain to Cloudflare and enable **Email Routing** (it sets the MX records).
 2. Create an **Email Worker** with this code, and set its variables `URL` = `https://your-domain/api/alerts/inbound`
@@ -139,7 +142,8 @@ service that receives mail for your domain and POSTs it to JobPilot. With **Clou
    };
    ```
 3. Route the **catch-all** address (or a rule matching `alerts+...`) to that worker.
-4. In `backend/.env`: `INBOUND_EMAIL_DOMAIN=your-domain` and `INBOUND_EMAIL_SECRET=` the same string. Restart.
+4. Admin → Email & site: **Job-alert forwarding domain** = your domain, and **Job-alert forwarding secret** = the
+   same string. No restart needed.
 
 Mailgun (form posts) and Postmark (JSON) inbound webhooks work too: point them at
 `https://inbound:SECRET@your-domain/api/alerts/inbound` (HTTP Basic auth, the password is the secret).

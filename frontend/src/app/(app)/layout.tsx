@@ -1,6 +1,14 @@
+import type { Metadata } from "next";
+import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNav, Sidebar } from "@/components/Nav";
+import { UpgradeModal } from "@/components/UpgradeModal";
 import { VerifyBanner } from "@/components/VerifyBanner";
+
+// Everything inside the logged-in app is private: keep it out of search results.
+export const metadata: Metadata = {
+  robots: { index: false, follow: false, nocache: true, googleBot: { index: false, follow: false } },
+};
 
 export default function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
@@ -8,9 +16,11 @@ export default function AppLayout({ children }: Readonly<{ children: React.React
       <Sidebar />
       <MobileNav />
       <CommandPalette />
+      <UpgradeModal />
       <div className="lg:pl-64">
         <main className="mx-auto max-w-6xl px-4 pt-6 pb-24 sm:px-8 sm:pt-10 lg:pb-12">
           <VerifyBanner />
+          <AnnouncementBanner />
           {children}
         </main>
       </div>

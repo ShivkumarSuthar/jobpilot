@@ -69,7 +69,7 @@ export function WarmContacts({ job, company }: { job: Job; company: string }) {
           <Link href="/settings" className="font-medium text-foreground underline">
             Settings
           </Link>{" "}
-          and JobPilot looks for alumni and ex-colleagues at {company}.
+          and ApplyAlter looks for alumni and ex-colleagues at {company}.
         </p>
       </div>
     );

@@ -8,7 +8,6 @@ import {
   Download,
   FilePenLine,
   Handshake,
-  KeyRound,
   Lock,
   MapPin,
   MessagesSquare,
@@ -32,11 +31,11 @@ import { buttonClass } from "@/components/ui";
    The hero preview uses made-up example companies, labelled as an example. */
 
 export const metadata: Metadata = {
-  title: "JobPilot · Get shortlisted, not just applied",
+  title: "Get shortlisted, not just applied",
   description:
     "A job-hunting agent for India: fresh jobs every morning ranked against your resume, a tailored resume for each, the recruiters and alumni to contact, and follow-up reminders.",
   openGraph: {
-    title: "JobPilot · Get shortlisted, not just applied",
+    title: "Get shortlisted, not just applied",
     description: "Fresh jobs ranked against your resume, tailored resumes, recruiters and referrals to contact, and follow-ups.",
     type: "website",
   },
@@ -94,50 +93,84 @@ const NOT = [
   "Promise a job. It helps you get noticed; the interview is yours.",
 ];
 
-const PLANS: { name: string; tag: string; body: string; points: string[]; cta: string; href: string; featured?: boolean }[] = [
-  {
-    name: "Free",
-    tag: "To get started",
-    body: "Everything in JobPilot, with daily AI allowances.",
-    points: ["Daily ranked job matches", "Tailored resumes and PDFs", "Recruiter and referral search", "Tracker and follow-ups"],
-    cta: "Start free",
-    href: "/signup",
-  },
-  {
-    name: "Pro pass",
-    tag: "For an active search",
-    body: "Higher AI limits for a fixed number of days. One payment, nothing renews.",
-    points: ["Everything in Free", "Much higher daily AI limits", "More mock interviews", "UPI, cards and netbanking"],
-    cta: "Start free, upgrade later",
-    href: "/signup",
-    featured: true,
-  },
-  {
-    name: "Your own key",
-    tag: "For power users",
-    body: "Add your own Gemini or Claude API key and use it without JobPilot's limits.",
-    points: ["Everything in Free", "No JobPilot AI limits", "You pay your AI provider directly", "Key stored only for your account"],
-    cta: "Create account",
-    href: "/signup",
-  },
+type PlanCard = { name: string; price: string; per: string; tag: string; points: string[]; cta: string; featured?: boolean };
+type ApiPlan = { code: string; name: string; price_inr: number; days: number; score_per_day: number; applications: number;
+  practice: number; recruiter: number; min_passes: number; jobs_per_day?: number | null };
+
+// What the pricing section shows if the backend can't be reached (the defaults in backend/agent/plans.py).
+const FALLBACK: ApiPlan[] = [
+  { code: "free", name: "Free", price_inr: 0, days: 0, score_per_day: 1, applications: 1, practice: 0, recruiter: 0, min_passes: 0 },
+  { code: "base", name: "Base", price_inr: 199, days: 7, score_per_day: 5, applications: 7, practice: 1, recruiter: 7, min_passes: 0 },
+  { code: "max", name: "Max", price_inr: 349, days: 7, score_per_day: 15, applications: 25, practice: 5, recruiter: 35, min_passes: 0 },
+  { code: "sprint", name: "Max Sprint", price_inr: 599, days: 14, score_per_day: 15, applications: 50, practice: 10, recruiter: 75, min_passes: 0 },
 ];
+const TAGS: Record<string, string> = {
+  free: "To get started",
+  base: "Try it for a week",
+  max: "A focused week",
+  sprint: "Two weeks to get interviews",
+};
+
+/** Plans and prices as the admin set them (Admin -> Plans & Payments), cached for 5 minutes. */
+async function loadPlans(): Promise<PlanCard[]> {
+  let plans = FALLBACK;
+  try {
+    const r = await fetch(`${process.env.BACKEND_URL ?? "http://localhost:8000"}/api/public/legal`, { next: { revalidate: 300 } });
+    if (r.ok) plans = ((await r.json()).billing?.plans as ApiPlan[] | undefined) ?? FALLBACK;
+  } catch {
+    /* backend down: show the defaults */
+  }
+  return plans
+    .filter((p) => !p.min_passes)
+    .map((p) =>
+      p.code === "free"
+        ? {
+            name: p.name,
+            price: "₹0",
+            per: "forever",
+            tag: TAGS.free,
+            points: [
+              `Today's top ${p.jobs_per_day ?? 20} matching jobs`,
+              `${p.score_per_day} AI match score${p.score_per_day === 1 ? "" : "s"} a day`,
+              `${p.applications} tailored application${p.applications === 1 ? "" : "s"}`,
+              "Tracker and follow-ups",
+            ],
+            cta: "Start free",
+          }
+        : {
+            name: p.name,
+            price: `₹${p.price_inr.toLocaleString("en-IN")}`,
+            per: `${p.days} days`,
+            tag: TAGS[p.code] ?? "",
+            points: [
+              "Every matching job",
+              `${p.score_per_day} AI match scores a day`,
+              `${p.applications} tailored applications`,
+              `${p.practice} interview practice`,
+              `${p.recruiter} recruiter searches`,
+            ],
+            cta: "Start free, upgrade later",
+            featured: p.code === "sprint",
+          },
+    );
+}
 
 const FAQ: { q: string; a: ReactNode }[] = [
   {
     q: "Is it really free?",
-    a: "Yes. The free tier has every feature with daily AI allowances. If you need more, buy a one-time Pro pass for higher limits, or add your own Gemini or Claude key and use it without JobPilot's limits. Nothing renews automatically.",
+    a: "Yes. Job matches, the tracker and follow-ups are always free, with one AI match score a day and one tailored application. For more, buy a 7-day or 14-day pass with one UPI payment. Nothing renews automatically.",
   },
   {
     q: "Does it cover Naukri and LinkedIn?",
-    a: "LinkedIn job listings arrive through Google Jobs. Naukri doesn't allow other apps to read its jobs, so for a job you find there (or on LinkedIn, Indeed or any career page), click the JobPilot Chrome extension while viewing it, or paste the link or description into the app. Either way you get the same score, tailored resume and recruiter search. A job-sites page lists every portal worth checking, with your search pre-filled.",
+    a: "LinkedIn job listings arrive through Google Jobs. Naukri doesn't allow other apps to read its jobs, so for a job you find there (or on LinkedIn, Indeed or any career page), click the ApplyAlter Chrome extension while viewing it, or paste the link or description into the app. Either way you get the same score, tailored resume and recruiter search. A job-sites page lists every portal worth checking, with your search pre-filled.",
   },
   {
     q: "What does the Chrome extension do?",
-    a: "It brings JobPilot to the job post. Click the icon on LinkedIn, Naukri, Indeed or a company's career page and a side panel opens: save the job and see your match score, tailor your resume and download the PDF, find recruiters and alumni with a note ready to copy, write the recruiter email or cover letter, prep for the interview, and update the application status. It reads only the job page you're on, and never logs in, applies or sends messages for you.",
+    a: "It brings ApplyAlter to the job post. Click the icon on LinkedIn, Naukri, Indeed or a company's career page and a side panel opens: save the job and see your match score, tailor your resume and download the PDF, find recruiters and alumni with a note ready to copy, write the recruiter email or cover letter, prep for the interview, and update the application status. It reads only the job page you're on, and never logs in, applies or sends messages for you.",
   },
   {
     q: "Will it apply to jobs for me?",
-    a: "No, on purpose. Auto-apply bots get accounts flagged and recruiters ignore spray-and-pray applications. JobPilot does the slow work (finding, ranking, tailoring, finding who to contact) so the applications you send are few and strong.",
+    a: "No, on purpose. Auto-apply bots get accounts flagged and recruiters ignore spray-and-pray applications. ApplyAlter does the slow work (finding, ranking, tailoring, finding who to contact) so the applications you send are few and strong.",
   },
   {
     q: "Does the tailored resume make things up?",
@@ -321,9 +354,9 @@ function ProductPreview() {
 const CHROME_STORE_URL = process.env.NEXT_PUBLIC_CHROME_STORE_URL ?? "";
 
 const INSTALL_STEPS: ReactNode[] = [
-  <>Download the zip and unzip it (right-click, <b className="font-semibold text-foreground">Extract All</b>). You get a <b className="font-semibold text-foreground">jobpilot-extension</b> folder with <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[12px] text-foreground">manifest.json</code> inside.</>,
+  <>Download the zip and unzip it (right-click, <b className="font-semibold text-foreground">Extract All</b>). You get a <b className="font-semibold text-foreground">applyalter-extension</b> folder with <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[12px] text-foreground">manifest.json</code> inside.</>,
   <>Open <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[12px] text-foreground">chrome://extensions</code> in Chrome and turn on <b className="font-semibold text-foreground">Developer mode</b> (top right).</>,
-  <>Click <b className="font-semibold text-foreground">Load unpacked</b> and pick that folder (the one that has manifest.json, not the .zip). Then pin JobPilot from the puzzle icon in the toolbar.</>,
+  <>Click <b className="font-semibold text-foreground">Load unpacked</b> and pick that folder (the one that has manifest.json, not the .zip). Then pin ApplyAlter from the puzzle icon in the toolbar.</>,
 ];
 
 function ExtensionInstall() {
@@ -359,14 +392,14 @@ function ExtensionInstall() {
               <span>{s}</span>
             </li>
           ))}
-          <li className="pl-8 text-xs">Log in to JobPilot in the same browser, then open any job post and click the icon.</li>
+          <li className="pl-8 text-xs">Log in to ApplyAlter in the same browser, then open any job post and click the icon.</li>
         </ol>
       </details>
     </div>
   );
 }
 
-/* The extension: a job page in the browser with the JobPilot popup open over it (illustrative). */
+/* The extension: a job page in the browser with the ApplyAlter popup open over it (illustrative). */
 function ExtensionPreview() {
   const fields: [string, string][] = [
     ["Title", "Backend Engineer, Payments"],
@@ -405,7 +438,7 @@ function ExtensionPreview() {
           <span className="gradient-accent flex h-6 w-6 items-center justify-center rounded-md">
             <Sparkles className="h-3.5 w-3.5" />
           </span>
-          <p className="text-sm font-semibold">Save to JobPilot</p>
+          <p className="text-sm font-semibold">Save to ApplyAlter</p>
         </div>
         <div className="mt-3 space-y-2">
           {fields.map(([label, value]) => (
@@ -552,17 +585,18 @@ const BIG_FEATURES: { icon: ReactNode; title: string; body: string; visual: Reac
 
 /* ------------------------------------------------------------------ page */
 
-export default function WelcomePage() {
+export default async function WelcomePage() {
+  const PLANS = await loadPlans();
   return (
     <div className="min-h-screen overflow-x-clip">
       {/* header */}
       <header className="sticky top-0 z-40 border-b border-transparent bg-background/80 backdrop-blur-md supports-[backdrop-filter]:bg-background/70">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5">
-          <Link href="/welcome" className="flex items-center gap-2.5" aria-label="JobPilot home">
+          <Link href="/welcome" className="flex items-center gap-2.5" aria-label="ApplyAlter home">
             <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl">
               <Sparkles className="h-[18px] w-[18px]" />
             </span>
-            <span className="text-lg font-semibold tracking-tight">JobPilot</span>
+            <span className="text-lg font-semibold tracking-tight">ApplyAlter</span>
           </Link>
           <nav aria-label="Sections" className="hidden items-center gap-1 md:flex">
             {NAV.map((n) => (
@@ -602,7 +636,7 @@ export default function WelcomePage() {
                 <span className="text-muted">not just applied.</span>
               </h1>
               <p className="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-pretty text-muted lg:mx-0">
-                JobPilot finds fresh jobs that fit your resume, tailors your resume to each one, shows you who to contact
+                ApplyAlter finds fresh jobs that fit your resume, tailors your resume to each one, shows you who to contact
                 for a referral, and reminds you to follow up. Thirty focused minutes a day instead of hours of scrolling.
               </p>
               <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row lg:justify-start">
@@ -646,14 +680,14 @@ export default function WelcomePage() {
         {/* before / after */}
         <section className="mx-auto max-w-5xl px-5 py-20 sm:py-28">
           <SectionHead
-            eyebrow="Why JobPilot"
+            eyebrow="Why ApplyAlter"
             title="Job hunting is a numbers game. Until it isn't."
             body="Sending a hundred generic applications gets silence. A few well-aimed ones, with a referral and a follow-up, get calls."
           />
           <div className="mt-12 overflow-hidden rounded-2xl border border-border">
             <div className="grid grid-cols-2 bg-surface-2 text-xs font-semibold tracking-wide uppercase">
               <span className="px-4 py-3 text-muted sm:px-6">The usual way</span>
-              <span className="border-l border-border px-4 py-3 sm:px-6">With JobPilot</span>
+              <span className="border-l border-border px-4 py-3 sm:px-6">With ApplyAlter</span>
             </div>
             {BEFORE_AFTER.map((r) => (
               <div key={r.before} className="grid grid-cols-2 border-t border-border bg-surface text-sm">
@@ -727,10 +761,10 @@ export default function WelcomePage() {
             <div>
               <Eyebrow>Chrome extension</Eyebrow>
               <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
-                All of JobPilot, right next to the job post.
+                All of ApplyAlter, right next to the job post.
               </h2>
               <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">
-                On LinkedIn, Naukri, Indeed or any company&apos;s career page, click the JobPilot icon. A side panel opens
+                On LinkedIn, Naukri, Indeed or any company&apos;s career page, click the ApplyAlter icon. A side panel opens
                 beside the job: save it, see your match, tailor your resume and reach the recruiter without switching
                 tabs. Pick another job in the list and the panel follows.
               </p>
@@ -784,7 +818,7 @@ export default function WelcomePage() {
           <div className="mx-auto grid max-w-5xl gap-10 px-5 py-20 md:grid-cols-[1fr_1.3fr] md:gap-16">
             <div>
               <Eyebrow>Our principles</Eyebrow>
-              <h2 className="mt-3 text-3xl font-semibold tracking-tight">What JobPilot won&apos;t do</h2>
+              <h2 className="mt-3 text-3xl font-semibold tracking-tight">What ApplyAlter won&apos;t do</h2>
               <p className="mt-4 leading-relaxed text-muted">
                 On purpose. These shortcuts hurt your chances more than they help, and your accounts and reputation are
                 worth more than a faster click.
@@ -808,9 +842,9 @@ export default function WelcomePage() {
           <SectionHead
             eyebrow="Pricing"
             title="Start free. Pay only if you need more."
-            body="No subscriptions and nothing that renews on its own. Current Pro prices are shown in the app."
+            body="Short passes, one UPI payment, nothing that renews on its own. A tailored application is a resume, cover letter and recruiter mail for one job."
           />
-          <div className="mt-14 grid gap-5 lg:grid-cols-3">
+          <div className="mt-14 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
             {PLANS.map((p) => (
               <div
                 key={p.name}
@@ -820,15 +854,17 @@ export default function WelcomePage() {
               >
                 {p.featured && (
                   <span className="absolute -top-3 left-7 rounded-full bg-foreground px-3 py-1 text-[11px] font-semibold text-background">
-                    Most flexible
+                    Most popular
                   </span>
                 )}
                 <div className="flex items-center gap-2">
-                  {p.name === "Your own key" && <KeyRound className="h-4 w-4" />}
                   <h3 className="text-lg font-semibold">{p.name}</h3>
                 </div>
                 <p className="mt-1 text-sm text-muted">{p.tag}</p>
-                <p className="mt-5 text-sm leading-relaxed">{p.body}</p>
+                <p className="mt-5 flex items-baseline gap-1.5">
+                  <span className="text-3xl font-semibold tracking-tight">{p.price}</span>
+                  <span className="text-sm text-muted">/ {p.per}</span>
+                </p>
                 <ul className="mt-6 space-y-2.5 border-t border-border pt-6 text-sm">
                   {p.points.map((pt) => (
                     <li key={pt} className="flex gap-2.5">
@@ -836,7 +872,7 @@ export default function WelcomePage() {
                     </li>
                   ))}
                 </ul>
-                <Link href={p.href} className={buttonClass(p.featured ? "primary" : "secondary", "lg", "mt-8 w-full")}>
+                <Link href="/signup" className={buttonClass(p.featured ? "primary" : "secondary", "lg", "mt-8 w-full")}>
                   {p.cta}
                 </Link>
               </div>
@@ -908,7 +944,7 @@ export default function WelcomePage() {
               <span className="gradient-accent flex h-8 w-8 items-center justify-center rounded-lg">
                 <Sparkles className="h-4 w-4" />
               </span>
-              <span className="font-semibold tracking-tight">JobPilot</span>
+              <span className="font-semibold tracking-tight">ApplyAlter</span>
             </Link>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted">
               A job-hunting agent for India. Find the right jobs, apply with a way in, and follow up.
@@ -942,7 +978,7 @@ export default function WelcomePage() {
           />
         </div>
         <div className="border-t border-border">
-          <p className="mx-auto max-w-6xl px-5 py-6 text-xs text-muted">© {new Date().getFullYear()} JobPilot. Made in India.</p>
+          <p className="mx-auto max-w-6xl px-5 py-6 text-xs text-muted">© {new Date().getFullYear()} ApplyAlter. Made in India.</p>
         </div>
       </footer>
     </div>

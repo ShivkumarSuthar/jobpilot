@@ -16,7 +16,7 @@ PRICES = {
     "claude-sonnet-5-5": (2.00, 10.00, 0.10),
     "claude-haiku-5-5": (0.10, 0.50, 0.01),
 }
-USD_TO_INR = 85  # only for the rough rupee figure shown next to dollar costs
+USD_TO_INR = 94  # rough rupee figure next to dollar costs (Nov 2026: ~93-94); update now and then
 
 # Models that support the server-side refusal fallback (safety net, no extra cost
 # unless it actually triggers).
@@ -27,7 +27,7 @@ class LLMError(Exception):
     pass
 
 
-NO_KEY_MSG = "Claude API key not set. Add it in Settings -> API keys to enable AI."
+NO_KEY_MSG = "AI isn't set up on this site yet."
 
 
 def verify_api_key(api_key: str) -> None:
@@ -136,9 +136,12 @@ class Claude:
             else:
                 resp = self.client.messages.create(**kwargs)
         except anthropic.AuthenticationError as e:
-            raise LLMError("Your Claude API key was rejected. Update it in Settings.") from e
+            from . import errors  # the admin sees it under Admin -> Errors and gets an email (once a day)
+            errors.record("ai", "platform AI key rejected (Claude)", e, kind="AIKeyRejected",
+                          message="The Claude key in Admin -> AI & Job sources was rejected. Replace it.")
+            raise LLMError("The AI service isn't working right now (its key was rejected). The site admin has been told; please try again later.") from e
         except anthropic.NotFoundError as e:
-            raise LLMError(f"Model '{model}' is not available for this key. Pick another model in Settings.") from e
+            raise LLMError(f"The AI model '{model}' isn't available right now. Please try again later.") from e
         except anthropic.RateLimitError as e:
             raise LLMError("Rate limited by the API. Try again in a minute.") from e
         except anthropic.APIConnectionError as e:

@@ -101,7 +101,7 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
       </SectionTitle>
       <p className="-mt-2 mb-4 text-sm text-muted">
         {admin
-          ? "A job from LinkedIn, Naukri, a group or anywhere JobPilot doesn't fetch. It goes into the job list of every user whose search matches (role, stack, city), now and on their next search."
+          ? "A job from LinkedIn, Naukri, a group or anywhere ApplyAlter doesn't fetch. It goes into the job list of every user whose search matches (role, stack, city), now and on their next search."
           : "Paste a link from LinkedIn, Naukri, Instahyre, or a company page to score it, tailor your resume, and track it."}
       </p>
 

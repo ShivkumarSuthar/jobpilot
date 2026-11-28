@@ -84,7 +84,7 @@ def test_ask_truncated(monkeypatch, fast):
 
 
 def test_no_key():
-    with pytest.raises(LLMError, match="Gemini API key"):
+    with pytest.raises(LLMError, match="AI isn't set up"):
         gemini.Gemini(None)
 
 
@@ -103,27 +103,7 @@ def client(tmp_path, monkeypatch):
 
 def test_new_users_default_to_gemini(client):
     assert client.get("/api/config").json()["ai"]["provider"] == "gemini"
-    stats = client.get("/api/stats").json()
-    assert stats["ai_provider"] == "gemini" and stats["ai_key_set"] is False
-
-
-def test_save_gemini_key_and_list_models(client, monkeypatch):
-    monkeypatch.setattr(gemini, "list_models", lambda key: AVAILABLE)
-    r = client.put("/api/keys", json={"gemini_key": "AIzaSyFAKEFAKEFAKE1234"})
-    assert r.status_code == 200 and r.json()["gemini"]["set"]
-    assert "AIzaSyFAKEFAKEFAKE1234" not in r.text
-    assert client.get("/api/stats").json()["ai_key_set"] is True
-    m = client.get("/api/models/gemini").json()
-    assert m["auto_scoring"] == "gemini-3.5-flash-lite" and m["auto_writing"] == "gemini-3.6-flash"
-
-
-def test_bad_gemini_key_rejected(client, monkeypatch):
-    def bad(key):
-        raise LLMError("This Gemini API key is not valid.")
-
-    monkeypatch.setattr(gemini, "list_models", bad)
-    r = client.put("/api/keys", json={"gemini_key": "wrong"})
-    assert r.status_code == 400 and "not valid" in r.json()["detail"]
+    assert client.get("/api/stats").json()["ai_key_set"] is False
 
 
 def test_migration_adds_gemini_column(tmp_path, monkeypatch):

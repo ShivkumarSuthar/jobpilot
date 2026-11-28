@@ -1,28 +1,34 @@
 "use client";
 
-import { Activity, AlertTriangle, Coins, Database, KeyRound, Users, Wrench } from "lucide-react";
+import { Activity, AlertTriangle, Bot, Coins, Database, Globe, History, IndianRupee, Megaphone, Tags, Users, Wrench } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { PlatformKeys, PlatformSettingsCard } from "@/components/admin/AdminKeysAndSettings";
 import { DailyRunCard, ErrorsCard, PostedJobsCard, ReportsCard, SourcesCard } from "@/components/admin/AdminOps";
-import { money, PaymentsCard, UsersTable } from "@/components/admin/AdminUsers";
+import { AnnouncementCard, AuditCard, PlansEditor } from "@/components/admin/AdminPlans";
+import { PaymentsCard, RevenueCard } from "@/components/admin/AdminRevenue";
+import { money, UsersTable } from "@/components/admin/AdminUsers";
 import { ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { AdminOverview, AdminUser } from "@/lib/types";
+import type { AdminOverview } from "@/lib/types";
 
-type AdminTab = "users" | "config" | "ops";
+type AdminTab = "revenue" | "users" | "plans" | "ai" | "site" | "announce" | "ops" | "audit";
 
 const TABS: { id: AdminTab; label: string; icon: ReactNode }[] = [
-  { id: "users", label: "Users & Revenue", icon: <Users className="h-4 w-4" /> },
-  { id: "config", label: "Keys & Settings", icon: <KeyRound className="h-4 w-4" /> },
+  { id: "revenue", label: "Revenue", icon: <IndianRupee className="h-4 w-4" /> },
+  { id: "users", label: "Users", icon: <Users className="h-4 w-4" /> },
+  { id: "plans", label: "Plans & Payments", icon: <Tags className="h-4 w-4" /> },
+  { id: "ai", label: "AI & Job sources", icon: <Bot className="h-4 w-4" /> },
+  { id: "site", label: "Email & site", icon: <Globe className="h-4 w-4" /> },
+  { id: "announce", label: "Announce", icon: <Megaphone className="h-4 w-4" /> },
   { id: "ops", label: "Ops & Health", icon: <Wrench className="h-4 w-4" /> },
+  { id: "audit", label: "Audit log", icon: <History className="h-4 w-4" /> },
 ];
 
 export default function AdminPage() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
-  const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<AdminTab>("users");
+  const [tab, setTab] = useState<AdminTab>("revenue");
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const router = useRouter();
 
@@ -36,9 +42,7 @@ export default function AdminPage() {
 
   const load = useCallback(async () => {
     try {
-      const [o, u] = await Promise.all([api.admin.overview(), api.admin.users()]);
-      setOverview(o);
-      setUsers(u);
+      setOverview(await api.admin.overview());
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load");
     }
@@ -49,7 +53,9 @@ export default function AdminPage() {
   }, [allowed, load]);
 
   useEffect(() => {
-    if (window.location.hash === "#errors") setTab("ops");
+    const h = window.location.hash.slice(1);
+    if (h === "errors") setTab("ops");
+    else if (TABS.some((t) => t.id === h)) setTab(h as AdminTab);
   }, []);
 
   if (!allowed) return null;
@@ -57,7 +63,7 @@ export default function AdminPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Admin" subtitle="Platform keys, limits, users, and operations." />
+      <PageHeader title="Admin" subtitle="Revenue, users, plans, keys and operations." />
       <ErrorBox message={error} />
 
       {overview && overview.setup_warnings.length > 0 && (
@@ -74,12 +80,17 @@ export default function AdminPage() {
       )}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat icon={<Users />} label="Users" value={overview?.users} sub={overview ? `${overview.active_today} active today` : ""} />
+        <Stat
+          icon={<Users />}
+          label="Users"
+          value={overview?.users}
+          sub={overview ? `${overview.active_today} active · ${overview.new_users_today} new today` : ""}
+        />
         <Stat
           icon={<Activity />}
-          label="Agent runs today"
-          value={overview?.runs_today}
-          sub={overview ? `${overview.ai_runs_today} with AI · ${overview.kits_today} AI documents` : ""}
+          label="AI use today"
+          value={overview ? overview.ai_scores_today + overview.ai_docs_today : undefined}
+          sub={overview ? `${overview.ai_scores_today} scores · ${overview.ai_docs_today} documents · ${overview.searches_today} free searches` : ""}
         />
         <Stat
           icon={<Coins />}
@@ -106,29 +117,54 @@ export default function AdminPage() {
         ))}
       </div>
 
-      {tab === "users" && (
+      {tab === "revenue" && (
         <div className="space-y-6">
-          <UsersTable users={users} onChange={(u) => setUsers((list) => list?.map((x) => (x.id === u.id ? u : x)) ?? null)} />
+          <RevenueCard />
           <PaymentsCard />
         </div>
       )}
 
-      {tab === "config" && (
+      {tab === "users" && <UsersTable />}
+
+      {tab === "plans" && (
         <div className="space-y-6">
-          <PlatformKeys />
-          <PlatformSettingsCard />
+          <PlatformSettingsCard section="payments" />
+          <PlansEditor />
+          <PlatformKeys group="payments" />
         </div>
       )}
+
+      {tab === "ai" && (
+        <div className="space-y-6">
+          <PlatformSettingsCard section="ai" />
+          <PlatformKeys group="ai" />
+          <PlatformSettingsCard section="sources" />
+          <PlatformKeys group="sources" />
+        </div>
+      )}
+
+      {tab === "site" && (
+        <div className="space-y-6">
+          <PlatformSettingsCard section="email" />
+          <PlatformKeys group="email" />
+          <PlatformSettingsCard section="site" />
+        </div>
+      )}
+
+      {tab === "announce" && <AnnouncementCard />}
 
       {tab === "ops" && (
         <div className="space-y-6">
           {overview && <DailyRunCard overview={overview} onRefresh={load} />}
+          <PlatformSettingsCard section="automation" />
           <ErrorsCard />
           <PostedJobsCard />
           <SourcesCard />
           <ReportsCard />
         </div>
       )}
+
+      {tab === "audit" && <AuditCard />}
     </div>
   );
 }

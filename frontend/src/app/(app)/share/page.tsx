@@ -10,7 +10,7 @@ import { api } from "@/lib/api";
 import type { SocialPosts } from "@/lib/types";
 
 /* "Get found": an open-to-work post so recruiters come to you. Built from the user's own facts (free),
-   with optional one-click AI polish right inside JobPilot. Posting itself happens on LinkedIn / X. */
+   with optional one-click AI polish right inside ApplyAlter. Posting itself happens on LinkedIn / X. */
 
 const LINKEDIN_LIMIT = 3000;
 const X_LIMIT = 280;

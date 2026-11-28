@@ -24,7 +24,7 @@ import { buttonClass, Card, PageHeader, SectionTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { Stats } from "@/lib/types";
 
-/* How to use JobPilot to get shortlisted. The setup checklist is live (from /api/stats);
+/* How to use ApplyAlter to get shortlisted. The setup checklist is live (from /api/stats);
    everything else is advice, written as advice, with no promised results. */
 
 export default function GuidePage() {
@@ -48,20 +48,6 @@ export default function GuidePage() {
       href: "/settings",
       cta: "Settings",
     },
-    {
-      done: stats?.ai_key_set,
-      title: "AI ready",
-      body: "Needed for match scores, job resumes, cover letters and LinkedIn notes. Uses the platform's AI, or your own Claude / Gemini key (no daily limits).",
-      href: "/settings",
-      cta: "Settings",
-    },
-    {
-      done: stats?.adzuna_key_set,
-      title: "More Indian job sources (optional)",
-      body: "A free Adzuna key adds many India-based jobs on top of the default sources.",
-      href: "/settings",
-      cta: "Settings",
-    },
   ];
   const doneCount = setup.filter((s) => s.done).length;
 
@@ -69,7 +55,7 @@ export default function GuidePage() {
     <div className="mx-auto max-w-4xl space-y-8">
       <PageHeader
         title="How to get shortlisted"
-        subtitle="A simple routine that uses every JobPilot tool. About 30 minutes a day."
+        subtitle="A simple routine that uses every ApplyAlter tool. About 30 minutes a day."
       />
 
       {/* honest expectations */}
@@ -82,7 +68,7 @@ export default function GuidePage() {
               Recruiters shortlist people who <b className="text-foreground">fit the role</b>, who{" "}
               <b className="text-foreground">applied early</b>, whose resume{" "}
               <b className="text-foreground">clearly shows the skills asked for</b>, and who{" "}
-              <b className="text-foreground">a real person noticed</b> (a message, or better, a referral). JobPilot helps
+              <b className="text-foreground">a real person noticed</b> (a message, or better, a referral). ApplyAlter helps
               with each of these. It can&apos;t add experience you don&apos;t have, and no tool can promise interviews.
             </p>
           </div>
@@ -125,17 +111,17 @@ export default function GuidePage() {
         <Card padded={false}>
           <ol className="divide-y divide-border">
             <Step n={1} icon={<Sun className="h-4 w-4" />} title="Open the Dashboard in the morning" time="2 min">
-              The agent searches automatically every morning. Click <b>Find jobs now</b> if you want a fresh search.
-              Look at <b>Top matches</b> first.
+              The agent searches automatically every morning and ranks new jobs by how many of your skills they ask
+              for. Click <b>Find jobs now</b> if you want a fresh search. Start with <b>Top matches</b>.
             </Step>
             <Step n={2} icon={<Target className="h-4 w-4" />} title="Pick 3 to 5 jobs, not 30" time="5 min">
-              Prefer a match score of <b>75+</b> and a <b>Verified employer</b> label. Skip jobs marked <b>Scam risk</b>,
-              and don&apos;t pin hopes on a <b>Possible ghost job</b>. Mark the rest as Skipped so tomorrow&apos;s list
-              stays clean.
+              Open the ones that look right and press <b>Check AI match score</b>: prefer <b>75+</b> and a{" "}
+              <b>Verified employer</b> label. Skip jobs marked <b>Scam risk</b>, and don&apos;t pin hopes on a{" "}
+              <b>Possible ghost job</b>. Mark the rest as Skipped so tomorrow&apos;s list stays clean.
             </Step>
-            <Step n={3} icon={<FilePenLine className="h-4 w-4" />} title="Create a Job Resume for each" time="3 min / job">
-              On the job page click <b>Create Job Resume</b>. Read it once: fix anything that isn&apos;t exactly true,
-              then <b>Download PDF</b>. It puts the job&apos;s own keywords first, which helps with automatic resume
+            <Step n={3} icon={<FilePenLine className="h-4 w-4" />} title="Tailor your resume for each" time="3 min / job">
+              On the job page click <b>Prepare Resume + Mail</b> (or <b>Tailor resume</b>). Read it once: fix anything
+              that isn&apos;t exactly true, then <b>Download PDF</b>. It puts the job&apos;s own keywords first, which helps with automatic resume
               filters (ATS).
             </Step>
             <Step n={4} icon={<Send className="h-4 w-4" />} title="Apply the same day" time="5 min / job">
@@ -143,8 +129,9 @@ export default function GuidePage() {
               Then mark the job <b>Applied</b> so it moves to your Tracker.
             </Step>
             <Step n={5} icon={<Handshake className="h-4 w-4" />} title="Reach a real person" time="3 min / job">
-              In <b>Reach the recruiter</b>: open a recruiter and the hiring manager for the team, click <b>Note</b>,
-              check the note, then on LinkedIn: Connect → Add a note → paste. Two people per job is enough.
+              In the job&apos;s <b>Outreach</b> tab, press <b>Find recruiters &amp; hiring managers</b>, write a connection
+              note for one or two of them and copy it; then on LinkedIn: Connect → Add a note → paste. Two people per job
+              is enough.
             </Step>
           </ol>
         </Card>

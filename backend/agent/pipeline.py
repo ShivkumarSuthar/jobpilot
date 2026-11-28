@@ -42,24 +42,23 @@ class RunResult:
 
 
 def source_keys(ctx: UserContext) -> SourceKeys:
-    """The user's own Adzuna keys win; otherwise the platform's keys are used."""
+    """Job-source keys always come from the platform (set by the admin)."""
     pk = ctx.platform_keys or {}
-    own_adzuna = ctx.adzuna_app_id and ctx.adzuna_app_key
     return SourceKeys(
-        adzuna_app_id=ctx.adzuna_app_id if own_adzuna else pk.get("adzuna_app_id"),
-        adzuna_app_key=ctx.adzuna_app_key if own_adzuna else pk.get("adzuna_app_key"),
+        adzuna_app_id=pk.get("adzuna_app_id"),
+        adzuna_app_key=pk.get("adzuna_app_key"),
         jooble_key=pk.get("jooble_key"),
         jsearch_key=pk.get("jsearch_key"),
     )
 
 
 def quotas(ctx: UserContext) -> dict[str, jobpool.Quota]:
-    """Request limits for the platform's paid/limited API keys (a user's own Adzuna key isn't limited here)."""
+    """Request limits for the platform's paid/limited API keys."""
     plat = ctx.platform or {}
-    out = {"jsearch": jobpool.Quota(int(plat.get("jsearch_monthly_limit", 200)), "month")}
-    if not (ctx.adzuna_app_id and ctx.adzuna_app_key):
-        out["adzuna"] = jobpool.Quota(int(plat.get("adzuna_daily_limit", 200)), "day")
-    return out
+    return {
+        "jsearch": jobpool.Quota(int(plat.get("jsearch_monthly_limit", 200)), "month"),
+        "adzuna": jobpool.Quota(int(plat.get("adzuna_daily_limit", 200)), "day"),
+    }
 
 
 def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] = log.info) -> RunResult:
@@ -100,7 +99,7 @@ def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] =
         for job, matched in fresh:
             db.insert_job(conn, uid, job, matched)
             res.new_jobs += 1
-        # Jobs the admin posted for users (from sites JobPilot doesn't fetch) that fit this user's search.
+        # Jobs the admin posted for users (from sites ApplyAlter doesn't fetch) that fit this user's search.
         res.new_jobs += curated.deliver_to(conn, uid, cfg, curated.active(conn))
         dup_note = f" ({res.duplicates} duplicates skipped)" if res.duplicates else ""
         progress(f"{res.passed_filter} passed the filter, {res.new_jobs} are new{dup_note}.")
@@ -118,9 +117,7 @@ def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] =
 
         if use_ai:
             res.billing = choice.billing
-            cap = int(cfg["ai"]["max_jobs_to_score_per_run"])
-            if choice.billing == "platform":
-                cap = min(cap, int((ctx.platform or {}).get("max_jobs_to_score_per_run", 15)))
+            cap = int(cfg["ai"]["max_jobs_to_score_per_run"])  # admin's setting (account.context applies it)
             # Obvious scams (fee requests, WhatsApp-only contact, ...) are not worth AI money.
             todo = db.unscored(conn, uid, cap, skip=is_scam_text)
             if todo:

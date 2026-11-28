@@ -12,7 +12,6 @@ from datetime import datetime
 from . import errors, pipeline
 from .account import UserContext
 from .pipeline import RunResult
-from .providers import limits
 
 log = logging.getLogger(__name__)
 
@@ -34,13 +33,6 @@ class RunState:
 
 RUNS: dict[int, RunState] = defaultdict(RunState)
 RUNS_LOCK = threading.Lock()
-
-
-def limit_reached(conn, ctx: UserContext, kind: str) -> tuple[bool, int]:
-    """(over the daily limit?, the limit). Limits only apply when the platform key pays for AI."""
-    lim = limits(conn, ctx)
-    used, cap = (lim["runs_today"], lim["run_limit"]) if kind == "run" else (lim["kits_today"], lim["kit_limit"])
-    return lim["applies"] and used >= cap, cap
 
 
 def begin(user_id: int, trigger: str = "manual") -> dict | None:

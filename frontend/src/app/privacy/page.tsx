@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Contact, H, LegalPage, List, Operator } from "@/components/LegalPage";
 
-export const metadata: Metadata = { title: "Privacy Policy · JobPilot" };
+export const metadata: Metadata = { title: "Privacy Policy" };
 
 /* Written to match what the code actually does. If you change what is stored or who it is sent to,
    update this page too. */
@@ -9,7 +9,7 @@ export default function PrivacyPage() {
   return (
     <LegalPage title="Privacy Policy" updated="26 November 2026">
       <p>
-        JobPilot is run by <Operator />. This page explains what we store about you, why, who else receives it, and
+        ApplyAlter is run by <Operator />. This page explains what we store about you, why, who else receives it, and
         how you can see or delete it. Questions or requests: <Contact />.
       </p>
 
@@ -24,16 +24,12 @@ export default function PrivacyPage() {
           and your search settings (job titles, skills, cities, salary).
         </li>
         <li>
-          <b>API keys you add</b> (Claude, Gemini, Adzuna): stored encrypted. They are never shown back in full and
-          never shared.
-        </li>
-        <li>
           <b>Jobs and documents:</b> jobs found for you, their AI scores, your status and notes, and documents you
           create (job resumes, cover letters, emails, LinkedIn notes).
         </li>
         <li>
           <b>Usage records:</b> when you ran a search or created a document, which AI model was used, and its cost.
-          Used for daily limits and cost control.
+          Used for your plan&apos;s allowances and cost control.
         </li>
         <li>
           <b>Fake-job reports</b> you submit. Other users see only the count of reports on a job, never who reported
@@ -53,7 +49,6 @@ export default function PrivacyPage() {
         <li>
           <b>AI providers</b> (Anthropic for Claude, Google for Gemini), only when you use an AI feature: your resume
           text, your preferences, and the job description, so the AI can score a job or write a document for it.
-          With your own key, your agreement with that provider applies.
         </li>
         <li>
           <b>Job sources</b> (for example Remotive, Adzuna, Jooble, company career boards): only search keywords and
@@ -68,7 +63,7 @@ export default function PrivacyPage() {
           reset, email confirmation and the daily job digest.
         </li>
         <li>
-          <b>Payments</b> (Razorpay, only if you buy Pro): Razorpay handles your card, UPI or bank details; we never
+          <b>Payments</b> (Razorpay, only if you buy a plan): Razorpay handles your card, UPI or bank details; we never
           see or store them. We keep the order and payment ID, amount and date.
         </li>
         <li>
@@ -76,7 +71,7 @@ export default function PrivacyPage() {
         </li>
       </List>
       <p>
-        Interview-prep prompts are copied by <b>you</b> into an AI assistant you choose; JobPilot does not send them
+        Interview-prep prompts are copied by <b>you</b> into an AI assistant you choose; ApplyAlter does not send them
         anywhere. We don&apos;t sell your data or use it for advertising.
       </p>
 
@@ -107,7 +102,7 @@ export default function PrivacyPage() {
 
       <H>Security</H>
       <p>
-        Passwords are hashed, API keys are encrypted, the session cookie is http-only, and logins are rate-limited.
+        Passwords are hashed, the session cookie is http-only, and logins are rate-limited.
         No system is perfectly secure; if we learn of a breach affecting your data, we will tell you by email.
       </p>
 

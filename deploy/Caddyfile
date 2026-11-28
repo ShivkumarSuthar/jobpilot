@@ -1,4 +1,4 @@
-# HTTPS in front of JobPilot. Caddy gets and renews the certificate for {$DOMAIN} by itself (Let's Encrypt).
+# HTTPS in front of ApplyAlter. Caddy gets and renews the certificate for {$DOMAIN} by itself (Let's Encrypt).
 {
 	email {$ACME_EMAIL}
 }

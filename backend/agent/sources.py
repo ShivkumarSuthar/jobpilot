@@ -39,6 +39,46 @@ BUILTIN_COMPANIES: dict[str, list[str]] = {
     "recruitee": [],
 }
 
+# Where each source lives and what it brings, for the "Where your jobs come from" list in the app.
+# needs: the platform key the admin must add first (None = free, always available).
+SOURCE_INFO: dict[str, dict] = {
+    "remotive": {"name": "Remotive", "url": "https://remotive.com/remote-jobs/software-dev", "group": "remote",
+                 "about": "Remote software jobs from companies hiring worldwide.", "needs": None},
+    "remoteok": {"name": "Remote OK", "url": "https://remoteok.com", "group": "remote",
+                 "about": "Remote tech jobs, many at startups.", "needs": None},
+    "jobicy": {"name": "Jobicy", "url": "https://jobicy.com", "group": "remote",
+               "about": "Remote jobs, filtered to ones open to India and Asia.", "needs": None},
+    "himalayas": {"name": "Himalayas", "url": "https://himalayas.app/jobs", "group": "remote",
+                  "about": "Remote jobs with clear location rules; many are open to India.", "needs": None},
+    "weworkremotely": {"name": "We Work Remotely", "url": "https://weworkremotely.com", "group": "remote",
+                       "about": "Remote developer and DevOps jobs.", "needs": None},
+    "arbeitnow": {"name": "Arbeitnow", "url": "https://www.arbeitnow.com", "group": "remote",
+                  "about": "Mostly jobs in Europe (off by default).", "needs": None},
+    "adzuna": {"name": "Adzuna", "url": "https://www.adzuna.in", "group": "city",
+               "about": "Jobs in Indian cities from thousands of company and agency sites.", "needs": "adzuna"},
+    "jsearch": {"name": "Google Jobs", "url": "https://www.google.com/search?q=jobs&udm=8", "group": "city",
+                "about": "LinkedIn, Indeed, Glassdoor, Naukri and other listings that Google indexes "
+                         "(a few searches a day, saved for 24 hours).", "needs": "jsearch"},
+    "jooble": {"name": "Jooble", "url": "https://in.jooble.org", "group": "city",
+               "about": "Job aggregator. Off by default: for Indian city searches it rarely returns usable jobs.",
+               "needs": "jooble"},
+}
+BOARD_INFO: dict[str, dict] = {
+    "greenhouse": {"name": "Greenhouse", "page": "https://job-boards.greenhouse.io/{}",
+                   "example": "job-boards.greenhouse.io/stripe -> stripe"},
+    "lever": {"name": "Lever", "page": "https://jobs.lever.co/{}", "example": "jobs.lever.co/cred -> cred"},
+    "ashby": {"name": "Ashby", "page": "https://jobs.ashbyhq.com/{}", "example": "jobs.ashbyhq.com/notion -> notion"},
+    "recruitee": {"name": "Recruitee", "page": "https://{}.recruitee.com", "example": "acme.recruitee.com -> acme"},
+}
+COMPANY_NAMES = {"cred": "CRED", "fampay": "FamPay", "hevodata": "Hevo Data", "mindtickle": "MindTickle",
+                 "paytm": "Paytm", "openai": "OpenAI", "hackerrank": "HackerRank", "highradius": "HighRadius",
+                 "inmobi": "InMobi", "mongodb": "MongoDB", "gitlab": "GitLab", "zscaler": "Zscaler"}
+
+
+def company_name(slug: str) -> str:
+    return COMPANY_NAMES.get(slug) or slug.replace("-", " ").replace("_", " ").title()
+
+
 WWR_CATEGORIES = ["remote-full-stack-programming-jobs", "remote-back-end-programming-jobs",
                   "remote-front-end-programming-jobs", "remote-devops-sysadmin-jobs"]
 
@@ -438,7 +478,7 @@ def plan(cfg: dict, keys: SourceKeys) -> tuple[list[Query], list[str]]:
                     add(f"adzuna:{country}:{kw}:{loc.lower()}", "adzuna", fetch_adzuna, kw, loc, country,
                         keys.adzuna_app_id, keys.adzuna_app_key)
         else:
-            notes.append("Adzuna skipped: no Adzuna keys (add them in Settings).")
+            notes.append("Adzuna skipped: the admin has not added Adzuna keys yet.")
 
     if src.get("jooble"):
         if keys.jooble_key:

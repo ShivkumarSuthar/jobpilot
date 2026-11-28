@@ -1,11 +1,21 @@
 {
   "manifest_version": 3,
-  "name": "JobPilot: Save, Tailor & Apply",
-  "version": "2.1.0",
-  "description": "Save any job from LinkedIn, Naukri, Indeed or a career page, see your match, tailor your resume, find recruiters and prep for the interview.",
+  "name": "ApplyAlter: Save, Tailor & Apply",
+  "version": "3.0.0",
+  "description": "Save any job from LinkedIn, Naukri, Indeed or a career page, see how well it fits your resume, tailor your resume, find recruiters and prep for the interview.",
   "minimum_chrome_version": "120",
-  "permissions": ["activeTab", "scripting", "storage", "tabs", "sidePanel"],
-  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*", "https://*/*"],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "tabs",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://*/*"
+  ],
   "background": {
     "service_worker": "background.js"
   },
@@ -18,7 +28,7 @@
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_title": "Open JobPilot",
+    "default_title": "Open ApplyAlter",
     "default_icon": {
       "16": "icons/icon-16.png",
       "48": "icons/icon-48.png"

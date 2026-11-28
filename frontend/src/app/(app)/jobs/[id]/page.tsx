@@ -44,7 +44,7 @@ import {
   StatusBadge,
 } from "@/components/ui";
 import { api } from "@/lib/api";
-import { STATUSES, type HrEmail, type Job, type JobStatus, type LiveCheck, type TailoredResume } from "@/lib/types";
+import { STATUSES, type HrEmail, type Job, type JobStatus, type Limits, type LiveCheck, type TailoredResume } from "@/lib/types";
 
 type DocKind = "resume" | "cover" | "email";
 type Tab = DocKind | "kit" | "overview" | "interview";
@@ -185,7 +185,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               <Meta icon={<Globe />}>{job.source === "manual"
                   ? "Added by you"
                   : job.source === "curated"
-                    ? "Posted by the JobPilot team"
+                    ? "Posted by the ApplyAlter team"
                     : job.source === "alert"
                       ? "From your job-alert email"
                       : `via ${job.source}`}</Meta>
@@ -222,6 +222,10 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
       <ErrorBox message={error} />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+        {/* the match score first on phones (on desktop it is in the sidebar) */}
+        <div className="lg:hidden">
+          <ScoreCard job={job} onScored={setJob} />
+        </div>
         {/* main */}
         <Card padded={false} className="overflow-hidden">
           <div className="flex items-center justify-between gap-3 border-b border-border px-3 sm:px-4">
@@ -270,6 +274,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                     <p className="text-xs text-muted">
                       Rewrite your resume for this role&apos;s keywords, or find recruiters &amp; alumni to message.
                     </p>
+                    <PlanHint used={!!(job.tailored_resume || job.hr_email || job.cover_letter || job.kit)} />
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {(!job.tailored_resume || !job.hr_email) && (
@@ -360,24 +365,9 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
 
         {/* sidebar */}
         <aside className="space-y-6">
-          <Card>
-            <div className="flex flex-col items-center text-center">
-              <ScoreRing score={job.score} size={104} />
-              <p className="mt-3 text-sm font-medium">AI match score</p>
-              {job.reason ? (
-                <p className="mt-2 text-sm leading-relaxed text-muted">{job.reason}</p>
-              ) : (
-                <ScoreNow jobId={job.id} onScored={setJob} />
-              )}
-            </div>
-
-            {job.matching.length > 0 && (
-              <SkillList title="You have" tone="good" icon={<Check className="h-3 w-3" />} skills={job.matching} />
-            )}
-            {job.missing.length > 0 && (
-              <SkillList title="Missing" tone="bad" icon={<X className="h-3 w-3" />} skills={job.missing} />
-            )}
-          </Card>
+          <div className="hidden lg:block">
+            <ScoreCard job={job} onScored={setJob} />
+          </div>
 
           <Card>
             <SectionTitle>Is this hiring real?</SectionTitle>
@@ -822,6 +812,61 @@ function DetailSkeleton() {
 }
 
 /* An unscored job (added by hand, or not reached by a run): score just this one. Counts toward the daily AI limit. */
+function ScoreCard({ job, onScored }: { job: Job; onScored: (j: Job) => void }) {
+  return (
+    <Card>
+      <div className="flex flex-col items-center text-center">
+        <ScoreRing score={job.score} size={104} />
+        <p className="mt-3 text-sm font-medium">AI match score</p>
+        {job.reason ? (
+          <p className="mt-2 text-sm leading-relaxed text-muted">{job.reason}</p>
+        ) : (
+          <ScoreNow jobId={job.id} onScored={onScored} />
+        )}
+      </div>
+      {job.matching.length > 0 && (
+        <SkillList title="You have" tone="good" icon={<Check className="h-3 w-3" />} skills={job.matching} />
+      )}
+      {job.missing.length > 0 && (
+        <SkillList title="Missing" tone="bad" icon={<X className="h-3 w-3" />} skills={job.missing} />
+      )}
+    </Card>
+  );
+}
+
+/* What the user's plan has left for this job's documents. Free: says plainly that the first document uses the one
+   free application. `used` = this job already has a document (more for the same job are included). */
+function PlanHint({ used }: { used: boolean }) {
+  const [lim, setLim] = useState<Limits | null>(null);
+  useEffect(() => {
+    api.stats().then((s) => setLim(s.limits)).catch(() => {});
+  }, []);
+  if (!lim || lim.admin) return null;
+  const apps = Math.max(0, lim.applications.limit - lim.applications.used);
+  const free = lim.plan.code === "free";
+  let text: React.ReactNode;
+  if (used) text = "This job already uses one application: more documents for it are included.";
+  else if (free && apps > 0)
+    text = (
+      <>
+        This uses your <b>1 free application</b> (tailored resume + cover letter + mail for this job).
+      </>
+    );
+  else if (free)
+    text = (
+      <>
+        Your free application is used.{" "}
+        <Link href="/settings#billing" className="font-medium underline">
+          See plans
+        </Link>{" "}
+        to apply to more jobs with AI.
+      </>
+    );
+  else
+    text = `${lim.plan.name}: ${apps} application${apps === 1 ? "" : "s"} left · ${Math.max(0, lim.practice.limit - lim.practice.used)} interview practice · ${Math.max(0, lim.recruiter.limit - lim.recruiter.used)} recruiter searches.`;
+  return <p className="mt-2 text-xs text-foreground/80">{text}</p>;
+}
+
 function ScoreNow({ jobId, onScored }: { jobId: number; onScored: (j: Job) => void }) {
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState<string | null>(null);
@@ -842,9 +887,9 @@ function ScoreNow({ jobId, onScored }: { jobId: number; onScored: (j: Job) => vo
 
   return (
     <div className="mt-2 space-y-2">
-      <p className="text-sm text-muted">Not scored yet.</p>
+      <p className="text-sm text-muted">Not scored yet. Uses 1 of today&apos;s AI scores; the score stays saved.</p>
       <Button variant="secondary" size="sm" loading={busy} onClick={score}>
-        Score this job
+        Check AI match score
       </Button>
       {why && <p className="text-xs text-muted">{why}</p>}
     </div>
