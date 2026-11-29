@@ -35,6 +35,7 @@ When developing, load this folder directly; the panel's gear icon changes the si
 Keep `http://localhost:3000` as the default in `panel.js` (the download route and local development rely on it).
 For the store, bump `version` in `manifest.json`, then run `npm run build:extension` from the repo root: it writes
 `dist/applyalter-extension-<version>.zip` with `https://applyalter.in` as the default address (pass another
-`https://` address as an argument to change it). Once the listing is live, set `NEXT_PUBLIC_CHROME_STORE_URL` so the
+`https://` address as an argument to change it) and without the `localhost` / `127.0.0.1` host permissions, which
+only local development needs. The store refuses a version number it has already received, so bump it every upload. Once the listing is live, set `NEXT_PUBLIC_CHROME_STORE_URL` so the
 landing page links to the store. If the extension starts reading or sending anything new, update the
 "Chrome extension" section of the privacy page (`src/app/privacy/page.tsx`).

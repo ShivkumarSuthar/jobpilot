@@ -56,8 +56,8 @@ export default function PrivacyPage() {
           you visit, and your passwords on other sites are never collected or sent.
         </li>
         <li>
-          <b>What it keeps in your browser:</b> only the ApplyAlter site address. You stay logged in through the same
-          session cookie as the website.
+          <b>What it keeps in your browser:</b> only the ApplyAlter site address and your light/dark theme choice. You
+          stay logged in through the same session cookie as the website.
         </li>
         <li>
           <b>Who it talks to:</b> only ApplyAlter. To read a LinkedIn job it may also load that job&apos;s public

@@ -107,6 +107,12 @@ let replaced = false;
 const files = await Promise.all(
   (await listFiles(SRC)).map(async (rel) => {
     let data = await readFile(path.join(SRC, rel));
+    if (rel === "manifest.json") {
+      // localhost / 127.0.0.1 are for local development only; Web Store reviewers ask why a store build needs them.
+      const m = JSON.parse(data.toString("utf8"));
+      m.host_permissions = (m.host_permissions || []).filter((p) => !/^http:\/\/(localhost|127\.0\.0\.1)\//.test(p));
+      data = Buffer.from(JSON.stringify(m, null, 2) + "\n", "utf8");
+    }
     if (rel === "panel.js") {
       const text = data.toString("utf8");
       const next = text.replace(`const DEFAULT_BASE_URL = "${DEV_BASE}";`, `const DEFAULT_BASE_URL = ${JSON.stringify(site)};`);
