@@ -1,6 +1,6 @@
 "use client";
 
-import { Brain, Eye, EyeOff, KeyRound, ShieldCheck, Sparkles } from "lucide-react";
+import { Brain, Eye, EyeOff, KeyRound, Loader2, ShieldCheck, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
@@ -195,8 +195,14 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
    provider and back (agent/oauth.py). Shows nothing until the admin has set a provider up. */
 function OAuthButtons({ isSignup, next, error }: { isSignup: boolean; next: string | null; error: string | null }) {
   const [providers, setProviders] = useState<{ id: string; name: string }[]>([]);
+  // The provider's page can take a few seconds to open; show which button is working so nobody clicks again.
+  const [pending, setPending] = useState<string | null>(null);
   useEffect(() => {
     api.oauthProviders().then((r) => setProviders(r.providers ?? [])).catch(() => setProviders([]));
+    // Coming back with the browser's Back button restores this page from cache: clear the spinner.
+    const reset = () => setPending(null);
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
   }, []);
   const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : null;
   return (
@@ -209,10 +215,19 @@ function OAuthButtons({ isSignup, next, error }: { isSignup: boolean; next: stri
               <a
                 key={p.id}
                 href={`/api/auth/oauth/${p.id}/start${safeNext ? `?next=${encodeURIComponent(safeNext)}` : ""}`}
-                className="focus-ring flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-border bg-surface text-sm font-medium transition hover:bg-surface-2"
+                onClick={(e) => {
+                  if (pending) e.preventDefault();
+                  // Ctrl/Cmd/Shift-click opens a new tab: this page stays usable, so no spinner here.
+                  else if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) setPending(p.id);
+                }}
+                aria-busy={pending === p.id}
+                aria-disabled={pending !== null}
+                className={`focus-ring flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-border bg-surface text-sm font-medium transition hover:bg-surface-2 ${
+                  pending && pending !== p.id ? "pointer-events-none opacity-50" : ""
+                } ${pending === p.id ? "cursor-wait" : ""}`}
               >
-                <ProviderLogo id={p.id} />
-                {isSignup ? "Sign up" : "Continue"} with {p.name}
+                {pending === p.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <ProviderLogo id={p.id} />}
+                {pending === p.id ? `Opening ${p.name}…` : `${isSignup ? "Sign up" : "Continue"} with ${p.name}`}
               </a>
             ))}
           </div>
