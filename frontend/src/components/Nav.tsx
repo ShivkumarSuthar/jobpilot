@@ -180,6 +180,8 @@ function SetupPill() {
   const done = checks.filter(Boolean).length;
   const setupIncomplete = done < checks.length;
   const c = stats.coins;
+  const total = c ? Math.max(c.total ?? 0, c.balance) : 0;
+  const used = c ? total - c.balance : 0;
 
   return (
     <div className="space-y-2">
@@ -203,13 +205,32 @@ function SetupPill() {
             <span className="flex items-center gap-1.5 font-medium">
               <Coins className="h-3.5 w-3.5" /> Coins
             </span>
-            <span className="text-sm font-semibold tabular-nums">{c.balance.toLocaleString("en-IN")}</span>
+            <span className="tabular-nums">
+              <span className="text-sm font-semibold">{c.balance.toLocaleString("en-IN")}</span>
+              {total > 0 && <span className="text-muted"> / {total.toLocaleString("en-IN")}</span>}
+            </span>
           </div>
+          {total > 0 && (
+            <div
+              className="mt-2 h-1 overflow-hidden rounded-full bg-surface"
+              role="progressbar"
+              aria-label="Coins left"
+              aria-valuemin={0}
+              aria-valuemax={total}
+              aria-valuenow={c.balance}
+            >
+              <div className="h-full rounded-full bg-foreground transition-all" style={{ width: `${(c.balance / total) * 100}%` }} />
+            </div>
+          )}
           <div className="mt-1.5 flex items-center justify-between text-muted">
             {c.expiring_soon > 0 ? (
               <span>{c.expiring_soon} expire soon</span>
+            ) : c.balance < (c.rates.resume ?? 3) * 3 ? (
+              <span>Running low</span>
+            ) : used > 0 ? (
+              <span className="tabular-nums">{used.toLocaleString("en-IN")} used</span>
             ) : (
-              <span>{c.balance < (c.rates.resume ?? 3) * 3 ? "Running low" : "AI actions use coins"}</span>
+              <span>AI actions use coins</span>
             )}
             <span className="font-medium text-foreground">{c.balance < (c.rates.resume ?? 3) * 3 ? "Buy" : "Details"}</span>
           </div>

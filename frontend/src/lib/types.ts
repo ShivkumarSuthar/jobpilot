@@ -154,6 +154,8 @@ export type CoinKind =
 /** The user's coins (backend coins.summary). */
 export interface CoinSummary {
   balance: number;
+  /** Coins in batches that haven't expired, spent or not ("balance of total left"). */
+  total?: number;
   admin: boolean;
   expiring_soon: number;
   expiring_at: string | null;

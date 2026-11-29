@@ -239,8 +239,13 @@ def summary(conn, uid: int, is_admin: bool = False, now: datetime | None = None)
     soon = _iso(now + timedelta(days=EXPIRING_SOON_DAYS))
     row = conn.execute("SELECT COALESCE(SUM(remaining), 0), MIN(expires_at) FROM coin_lots WHERE user_id = ? "
                        "AND remaining > 0 AND expires_at > ? AND expires_at <= ?", (uid, _iso(now), soon)).fetchone()
+    # Coins in lots that haven't expired, spent or not: the "of" in "87 of 100 left".
+    total = conn.execute("SELECT COALESCE(SUM(coins), 0) FROM coin_lots WHERE user_id = ? AND expires_at > ?",
+                         (uid, _iso(now))).fetchone()
+    bal = balance(conn, uid, now)
     return {
-        "balance": balance(conn, uid, now),
+        "balance": bal,
+        "total": max(int(total[0] or 0), bal),
         "admin": is_admin,
         "expiring_soon": int(row[0] or 0),
         "expiring_at": row[1],
