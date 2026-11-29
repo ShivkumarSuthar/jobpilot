@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from . import account, db, errors, followup, mailer, plans, platform_settings, runs
+from . import account, coins, db, errors, followup, mailer, platform_settings, runs
 from .config import search_ready
 
 log = logging.getLogger(__name__)
@@ -64,11 +64,8 @@ def _digest(conn, ctx, since: str) -> None:
     if not (ctx.cfg.get("schedule", {}).get("email_digest") and mailer.is_configured() and ctx.email_verified):
         return
     # Searches don't run AI (a job is scored when the user asks), so the best new jobs are the ones that share
-    # the most skills with the user's list. The free plan's job list shows only the day's best few, same here.
+    # the most skills with the user's list.
     limit = DIGEST_MAX_JOBS
-    plan, _ = plans.plan_of(conn, ctx.user_id)
-    if plan.jobs_per_day is not None and not ctx.is_admin:
-        limit = min(limit, plan.jobs_per_day)
     rows = conn.execute(
         """SELECT title, company, location, skill_matches FROM jobs
            WHERE user_id = ? AND fetched_at >= ? AND status = 'new' AND json_array_length(skill_matches) > 0
@@ -123,7 +120,7 @@ def _run_one(uid: int, force: bool, report: PassReport, lock: threading.Lock) ->
             with lock:
                 report.users_skipped += 1
             return
-        use_ai = False  # jobs get their AI score when the user asks for it (agent/plans.py)
+        use_ai = False  # jobs get their AI score when the user asks for it (agent/coins.py)
         since = datetime.now().isoformat(timespec="seconds")
         runs.execute(ctx, use_ai)
         before = len(mailer.OUTBOX)
@@ -189,24 +186,28 @@ def tick(now: datetime | None = None) -> bool:
     return True
 
 
-def send_plan_reminders(now: datetime | None = None) -> int:
-    """Emails about passes: about 2 days before one ends, and when it has ended (once each, see plans.py).
+def send_coin_reminders(now: datetime | None = None) -> int:
+    """"Your coins expire soon" emails, about 3 days before (once per batch of coins, see coins.py).
     Runs on every scheduler check, whether or not the daily search is switched on. Returns emails sent."""
+    if not mailer.is_configured():
+        return 0
     conn = db.connect()
     sent = 0
     try:
-        for row, kind in plans.due_reminders(conn, now):
-            user = db.user_by_id(conn, row["user_id"])
-            if not user or user["disabled"]:
+        for uid, n, when in coins.due_expiry_reminders(conn, now):
+            user = db.user_by_id(conn, uid)
+            if not user or user["disabled"] or not user["email_verified"]:
                 continue
-            subject, text = plans.reminder_email(conn, row, kind, mailer.app_url(), now)
+            day = datetime.fromisoformat(when).strftime("%d %b")
+            text = (f"Hi {user['name']},\n\n{n} of your ApplyAlter coins expire on {day}. Use them for match "
+                    f"scores, tailored resumes, cover letters or interview prep before then:\n\n"
+                    f"{mailer.app_url()}/jobs\n\nYour balance and history: {mailer.app_url()}/account\n")
             try:
-                mailer.send(user["email"], subject, f"Hi {user['name']},\n\n{text}\n\nNothing renews on its own: "
-                                                    "you only pay if you choose to.\n")
+                mailer.send(user["email"], f"{n} coins expire on {day}", text)
                 sent += 1
             except Exception as e:  # noqa: BLE001 - one bad address must not stop the others
-                log.warning("Plan reminder to user %s failed: %s", row["user_id"], e)
-                errors.record("scheduler", "plan reminder", e, user_id=row["user_id"])
+                log.warning("Coin reminder to user %s failed: %s", uid, e)
+                errors.record("scheduler", "coin reminder", e, user_id=uid)
     finally:
         conn.close()
     return sent
@@ -220,10 +221,10 @@ def _loop() -> None:
             log.exception("Scheduler tick failed")
             errors.record("scheduler", "scheduler tick", e)
         try:
-            send_plan_reminders()
+            send_coin_reminders()
         except Exception as e:  # noqa: BLE001 - keep the scheduler alive
-            log.exception("Plan reminders failed")
-            errors.record("scheduler", "plan reminders", e)
+            log.exception("Coin reminders failed")
+            errors.record("scheduler", "coin reminders", e)
         time.sleep(CHECK_EVERY_SECONDS)
 
 

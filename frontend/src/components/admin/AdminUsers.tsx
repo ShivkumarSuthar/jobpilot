@@ -5,22 +5,16 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { AdminUser, AdminUserDetail, AdminUsersPage, PlanCode } from "@/lib/types";
+import type { AdminUser, AdminUserDetail, AdminUsersPage } from "@/lib/types";
 
 const USD_TO_INR = 94; // keep in step with backend agent/llm.py
 export const money = (usd: number) => `$${usd.toFixed(2)} (≈₹${Math.round(usd * USD_TO_INR).toLocaleString("en-IN")})`;
 
-const PLAN_NAME: Record<PlanCode, string> = { free: "Free", base: "Base", max: "Max", sprint: "Max Sprint", month: "Max 30 days" };
-const GRANTS: { code: Exclude<PlanCode, "free">; label: string }[] = [
-  { code: "base", label: "Base (7 days)" },
-  { code: "max", label: "Max (7 days)" },
-  { code: "sprint", label: "Max Sprint (14 days)" },
-  { code: "month", label: "Max 30 days" },
-];
 const FILTERS = [
   { id: "", label: "All" },
-  { id: "paid", label: "Paid" },
-  { id: "free", label: "Free" },
+  { id: "paid", label: "Bought coins" },
+  { id: "free", label: "Never paid" },
+  { id: "no_coins", label: "No coins left" },
   { id: "unverified", label: "Unverified" },
   { id: "disabled", label: "Disabled" },
   { id: "admin", label: "Admins" },
@@ -33,17 +27,16 @@ export function UsersTable() {
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
-  const [plan, setPlan] = useState("");
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api.admin
-      .users({ q: query, status, plan, limit: PAGE, offset })
+      .users({ q: query, status, limit: PAGE, offset })
       .then((d) => (setData(d), setError(null)))
       .catch((e) => setError(e.message));
-  }, [query, status, plan, offset]);
+  }, [query, status, offset]);
   useEffect(load, [load]);
   useEffect(() => {
     const t = setTimeout(() => (setQuery(q), setOffset(0)), 300);
@@ -67,17 +60,6 @@ export function UsersTable() {
               className="focus-ring h-10 w-full rounded-xl border border-border bg-background pr-3 pl-9 text-sm"
             />
           </div>
-          <select
-            value={plan}
-            onChange={(e) => (setPlan(e.target.value), setOffset(0))}
-            aria-label="Filter by plan"
-            className="focus-ring h-10 rounded-xl border border-border bg-background px-3 text-sm"
-          >
-            <option value="">Any plan</option>
-            {(Object.keys(PLAN_NAME) as PlanCode[]).map((c) => (
-              <option key={c} value={c}>{PLAN_NAME[c]}</option>
-            ))}
-          </select>
         </div>
         <div className="flex flex-wrap gap-1">
           {FILTERS.map((f) => (
@@ -103,7 +85,7 @@ export function UsersTable() {
             <thead>
               <tr className="border-y border-border text-left text-xs text-muted uppercase">
                 <th className="px-6 py-3 font-medium">User</th>
-                <th className="px-3 py-3 font-medium">Plan</th>
+                <th className="px-3 py-3 font-medium">Coins</th>
                 <th className="px-3 py-3 font-medium">Today</th>
                 <th className="px-3 py-3 font-medium">AI cost (month)</th>
                 <th className="px-3 py-3 font-medium">Paid in total</th>
@@ -127,8 +109,8 @@ export function UsersTable() {
                     <div className="text-xs text-muted">{u.email}</div>
                   </td>
                   <td className="px-3 py-3 text-xs">
-                    <b>{PLAN_NAME[u.plan]}</b>
-                    {u.plan_ends_at && <span className="block text-muted">until {day(u.plan_ends_at)}</span>}
+                    <b className="tabular-nums">{u.role === "admin" ? "-" : u.coins.toLocaleString("en-IN")}</b>
+                    <span className="block text-muted">{u.paid ? "bought" : "free only"} · {u.coins_spent_month} spent this month</span>
                   </td>
                   <td className="px-3 py-3 text-xs text-muted tabular-nums">{u.scores_today} scores · {u.docs_today} docs</td>
                   <td className="px-3 py-3 tabular-nums">{money(u.platform_cost_month)}</td>
@@ -169,7 +151,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** One user: plan and usage, passes (end / extend), payments, AI use, support actions, admin history. */
+/** One user: coins (balance, batches, history, give coins), payments, AI use, support actions, admin history. */
 function UserDrawer({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged: () => void }) {
   const [d, setD] = useState<AdminUserDetail | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -216,70 +198,58 @@ function UserDrawer({ id, onClose, onChanged }: { id: number; onClose: () => voi
           <Skeleton className="mt-6 h-64 !rounded-xl" />
         ) : (
           <div className="mt-6 space-y-7">
-            <Section title="Plan">
+            <Section title="Coins">
               <p className="text-sm">
-                <b>{PLAN_NAME[u.plan]}</b>
-                {d.usage.pass && ` until ${day(d.usage.pass.ends_at)} (${d.usage.pass.days_left} days left)`}
+                Balance <b className="tabular-nums">{d.coins.balance.toLocaleString("en-IN")}</b>
+                {d.coins.expiring_soon > 0 && d.coins.expiring_at && (
+                  <span className="text-muted"> · {d.coins.expiring_soon} expire {day(d.coins.expiring_at)}</span>
+                )}
               </p>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <p className="rounded-lg bg-surface-2 px-3 py-2">AI scores today: <b>{d.usage.score.used_today} / {d.usage.score.per_day}</b></p>
-                <p className="rounded-lg bg-surface-2 px-3 py-2">Applications: <b>{d.usage.applications.used} / {d.usage.applications.limit}</b></p>
-                <p className="rounded-lg bg-surface-2 px-3 py-2">Interview practice: <b>{d.usage.practice.used} / {d.usage.practice.limit}</b></p>
-                <p className="rounded-lg bg-surface-2 px-3 py-2">Recruiter searches: <b>{d.usage.recruiter.used} / {d.usage.recruiter.limit}</b></p>
-              </div>
-              <select
-                className="focus-ring h-9 rounded-lg border border-border bg-background px-2 text-xs"
-                value=""
-                disabled={busy !== null}
-                aria-label="Give a plan"
-                onChange={(e) => {
-                  const g = GRANTS.find((x) => x.code === e.target.value);
-                  if (g && window.confirm(`Give ${u.name} ${g.label} for free? It starts after any pass they have.`))
-                    act("grant", () => api.admin.grantPlan(u.id, g.code), `${g.label} given`);
+              {d.lots.length > 0 && (
+                <ul className="divide-y divide-border rounded-xl border border-border text-xs">
+                  {d.lots.map((l) => (
+                    <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                      <span>
+                        <b className="tabular-nums">{l.remaining}</b> of {l.coins} · {l.source}
+                        {l.note ? ` · ${l.note}` : ""}
+                      </span>
+                      <span className={l.expires_at > now ? "text-muted" : "text-muted line-through"}>until {day(l.expires_at)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <Button
+                size="sm"
+                loading={busy === "grant"}
+                onClick={() => {
+                  const n = Number(window.prompt(`Give ${u.name} how many coins (free)?`, "500"));
+                  if (!(n > 0)) return;
+                  const days = Number(window.prompt("Valid for how many days?", "30"));
+                  if (!(days > 0)) return;
+                  const note = window.prompt("Note (shown to the user, optional)", "Coins from ApplyAlter") ?? "";
+                  act("grant", () => api.admin.grantCoins(u.id, n, days, note), `${n} coins given`);
                 }}
               >
-                <option value="">Give a plan for free…</option>
-                {GRANTS.map((g) => <option key={g.code} value={g.code}>{g.label}</option>)}
-              </select>
+                Give coins
+              </Button>
             </Section>
 
-            <Section title="Passes">
-              {d.passes.length === 0 ? (
-                <p className="text-sm text-muted">No passes yet.</p>
+            <Section title="Coin history">
+              {d.history.length === 0 ? (
+                <p className="text-sm text-muted">Nothing yet.</p>
               ) : (
-                <ul className="divide-y divide-border rounded-xl border border-border text-sm">
-                  {d.passes.map((p) => {
-                    const live = p.status === "active" && p.ends_at > now;
-                    return (
-                      <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
-                        <span>
-                          <b>{PLAN_NAME[p.plan]}</b>{" "}
-                          <span className="text-xs text-muted">
-                            {day(p.starts_at)} → {day(p.ends_at)} · {p.source}
-                            {p.amount_paise ? ` · ₹${p.amount_paise / 100}` : ""}
-                          </span>
-                        </span>
-                        {live ? (
-                          <span className="flex gap-1.5">
-                            <Button size="sm" loading={busy === `x${p.id}`} onClick={() => {
-                              const n = Number(window.prompt("Add how many days?", "3"));
-                              if (n > 0) act(`x${p.id}`, () => api.admin.extendPass(p.id, n), `Added ${n} days`);
-                            }}>
-                              Extend
-                            </Button>
-                            <Button size="sm" variant="danger" loading={busy === `e${p.id}`} onClick={() => {
-                              if (window.confirm(`End ${u.name}'s ${PLAN_NAME[p.plan]} pass now? This doesn't refund money.`))
-                                act(`e${p.id}`, () => api.admin.endPass(p.id), "Pass ended");
-                            }}>
-                              End now
-                            </Button>
-                          </span>
-                        ) : (
-                          <Chip>{p.status === "active" ? "ended" : p.status}</Chip>
-                        )}
-                      </li>
-                    );
-                  })}
+                <ul className="max-h-64 space-y-1 overflow-y-auto text-xs">
+                  {d.history.map((h) => (
+                    <li key={h.id} className="flex flex-wrap justify-between gap-2">
+                      <span className={h.refunded ? "text-muted line-through" : ""}>
+                        {h.label}
+                        {h.job_title ? ` · ${h.job_title}` : ""}
+                      </span>
+                      <span className="tabular-nums">
+                        <b>{h.delta > 0 ? `+${h.delta}` : h.delta}</b> <span className="text-muted">{day(h.created_at)}</span>
+                      </span>
+                    </li>
+                  ))}
                 </ul>
               )}
             </Section>
@@ -291,7 +261,7 @@ function UserDrawer({ id, onClose, onChanged }: { id: number; onClose: () => voi
                 <ul className="space-y-1 text-xs">
                   {d.payments.map((p) => (
                     <li key={p.order_id} className="flex flex-wrap justify-between gap-2">
-                      <span>{p.item ?? "pass"} · ₹{p.amount_paise / 100} · <b>{p.status.replace("_", " ")}</b></span>
+                      <span>{p.item ?? "coins"} · ₹{p.amount_paise / 100} · <b>{p.status.replace("_", " ")}</b></span>
                       <span className="text-muted">{day(p.paid_at ?? p.created_at)} · {p.payment_id ?? p.order_id}</span>
                     </li>
                   ))}

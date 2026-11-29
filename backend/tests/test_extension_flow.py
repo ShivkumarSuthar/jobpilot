@@ -1,12 +1,12 @@
 """The Chrome extension's calls, in the order its side panel makes them (frontend/extension/panel.js).
-Checks every endpoint it uses still answers the way the panel expects, for a free and a paid user.
+Checks every endpoint it uses still answers the way the panel expects, with and without coins.
 No network, no AI: the AI client and the recruiter search are faked."""
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import api, db, people, plans, platform_settings, security
+from agent import api, coins, db, people, platform_settings, security
 
 DESC = "We are hiring a React developer to build our payments dashboard with TypeScript and Node.js. " * 3
 
@@ -70,29 +70,32 @@ def test_panel_login_check(env):
     assert TestClient(api.app).get("/api/auth/me").status_code == 401   # logged out: panel shows "Log in"
 
 
-def test_free_user_flow(env):
+def test_new_user_gets_welcome_coins_and_runs_out(env):
     c = env.c
-    first = save(c, 1)                                    # Save & score: uses today's free AI score
+    welcome = coins.config(db.connect())["signup_coins"]
+    assert c.get("/api/auth/me").json()["coins"] == welcome              # the panel can show the balance
+    first = save(c, 1)                                    # Save & score: 1 coin
     assert first["scored"] and first["job"]["score"] == 77
-    again = save(c, 1)                                    # same job again: opens the saved one
+    assert c.get("/api/auth/me").json()["coins"] == welcome - coins.rate(db.connect(), "score")
+    again = save(c, 1)                                    # same job again: opens the saved one, no coins
     assert again["duplicate"] and again["job"]["id"] == first["job"]["id"]
-    second = save(c, 2)                                   # free score used: saved, with a plain note
-    assert not second["scored"] and "free AI score" in second["note"]
-    jid = second["job"]["id"]
-    later = save(c, 3, score=False)                       # Save for later: no AI
+    later = save(c, 3, score=False)                       # Save for later: no AI, no coins
     assert later["note"] == "Saved for later."
-    r = c.post(f"/api/jobs/{jid}/score")                  # Score button: 402 -> panel shows "See plans"
-    assert r.status_code == 402 and "free AI score" in r.json()["detail"]
+
+    conn = db.connect()                                   # coins used up
+    conn.execute("UPDATE coin_lots SET remaining = 0 WHERE user_id = ?", (env.uid,))
+    conn.commit()
+    second = save(c, 2)                                   # saved, with a plain note
+    assert not second["scored"] and "coin" in second["note"]
+    jid = second["job"]["id"]
+    r = c.post(f"/api/jobs/{jid}/score")                  # Score button: 402 -> panel shows "Buy coins"
+    assert r.status_code == 402 and "coin" in r.json()["detail"]
 
     j = first["job"]["id"]
     assert c.get(f"/api/jobs/{j}").json()["id"] == j
-    assert c.post(f"/api/jobs/{j}/resume").status_code == 200          # the free application
-    assert c.post(f"/api/jobs/{j}/email").status_code == 200           # same job: included
-    assert c.post(f"/api/jobs/{j}/cover-letter").status_code == 200
-    assert c.post(f"/api/jobs/{jid}/resume").status_code == 402        # another job: needs a plan
-    assert c.post(f"/api/jobs/{j}/interview-prep").status_code == 402  # practice: paid plans
-    assert c.get(f"/api/jobs/{j}/people").json()["configured"] is True
-    assert c.post(f"/api/jobs/{j}/people").status_code == 402          # recruiter search: paid plans
+    for path in ("resume", "email", "cover-letter", "interview-prep", "people"):
+        assert c.post(f"/api/jobs/{j}/{path}").status_code == 402, path
+    assert c.get(f"/api/jobs/{j}/people").json()["configured"] is True  # reading saved results stays free
     assert c.get(f"/api/jobs/{j}/warm").status_code == 200
 
     assert c.patch(f"/api/jobs/{j}", json={"status": "applied"}).json()["status"] == "applied"
@@ -101,40 +104,50 @@ def test_free_user_flow(env):
     assert len(c.get("/api/jobs").json()) >= 3
 
 
-def test_paid_user_flow(env):
+def test_every_action_costs_its_coins(env):
     c = env.c
-    plans.add_pass(db.connect(), env.uid, "max")
+    conn = db.connect()
+    coins.grant(conn, env.uid, 1000, "purchase", 365)
+    start = coins.balance(conn, env.uid)
     j = save(c, 1)["job"]["id"]
-    assert c.post(f"/api/jobs/{j}/score").json()["score"] == 77
     for path in ("resume", "email", "cover-letter", "interview-prep"):
         assert c.post(f"/api/jobs/{j}/{path}").status_code == 200, path
     found = c.post(f"/api/jobs/{j}/people")
     assert found.status_code == 200 and "recruiters" in found.json()["result"]
+    assert c.post(f"/api/jobs/{j}/people").status_code == 200           # saved results: no coins
     note = c.post(f"/api/jobs/{j}/linkedin-note", json={"name": "Priya Sharma", "headline": "Technical Recruiter"})
     assert note.status_code == 200 and note.json()["note"]
     cfg = c.get("/api/config").json()
     cfg["profile"]["colleges"] = ["IIT Delhi"]
     c.put("/api/config", json=cfg)
     assert c.post(f"/api/jobs/{j}/warm").status_code == 200
-    u = plans.usage(db.connect(), env.uid)
-    assert u["applications"]["used"] == 1 and u["practice"]["used"] == 1 and u["recruiter"]["used"] >= 1
+    r = coins.config(db.connect())["rates"]
+    spent = sum(r[k] for k in ("score", "resume", "email", "cover_letter", "interview_prep", "people",
+                               "linkedin_note", "warm"))
+    assert coins.balance(db.connect(), env.uid) == start - spent
+    hist = c.get("/api/billing").json()["history"]
+    assert {h["kind"] for h in hist} >= {"score", "resume", "email", "people", "signup", "purchase"}
 
 
-def test_a_failed_ai_call_doesnt_use_the_plan(env, monkeypatch):
-    """A broken AI key or a network error must not cost the user a score or an application."""
+def test_a_failed_ai_call_gives_the_coins_back(env, monkeypatch):
+    """A broken AI key or a network error must not cost the user coins."""
     from agent.llm import LLMError
 
     def broken(*a, **k):
         raise LLMError("The AI service isn't working right now (its key was rejected).")
 
+    conn = db.connect()
+    before = coins.balance(conn, env.uid)
     monkeypatch.setattr(api, "score_job", broken)
     first = save(env.c, 1)
     assert not first["scored"] and "isn't working" in first["note"]
     conn = db.connect()
-    assert plans.usage(conn, env.uid)["score"]["used_today"] == 0           # free score still there
+    assert coins.balance(conn, env.uid) == before                           # coins back
     assert conn.execute("SELECT COUNT(*) FROM usage WHERE kind = 'score_failed'").fetchone()[0] == 1  # cost kept
 
     monkeypatch.setattr(api, "tailor_resume", broken)
     j = first["job"]["id"]
     assert env.c.post(f"/api/jobs/{j}/resume").status_code == 400
-    assert plans.usage(db.connect(), env.uid)["applications"]["used"] == 0  # free application still there
+    assert coins.balance(db.connect(), env.uid) == before
+    kinds = [h["kind"] for h in env.c.get("/api/billing").json()["history"]]
+    assert kinds.count("refund") == 2

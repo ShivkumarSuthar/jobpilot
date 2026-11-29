@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "ApplyAlter: Save, Tailor & Apply",
-  "version": "3.0.1",
+  "name": "ApplyAlter: Save, Tailor and Apply",
+  "version": "3.0.2",
   "description": "Save jobs from LinkedIn, Naukri, Indeed or any career page, see your fit, tailor your resume, find recruiters, prep for interviews.",
   "minimum_chrome_version": "120",
   "permissions": [

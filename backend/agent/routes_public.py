@@ -6,7 +6,7 @@ import json
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
-from . import account, billing, funnel, plans, platform_settings
+from . import account, billing, coins, funnel, platform_settings
 from .deps import current_user, get_conn
 
 router = APIRouter()
@@ -27,7 +27,7 @@ def export_account(uid: int = Depends(current_user), conn=Depends(get_conn)):
 def legal_info(conn=Depends(get_conn)):
     """Who runs this site, for the Privacy, Terms, Contact and Refund pages (no login needed)."""
     st = platform_settings.settings(conn)
-    plans.refresh(conn)
+    cfg = coins.config(conn)
     return {
         "operator_name": st.get("operator_name") or "",
         "contact_email": st.get("contact_email") or "",
@@ -35,14 +35,15 @@ def legal_info(conn=Depends(get_conn)):
         "operator_phone": st.get("operator_phone") or "",
         "billing": {
             "enabled": billing.enabled(st, platform_settings.keys(conn)),
-            "plans": [{"code": p.code, "name": p.name, "price_inr": p.price_inr, "days": p.days,
-                       "score_per_day": p.score_per_day, "applications": p.applications, "practice": p.practice,
-                       "recruiter": p.recruiter, "min_passes": p.min_passes,
-                       "jobs_per_day": p.jobs_per_day}
-                      for p in (plans.PLANS[c] for c in ("free",) + plans.PAID)],
-            "packs": [{"code": k.code, "name": k.name, "price_inr": k.price_inr} for k in plans.PACKS.values()],
-            "refund_hours": plans.REFUND_HOURS,
-            "refund_max_use_pct": int(plans.REFUND_MAX_USE * 100),
+            "packs": [{"code": k.code, "name": k.name, "price_inr": k.price_inr, "coins": k.coins}
+                      for k in cfg["packs"].values()],
+            "rates": cfg["rates"],
+            "labels": {k: coins.LABELS[k] for k in cfg["rates"]},
+            "signup_coins": cfg["signup_coins"],
+            "signup_days": cfg["signup_days"],
+            "purchase_days": cfg["purchase_days"],
+            "refund_hours": coins.REFUND_HOURS,
+            "refund_max_use_pct": int(coins.REFUND_MAX_USE * 100),
         },
     }
 

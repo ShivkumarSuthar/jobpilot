@@ -12,15 +12,19 @@ type Info = {
   operator_phone?: string;
   billing?: {
     enabled: boolean;
-    plans: { code: string; name: string; price_inr: number; days: number; min_passes: number }[];
-    packs: { code: string; name: string; price_inr: number }[];
+    packs: { code: string; name: string; price_inr: number; coins: number }[];
+    rates: Record<string, number>;
+    labels: Record<string, string>;
+    signup_coins: number;
+    signup_days: number;
+    purchase_days: number;
     refund_hours: number;
     refund_max_use_pct: number;
   };
 };
 const InfoCtx = createContext<Info>({ operator_name: "", contact_email: "" });
 
-/** Site details for client components inside a legal page (operator, contact, paid plan). */
+/** Site details for client components inside a legal page (operator, contact, coin packs). */
 export function useLegalInfo(): Info {
   return useContext(InfoCtx);
 }

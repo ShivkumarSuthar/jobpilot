@@ -24,7 +24,7 @@ DEFAULTS: dict = {
     "default_kit_limit": 5,          # application kits per user per day on the platform key
     "ai_provider": "claude",
     "scoring_model": "claude-haiku-5-5",
-    "writing_model": "claude-sonnet-5-5",
+    "writing_model": "claude-haiku-5-5",
     "gemini_scoring_model": "",
     "gemini_writing_model": "",
     "max_jobs_to_score_per_run": 15,  # AI scores per run, for every user

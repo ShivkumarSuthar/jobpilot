@@ -111,9 +111,10 @@ CREATE TABLE IF NOT EXISTS payments (
     status       TEXT NOT NULL,          -- created / paid / partially_refunded / refunded
     created_at   TEXT NOT NULL,
     paid_at      TEXT,
-    item         TEXT,                   -- plan code (base/max/sprint/month) or pack code (agent/plans.py)
-    replaces_pass INTEGER,               -- upgrade: the pass this one replaces
-    pass_id      INTEGER                 -- pack: the pass it is added to
+    item         TEXT,                   -- coin pack code (agent/coins.py); older rows: a plan or pack code
+    replaces_pass INTEGER,               -- (old plans) upgrade: the pass this one replaces
+    pass_id      INTEGER,                -- (old plans) pack: the pass it is added to
+    coins        INTEGER                 -- coin pack: the coins this order gives (fixed when the order is made)
 );
 
 -- Paid (or admin-given) passes: plan + dates. See agent/plans.py.
@@ -156,6 +157,37 @@ CREATE TABLE IF NOT EXISTS pass_packs (
     amount_paise INTEGER NOT NULL DEFAULT 0,
     created_at   TEXT NOT NULL
 );
+
+-- Coins (agent/coins.py). A lot is one batch of coins with its own expiry: the signup gift, a purchase, an
+-- admin gift. Spending takes from the lot that expires first.
+CREATE TABLE IF NOT EXISTS coin_lots (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    source       TEXT NOT NULL,          -- signup / purchase / admin
+    coins        INTEGER NOT NULL,
+    remaining    INTEGER NOT NULL,
+    expires_at   TEXT NOT NULL,
+    order_id     TEXT,                   -- purchase: the Razorpay order
+    note         TEXT,
+    created_at   TEXT NOT NULL,
+    reminded_at  TEXT                    -- "your coins expire soon" email sent
+);
+CREATE INDEX IF NOT EXISTS idx_coin_lots_user ON coin_lots(user_id, expires_at);
+
+-- Every coin movement, for the Account page: + added (signup, purchase, admin, refund of a failed AI call),
+-- - spent (one row per AI action) or revoked (a refunded purchase).
+CREATE TABLE IF NOT EXISTS coin_ledger (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    delta        INTEGER NOT NULL,
+    kind         TEXT NOT NULL,          -- signup / purchase / admin / refund / revoked / an AI action (score, resume...)
+    job_id       INTEGER,
+    lots         TEXT,                   -- spend: JSON [[lot_id, coins], ...] so a refund goes back to the same lots
+    refunded     INTEGER NOT NULL DEFAULT 0,
+    note         TEXT,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_coin_ledger_user ON coin_ledger(user_id, id);
 
 -- Job-alert emails received at a user's forwarding address (agent/alerts.py): last few, for the setup screen.
 CREATE TABLE IF NOT EXISTS alert_inbox (
@@ -389,7 +421,7 @@ def _migrate(conn) -> None:
     if gcols and "job_id" not in gcols:
         conn.execute("ALTER TABLE usage ADD COLUMN job_id INTEGER")
     paycols = {r[1] for r in conn.execute("PRAGMA table_info(payments)")}
-    for col in ("item", "replaces_pass", "pass_id"):
+    for col in ("item", "replaces_pass", "pass_id", "coins"):
         if paycols and col not in paycols:
             conn.execute(f"ALTER TABLE payments ADD COLUMN {col} {'TEXT' if col == 'item' else 'INTEGER'}")
     passcols = {r[1] for r in conn.execute("PRAGMA table_info(passes)")}
@@ -445,7 +477,7 @@ def user_by_id(conn, user_id: int):
 
 def update_user(conn, user_id: int, **fields) -> None:
     allowed = {"role", "disabled", "run_limit", "kit_limit", "email_verified", "session_epoch",
-               "last_seen_at", "password_hash", "plan_chosen"}
+               "last_seen_at", "password_hash", "plan_chosen", "name"}
     bad = set(fields) - allowed
     if bad:
         raise ValueError(f"Unknown user fields: {bad}")

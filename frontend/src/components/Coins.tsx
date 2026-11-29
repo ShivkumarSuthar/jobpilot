@@ -1,0 +1,314 @@
+"use client";
+
+import { Coins as CoinsIcon, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { api, COINS_EVENT } from "@/lib/api";
+import type { BillingStatus, CoinKind, CoinMove, CoinPack, CoinSummary } from "@/lib/types";
+import { useToast } from "./Toast";
+import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "./ui";
+
+/* Coins (backend agent/coins.py): the balance, coin packs bought once through Razorpay Checkout (UPI, card,
+   netbanking; nothing renews), what each AI action costs, and where the coins went. */
+
+type RazorpayResponse = { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
+declare global {
+  interface Window {
+    Razorpay?: new (opts: Record<string, unknown>) => { open: () => void; on: (e: string, cb: (r: unknown) => void) => void };
+  }
+}
+
+function loadCheckout(): Promise<void> {
+  if (window.Razorpay) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://checkout.razorpay.com/v1/checkout.js";
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error("Couldn't load the payment window. Check your connection and try again."));
+    document.body.appendChild(s);
+  });
+}
+
+export const POPULAR_PACK = "c199";
+export const fmtDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const fmtWhen = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+/** Order the actions for the price list: cheapest first, then by name. */
+const ORDER: CoinKind[] = ["score", "email", "linkedin_note", "social_post", "cover_letter", "resume_review", "resume",
+  "kit", "interview_prep", "people", "warm", "mock_interview"];
+
+/** Load coins + payments, and buy a coin pack with Razorpay Checkout. */
+export function useCheckout() {
+  const [b, setB] = useState<BillingStatus | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+
+  const reload = useCallback(() => api.billing().then(setB).catch((e) => setError(e.message)), []);
+  useEffect(() => {
+    reload();
+    window.addEventListener(COINS_EVENT, reload);
+    return () => window.removeEventListener(COINS_EVENT, reload);
+  }, [reload]);
+
+  async function buy(item: string) {
+    setBusy(item);
+    setError(null);
+    try {
+      await loadCheckout();
+      const order = await api.billingOrder(item);
+      const rzp = new window.Razorpay!({
+        key: order.key_id,
+        order_id: order.order_id,
+        amount: order.amount,
+        currency: order.currency,
+        name: "ApplyAlter",
+        description: order.label,
+        prefill: { name: order.name, email: order.email },
+        theme: { color: "#0a0a0a" },
+        handler: async (resp: RazorpayResponse) => {
+          try {
+            setB(await api.billingVerify(resp));
+            window.dispatchEvent(new Event(COINS_EVENT));
+            toast(`Payment received. ${order.coins.toLocaleString("en-IN")} coins added.`);
+          } catch (e) {
+            setError(e instanceof Error ? e.message : "Couldn't confirm the payment");
+          } finally {
+            setBusy(null);
+          }
+        },
+        modal: { ondismiss: () => setBusy(null) },
+      });
+      rzp.on("payment.failed", () => {
+        setError("The payment didn't go through. No money was taken; try again or use another method.");
+        setBusy(null);
+      });
+      rzp.open();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't start the payment");
+      setBusy(null);
+    }
+  }
+
+  return { b, busy, error, buy, reload };
+}
+
+/** Shown while the admin hasn't switched payments on: packs are visible but can't be bought yet. */
+export function SoonNote() {
+  return (
+    <div className="mb-2 rounded-xl border border-foreground px-4 py-3 text-sm">
+      <b>Buying coins opens soon.</b> Until then you can use your free coins. Need more right now?{" "}
+      <Link href="/contact" className="font-medium underline">
+        Contact us
+      </Link>
+      .
+    </div>
+  );
+}
+
+/** How many full job applications (score + tailored resume + cover letter + email) a number of coins covers. */
+export function applicationsFor(coins: number, rates: Record<CoinKind, number>) {
+  const one = rates.score + rates.resume + rates.cover_letter + rates.email;
+  return one > 0 ? Math.floor(coins / one) : 0;
+}
+
+function PackTile({ p, rates, enabled, busy, onBuy }: { p: CoinPack; rates: Record<CoinKind, number>; enabled: boolean; busy: boolean; onBuy: () => void }) {
+  const popular = p.code === POPULAR_PACK;
+  const apps = applicationsFor(p.coins, rates);
+  return (
+    <div
+      className={`relative flex flex-col rounded-2xl p-5 ${
+        popular ? "border-2 border-foreground bg-surface shadow-[var(--shadow-lg)]" : "border border-border bg-surface"
+      }`}
+    >
+      {popular && (
+        <span className="absolute -top-3 left-5 inline-flex items-center gap-1 rounded-full bg-foreground px-3 py-1 text-[11px] font-semibold text-background">
+          <Sparkles className="h-3 w-3" /> Most popular
+        </span>
+      )}
+      <h3 className="text-base font-semibold">{p.name}</h3>
+      <div className="mt-3 flex items-baseline gap-1.5">
+        <span className="text-3xl font-semibold tracking-tight">₹{p.price_inr.toLocaleString("en-IN")}</span>
+      </div>
+      <p className="mt-1 flex items-center gap-1.5 text-sm font-medium">
+        <CoinsIcon className="h-4 w-4" /> {p.coins.toLocaleString("en-IN")} coins
+      </p>
+      <p className="mt-1 text-xs text-muted">
+        About {apps} full applications (tailored resume + cover letter + email) · ₹{(p.price_inr / p.coins).toFixed(2)} a coin
+      </p>
+      <div className="mt-5 flex-1" />
+      <Button variant={popular ? "primary" : "secondary"} className="w-full" loading={busy} disabled={!enabled} onClick={onBuy}>
+        {enabled ? `Buy ${p.coins.toLocaleString("en-IN")} coins` : "Opens soon"}
+      </Button>
+    </div>
+  );
+}
+
+/** Every coin pack side by side. */
+export function PackGrid({ b, busy, buy }: { b: BillingStatus; busy: string | null; buy: (item: string) => void }) {
+  return (
+    <div className="grid gap-4 pt-3 sm:grid-cols-3">
+      {b.packs.map((p) => (
+        <PackTile key={p.code} p={p} rates={b.coins.rates} enabled={b.enabled} busy={busy === p.code} onBuy={() => buy(p.code)} />
+      ))}
+    </div>
+  );
+}
+
+/** What each AI action costs. Everything not listed (search, tracker, follow-ups, saved results) is free. */
+export function RatesList({ c }: { c: Pick<CoinSummary, "rates" | "labels"> }) {
+  const kinds = ORDER.filter((k) => k in c.rates);
+  return (
+    <ul className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+      {kinds.map((k) => (
+        <li key={k} className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5">
+          <span>{c.labels[k]}</span>
+          <span className="font-semibold tabular-nums">
+            {c.rates[k]} coin{c.rates[k] === 1 ? "" : "s"}
+          </span>
+        </li>
+      ))}
+      <li className="flex items-center justify-between gap-3 py-1.5 text-muted sm:col-span-2">
+        <span>Job search, tracker, follow-ups, saved recruiters, scam check, extension</span>
+        <span className="font-semibold">Free</span>
+      </li>
+    </ul>
+  );
+}
+
+/** The balance, what expires soon, and the batches of coins by expiry. */
+export function BalanceCard({ b }: { b: BillingStatus }) {
+  const c = b.coins;
+  if (c.admin) return <p className="text-sm text-muted">You&apos;re an admin: AI actions don&apos;t cost you coins.</p>;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
+        <div>
+          <p className="text-xs text-muted">Balance</p>
+          <p className="flex items-center gap-2 text-4xl font-semibold tracking-tight tabular-nums">
+            <CoinsIcon className="h-8 w-8" /> {c.balance.toLocaleString("en-IN")}
+          </p>
+        </div>
+        <p className="pb-1 text-sm text-muted">
+          About {applicationsFor(c.balance, c.rates)} full applications
+          {c.expiring_soon > 0 && c.expiring_at && (
+            <>
+              {" · "}
+              <b className="text-foreground">
+                {c.expiring_soon} expire on {fmtDay(c.expiring_at)}
+              </b>
+            </>
+          )}
+        </p>
+      </div>
+      {b.lots.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[420px] text-sm">
+            <thead>
+              <tr className="text-left text-xs text-muted">
+                <th className="py-1.5 font-medium">Coins</th>
+                <th className="py-1.5 font-medium">From</th>
+                <th className="py-1.5 text-right font-medium">Valid until</th>
+              </tr>
+            </thead>
+            <tbody>
+              {b.lots.map((l) => (
+                <tr key={l.id} className="border-t border-border">
+                  <td className="py-1.5 tabular-nums">
+                    {l.remaining.toLocaleString("en-IN")} <span className="text-muted">of {l.coins.toLocaleString("en-IN")}</span>
+                  </td>
+                  <td className="py-1.5">{{ signup: "Welcome coins", purchase: "Bought", admin: "From ApplyAlter" }[l.source]}</td>
+                  <td className="py-1.5 text-right">{fmtDay(l.expires_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-1.5 text-xs text-muted">Coins that expire first are used first.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Where the coins went (and came from). */
+export function CoinHistory({ rows }: { rows: CoinMove[] }) {
+  if (!rows.length) return <p className="text-sm text-muted">Nothing yet.</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[480px] text-sm">
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} className="border-t border-border first:border-t-0">
+              <td className="py-2 pr-3 text-xs text-muted whitespace-nowrap">{fmtWhen(r.created_at)}</td>
+              <td className="py-2 pr-3">
+                <span className={r.refunded ? "line-through text-muted" : ""}>{r.label}</span>
+                {r.job_id && r.job_title && (
+                  <Link href={`/jobs/${r.job_id}`} className="ml-1.5 text-xs text-muted underline">
+                    {r.job_title}
+                    {r.job_company ? `, ${r.job_company}` : ""}
+                  </Link>
+                )}
+                {r.refunded && <span className="ml-1.5 text-xs text-muted">(returned)</span>}
+              </td>
+              <td className={`py-2 text-right font-semibold tabular-nums ${r.delta > 0 ? "" : "text-muted"}`}>
+                {r.delta > 0 ? `+${r.delta}` : r.delta}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** The whole coins section: balance, packs, prices, history. Used on the Account page. */
+export function CoinsSection() {
+  const { b, busy, error, buy } = useCheckout();
+  if (!b) return <Skeleton className="h-96 !rounded-2xl" />;
+  return (
+    <div className="space-y-6">
+      <Card>
+        <SectionTitle icon={<CoinsIcon className="h-4 w-4" />}>Your coins</SectionTitle>
+        <BalanceCard b={b} />
+      </Card>
+
+      {!b.coins.admin && (
+        <div id="buy">
+          <h2 className="text-[15px] font-semibold">Buy coins</h2>
+          <p className="mt-1 text-sm text-muted">
+            One payment by UPI, card or netbanking. Nothing renews. Bought coins stay valid for {Math.round(b.purchase_days / 30) >= 12 ? `${Math.round(b.purchase_days / 365)} year${b.purchase_days >= 730 ? "s" : ""}` : `${b.purchase_days} days`}.
+          </p>
+          {!b.enabled && (
+            <div className="mt-3">
+              <SoonNote />
+            </div>
+          )}
+          <PackGrid b={b} busy={busy} buy={buy} />
+          <p className="mt-4 text-xs text-muted">
+            Refund within {b.refund_hours} hours if you used less than {b.refund_max_use_pct}% of the coins you bought.{" "}
+            <Link href="/refund-policy" className="underline">
+              Refund policy
+            </Link>{" "}
+            ·{" "}
+            <Link href="/terms" className="underline">
+              Terms
+            </Link>
+          </p>
+          <ErrorBox message={error} />
+        </div>
+      )}
+
+      <Card>
+        <SectionTitle>What each AI action costs</SectionTitle>
+        <RatesList c={b.coins} />
+        <p className="mt-3 text-xs text-muted">If an AI action fails, its coins come back automatically.</p>
+      </Card>
+
+      <Card>
+        <SectionTitle>Coin history</SectionTitle>
+        <CoinHistory rows={b.history} />
+      </Card>
+    </div>
+  );
+}

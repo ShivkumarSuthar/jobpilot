@@ -49,8 +49,9 @@ def test_legal_info_is_public_and_validated(client):  # noqa: F811
     assert (info["operator_name"], info["contact_email"]) == ("", "")
     b = info["billing"]
     assert b["enabled"] is False and (b["refund_hours"], b["refund_max_use_pct"]) == (24, 10)
-    assert [(p["code"], p["price_inr"], p["days"]) for p in b["plans"]] == [
-        ("free", 0, 0), ("base", 199, 7), ("max", 349, 7), ("sprint", 599, 14), ("month", 999, 30)]
+    assert [(p["code"], p["price_inr"], p["coins"]) for p in b["packs"]] == [
+        ("c99", 99, 450), ("c199", 199, 1000), ("c499", 499, 2700)]
+    assert b["rates"]["score"] == 1 and b["signup_coins"] == 100 and b["purchase_days"] == 365
     conn = db.connect()
     platform_settings.save_settings(conn, {"operator_name": "Asha Labs", "contact_email": "privacy@asha.in"})
     assert client.get("/api/public/legal").json()["contact_email"] == "privacy@asha.in"
@@ -69,3 +70,21 @@ def test_old_user_keys_are_wiped_on_startup(client):  # noqa: F811
     db.reset_ready()
     row = db.connect().execute("SELECT anthropic_key, gemini_key FROM user_settings").fetchone()
     assert tuple(row) == (None, None)
+
+
+def test_change_name_and_password(client):  # noqa: F811
+    me = client.post("/api/auth/signup", json={"name": "Asha", "email": "asha2@x.com", "password": "password123"})
+    assert me.status_code == 200
+    assert client.patch("/api/account/profile", json={"name": "  Asha   Rao "}).json()["name"] == "Asha Rao"
+    assert client.patch("/api/account/profile", json={"name": "  "}).status_code == 400
+    bad = client.post("/api/account/password", json={"current_password": "wrong-one", "new_password": "newpass123"})
+    assert bad.status_code == 400 and "current password" in bad.json()["detail"]
+    assert client.post("/api/account/password", json={"current_password": "password123", "new_password": "short"}).status_code == 400
+    ok = client.post("/api/account/password", json={"current_password": "password123", "new_password": "newpass123"})
+    assert ok.status_code == 200
+    assert client.get("/api/auth/me").status_code == 200                      # this device stays logged in
+    from fastapi.testclient import TestClient
+    from agent import api
+    other = TestClient(api.app)
+    assert other.post("/api/auth/login", json={"email": "asha2@x.com", "password": "password123"}).status_code == 401
+    assert other.post("/api/auth/login", json={"email": "asha2@x.com", "password": "newpass123"}).status_code == 200

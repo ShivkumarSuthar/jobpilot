@@ -6,7 +6,7 @@ import type {
   AdminUsersPage,
   Announcement,
   AuditRow,
-  PlansConfig,
+  CoinConfig,
   SourcesStatus,
   AlertImportResult,
   AlertSettings,
@@ -22,7 +22,6 @@ import type {
   LiveCheck,
   JobStatus,
   PeopleResponse,
-  PlanCode,
   PlatformKeyName,
   PlatformKeyStatus,
   PlatformSettings,
@@ -44,8 +43,12 @@ import type {
   WarmResponse,
 } from "./types";
 
-/** Fired (with the message as detail) when the backend says a plan is needed. */
+/** Fired (with the message as detail) when the backend says there are not enough coins (HTTP 402). */
 export const UPGRADE_EVENT = "applyalter:upgrade";
+/** Fired after anything that may change the coin balance (an AI action, a purchase): the balance in the nav refreshes. */
+export const COINS_EVENT = "applyalter:coins";
+/** Requests that may spend coins: every POST/PUT under /jobs/, plus resume review and social posts. */
+const SPENDS = /^\/(jobs\/|resume\/review|social\/post)/;
 
 export class ApiError extends Error {
   constructor(
@@ -91,11 +94,15 @@ async function request<T>(path: string, init?: RequestInit, opts: { redirectOn40
     } catch {
       /* non-JSON error body */
     }
-    // 402 = the user's plan doesn't include this (or it is used up): offer the plans (components/UpgradeModal).
+    // 402 = not enough coins for this AI action: offer coin packs (components/UpgradeModal).
     if (res.status === 402 && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(UPGRADE_EVENT, { detail: message }));
     }
     throw new ApiError(message, res.status);
+  }
+  const method = (init?.method || "GET").toUpperCase();
+  if (method !== "GET" && SPENDS.test(path) && typeof window !== "undefined") {
+    window.setTimeout(() => window.dispatchEvent(new Event(COINS_EVENT)), 0);
   }
   return res.json() as Promise<T>;
 }
@@ -117,7 +124,6 @@ export const api = {
   verifyEmail: (token: string) =>
     request<{ ok: boolean; email: string }>("/auth/verify", json("POST", { token }), { redirectOn401: false }),
   resendVerification: () => request<{ ok: boolean; message: string }>("/auth/resend-verification", { method: "POST" }),
-  chooseFree: () => request<User>("/account/choose-free", { method: "POST" }),
 
   // dashboard + jobs
   stats: () => request<Stats>("/stats"),
@@ -152,8 +158,8 @@ export const api = {
       amount: number;
       currency: string;
       key_id: string;
-      days: number;
       item: string;
+      coins: number;
       label: string;
       name: string;
       email: string;
@@ -198,6 +204,9 @@ export const api = {
     },
   ) => request<MockStepResponse>(`/jobs/${id}/mock-interview`, json("POST", body)),
   deleteAccount: (password: string) => request<{ ok: boolean }>("/account/delete", json("POST", { password })),
+  updateProfile: (name: string) => request<User>("/account/profile", json("PATCH", { name })),
+  changePassword: (current_password: string, new_password: string) =>
+    request<User>("/account/password", json("POST", { current_password, new_password })),
   legalInfo: () =>
     request<{
       operator_name: string;
@@ -206,8 +215,12 @@ export const api = {
       operator_phone?: string;
       billing?: {
         enabled: boolean;
-        plans: { code: string; name: string; price_inr: number; days: number; min_passes: number }[];
-        packs: { code: string; name: string; price_inr: number }[];
+        packs: { code: string; name: string; price_inr: number; coins: number }[];
+        rates: Record<string, number>;
+        labels: Record<string, string>;
+        signup_coins: number;
+        signup_days: number;
+        purchase_days: number;
         refund_hours: number;
         refund_max_use_pct: number;
       };
@@ -278,15 +291,19 @@ export const api = {
       request<{ ok: boolean; email_configured: boolean }>(`/admin/users/${id}/reset-password`, { method: "POST" }),
     deleteUser: (id: number, confirm_email: string) =>
       request<{ ok: boolean }>(`/admin/users/${id}`, json("DELETE", { confirm_email })),
-    endPass: (id: number) => request<{ ok: boolean }>(`/admin/passes/${id}/end`, { method: "POST" }),
-    extendPass: (id: number, days: number) =>
-      request<{ ok: boolean; ends_at: string }>(`/admin/passes/${id}/extend`, json("POST", { days })),
     markRefunded: (orderId: string) =>
       request<{ ok: boolean }>(`/admin/payments/${encodeURIComponent(orderId)}/refunded`, { method: "POST" }),
     revenue: (days = 30) => request<AdminRevenue>(`/admin/revenue?days=${days}`),
-    plans: () => request<PlansConfig>("/admin/plans"),
-    savePlans: (patch: { plans?: Record<string, Record<string, number>>; packs?: Record<string, Record<string, number>> }) =>
-      request<PlansConfig>("/admin/plans", json("PUT", patch)),
+    grantCoins: (id: number, coins: number, days: number, note: string) =>
+      request<{ ok: boolean; balance: number }>(`/admin/users/${id}/coins`, json("POST", { coins, days, note })),
+    coins: () => request<CoinConfig>("/admin/coins"),
+    saveCoins: (patch: {
+      rates?: Record<string, number>;
+      packs?: Record<string, { price_inr?: number; coins?: number }>;
+      signup_coins?: number;
+      signup_days?: number;
+      purchase_days?: number;
+    }) => request<CoinConfig>("/admin/coins", json("PUT", patch)),
     audit: (limit = 100) => request<AuditRow[]>(`/admin/audit?limit=${limit}`),
     announce: (body: {
       text: string;
@@ -320,8 +337,6 @@ export const api = {
     postedJobs: () => request<PostedJob[]>("/admin/jobs"),
     errors: () => request<AppErrorRow[]>("/admin/errors"),
     payments: (status = "") => request<AdminPayments>(`/admin/payments${status ? `?status=${status}` : ""}`),
-    grantPlan: (id: number, plan: Exclude<PlanCode, "free">) =>
-      request<{ plan: PlanCode; starts_at: string; ends_at: string }>(`/admin/users/${id}/plan`, json("POST", { plan })),
     resolveError: (fp: string) => request<{ ok: boolean }>(`/admin/errors/${fp}`, { method: "DELETE" }),
     removePostedJob: (id: number) => request<{ removed_from_lists: number }>(`/admin/jobs/${id}`, { method: "DELETE" }),
     runDailyNow: () => request<{ ok: boolean }>("/admin/auto-run", { method: "POST" }),

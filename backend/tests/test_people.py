@@ -73,10 +73,12 @@ def test_people_api_cache_and_limits(client, monkeypatch):  # noqa: F811
     assert b.post(f"/api/jobs/{ids['b@x.com']}/people").status_code == 400
 
     platform_settings.set_key(conn, "serper_key", "test-key")
-    assert b.post(f"/api/jobs/{ids['b@x.com']}/people").status_code == 402  # free plan: recruiter search is paid
-    from agent import plans
+    from agent import coins
     uid_b = db.user_by_email(conn, "b@x.com")["id"]
-    plans.add_pass(conn, uid_b, "base")
+    conn.execute("UPDATE coin_lots SET remaining = 0 WHERE user_id = ?", (uid_b,))  # welcome coins used up
+    conn.commit()
+    assert b.post(f"/api/jobs/{ids['b@x.com']}/people").status_code == 402  # recruiter search costs coins
+    coins.grant(conn, uid_b, coins.rate(conn, "people"), "admin", 30)       # exactly one search
     r = b.post(f"/api/jobs/{ids['b@x.com']}/people")
     assert r.status_code == 200, r.text
     res = r.json()["result"]
@@ -85,14 +87,13 @@ def test_people_api_cache_and_limits(client, monkeypatch):  # noqa: F811
     assert 'site:linkedin.com/in "Stripe"' in calls[0]
     assert "engineering manager" in calls[1]
 
-    # Another user, same company: served from the shared cache, no new search (and free, even without a plan).
+    # Another user, same company: served from the shared cache, no new search (and free: no coins taken).
     r = a.post(f"/api/jobs/{ids['a@x.com']}/people").json()
     assert r["result"]["searches"] == 0 and len(calls) == 2
     assert a.get(f"/api/jobs/{ids['a@x.com']}/people").json()["result"]["recruiters"]
 
-    # The plan's recruiter searches (Base: 7) count new companies only.
-    for i in range(6):
-        db.record_usage(conn, uid_b, "people", "platform", job_id=1000 + i)
+    # Only new companies cost coins: b has none left.
+    assert coins.balance(conn, uid_b) == 0
     other = db.insert_job(conn, uid_b, Job("lever", "acme-1", "Designer", "acme", "Remote", "u", "x"), [])
     assert b.post(f"/api/jobs/{other}/people").status_code == 402
     assert b.post(f"/api/jobs/{ids['b@x.com']}/people").status_code == 200  # cached company still free

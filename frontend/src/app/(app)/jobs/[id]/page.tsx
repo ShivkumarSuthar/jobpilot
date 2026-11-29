@@ -43,8 +43,9 @@ import {
   Skeleton,
   StatusBadge,
 } from "@/components/ui";
-import { api } from "@/lib/api";
-import { STATUSES, type HrEmail, type Job, type JobStatus, type Limits, type LiveCheck, type TailoredResume } from "@/lib/types";
+import { api, COINS_EVENT } from "@/lib/api";
+import { STATUSES, type HrEmail, type Job, type JobStatus, type CoinSummary, type LiveCheck, type TailoredResume } from "@/lib/types";
+import { SafeSection } from "@/components/SafeSection";
 
 type DocKind = "resume" | "cover" | "email";
 type Tab = DocKind | "kit" | "overview" | "interview";
@@ -203,7 +204,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
             </a>
           </div>
         </div>
-        <StillOpen job={job} />
+        <SafeSection name="Still open check"><StillOpen job={job} /></SafeSection>
         {(job.trust?.level === "scam" || job.trust?.level === "ghost") && (
           <div
             className={`mt-5 flex items-start gap-3 rounded-xl px-4 py-3 text-sm ${
@@ -224,7 +225,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         {/* the match score first on phones (on desktop it is in the sidebar) */}
         <div className="lg:hidden">
-          <ScoreCard job={job} onScored={setJob} />
+          <SafeSection name="Match score"><ScoreCard job={job} onScored={setJob} /></SafeSection>
         </div>
         {/* main */}
         <Card padded={false} className="overflow-hidden">
@@ -274,7 +275,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                     <p className="text-xs text-muted">
                       Rewrite your resume for this role&apos;s keywords, or find recruiters &amp; alumni to message.
                     </p>
-                    <PlanHint used={!!(job.tailored_resume || job.hr_email || job.cover_letter || job.kit)} />
+                    <CoinHint />
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {(!job.tailored_resume || !job.hr_email) && (
@@ -311,48 +312,56 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 </div>
               </div>
             ) : tab === "resume" ? (
-              <JobResumePanel
-                jobId={jobId}
-                resume={job.tailored_resume ?? null}
-                creating={creating === "resume"}
-                onCreate={() => createDoc("resume")}
-                costNote={costNote}
-                onSaved={(r) => setJob((j) => (j ? { ...j, tailored_resume: r } : j))}
-              />
+              <SafeSection name="Tailored resume">
+                <JobResumePanel
+                  jobId={jobId}
+                  resume={job.tailored_resume ?? null}
+                  creating={creating === "resume"}
+                  onCreate={() => createDoc("resume")}
+                  costNote={costNote}
+                  onSaved={(r) => setJob((j) => (j ? { ...j, tailored_resume: r } : j))}
+                />
+              </SafeSection>
             ) : tab === "cover" ? (
-              <CoverLetterPanel
-                jobId={jobId}
-                text={job.cover_letter ?? null}
-                creating={creating === "cover"}
-                onCreate={() => createDoc("cover")}
-                onSaved={(t) => setJob((j) => (j ? { ...j, cover_letter: t } : j))}
-              />
+              <SafeSection name="Cover letter">
+                <CoverLetterPanel
+                  jobId={jobId}
+                  text={job.cover_letter ?? null}
+                  creating={creating === "cover"}
+                  onCreate={() => createDoc("cover")}
+                  onSaved={(t) => setJob((j) => (j ? { ...j, cover_letter: t } : j))}
+                />
+              </SafeSection>
             ) : tab === "email" ? (
               <div className="space-y-8">
                 <div>
                   <SectionTitle icon={<Mail className="h-4 w-4" />}>Message to recruiter</SectionTitle>
-                  <MailPanel
-                    jobId={jobId}
-                    email={job.hr_email ?? null}
-                    defaultTo={hiringEmails(job.description)[0] ?? ""}
-                    creating={creating === "email"}
-                    onCreate={() => createDoc("email")}
-                    onSaved={(m) => setJob((j) => (j ? { ...j, hr_email: m } : j))}
-                  />
+                  <SafeSection name="Recruiter email">
+                    <MailPanel
+                      jobId={jobId}
+                      email={job.hr_email ?? null}
+                      defaultTo={hiringEmails(job.description)[0] ?? ""}
+                      creating={creating === "email"}
+                      onCreate={() => createDoc("email")}
+                      onSaved={(m) => setJob((j) => (j ? { ...j, hr_email: m } : j))}
+                    />
+                  </SafeSection>
                 </div>
                 <div className="border-t border-border pt-6">
                   <SectionTitle>Who to contact &amp; referrals</SectionTitle>
-                  <RecruiterCard job={job} />
+                  <SafeSection name="Recruiters"><RecruiterCard job={job} /></SafeSection>
                 </div>
               </div>
             ) : tab === "interview" ? (
-              <InterviewPrep
-                jobId={jobId}
-                initialPrep={job.interview_prep ?? null}
-                initialMockHistory={job.mock_history ?? []}
-                onPrepSaved={(p) => setJob((j) => (j ? { ...j, interview_prep: p } : j))}
-                onMockSaved={(m) => setJob((j) => (j ? { ...j, mock_history: m } : j))}
-              />
+              <SafeSection name="Interview prep">
+                <InterviewPrep
+                  jobId={jobId}
+                  initialPrep={job.interview_prep ?? null}
+                  initialMockHistory={job.mock_history ?? []}
+                  onPrepSaved={(p) => setJob((j) => (j ? { ...j, interview_prep: p } : j))}
+                  onMockSaved={(m) => setJob((j) => (j ? { ...j, mock_history: m } : j))}
+                />
+              </SafeSection>
             ) : job.kit ? (
               <article className="prose-kit text-sm">
                 <ReactMarkdown>{job.kit}</ReactMarkdown>
@@ -366,12 +375,12 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         {/* sidebar */}
         <aside className="space-y-6">
           <div className="hidden lg:block">
-            <ScoreCard job={job} onScored={setJob} />
+            <SafeSection name="Match score"><ScoreCard job={job} onScored={setJob} /></SafeSection>
           </div>
 
           <Card>
             <SectionTitle>Is this hiring real?</SectionTitle>
-            <TrustPanel job={job} onChange={setJob} />
+            <SafeSection name="Scam check"><TrustPanel job={job} onChange={setJob} /></SafeSection>
           </Card>
 
           <Card>
@@ -834,37 +843,29 @@ function ScoreCard({ job, onScored }: { job: Job; onScored: (j: Job) => void }) 
   );
 }
 
-/* What the user's plan has left for this job's documents. Free: says plainly that the first document uses the one
-   free application. `used` = this job already has a document (more for the same job are included). */
-function PlanHint({ used }: { used: boolean }) {
-  const [lim, setLim] = useState<Limits | null>(null);
+/* What the AI documents for this job cost, and the user's balance (backend agent/coins.py). */
+function CoinHint() {
+  const [c, setC] = useState<CoinSummary | null>(null);
   useEffect(() => {
-    api.stats().then((s) => setLim(s.limits)).catch(() => {});
+    const load = () => api.stats().then((s) => setC(s.coins)).catch(() => {});
+    load();
+    window.addEventListener(COINS_EVENT, load);
+    return () => window.removeEventListener(COINS_EVENT, load);
   }, []);
-  if (!lim || lim.admin) return null;
-  const apps = Math.max(0, lim.applications.limit - lim.applications.used);
-  const free = lim.plan.code === "free";
-  let text: React.ReactNode;
-  if (used) text = "This job already uses one application: more documents for it are included.";
-  else if (free && apps > 0)
-    text = (
-      <>
-        This uses your <b>1 free application</b> (tailored resume + cover letter + mail for this job).
-      </>
-    );
-  else if (free)
-    text = (
-      <>
-        Your free application is used.{" "}
-        <Link href="/settings#billing" className="font-medium underline">
-          See plans
-        </Link>{" "}
-        to apply to more jobs with AI.
-      </>
-    );
-  else
-    text = `${lim.plan.name}: ${apps} application${apps === 1 ? "" : "s"} left · ${Math.max(0, lim.practice.limit - lim.practice.used)} interview practice · ${Math.max(0, lim.recruiter.limit - lim.recruiter.used)} recruiter searches.`;
-  return <p className="mt-2 text-xs text-foreground/80">{text}</p>;
+  if (!c || c.admin) return null;
+  const r = c.rates;
+  const low = c.balance < r.resume + r.cover_letter + r.email;
+  return (
+    <p className="mt-2 text-xs text-foreground/80">
+      Tailored resume {r.resume} · cover letter {r.cover_letter} · email {r.email} coins. You have{" "}
+      <b>{c.balance.toLocaleString("en-IN")}</b>.{" "}
+      {low && (
+        <Link href="/account#coins" className="font-medium underline">
+          Get more coins
+        </Link>
+      )}
+    </p>
+  );
 }
 
 function ScoreNow({ jobId, onScored }: { jobId: number; onScored: (j: Job) => void }) {

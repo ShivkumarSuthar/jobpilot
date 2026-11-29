@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 import threading
 
-from . import account, curated, db, errors, mailer, plans, platform_settings, scheduler
+from . import account, coins, curated, db, errors, mailer, platform_settings, scheduler
 from .llm import USD_TO_INR
 from .deps import get_conn, require_admin
 from .llm import LLMError
@@ -72,7 +72,8 @@ def overview(_: int = Depends(require_admin), conn=Depends(get_conn)):
     }
 
 
-DOC_KINDS = plans.JOB_DOC_KINDS + plans.OTHER_DOC_KINDS + plans.PRACTICE_KINDS
+DOC_KINDS = ("kit", "resume", "cover_letter", "email", "linkedin_note", "resume_review", "social_post",
+             "interview_prep", "mock_interview")
 
 
 def setup_warnings(conn) -> list[str]:
@@ -98,14 +99,14 @@ def setup_warnings(conn) -> list[str]:
         pricey = [label for key, label in (("scoring_model", "scoring"), ("writing_model", "resumes and letters"))
                   if s.get(key) != cheap]
         if pricey:
-            out.append(f"The AI model for {' and '.join(pricey)} is not Haiku 5.5. Plan prices assume Haiku; other "
+            out.append(f"The AI model for {' and '.join(pricey)} is not Haiku 5.5. Coin prices assume Haiku; other "
                        "models cost 20-40x more per call. Change it under AI settings.")
     if s["billing_enabled"]:
         if not has_platform_ai:
             out.append("Payments are on but there is no platform AI key: paying users would get no AI.")
         if not keys.get("razorpay_webhook_secret"):
             out.append("Payments are on but the Razorpay webhook secret is not set (Plans & Payments): a user who "
-                       "closes the tab right after paying won't get their pass.")
+                       "closes the tab right after paying won't get their coins.")
         missing = [label for key, label in (("operator_name", "business name"), ("contact_email", "contact email"),
                                              ("operator_address", "address"), ("operator_phone", "phone"))
                    if not str(s.get(key) or "").strip()]
@@ -116,31 +117,29 @@ def setup_warnings(conn) -> list[str]:
 
 
 # ------------------------------------------------------------------ users
-_CUR_PLAN = """(SELECT p.{col} FROM passes p WHERE p.user_id = u.id AND p.status = 'active' AND p.starts_at <= :now
-                AND p.ends_at > :now ORDER BY p.starts_at DESC LIMIT 1)"""
+_BALANCE = """(SELECT COALESCE(SUM(l.remaining), 0) FROM coin_lots l WHERE l.user_id = u.id AND l.remaining > 0
+               AND l.expires_at > :now)"""
+_PAID = "EXISTS (SELECT 1 FROM coin_lots l WHERE l.user_id = u.id AND l.source = 'purchase')"
 
 
 @router.get("/users")
 def list_users(q: str = "", plan: str = "", status: str = "", limit: int = 50, offset: int = 0,
                _: int = Depends(require_admin), conn=Depends(get_conn)):
-    """Users, newest first. q: name or email; plan: free/base/max/sprint/month; status: paid/free/admin/
-    unverified/disabled. Returns {"users": [...], "total": n}."""
+    """Users, newest first. q: name or email; status: paid (ever bought coins) / free / admin / unverified /
+    disabled / no_coins. Returns {"users": [...], "total": n}. (`plan` is accepted for old links: paid/free.)"""
     today, month, now = db.today(), db.month_start(), _now()
     limit, offset = max(1, min(200, limit)), max(0, offset)
     where, args = ["1 = 1"], {"now": now, "today": today, "month": month}
     if q.strip():
         where.append("(u.email LIKE :q OR u.name LIKE :q)")
         args["q"] = f"%{q.strip()}%"
-    cur_plan = _CUR_PLAN.format(col="plan")
-    if plan == "free":
-        where.append(f"{cur_plan} IS NULL")
-    elif plan in plans.PAID:
-        where.append(f"{cur_plan} = :plan")
-        args["plan"] = plan
+    status = status or {"free": "free"}.get(plan, "paid" if plan else "")
     if status == "paid":
-        where.append(f"{cur_plan} IS NOT NULL")
+        where.append(_PAID)
     elif status == "free":
-        where.append(f"{cur_plan} IS NULL")
+        where.append(f"NOT {_PAID}")
+    elif status == "no_coins":
+        where.append(f"{_BALANCE} = 0")
     elif status == "admin":
         where.append("u.role = 'admin'")
     elif status == "unverified":
@@ -161,7 +160,9 @@ def list_users(q: str = "", plan: str = "", status: str = "", limit: int = 50, o
               (SELECT COALESCE(SUM(amount_paise), 0) FROM payments y
                  WHERE y.user_id = u.id AND y.status IN ('paid', 'partially_refunded')) AS paid_total_paise,
               (SELECT MAX(created_at) FROM usage g WHERE g.user_id = u.id) AS last_active,
-              {cur_plan} AS plan, {_CUR_PLAN.format(col="ends_at")} AS plan_ends_at
+              (SELECT COALESCE(-SUM(c.delta), 0) FROM coin_ledger c WHERE c.user_id = u.id AND c.delta < 0
+                 AND c.refunded = 0 AND c.kind != 'revoked' AND c.created_at >= :month) AS coins_spent_month,
+              {_BALANCE} AS coins, CASE WHEN {_PAID} THEN 1 ELSE 0 END AS paid
            FROM users u WHERE {w} ORDER BY u.id DESC LIMIT :limit OFFSET :offset""",
         {**args, "limit": limit, "offset": offset}).fetchall()
     out = []
@@ -169,8 +170,8 @@ def list_users(q: str = "", plan: str = "", status: str = "", limit: int = 50, o
         d = dict(r)
         d["disabled"] = bool(d["disabled"])
         d["email_verified"] = bool(d["email_verified"])
+        d["paid"] = bool(d["paid"])
         d["platform_cost_month"] = round(d["platform_cost_month"], 4)
-        d["plan"] = d["plan"] or "free"
         out.append(d)
     return {"users": out, "total": total, "limit": limit, "offset": offset}
 
@@ -186,7 +187,8 @@ def _user_row(conn, user_id: int) -> dict:
 
 @router.get("/users/{user_id}")
 def user_detail(user_id: int, _: int = Depends(require_admin), conn=Depends(get_conn)):
-    """Everything support needs about one user: passes, payments, plan usage, AI use, admin actions."""
+    """Everything support needs about one user: coins (balance, batches, history), payments, AI use, admin
+    actions."""
     u = db.user_by_id(conn, user_id)
     if not u:
         raise HTTPException(404, "User not found")
@@ -196,13 +198,11 @@ def user_detail(user_id: int, _: int = Depends(require_admin), conn=Depends(get_
         "WHERE user_id = ? AND created_at >= ? GROUP BY kind ORDER BY n DESC", (user_id, since)).fetchall()
     return {
         "user": _user_row(conn, user_id),
-        "usage": plans.usage(conn, user_id, u["role"] == "admin"),
-        "passes": [dict(r) for r in conn.execute(
-            "SELECT id, plan, starts_at, ends_at, amount_paise, source, status, order_id, created_at FROM passes "
-            "WHERE user_id = ? ORDER BY starts_at DESC, id DESC", (user_id,))],
-        "packs": [dict(r) for r in conn.execute(
-            "SELECT pass_id, pack, amount_paise, created_at FROM pass_packs WHERE user_id = ? ORDER BY id DESC",
-            (user_id,))],
+        "coins": coins.summary(conn, user_id, u["role"] == "admin"),
+        "lots": [dict(r) for r in conn.execute(
+            "SELECT id, source, coins, remaining, expires_at, order_id, note, created_at FROM coin_lots "
+            "WHERE user_id = ? ORDER BY id DESC", (user_id,))],
+        "history": coins.history(conn, user_id, 100),
         "payments": [dict(r) for r in conn.execute(
             "SELECT order_id, payment_id, item, amount_paise, status, created_at, paid_at FROM payments "
             "WHERE user_id = ? ORDER BY id DESC", (user_id,))],
@@ -495,7 +495,7 @@ def resolve_error(fingerprint: str, _: int = Depends(require_admin), conn=Depend
     return {"ok": True}
 
 
-# ------------------------------------------------------------------ payments (passes and packs)
+# ------------------------------------------------------------------ payments (coin packs)
 @router.get("/payments")
 def list_payments(status: str = "", _: int = Depends(require_admin), conn=Depends(get_conn)):
     """Latest payments (all states, or one: paid / created / refunded / partially_refunded)."""
@@ -504,22 +504,21 @@ def list_payments(status: str = "", _: int = Depends(require_admin), conn=Depend
     if status in ("paid", "created", "refunded", "partially_refunded"):
         where, args = "WHERE p.status = ?", [status]
     rows = conn.execute(
-        f"""SELECT p.order_id, p.payment_id, p.amount_paise, p.days, p.status, p.created_at, p.paid_at, p.item,
+        f"""SELECT p.order_id, p.payment_id, p.amount_paise, p.coins, p.status, p.created_at, p.paid_at, p.item,
                    u.email, u.id AS user_id
             FROM payments p JOIN users u ON u.id = p.user_id {where}
             ORDER BY COALESCE(p.paid_at, p.created_at) DESC LIMIT 100""", args).fetchall()
     total = conn.execute("SELECT COALESCE(SUM(amount_paise), 0) FROM payments WHERE status IN ('paid', "
                          "'partially_refunded') AND paid_at >= ?", (month,)).fetchone()[0]
-    now = _now()
-    by_plan = dict(conn.execute("SELECT plan, COUNT(DISTINCT user_id) FROM passes WHERE status = 'active' "
-                                "AND starts_at <= ? AND ends_at > ? GROUP BY plan", (now, now)).fetchall())
-    return {"payments": [dict(r) for r in rows], "revenue_month_paise": total,
-            "active_pro": sum(by_plan.values()), "active_by_plan": by_plan}
+    payers = conn.execute("SELECT COUNT(DISTINCT user_id) FROM payments WHERE status IN ('paid', "
+                          "'partially_refunded')").fetchone()[0]
+    return {"payments": [dict(r) for r in rows], "revenue_month_paise": total, "paying_users": payers}
 
 
 @router.post("/payments/{order_id}/refunded")
 def mark_refunded(order_id: str, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
-    """Record a full refund made in the Razorpay dashboard (if the webhook didn't arrive): ends that pass."""
+    """Record a full refund made in the Razorpay dashboard (if the webhook didn't arrive): takes back that
+    order's unused coins."""
     from . import billing
     row = conn.execute("SELECT user_id, status FROM payments WHERE order_id = ?", (order_id,)).fetchone()
     if not row:
@@ -531,57 +530,27 @@ def mark_refunded(order_id: str, admin_id: int = Depends(require_admin), conn=De
     return {"ok": True}
 
 
-@router.post("/passes/{pass_id}/end")
-def end_pass_now(pass_id: int, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
-    """Stop a pass now (e.g. abuse, or a refund handled outside Razorpay). Later passes move up to start now."""
-    p = conn.execute("SELECT * FROM passes WHERE id = ?", (pass_id,)).fetchone()
-    if not p or p["status"] != "active":
-        raise HTTPException(404, "No active pass with this id")
-    now = datetime.now()
-    end = max(datetime.fromisoformat(p["starts_at"]), now)
-    shift = datetime.fromisoformat(p["ends_at"]) - end
-    conn.execute("UPDATE passes SET ends_at = ?, status = 'cancelled' WHERE id = ?", (end.isoformat(timespec="seconds"),
-                                                                                     pass_id))
-    _shift_later(conn, p, -shift)
-    conn.commit()
-    audit(conn, admin_id, "end_pass", p["user_id"], f"{p['plan']} #{pass_id}")
-    return {"ok": True}
+class GrantCoins(BaseModel):
+    coins: int = Field(ge=1, le=100_000)
+    days: int = Field(default=30, ge=1, le=3650)
+    note: str = Field(default="", max_length=200)
 
 
-class Extend(BaseModel):
-    days: int = Field(ge=1, le=365)
-
-
-@router.post("/passes/{pass_id}/extend")
-def extend_pass(pass_id: int, body: Extend, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
-    """Add days to a pass (goodwill, an outage). Passes bought after it move back by the same days."""
-    p = conn.execute("SELECT * FROM passes WHERE id = ?", (pass_id,)).fetchone()
-    if not p or p["status"] != "active" or p["ends_at"] <= _now():
-        raise HTTPException(404, "No running or upcoming pass with this id")
-    add = timedelta(days=body.days)
-    new_end = datetime.fromisoformat(p["ends_at"]) + add
-    conn.execute("UPDATE passes SET ends_at = ?, reminded_soon_at = NULL WHERE id = ?",
-                 (new_end.isoformat(timespec="seconds"), pass_id))
-    _shift_later(conn, p, add)
-    conn.commit()
-    audit(conn, admin_id, "extend_pass", p["user_id"], f"{p['plan']} #{pass_id} +{body.days}d")
-    return {"ok": True, "ends_at": new_end.isoformat(timespec="seconds")}
-
-
-def _shift_later(conn, p, delta: timedelta) -> None:
-    """Move the user's passes that start after `p` by `delta` (so they stay back to back)."""
-    for r in conn.execute("SELECT id, starts_at, ends_at FROM passes WHERE user_id = ? AND status = 'active' "
-                          "AND id != ? AND starts_at >= ?", (p["user_id"], p["id"], p["ends_at"])).fetchall():
-        s_, e_ = datetime.fromisoformat(r["starts_at"]) + delta, datetime.fromisoformat(r["ends_at"]) + delta
-        conn.execute("UPDATE passes SET starts_at = ?, ends_at = ? WHERE id = ?",
-                     (s_.isoformat(timespec="seconds"), e_.isoformat(timespec="seconds"), r["id"]))
+@router.post("/users/{user_id}/coins")
+def grant_coins(user_id: int, body: GrantCoins, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Give coins without payment (beta testers, support goodwill, a store reviewer's account)."""
+    if not db.user_by_id(conn, user_id):
+        raise HTTPException(404, "User not found")
+    coins.grant(conn, user_id, body.coins, "admin", body.days, note=body.note.strip() or "Coins from ApplyAlter")
+    audit(conn, admin_id, "grant_coins", user_id, f"{body.coins} coins for {body.days} days {body.note.strip()}"[:200])
+    return {"ok": True, "balance": coins.balance(conn, user_id)}
 
 
 # ------------------------------------------------------------------ revenue
 @router.get("/revenue")
 def revenue(days: int = 30, _: int = Depends(require_admin), conn=Depends(get_conn)):
-    """Money in vs. money out: sales, refunds, Razorpay fees, AI cost, profit; by plan and pack; conversion,
-    renewals; and a daily series for the chart. Rupees; AI cost converted at USD_TO_INR."""
+    """Money in vs. money out: sales, refunds, Razorpay fees, AI cost, profit; by coin pack; conversion,
+    repeat buyers; and a daily series for the chart. Rupees; AI cost converted at USD_TO_INR."""
     days = max(7, min(90, days))
     month = db.month_start()
     now = _now()
@@ -600,19 +569,22 @@ def revenue(days: int = 30, _: int = Depends(require_admin), conn=Depends(get_co
         "SELECT COALESCE(item, 'month') AS item, COUNT(*) AS sold, SUM(amount_paise) / 100.0 AS revenue "
         "FROM payments WHERE status IN ('paid', 'partially_refunded') AND paid_at >= ? GROUP BY item "
         "ORDER BY revenue DESC", (month,))]
+    packs = coins.config(conn)["packs"]
     for r in by_item:
-        r["kind"] = "pack" if r["item"] in plans.PACKS else "plan"
-        r["name"] = (plans.PACKS.get(r["item"]) or plans.PLANS.get(r["item"]) or plans.PLANS["month"]).name
+        pack = packs.get(r["item"])
+        r["kind"] = "coins"
+        r["name"] = f"{pack.name} ({pack.coins} coins)" if pack else str(r["item"])
     users_total = one("SELECT COUNT(*) FROM users WHERE role != 'admin'")
-    paying_ever = one("SELECT COUNT(DISTINCT user_id) FROM passes WHERE source = 'payment' AND status != 'refunded'")
-    renewing = one("SELECT COUNT(*) FROM (SELECT user_id FROM passes WHERE source = 'payment' AND status != "
-                   "'refunded' GROUP BY user_id HAVING COUNT(*) >= 2)")
+    paying_ever = one("SELECT COUNT(DISTINCT user_id) FROM payments WHERE status IN ('paid', 'partially_refunded')")
+    renewing = one("SELECT COUNT(*) FROM (SELECT user_id FROM payments WHERE status IN ('paid', "
+                   "'partially_refunded') GROUP BY user_id HAVING COUNT(*) >= 2)")
     payers_month = one("SELECT COUNT(DISTINCT user_id) FROM payments WHERE status IN ('paid', 'partially_refunded') "
                        "AND paid_at >= ?", month)
     new_payers_month = one("SELECT COUNT(*) FROM (SELECT user_id, MIN(paid_at) AS first FROM payments WHERE status "
                            "IN ('paid', 'partially_refunded', 'refunded') GROUP BY user_id) WHERE first >= ?", month)
-    paid_now = dict(conn.execute("SELECT plan, COUNT(DISTINCT user_id) FROM passes WHERE status = 'active' "
-                                 "AND starts_at <= ? AND ends_at > ? GROUP BY plan", (now, now)).fetchall())
+    coins_out = one("SELECT SUM(remaining) FROM coin_lots WHERE remaining > 0 AND expires_at > ?", now)
+    coins_spent_month = one("SELECT -SUM(delta) FROM coin_ledger WHERE delta < 0 AND refunded = 0 AND kind != "
+                            "'revoked' AND created_at >= ?", month)
     start = (datetime.now() - timedelta(days=days - 1)).strftime("%Y-%m-%d")
     rev = dict(conn.execute("SELECT substr(paid_at, 1, 10), SUM(amount_paise) / 100.0 FROM payments WHERE status IN "
                             "('paid', 'partially_refunded') AND paid_at >= ? GROUP BY 1", (start,)).fetchall())
@@ -631,7 +603,8 @@ def revenue(days: int = 30, _: int = Depends(require_admin), conn=Depends(get_co
                   "new_payers": new_payers_month,
                   "arpu": round(paid_month / payers_month, 2) if payers_month else 0},
         "by_item": by_item,
-        "paid_now": paid_now,
+        "coins_outstanding": int(coins_out),
+        "coins_spent_month": int(coins_spent_month),
         "users": users_total,
         "paying_ever": paying_ever,
         "conversion_pct": round(100 * paying_ever / users_total, 1) if users_total else 0,
@@ -642,20 +615,37 @@ def revenue(days: int = 30, _: int = Depends(require_admin), conn=Depends(get_co
     }
 
 
-# ------------------------------------------------------------------ plans and prices
-@router.get("/plans")
-def get_plans(_: int = Depends(require_admin), conn=Depends(get_conn)):
-    return plans.config(conn)
+# ------------------------------------------------------------------ coin prices
+def _coin_config(conn) -> dict:
+    cfg = coins.config(conn)
+    return {
+        "rates": [{"kind": k, "label": coins.LABELS[k], "coins": v, "default": coins.DEFAULT_RATES[k]}
+                  for k, v in cfg["rates"].items()],
+        "packs": [{"code": p.code, "name": p.name, "price_inr": p.price_inr, "coins": p.coins,
+                   "default_price_inr": coins.DEFAULT_PACKS[p.code].price_inr,
+                   "default_coins": coins.DEFAULT_PACKS[p.code].coins} for p in cfg["packs"].values()],
+        "signup_coins": cfg["signup_coins"], "signup_days": cfg["signup_days"],
+        "purchase_days": cfg["purchase_days"],
+        "defaults": {"signup_coins": coins.DEFAULT_SIGNUP_COINS, "signup_days": coins.DEFAULT_SIGNUP_DAYS,
+                     "purchase_days": coins.DEFAULT_PURCHASE_DAYS},
+        "economics": coins.economics(conn),
+    }
 
 
-@router.put("/plans")
-def put_plans(patch: dict, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+@router.get("/coins")
+def get_coin_config(_: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Coin price of every AI action, the packs, free coins, expiry, and real AI cost vs. price per action."""
+    return _coin_config(conn)
+
+
+@router.put("/coins")
+def put_coin_config(patch: dict, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
     try:
-        out = plans.save_config(conn, patch)
-    except plans.QuotaError as e:
+        coins.save_config(conn, patch)
+    except coins.CoinError as e:
         raise HTTPException(400, str(e)) from e
-    audit(conn, admin_id, "plans", None, json.dumps(patch)[:500])
-    return out
+    audit(conn, admin_id, "coins", None, json.dumps(patch)[:500])
+    return _coin_config(conn)
 
 
 # ------------------------------------------------------------------ audit log
@@ -681,12 +671,10 @@ class Announcement(BaseModel):
 
 def _recipients(conn, audience: str) -> list[tuple[str, str]]:
     """Verified, active users who keep emails on (Settings -> Daily search -> email), in the audience."""
-    now = _now()
-    cur = _CUR_PLAN.format(col="plan")
-    extra = {"free": f"AND {cur} IS NULL", "paid": f"AND {cur} IS NOT NULL"}.get(audience, "")
+    extra = {"free": f"AND NOT {_PAID}", "paid": f"AND {_PAID}"}.get(audience, "")
     out = []
     for r in conn.execute(f"""SELECT u.email, u.name, s.config_json FROM users u JOIN user_settings s ON s.user_id = u.id
-                              WHERE u.disabled = 0 AND u.email_verified = 1 {extra}""", {"now": now}):
+                              WHERE u.disabled = 0 AND u.email_verified = 1 {extra}"""):
         try:
             on = json.loads(r["config_json"] or "{}").get("schedule", {}).get("email_digest", True)
         except ValueError:
@@ -745,17 +733,3 @@ def current_announcement(conn, plan_code: str) -> dict | None:
     if (aud == "free" and plan_code != "free") or (aud == "paid" and plan_code == "free"):
         return None
     return {"text": a["text"], "link": a.get("link") or "", "until": a["until"], "created_at": a.get("created_at")}
-
-
-class GrantPlan(BaseModel):
-    plan: Literal["base", "max", "sprint", "month"] = "max"
-
-
-@router.post("/users/{user_id}/plan")
-def grant_plan(user_id: int, body: GrantPlan, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
-    """Give a pass without payment (beta testers, support goodwill). Starts after any pass the user has."""
-    if not db.user_by_id(conn, user_id):
-        raise HTTPException(404, "User not found")
-    p = plans.add_pass(conn, user_id, body.plan, source="admin")
-    audit(conn, admin_id, "grant_plan", user_id, f"{body.plan} until {p['ends_at'][:10]}")
-    return {"plan": p["plan"], "starts_at": p["starts_at"], "ends_at": p["ends_at"]}

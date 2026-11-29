@@ -4,6 +4,7 @@ import {
   BookOpen,
   Briefcase,
   ChevronDown,
+  Coins,
   Gauge,
   Globe,
   KanbanSquare,
@@ -12,6 +13,7 @@ import {
   Megaphone,
   Search,
   Settings,
+  UserRound,
   ShieldCheck,
   Sparkles,
   Wrench,
@@ -19,7 +21,7 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { api } from "@/lib/api";
+import { api, COINS_EVENT } from "@/lib/api";
 import type { Stats, User } from "@/lib/types";
 import { ThemeToggleButton } from "./ThemeControl";
 
@@ -28,6 +30,7 @@ const PRIMARY_LINKS = [
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/tracker", label: "Tracker", icon: KanbanSquare },
   { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/account", label: "Account", icon: UserRound },
 ];
 
 const TOOL_LINKS = [
@@ -69,10 +72,14 @@ function SetupPill() {
   const pathname = usePathname();
 
   useEffect(() => {
-    api
-      .stats()
-      .then((s) => (setStats(s), setOffline(false)))
-      .catch(() => setOffline(true));
+    const load = () =>
+      api
+        .stats()
+        .then((s) => (setStats(s), setOffline(false)))
+        .catch(() => setOffline(true));
+    load();
+    window.addEventListener(COINS_EVENT, load); // an AI action or a purchase changed the balance
+    return () => window.removeEventListener(COINS_EVENT, load);
   }, [pathname]);
 
   if (offline) {
@@ -87,7 +94,7 @@ function SetupPill() {
   const checks = [stats.resume_found, stats.search_reviewed]; // same two steps as the dashboard's Quick setup
   const done = checks.filter(Boolean).length;
   const setupIncomplete = done < checks.length;
-  const lim = stats.limits;
+  const c = stats.coins;
 
   return (
     <div className="space-y-2">
@@ -102,22 +109,24 @@ function SetupPill() {
           </span>
         </Link>
       )}
-      {lim && !lim.admin && (
+      {c && !c.admin && (
         <Link
-          href="/settings#billing"
+          href="/account"
           className="block rounded-xl border border-border bg-surface-2/50 px-3 py-2.5 text-xs transition hover:border-foreground/40"
         >
           <div className="flex items-center justify-between">
-            <span className="font-medium">{lim.plan.name} plan</span>
-            <span className="tabular-nums text-muted">
-              {lim.pass ? `${lim.pass.days_left}d left` : "Upgrade"}
+            <span className="flex items-center gap-1.5 font-medium">
+              <Coins className="h-3.5 w-3.5" /> Coins
             </span>
+            <span className="text-sm font-semibold tabular-nums">{c.balance.toLocaleString("en-IN")}</span>
           </div>
           <div className="mt-1.5 flex items-center justify-between text-muted">
-            <span>AI scores today</span>
-            <span className="tabular-nums">
-              {Math.max(0, lim.score.per_day + lim.score.extra_left - Math.min(lim.score.used_today, lim.score.per_day))} left
-            </span>
+            {c.expiring_soon > 0 ? (
+              <span>{c.expiring_soon} expire soon</span>
+            ) : (
+              <span>{c.balance < (c.rates.resume ?? 3) * 3 ? "Running low" : "AI actions use coins"}</span>
+            )}
+            <span className="font-medium text-foreground">{c.balance < (c.rates.resume ?? 3) * 3 ? "Buy" : "Details"}</span>
           </div>
         </Link>
       )}
@@ -279,28 +288,26 @@ export function Sidebar() {
   );
 }
 
-const SHORT_PLAN: Record<string, string> = { free: "Free", base: "Base", max: "Max", sprint: "Sprint", month: "Max 30d" };
-
-/* Phones have no sidebar: the plan and today's AI scores sit in the top bar, linking to the plan page. */
-function MobilePlanChip() {
-  const [lim, setLim] = useState<Stats["limits"] | null>(null);
+/* Phones have no sidebar: the coin balance sits in the top bar, linking to the Account page. */
+function MobileCoinChip() {
+  const [c, setC] = useState<Stats["coins"] | null>(null);
   const pathname = usePathname();
   useEffect(() => {
-    api.stats().then((s) => setLim(s.limits)).catch(() => {});
+    const load = () => api.stats().then((s) => setC(s.coins)).catch(() => {});
+    load();
+    window.addEventListener(COINS_EVENT, load);
+    return () => window.removeEventListener(COINS_EVENT, load);
   }, [pathname]);
-  if (!lim || lim.admin) return null;
-  const left = Math.max(0, lim.score.per_day + lim.score.extra_left - Math.min(lim.score.used_today, lim.score.per_day));
+  if (!c || c.admin) return null;
   return (
     <Link
-      href="/settings#billing"
+      href="/account"
       className="focus-ring flex shrink-0 items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs font-medium whitespace-nowrap"
-      aria-label={`${lim.plan.name} plan, ${left} AI scores left today`}
-      title={`${lim.plan.name} plan · ${left} AI scores left today`}
+      aria-label={`${c.balance} coins`}
+      title={`${c.balance} coins`}
     >
-      <span>{SHORT_PLAN[lim.plan.code] ?? lim.plan.name}</span>
-      <span className="text-muted tabular-nums">· {left}</span>
-      <Sparkles className="h-3 w-3 text-muted" aria-hidden />
-      {lim.plan.code === "free" && <span className="rounded bg-foreground px-1 text-[10px] font-semibold text-background">Upgrade</span>}
+      <Coins className="h-3.5 w-3.5" aria-hidden />
+      <span className="tabular-nums">{c.balance.toLocaleString("en-IN")}</span>
     </Link>
   );
 }
@@ -330,7 +337,7 @@ export function MobileNav() {
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-surface/85 px-4 py-3 backdrop-blur lg:hidden">
         <Logo />
         <div className="flex items-center gap-1" ref={menuRef}>
-          <MobilePlanChip />
+          <MobileCoinChip />
           <div className="relative">
             <button
               type="button"

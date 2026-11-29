@@ -80,7 +80,7 @@ const KEY_ROWS: {
   },
   {
     title: "Razorpay keys (payments)",
-    help: "To sell plans and packs (UPI, cards, netbanking). Razorpay Dashboard -> Account & Settings -> API Keys.",
+    help: "To sell coin packs (UPI, cards, netbanking). Razorpay Dashboard -> Account & Settings -> API Keys.",
     link: { href: "https://dashboard.razorpay.com/app/website-app-settings/api-keys", label: "Get keys" },
     fields: [
       { name: "razorpay_key_id", placeholder: "rzp_live_... (Key ID)", secret: false },
@@ -90,7 +90,7 @@ const KEY_ROWS: {
   },
   {
     title: "Razorpay webhook secret",
-    help: "In the Razorpay Dashboard -> Webhooks, add https://<your site>/api/billing/webhook with the event order.paid (and refund.processed), type any secret there, and paste the same secret here. It switches on a pass even if the user closes the tab after paying.",
+    help: "In the Razorpay Dashboard -> Webhooks, add https://<your site>/api/billing/webhook with the event order.paid (and refund.processed), type any secret there, and paste the same secret here. It adds the coins even if the user closes the tab after paying.",
     link: { href: "https://dashboard.razorpay.com/app/webhooks", label: "Webhooks" },
     fields: [{ name: "razorpay_webhook_secret", placeholder: "The webhook secret", secret: true }],
     tag: { label: "Payments", tone: "neutral" },
@@ -126,9 +126,9 @@ const KEY_TITLES: Record<KeyGroup, string> = {
 };
 
 const KEY_NOTES: Record<KeyGroup, string> = {
-  ai: "Shared by all users: you pay for what they use, within what each plan includes.",
+  ai: "Shared by all users: you pay for what they use, and their coins pay you back.",
   sources: "Shared by all users; results are cached and reused, so cost stays flat as users grow.",
-  payments: "Used to take payments for plans and packs.",
+  payments: "Used to take payments for coin packs.",
   email: "Used to send email and to receive forwarded job alerts.",
 };
 
@@ -201,7 +201,7 @@ const SECTION_TITLES: Record<SettingsSection, string> = {
   email: "Email settings (SMTP) and site address",
   ai: "AI settings",
   sources: "Job source limits",
-  payments: "Selling plans",
+  payments: "Selling coins",
   site: "Site, sign-ups and contact details",
   automation: "Daily automatic search",
 };
@@ -280,8 +280,8 @@ export function PlatformSettingsCard({ section }: { section: SettingsSection }) 
                   </Labeled>
                   {pricey && (
                     <p className="rounded-xl border border-foreground px-4 py-3 text-sm sm:col-span-2">
-                      <b>Plan prices assume Haiku 5.5.</b> Sonnet costs about 20x and Opus about 40x more per call, so a paid
-                      plan can cost more in AI than it earns.
+                      <b>Coin prices assume Haiku 5.5.</b> Sonnet costs about 20x and Opus about 40x more per call, so an AI action
+                      can cost more than the coins it earns.
                     </p>
                   )}
                 </>
@@ -316,10 +316,10 @@ export function PlatformSettingsCard({ section }: { section: SettingsSection }) 
             </>
           )}
           {section === "payments" && (
-            <Labeled label="Sell plans" hint="Needs Razorpay keys + webhook secret">
+            <Labeled label="Sell coins" hint="Needs Razorpay keys + webhook secret">
               <select className={INPUT} value={s.billing_enabled ? "on" : "off"} onChange={(e) => set("billing_enabled", e.target.value === "on")}>
                 <option value="off">Off</option>
-                <option value="on">On — users can buy plans</option>
+                <option value="on">On — users can buy coins</option>
               </select>
             </Labeled>
           )}

@@ -11,6 +11,7 @@ import { Button, buttonClass, EmptyState, ErrorBox, JobCardSkeleton, PageHeader 
 import { api } from "@/lib/api";
 import { isFresh, postedHoursAgo } from "@/lib/freshness";
 import { STATUSES, type Job, type JobStatus } from "@/lib/types";
+import { SafeSection } from "@/components/SafeSection";
 
 type Filter = JobStatus | "all";
 type SortBy = "match" | "newest" | "oldest" | "score" | "company";
@@ -26,7 +27,6 @@ export default function JobsPage() {
   const [onlyRemote, setOnlyRemote] = useState(false);
   const [onlyFresh, setOnlyFresh] = useState(false);
   const [sortBy, setSortBy] = useState<SortBy>("match");
-  const [hidden, setHidden] = useState(0); // free plan: new jobs not shown today
   const [compact, setCompact] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -44,7 +44,6 @@ export default function JobsPage() {
 
   useEffect(() => {
     api.jobs().then(setAll).catch((e) => (setError(e.message), setAll([])));
-    api.stats().then((s) => setHidden(s.jobs_hidden ?? 0)).catch(() => {});
   }, []);
 
   const counts = useMemo(() => {
@@ -130,16 +129,6 @@ export default function JobsPage() {
         }
       />
       {adding && <AddJob onClose={() => setAdding(false)} />}
-      {hidden > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-2/60 px-4 py-3 text-sm">
-          <span>
-            The free plan shows today&apos;s top 20 jobs. <b>{hidden} more matching jobs</b> are waiting on the paid plans.
-          </span>
-          <Link href="/settings#billing" className={buttonClass("primary", "sm")}>
-            See plans
-          </Link>
-        </div>
-      )}
 
       <div className="card flex flex-col gap-4 p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row">
@@ -310,15 +299,17 @@ export default function JobsPage() {
         )}
       </div>
 
-      <JobDrawer
-        jobId={previewId}
-        hasPrev={previewIdx > 0}
-        hasNext={previewIdx >= 0 && previewIdx < visible.length - 1}
-        onPrev={() => previewIdx > 0 && setPreviewId(visible[previewIdx - 1].id)}
-        onNext={() => previewIdx >= 0 && previewIdx < visible.length - 1 && setPreviewId(visible[previewIdx + 1].id)}
-        onClose={() => setPreviewId(null)}
-        onChange={(u) => setAll((prev) => (prev ?? []).map((x) => (x.id === u.id ? { ...x, ...u } : x)))}
-      />
+      <SafeSection name="Job details">
+        <JobDrawer
+          jobId={previewId}
+          hasPrev={previewIdx > 0}
+          hasNext={previewIdx >= 0 && previewIdx < visible.length - 1}
+          onPrev={() => previewIdx > 0 && setPreviewId(visible[previewIdx - 1].id)}
+          onNext={() => previewIdx >= 0 && previewIdx < visible.length - 1 && setPreviewId(visible[previewIdx + 1].id)}
+          onClose={() => setPreviewId(null)}
+          onChange={(u) => setAll((prev) => (prev ?? []).map((x) => (x.id === u.id ? { ...x, ...u } : x)))}
+        />
+      </SafeSection>
     </div>
   );
 }

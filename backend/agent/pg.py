@@ -16,6 +16,7 @@ from psycopg_pool import ConnectionPool
 
 # Tables with an `id SERIAL` column: an INSERT into one gets `RETURNING id` so `cursor.lastrowid` works.
 ID_TABLES = {"users", "jobs", "resume_scores", "payments", "passes", "admin_audit", "pass_packs", "alert_inbox",
+             "coin_lots", "coin_ledger",
              "curated_jobs", "usage"}
 
 IntegrityError = psycopg.IntegrityError

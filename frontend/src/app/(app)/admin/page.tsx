@@ -5,19 +5,20 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { PlatformKeys, PlatformSettingsCard } from "@/components/admin/AdminKeysAndSettings";
 import { DailyRunCard, ErrorsCard, PostedJobsCard, ReportsCard, SourcesCard } from "@/components/admin/AdminOps";
-import { AnnouncementCard, AuditCard, PlansEditor } from "@/components/admin/AdminPlans";
+import { AnnouncementCard, AuditCard, CoinsEditor } from "@/components/admin/AdminCoins";
 import { PaymentsCard, RevenueCard } from "@/components/admin/AdminRevenue";
 import { money, UsersTable } from "@/components/admin/AdminUsers";
 import { ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { AdminOverview } from "@/lib/types";
+import { SafeSection } from "@/components/SafeSection";
 
 type AdminTab = "revenue" | "users" | "plans" | "ai" | "site" | "announce" | "ops" | "audit";
 
 const TABS: { id: AdminTab; label: string; icon: ReactNode }[] = [
   { id: "revenue", label: "Revenue", icon: <IndianRupee className="h-4 w-4" /> },
   { id: "users", label: "Users", icon: <Users className="h-4 w-4" /> },
-  { id: "plans", label: "Plans & Payments", icon: <Tags className="h-4 w-4" /> },
+  { id: "plans", label: "Coins & Payments", icon: <Tags className="h-4 w-4" /> },
   { id: "ai", label: "AI & Job sources", icon: <Bot className="h-4 w-4" /> },
   { id: "site", label: "Email & site", icon: <Globe className="h-4 w-4" /> },
   { id: "announce", label: "Announce", icon: <Megaphone className="h-4 w-4" /> },
@@ -63,7 +64,7 @@ export default function AdminPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Admin" subtitle="Revenue, users, plans, keys and operations." />
+      <PageHeader title="Admin" subtitle="Revenue, users, coins, keys and operations." />
       <ErrorBox message={error} />
 
       {overview && overview.setup_warnings.length > 0 && (
@@ -119,52 +120,52 @@ export default function AdminPage() {
 
       {tab === "revenue" && (
         <div className="space-y-6">
-          <RevenueCard />
-          <PaymentsCard />
+          <SafeSection name="Revenue"><RevenueCard /></SafeSection>
+          <SafeSection name="Payments"><PaymentsCard /></SafeSection>
         </div>
       )}
 
-      {tab === "users" && <UsersTable />}
+      {tab === "users" && <SafeSection name="Users"><UsersTable /></SafeSection>}
 
       {tab === "plans" && (
         <div className="space-y-6">
-          <PlatformSettingsCard section="payments" />
-          <PlansEditor />
-          <PlatformKeys group="payments" />
+          <SafeSection name="Settings"><PlatformSettingsCard section="payments" /></SafeSection>
+          <SafeSection name="Coins & prices"><CoinsEditor /></SafeSection>
+          <SafeSection name="Keys"><PlatformKeys group="payments" /></SafeSection>
         </div>
       )}
 
       {tab === "ai" && (
         <div className="space-y-6">
-          <PlatformSettingsCard section="ai" />
-          <PlatformKeys group="ai" />
-          <PlatformSettingsCard section="sources" />
-          <PlatformKeys group="sources" />
+          <SafeSection name="Settings"><PlatformSettingsCard section="ai" /></SafeSection>
+          <SafeSection name="Keys"><PlatformKeys group="ai" /></SafeSection>
+          <SafeSection name="Settings"><PlatformSettingsCard section="sources" /></SafeSection>
+          <SafeSection name="Keys"><PlatformKeys group="sources" /></SafeSection>
         </div>
       )}
 
       {tab === "site" && (
         <div className="space-y-6">
-          <PlatformSettingsCard section="email" />
-          <PlatformKeys group="email" />
-          <PlatformSettingsCard section="site" />
+          <SafeSection name="Settings"><PlatformSettingsCard section="email" /></SafeSection>
+          <SafeSection name="Keys"><PlatformKeys group="email" /></SafeSection>
+          <SafeSection name="Settings"><PlatformSettingsCard section="site" /></SafeSection>
         </div>
       )}
 
-      {tab === "announce" && <AnnouncementCard />}
+      {tab === "announce" && <SafeSection name="Announcement"><AnnouncementCard /></SafeSection>}
 
       {tab === "ops" && (
         <div className="space-y-6">
-          {overview && <DailyRunCard overview={overview} onRefresh={load} />}
-          <PlatformSettingsCard section="automation" />
-          <ErrorsCard />
-          <PostedJobsCard />
-          <SourcesCard />
-          <ReportsCard />
+          {overview && <SafeSection name="Daily run"><DailyRunCard overview={overview} onRefresh={load} /></SafeSection>}
+          <SafeSection name="Settings"><PlatformSettingsCard section="automation" /></SafeSection>
+          <SafeSection name="Errors"><ErrorsCard /></SafeSection>
+          <SafeSection name="Posted jobs"><PostedJobsCard /></SafeSection>
+          <SafeSection name="Job sources"><SourcesCard /></SafeSection>
+          <SafeSection name="Reports"><ReportsCard /></SafeSection>
         </div>
       )}
 
-      {tab === "audit" && <AuditCard />}
+      {tab === "audit" && <SafeSection name="Audit log"><AuditCard /></SafeSection>}
     </div>
   );
 }

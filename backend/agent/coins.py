@@ -1,0 +1,423 @@
+"""Coins: users pay for AI actions with coins instead of plans. The one place for these rules.
+
+  Every AI action costs a few coins (RATES). The defaults are set for Claude Haiku 5.5 at roughly 2-3x the AI cost
+  after GST and Razorpay's fee; the admin can change them (Admin -> Coins) without a deploy.
+  Coins come in lots, each with its own expiry:
+    signup    SIGNUP_COINS free coins, once, when the account may use AI (email confirmed), valid SIGNUP_DAYS
+    purchase  a coin pack bought through Razorpay (PACKS), valid PURCHASE_DAYS
+    admin     coins an admin gives (support, beta testers), valid for the days the admin picks
+  Spending takes from the lot that expires first. A failed AI call gives its coins back (refund()).
+  Searches, saved results, the tracker and everything without AI cost nothing. Admins never pay.
+
+  Money: a pack's price includes GST when the operator charges GST. Refund rule (refund policy page): within
+  REFUND_HOURS of buying, if less than REFUND_MAX_USE of that pack's coins were used.
+"""
+from __future__ import annotations
+
+import json
+import threading
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from . import db
+
+# ------------------------------------------------------------------ defaults (admin-editable, see config())
+DEFAULT_RATES: dict[str, int] = {
+    "score": 1,            # AI match score for one job
+    "email": 1,            # email to the recruiter
+    "linkedin_note": 1,    # LinkedIn connection note
+    "social_post": 1,      # "open to work" posts
+    "cover_letter": 2,
+    "resume_review": 2,    # AI review of the base resume
+    "resume": 3,           # resume tailored to one job
+    "kit": 3,              # application kit (resume points + cover letter + message in one call)
+    "interview_prep": 3,   # interview prep pack
+    "people": 3,           # recruiter / hiring-manager search for one company (saved results are free)
+    "warm": 3,             # alumni / ex-colleague search for one company (saved results are free)
+    "mock_interview": 8,   # one mock interview (up to MAX_MOCK_TURNS answers)
+}
+LABELS: dict[str, str] = {
+    "score": "AI match score", "email": "Recruiter email", "linkedin_note": "LinkedIn note",
+    "social_post": "Open-to-work post", "cover_letter": "Cover letter", "resume_review": "Resume review",
+    "resume": "Tailored resume", "kit": "Application kit", "interview_prep": "Interview prep",
+    "people": "Recruiter search", "warm": "Alumni & ex-colleague search", "mock_interview": "Mock interview",
+    "signup": "Welcome coins", "purchase": "Coins bought", "admin": "Coins from ApplyAlter",
+    "refund": "Returned (AI call failed)", "revoked": "Purchase refunded",
+}
+
+
+@dataclass(frozen=True)
+class Pack:
+    code: str
+    name: str
+    price_inr: int
+    coins: int
+
+
+DEFAULT_PACKS: dict[str, Pack] = {
+    "c99": Pack("c99", "Starter", 99, 450),
+    "c199": Pack("c199", "Popular", 199, 1000),
+    "c499": Pack("c499", "Pro", 499, 2700),
+}
+DEFAULT_SIGNUP_COINS = 100
+DEFAULT_SIGNUP_DAYS = 30
+DEFAULT_PURCHASE_DAYS = 365
+
+REFUND_HOURS = 24
+REFUND_MAX_USE = 0.10
+MAX_MOCK_TURNS = 15           # answers in one mock interview (the AI calls a mock's coins cover)
+GST_RATE = 0.18               # used only for the admin's margin figures (prices include GST when charged)
+RAZORPAY_FEE = 0.0236         # 2% + 18% GST on the fee
+EXPIRING_SOON_DAYS = 7
+
+CONFIG_KEY = "coins_config"
+LIMITS = {"rate": (0, 1000), "price_inr": (1, 100_000), "coins": (1, 1_000_000), "signup_coins": (0, 10_000),
+          "signup_days": (1, 3650), "purchase_days": (1, 3650)}
+
+_user_locks: dict[int, threading.RLock] = {}
+_locks_lock = threading.Lock()
+
+
+class NotEnoughCoins(Exception):
+    """The user can't pay for this action. The API answers 402 with the message."""
+
+    def __init__(self, kind: str, need: int, have: int):
+        self.kind, self.need, self.have = kind, need, have
+        super().__init__(f"{LABELS.get(kind, kind)} costs {need} coin{'s' if need != 1 else ''} and you have "
+                         f"{have}. Buy coins in Account to keep going.")
+
+
+class CoinError(Exception):
+    """Bad input (admin settings, an unknown pack, a mock interview that isn't running)."""
+
+
+def _iso(t: datetime) -> str:
+    return t.isoformat(timespec="seconds")
+
+
+def _now(now: datetime | None = None) -> datetime:
+    return now or datetime.now()
+
+
+def _lock(uid: int) -> threading.RLock:
+    """One lock per user (re-entrant): the app runs one process, so this serialises a user's coin changes."""
+    with _locks_lock:
+        return _user_locks.setdefault(uid, threading.RLock())
+
+
+# ------------------------------------------------------------------ settings
+def config(conn) -> dict:
+    """Rates, packs and the free/expiry rules as they are now (defaults + the admin's changes)."""
+    raw = db.get_setting(conn, CONFIG_KEY) or {}
+    rates = dict(DEFAULT_RATES)
+    rates.update({k: int(v) for k, v in (raw.get("rates") or {}).items() if k in DEFAULT_RATES})
+    packs = {}
+    for code, p in DEFAULT_PACKS.items():
+        over = (raw.get("packs") or {}).get(code) or {}
+        packs[code] = Pack(code, p.name, int(over.get("price_inr", p.price_inr)), int(over.get("coins", p.coins)))
+    return {
+        "rates": rates,
+        "packs": packs,
+        "signup_coins": int(raw.get("signup_coins", DEFAULT_SIGNUP_COINS)),
+        "signup_days": int(raw.get("signup_days", DEFAULT_SIGNUP_DAYS)),
+        "purchase_days": int(raw.get("purchase_days", DEFAULT_PURCHASE_DAYS)),
+    }
+
+
+def rate(conn, kind: str) -> int:
+    return config(conn)["rates"].get(kind, 0)
+
+
+def save_config(conn, patch: dict) -> dict:
+    """Change rates, packs or the free/expiry rules, e.g. {"rates": {"resume": 4}, "packs": {"c199": {"coins":
+    1200}}, "signup_coins": 50}. A value equal to the default is dropped. Coins already given keep their expiry."""
+    cur = db.get_setting(conn, CONFIG_KEY) or {}
+    out = {"rates": dict(cur.get("rates") or {}), "packs": {k: dict(v) for k, v in (cur.get("packs") or {}).items()}}
+    for k in ("signup_coins", "signup_days", "purchase_days"):
+        if k in cur:
+            out[k] = cur[k]
+
+    def num(name: str, v, limit: str) -> int:
+        try:
+            v = int(v)
+        except (TypeError, ValueError) as e:
+            raise CoinError(f"{name} must be a whole number.") from e
+        lo, hi = LIMITS[limit]
+        if not lo <= v <= hi:
+            raise CoinError(f"{name} must be between {lo} and {hi}.")
+        return v
+
+    for kind, v in (patch.get("rates") or {}).items():
+        if kind not in DEFAULT_RATES:
+            raise CoinError(f"Unknown action {kind!r}.")
+        v = num(LABELS[kind], v, "rate")
+        if v == DEFAULT_RATES[kind]:
+            out["rates"].pop(kind, None)
+        else:
+            out["rates"][kind] = v
+    for code, vals in (patch.get("packs") or {}).items():
+        if code not in DEFAULT_PACKS:
+            raise CoinError(f"Unknown pack {code!r}.")
+        row = out["packs"].get(code, {})
+        for field in ("price_inr", "coins"):
+            if field in (vals or {}):
+                v = num(f"{DEFAULT_PACKS[code].name} {field.replace('_inr', '')}", vals[field], field)
+                if v == getattr(DEFAULT_PACKS[code], field):
+                    row.pop(field, None)
+                else:
+                    row[field] = v
+        if row:
+            out["packs"][code] = row
+        else:
+            out["packs"].pop(code, None)
+    defaults = {"signup_coins": DEFAULT_SIGNUP_COINS, "signup_days": DEFAULT_SIGNUP_DAYS,
+                "purchase_days": DEFAULT_PURCHASE_DAYS}
+    for k, d in defaults.items():
+        if k in patch:
+            v = num(k.replace("_", " ").capitalize(), patch[k], k)
+            if v == d:
+                out.pop(k, None)
+            else:
+                out[k] = v
+    db.set_setting(conn, CONFIG_KEY, out)
+    return config(conn)
+
+
+# ------------------------------------------------------------------ balance
+def balance(conn, uid: int, now: datetime | None = None) -> int:
+    row = conn.execute("SELECT COALESCE(SUM(remaining), 0) FROM coin_lots WHERE user_id = ? AND remaining > 0 "
+                       "AND expires_at > ?", (uid, _iso(_now(now)))).fetchone()
+    return int(row[0] or 0)
+
+
+def lots(conn, uid: int, now: datetime | None = None) -> list[dict]:
+    """Coins the user still has, by expiry (soonest first)."""
+    return [dict(r) for r in conn.execute(
+        "SELECT id, source, coins, remaining, expires_at, created_at FROM coin_lots WHERE user_id = ? "
+        "AND remaining > 0 AND expires_at > ? ORDER BY expires_at, id", (uid, _iso(_now(now))))]
+
+
+def has_purchased(conn, uid: int) -> bool:
+    return conn.execute("SELECT 1 FROM coin_lots WHERE user_id = ? AND source = 'purchase' LIMIT 1",
+                        (uid,)).fetchone() is not None
+
+
+def summary(conn, uid: int, is_admin: bool = False, now: datetime | None = None) -> dict:
+    """What the app shows next to the user's name: balance, what expires soon, the price list."""
+    now = _now(now)
+    cfg = config(conn)
+    soon = _iso(now + timedelta(days=EXPIRING_SOON_DAYS))
+    row = conn.execute("SELECT COALESCE(SUM(remaining), 0), MIN(expires_at) FROM coin_lots WHERE user_id = ? "
+                       "AND remaining > 0 AND expires_at > ? AND expires_at <= ?", (uid, _iso(now), soon)).fetchone()
+    return {
+        "balance": balance(conn, uid, now),
+        "admin": is_admin,
+        "expiring_soon": int(row[0] or 0),
+        "expiring_at": row[1],
+        "rates": cfg["rates"],
+        "labels": {k: LABELS[k] for k in DEFAULT_RATES},
+    }
+
+
+# ------------------------------------------------------------------ adding coins
+def grant(conn, uid: int, coins: int, source: str, days: int, *, order_id: str | None = None, note: str = "",
+          now: datetime | None = None) -> int:
+    """Add a lot of `coins` that expires in `days`. Returns the lot id."""
+    if coins <= 0:
+        raise CoinError("Coins must be more than 0.")
+    now = _now(now)
+    with _lock(uid):
+        cur = conn.execute(
+            "INSERT INTO coin_lots (user_id, source, coins, remaining, expires_at, order_id, note, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (uid, source, coins, coins, _iso(now + timedelta(days=days)), order_id, note[:200] or None, _iso(now)))
+        lot_id = cur.lastrowid
+        conn.execute("INSERT INTO coin_ledger (user_id, delta, kind, note, created_at) VALUES (?,?,?,?,?)",
+                     (uid, coins, source, note[:200] or None, _iso(now)))
+        conn.commit()
+    return lot_id
+
+
+def ensure_signup(conn, uid: int, now: datetime | None = None) -> bool:
+    """Give the welcome coins once. Call only for accounts that may use AI (email confirmed when required).
+    True when they were given now."""
+    cfg = config(conn)
+    if cfg["signup_coins"] <= 0:
+        return False
+    if conn.execute("SELECT 1 FROM coin_lots WHERE user_id = ? AND source = 'signup' LIMIT 1", (uid,)).fetchone():
+        return False
+    with _lock(uid):  # two requests at once must not both give the gift
+        if conn.execute("SELECT 1 FROM coin_lots WHERE user_id = ? AND source = 'signup' LIMIT 1",
+                        (uid,)).fetchone():
+            return False
+        grant(conn, uid, cfg["signup_coins"], "signup", cfg["signup_days"], note="Welcome coins", now=now)
+    return True
+
+
+# ------------------------------------------------------------------ spending
+def spend(conn, uid: int, kind: str, *, job_id: int | None = None, is_admin: bool = False,
+          now: datetime | None = None) -> int | None:
+    """Take the coins for one AI action before it runs. Returns the ledger id to pass to refund() if the action
+    fails, or None when nothing was taken (admins, or an action that costs 0). Raises NotEnoughCoins."""
+    if kind not in DEFAULT_RATES:
+        raise ValueError(kind)
+    if is_admin:
+        return None
+    need = rate(conn, kind)
+    if need <= 0:
+        return None
+    now = _now(now)
+    with _lock(uid):
+        rows = conn.execute("SELECT id, remaining FROM coin_lots WHERE user_id = ? AND remaining > 0 "
+                            "AND expires_at > ? ORDER BY expires_at, id", (uid, _iso(now))).fetchall()
+        have = sum(r["remaining"] for r in rows)
+        if have < need:
+            raise NotEnoughCoins(kind, need, have)
+        taken, left = [], need
+        for r in rows:
+            n = min(left, r["remaining"])
+            conn.execute("UPDATE coin_lots SET remaining = remaining - ? WHERE id = ?", (n, r["id"]))
+            taken.append([r["id"], n])
+            left -= n
+            if not left:
+                break
+        cur = conn.execute("INSERT INTO coin_ledger (user_id, delta, kind, job_id, lots, created_at) "
+                           "VALUES (?,?,?,?,?,?)", (uid, -need, kind, job_id, json.dumps(taken), _iso(now)))
+        conn.commit()
+        return cur.lastrowid
+
+
+def refund(conn, ledger_id: int | None, now: datetime | None = None) -> None:
+    """Give back the coins of a spend whose AI call failed (to the same lots), once."""
+    if not ledger_id:
+        return
+    row = conn.execute("SELECT * FROM coin_ledger WHERE id = ?", (ledger_id,)).fetchone()
+    if not row or row["refunded"] or row["delta"] >= 0:
+        return
+    with _lock(row["user_id"]):
+        cur = conn.execute("UPDATE coin_ledger SET refunded = 1 WHERE id = ? AND refunded = 0", (ledger_id,))
+        if not cur.rowcount:
+            conn.commit()
+            return
+        for lot_id, n in json.loads(row["lots"] or "[]"):
+            conn.execute("UPDATE coin_lots SET remaining = remaining + ? WHERE id = ?", (int(n), int(lot_id)))
+        conn.execute("INSERT INTO coin_ledger (user_id, delta, kind, job_id, note, created_at) VALUES (?,?,?,?,?,?)",
+                     (row["user_id"], -row["delta"], "refund", row["job_id"], row["kind"], _iso(_now(now))))
+        conn.commit()
+
+
+def mock_turn_allowed(conn, uid: int, job_id: int) -> None:
+    """A mock interview's answers are covered by the coins paid at its start, up to MAX_MOCK_TURNS.
+    Raises CoinError when no mock is running for this job or it is finished."""
+    start = conn.execute("SELECT MAX(created_at) FROM usage WHERE user_id = ? AND kind = 'mock_interview' "
+                         "AND job_id = ?", (uid, job_id)).fetchone()[0]
+    if not start:
+        raise CoinError("Start the mock interview first.")
+    turns = conn.execute("SELECT COUNT(*) FROM usage WHERE user_id = ? AND kind = 'mock_turn' AND job_id = ? "
+                         "AND created_at >= ?", (uid, job_id, start)).fetchone()[0]
+    if turns >= MAX_MOCK_TURNS:
+        raise CoinError("This mock interview is finished. Start a new one to practise again.")
+
+
+# ------------------------------------------------------------------ purchases and refunds
+def revoke_order(conn, order_id: str, now: datetime | None = None) -> int:
+    """A refunded purchase: its unused coins are removed. Returns the coins removed."""
+    row = conn.execute("SELECT * FROM coin_lots WHERE order_id = ? AND source = 'purchase'", (order_id,)).fetchone()
+    if not row or row["remaining"] <= 0:
+        return 0
+    with _lock(row["user_id"]):
+        n = conn.execute("SELECT remaining FROM coin_lots WHERE id = ?", (row["id"],)).fetchone()[0]
+        if n <= 0:
+            return 0
+        conn.execute("UPDATE coin_lots SET remaining = 0 WHERE id = ?", (row["id"],))
+        conn.execute("INSERT INTO coin_ledger (user_id, delta, kind, note, created_at) VALUES (?,?,?,?,?)",
+                     (row["user_id"], -n, "revoked", order_id, _iso(_now(now))))
+        conn.commit()
+        return n
+
+
+def refundable(conn, order_id: str, now: datetime | None = None) -> bool:
+    """The refund rule: within REFUND_HOURS of buying and less than REFUND_MAX_USE of the pack's coins used."""
+    row = conn.execute("SELECT * FROM coin_lots WHERE order_id = ? AND source = 'purchase'", (order_id,)).fetchone()
+    if not row:
+        return False
+    if _now(now) - datetime.fromisoformat(row["created_at"]) > timedelta(hours=REFUND_HOURS):
+        return False
+    return (row["coins"] - row["remaining"]) < row["coins"] * REFUND_MAX_USE
+
+
+# ------------------------------------------------------------------ expiry reminders
+REMIND_BEFORE = timedelta(days=3)
+REMIND_FROM_HOUR = 9  # no emails at night
+
+
+def due_expiry_reminders(conn, now: datetime | None = None) -> list[tuple[int, int, str]]:
+    """Users whose unused coins expire within REMIND_BEFORE: [(user_id, coins, expires_at)], each lot once."""
+    now = _now(now)
+    if now.hour < REMIND_FROM_HOUR:
+        return []
+    out: dict[int, list] = {}
+    for r in conn.execute("SELECT id, user_id, remaining, expires_at FROM coin_lots WHERE remaining > 0 "
+                          "AND reminded_at IS NULL AND expires_at > ? AND expires_at <= ?",
+                          (_iso(now), _iso(now + REMIND_BEFORE))).fetchall():
+        cur = conn.execute("UPDATE coin_lots SET reminded_at = ? WHERE id = ? AND reminded_at IS NULL",
+                           (_iso(now), r["id"]))
+        conn.commit()
+        if cur.rowcount:  # claimed: sent once even with several processes
+            o = out.setdefault(r["user_id"], [0, r["expires_at"]])
+            o[0] += r["remaining"]
+            o[1] = min(o[1], r["expires_at"])
+    return [(uid, n, when) for uid, (n, when) in out.items()]
+
+
+# ------------------------------------------------------------------ history
+def history(conn, uid: int, limit: int = 100) -> list[dict]:
+    out = []
+    for r in conn.execute("SELECT l.id, l.delta, l.kind, l.job_id, l.refunded, l.note, l.created_at, "
+                          "j.title AS job_title, j.company AS job_company FROM coin_ledger l "
+                          "LEFT JOIN jobs j ON j.id = l.job_id AND j.user_id = l.user_id "
+                          "WHERE l.user_id = ? ORDER BY l.id DESC LIMIT ?", (uid, max(1, min(500, limit)))):
+        d = dict(r)
+        d["label"] = LABELS.get(d["kind"], d["kind"])
+        if d["kind"] == "refund" and d["note"]:
+            d["label"] = f"Returned: {LABELS.get(d['note'], d['note'])} failed"
+        d["refunded"] = bool(d["refunded"])
+        out.append(d)
+    return out
+
+
+# ------------------------------------------------------------------ admin: cost vs. price
+def economics(conn, days: int = 30) -> dict:
+    """For the admin: per AI action, the real average AI cost (from usage), the coin price, and the margin.
+    Net per coin uses the Popular pack, after GST and Razorpay's fee."""
+    from .llm import USD_TO_INR
+
+    cfg = config(conn)
+    pack = cfg["packs"]["c199"]
+    gross_per_coin = pack.price_inr / pack.coins
+    net_per_coin = gross_per_coin / (1 + GST_RATE) * (1 - RAZORPAY_FEE)
+    since = _iso(_now() - timedelta(days=days))
+    real = {r["kind"]: dict(r) for r in conn.execute(
+        "SELECT kind, COUNT(*) AS n, AVG(cost_usd) AS avg_usd, MAX(cost_usd) AS max_usd FROM usage "
+        "WHERE billing = 'platform' AND created_at >= ? GROUP BY kind", (since,))}
+    rows = []
+    for kind, coins_ in cfg["rates"].items():
+        r = real.get(kind) or {}
+        if kind == "mock_interview":  # a mock's answers are separate AI calls covered by its start price
+            turns = real.get("mock_turn") or {}
+            starts = r.get("n") or 0
+            avg = ((r.get("avg_usd") or 0) * starts + (turns.get("avg_usd") or 0) * (turns.get("n") or 0)) / starts \
+                if starts else None
+        else:
+            avg = r.get("avg_usd")
+        avg_inr = round(avg * USD_TO_INR, 3) if avg is not None else None
+        income = round(coins_ * net_per_coin, 3)
+        rows.append({"kind": kind, "label": LABELS[kind], "coins": coins_, "uses": r.get("n") or 0,
+                     "avg_cost_inr": avg_inr,
+                     "max_cost_inr": round((r.get("max_usd") or 0) * USD_TO_INR, 3) if r else None,
+                     "income_inr": income,
+                     "margin_pct": round(100 * (income - avg_inr) / income, 1) if avg_inr is not None and income else None})
+    return {"days": days, "net_per_coin_inr": round(net_per_coin, 4), "gross_per_coin_inr": round(gross_per_coin, 4),
+            "usd_to_inr": USD_TO_INR, "rows": rows,
+            "note": "Net per coin = Popular pack price / coins, after 18% GST (if you charge it) and Razorpay's fee. "
+                    "Average AI cost comes from the last calls of each kind."}

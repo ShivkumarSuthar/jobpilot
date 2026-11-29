@@ -66,18 +66,6 @@ def pytest_collection_modifyitems(config, items):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "blank_new_user: a new account starts with an empty search, as in the app")
-    config.addinivalue_line("markers", "plan_gate: a new account must choose a plan before using the app, as in the app")
-
-
-@pytest.fixture(autouse=True)
-def _plan_already_chosen(request, monkeypatch):
-    """Most tests use features right after signing up. The real app first asks every new user to choose a
-    plan (account.gate): tests of that are marked plan_gate."""
-    if request.node.get_closest_marker("plan_gate"):
-        return
-    from agent import account
-
-    monkeypatch.setattr(account, "PLAN_GATE", False)
 
 
 @pytest.fixture(autouse=True)

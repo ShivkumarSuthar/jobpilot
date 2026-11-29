@@ -27,7 +27,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from . import account, admin_api, alerts, billing, db, plans, market, errors, followup, social, funnel, interview, jobpage, liveness, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_public, runs, scheduler, security, trust
+from . import account, admin_api, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_public, runs, scheduler, security, trust
 from .account import AccountError
 from .config import ConfigError, search_ready
 from .deps import COOKIE, current_user, get_conn
@@ -107,7 +107,7 @@ def cron_daily(request: Request):
         raise HTTPException(403, "Forbidden")
 
     def work():
-        for name, fn in (("cron daily run", scheduler.tick), ("cron plan reminders", scheduler.send_plan_reminders)):
+        for name, fn in (("cron daily run", scheduler.tick), ("cron coin reminders", scheduler.send_coin_reminders)):
             try:
                 fn()
             except Exception as e:  # noqa: BLE001
@@ -210,9 +210,13 @@ class LoginBody(BaseModel):
 
 def _me(conn, uid: int) -> dict:
     u = db.user_by_id(conn, uid)
-    # next_step: what the user must do before the app opens ("verify_email", "choose_plan"), or None
+    # next_step: what the user must do before the app opens ("verify_email"), or None
+    step = account.gate(conn, u)
+    if step is None and u["role"] != "admin":
+        coins.ensure_signup(conn, uid)  # the welcome coins, once the account may use AI
     return {"id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"],
-            "email_verified": bool(u["email_verified"]), "next_step": account.gate(conn, u)}
+            "email_verified": bool(u["email_verified"]), "next_step": step,
+            "coins": None if u["role"] == "admin" else coins.balance(conn, uid)}
 
 
 @app.post("/api/auth/signup")
@@ -362,11 +366,19 @@ def _counted(kind: str, ok: bool) -> str:
     return kind if ok else f"{kind}_failed"
 
 
-def _check_plan(conn, ctx, feature: str, job_id: int | None = None) -> None:
-    """402 with an upgrade message when the user's plan doesn't include this (see agent/plans.py)."""
+def _welcome(conn, ctx) -> None:
+    """The welcome coins, once the account may use AI (email confirmed when that is required)."""
+    if not ctx.is_admin and account.gate(conn, db.user_by_id(conn, ctx.user_id)) is None:
+        coins.ensure_signup(conn, ctx.user_id)
+
+
+def _charge(conn, ctx, kind: str, job_id: int | None = None) -> int | None:
+    """Take the coins for one AI action before it runs (agent/coins.py); 402 when the user hasn't enough.
+    Returns the spend id: pass it to coins.refund() if the AI call fails, so the user loses nothing."""
+    _welcome(conn, ctx)
     try:
-        plans.check(conn, ctx.user_id, feature, is_admin=ctx.is_admin, job_id=job_id)
-    except plans.QuotaError as e:
+        return coins.spend(conn, ctx.user_id, kind, job_id=job_id, is_admin=ctx.is_admin)
+    except coins.NotEnoughCoins as e:
         raise HTTPException(402, str(e)) from e
 
 
@@ -376,7 +388,7 @@ def start_run(body: RunRequest, uid: int = Depends(current_user), conn=Depends(g
     if not search_ready(ctx.cfg):
         raise HTTPException(400, "Tell the agent what to search for first: add your target role in Settings "
                                  "(or upload your resume and we'll fill it in).")
-    # Searches never run AI: a job gets its AI score when the user asks for it on the job (plans.py).
+    # Searches never run AI: a job gets its AI score when the user asks for it on the job (coins.py).
     snap = runs.begin(uid)
     if snap is None:
         raise HTTPException(409, "A run is already in progress.")
@@ -428,9 +440,6 @@ def _jobs_out(conn, uid: int, rows, full: bool = False) -> list[dict]:
 def list_jobs(status: Status | None = None, min_score: int | None = None,
               uid: int = Depends(current_user), conn=Depends(get_conn)):
     rows = db.search(conn, uid, status, min_score)
-    visible = plans.visible_job_ids(conn, uid, account.context(conn, uid).is_admin)
-    if visible is not None:
-        rows = [r for r in rows if r["id"] in visible]
     return _jobs_out(conn, uid, rows)
 
 
@@ -546,7 +555,7 @@ def add_manual_job(body: ManualJob, uid: int = Depends(current_user), conn=Depen
 
     try:
         scored, note = _score_one(conn, uid, job_id)
-    except plans.QuotaError as e:
+    except coins.NotEnoughCoins as e:
         scored, note = False, str(e)
     return {"job": _jobs_out(conn, uid, [db.get(conn, uid, job_id)])[0], "duplicate": False,
             "scored": scored, "note": ("Saved and scored." if scored else f"Saved. {note}")}
@@ -554,7 +563,7 @@ def add_manual_job(body: ManualJob, uid: int = Depends(current_user), conn=Depen
 
 def _score_one(conn, uid: int, job_id: int) -> tuple[bool, str]:
     """AI-score one job now, when the user asks. A job is scored once: asking again costs nothing.
-    Counts toward the plan's daily AI scores. Raises plans.QuotaError when none are left.
+    Costs coins (coins rate "score"); raises coins.NotEnoughCoins when the user hasn't enough.
     Returns (scored, why not)."""
     row = db.get(conn, uid, job_id)
     if row and row["score"] is not None:
@@ -564,11 +573,12 @@ def _score_one(conn, uid: int, job_id: int) -> tuple[bool, str]:
         return False, no_key_message(ctx)
     if not ctx.resume:
         return False, pipeline.NO_RESUME_MSG
-    plans.check(conn, uid, "score", is_admin=ctx.is_admin, job_id=job_id)
     try:
         ai = make_ai(ctx)
     except LLMError as e:
         return False, str(e)
+    _welcome(conn, ctx)
+    charge = coins.spend(conn, uid, "score", job_id=job_id, is_admin=ctx.is_admin)
     ok = False
     try:
         db.save_score(conn, uid, job_id, score_job(ai.llm, ai.scoring_model, ctx.cfg,
@@ -580,6 +590,8 @@ def _score_one(conn, uid: int, job_id: int) -> tuple[bool, str]:
     finally:
         db.record_usage(conn, uid, _counted("score", ok), ai.billing, ai.provider, ai.scoring_model, ai.llm.cost,
                         job_id=job_id)
+        if not ok:
+            coins.refund(conn, charge)
 
 
 @app.post("/api/jobs/{job_id}/check-open")
@@ -601,7 +613,7 @@ def score_one_job(job_id: int, uid: int = Depends(current_user), conn=Depends(ge
         raise HTTPException(404, "Job not found")
     try:
         scored, why = _score_one(conn, uid, job_id)
-    except plans.QuotaError as e:
+    except coins.NotEnoughCoins as e:
         raise HTTPException(402, str(e)) from e
     if not scored:
         raise HTTPException(400, why)
@@ -624,11 +636,11 @@ def review_resume_ai(uid: int = Depends(current_user), conn=Depends(get_conn)):
     ctx = account.context(conn, uid)
     if not ctx.resume:
         raise HTTPException(400, "Upload your resume first.")
-    _check_plan(conn, ctx, "application")
     try:
         ai = make_ai(ctx)
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
+    charge = _charge(conn, ctx, "resume_review")
     ok = False
     try:
         review = resume_check.ai_review(ai.llm, ai.writing_model, ctx.resume, ctx.cfg,
@@ -640,6 +652,8 @@ def review_resume_ai(uid: int = Depends(current_user), conn=Depends(get_conn)):
         raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
     finally:
         db.record_usage(conn, uid, _counted("resume_review", ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
+        if not ok:
+            coins.refund(conn, charge)
     return {"review": review, "cost_summary": ai.llm.cost.summary()}
 
 
@@ -659,11 +673,11 @@ def generate_social_post_ai(uid: int = Depends(current_user), conn=Depends(get_c
     ctx = account.context(conn, uid)
     if not ctx.resume:
         raise HTTPException(400, "Upload your resume first: the post is built from it.")
-    _check_plan(conn, ctx, "application")
     try:
         ai = make_ai(ctx)
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
+    charge = _charge(conn, ctx, "social_post")
     ok = False
     try:
         posts = social.ai_posts(ai.llm, ai.writing_model, ctx.cfg, ctx.resume)
@@ -674,6 +688,8 @@ def generate_social_post_ai(uid: int = Depends(current_user), conn=Depends(get_c
         raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
     finally:
         db.record_usage(conn, uid, _counted("social_post", ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
+        if not ok:
+            coins.refund(conn, charge)
     return {**posts, "cost_summary": ai.llm.cost.summary()}
 
 
@@ -820,38 +836,39 @@ def _ingest_inbound(conn, recipient: str, subject: str, html_body: str, raw: byt
     return {"ok": True, **result}
 
 
-# ---------------------------------------------------------------- plans and passes (Razorpay)
-def _plan_card(conn, uid: int, code: str) -> dict:
-    p = plans.PLANS[code]
-    try:
-        q = plans.quote(conn, uid, code)
-    except plans.QuotaError:
-        q = None
-    return {"code": p.code, "name": p.name, "price_inr": p.price_inr, "days": p.days,
-            "score_per_day": p.score_per_day, "applications": p.applications, "practice": p.practice,
-            "recruiter": p.recruiter, "jobs_per_day": p.jobs_per_day, "packs": list(p.packs), "quote": q}
+# ---------------------------------------------------------------- coins (Razorpay)
+def _packs(conn) -> list[dict]:
+    return [{"code": k.code, "name": k.name, "price_inr": k.price_inr, "coins": k.coins}
+            for k in coins.config(conn)["packs"].values()]
 
 
 @app.get("/api/billing")
 def billing_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The user's coins (balance, what expires when, history), the packs on sale and the price of each action."""
     s = platform_settings.settings(conn)
     ctx = account.context(conn, uid)
-    current = plans.usage(conn, uid, ctx.is_admin)
-    plan_code = current["plan"]["code"]
+    _welcome(conn, ctx)
+    cfg = coins.config(conn)
+    payments = [dict(r) for r in conn.execute(
+        "SELECT order_id, item, coins, amount_paise, status, created_at, paid_at FROM payments "
+        "WHERE user_id = ? AND status != 'created' ORDER BY id DESC LIMIT 50", (uid,))]
     return {
         "enabled": billing.enabled(s, platform_settings.keys(conn)),
-        "current": current,
-        "free": _plan_card(conn, uid, "free") | {"quote": None},
-        "plans": [_plan_card(conn, uid, p.code) for p in plans.offered(conn, uid)],
-        "packs": [{"code": k.code, "name": k.name, "price_inr": k.price_inr, "feature": k.feature,
-                   "amount": k.amount} for code, k in plans.PACKS.items() if code in plans.PLANS[plan_code].packs],
-        "refund_hours": plans.REFUND_HOURS,
-        "refund_max_use_pct": int(plans.REFUND_MAX_USE * 100),
+        "coins": coins.summary(conn, uid, ctx.is_admin),
+        "lots": coins.lots(conn, uid),
+        "history": coins.history(conn, uid, 100),
+        "payments": payments,
+        "packs": _packs(conn),
+        "signup_coins": cfg["signup_coins"],
+        "signup_days": cfg["signup_days"],
+        "purchase_days": cfg["purchase_days"],
+        "refund_hours": coins.REFUND_HOURS,
+        "refund_max_use_pct": int(coins.REFUND_MAX_USE * 100),
     }
 
 
 class OrderBody(BaseModel):
-    item: str = Field(default="max", max_length=20)
+    item: str = Field(default="c199", max_length=20)
 
 
 @app.post("/api/billing/order")
@@ -862,8 +879,7 @@ def billing_order(body: OrderBody | None = None, uid: int = Depends(current_user
     try:
         order = billing.create_order(conn, uid, (body or OrderBody()).item, s, keys)
     except billing.BillingError as e:
-        raise HTTPException(400 if "isn't" in str(e) or "Unknown" in str(e) or "offered" in str(e)
-                            or "Choose a plan" in str(e) else 502, str(e)) from e
+        raise HTTPException(400 if "isn't" in str(e) or "Unknown" in str(e) else 502, str(e)) from e
     user = db.user_by_id(conn, uid)
     return {**order, "name": user["name"], "email": user["email"]}
 
@@ -994,18 +1010,18 @@ def update_status(job_id: int, body: StatusUpdate, uid: int = Depends(current_us
 
 @app.post("/api/jobs/{job_id}/kit")
 def generate_kit(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """Tailored resume points + cover letter + HR message (one AI call). Uses one application."""
+    """Tailored resume points + cover letter + HR message (one AI call). Costs coins (coins rate "kit")."""
     ctx = account.context(conn, uid)
     row = db.get(conn, uid, job_id)
     if not row:
         raise HTTPException(404, "Job not found")
     if not ctx.resume:
         raise HTTPException(400, pipeline.NO_RESUME_MSG)
-    _check_plan(conn, ctx, "application", job_id)
     try:
         ai = make_ai(ctx)
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
+    charge = _charge(conn, ctx, "kit", job_id)
     llm = ai.llm
     ok = False
     try:
@@ -1013,8 +1029,10 @@ def generate_kit(job_id: int, uid: int = Depends(current_user), conn=Depends(get
         ok = True
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
-    finally:  # the cost is recorded even if the model call failed; only a success uses the plan
+    finally:  # the cost is recorded even if the model call failed; a failure gives the coins back
         db.record_usage(conn, uid, _counted("kit", ok), ai.billing, ai.provider, ai.writing_model, llm.cost, job_id=job_id)
+        if not ok:
+            coins.refund(conn, charge)
     db.save_kit(conn, uid, job_id, kit)
     if row["status"] == "new":
         db.set_status(conn, uid, job_id, "shortlisted")
@@ -1022,19 +1040,19 @@ def generate_kit(job_id: int, uid: int = Depends(current_user), conn=Depends(get
 
 
 def _create_doc(conn, uid: int, job_id: int, kind: str, write):
-    """Run one on-demand AI document for a job: checks, plan, usage record. `write(ai, ctx, row)`.
-    Interview prep uses interview practice; every other document uses the job's application."""
+    """Run one on-demand AI document for a job: checks, coins, usage record. `write(ai, ctx, row)`.
+    `kind` is the coin action (resume, cover_letter, email, linkedin_note, interview_prep)."""
     ctx = account.context(conn, uid)
     row = db.get(conn, uid, job_id)
     if not row:
         raise HTTPException(404, "Job not found")
     if not ctx.resume:
         raise HTTPException(400, pipeline.NO_RESUME_MSG)
-    _check_plan(conn, ctx, "practice" if kind == "interview_prep" else "application", job_id)
     try:
         ai = make_ai(ctx)
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
+    charge = _charge(conn, ctx, kind, job_id)
     ok = False
     try:
         doc = write(ai, ctx, row)
@@ -1046,6 +1064,8 @@ def _create_doc(conn, uid: int, job_id: int, kind: str, write):
     finally:
         db.record_usage(conn, uid, _counted(kind, ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost,
                         job_id=job_id)
+        if not ok:
+            coins.refund(conn, charge)
     if row["status"] == "new":
         db.set_status(conn, uid, job_id, "shortlisted")
     return doc, {"cost_usd": round(ai.llm.cost.usd, 4), "cost_summary": ai.llm.cost.summary()}
@@ -1145,12 +1165,17 @@ def find_people(job_id: int, uid: int = Depends(current_user), conn=Depends(get_
         raise HTTPException(400, "Recruiter search is not set up on this platform yet (the admin needs to add a "
                                  "Serper.dev key). Use the LinkedIn search buttons meanwhile.")
     ctx = account.context(conn, uid)
+    charge = None
     if people.cached(conn, row["company"], row["title"]) is None:  # saved results stay free
-        _check_plan(conn, ctx, "recruiter", job_id)
+        charge = _charge(conn, ctx, "people", job_id)
     try:
         result = people.find(conn, key, row["company"], row["title"])
     except people.PeopleError as e:
+        coins.refund(conn, charge)
         raise HTTPException(502, str(e)) from e
+    except Exception:
+        coins.refund(conn, charge)
+        raise
     if result["searches"]:
         cost = SimpleNamespace(calls=result["searches"], input_tokens=0, output_tokens=0,
                                usd=result["searches"] * people.COST_PER_SEARCH_USD)
@@ -1188,12 +1213,15 @@ def find_warm(job_id: int, uid: int = Depends(current_user), conn=Depends(get_co
     if not terms:
         raise HTTPException(400, "Add your college or past companies in Settings first.")
     uncached = [g for g in people.warm_cached(conn, row["company"], terms) if g["people"] is None]
-    if uncached:  # saved results stay free
-        _check_plan(conn, ctx, "recruiter", job_id)
+    charge = _charge(conn, ctx, "warm", job_id) if uncached else None  # saved results stay free
     try:
         groups, searches = people.find_warm(conn, key, row["company"], terms)
     except people.PeopleError as e:
+        coins.refund(conn, charge)
         raise HTTPException(502, str(e)) from e
+    except Exception:
+        coins.refund(conn, charge)
+        raise
     if searches:
         cost = SimpleNamespace(calls=searches, input_tokens=0, output_tokens=0,
                                usd=searches * people.COST_PER_SEARCH_USD)
@@ -1265,16 +1293,18 @@ def mock_interview_step(job_id: int, body: MockInterviewBody, uid: int = Depends
         raise HTTPException(404, "Job not found")
     if not ctx.resume:
         raise HTTPException(400, pipeline.NO_RESUME_MSG)
-    if body.action == "start":
-        _check_plan(conn, ctx, "practice", job_id)
-    else:  # every answer is an AI call: a mock interview has a fixed number of them
-        _check_plan(conn, ctx, plans.MOCK_TURN, job_id)
+    if body.action != "start":  # every answer is an AI call, covered by the mock's start price (up to a limit)
+        try:
+            coins.mock_turn_allowed(conn, uid, job_id)
+        except coins.CoinError as e:
+            raise HTTPException(402, str(e)) from e
         if over_budget(ctx):
             raise HTTPException(429, BUDGET_MSG)
     try:
         ai = make_ai(ctx)
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
+    charge = _charge(conn, ctx, "mock_interview", job_id) if body.action == "start" else None
     kind = "mock_interview" if body.action == "start" else "mock_turn"
     ok = False
     try:
@@ -1297,6 +1327,8 @@ def mock_interview_step(job_id: int, body: MockInterviewBody, uid: int = Depends
     finally:
         db.record_usage(conn, uid, _counted(kind, ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost,
                         job_id=job_id)
+        if not ok:
+            coins.refund(conn, charge)
 
     try:
         sessions = json.loads(row["mock_history"]) if row["mock_history"] else []
@@ -1342,9 +1374,45 @@ class DeleteAccountBody(BaseModel):
     password: str = Field(max_length=200)
 
 
+class ProfileBody(BaseModel):
+    name: str = Field(max_length=100)
+
+
+@app.patch("/api/account/profile")
+def update_profile(body: ProfileBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Change my name (shown in the app and used in letters and emails the AI writes)."""
+    try:
+        account.rename(conn, uid, body.name)
+    except AccountError as e:
+        raise HTTPException(400, str(e)) from e
+    return _me(conn, uid)
+
+
+class PasswordBody(BaseModel):
+    current_password: str = Field(max_length=200)
+    new_password: str = Field(max_length=200)
+
+
+@app.post("/api/account/password")
+def change_password(body: PasswordBody, request: Request, response: Response, uid: int = Depends(current_user),
+                    conn=Depends(get_conn)):
+    """Change my password (needs the current one; rate limited like login). Other devices are logged out."""
+    key = f"pw:{uid}:{_client(request)}"
+    LIMITER.check(key)
+    try:
+        account.change_password(conn, uid, body.current_password, body.new_password)
+    except AccountError as e:
+        if "current password" in str(e):
+            LIMITER.fail(key)
+        raise HTTPException(400, str(e)) from e
+    LIMITER.reset(key)
+    _set_session(response, conn, uid)  # this device stays logged in with the new epoch
+    return _me(conn, uid)
+
+
 @app.post("/api/account/choose-free")
 def choose_free(uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """The user picked the Free plan (paid plans are chosen by paying, see billing._grant)."""
+    """Kept for older app versions: there is no plan to choose any more (coins, see agent/coins.py)."""
     account.choose_free_plan(conn, uid)
     return _me(conn, uid)
 
@@ -1381,21 +1449,10 @@ def _top_missing(conn, uid: int, n: int = 8) -> list[tuple[str, int]]:
     return [(shown[k], c) for k, c in sorted(missing.items(), key=lambda x: -x[1])[:n]]
 
 
-def _jobs_hidden(conn, uid: int, is_admin: bool) -> int:
-    """New jobs the free plan doesn't show (it shows the best few found each day)."""
-    visible = plans.visible_job_ids(conn, uid, is_admin)
-    if visible is None:
-        return 0
-    total = conn.execute("SELECT COUNT(*) FROM jobs WHERE user_id = ? AND status = 'new'", (uid,)).fetchone()[0]
-    return max(0, total - len(visible) +
-               conn.execute("SELECT COUNT(*) FROM jobs WHERE user_id = ? AND status != 'new'", (uid,)).fetchone()[0])
-
-
 @app.get("/api/announcement")
 def announcement(uid: int = Depends(current_user), conn=Depends(get_conn)):
     """The admin's current in-app message for this user (or null)."""
-    plan, _ = plans.plan_of(conn, uid)
-    return {"announcement": admin_api.current_announcement(conn, plan.code)}
+    return {"announcement": admin_api.current_announcement(conn, "paid" if coins.has_purchased(conn, uid) else "free")}
 
 
 @app.get("/api/stats")
@@ -1404,10 +1461,8 @@ def stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
     choice = choose(ctx)
     one = lambda q: conn.execute(q, (uid,)).fetchone()[0]  # noqa: E731
     top_missing = _top_missing(conn, uid)
-    hidden = _jobs_hidden(conn, uid, ctx.is_admin)
     counts = db.counts(conn, uid)
-    if hidden and counts.get("new"):  # the free plan's list shows only the day's best few new jobs
-        counts["new"] = max(0, counts["new"] - hidden)
+    _welcome(conn, ctx)
     return {
         "counts": counts,
         "scored": one("SELECT COUNT(*) FROM jobs WHERE user_id = ? AND score IS NOT NULL"),
@@ -1419,8 +1474,7 @@ def stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
         "ai_key_set": choice is not None,
         "ai_billing": choice.billing if choice else "none",
         "adzuna_key_set": bool(pipeline.source_keys(ctx).adzuna_app_id),
-        "limits": plans.usage(conn, uid, ctx.is_admin),
-        "jobs_hidden": hidden,
+        "coins": coins.summary(conn, uid, ctx.is_admin),
         "is_admin": ctx.is_admin,
         # New users start from example search settings; ask them to review until they save their own.
         "search_reviewed": bool(ctx.cfg.get("meta", {}).get("search_reviewed")),

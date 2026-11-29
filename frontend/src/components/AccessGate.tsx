@@ -6,12 +6,11 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { primeUserCache, resetUserCache } from "./Nav";
-import { PlanGrid, SoonNote, useCheckout } from "./PlanCard";
 import { useToast } from "./Toast";
 import { Button, ErrorBox } from "./ui";
 
-/* Before the app opens, a new user confirms their email, then chooses a plan (Free or paid).
-   The backend enforces the same steps (account.gate): until they're done, other API calls answer 403. */
+/* Before the app opens, a new user confirms their email (when the site requires it); then they get their
+   welcome coins. The backend enforces the same step (account.gate): until it's done, other API calls answer 403. */
 export function AccessGate({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
 
@@ -28,7 +27,6 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
 
   if (!user) return <div className="min-h-screen" />;
   if (user.next_step === "verify_email") return <VerifyStep user={user} onDone={load} />;
-  if (user.next_step === "choose_plan") return <PlanStep onDone={load} />;
   return <>{children}</>;
 }
 
@@ -113,53 +111,6 @@ function VerifyStep({ user, onDone }: { user: User; onDone: () => Promise<void> 
         <div className="mt-4 text-left">
           <ErrorBox message={error} />
         </div>
-      </div>
-    </Shell>
-  );
-}
-
-function PlanStep({ onDone }: { onDone: () => Promise<void> }) {
-  const { b, busy, error, buy } = useCheckout();
-  const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  // A paid plan was bought: the backend now counts the plan as chosen.
-  const paid = b && b.current.plan.code !== "free";
-  useEffect(() => {
-    if (paid) onDone().catch(() => {});
-  }, [paid, onDone]);
-
-  async function free() {
-    setSaving(true);
-    setErr(null);
-    try {
-      await api.chooseFree();
-      await onDone();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Something went wrong");
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Shell>
-      <div className="text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">Choose your plan</h1>
-        <p className="mt-2 text-sm text-muted">Start free, or pick a plan for more. You can upgrade any time in Settings.</p>
-        <div className="mt-5">
-          <Button variant="primary" size="lg" onClick={free} loading={saving}>
-            Continue with Free
-          </Button>
-        </div>
-      </div>
-      <div className="mt-8">
-        <ErrorBox message={err || error} />
-        {b ? (
-          <>
-            {!b.enabled && <SoonNote />}
-            <PlanGrid b={b} busy={busy} buy={buy} />
-          </>
-        ) : null}
       </div>
     </Shell>
   );

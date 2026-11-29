@@ -36,7 +36,7 @@ def current_user(request: Request, session: str | None = Cookie(default=None), c
 
         step = account.gate(conn, user)
         if step:
-            msg = account.VERIFY_FIRST_MSG if step == "verify_email" else account.CHOOSE_PLAN_MSG
+            msg = account.VERIFY_FIRST_MSG
             raise HTTPException(403, msg, headers={"X-Next-Step": step})
     # "Last active" drives who gets the daily automatic run; write it at most once an hour.
     seen = user["last_seen_at"]

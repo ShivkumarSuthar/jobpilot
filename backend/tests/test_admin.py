@@ -1,11 +1,11 @@
-"""Admin tools: users search and detail, pass actions, revenue, plan editing, audit log, announcements.
+"""Admin tools: users search and detail, coins, revenue, coin prices, audit log, announcements.
 No network: AI key checks and Razorpay are not called."""
 from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import api, db, mailer, plans, security
+from agent import api, coins, db, mailer, security
 
 
 @pytest.fixture()
@@ -15,9 +15,6 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(security, "DATA_DIR", tmp_path)
     monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)
     monkeypatch.setattr(api, "verify_api_key", lambda k: None)
-    monkeypatch.setattr(plans, "_applied", None)
-    monkeypatch.setattr(plans, "PLANS", dict(plans.DEFAULT_PLANS))
-    monkeypatch.setattr(plans, "PACKS", dict(plans.DEFAULT_PACKS))
     api.LIMITER.fails.clear()
     admin = signup("boss@x.com")
     return admin
@@ -45,24 +42,28 @@ def test_users_search_filter_and_paging(env):
         make_user(f"user{i}@x.com")
     make_user("asha@acme.in")
     conn = db.connect()
-    plans.add_pass(conn, uid("user1@x.com"), "max")
-    plans.add_pass(conn, uid("user2@x.com"), "sprint")
+    coins.grant(conn, uid("user1@x.com"), 1000, "purchase", 365, order_id="o1")
+    coins.grant(conn, uid("user2@x.com"), 450, "purchase", 365, order_id="o2")
     r = env.get("/api/admin/users?limit=3").json()
     assert r["total"] == 7 and len(r["users"]) == 3 and r["users"][0]["email"] == "asha@acme.in"  # newest first
     assert env.get("/api/admin/users?limit=3&offset=6").json()["users"][0]["email"] == "boss@x.com"
     assert [u["email"] for u in env.get("/api/admin/users?q=acme").json()["users"]] == ["asha@acme.in"]
     assert {u["email"] for u in env.get("/api/admin/users?status=paid").json()["users"]} == {"user1@x.com", "user2@x.com"}
-    assert [u["email"] for u in env.get("/api/admin/users?plan=sprint").json()["users"]] == ["user2@x.com"]
-    assert env.get("/api/admin/users?plan=free").json()["total"] == 5
+    assert env.get("/api/admin/users?status=free").json()["total"] == 5
+    assert env.get("/api/admin/users?plan=free").json()["total"] == 5    # old links still work
+    rows = {u["email"]: u for u in env.get("/api/admin/users").json()["users"]}
+    assert rows["user1@x.com"]["coins"] == 1000 and rows["user1@x.com"]["paid"] is True
+    assert {u["email"] for u in env.get("/api/admin/users?status=no_coins").json()["users"]} >= {"user0@x.com"}
     assert [u["email"] for u in env.get("/api/admin/users?status=admin").json()["users"]] == ["boss@x.com"]
 
 
 def test_user_detail_and_support_actions(env):
     signup("u@x.com")
     u = uid("u@x.com")
-    plans.add_pass(db.connect(), u, "base")
+    coins.grant(db.connect(), u, 500, "admin", 30)
     d = env.get(f"/api/admin/users/{u}").json()
-    assert d["user"]["plan"] == "base" and d["usage"]["plan"]["code"] == "base" and len(d["passes"]) == 1
+    assert d["user"]["coins"] == d["coins"]["balance"] == coins.DEFAULT_SIGNUP_COINS + 500
+    assert {l["source"] for l in d["lots"]} == {"signup", "admin"} and d["history"][0]["kind"] == "admin"
     mailer.OUTBOX.clear()
     assert env.post(f"/api/admin/users/{u}/resend-verification").json()["ok"]
     assert "Confirm your email" in mailer.OUTBOX[-1]["Subject"]
@@ -86,33 +87,17 @@ def test_delete_user_needs_the_email(env):
     assert env.get("/api/admin/audit").json()[0]["action"] == "delete_user"
 
 
-def test_end_and_extend_pass_keep_later_passes_back_to_back(env):
-    signup("u@x.com")
-    u = uid("u@x.com")
-    conn = db.connect()
-    first = plans.add_pass(conn, u, "max")
-    second = plans.add_pass(conn, u, "max")                       # starts when the first ends
-    assert env.post(f"/api/admin/passes/{first['id']}/extend", json={"days": 3}).status_code == 200
-    rows = {r["id"]: r for r in db.connect().execute("SELECT * FROM passes")}
-    assert rows[second["id"]]["starts_at"] == rows[first["id"]]["ends_at"]
-    gap = datetime.fromisoformat(rows[first["id"]]["ends_at"]) - datetime.now()
-    assert timedelta(days=9, hours=23) < gap <= timedelta(days=10)
-    assert env.post(f"/api/admin/passes/{first['id']}/end").status_code == 200
-    cur = plans.current_pass(db.connect(), u)
-    assert cur["id"] == second["id"]                              # the next pass moved up to start now
-    assert env.post(f"/api/admin/passes/{first['id']}/end").status_code == 404
-
-
 def test_record_a_refund_made_in_razorpay(env):
     signup("u@x.com")
     u = uid("u@x.com")
     conn = db.connect()
-    conn.execute("INSERT INTO payments (user_id, order_id, amount_paise, days, status, created_at, paid_at, item) "
-                 "VALUES (?, 'order_1', 34900, 7, 'paid', ?, ?, 'max')", (u, "2026-11-28T10:00:00", "2026-11-28T10:00:00"))
+    conn.execute("INSERT INTO payments (user_id, order_id, amount_paise, days, status, created_at, paid_at, item, "
+                 "coins) VALUES (?, 'order_1', 19900, 0, 'paid', ?, ?, 'c199', 1000)",
+                 (u, "2026-11-28T10:00:00", "2026-11-28T10:00:00"))
     conn.commit()
-    plans.add_pass(conn, u, "max", amount_paise=34900, order_id="order_1")
+    coins.grant(conn, u, 1000, "purchase", 365, order_id="order_1")
     assert env.post("/api/admin/payments/order_1/refunded").json()["ok"]
-    assert plans.current_pass(db.connect(), u) is None
+    assert coins.balance(db.connect(), u) == coins.DEFAULT_SIGNUP_COINS     # the bought coins are gone
     assert env.post("/api/admin/payments/order_1/refunded").status_code == 400
 
 
@@ -122,12 +107,10 @@ def test_revenue_numbers(env):
     a, b = uid("ana@x.com"), uid("bob@x.com")
     conn = db.connect()
     now = datetime.now().isoformat(timespec="seconds")
-    for user, order, paise, item in ((a, "o1", 59900, "sprint"), (a, "o2", 59900, "sprint"), (b, "o3", 1900, "score10")):
+    for user, order, paise, item in ((a, "o1", 49900, "c499"), (a, "o2", 49900, "c499"), (b, "o3", 21900, "c199")):
         conn.execute("INSERT INTO payments (user_id, order_id, amount_paise, days, status, created_at, paid_at, item) "
-                     "VALUES (?,?,?,14,'paid',?,?,?)", (user, order, paise, now, now, item))
+                     "VALUES (?,?,?,0,'paid',?,?,?)", (user, order, paise, now, now, item))
     conn.commit()
-    plans.add_pass(conn, a, "sprint", amount_paise=59900)
-    plans.add_pass(conn, a, "sprint", amount_paise=59900)
 
     class Cost:
         calls, input_tokens, output_tokens, usd = 1, 1, 1, 1.0
@@ -138,30 +121,31 @@ def test_revenue_numbers(env):
     assert m["sales"] == 1217.0 and m["ai_cost"] == 94.0
     assert m["razorpay_fees"] == round(1217 * 0.0236, 2)
     assert m["profit"] == round(1217 - m["razorpay_fees"] - 94, 2)
-    assert {x["item"]: x["sold"] for x in r["by_item"]} == {"sprint": 2, "score10": 1}
-    assert r["users"] == 2 and r["paying_ever"] == 1 and r["conversion_pct"] == 50.0 and r["renewal_pct"] == 100.0
+    assert {x["item"]: x["sold"] for x in r["by_item"]} == {"c499": 2, "c199": 1}
+    assert next(x for x in r["by_item"] if x["item"] == "c499")["name"] == "Pro (2700 coins)"
+    assert r["users"] == 2 and r["paying_ever"] == 2 and r["conversion_pct"] == 100.0 and r["renewal_pct"] == 50.0
     assert len(r["series"]) == 30 and r["series"][-1]["revenue"] == 1217.0
 
 
-def test_admin_edits_plans_and_it_applies(env):
-    signup("u@x.com")
-    r = env.put("/api/admin/plans", json={"plans": {"max": {"price_inr": 399, "applications": 30},
-                                                    "free": {"score_per_day": 2}},
-                                          "packs": {"score10": {"price_inr": 29}}})
-    assert r.status_code == 200
-    row = next(p for p in r.json()["plans"] if p["code"] == "max")
-    assert row["values"]["price_inr"] == 399 and row["defaults"]["price_inr"] == 349
-    conn = db.connect()
-    assert plans.quote(conn, uid("u@x.com"), "max")["amount_paise"] == 39900
-    assert plans.usage(conn, uid("u@x.com"))["score"]["per_day"] == 2
+def test_admin_edits_coin_prices_and_it_applies(env):
+    u = signup("u@x.com")
+    r = env.put("/api/admin/coins", json={"rates": {"resume": 5}, "packs": {"c199": {"price_inr": 249}},
+                                          "signup_coins": 50})
+    assert r.status_code == 200, r.text
+    row = next(x for x in r.json()["rates"] if x["kind"] == "resume")
+    assert row["coins"] == 5 and row["default"] == 3
+    pack = next(x for x in r.json()["packs"] if x["code"] == "c199")
+    assert pack["price_inr"] == 249 and pack["default_price_inr"] == 199
+    assert r.json()["economics"]["rows"]                                  # real cost vs. price per action
+    assert u.get("/api/billing").json()["coins"]["rates"]["resume"] == 5
     legal = env.get("/api/public/legal").json()["billing"]
-    assert next(p for p in legal["plans"] if p["code"] == "max")["price_inr"] == 399
+    assert next(p for p in legal["packs"] if p["code"] == "c199")["price_inr"] == 249 and legal["signup_coins"] == 50
     # back to the default: the override is dropped
-    env.put("/api/admin/plans", json={"plans": {"max": {"price_inr": 349}}})
-    assert db.get_setting(db.connect(), plans.CONFIG_KEY)["plans"]["max"] == {"applications": 30}
-    assert env.put("/api/admin/plans", json={"plans": {"max": {"price_inr": 0}}}).status_code == 400
-    assert env.put("/api/admin/plans", json={"plans": {"max": {"name": "X"}}}).status_code == 400
-    assert env.get("/api/admin/audit").json()[0]["action"] == "plans"
+    env.put("/api/admin/coins", json={"rates": {"resume": 3}})
+    assert "resume" not in db.get_setting(db.connect(), coins.CONFIG_KEY)["rates"]
+    assert env.put("/api/admin/coins", json={"packs": {"c199": {"price_inr": 0}}}).status_code == 400
+    assert env.put("/api/admin/coins", json={"rates": {"teleport": 1}}).status_code == 400
+    assert env.get("/api/admin/audit").json()[0]["action"] == "coins"
 
 
 def test_selling_needs_the_webhook_secret(env, monkeypatch):
@@ -191,11 +175,11 @@ def test_announcement_banner_and_email(env):
     conn = db.connect()
     conn.execute("UPDATE users SET email_verified = 1")
     conn.commit()
-    plans.add_pass(conn, uid("paid@x.com"), "max")
+    coins.grant(conn, uid("paid@x.com"), 1000, "purchase", 365, order_id="o_paid")
     mailer.OUTBOX.clear()
     r = env.post("/api/admin/announce", json={"text": "Launch offer: Max Sprint ₹449 this week", "link": "/settings#billing",
                                               "audience": "free", "email": True, "days": 3}).json()
-    assert r["emails"] == 2                                       # free plan users: free@ and the admin, not paid@
+    assert r["emails"] == 2                                       # never bought coins: free@ and the admin
     import time
     for _ in range(100):
         if len(mailer.OUTBOX) >= 2:
@@ -203,7 +187,7 @@ def test_announcement_banner_and_email(env):
         time.sleep(0.02)
     assert {m["To"] for m in mailer.OUTBOX} == {"free@x.com", "boss@x.com"}
     assert free.get("/api/announcement").json()["announcement"]["text"].startswith("Launch offer")
-    assert paid.get("/api/announcement").json()["announcement"] is None   # audience: free plan only
+    assert paid.get("/api/announcement").json()["announcement"] is None   # audience: never bought coins
     assert env.request("DELETE", "/api/admin/announce").json()["ok"]
     assert free.get("/api/announcement").json()["announcement"] is None
     assert env.post("/api/admin/announce", json={"text": "x x x", "link": "javascript:x"}).status_code == 400
@@ -211,7 +195,7 @@ def test_announcement_banner_and_email(env):
 
 def test_new_admin_routes_are_admin_only(env):
     u = signup("u@x.com")
-    for method, path in (("GET", "/api/admin/revenue"), ("GET", "/api/admin/plans"), ("GET", "/api/admin/audit"),
+    for method, path in (("GET", "/api/admin/revenue"), ("GET", "/api/admin/coins"), ("GET", "/api/admin/audit"),
                          ("GET", f"/api/admin/users/{uid('u@x.com')}"), ("POST", "/api/admin/announce")):
         assert u.request(method, path, json={}).status_code == 403
 
@@ -263,15 +247,13 @@ def test_email_and_secrets_come_from_the_admin_panel(env, monkeypatch):
     assert platform_settings.keys(db.connect())["inbound_email_secret"] == "in_secret"
 
 
-# ------------------------------------------------------------------ first steps: confirm email, then choose a plan
-@pytest.mark.plan_gate
-def test_new_user_must_choose_a_plan_before_using_the_app():
+# ------------------------------------------------------------------ first steps: no plan to choose
+def test_new_user_goes_straight_in_with_welcome_coins():
     u = signup("newbie@x.com")
-    assert u.get("/api/auth/me").json()["next_step"] == "choose_plan"
-    r = u.get("/api/jobs")
-    assert r.status_code == 403 and r.headers["x-next-step"] == "choose_plan"
-    assert u.get("/api/billing").status_code == 200  # the plan page itself stays reachable
-    assert u.post("/api/account/choose-free").json()["next_step"] is None
+    me = u.get("/api/auth/me").json()
+    assert me["next_step"] is None and me["coins"] == coins.DEFAULT_SIGNUP_COINS
     assert u.get("/api/jobs").status_code == 200
+    u.get("/api/auth/me")                                         # the gift is given once
+    assert coins.balance(db.connect(), uid("newbie@x.com")) == coins.DEFAULT_SIGNUP_COINS
     boss = signup("boss@x.com")  # admins are never stopped
     assert boss.get("/api/auth/me").json()["next_step"] is None

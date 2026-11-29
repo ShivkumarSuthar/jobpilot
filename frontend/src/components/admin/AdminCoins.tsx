@@ -1,0 +1,352 @@
+"use client";
+
+import { Check, Coins, History, Megaphone, RotateCcw, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useToast } from "@/components/Toast";
+import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
+import { api } from "@/lib/api";
+import type { AuditRow, CoinConfig } from "@/lib/types";
+
+/* Coin prices editor (what each AI action costs, coin packs, free coins, expiry) with real AI cost vs. income per
+   action, announcements, and the admin audit log. */
+
+const NUM = "focus-ring h-9 w-full rounded-lg border border-border bg-background px-2 text-sm tabular-nums";
+
+type Edits = {
+  rates: Record<string, number>;
+  packs: Record<string, { price_inr?: number; coins?: number }>;
+  signup_coins?: number;
+  signup_days?: number;
+  purchase_days?: number;
+};
+const EMPTY: Edits = { rates: {}, packs: {} };
+
+function NumField({ label, value, def, onChange }: { label: string; value: number; def: number; onChange: (v: number) => void }) {
+  const changed = value !== def;
+  return (
+    <label className="block text-xs">
+      <span className="mb-1 block text-muted">{label}</span>
+      <input
+        type="number"
+        min={0}
+        className={`${NUM} ${changed ? "border-foreground font-semibold" : ""}`}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      {changed && <span className="mt-0.5 block text-[11px] text-muted">default {def}</span>}
+    </label>
+  );
+}
+
+const inr = (v: number | null) => (v === null ? "-" : `₹${v < 1 ? v.toFixed(3) : v.toFixed(2)}`);
+
+export function CoinsEditor() {
+  const [cfg, setCfg] = useState<CoinConfig | null>(null);
+  const [edits, setEdits] = useState<Edits>(EMPTY);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+  useEffect(() => {
+    api.admin.coins().then(setCfg).catch((e) => setError(e.message));
+  }, []);
+  const dirty =
+    Object.keys(edits.rates).length + Object.keys(edits.packs).length > 0 ||
+    edits.signup_coins !== undefined ||
+    edits.signup_days !== undefined ||
+    edits.purchase_days !== undefined;
+
+  async function save(patch: Edits, msg: string) {
+    setSaving(true);
+    setError(null);
+    try {
+      setCfg(await api.admin.saveCoins(patch));
+      setEdits(EMPTY);
+      toast(msg);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function resetAll() {
+    if (!cfg || !window.confirm("Put every coin price, pack, free coins and expiry back to the defaults?")) return;
+    save(
+      {
+        rates: Object.fromEntries(cfg.rates.map((r) => [r.kind, r.default])),
+        packs: Object.fromEntries(cfg.packs.map((p) => [p.code, { price_inr: p.default_price_inr, coins: p.default_coins }])),
+        ...cfg.defaults,
+      },
+      "Back to defaults",
+    );
+  }
+
+  const econ = cfg ? Object.fromEntries(cfg.economics.rows.map((r) => [r.kind, r])) : {};
+
+  return (
+    <Card>
+      <SectionTitle
+        icon={<Coins className="h-4 w-4" />}
+        aside={
+          <div className="flex gap-2">
+            <Button size="sm" variant="ghost" onClick={resetAll} disabled={saving}>
+              <RotateCcw className="h-3.5 w-3.5" /> Defaults
+            </Button>
+            <Button size="sm" variant="primary" onClick={() => save(edits, "Coin prices saved")} loading={saving} disabled={!dirty}>
+              <Check className="h-3.5 w-3.5" /> Save
+            </Button>
+          </div>
+        }
+      >
+        Coins &amp; prices
+      </SectionTitle>
+      <p className="-mt-2 mb-4 text-sm text-muted">
+        Changes apply to everyone at once: new action prices from the next action, new pack prices from the next order
+        (an order already started keeps its coins). Coins already given keep their expiry. The website, Account page and
+        legal pages all show these values.
+      </p>
+      <ErrorBox message={error} />
+      {!cfg ? (
+        <Skeleton className="h-64 !rounded-xl" />
+      ) : (
+        <div className="space-y-6">
+          <div>
+            <h3 className="text-sm font-semibold">What each AI action costs</h3>
+            <p className="mt-0.5 text-xs text-muted">
+              Real cost is the average of the last {cfg.economics.days} days of AI calls (at ₹{cfg.economics.usd_to_inr}/$).
+              Income is what the coins bring after GST and Razorpay: ₹{cfg.economics.net_per_coin_inr.toFixed(3)} a coin on
+              the Popular pack.
+            </p>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[640px] text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-muted">
+                    <th className="py-1.5 font-medium">Action</th>
+                    <th className="w-28 py-1.5 font-medium">Coins</th>
+                    <th className="py-1.5 text-right font-medium">Uses</th>
+                    <th className="py-1.5 text-right font-medium">Real AI cost</th>
+                    <th className="py-1.5 text-right font-medium">Income</th>
+                    <th className="py-1.5 text-right font-medium">Margin</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cfg.rates.map((r) => {
+                    const v = edits.rates[r.kind] ?? r.coins;
+                    const e = econ[r.kind];
+                    const income = v * cfg.economics.net_per_coin_inr;
+                    const cost = e?.avg_cost_inr ?? null;
+                    const margin = cost !== null && income > 0 ? Math.round((100 * (income - cost)) / income) : null;
+                    return (
+                      <tr key={r.kind} className="border-t border-border">
+                        <td className="py-1.5 pr-3">{r.label}</td>
+                        <td className="py-1.5 pr-3">
+                          <NumField label="" value={v} def={r.default} onChange={(n) => setEdits((x) => ({ ...x, rates: { ...x.rates, [r.kind]: n } }))} />
+                        </td>
+                        <td className="py-1.5 text-right tabular-nums">{e?.uses ?? 0}</td>
+                        <td className="py-1.5 text-right tabular-nums">{inr(cost)}</td>
+                        <td className="py-1.5 text-right tabular-nums">{inr(income)}</td>
+                        <td className={`py-1.5 text-right font-semibold tabular-nums ${margin !== null && margin < 30 ? "underline" : ""}`}>
+                          {margin === null ? "-" : `${margin}%`}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-1.5 text-xs text-muted">
+              A margin under 30% is underlined: raise that action&apos;s coins, or switch its AI model to Haiku under AI settings.
+            </p>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-semibold">Coin packs</h3>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              {cfg.packs.map((p) => {
+                const e = edits.packs[p.code] ?? {};
+                const price = e.price_inr ?? p.price_inr;
+                const coins = e.coins ?? p.coins;
+                const set = (field: "price_inr" | "coins", n: number) =>
+                  setEdits((x) => ({ ...x, packs: { ...x.packs, [p.code]: { ...x.packs[p.code], [field]: n } } }));
+                return (
+                  <div key={p.code} className="rounded-xl border border-border p-4">
+                    <p className="mb-3 text-sm font-semibold">{p.name}</p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <NumField label="Price ₹" value={price} def={p.default_price_inr} onChange={(n) => set("price_inr", n)} />
+                      <NumField label="Coins" value={coins} def={p.default_coins} onChange={(n) => set("coins", n)} />
+                    </div>
+                    <p className="mt-2 text-[11px] text-muted">₹{coins ? (price / coins).toFixed(3) : "-"} a coin</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-semibold">Free coins and expiry</h3>
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <NumField
+                label="Free coins at signup"
+                value={edits.signup_coins ?? cfg.signup_coins}
+                def={cfg.defaults.signup_coins}
+                onChange={(n) => setEdits((x) => ({ ...x, signup_coins: n }))}
+              />
+              <NumField
+                label="Free coins valid (days)"
+                value={edits.signup_days ?? cfg.signup_days}
+                def={cfg.defaults.signup_days}
+                onChange={(n) => setEdits((x) => ({ ...x, signup_days: n }))}
+              />
+              <NumField
+                label="Bought coins valid (days)"
+                value={edits.purchase_days ?? cfg.purchase_days}
+                def={cfg.defaults.purchase_days}
+                onChange={(n) => setEdits((x) => ({ ...x, purchase_days: n }))}
+              />
+            </div>
+            <p className="mt-1.5 text-xs text-muted">Free coins are given once, after the email is confirmed.</p>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+export function AnnouncementCard() {
+  const [text, setText] = useState("");
+  const [link, setLink] = useState("");
+  const [subject, setSubject] = useState("");
+  const [days, setDays] = useState(7);
+  const [audience, setAudience] = useState<"all" | "free" | "paid">("all");
+  const [banner, setBanner] = useState(true);
+  const [email, setEmail] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+
+  async function send() {
+    if (email && !window.confirm(`Email this to every ${audience === "all" ? "" : audience === "paid" ? "paying " : "non-paying "}user who has emails on?`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.admin.announce({ text, link, subject, days, audience, banner, email });
+      toast(
+        [r.banner && "Banner is live", email && `${r.emails} emails ${r.email_configured ? "sending" : "logged (SMTP not set)"}`]
+          .filter(Boolean)
+          .join(" · "),
+      );
+      setText("");
+      setSubject("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clear() {
+    await api.admin.clearAnnouncement();
+    toast("Banner removed", "info");
+  }
+
+  const INPUT = "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3 text-sm";
+  return (
+    <Card>
+      <SectionTitle
+        icon={<Megaphone className="h-4 w-4" />}
+        aside={
+          <Button size="sm" variant="ghost" onClick={clear}>
+            <Trash2 className="h-3.5 w-3.5" /> Remove banner
+          </Button>
+        }
+      >
+        Announcement
+      </SectionTitle>
+      <p className="-mt-2 mb-4 text-sm text-muted">
+        A banner at the top of the app, an email, or both. Emails go only to confirmed users who keep emails on.
+      </p>
+      <ErrorBox message={error} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="block sm:col-span-2">
+          <span className="mb-1.5 block text-sm font-medium">Message <span className="text-xs font-normal text-muted">{text.length}/300</span></span>
+          <textarea className={`${INPUT} h-20 py-2`} maxLength={300} value={text} onChange={(e) => setText(e.target.value)}
+            placeholder="Launch offer: Max Sprint for ₹449 until Sunday." />
+        </label>
+        <label className="block">
+          <span className="mb-1.5 block text-sm font-medium">Link <span className="text-xs font-normal text-muted">optional</span></span>
+          <input className={INPUT} value={link} onChange={(e) => setLink(e.target.value)} placeholder="/account#coins" />
+        </label>
+        <label className="block">
+          <span className="mb-1.5 block text-sm font-medium">Who</span>
+          <select className={INPUT} value={audience} onChange={(e) => setAudience(e.target.value as typeof audience)}>
+            <option value="all">Everyone</option>
+            <option value="free">Never bought coins</option>
+            <option value="paid">Bought coins</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={banner} onChange={(e) => setBanner(e.target.checked)} /> Show a banner for
+          <input type="number" min={1} max={60} className="focus-ring h-8 w-16 rounded-lg border border-border bg-background px-2" value={days}
+            onChange={(e) => setDays(Number(e.target.value))} /> days
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={email} onChange={(e) => setEmail(e.target.checked)} /> Also send an email
+        </label>
+        {email && (
+          <label className="block sm:col-span-2">
+            <span className="mb-1.5 block text-sm font-medium">Email subject</span>
+            <input className={INPUT} maxLength={150} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="A week of Max Sprint for ₹449" />
+          </label>
+        )}
+      </div>
+      <div className="mt-4">
+        <Button variant="primary" onClick={send} loading={busy} disabled={text.trim().length < 3 || (!banner && !email)}>
+          <Megaphone className="h-4 w-4" /> Publish
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+export function AuditCard() {
+  const [rows, setRows] = useState<AuditRow[] | null>(null);
+  useEffect(() => {
+    api.admin.audit(200).then(setRows).catch(() => setRows([]));
+  }, []);
+  return (
+    <Card>
+      <SectionTitle icon={<History className="h-4 w-4" />}>Audit log</SectionTitle>
+      <p className="-mt-2 mb-4 text-sm text-muted">Every admin action: coins given, prices changed, users disabled, settings and keys changed (never the key itself).</p>
+      {!rows ? (
+        <Skeleton className="h-32 !rounded-xl" />
+      ) : rows.length === 0 ? (
+        <p className="text-sm text-muted">Nothing yet.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-xs text-muted uppercase">
+                <th className="py-2 pr-3 font-medium">When</th>
+                <th className="py-2 pr-3 font-medium">Admin</th>
+                <th className="py-2 pr-3 font-medium">Action</th>
+                <th className="py-2 pr-3 font-medium">User</th>
+                <th className="py-2 font-medium">Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((a) => (
+                <tr key={a.id} className="border-b border-border last:border-0 align-top">
+                  <td className="py-2 pr-3 text-xs whitespace-nowrap text-muted">{new Date(a.created_at).toLocaleString()}</td>
+                  <td className="py-2 pr-3 text-xs">{a.admin_email}</td>
+                  <td className="py-2 pr-3 font-medium">{a.action.replaceAll("_", " ")}</td>
+                  <td className="py-2 pr-3 text-xs">{a.target_email ?? "—"}</td>
+                  <td className="py-2 text-xs break-all text-muted">{a.detail}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}

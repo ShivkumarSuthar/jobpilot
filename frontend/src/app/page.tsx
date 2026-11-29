@@ -94,71 +94,76 @@ const NOT = [
 ];
 
 type PlanCard = { name: string; price: string; per: string; tag: string; points: string[]; cta: string; featured?: boolean };
-type ApiPlan = { code: string; name: string; price_inr: number; days: number; score_per_day: number; applications: number;
-  practice: number; recruiter: number; min_passes: number; jobs_per_day?: number | null };
-
-// What the pricing section shows if the backend can't be reached (the defaults in backend/agent/plans.py).
-const FALLBACK: ApiPlan[] = [
-  { code: "free", name: "Free", price_inr: 0, days: 0, score_per_day: 1, applications: 1, practice: 0, recruiter: 0, min_passes: 0 },
-  { code: "base", name: "Base", price_inr: 199, days: 7, score_per_day: 5, applications: 7, practice: 1, recruiter: 7, min_passes: 0 },
-  { code: "max", name: "Max", price_inr: 349, days: 7, score_per_day: 15, applications: 25, practice: 5, recruiter: 35, min_passes: 0 },
-  { code: "sprint", name: "Max Sprint", price_inr: 599, days: 14, score_per_day: 15, applications: 50, practice: 10, recruiter: 75, min_passes: 0 },
-];
-const TAGS: Record<string, string> = {
-  free: "To get started",
-  base: "Try it for a week",
-  max: "A focused week",
-  sprint: "Two weeks to get interviews",
+type ApiPricing = {
+  packs: { code: string; name: string; price_inr: number; coins: number }[];
+  rates: Record<string, number>;
+  signup_coins: number;
+  purchase_days: number;
 };
 
-/** Plans and prices as the admin set them (Admin -> Plans & Payments), cached for 5 minutes. */
+// What the pricing section shows if the backend can't be reached (the defaults in backend/agent/coins.py).
+const FALLBACK: ApiPricing = {
+  packs: [
+    { code: "c99", name: "Starter", price_inr: 99, coins: 450 },
+    { code: "c199", name: "Popular", price_inr: 199, coins: 1000 },
+    { code: "c499", name: "Pro", price_inr: 499, coins: 2700 },
+  ],
+  rates: { score: 1, email: 1, linkedin_note: 1, cover_letter: 2, resume: 3, interview_prep: 3, people: 3, mock_interview: 8 },
+  signup_coins: 100,
+  purchase_days: 365,
+};
+const TAGS: Record<string, string> = { c99: "Try it out", c199: "A focused job search", c499: "Applying every day" };
+
+/** Coin packs and prices as the admin set them (Admin -> Coins), cached for 5 minutes. */
 async function loadPlans(): Promise<PlanCard[]> {
-  let plans = FALLBACK;
+  let b = FALLBACK;
   try {
     const r = await fetch(`${process.env.BACKEND_URL ?? "http://localhost:8000"}/api/public/legal`, { next: { revalidate: 300 } });
-    if (r.ok) plans = ((await r.json()).billing?.plans as ApiPlan[] | undefined) ?? FALLBACK;
+    const got = r.ok ? ((await r.json()).billing as Partial<ApiPricing> | undefined) : undefined;
+    // An older backend (plans, no coin rates) or a partial answer: keep the defaults rather than break the page.
+    if (got && Array.isArray(got.packs) && got.packs.length && got.rates && typeof got.rates === "object")
+      b = { ...FALLBACK, ...got } as ApiPricing;
   } catch {
     /* backend down: show the defaults */
   }
-  return plans
-    .filter((p) => !p.min_passes)
-    .map((p) =>
-      p.code === "free"
-        ? {
-            name: p.name,
-            price: "₹0",
-            per: "forever",
-            tag: TAGS.free,
-            points: [
-              `Today's top ${p.jobs_per_day ?? 20} matching jobs`,
-              `${p.score_per_day} AI match score${p.score_per_day === 1 ? "" : "s"} a day`,
-              `${p.applications} tailored application${p.applications === 1 ? "" : "s"}`,
-              "Tracker and follow-ups",
-            ],
-            cta: "Start free",
-          }
-        : {
-            name: p.name,
-            price: `₹${p.price_inr.toLocaleString("en-IN")}`,
-            per: `${p.days} days`,
-            tag: TAGS[p.code] ?? "",
-            points: [
-              "Every matching job",
-              `${p.score_per_day} AI match scores a day`,
-              `${p.applications} tailored applications`,
-              `${p.practice} interview practice`,
-              `${p.recruiter} recruiter searches`,
-            ],
-            cta: "Start free, upgrade later",
-            featured: p.code === "sprint",
-          },
-    );
+  const r = b.rates;
+  const perApp = (r.score ?? 1) + (r.resume ?? 3) + (r.cover_letter ?? 2) + (r.email ?? 1);
+  const valid = b.purchase_days % 365 === 0 ? `${b.purchase_days / 365} year` : `${b.purchase_days} days`;
+  return [
+    {
+      name: "Free",
+      price: "₹0",
+      per: "to start",
+      tag: "Try everything",
+      points: [
+        `${b.signup_coins} free coins when you sign up`,
+        "Every matching job, the tracker and follow-ups",
+        "Chrome extension",
+        "Searches never cost coins",
+      ],
+      cta: "Start free",
+    },
+    ...b.packs.map((p) => ({
+      name: p.name,
+      price: `₹${p.price_inr.toLocaleString("en-IN")}`,
+      per: `${p.coins.toLocaleString("en-IN")} coins`,
+      tag: TAGS[p.code] ?? "",
+      points: [
+        `About ${Math.floor(p.coins / perApp)} full applications`,
+        `Match score ${r.score ?? 1} · tailored resume ${r.resume ?? 3} · cover letter ${r.cover_letter ?? 2} coins`,
+        `Interview prep ${r.interview_prep ?? 3} · recruiter search ${r.people ?? 3} coins`,
+        `Valid for ${valid}, nothing renews`,
+      ],
+      cta: "Start free, buy later",
+      featured: p.code === "c199",
+    })),
+  ];
 }
 
 const FAQ: { q: string; a: ReactNode }[] = [
   {
     q: "Is it really free?",
-    a: "Yes. Job matches, the tracker and follow-ups are always free, with one AI match score a day and one tailored application. For more, buy a 7-day or 14-day pass with one UPI payment. Nothing renews automatically.",
+    a: "Yes. Job matches, the tracker and follow-ups are always free, and every new account gets free coins for AI match scores and tailored applications. When they run out, buy a coin pack with one UPI payment and use it at your own pace. Nothing renews automatically.",
   },
   {
     q: "Does it cover Naukri and LinkedIn?",
@@ -841,8 +846,8 @@ export default async function WelcomePage() {
         <section id="pricing" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-20 sm:py-28">
           <SectionHead
             eyebrow="Pricing"
-            title="Start free. Pay only if you need more."
-            body="Short passes, one UPI payment, nothing that renews on its own. A tailored application is a resume, cover letter and recruiter mail for one job."
+            title="Start free. Pay only for what you use."
+            body="Every AI action costs a few coins; searching, tracking and follow-ups are free. One UPI payment, nothing that renews on its own. A full application is a match score, tailored resume, cover letter and recruiter email for one job."
           />
           <div className="mt-14 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
             {PLANS.map((p) => (

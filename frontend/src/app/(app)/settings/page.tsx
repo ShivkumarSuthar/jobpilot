@@ -1,29 +1,27 @@
 "use client";
 
-import { AlarmClock, Check, CloudUpload, CreditCard, FileText, Radar, Search, Sliders, User, X } from "lucide-react";
+import { AlarmClock, Check, CloudUpload, Coins, FileText, Radar, Search, Sliders, User, X } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { AccountDataCard } from "@/components/AccountDataCard";
-import { PlanCard } from "@/components/PlanCard";
 import { ResumeCheck } from "@/components/ResumeCheck";
 import { SourcesPanel } from "@/components/SourcesPanel";
 import { ThemePreferenceCard } from "@/components/ThemeControl";
 import { useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { AppConfig, Stats } from "@/lib/types";
+import type { AppConfig } from "@/lib/types";
+import { SafeSection } from "@/components/SafeSection";
 
-type SettingsTab = "profile" | "search" | "billing" | "advanced";
+type SettingsTab = "profile" | "search" | "advanced";
 
 const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
   { id: "profile", label: "Profile & Resume", icon: <User className="h-4 w-4" /> },
   { id: "search", label: "Job Search", icon: <Search className="h-4 w-4" /> },
-  { id: "billing", label: "Plan & Usage", icon: <CreditCard className="h-4 w-4" /> },
   { id: "advanced", label: "Advanced", icon: <Sliders className="h-4 w-4" /> },
 ];
 
 export default function SettingsPage() {
   const [cfg, setCfg] = useState<AppConfig | null>(null);
-  const [stats, setStats] = useState<Stats | null>(null);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -33,7 +31,6 @@ export default function SettingsPage() {
 
   useEffect(() => {
     api.config().then(setCfg).catch((e) => setError(e.message));
-    api.stats().then(setStats).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -41,7 +38,7 @@ export default function SettingsPage() {
       const h = window.location.hash;
       if (h === "#advanced") setTab("advanced");
       else if (h === "#sources") setTab("search");
-      else if (h === "#billing") setTab("billing");
+      else if (h === "#billing") window.location.replace("/account#coins"); // coins and payments moved to Account
       else if (h === "#search") setTab("search");
     };
     syncHash();
@@ -97,7 +94,7 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" subtitle="Manage your resume, job preferences, plan, and account." />
+      <PageHeader title="Settings" subtitle="Manage your resume and job preferences." />
       <ErrorBox message={error} />
 
       <div className="-mx-1 flex gap-1.5 overflow-x-auto border-b border-border px-1 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -144,16 +141,18 @@ export default function SettingsPage() {
 
       {tab === "profile" && (
         <div className="space-y-6">
-          <ResumeCard
-            refreshKey={resumeVersion}
-            onUploaded={(personalized) => {
-              setResumeVersion((n) => n + 1);
-              if (personalized) {
-                api.config().then(setCfg).catch(() => {});
-                toast(`Search set from your resume: ${personalized.keywords.join(", ")}. Review under Job Search and save.`);
-              }
-            }}
-          />
+          <SafeSection name="Resume">
+            <ResumeCard
+              refreshKey={resumeVersion}
+              onUploaded={(personalized) => {
+                setResumeVersion((n) => n + 1);
+                if (personalized) {
+                  api.config().then(setCfg).catch(() => {});
+                  toast(`Search set from your resume: ${personalized.keywords.join(", ")}. Review under Job Search and save.`);
+                }
+              }}
+            />
+          </SafeSection>
           <ResumeCheck refreshKey={resumeVersion} onResumeUpdated={() => setResumeVersion((n) => n + 1)} />
 
           <Section icon={<User />} title="Profile" desc="Used by the AI to judge fit and write in your voice.">
@@ -292,31 +291,35 @@ export default function SettingsPage() {
               title="Where your jobs come from"
               desc="Every site ApplyAlter searches for you, with a link to each, and the sites it can't search. Open a group to see more."
             >
-              <SourcesPanel
-                cfg={cfg}
-                set={setSources}
-                tagInput={(value, onChange, placeholder) => (
-                  <TagInput value={value} onChange={onChange} placeholder={placeholder} />
-                )}
-              />
+              <SafeSection name="Job sources">
+                <SourcesPanel
+                  cfg={cfg}
+                  set={setSources}
+                  tagInput={(value, onChange, placeholder) => (
+                    <TagInput value={value} onChange={onChange} placeholder={placeholder} />
+                  )}
+                />
+              </SafeSection>
             </Section>
           </div>
         </div>
       )}
 
-      {tab === "billing" && (
-        <div id="billing" className="space-y-6">
-          {stats?.ai_blocked_reason && (
-            <p className="rounded-xl border border-border bg-surface-2/60 px-4 py-3 text-sm text-muted">{stats.ai_blocked_reason}</p>
-          )}
-          <PlanCard />
-        </div>
-      )}
-
       {tab === "advanced" && (
         <div id="advanced" className="space-y-6">
-          <ThemePreferenceCard />
-          <AccountDataCard />
+          <SafeSection name="Theme"><ThemePreferenceCard /></SafeSection>
+          <Card>
+            <p className="text-sm">
+              Your coins, payments, password, data download and account deletion are on the{" "}
+              <Link href="/account" className="font-medium underline">
+                Account
+              </Link>{" "}
+              page.
+            </p>
+            <Link href="/account#coins" className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium underline">
+              <Coins className="h-4 w-4" /> Coins and payments
+            </Link>
+          </Card>
         </div>
       )}
 

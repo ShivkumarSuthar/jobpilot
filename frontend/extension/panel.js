@@ -106,7 +106,7 @@ function errorText(body, status) {
       .map((e) => `${names[(e.loc || []).slice(-1)[0]] || "A field"}: ${String(e.msg || "is not valid").replace(/^Value error, /, "")}`)
       .join(" · ");
   }
-  if (status === 402) return "This isn't included in your plan, or you've used it up.";
+  if (status === 402) return "You don't have enough coins for this.";
   if (status === 429) return "Too many requests. Try again in a minute.";
   return `Something went wrong (error ${status}). Try again in a moment.`;
 }
@@ -154,15 +154,16 @@ async function act(button, busyLabel, fn, errorSpot, progress) {
     if (errorSpot && errorSpot.isConnected) errorSpot.replaceChildren();
   } catch (e) {
     if (e.status === 402) {
-      // Not in the user's plan (or used up): say why, with a way to the plans.
-      const plans = link(`${state.baseUrl}/settings#billing`, "See plans", "btn pri-btn sm");
-      if (errorSpot) errorSpot.replaceChildren(h("div", { class: "status error" }, h("p", { text: e.message }), plans));
-      else showErrorModal(`${e.message} Open ApplyAlter → Settings → Plan.`, "Plan required");
+      // Not enough coins: say why, with a way to buy more.
+      const buy = link(`${state.baseUrl}/account#coins`, "Get coins", "btn pri-btn sm");
+      if (errorSpot) errorSpot.replaceChildren(h("div", { class: "status error" }, h("p", { text: e.message }), buy));
+      else showErrorModal(`${e.message} Open ApplyAlter → Account to get more coins.`, "More coins needed");
     } else if (e.status !== 401) {
       if (errorSpot) errorSpot.replaceChildren(h("div", { class: "status error", text: e.message || String(e) }));
       else showErrorModal(e.message || String(e));
     }
   } finally {
+    refreshCoins();
     state.busy--;
     if (button && button.isConnected) {
       button.disabled = false;
@@ -470,6 +471,28 @@ async function detect() {
 }
 
 /* ------------------------------------------------------------------ login */
+/* "Signed in as ... · 120 coins" (admins never pay, so no balance for them). */
+function showWho() {
+  const me = state.me;
+  if (!me) return;
+  const coins = typeof me.coins === "number" ? ` · ${me.coins.toLocaleString("en-IN")} coins` : "";
+  $("who").textContent = (me.email ? `Signed in as ${me.email}` : "Signed in") + coins;
+}
+
+/* The balance changes after an AI action or a purchase on the site: read it again (quietly). */
+async function refreshCoins() {
+  if (!state.me) return;
+  try {
+    const res = await fetch(`${state.baseUrl}/api/auth/me`, { credentials: "include" });
+    if (res.ok) {
+      state.me = await res.json();
+      showWho();
+    }
+  } catch {
+    /* offline: keep the old figure */
+  }
+}
+
 async function checkLogin() {
   try {
     const res = await fetch(`${state.baseUrl}/api/auth/me`, { credentials: "include" });
@@ -491,7 +514,7 @@ async function start() {
   $("open-app").href = state.baseUrl;
   const s = await checkLogin();
   if (s !== "ok") return renderAuth(s);
-  $("who").textContent = state.me.email ? `Signed in as ${state.me.email}` : "Signed in";
+  showWho();
   await detect();
 }
 
@@ -1274,7 +1297,9 @@ async function init() {
   });
   // Coming back to the panel after logging in on the site
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && !state.me) start();
+    if (document.visibilityState !== "visible") return;
+    if (!state.me) start();
+    else refreshCoins(); // back from buying coins on the site
   });
 
   await start();

@@ -22,6 +22,7 @@ import { Card, EmptyState, ErrorBox, JobCardSkeleton, SectionTitle, Skeleton } f
 import { api } from "@/lib/api";
 import { isFresh } from "@/lib/freshness";
 import type { AppConfig, Job, Stats } from "@/lib/types";
+import { SafeSection } from "@/components/SafeSection";
 
 const DEFAULT_MIN_SCORE = 60;
 const SHOW_MATCHES = 6;
@@ -119,9 +120,9 @@ export default function DashboardPage() {
         <DashboardSkeleton />
       ) : (
         <>
-          {needsOnboarding && config && <QuickSetup stats={stats} config={config} onDone={load} />}
+          {needsOnboarding && config && <SafeSection name="Quick setup"><QuickSetup stats={stats} config={config} onDone={load} /></SafeSection>}
 
-          <RunPanel onFinished={load} aiReady={!!stats?.ai_key_set} limits={stats?.limits} config={config} onConfigSaved={load} />
+          <SafeSection name="Job search"><RunPanel onFinished={load} aiReady={!!stats?.ai_key_set} config={config} onConfigSaved={load} /></SafeSection>
 
           {showInsights && (
             <>
@@ -241,21 +242,23 @@ export default function DashboardPage() {
                 )}
               </div>
 
-              {hasApplications && <ResultsCard refreshKey={changes} />}
+              {hasApplications && <SafeSection name="Results"><ResultsCard refreshKey={changes} /></SafeSection>}
             </>
           )}
         </>
       )}
 
-      <JobDrawer
-        jobId={previewId}
-        hasPrev={previewIdx > 0}
-        hasNext={previewIdx >= 0 && previewIdx < previewList.length - 1}
-        onPrev={() => previewIdx > 0 && setPreviewId(previewList[previewIdx - 1].id)}
-        onNext={() => previewIdx >= 0 && previewIdx < previewList.length - 1 && setPreviewId(previewList[previewIdx + 1].id)}
-        onClose={() => setPreviewId(null)}
-        onChange={onJobChange}
-      />
+      <SafeSection name="Job details">
+        <JobDrawer
+          jobId={previewId}
+          hasPrev={previewIdx > 0}
+          hasNext={previewIdx >= 0 && previewIdx < previewList.length - 1}
+          onPrev={() => previewIdx > 0 && setPreviewId(previewList[previewIdx - 1].id)}
+          onNext={() => previewIdx >= 0 && previewIdx < previewList.length - 1 && setPreviewId(previewList[previewIdx + 1].id)}
+          onClose={() => setPreviewId(null)}
+          onChange={onJobChange}
+        />
+      </SafeSection>
     </div>
   );
 }

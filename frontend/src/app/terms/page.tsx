@@ -63,7 +63,7 @@ export default function TermsPage() {
       <p>Please don&apos;t:</p>
       <List>
         <li>use ApplyAlter to spam recruiters or send bulk unsolicited messages;</li>
-        <li>try to get around your plan&apos;s limits, access other users&apos; data, or attack or overload the service;</li>
+        <li>try to get around coin charges or limits, access other users&apos; data, or attack or overload the service;</li>
         <li>scrape the service or resell its content;</li>
         <li>submit false fake-job reports.</li>
       </List>
@@ -71,8 +71,8 @@ export default function TermsPage() {
 
       <H>Free use, limits and changes</H>
       <p>
-        Features, plans and what they include may change. We may change or stop the service; for big changes we will give notice
-        where we reasonably can. You can stop using it and delete your account at any time (Settings → Your data).
+        Features, coin prices and what they include may change. We may change or stop the service; for big changes we will give notice
+        where we reasonably can. You can stop using it and delete your account at any time (Account → Your data).
       </p>
 
       <PaidPlanTerms />

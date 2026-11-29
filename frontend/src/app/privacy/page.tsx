@@ -29,7 +29,7 @@ export default function PrivacyPage() {
         </li>
         <li>
           <b>Usage records:</b> when you ran a search or created a document, which AI model was used, and its cost.
-          Used for your plan&apos;s allowances and cost control.
+          Used for coin charges and cost control.
         </li>
         <li>
           <b>Fake-job reports</b> you submit. Other users see only the count of reports on a job, never who reported
@@ -89,7 +89,7 @@ export default function PrivacyPage() {
           reset, email confirmation and the daily job digest.
         </li>
         <li>
-          <b>Payments</b> (Razorpay, only if you buy a plan): Razorpay handles your card, UPI or bank details; we never
+          <b>Payments</b> (Razorpay, only if you buy coins): Razorpay handles your card, UPI or bank details; we never
           see or store them. We keep the order and payment ID, amount and date.
         </li>
         <li>

@@ -3,7 +3,7 @@
 import { ListOrdered, Check, ChevronDown, Download, Filter, Flag, Loader2, Pencil, Rocket } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import type { AppConfig, Limits, RunState } from "@/lib/types";
+import type { AppConfig, RunState } from "@/lib/types";
 import { useToast } from "./Toast";
 import { Button, ErrorBox } from "./ui";
 
@@ -30,19 +30,16 @@ function currentStep(state: RunState | null): number {
 export function RunPanel({
   onFinished,
   aiReady,
-  limits,
   config,
   onConfigSaved,
 }: {
   onFinished?: () => void;
   aiReady: boolean;
-  limits?: Limits;
   config?: AppConfig | null;
   onConfigSaved?: () => void;
 }) {
   // Searches are free and never run AI: a job gets its AI match score when the user asks for it on the job.
   void aiReady;
-  void limits;
   const [state, setState] = useState<RunState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showLog, setShowLog] = useState(false);

@@ -3,6 +3,7 @@ import { AccessGate } from "@/components/AccessGate";
 import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNav, Sidebar } from "@/components/Nav";
+import { SafeSection } from "@/components/SafeSection";
 import { UpgradeModal } from "@/components/UpgradeModal";
 import { VerifyBanner } from "@/components/VerifyBanner";
 
@@ -14,14 +15,28 @@ export const metadata: Metadata = {
 export default function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <AccessGate>
-      <Sidebar />
-      <MobileNav />
-      <CommandPalette />
-      <UpgradeModal />
+      {/* Navigation, banners and popups sit outside the page's error screen: if one of them breaks, it hides
+          itself instead of taking the whole app down (components/SafeSection). */}
+      <SafeSection name="Sidebar" quiet>
+        <Sidebar />
+      </SafeSection>
+      <SafeSection name="Mobile menu" quiet>
+        <MobileNav />
+      </SafeSection>
+      <SafeSection name="Quick jump" quiet>
+        <CommandPalette />
+      </SafeSection>
+      <SafeSection name="Coins popup" quiet>
+        <UpgradeModal />
+      </SafeSection>
       <div className="lg:pl-64">
         <main className="mx-auto max-w-6xl px-4 pt-6 pb-24 sm:px-8 sm:pt-10 lg:pb-12">
-          <VerifyBanner />
-          <AnnouncementBanner />
+          <SafeSection name="Email banner" quiet>
+            <VerifyBanner />
+          </SafeSection>
+          <SafeSection name="Announcement" quiet>
+            <AnnouncementBanner />
+          </SafeSection>
           {children}
         </main>
       </div>

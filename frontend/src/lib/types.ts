@@ -136,38 +136,62 @@ export interface RunResult {
 
 export type Billing = "platform" | "none";
 
-export type PlanCode = "free" | "base" | "max" | "sprint" | "month";
+/** An AI action that costs coins (backend agent/coins.py DEFAULT_RATES). */
+export type CoinKind =
+  | "score"
+  | "email"
+  | "linkedin_note"
+  | "social_post"
+  | "cover_letter"
+  | "resume_review"
+  | "resume"
+  | "kit"
+  | "interview_prep"
+  | "people"
+  | "warm"
+  | "mock_interview";
 
-/** One plan (backend agent/plans.py). days 0 = no end (free). */
-export interface PlanInfo {
-  code: PlanCode;
+/** The user's coins (backend coins.summary). */
+export interface CoinSummary {
+  balance: number;
+  admin: boolean;
+  expiring_soon: number;
+  expiring_at: string | null;
+  rates: Record<CoinKind, number>;
+  labels: Record<CoinKind, string>;
+}
+
+export interface CoinPack {
+  code: string;
   name: string;
   price_inr: number;
-  days: number;
-  score_per_day: number;
-  applications: number;
-  practice: number;
-  recruiter: number;
-  jobs_per_day?: number | null;
-  packs: string[];
+  coins: number;
 }
 
-export interface Counter {
-  used: number;
-  limit: number;
+/** One batch of coins with its own expiry. */
+export interface CoinLot {
+  id: number;
+  source: "signup" | "purchase" | "admin";
+  coins: number;
+  remaining: number;
+  expires_at: string;
+  created_at: string;
+  order_id?: string | null;
+  note?: string | null;
 }
 
-/** The user's plan, its dates and every counter (backend plans.usage). */
-export interface Limits {
-  plan: PlanInfo;
-  admin: boolean;
-  pass: { starts_at: string; ends_at: string; days_left: number } | null;
-  upcoming: { plan: PlanCode; starts_at: string; ends_at: string }[];
-  score: { used_today: number; per_day: number; extra: number; extra_left: number };
-  applications: Counter;
-  practice: Counter;
-  recruiter: Counter;
-  jobs_per_day: number | null;
+/** One coin movement: + added, - spent. */
+export interface CoinMove {
+  id: number;
+  delta: number;
+  kind: string;
+  label: string;
+  job_id: number | null;
+  job_title: string | null;
+  job_company: string | null;
+  refunded: boolean;
+  note: string | null;
+  created_at: string;
 }
 
 export interface RunState {
@@ -191,8 +215,7 @@ export interface Stats {
   ai_billing: Billing;
   adzuna_key_set: boolean;
   total_jobs: number;
-  limits: Limits;
-  jobs_hidden: number;
+  coins: CoinSummary;
   is_admin: boolean;
   search_reviewed: boolean;
   referrals_set?: boolean;
@@ -208,7 +231,9 @@ export interface User {
   role: "admin" | "user";
   email_verified: boolean;
   /** What must happen before the app opens (backend account.gate). */
-  next_step?: "verify_email" | "choose_plan" | null;
+  next_step?: "verify_email" | null;
+  /** Coin balance (null for admins, who never pay). */
+  coins?: number | null;
 }
 
 export type AiProvider = "gemini" | "claude";
@@ -338,8 +363,9 @@ export interface AdminUser {
   disabled: boolean;
   created_at: string;
   jobs: number;
-  plan: PlanCode;
-  plan_ends_at: string | null;
+  coins: number;
+  paid: boolean;
+  coins_spent_month: number;
   scores_today: number;
   docs_today: number;
   paid_total_paise: number;
@@ -389,18 +415,6 @@ export interface AdminUsersPage {
   offset: number;
 }
 
-export interface AdminPass {
-  id: number;
-  plan: PlanCode;
-  starts_at: string;
-  ends_at: string;
-  amount_paise: number;
-  source: "payment" | "admin" | "legacy";
-  status: "active" | "replaced" | "refunded" | "cancelled";
-  order_id: string | null;
-  created_at: string;
-}
-
 export interface AuditRow {
   id?: number;
   admin_email: string | null;
@@ -412,9 +426,9 @@ export interface AuditRow {
 
 export interface AdminUserDetail {
   user: AdminUser;
-  usage: Limits;
-  passes: AdminPass[];
-  packs: { pass_id: number; pack: string; amount_paise: number; created_at: string }[];
+  coins: CoinSummary;
+  lots: CoinLot[];
+  history: CoinMove[];
   payments: { order_id: string; payment_id: string | null; item: string | null; amount_paise: number; status: string; created_at: string; paid_at: string | null }[];
   ai_last_30_days: { kind: string; n: number; cost_usd: number }[];
   audit: AuditRow[];
@@ -431,8 +445,9 @@ export interface AdminRevenue {
     new_payers: number;
     arpu: number;
   };
-  by_item: { item: string; name: string; kind: "plan" | "pack"; sold: number; revenue: number }[];
-  paid_now: Partial<Record<PlanCode, number>>;
+  by_item: { item: string; name: string; kind: "coins"; sold: number; revenue: number }[];
+  coins_outstanding: number;
+  coins_spent_month: number;
   users: number;
   paying_ever: number;
   conversion_pct: number;
@@ -442,20 +457,33 @@ export interface AdminRevenue {
   note: string;
 }
 
-export interface PlansConfigRow {
-  code: string;
-  name: string;
-  values: Record<string, number>;
-  defaults: Record<string, number>;
-  min_passes?: number;
-  feature?: string;
-  plans?: string[];
+/** Admin -> Coins (backend admin_api._coin_config). */
+export interface CoinEconomicsRow {
+  kind: CoinKind;
+  label: string;
+  coins: number;
+  uses: number;
+  avg_cost_inr: number | null;
+  max_cost_inr: number | null;
+  income_inr: number;
+  margin_pct: number | null;
 }
 
-export interface PlansConfig {
-  plans: PlansConfigRow[];
-  packs: PlansConfigRow[];
-  limits: { plan: Record<string, [number, number]>; free: Record<string, [number, number]>; pack: Record<string, [number, number]> };
+export interface CoinConfig {
+  rates: { kind: CoinKind; label: string; coins: number; default: number }[];
+  packs: (CoinPack & { default_price_inr: number; default_coins: number })[];
+  signup_coins: number;
+  signup_days: number;
+  purchase_days: number;
+  defaults: { signup_coins: number; signup_days: number; purchase_days: number };
+  economics: {
+    days: number;
+    net_per_coin_inr: number;
+    gross_per_coin_inr: number;
+    usd_to_inr: number;
+    rows: CoinEconomicsRow[];
+    note: string;
+  };
 }
 
 export interface Announcement {
@@ -589,33 +617,17 @@ export interface AlertSettings {
   recent: { received_at: string; subject: string; found: number; added: number; confirmation: string | null }[];
 }
 
-/** Pro pass (backend agent/billing.py). */
-export interface PlanQuote {
-  plan: PlanCode;
-  price_paise: number;
-  discount_paise: number;
-  credit_paise: number;
-  amount_paise: number;
-  starts_at: string;
-  starts_now: boolean;
-  replaces_pass: number | null;
-  days: number;
-}
-
-export interface PackInfo {
-  code: string;
-  name: string;
-  price_inr: number;
-  feature: "score" | "applications" | "practice" | "recruiter";
-  amount: number;
-}
-
+/** Coins and payments (backend api.billing_status). */
 export interface BillingStatus {
   enabled: boolean;
-  current: Limits;
-  free: PlanInfo;
-  plans: (PlanInfo & { quote: PlanQuote | null })[];
-  packs: PackInfo[];
+  coins: CoinSummary;
+  lots: CoinLot[];
+  history: CoinMove[];
+  payments: { order_id: string; item: string | null; coins: number | null; amount_paise: number; status: string; created_at: string; paid_at: string | null }[];
+  packs: CoinPack[];
+  signup_coins: number;
+  signup_days: number;
+  purchase_days: number;
   refund_hours: number;
   refund_max_use_pct: number;
 }
@@ -625,7 +637,7 @@ export interface AdminPayments {
     order_id: string;
     payment_id: string | null;
     amount_paise: number;
-    days: number;
+    coins: number | null;
     paid_at: string | null;
     created_at: string;
     status: string;
@@ -634,8 +646,7 @@ export interface AdminPayments {
     item: string | null;
   }[];
   revenue_month_paise: number;
-  active_pro: number;
-  active_by_plan: Partial<Record<PlanCode, number>>;
+  paying_users: number;
 }
 
 /** Resume market score (backend agent/market.py). parts.skills is null when there isn't enough market data. */

@@ -105,7 +105,7 @@ def test_platform_key_powers_all_users(admin, user):
 
     stats = user.get("/api/stats").json()
     assert stats["ai_key_set"] and stats["ai_billing"] == "platform" and stats["ai_provider"] == "claude"
-    assert stats["limits"]["plan"]["code"] == "free" and stats["limits"]["admin"] is False
+    assert stats["coins"]["balance"] > 0 and stats["coins"]["admin"] is False
 
 
 def test_platform_settings_validation(admin):
@@ -113,7 +113,7 @@ def test_platform_settings_validation(admin):
     assert admin.put("/api/admin/settings", json={"default_run_limit": 1000}).status_code == 400
     assert admin.put("/api/admin/settings", json={"nope": 1}).status_code == 400
     r = admin.put("/api/admin/settings", json={"default_run_limit": 7})
-    assert r.json()["default_run_limit"] == 7 and r.json()["writing_model"] == "claude-sonnet-5-5"
+    assert r.json()["default_run_limit"] == 7 and r.json()["writing_model"] == "claude-haiku-5-5"
 
 
 def test_platform_adzuna_needs_both(admin):
@@ -133,22 +133,28 @@ def test_search_is_never_limited(admin, user):
     assert user.post("/api/run", json={"use_ai": True}).status_code == 200
 
 
-def test_admin_has_no_plan_limits(admin):
-    assert admin.get("/api/stats").json()["limits"]["admin"] is True
+def test_admin_never_pays_coins(admin):
+    assert admin.get("/api/stats").json()["coins"]["admin"] is True
 
 
-def test_plan_checked_before_ai_call(admin, user, monkeypatch):
+def test_coins_checked_before_ai_call(admin, user, monkeypatch):
     from agent.sources import Job
 
     admin.put("/api/admin/keys", json={"anthropic_key": "sk-ant-api03-PLATFORMKEY99"})
     user.post("/api/resume", files={"file": ("cv.txt", b"Experienced React developer. " * 20, "text/plain")})
     conn = db.connect()
     uid = uid_of("u@x.com")
-    db.record_usage(conn, uid, "resume", "platform", job_id=999)   # the free plan's one application is used
+    conn.execute("UPDATE coin_lots SET remaining = 0 WHERE user_id = ?", (uid,))   # welcome coins used up
+    conn.commit()
     job_id = db.insert_job(conn, uid, Job("t", "1", "React Dev", "Acme", "Pune", "u", "react"), [])
-    monkeypatch.setattr(api, "make_ai", lambda ctx: pytest.fail("AI must not be called over the limit"))
+    called = []
+
+    class AI:
+        llm = None
+    monkeypatch.setattr(api, "make_ai", lambda ctx: called.append(1) or AI())
+    monkeypatch.setattr(api, "write_application", lambda *a, **k: pytest.fail("AI must not run without coins"))
     r = user.post(f"/api/jobs/{job_id}/kit")
-    assert r.status_code == 402 and "plan" in r.json()["detail"]
+    assert r.status_code == 402 and "coin" in r.json()["detail"]
 
 
 def test_usage_shows_in_admin_users(admin, user):
@@ -157,7 +163,7 @@ def test_usage_shows_in_admin_users(admin, user):
 
     db.record_usage(db.connect(), uid_of("u@x.com"), "run", "platform", "claude", "claude-haiku-5-5", Cost())
     rows = {u["email"]: u for u in admin.get("/api/admin/users").json()["users"]}
-    assert rows["u@x.com"]["plan"] == "free" and rows["u@x.com"]["docs_today"] == 0
+    assert rows["u@x.com"]["paid"] is False and rows["u@x.com"]["docs_today"] == 0
     assert rows["u@x.com"]["platform_cost_month"] == pytest.approx(0.0123)
     ov = admin.get("/api/admin/overview").json()
     assert ov["users"] == 2 and ov["searches_today"] == 1 and ov["ai_docs_today"] == 0

@@ -1,7 +1,7 @@
 "use client";
 
 import { Coins, IndianRupee, Table2, TrendingUp } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -140,7 +140,6 @@ export function RevenueCard() {
   useEffect(() => {
     api.admin.revenue(30).then(setR).catch((e) => setError(e.message));
   }, []);
-  const paidNow = useMemo(() => (r ? Object.values(r.paid_now).reduce((a, b) => a + (b ?? 0), 0) : 0), [r]);
 
   if (error) return <ErrorBox message={error} />;
   if (!r) return <Skeleton className="h-96 !rounded-2xl" />;
@@ -158,10 +157,10 @@ export function RevenueCard() {
       <p className="mt-2 text-xs text-muted">{r.note}</p>
 
       <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Tile label="On a paid plan now" value={String(paidNow)} sub={Object.entries(r.paid_now).map(([k, n]) => `${n} ${k}`).join(" · ") || "Nobody yet"} />
+        <Tile label="Coins spent this month" value={r.coins_spent_month.toLocaleString("en-IN")} sub={`${r.coins_outstanding.toLocaleString("en-IN")} coins unused in accounts`} />
         <Tile label="New paying users" value={String(m.new_payers)} sub="First payment this month" />
         <Tile label="Free → paid" value={`${r.conversion_pct}%`} sub={`${r.paying_ever} of ${r.users} users ever paid`} />
-        <Tile label="Renewal" value={`${r.renewal_pct}%`} sub="Payers who bought 2+ passes" />
+        <Tile label="Renewal" value={`${r.renewal_pct}%`} sub="Payers who bought 2+ packs" />
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1.6fr_1fr]">
@@ -218,11 +217,11 @@ export function PaymentsCard() {
   }, [status]);
 
   async function refunded(orderId: string, email: string) {
-    if (!window.confirm(`Record a full refund for ${email}'s order ${orderId}? Their pass ends now. (Make the refund in the Razorpay dashboard; this only updates ApplyAlter.)`)) return;
+    if (!window.confirm(`Record a full refund for ${email}'s order ${orderId}? Their unused coins from it are removed. (Make the refund in the Razorpay dashboard; this only updates ApplyAlter.)`)) return;
     setBusy(orderId);
     try {
       await api.admin.markRefunded(orderId);
-      toast("Refund recorded, pass ended");
+      toast("Refund recorded, coins removed");
       load();
     } catch (e) {
       toast(e instanceof Error ? e.message : "Failed", "error");
@@ -262,7 +261,7 @@ export function PaymentsCard() {
             <li key={p.order_id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
               <span>
                 <span className="font-medium">{p.email}</span>{" "}
-                <span className="text-xs text-muted">· {p.item ?? "pass"}</span>
+                <span className="text-xs text-muted">· {p.coins ? `${p.coins} coins` : p.item ?? "coins"}</span>
               </span>
               <span className="flex flex-wrap items-center gap-2 text-xs text-muted tabular-nums">
                 <b className="text-foreground">₹{(p.amount_paise / 100).toLocaleString("en-IN")}</b>

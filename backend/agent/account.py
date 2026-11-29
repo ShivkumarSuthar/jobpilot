@@ -72,21 +72,18 @@ def signup(conn, email: str, name: str, password: str) -> int:
 
 # ------------------------------------------------------------------ first steps before the app opens
 # Turned off by the test suite (tests/conftest.py) except in tests marked `plan_gate`.
-PLAN_GATE = True
 VERIFY_FIRST_MSG = "Confirm your email first: open the link we sent you (check spam too), then come back."
-CHOOSE_PLAN_MSG = "Choose your plan first (Free is fine) at ApplyAlter, then come back."
 
 
 def gate(conn, user) -> str | None:
-    """What a user must do before using the app: 'verify_email', then 'choose_plan'. None = nothing.
+    """What a user must do before using the app: 'verify_email', or None = nothing (coins replaced plans, so
+    there is no plan to choose).
     Admins are never stopped. Email is only required when it can actually be sent (SMTP set up)."""
     if user["role"] == "admin":
         return None
     plat = platform_settings.settings(conn)
     if plat["require_email_verification"] and not user["email_verified"] and mailer.is_configured():
         return "verify_email"
-    if PLAN_GATE and not user["plan_chosen"]:
-        return "choose_plan"
     return None
 
 
@@ -214,6 +211,25 @@ def reset_password(conn, token: str, new_password: str) -> int:
     db.update_user(conn, uid, password_hash=security.hash_password(new_password),
                    session_epoch=user["session_epoch"] + 1, email_verified=1)
     return uid
+
+
+def rename(conn, user_id: int, name: str) -> None:
+    name = " ".join(name.split())
+    if not name:
+        raise AccountError("Enter your name.")
+    db.update_user(conn, user_id, name=name[:100])
+
+
+def change_password(conn, user_id: int, current: str, new: str) -> None:
+    """Needs the current password. Other devices are logged out (new session epoch)."""
+    user = conn.execute("SELECT password_hash, session_epoch FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not user or not security.verify_password(current, user["password_hash"]):
+        raise AccountError("Your current password is wrong.")
+    if len(new) < MIN_PASSWORD:
+        raise AccountError(f"The new password must be at least {MIN_PASSWORD} characters.")
+    if current == new:
+        raise AccountError("Choose a password different from the current one.")
+    db.update_user(conn, user_id, password_hash=security.hash_password(new), session_epoch=user["session_epoch"] + 1)
 
 
 def send_verification(conn, user_id: int) -> None:
