@@ -198,7 +198,7 @@ function SetupPill() {
       )}
       {c && !c.admin && (
         <Link
-          href="/account"
+          href="/account#coins"
           className="block rounded-xl border border-border bg-surface-2/50 px-3 py-2.5 text-xs transition hover:border-foreground/40"
         >
           <div className="flex items-center justify-between">
@@ -410,7 +410,7 @@ function MobileCoinChip() {
   if (!c || c.admin) return null;
   return (
     <Link
-      href="/account"
+      href="/account#coins"
       className="focus-ring flex shrink-0 items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs font-medium whitespace-nowrap"
       aria-label={`${c.balance} coins`}
       title={`${c.balance} coins`}
