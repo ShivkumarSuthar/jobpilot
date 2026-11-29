@@ -207,6 +207,8 @@ export interface User {
   name: string;
   role: "admin" | "user";
   email_verified: boolean;
+  /** What must happen before the app opens (backend account.gate). */
+  next_step?: "verify_email" | "choose_plan" | null;
 }
 
 export type AiProvider = "gemini" | "claude";

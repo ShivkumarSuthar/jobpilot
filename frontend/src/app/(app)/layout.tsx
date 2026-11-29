@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AccessGate } from "@/components/AccessGate";
 import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNav, Sidebar } from "@/components/Nav";
@@ -12,7 +13,7 @@ export const metadata: Metadata = {
 
 export default function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <>
+    <AccessGate>
       <Sidebar />
       <MobileNav />
       <CommandPalette />
@@ -24,6 +25,6 @@ export default function AppLayout({ children }: Readonly<{ children: React.React
           {children}
         </main>
       </div>
-    </>
+    </AccessGate>
   );
 }

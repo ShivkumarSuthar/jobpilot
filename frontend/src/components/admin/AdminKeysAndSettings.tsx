@@ -392,7 +392,7 @@ function EmailFields({
       <Labeled label="SMTP host" hint="e.g. smtp.resend.com, smtp-relay.brevo.com, smtp.gmail.com">
         <input className={INPUT} value={s.smtp_host} placeholder="smtp.resend.com" onChange={(e) => set("smtp_host", e.target.value)} />
       </Labeled>
-      <Labeled label="SMTP port" hint="587 (STARTTLS) or 465 (SSL)">
+      <Labeled label="SMTP port" hint="587 (STARTTLS), 465 (SSL), or 2525 if your host blocks 587 (Render free plan)">
         <input type="number" min={1} max={65535} className={INPUT} value={s.smtp_port} onChange={(e) => set("smtp_port", Number(e.target.value))} />
       </Labeled>
       <Labeled label="SMTP user" hint="Resend: resend">

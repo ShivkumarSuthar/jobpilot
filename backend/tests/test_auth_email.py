@@ -110,8 +110,11 @@ def test_unverified_user_cannot_spend_platform_ai(env, smtp):
     admin = signup("boss@x.com")
     admin.put("/api/admin/keys", json={"anthropic_key": "sk-ant-api03-PLATFORMKEY99"})
     user = signup("u@x.com")
-    stats = user.get("/api/stats").json()
-    assert stats["ai_billing"] == "none" and "Confirm your email" in stats["ai_blocked_reason"]
+    # until the email is confirmed, the app itself stays closed (account.gate), AI included
+    assert user.get("/api/auth/me").json()["next_step"] == "verify_email"
+    r = user.get("/api/stats")
+    assert r.status_code == 403 and "Confirm your email" in r.json()["detail"]
+    assert user.post("/api/jobs/1/score").status_code == 403
     TestClient(api.app).post("/api/auth/verify", json={"token": link_token("verify-email")})
     assert user.get("/api/stats").json()["ai_billing"] == "platform"
 

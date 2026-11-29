@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS users (
     kit_limit     INTEGER,
     email_verified INTEGER NOT NULL DEFAULT 0,
     session_epoch INTEGER NOT NULL DEFAULT 0,     -- bump to log out every session (password reset)
-    last_seen_at  TEXT
+    last_seen_at  TEXT,
+    plan_chosen   INTEGER NOT NULL DEFAULT 0      -- picked Free or bought a plan (asked once, before the app opens)
 );
 
 CREATE TABLE IF NOT EXISTS user_settings (
@@ -376,11 +377,14 @@ def _migrate(conn) -> None:
                      ("run_limit", "INTEGER"), ("kit_limit", "INTEGER"),
                      ("email_verified", "INTEGER NOT NULL DEFAULT 0"),
                      ("session_epoch", "INTEGER NOT NULL DEFAULT 0"), ("last_seen_at", "TEXT"),
-                     ("alert_token", "TEXT"), ("pro_until", "TEXT")):
+                     ("alert_token", "TEXT"), ("pro_until", "TEXT"),
+                     ("plan_chosen", "INTEGER NOT NULL DEFAULT 0")):
         if ucols and col not in ucols:
             conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             if col == "email_verified":  # accounts made before verification existed count as verified
                 conn.execute("UPDATE users SET email_verified = 1")
+            if col == "plan_chosen":  # anyone who already paid has chosen; the rest pick once at next visit
+                conn.execute("UPDATE users SET plan_chosen = 1 WHERE id IN (SELECT user_id FROM passes)")
     gcols = {r[1] for r in conn.execute("PRAGMA table_info(usage)")}
     if gcols and "job_id" not in gcols:
         conn.execute("ALTER TABLE usage ADD COLUMN job_id INTEGER")
@@ -434,14 +438,14 @@ def user_by_email(conn, email: str):
 def user_by_id(conn, user_id: int):
     return conn.execute(
         """SELECT id, email, name, created_at, role, disabled, run_limit, kit_limit, email_verified,
-                  session_epoch, last_seen_at FROM users WHERE id = ?""",
+                  session_epoch, last_seen_at, plan_chosen FROM users WHERE id = ?""",
         (user_id,),
     ).fetchone()
 
 
 def update_user(conn, user_id: int, **fields) -> None:
     allowed = {"role", "disabled", "run_limit", "kit_limit", "email_verified", "session_epoch",
-               "last_seen_at", "password_hash"}
+               "last_seen_at", "password_hash", "plan_chosen"}
     bad = set(fields) - allowed
     if bad:
         raise ValueError(f"Unknown user fields: {bad}")

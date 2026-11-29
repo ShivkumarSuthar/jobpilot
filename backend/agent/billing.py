@@ -90,6 +90,7 @@ def _activate(conn, order_id: str, payment_id: str) -> dict | None:
 
 
 def _grant(conn, row) -> None:
+    db.update_user(conn, row["user_id"], plan_chosen=1)  # buying a plan is choosing one (see account.gate)
     item = row["item"] or "month"  # orders from before plans existed were 30-day passes
     if item in plans.PACKS:
         if row["pass_id"]:

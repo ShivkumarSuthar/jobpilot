@@ -3,11 +3,14 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from fastapi import Cookie, Depends, HTTPException
+from fastapi import Cookie, Depends, HTTPException, Request
 
 from . import db, security
 
 COOKIE = "session"
+# Reachable before the user has confirmed their email and chosen a plan: the steps themselves (auth, billing,
+# choosing Free), and their own data (export / delete). Everything else answers 403 until then.
+GATE_FREE = ("/api/auth/", "/api/billing", "/api/account/", "/api/admin/")
 
 
 def get_conn():
@@ -21,13 +24,20 @@ def get_conn():
 TOUCH_EVERY = timedelta(hours=1)
 
 
-def current_user(session: str | None = Cookie(default=None), conn=Depends(get_conn)) -> int:
+def current_user(request: Request, session: str | None = Cookie(default=None), conn=Depends(get_conn)) -> int:
     sess = security.read_session(session) if session else None
     user = db.user_by_id(conn, sess[0]) if sess else None
     if not user or sess[1] != user["session_epoch"]:  # epoch changes on password reset
         raise HTTPException(401, "Please log in.")
     if user["disabled"]:
         raise HTTPException(403, "This account is disabled. Contact the admin.")
+    if not request.url.path.startswith(GATE_FREE):
+        from . import account  # late import: account imports modules that import this one
+
+        step = account.gate(conn, user)
+        if step:
+            msg = account.VERIFY_FIRST_MSG if step == "verify_email" else account.CHOOSE_PLAN_MSG
+            raise HTTPException(403, msg, headers={"X-Next-Step": step})
     # "Last active" drives who gets the daily automatic run; write it at most once an hour.
     seen = user["last_seen_at"]
     if not seen or datetime.fromisoformat(seen) < datetime.now() - TOUCH_EVERY:

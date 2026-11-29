@@ -251,7 +251,27 @@ def test_email_and_secrets_come_from_the_admin_panel(env, monkeypatch):
                                     headers={"x-razorpay-signature": good}).status_code == 200
     # job-alert forwarding uses the domain and secret from the admin panel
     u = signup("u@x.com")
+    # email is set up now, so the app waits for the confirmation link first
+    assert u.get("/api/alerts").status_code == 403
+    conn = db.connect()
+    conn.execute("UPDATE users SET email_verified = 1 WHERE email = 'u@x.com'")
+    conn.commit()
+    conn.close()
     assert u.get("/api/alerts").json()["address"].endswith("@jobs.applyalter.in")
     assert TestClient(api.app).post("/api/alerts/inbound", headers={"x-inbound-secret": "wrong"},
                                     content=b"x").status_code == 403
     assert platform_settings.keys(db.connect())["inbound_email_secret"] == "in_secret"
+
+
+# ------------------------------------------------------------------ first steps: confirm email, then choose a plan
+@pytest.mark.plan_gate
+def test_new_user_must_choose_a_plan_before_using_the_app():
+    u = signup("newbie@x.com")
+    assert u.get("/api/auth/me").json()["next_step"] == "choose_plan"
+    r = u.get("/api/jobs")
+    assert r.status_code == 403 and r.headers["x-next-step"] == "choose_plan"
+    assert u.get("/api/billing").status_code == 200  # the plan page itself stays reachable
+    assert u.post("/api/account/choose-free").json()["next_step"] is None
+    assert u.get("/api/jobs").status_code == 200
+    boss = signup("boss@x.com")  # admins are never stopped
+    assert boss.get("/api/auth/me").json()["next_step"] is None

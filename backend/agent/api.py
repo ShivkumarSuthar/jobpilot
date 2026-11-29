@@ -202,8 +202,9 @@ class LoginBody(BaseModel):
 
 def _me(conn, uid: int) -> dict:
     u = db.user_by_id(conn, uid)
+    # next_step: what the user must do before the app opens ("verify_email", "choose_plan"), or None
     return {"id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"],
-            "email_verified": bool(u["email_verified"])}
+            "email_verified": bool(u["email_verified"]), "next_step": account.gate(conn, u)}
 
 
 @app.post("/api/auth/signup")
@@ -1324,6 +1325,13 @@ def mock_interview_step(job_id: int, body: MockInterviewBody, uid: int = Depends
 # ================================================================== account data (privacy)
 class DeleteAccountBody(BaseModel):
     password: str = Field(max_length=200)
+
+
+@app.post("/api/account/choose-free")
+def choose_free(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The user picked the Free plan (paid plans are chosen by paying, see billing._grant)."""
+    account.choose_free_plan(conn, uid)
+    return _me(conn, uid)
 
 
 @app.post("/api/account/delete")

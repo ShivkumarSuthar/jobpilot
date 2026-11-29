@@ -12,7 +12,7 @@ from .llm import Claude, LLMError
 
 PROVIDERS = ("claude", "gemini")
 
-NO_AI_MSG = "AI matching isn't available on this site yet. The admin needs to add an AI key."
+NO_AI_MSG = "AI scoring is not available right now. Please try again in a little while."
 VERIFY_MSG = "Confirm your email address to use the included AI (check your inbox, or resend the link)."
 BUDGET_MSG = "The included AI has reached today's limit for the whole site. It is back tomorrow."
 

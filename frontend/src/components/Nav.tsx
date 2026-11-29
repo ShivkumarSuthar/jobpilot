@@ -132,6 +132,11 @@ export function resetUserCache() {
   mePromise = null;
 }
 
+/** The access gate already loaded the user: share it instead of asking again. */
+export function primeUserCache(u: User) {
+  mePromise = Promise.resolve(u);
+}
+
 function useUser() {
   const [user, setUser] = useState<User | null>(null);
   useEffect(() => {

@@ -117,6 +117,7 @@ export const api = {
   verifyEmail: (token: string) =>
     request<{ ok: boolean; email: string }>("/auth/verify", json("POST", { token }), { redirectOn401: false }),
   resendVerification: () => request<{ ok: boolean; message: string }>("/auth/resend-verification", { method: "POST" }),
+  chooseFree: () => request<User>("/account/choose-free", { method: "POST" }),
 
   // dashboard + jobs
   stats: () => request<Stats>("/stats"),

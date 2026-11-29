@@ -70,6 +70,30 @@ def signup(conn, email: str, name: str, password: str) -> int:
     return uid
 
 
+# ------------------------------------------------------------------ first steps before the app opens
+# Turned off by the test suite (tests/conftest.py) except in tests marked `plan_gate`.
+PLAN_GATE = True
+VERIFY_FIRST_MSG = "Confirm your email first: open the link we sent you (check spam too), then come back."
+CHOOSE_PLAN_MSG = "Choose your plan first (Free is fine) at ApplyAlter, then come back."
+
+
+def gate(conn, user) -> str | None:
+    """What a user must do before using the app: 'verify_email', then 'choose_plan'. None = nothing.
+    Admins are never stopped. Email is only required when it can actually be sent (SMTP set up)."""
+    if user["role"] == "admin":
+        return None
+    plat = platform_settings.settings(conn)
+    if plat["require_email_verification"] and not user["email_verified"] and mailer.is_configured():
+        return "verify_email"
+    if PLAN_GATE and not user["plan_chosen"]:
+        return "choose_plan"
+    return None
+
+
+def choose_free_plan(conn, user_id: int) -> None:
+    db.update_user(conn, user_id, plan_chosen=1)
+
+
 def admin_emails() -> set[str]:
     """The owner's admin addresses from the server settings: ADMIN_EMAILS (comma separated) or ADMIN_EMAIL."""
     raw = ",".join(v for v in (os.getenv("ADMIN_EMAILS"), os.getenv("ADMIN_EMAIL")) if v)

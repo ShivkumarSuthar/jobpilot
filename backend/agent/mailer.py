@@ -97,9 +97,9 @@ def _deliver(msg: EmailMessage) -> str | None:
     host, port, user, password = c["host"], c["port"], c["user"], c["password"]
     try:
         if port == 465:
-            server = smtplib.SMTP_SSL(host, port, context=ssl.create_default_context(), timeout=20)
+            server = smtplib.SMTP_SSL(host, port, context=ssl.create_default_context(), timeout=10)
         else:
-            server = smtplib.SMTP(host, port, timeout=20)
+            server = smtplib.SMTP(host, port, timeout=10)
             server.starttls(context=ssl.create_default_context())
         with server:
             if user:

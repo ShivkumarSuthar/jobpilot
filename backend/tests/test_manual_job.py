@@ -78,7 +78,7 @@ def test_manual_job_saved_shortlisted_and_deduped(client):
     body = {"url": "https://www.naukri.com/job-listings-123", "title": "React Developer", "company": "Acme Pvt Ltd",
             "location": "Bengaluru", "description": DESC}
     r = client.post("/api/jobs/manual", json=body).json()
-    assert not r["duplicate"] and not r["scored"] and "AI key" in r["note"]
+    assert not r["duplicate"] and not r["scored"] and "not available" in r["note"]
     job = r["job"]
     assert job["source"] == "manual" and job["status"] == "shortlisted" and "react" in job["skill_matches"]
     # same link again, or the same job from elsewhere -> the saved one, no copy
@@ -127,7 +127,7 @@ def test_score_endpoint_explains_why_not(client):
     uid = db.user_by_email(conn, "m@x.com")["id"]
     jid = db.insert_job(conn, uid, Job("manual", "1", "Dev", "A", "Pune", "", DESC), [])
     r = client.post(f"/api/jobs/{jid}/score")
-    assert r.status_code == 400 and "AI key" in r.json()["detail"]
+    assert r.status_code == 400 and "not available" in r.json()["detail"]
     assert client.post("/api/jobs/99999/score").status_code == 404
 
 
