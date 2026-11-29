@@ -4,6 +4,7 @@ import { ArrowUpRight, ChevronDown, Copy, Lightbulb, Megaphone, Sparkles } from 
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PromptBlock } from "@/components/InterviewPrep";
+import { LiveProgress } from "@/components/LiveProgress";
 import { useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, PageHeader, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -121,6 +122,16 @@ export default function SharePage() {
             </Button>
             <span className="text-xs text-muted">Uses AI (coins), only facts from your resume. You can edit everything.</span>
           </div>
+          <LiveProgress
+            active={writing}
+            title="Writing your tailored post"
+            steps={[
+              "Reviewing your resume highlights",
+              "Tuning tone for your audience",
+              "Polishing hook & clear call to action",
+            ]}
+            intervalMs={2600}
+          />
           <ErrorBox message={writeError} />
         </div>
       </Card>
@@ -169,6 +180,17 @@ export default function SharePage() {
                   <Sparkles className="h-3.5 w-3.5" /> Rewrite both with AI
                 </Button>
               </div>
+              <LiveProgress
+                active={aiBusy}
+                compact
+                title="Rewriting LinkedIn & X templates"
+                steps={[
+                  "Reading your resume facts",
+                  "Writing LinkedIn post",
+                  "Crafting concise X post",
+                ]}
+                intervalMs={2400}
+              />
           <PostCard
             title="LinkedIn post"
             hint="Written only from your resume and settings. Edit anything, then post it from your own account."

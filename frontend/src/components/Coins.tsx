@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, COINS_EVENT } from "@/lib/api";
 import type { BillingStatus, CoinKind, CoinMove, CoinPack, CoinSummary } from "@/lib/types";
-import { useToast } from "./Toast";
+import { swalError, useToast } from "./Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "./ui";
 
 /* Coins (backend agent/coins.py): the balance, coin packs bought once through Razorpay Checkout (UPI, card,
@@ -73,7 +73,13 @@ export function useCheckout() {
             window.dispatchEvent(new Event(COINS_EVENT));
             toast(`Payment received. ${order.coins.toLocaleString("en-IN")} coins added.`);
           } catch (e) {
-            setError(e instanceof Error ? e.message : "Couldn't confirm the payment");
+            // Money may have left the account here: never just a line on the page.
+            swalError(
+              `${e instanceof Error ? e.message : "We couldn't confirm the payment."}
+
+If money was taken, your coins are added automatically within a few minutes. Otherwise it is refunded.`,
+              "Payment not confirmed yet",
+            );
           } finally {
             setBusy(null);
           }
@@ -81,12 +87,12 @@ export function useCheckout() {
         modal: { ondismiss: () => setBusy(null) },
       });
       rzp.on("payment.failed", () => {
-        setError("The payment didn't go through. No money was taken; try again or use another method.");
+        swalError("No money was taken. Try again, or use another payment method.", "Payment didn't go through");
         setBusy(null);
       });
       rzp.open();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't start the payment");
+      swalError(e instanceof Error ? e.message : "Please try again in a minute.", "Couldn't start the payment");
       setBusy(null);
     }
   }

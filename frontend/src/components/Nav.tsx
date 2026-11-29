@@ -26,6 +26,7 @@ import { api, COINS_EVENT } from "@/lib/api";
 import { ADMIN_TABS, onAdminTabChange, showAdminTab, type AdminTab } from "@/lib/adminTabs";
 import type { Stats, User } from "@/lib/types";
 import { ThemeToggleButton } from "./ThemeControl";
+import { swalConfirm } from "./Toast";
 
 const PRIMARY_LINKS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -271,6 +272,14 @@ function useUser() {
 function useLogout() {
   const router = useRouter();
   return async () => {
+    const ok = await swalConfirm({
+      title: "Log out?",
+      text: "You can sign back in anytime.",
+      confirmText: "Log out",
+      cancelText: "Stay signed in",
+      icon: "question",
+    });
+    if (!ok) return;
     try {
       await api.logout();
     } finally {
@@ -294,7 +303,6 @@ function UserMenu() {
         <span className="block truncate text-sm font-medium">{user?.name ?? "\u00a0"}</span>
         <span className="block truncate text-xs text-muted">{user?.email ?? "\u00a0"}</span>
       </span>
-      <ThemeToggleButton />
       <button
         onClick={logout}
         title="Log out"
@@ -321,7 +329,10 @@ export function Sidebar() {
 
   return (
     <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col border-r border-border bg-[var(--sidebar)] px-4 py-5 lg:flex">
-      <Logo />
+      <div className="flex items-center justify-between gap-2">
+        <Logo />
+        <ThemeToggleButton variant="pill" />
+      </div>
       <button
         type="button"
         onClick={() => window.dispatchEvent(new Event("applyalter:command"))}

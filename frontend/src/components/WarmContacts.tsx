@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { Job, Person, WarmGroup, WarmResponse } from "@/lib/types";
 import { useToast } from "./Toast";
+import { LiveProgress } from "./LiveProgress";
 import { Button } from "./ui";
 
 /* "People you may know": people at this company from the user's college or past companies.
@@ -165,9 +166,22 @@ export function WarmContacts({ job, company }: { job: Job; company: string }) {
       </div>
       {!searched &&
         (data.configured ? (
-          <Button className="mt-3 w-full" variant="soft" loading={busy} onClick={find}>
-            {!busy && <Search className="h-4 w-4" />} Find alumni &amp; ex-colleagues
-          </Button>
+          <div className="mt-3 space-y-2.5">
+            <Button className="w-full" variant="soft" loading={busy} onClick={find}>
+              {!busy && <Search className="h-4 w-4" />} Find alumni &amp; ex-colleagues
+            </Button>
+            <LiveProgress
+              active={busy}
+              compact
+              title={`Searching your network at ${company}`}
+              steps={[
+                "Checking alumni connections",
+                "Checking ex-colleague overlaps",
+                "Preparing referral notes",
+              ]}
+              intervalMs={2000}
+            />
+          </div>
         ) : (
           <p className="mt-2 text-xs text-muted">Use the LinkedIn links: the people list isn&apos;t set up on this platform.</p>
         ))}

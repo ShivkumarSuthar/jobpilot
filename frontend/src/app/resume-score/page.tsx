@@ -2,6 +2,7 @@ import { Sparkles } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PublicScore } from "@/components/PublicScore";
+import { ThemeToggleButton } from "@/components/ThemeControl";
 import { buttonClass } from "@/components/ui";
 
 export const metadata: Metadata = {
@@ -21,6 +22,7 @@ export default function ResumeScorePage() {
           <span className="text-lg font-semibold">ApplyAlter</span>
         </Link>
         <nav className="flex items-center gap-2">
+          <ThemeToggleButton variant="pill" />
           <Link href="/login" className={buttonClass("ghost", "md")}>
             Log in
           </Link>

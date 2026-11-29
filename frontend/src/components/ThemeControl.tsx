@@ -8,11 +8,36 @@ import { Card, SectionTitle } from "./ui";
  * Compact 2-state comfort toggle for nav chrome: switches between the currently rendered
  * scheme and its opposite, reverting to System whenever the target matches the OS.
  */
-export function ThemeToggleButton({ compact = false }: { compact?: boolean }) {
+export function ThemeToggleButton({
+  compact = false,
+  variant = "icon",
+  className = "",
+}: {
+  compact?: boolean;
+  variant?: "icon" | "pill";
+  className?: string;
+}) {
   const { resolved, toggle } = useTheme();
   const isDark = resolved === "dark";
   const label = isDark ? "Switch to light theme" : "Switch to dark theme";
-  const iconCls = compact ? "h-5 w-5" : "h-4 w-4";
+  const iconCls = compact ? "h-4 w-4" : "h-4 w-4";
+
+  if (variant === "pill") {
+    return (
+      <button
+        type="button"
+        onClick={toggle}
+        title={label}
+        aria-label={label}
+        className={`focus-ring inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-medium text-foreground shadow-sm transition hover:bg-surface-2 ${className}`}
+      >
+        <Sun className={`theme-show-dark ${iconCls}`} aria-hidden />
+        <Moon className={`theme-show-light ${iconCls}`} aria-hidden />
+        <span className="theme-show-dark">Light</span>
+        <span className="theme-show-light">Dark</span>
+      </button>
+    );
+  }
 
   return (
     <button
@@ -20,7 +45,7 @@ export function ThemeToggleButton({ compact = false }: { compact?: boolean }) {
       onClick={toggle}
       title={label}
       aria-label={label}
-      className="focus-ring rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-foreground"
+      className={`focus-ring inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface/80 text-muted transition hover:bg-surface-2 hover:text-foreground ${className}`}
     >
       <Sun className={`theme-show-dark ${iconCls}`} aria-hidden />
       <Moon className={`theme-show-light ${iconCls}`} aria-hidden />
@@ -43,13 +68,13 @@ export function ThemePreferenceCard() {
     {
       id: "light",
       label: "Light",
-      hint: "Always crisp white",
+      hint: "Sage light theme",
       icon: Sun,
     },
     {
       id: "dark",
       label: "Dark",
-      hint: "Always deep black",
+      hint: "Obsidian dark theme",
       icon: Moon,
     },
   ];

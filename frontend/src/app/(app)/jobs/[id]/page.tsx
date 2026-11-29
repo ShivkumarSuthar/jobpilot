@@ -45,6 +45,7 @@ import {
 } from "@/components/ui";
 import { api, COINS_EVENT } from "@/lib/api";
 import { STATUSES, type HrEmail, type Job, type JobStatus, type CoinSummary, type LiveCheck, type TailoredResume } from "@/lib/types";
+import { LiveProgress } from "@/components/LiveProgress";
 import { SafeSection } from "@/components/SafeSection";
 
 type DocKind = "resume" | "cover" | "email";
@@ -59,6 +60,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   const [tab, setTab] = useState<Tab>("overview");
   const [creating, setCreating] = useState<DocKind | null>(null);
   const [bundling, setBundling] = useState(false);
+  const [bundleStage, setBundleStage] = useState<"resume" | "email">("resume");
   const [noteInput, setNoteInput] = useState("");
   const [savingNote, setSavingNote] = useState(false);
   const toast = useToast();
@@ -111,11 +113,13 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
     setError(null);
     try {
       if (!job.tailored_resume) {
+        setBundleStage("resume");
         const r = await api.createJobResume(jobId);
         setJob((j) => (j ? { ...j, tailored_resume: r.tailored_resume } : j));
         setCostNote(r.cost_summary);
       }
       if (!job.hr_email) {
+        setBundleStage("email");
         const m = await api.createHrEmail(jobId);
         setJob((j) => (j ? { ...j, hr_email: m.hr_email } : j));
         setCostNote(m.cost_summary);
@@ -304,6 +308,18 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                     </Button>
                   </div>
                 </div>
+                <LiveProgress
+                  active={bundling}
+                  title="Preparing your application bundle"
+                  steps={
+                    !job.tailored_resume && !job.hr_email
+                      ? ["Tailoring resume to job keywords", "Writing recruiter outreach mail"]
+                      : !job.tailored_resume
+                        ? ["Reading job description", "Rewriting matching bullets", "Structuring tailored resume"]
+                        : ["Reviewing role highlights", "Drafting recruiter subject & pitch", "Polishing outreach mail"]
+                  }
+                  currentStep={!job.tailored_resume && !job.hr_email ? (bundleStage === "email" ? 1 : 0) : undefined}
+                />
                 <div>
                   <p className="mb-2.5 text-xs font-semibold tracking-wide text-muted uppercase">Job description</p>
                   <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/85">
@@ -465,11 +481,15 @@ function EmptyDoc({ icon, title, body, action, onCreate }: { icon: React.ReactNo
 }
 
 function Writing({ what }: { what: string }) {
+  const steps =
+    what === "cover letter"
+      ? ["Reviewing your resume highlights", "Matching points to the job description", "Drafting tailored cover letter"]
+      : what === "mail"
+        ? ["Identifying role hooks", "Writing clear subject & pitch", "Polishing recruiter message"]
+        : ["Analyzing requirements", "Drafting tailored content", "Finalizing"];
   return (
     <div className="space-y-4 py-2">
-      <div className="flex items-center gap-3 text-sm text-accent">
-        <Sparkles className="h-4 w-4 animate-pulse" /> AI is writing your {what}. This takes 20-60 seconds...
-      </div>
+      <LiveProgress active title={`AI is writing your ${what}`} steps={steps} intervalMs={3500} />
       {[0, 1, 2].map((i) => (
         <div key={i} className="space-y-2">
           <Skeleton className="h-3 w-full" />
@@ -659,9 +679,17 @@ function JobResumePanel({
   if (creating) {
     return (
       <div className="space-y-4 py-2">
-        <div className="flex items-center gap-3 text-sm text-accent">
-          <Sparkles className="h-4 w-4 animate-pulse" /> AI is tailoring your full resume to this job. This takes 30-90 seconds...
-        </div>
+        <LiveProgress
+          active
+          title="Tailoring your resume to this job"
+          steps={[
+            "Reading job requirements & keywords",
+            "Aligning your matching experience",
+            "Rewriting summary & impact bullets",
+            "Formatting ATS-ready resume",
+          ]}
+          intervalMs={4000}
+        />
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="space-y-2">
             <Skeleton className="h-4 w-36" />
@@ -887,11 +915,22 @@ function ScoreNow({ jobId, onScored }: { jobId: number; onScored: (j: Job) => vo
   }
 
   return (
-    <div className="mt-2 space-y-2">
+    <div className="mt-2 space-y-2.5">
       <p className="text-sm text-muted">Not scored yet. Uses 1 of today&apos;s AI scores; the score stays saved.</p>
       <Button variant="secondary" size="sm" loading={busy} onClick={score}>
         Check AI match score
       </Button>
+      <LiveProgress
+        active={busy}
+        compact
+        title="Scoring match"
+        steps={[
+          "Reading job requirements",
+          "Comparing your resume skills",
+          "Generating fit explanation",
+        ]}
+        intervalMs={1800}
+      />
       {why && <p className="text-xs text-muted">{why}</p>}
     </div>
   );

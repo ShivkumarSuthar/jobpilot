@@ -226,7 +226,7 @@ export function RunPanel({
 
       {problem && (
         <div className="mt-3">
-          <ErrorBox message={problem} />
+          <ErrorBox message={problem} popup={!!error} />
         </div>
       )}
 

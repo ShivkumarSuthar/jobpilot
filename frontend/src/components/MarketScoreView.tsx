@@ -171,22 +171,67 @@ export function MarketScoreView({ s, extra }: { s: MarketScore; extra?: ReactNod
         </Card>
       )}
 
-      {s.history && s.history.length > 1 && (
-        <Card>
-          <SectionTitle icon={<ArrowUpRight className="h-4 w-4" />}>Your progress</SectionTitle>
-          <div className="flex h-28 items-end gap-2" role="img" aria-label={`Scores over time: ${s.history.map((h) => h.total).join(", ")}`}>
-            {s.history.map((h) => (
-              <div key={h.at} className="flex min-w-0 flex-1 flex-col items-center gap-1">
-                <span className="text-xs font-semibold tabular-nums">{h.total}</span>
-                <div className="w-full max-w-10 rounded-t-md bg-foreground" style={{ height: `${Math.max(4, h.total * 0.8)}px` }} />
-                <span className="truncate text-[10px] text-muted">
-                  {new Date(h.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+      {s.history && s.history.length > 1 && (() => {
+        const hist = s.history;
+        const first = hist[0].total;
+        const latest = hist[hist.length - 1].total;
+        const delta = latest - first;
+        const dayCounts = hist.reduce<Record<string, number>>((acc, item) => {
+          const d = new Date(item.at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+          acc[d] = (acc[d] ?? 0) + 1;
+          return acc;
+        }, {});
+        return (
+          <Card>
+            <SectionTitle
+              icon={<ArrowUpRight className="h-4 w-4" />}
+              aside={
+                <span className="inline-flex items-center gap-2 text-xs text-muted">
+                  <span className="rounded-full bg-surface-2 px-2.5 py-0.5 font-medium text-foreground tabular-nums">
+                    {delta > 0 ? `+${delta} pts` : delta < 0 ? `${delta} pts` : "No change yet"}
+                  </span>
+                  <span>{hist.length} checks</span>
                 </span>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
+              }
+            >
+              Your progress
+            </SectionTitle>
+            <div
+              className="relative flex h-36 items-end gap-4 overflow-x-auto border-b border-border px-2 pt-6 pb-2 sm:gap-6"
+              role="img"
+              aria-label={`Scores over time: ${hist.map((h) => h.total).join(", ")}`}
+            >
+              {hist.map((h, i) => {
+                const isLatest = i === hist.length - 1;
+                const dt = new Date(h.at);
+                const dayLabel = dt.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+                const label =
+                  dayCounts[dayLabel] > 1
+                    ? `${dayLabel} · ${dt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
+                    : dayLabel;
+                return (
+                  <div
+                    key={`${h.at}-${i}`}
+                    title={`${h.role || "Resume score"}: ${h.total}/100`}
+                    className="flex w-16 shrink-0 flex-col items-center gap-1.5"
+                  >
+                    <span className={`text-xs tabular-nums ${isLatest ? "font-bold text-foreground" : "font-medium text-muted"}`}>
+                      {h.total}
+                    </span>
+                    <div
+                      className={`w-9 rounded-t-lg transition-all ${
+                        isLatest ? "bg-accent shadow-sm" : "bg-surface-2 border border-border"
+                      }`}
+                      style={{ height: `${Math.max(10, Math.round(h.total * 0.88))}px` }}
+                    />
+                    <span className="max-w-full truncate text-[10px] text-muted">{label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+        );
+      })()}
     </div>
   );
 }

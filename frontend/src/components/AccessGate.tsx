@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import { api, SWITCHED_KEY } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { primeUserCache, resetUserCache } from "./Nav";
-import { useToast } from "./Toast";
+import { ThemeToggleButton } from "./ThemeControl";
+import { swalConfirm, useToast } from "./Toast";
 import { Button, ErrorBox } from "./ui";
 
 /* Before the app opens, a new user confirms their email (when the site requires it); then they get their
@@ -39,7 +40,7 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
   }
 
   useEffect(() => {
-    load().catch(() => {}); // 401 redirects to login inside api
+    load().catch(() => { }); // 401 redirects to login inside api
   }, []);
 
   if (!user) return <div className="min-h-screen" />;
@@ -51,6 +52,14 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
 function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   async function logout() {
+    const ok = await swalConfirm({
+      title: "Log out?",
+      text: "You can sign back in anytime.",
+      confirmText: "Log out",
+      cancelText: "Stay signed in",
+      icon: "question",
+    });
+    if (!ok) return;
     try {
       await api.logout();
     } finally {
@@ -61,6 +70,9 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
   return (
     <main className="mx-auto max-w-5xl px-4 py-10 sm:px-8 sm:py-16">
+      <div className="mb-4 flex justify-end">
+        <ThemeToggleButton variant="pill" />
+      </div>
       {children}
       <p className="mt-10 text-center text-sm text-muted">
         <button type="button" className="underline" onClick={logout}>
@@ -79,7 +91,7 @@ function VerifyStep({ user, onDone }: { user: User; onDone: () => Promise<void> 
 
   // Coming back from the email link in another tab: check again.
   useEffect(() => {
-    const again = () => document.visibilityState === "visible" && onDone().catch(() => {});
+    const again = () => document.visibilityState === "visible" && onDone().catch(() => { });
     document.addEventListener("visibilitychange", again);
     return () => document.removeEventListener("visibilitychange", again);
   }, [onDone]);

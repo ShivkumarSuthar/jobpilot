@@ -44,6 +44,25 @@
   --btn-fill: #dce6e3;
 }
 
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  --background: #0a0a0a;
+  --surface: #121212;
+  --surface-2: #1c1c1c;
+  --sidebar: #121212;
+  --foreground: #fafafa;
+  --muted: #a3a3a3;
+  --border: #2a2a2a;
+  --accent: #fafafa;
+  --accent-2: #fafafa;
+  --accent-3: #fafafa;
+  --accent-soft: #262626;
+  --accent-fg: #0a0a0a;
+  --ring: rgba(255, 255, 255, 0.3);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.6);
+  --btn-fill: #2a2a2a;
+}
+
 @media (prefers-color-scheme: dark) {
   :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
     --background: #0a0a0a;
@@ -402,4 +421,67 @@ html {
   :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-show-light {
     display: none;
   }
+}
+
+/* ------------------------------------------------------------------ SweetAlert2 theme sync */
+.swal2-container {
+  z-index: 100 !important;
+  --swal2-background: var(--surface);
+  --swal2-color: var(--foreground);
+  --swal2-border: 1px solid var(--border);
+  --swal2-border-radius: 16px;
+  --swal2-backdrop: rgba(0, 0, 0, 0.5);
+  --swal2-footer-border-color: var(--border);
+  --swal2-timer-progress-bar-background: var(--accent);
+  --swal2-close-button-color: var(--muted);
+}
+
+.applyalter-swal-popup {
+  box-shadow: var(--shadow-lg) !important;
+  font-family: inherit !important;
+  padding: 1.5rem !important;
+}
+
+.applyalter-swal-title {
+  font-size: 1.125rem !important;
+  font-weight: 600 !important;
+  color: var(--foreground) !important;
+  letter-spacing: -0.01em !important;
+}
+
+.applyalter-swal-text {
+  font-size: 0.875rem !important;
+  color: var(--muted) !important;
+  white-space: pre-line !important;
+  word-break: break-word !important;
+}
+
+.applyalter-swal-footer {
+  padding-top: 0.9rem !important;
+  margin-top: 1.1rem !important;
+}
+
+.applyalter-swal-input {
+  height: 2.5rem !important;
+  border-radius: 0.75rem !important;
+  border: 1px solid var(--border) !important;
+  background: var(--background) !important;
+  color: var(--foreground) !important;
+  padding: 0 0.75rem !important;
+  font-size: 0.875rem !important;
+  box-shadow: none !important;
+}
+
+.applyalter-swal-input:focus {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px var(--ring) !important;
+}
+
+.applyalter-swal-toast {
+  background: var(--surface) !important;
+  color: var(--foreground) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--shadow-lg) !important;
+  font-family: inherit !important;
 }

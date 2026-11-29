@@ -58,9 +58,12 @@ function link(href, label, cls = "btn sec-btn sm") {
   return url ? h("a", { class: cls, href: url, target: "_blank", rel: "noopener noreferrer" }, label) : null;
 }
 
+/* global Swal */
+
 let toastTimer;
 function toast(msg) {
   const t = $("toast");
+  if (!t) return;
   t.textContent = msg;
   t.classList.remove("hidden");
   clearTimeout(toastTimer);
@@ -68,26 +71,26 @@ function toast(msg) {
 }
 
 function showErrorModal(msg, title = "Something went wrong", ours = false) {
-  const modal = $("error-modal");
-  if (!modal) return toast(msg);
-  $("error-modal-title").textContent = title;
-  $("error-modal-msg").textContent = msg;
-  $("error-modal-report")?.replaceChildren(...(ours ? [reportButton(msg)] : []));
-  modal.classList.remove("hidden");
-  $("error-modal-ok")?.focus();
+  if (typeof Swal === "undefined") return;
+  void Swal.fire({
+    icon: "error",
+    title,
+    text: msg,
+    confirmButtonText: "OK",
+    buttonsStyling: false,
+    heightAuto: false,
+    allowOutsideClick: true,
+    allowEscapeKey: true,
+    customClass: {
+      popup: "applyalter-ext-popup",
+      title: "applyalter-ext-title",
+      htmlContainer: "applyalter-ext-msg",
+      confirmButton: "pri-btn",
+      footer: "applyalter-ext-footer",
+    },
+    ...(ours ? { footer: reportButton(msg) } : {}),
+  });
 }
-
-function hideErrorModal() {
-  $("error-modal")?.classList.add("hidden");
-}
-
-$("error-modal-ok")?.addEventListener("click", hideErrorModal);
-$("error-modal")?.addEventListener("click", (e) => {
-  if (e.target === $("error-modal")) hideErrorModal();
-});
-window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !$("error-modal")?.classList.contains("hidden")) hideErrorModal();
-});
 
 async function copy(text, what = "Copied") {
   try {
@@ -291,14 +294,15 @@ async function sameAccount() {
   return true;
 }
 
-/* Run an action with a busy button and an inline error spot. */
+/* Run an action with a busy button and an inline error/live-progress spot. */
 async function act(button, busyLabel, fn, errorSpot, progress) {
   const label = button ? button.textContent : "";
   if (button) {
     button.disabled = true;
     button.textContent = busyLabel;
   }
-  if (errorSpot) errorSpot.replaceChildren(...(progress ? [working(progress)] : []));
+  const prog = errorSpot && progress ? liveProgress(progress) : null;
+  if (errorSpot) errorSpot.replaceChildren(...(prog ? [prog.node] : []));
   state.busy++;
   try {
     if (!(await sameAccount())) return; // another account logged in on the site: switched, nothing run
@@ -318,6 +322,7 @@ async function act(button, busyLabel, fn, errorSpot, progress) {
       } else showErrorModal(msg, undefined, ours);
     }
   } finally {
+    if (prog) prog.stop();
     refreshCoins();
     state.busy--;
     if (button && button.isConnected) {
@@ -342,6 +347,54 @@ function acc(title, body, { open = false, group, meta, id } = {}) {
 
 function working(text) {
   return h("div", { class: "working" }, h("span", { class: "spinner" }), text);
+}
+
+/* Live multi-step progress card for extension actions; keeps elapsed seconds & step bar moving. */
+function liveProgress(progress) {
+  const steps = Array.isArray(progress) ? progress : [String(progress || "Working...")];
+  const stepMs = steps.length > 2 ? 2600 : 2000;
+  let elapsedMs = 0;
+
+  const textEl = h("span", { class: "working-text", text: steps[0] });
+  const timerEl = h("span", { class: "working-meta", text: "0s" });
+  const fillEl = h("div", { class: "working-fill", style: "width: 14%" });
+  const countEl = h("span", { text: `Step 1/${steps.length}` });
+  const statusEl = h("span", { text: "In progress" });
+
+  const node = h(
+    "div",
+    { class: "working-card", role: "status", "aria-live": "polite" },
+    h(
+      "div",
+      { class: "working-head" },
+      h("div", { class: "working-label" }, h("span", { class: "spinner" }), textEl),
+      timerEl,
+    ),
+    h("div", { class: "working-track" }, fillEl),
+    steps.length > 1 ? h("div", { class: "working-steps" }, countEl, statusEl) : null,
+  );
+
+  const id = setInterval(() => {
+    if (!node.isConnected) {
+      clearInterval(id);
+      return;
+    }
+    elapsedMs += 250;
+    const idx = Math.min(Math.floor(elapsedMs / stepMs), steps.length - 1);
+    const inStep = Math.min(0.92, (elapsedMs - idx * stepMs) / Math.max(stepMs * 1.5, 2200));
+    const pct = Math.min(93, Math.max(14, Math.round(((idx + Math.max(0.18, inStep)) / steps.length) * 92)));
+    textEl.textContent = steps[idx];
+    timerEl.textContent = `${Math.floor(elapsedMs / 1000)}s`;
+    fillEl.style.width = `${pct}%`;
+    countEl.textContent = `Step ${idx + 1}/${steps.length}`;
+  }, 250);
+
+  return {
+    node,
+    stop() {
+      clearInterval(id);
+    },
+  };
 }
 
 function normUrl(u) {
@@ -892,7 +945,7 @@ async function saveJob(btn, errorSpot, score = true) {
       : null;
     render();
     toast(res.duplicate ? "Already in ApplyAlter. Opened it." : res.scored ? "Saved and scored" : score ? "Saved" : "Saved for later");
-  }, errorSpot, score ? "Saving and scoring against your resume… this can take up to 30 seconds." : null);
+  }, errorSpot, score ? ["Saving job details", "Reading requirements", "Scoring against your resume"] : ["Saving job details"]);
 }
 
 /* ---- saved: the job */
@@ -984,11 +1037,15 @@ function matchTab() {
   if (typeof j.score !== "number") {
     const b = h("button", { class: "pri-btn full", type: "button" }, `Score against my resume${cost("score")}`);
     b.addEventListener("click", () =>
-      act(b, "Scoring… (up to 30s)", async () => {
+      act(b, "Scoring…", async () => {
         state.job = await api(`/api/jobs/${j.id}/score`, { method: "POST" });
         state.scoreNote = null;
         renderJob();
-      }, err, "Scoring against your resume…"),
+      }, err, [
+        "Reading job requirements",
+        "Matching against your resume",
+        "Calculating fit score",
+      ]),
     );
     wrap.append(h("div", { class: "stack acc-lead" }, h("p", { class: "muted", text: state.scoreNote || "This job hasn't been scored yet." }), b, err));
   }
@@ -1106,7 +1163,12 @@ function resumeTab() {
       if (state.job.status === "new") state.job.status = "shortlisted";
       renderJob();
       toast("Tailored resume ready");
-    }, err, "Rewriting your resume around this job's skills… about 20–40 seconds.");
+    }, err, [
+      "Reading job keywords",
+      "Matching your experience",
+      "Rewriting summary & bullets",
+      "Formatting ATS resume",
+    ]);
   });
 
   if (!r) {
@@ -1193,8 +1255,9 @@ function outreachTab() {
 
 function personRow(p) {
   const initials = (p.name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+  const err = h("div");
   const noteBtn = h("button", { class: "sec-btn sm", type: "button" }, `Write note${cost("linkedin_note")}`);
-  noteBtn.addEventListener("click", () => writeNote(noteBtn, p));
+  noteBtn.addEventListener("click", () => writeNote(noteBtn, p, err));
   return h(
     "li",
     { class: "person" },
@@ -1205,6 +1268,7 @@ function personRow(p) {
       h("p", { class: "ellipsis", style: "font-weight:600", text: p.name || "LinkedIn member" }),
       p.headline ? h("p", { class: "small muted", text: p.headline }) : null,
       h("div", { class: "row", style: "margin-top:5px" }, link(p.url, "Profile"), noteBtn),
+      err,
     ),
   );
 }
@@ -1240,7 +1304,11 @@ async function renderPeople(box) {
       act(b, "Searching…", async () => {
         state.people = await api(`/api/jobs/${j.id}/people`, { method: "POST" });
         renderPeople(box);
-      }, err),
+      }, err, [
+        `Looking up recruiters at ${company}`,
+        "Checking hiring managers",
+        "Filtering matching profiles",
+      ]),
     );
     parts.push(h("p", { class: "small muted", text: "Finds the company's recruiters and hiring managers on LinkedIn (from public Google results)." }), b, err);
   }
@@ -1288,7 +1356,11 @@ async function renderWarm(box) {
         act(b, "Searching…", async () => {
           state.warm = await api(`/api/jobs/${j.id}/warm`, { method: "POST" });
           renderWarm(box);
-        }, err),
+        }, err, [
+          "Checking college alumni",
+          "Checking ex-colleagues",
+          "Sorting warm connections",
+        ]),
       );
       parts.push(b, err);
     }
@@ -1317,7 +1389,9 @@ function docCard(kind) {
       state.job = { ...state.job, [cfg.key]: res[cfg.key] };
       renderJob();
       toast(`${cfg.title} ready`);
-    }, err),
+    }, err, kind === "hr_email"
+      ? ["Reviewing role highlights", "Drafting subject & recruiter pitch", "Polishing message"]
+      : ["Selecting relevant projects", "Writing tailored cover letter", "Polishing tone"]),
   );
   if (!value) {
     box.append(h("p", { class: "small muted", text: kind === "hr_email" ? "A short email to the recruiter or hiring manager about this role, from your resume." : "A cover letter for this job, from your resume." }));
@@ -1388,7 +1462,10 @@ function writeNote(button, person, errorSpot) {
       section.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
     toast("Note ready");
-  }, errorSpot);
+  }, errorSpot, [
+    "Picking a shared connection angle",
+    "Writing concise LinkedIn note",
+  ]);
 }
 
 /* ---- Interview */
@@ -1404,7 +1481,11 @@ function interviewTab() {
       state.job = { ...state.job, interview_prep: res.prep, has_interview_prep: true };
       renderJob();
       toast("Prep pack ready");
-    }, err, "Writing likely questions with answer outlines from your resume… about 30 seconds.");
+    }, err, [
+      "Analyzing role & required skills",
+      "Mapping STAR stories from resume",
+      "Drafting likely questions & weak spots",
+    ]);
   });
   const mock = link(`${state.baseUrl}/jobs/${j.id}?tab=interview`, "Practice a mock interview", "btn sec-btn full");
 

@@ -2,7 +2,7 @@
 
 import { Check, Coins, History, Megaphone, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useToast } from "@/components/Toast";
+import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { AuditRow, CoinConfig } from "@/lib/types";
@@ -69,8 +69,14 @@ export function CoinsEditor() {
     }
   }
 
-  function resetAll() {
-    if (!cfg || !window.confirm("Put every coin price, pack, free coins and expiry back to the defaults?")) return;
+  async function resetAll() {
+    if (!cfg) return;
+    const ok = await swalConfirm({
+      title: "Reset coin settings?",
+      text: "Put every coin price, pack, free coins and expiry back to the defaults?",
+      confirmText: "Reset",
+    });
+    if (!ok) return;
     save(
       {
         rates: Object.fromEntries(cfg.rates.map((r) => [r.kind, r.default])),
@@ -225,7 +231,14 @@ export function AnnouncementCard() {
   const toast = useToast();
 
   async function send() {
-    if (email && !window.confirm(`Email this to every ${audience === "all" ? "" : audience === "paid" ? "paying " : "non-paying "}user who has emails on?`)) return;
+    if (email) {
+      const ok = await swalConfirm({
+        title: "Send announcement email?",
+        text: `Email this to every ${audience === "all" ? "" : audience === "paid" ? "paying " : "non-paying "}user who has emails on?`,
+        confirmText: "Send",
+      });
+      if (!ok) return;
+    }
     setBusy(true);
     setError(null);
     try {

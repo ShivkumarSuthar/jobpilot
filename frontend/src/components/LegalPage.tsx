@@ -4,6 +4,7 @@ import { ArrowLeft, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
+import { ThemeToggleButton } from "./ThemeControl";
 
 type Info = {
   operator_name: string;
@@ -83,9 +84,12 @@ export function LegalPage({ title, updated, children }: { title: string; updated
             </span>
             <span className="text-lg font-semibold">ApplyAlter</span>
           </Link>
-          <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground">
-            <ArrowLeft className="h-4 w-4" /> Back
-          </Link>
+          <div className="flex items-center gap-3">
+            <ThemeToggleButton variant="pill" />
+            <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground">
+              <ArrowLeft className="h-4 w-4" /> Back
+            </Link>
+          </div>
         </div>
         <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
         <p className="mt-2 text-sm text-muted">Last updated: {updated}</p>

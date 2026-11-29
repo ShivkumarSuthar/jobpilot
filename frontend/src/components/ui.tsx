@@ -3,6 +3,7 @@ import { AlertCircle, Loader2 } from "lucide-react";
 import type { JobStatus } from "@/lib/types";
 import { isOurProblem } from "@/lib/api";
 import { ReportProblem } from "./ReportProblem";
+import { SwalOnError } from "./SwalOnError";
 
 /* ------------------------------------------------------------------ layout */
 export function Card({
@@ -212,10 +213,11 @@ export function StatusBadge({ status }: { status: JobStatus }) {
 }
 
 /* ------------------------------------------------------------------ feedback */
-export function ErrorBox({ message }: { message: string | null }) {
+export function ErrorBox({ message, popup = true }: { message: string | null; popup?: boolean }) {
   if (!message) return null;
   return (
-    <div className="flex items-start gap-3 rounded-xl border border-neutral-500/25 bg-neutral-500/5 px-4 py-3 text-sm text-neutral-700 dark:text-neutral-300">
+    <div className="flex items-start gap-3 rounded-xl border border-foreground/25 bg-surface-2/80 px-4 py-3 text-sm text-foreground">
+      {popup && <SwalOnError message={message} />}
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
       <div className="min-w-0 flex-1">
         <span>{message}</span>

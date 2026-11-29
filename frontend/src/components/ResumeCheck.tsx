@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { ResumeAiReview, ResumeCheckResult } from "@/lib/types";
 import { PromptBlock } from "./InterviewPrep";
+import { LiveProgress } from "./LiveProgress";
 import { useToast } from "./Toast";
 import { Button, Card, ErrorBox, Skeleton } from "./ui";
 
@@ -199,6 +200,18 @@ export function ResumeCheck({
             </div>
 
             <ErrorBox message={reviewError} />
+
+            <LiveProgress
+              active={reviewing}
+              title="Running AI deep resume review"
+              steps={[
+                "Checking ATS readability & structure",
+                "Scoring impact & role relevance",
+                "Finding weak bullets to strengthen",
+                "Rewriting bullets from your real facts",
+              ]}
+              intervalMs={3500}
+            />
 
             {review && (
               <div className="space-y-5 pt-2">

@@ -2,7 +2,7 @@
 
 import { Ban, Check, ChevronLeft, ChevronRight, Search, ShieldCheck, Users, X } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { useToast } from "@/components/Toast";
+import { swalGrantCoins, swalPrompt, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { AdminUser, AdminUserDetail, AdminUsersPage } from "@/lib/types";
@@ -221,13 +221,10 @@ function UserDrawer({ id, onClose, onChanged }: { id: number; onClose: () => voi
               <Button
                 size="sm"
                 loading={busy === "grant"}
-                onClick={() => {
-                  const n = Number(window.prompt(`Give ${u.name} how many coins (free)?`, "500"));
-                  if (!(n > 0)) return;
-                  const days = Number(window.prompt("Valid for how many days?", "30"));
-                  if (!(days > 0)) return;
-                  const note = window.prompt("Note (shown to the user, optional)", "Coins from ApplyAlter") ?? "";
-                  act("grant", () => api.admin.grantCoins(u.id, n, days, note), `${n} coins given`);
+                onClick={async () => {
+                  const res = await swalGrantCoins(u.name);
+                  if (!res) return;
+                  act("grant", () => api.admin.grantCoins(u.id, res.coins, res.days, res.note), `${res.coins} coins given`);
                 }}
               >
                 Give coins
@@ -306,8 +303,14 @@ function UserDrawer({ id, onClose, onChanged }: { id: number; onClose: () => voi
                   {u.disabled ? <Check className="h-3.5 w-3.5" /> : <Ban className="h-3.5 w-3.5" />}
                   {u.disabled ? "Enable" : "Disable"}
                 </Button>
-                <Button size="sm" variant="danger" loading={busy === "delete"} onClick={() => {
-                  const typed = window.prompt(`This deletes ${u.name}'s account and all their data, for good. Type their email to confirm:`);
+                <Button size="sm" variant="danger" loading={busy === "delete"} onClick={async () => {
+                  const typed = await swalPrompt({
+                    title: `Delete ${u.name}'s account?`,
+                    text: "This deletes their account and all data, for good. Type their email to confirm:",
+                    inputType: "email",
+                    placeholder: u.email,
+                    confirmText: "Delete account",
+                  });
                   if (!typed) return;
                   setBusy("delete");
                   api.admin

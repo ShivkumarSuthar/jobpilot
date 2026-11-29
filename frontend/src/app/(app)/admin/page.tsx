@@ -154,7 +154,7 @@ export default function AdminPage() {
       {tab === "ops" && (
         <div className="space-y-6">
           {overview && <SafeSection name="Daily run"><DailyRunCard overview={overview} onRefresh={load} /></SafeSection>}
-          <SafeSection name="Settings"><PlatformSettingsCard section="automation" /></SafeSection>
+          <SafeSection name="Settings"><PlatformSettingsCard section="automation" onSaved={load} /></SafeSection>
           <SafeSection name="Errors"><ErrorsCard /></SafeSection>
           <SafeSection name="Posted jobs"><PostedJobsCard /></SafeSection>
           <SafeSection name="Job sources"><SourcesCard /></SafeSection>

@@ -24,6 +24,7 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ThemeToggleButton } from "@/components/ThemeControl";
 import { buttonClass } from "@/components/ui";
 
 /* Public home page for logged-out visitors. Every claim here must match what the product actually does:
@@ -611,6 +612,7 @@ export default async function WelcomePage() {
             ))}
           </nav>
           <div className="flex items-center gap-2">
+            <ThemeToggleButton variant="pill" />
             <Link href="/login" className={buttonClass("ghost", "md", "px-3 sm:px-4")}>
               Log in
             </Link>

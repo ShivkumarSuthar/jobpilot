@@ -1,18 +1,20 @@
 "use client";
 
-import { Activity, AlarmClock, Briefcase, Bug, Flag, Mail, Play, Plus } from "lucide-react";
+import { Activity, AlarmClock, Briefcase, Bug, Flag, Mail, Play, Plus, Power } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AddJob } from "@/components/AddJob";
-import { useToast } from "@/components/Toast";
+import { LiveProgress } from "@/components/LiveProgress";
+import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { AdminOverview, AppErrorRow, JobReportRow, PostedJob, SourceHealth, SourceQuota } from "@/lib/types";
-import { hourLabel } from "./AdminKeysAndSettings";
+import { ADMIN_SETTINGS_EVENT, hourLabel } from "./AdminKeysAndSettings";
 
 export function DailyRunCard({ overview, onRefresh }: { overview: AdminOverview; onRefresh: () => void }) {
   const a = overview.auto_run;
   const r = a.last_report;
   const [starting, setStarting] = useState(false);
+  const [toggling, setToggling] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
@@ -20,6 +22,25 @@ export function DailyRunCard({ overview, onRefresh }: { overview: AdminOverview;
     const t = setInterval(onRefresh, 3000);
     return () => clearInterval(t);
   }, [a.running, onRefresh]);
+
+  async function toggleAutoRun() {
+    const next = !a.enabled;
+    setToggling(true);
+    try {
+      const saved = await api.admin.saveSettings({ auto_run_enabled: next });
+      window.dispatchEvent(new CustomEvent(ADMIN_SETTINGS_EVENT, { detail: saved }));
+      toast(
+        next
+          ? `Daily automatic search turned ON (${hourLabel(a.hour)})`
+          : "Daily automatic search turned OFF — scheduled runs paused",
+      );
+      onRefresh();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not update schedule", "error");
+    } finally {
+      setToggling(false);
+    }
+  }
 
   async function runNow() {
     setStarting(true);
@@ -39,9 +60,21 @@ export function DailyRunCard({ overview, onRefresh }: { overview: AdminOverview;
       <SectionTitle
         icon={<AlarmClock className="h-4 w-4" />}
         aside={
-          <Button size="sm" variant="soft" onClick={runNow} loading={starting || a.running}>
-            <Play className="h-3.5 w-3.5" /> {a.running ? "Running..." : "Run now"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant={a.enabled ? "primary" : "secondary"}
+              onClick={toggleAutoRun}
+              loading={toggling}
+              aria-pressed={a.enabled}
+              title={a.enabled ? "Turn off scheduled daily search" : "Turn on scheduled daily search"}
+            >
+              <Power className="h-3.5 w-3.5" /> {a.enabled ? "Auto: ON" : "Auto: OFF"}
+            </Button>
+            <Button size="sm" variant="soft" onClick={runNow} loading={starting || a.running}>
+              <Play className="h-3.5 w-3.5" /> {a.running ? "Running..." : "Run now"}
+            </Button>
+          </div>
         }
       >
         Daily automatic search
@@ -49,8 +82,10 @@ export function DailyRunCard({ overview, onRefresh }: { overview: AdminOverview;
       <div className="grid gap-4 text-sm sm:grid-cols-3">
         <div>
           <p className="text-xs text-muted uppercase">Schedule</p>
-          <p className="mt-1 font-medium">{a.enabled ? `Every day at ${hourLabel(a.hour)}` : "Off"}</p>
-          <p className="text-xs text-muted">Server time. Change it below.</p>
+          <p className="mt-1 font-medium">{a.enabled ? `Every day at ${hourLabel(a.hour)}` : "Off — paused"}</p>
+          <p className="text-xs text-muted">
+            {a.enabled ? "Server time (IST). Change it below." : "Scheduled runs paused to save server load."}
+          </p>
         </div>
         <div>
           <p className="text-xs text-muted uppercase">Last run</p>
@@ -85,6 +120,18 @@ export function DailyRunCard({ overview, onRefresh }: { overview: AdminOverview;
           )}
         </div>
       </div>
+      <LiveProgress
+        active={a.running}
+        compact
+        className="mt-4"
+        title="Running daily automatic search"
+        steps={[
+          "Finding active eligible users",
+          "Fetching fresh jobs & scoring matches",
+          "Sending daily digest emails",
+        ]}
+        intervalMs={4000}
+      />
     </Card>
   );
 }
@@ -175,7 +222,12 @@ export function PostedJobsCard() {
   useEffect(load, [load]);
 
   async function remove(r: PostedJob) {
-    if (!window.confirm(`Remove "${r.title}"? It disappears from lists where users haven't acted on it.`)) return;
+    const ok = await swalConfirm({
+      title: `Remove "${r.title}"?`,
+      text: "It disappears from lists where users haven't acted on it.",
+      confirmText: "Remove",
+    });
+    if (!ok) return;
     setBusy(r.id);
     try {
       const res = await api.admin.removePostedJob(r.id);

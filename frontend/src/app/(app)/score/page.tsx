@@ -3,6 +3,7 @@
 import { FileText, RefreshCw, Upload } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LiveProgress } from "@/components/LiveProgress";
 import { MarketScoreView } from "@/components/MarketScoreView";
 import { ResumeCheck } from "@/components/ResumeCheck";
 import { SafeSection } from "@/components/SafeSection";
@@ -59,7 +60,20 @@ export default function ScorePage() {
           </Link>
         </Card>
       ) : !s ? (
-        <Skeleton className="h-96 !rounded-2xl" />
+        <div className="space-y-4">
+          <LiveProgress
+            active
+            title={busy ? "Computing your market score" : "Loading your market score"}
+            steps={[
+              "Reading your current resume",
+              "Analyzing recent jobs in your target market",
+              "Comparing required skills & seniority",
+              "Generating score & prioritized fixes",
+            ]}
+            intervalMs={2000}
+          />
+          <Skeleton className="h-72 !rounded-2xl" />
+        </div>
       ) : (
         <MarketScoreView
           s={s}
@@ -144,6 +158,14 @@ function ResumeUsed({ resume, onUploaded }: { resume: { name: string | null; cha
           )}
         </div>
       </div>
+      <LiveProgress
+        active={busy}
+        compact
+        className="mt-3"
+        title="Uploading & reading your resume"
+        steps={["Reading document", "Extracting text", "Updating your profile"]}
+        intervalMs={1600}
+      />
       {error && (
         <div className="mt-3">
           <ErrorBox message={error} />

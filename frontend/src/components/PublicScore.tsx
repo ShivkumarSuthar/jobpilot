@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { MarketScore } from "@/lib/types";
 import { inputCls } from "./AuthForm";
+import { LiveProgress } from "./LiveProgress";
 import { MarketScoreView } from "./MarketScoreView";
 import { Button, buttonClass, Card, ErrorBox } from "./ui";
 
@@ -106,6 +107,17 @@ export function PublicScore() {
         </div>
 
         <ErrorBox message={error} />
+        <LiveProgress
+          active={busy}
+          className="mt-4"
+          title="Calculating your free market score"
+          steps={[
+            "Reading your resume",
+            "Comparing against live hiring trends",
+            "Identifying top 3 high-impact fixes",
+          ]}
+          intervalMs={2400}
+        />
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button variant="primary" size="lg" loading={busy} disabled={!ready} onClick={submit}>
             Get my score

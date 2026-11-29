@@ -18,6 +18,7 @@ import { api } from "@/lib/api";
 import type { Job, JobStatus } from "@/lib/types";
 import { useToast } from "./Toast";
 import { TrustBadge } from "./Trust";
+import { LiveProgress } from "./LiveProgress";
 import { Button, buttonClass, Chip, CompanyAvatar, ScoreRing, Skeleton, StatusBadge } from "./ui";
 
 /**
@@ -214,6 +215,18 @@ export function JobDrawer({
                     </Button>
                   )}
                 </div>
+                <LiveProgress
+                  active={scoring}
+                  compact
+                  className="mt-3"
+                  title="Calculating AI match score"
+                  steps={[
+                    "Reading job requirements",
+                    "Matching your skills & experience",
+                    "Scoring fit & writing gaps",
+                  ]}
+                  intervalMs={1800}
+                />
                 {job.reason ? (
                   <p className="mt-2 text-sm leading-relaxed text-foreground/90">{job.reason}</p>
                 ) : (

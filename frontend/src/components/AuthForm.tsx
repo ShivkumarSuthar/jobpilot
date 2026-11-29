@@ -7,6 +7,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, setAccount } from "@/lib/api";
 import { Button, ErrorBox } from "./ui";
 import { resetUserCache } from "@/components/Nav";
+import { ThemeToggleButton } from "./ThemeControl";
 
 const FEATURES = [
   { icon: Sparkles, title: "Fresh jobs every morning", body: "From job portals, LinkedIn and company career pages, with scam and ghost jobs flagged." },
@@ -80,7 +81,10 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       </div>
 
       {/* form */}
-      <div className="flex items-center justify-center px-5 py-12">
+      <div className="relative flex items-center justify-center px-5 py-12">
+        <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+          <ThemeToggleButton variant="pill" />
+        </div>
         <div className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-2.5 lg:hidden">
             <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white">
@@ -284,7 +288,10 @@ export function Field({ label, aside, children }: { label: string; aside?: React
 
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen items-center justify-center px-5 py-12">
+    <div className="relative flex min-h-screen items-center justify-center px-5 py-12">
+      <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+        <ThemeToggleButton variant="pill" />
+      </div>
       <div className="w-full max-w-sm">
         <Link href="/login" className="mb-8 flex items-center gap-2.5">
           <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white">

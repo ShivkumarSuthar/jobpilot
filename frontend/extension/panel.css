@@ -647,6 +647,69 @@
     padding: 6px 0;
   }
 
+  .working-card {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface-2, var(--bg));
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .working-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .working-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--fg);
+  }
+
+  .working-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .working-meta {
+    flex-shrink: 0;
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .working-track {
+    height: 4px;
+    width: 100%;
+    border-radius: 999px;
+    background: var(--line);
+    overflow: hidden;
+  }
+
+  .working-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--fg);
+    transition: width 0.3s ease-out;
+  }
+
+  .working-steps {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
   @keyframes spin {
     to {
       transform: rotate(360deg);
@@ -887,4 +950,46 @@
 .theme-picker button[aria-checked="true"] {
   background: var(--fg);
   color: var(--on-fg);
+}
+
+/* SweetAlert2 overrides for the Chrome side panel */
+.swal2-container {
+  z-index: 60 !important;
+  --swal2-background: var(--surface);
+  --swal2-color: var(--fg);
+  --swal2-border: 1px solid var(--border);
+  --swal2-border-radius: 14px;
+  --swal2-backdrop: rgba(0, 0, 0, 0.55);
+  --swal2-footer-border-color: var(--border);
+  --swal2-timer-progress-bar-background: var(--fg);
+}
+.applyalter-ext-popup {
+  width: 100% !important;
+  max-width: 300px !important;
+  padding: 16px !important;
+  font-family: inherit !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35) !important;
+}
+.applyalter-ext-title {
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  color: var(--fg) !important;
+}
+.applyalter-ext-msg {
+  font-size: 12.5px !important;
+  color: var(--muted) !important;
+  word-break: break-word !important;
+  white-space: pre-line !important;
+}
+.applyalter-ext-footer {
+  padding-top: 10px !important;
+  margin-top: 10px !important;
+}
+.applyalter-ext-toast {
+  background: var(--surface) !important;
+  color: var(--fg) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 10px !important;
+  font-size: 12.5px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25) !important;
 }

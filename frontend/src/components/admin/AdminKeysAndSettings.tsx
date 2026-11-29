@@ -232,6 +232,7 @@ function Labeled({ label, hint, children }: { label: string; hint?: string; chil
 }
 
 export type SettingsSection = "ai" | "sources" | "payments" | "site" | "automation" | "email";
+export const ADMIN_SETTINGS_EVENT = "applyalter:admin-settings";
 const SECTION_TITLES: Record<SettingsSection, string> = {
   email: "Email settings (SMTP) and site address",
   ai: "AI settings",
@@ -241,7 +242,7 @@ const SECTION_TITLES: Record<SettingsSection, string> = {
   automation: "Daily automatic search",
 };
 
-export function PlatformSettingsCard({ section }: { section: SettingsSection }) {
+export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSection; onSaved?: () => void }) {
   const [s, setS] = useState<PlatformSettings | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -250,6 +251,14 @@ export function PlatformSettingsCard({ section }: { section: SettingsSection }) 
 
   useEffect(() => {
     api.admin.settings().then(setS).catch((e) => setError(e.message));
+    const onSync = (e: Event) => {
+      const updated = (e as CustomEvent<PlatformSettings>).detail;
+      if (updated) {
+        setS((cur) => (cur ? { ...cur, auto_run_enabled: updated.auto_run_enabled } : updated));
+      }
+    };
+    window.addEventListener(ADMIN_SETTINGS_EVENT, onSync);
+    return () => window.removeEventListener(ADMIN_SETTINGS_EVENT, onSync);
   }, []);
 
   function set<K extends keyof PlatformSettings>(k: K, v: PlatformSettings[K]) {
@@ -264,6 +273,7 @@ export function PlatformSettingsCard({ section }: { section: SettingsSection }) 
     try {
       setS(await api.admin.saveSettings(s));
       setDirty(false);
+      onSaved?.();
       toast(`${SECTION_TITLES[section]} saved`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Save failed");

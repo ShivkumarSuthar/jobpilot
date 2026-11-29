@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { Job, PeopleResponse, Person } from "@/lib/types";
 import { useToast } from "./Toast";
+import { LiveProgress } from "./LiveProgress";
 import { Button, buttonClass } from "./ui";
 import { WarmContacts } from "./WarmContacts";
 
@@ -164,9 +165,22 @@ export function RecruiterCard({ job }: { job: Job }) {
             searches below.
           </p>
         ) : !result ? (
-          <Button className="w-full" loading={searching} onClick={find}>
-            {!searching && <Search className="h-4 w-4" />} Find recruiters &amp; hiring managers
-          </Button>
+          <div className="space-y-2.5">
+            <Button className="w-full" loading={searching} onClick={find}>
+              {!searching && <Search className="h-4 w-4" />} Find recruiters &amp; hiring managers
+            </Button>
+            <LiveProgress
+              active={searching}
+              compact
+              title={`Finding contacts at ${name}`}
+              steps={[
+                "Searching recruiters & talent leads",
+                "Searching hiring managers",
+                "Filtering matching profiles",
+              ]}
+              intervalMs={2000}
+            />
+          </div>
         ) : (
           <>
             <div className="mb-3 flex gap-1">
@@ -232,7 +246,7 @@ export function RecruiterCard({ job }: { job: Job }) {
       </div>
 
       {/* general note */}
-      <div>
+      <div className="space-y-2.5">
         <Button
           variant="soft"
           className="w-full"
@@ -242,6 +256,16 @@ export function RecruiterCard({ job }: { job: Job }) {
         >
           {writing !== "general" && <PenLine className="h-4 w-4" />} Write LinkedIn connection note
         </Button>
+        <LiveProgress
+          active={!!writing}
+          compact
+          title="Writing LinkedIn connection note"
+          steps={[
+            "Picking a relevant hook from your resume",
+            "Drafting concise under-300-char message",
+          ]}
+          intervalMs={1600}
+        />
         {noteBox("general")}
       </div>
 

@@ -21,6 +21,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import type { InterviewPrepPack, InterviewPrompts, MockFinalReport, MockSession, MockTurnFeedback } from "@/lib/types";
 import { useToast } from "./Toast";
+import { LiveProgress } from "./LiveProgress";
 import { Button, ErrorBox, Skeleton } from "./ui";
 
 const ASSISTANTS = [
@@ -257,9 +258,17 @@ export function InterviewPrep({
 
           {prepLoading ? (
             <div className="space-y-3 py-4">
-              <p className="flex items-center gap-2 text-sm text-muted">
-                <Sparkles className="h-4 w-4 animate-pulse" /> Building likely questions and STAR outlines from your resume...
-              </p>
+              <LiveProgress
+                active
+                title="Building your interview prep pack"
+                steps={[
+                  "Analyzing job description & key skills",
+                  "Mapping stories from your resume",
+                  "Drafting likely questions & STAR outlines",
+                  "Identifying weak spots to revise",
+                ]}
+                intervalMs={3200}
+              />
               <Skeleton className="h-24 !rounded-xl" />
               <Skeleton className="h-24 !rounded-xl" />
             </div>
@@ -553,13 +562,39 @@ export function InterviewPrep({
                       <Send className="h-3.5 w-3.5" /> Submit answer
                     </Button>
                   </div>
+                  <LiveProgress
+                    active={mockBusy}
+                    compact
+                    title="Evaluating your answer"
+                    steps={[
+                      "Scoring clarity & depth",
+                      "Checking examples against your resume",
+                      "Preparing next question",
+                    ]}
+                    intervalMs={2200}
+                  />
                 </div>
               )}
 
               {mockBusy && !currentQuestion && !finalReport && (
-                <div className="flex items-center gap-2 rounded-xl border border-border p-4 text-sm text-muted">
-                  <Sparkles className="h-4 w-4 animate-pulse" /> Interviewer is reviewing and preparing next step...
-                </div>
+                <LiveProgress
+                  active
+                  title={turns.length > 0 ? "Preparing final mock interview report" : "Starting mock interview"}
+                  steps={
+                    turns.length > 0
+                      ? [
+                          "Summarizing your answers across turns",
+                          "Calculating overall readiness score",
+                          "Building focused practice plan",
+                        ]
+                      : [
+                          "Reviewing role & seniority",
+                          "Checking your resume highlights",
+                          "Preparing opening interview question",
+                        ]
+                  }
+                  intervalMs={2400}
+                />
               )}
 
               {/* Final Report */}

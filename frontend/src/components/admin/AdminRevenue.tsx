@@ -2,7 +2,7 @@
 
 import { Coins, IndianRupee, Table2, TrendingUp } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { useToast } from "@/components/Toast";
+import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { AdminPayments, AdminRevenue } from "@/lib/types";
@@ -217,7 +217,12 @@ export function PaymentsCard() {
   }, [status]);
 
   async function refunded(orderId: string, email: string) {
-    if (!window.confirm(`Record a full refund for ${email}'s order ${orderId}? Their unused coins from it are removed. (Make the refund in the Razorpay dashboard; this only updates ApplyAlter.)`)) return;
+    const ok = await swalConfirm({
+      title: "Record full refund?",
+      text: `Record a full refund for ${email}'s order ${orderId}? Their unused coins from it are removed. (Make the refund in the Razorpay dashboard; this only updates ApplyAlter.)`,
+      confirmText: "Record refund",
+    });
+    if (!ok) return;
     setBusy(orderId);
     try {
       await api.admin.markRefunded(orderId);

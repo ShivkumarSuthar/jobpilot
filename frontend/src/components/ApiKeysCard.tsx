@@ -2,7 +2,8 @@
 
 import { CheckCircle2, ExternalLink, Eye, EyeOff, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Button } from "./ui";
+import { swalConfirm } from "./Toast";
+import { Button, ErrorBox } from "./ui";
 
 /* Key input row, used by the admin page for platform API keys. */
 
@@ -89,7 +90,19 @@ export function KeyRow({
             <Button size="sm" onClick={() => setEditing(true)}>
               Replace
             </Button>
-            <Button size="sm" variant="danger" loading={busy === "remove"} onClick={() => run("remove", onRemove)}>
+            <Button
+              size="sm"
+              variant="danger"
+              loading={busy === "remove"}
+              onClick={async () => {
+                const ok = await swalConfirm({
+                  title: `Remove ${title}?`,
+                  text: "Features that depend on this key will stop until another key is saved.",
+                  confirmText: "Remove",
+                });
+                if (ok) void run("remove", onRemove);
+              }}
+            >
               <Trash2 className="h-3.5 w-3.5" /> Remove
             </Button>
           </div>
@@ -123,7 +136,11 @@ export function KeyRow({
           </div>
         </form>
       )}
-      {error && <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">{error}</p>}
+      {error && (
+        <div className="mt-2">
+          <ErrorBox message={error} />
+        </div>
+      )}
     </div>
   );
 }

@@ -51,9 +51,20 @@ def create_order(conn, uid: int, item: str, settings: dict, platform_keys: dict)
                           json={"amount": amount, "currency": "INR", "receipt": receipt,
                                 "notes": {"user_id": str(uid), "item": item, "coins": str(pack.coins)}})
     except requests.RequestException as e:
+        from . import errors
+        errors.record("billing", "Razorpay unreachable", e, user_id=uid)
         raise BillingError("The payment service isn't reachable. Try again in a minute.") from e
     if r.status_code != 200:
-        raise BillingError(f"The payment service refused the order ({r.status_code}). Please contact support.")
+        from . import errors  # the admin gets Razorpay's own reason; the user gets a plain one
+        try:
+            reason = (r.json().get("error") or {}).get("description") or ""
+        except ValueError:
+            reason = r.text[:200]
+        hint = " Check the Razorpay key ID and secret in Admin -> Plans & Payments." if r.status_code == 401 else ""
+        errors.record("billing", "Razorpay refused the order", kind="BillingError", user_id=uid,
+                      message=f"{r.status_code}: {reason}{hint}")
+        raise BillingError(f"Payments aren't working right now (error {r.status_code}), so nothing was charged. "
+                           "We've been told and are fixing it. Please try again later.")
     order = r.json()
     conn.execute(
         """INSERT INTO payments (user_id, order_id, amount_paise, days, status, created_at, item, coins)
