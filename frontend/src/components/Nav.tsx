@@ -21,9 +21,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { Stats, User } from "@/lib/types";
+import { ThemeToggleButton } from "./ThemeControl";
 
 const PRIMARY_LINKS = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/tracker", label: "Tracker", icon: KanbanSquare },
   { href: "/settings", label: "Settings", icon: Settings },
@@ -50,7 +51,7 @@ function useIsActive() {
 
 function Logo() {
   return (
-    <Link href="/" className="flex items-center gap-2.5">
+    <Link href="/dashboard" className="flex items-center gap-2.5">
       <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-md shadow-neutral-500/30">
         <Sparkles className="h-[18px] w-[18px]" />
       </span>
@@ -92,7 +93,7 @@ function SetupPill() {
     <div className="space-y-2">
       {setupIncomplete && (
         <Link
-          href="/"
+          href="/dashboard"
           className="flex items-center justify-between rounded-xl border border-border bg-surface-2/60 px-3 py-2.5 text-xs transition hover:border-foreground/40"
         >
           <span className="font-medium">Finish setup</span>
@@ -178,6 +179,7 @@ function UserMenu() {
         <span className="block truncate text-sm font-medium">{user?.name ?? "\u00a0"}</span>
         <span className="block truncate text-xs text-muted">{user?.email ?? "\u00a0"}</span>
       </span>
+      <ThemeToggleButton />
       <button
         onClick={logout}
         title="Log out"
@@ -202,12 +204,12 @@ export function Sidebar() {
   }, [onToolPage]);
 
   return (
-    <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col border-r border-border bg-surface px-4 py-5 lg:flex">
+    <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col border-r border-border bg-[var(--sidebar)] px-4 py-5 lg:flex">
       <Logo />
       <button
         type="button"
         onClick={() => window.dispatchEvent(new Event("applyalter:command"))}
-        className="focus-ring mt-5 flex w-full items-center justify-between rounded-xl border border-border bg-surface-2/50 px-3 py-2 text-xs text-muted transition hover:border-foreground/30 hover:text-foreground"
+        className="focus-ring mt-5 flex w-full items-center justify-between rounded-xl border border-border bg-surface/75 px-3 py-2 text-xs text-muted transition hover:border-foreground/30 hover:text-foreground"
       >
         <span className="flex items-center gap-2">
           <Search className="h-3.5 w-3.5" /> Quick jump...
@@ -222,7 +224,7 @@ export function Sidebar() {
               key={href}
               href={href}
               className={`focus-ring group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-                active ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-foreground"
+                active ? "bg-accent text-[var(--accent-fg)] shadow-sm" : "text-muted hover:bg-surface/60 hover:text-foreground"
               }`}
             >
               <Icon className="h-[18px] w-[18px]" />
@@ -237,7 +239,7 @@ export function Sidebar() {
             onClick={() => setToolsOpen((v) => !v)}
             aria-expanded={toolsOpen}
             className={`focus-ring flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold tracking-wide uppercase transition-colors ${
-              onToolPage ? "text-foreground" : "text-muted hover:bg-surface-2 hover:text-foreground"
+              onToolPage ? "text-foreground" : "text-muted hover:bg-surface/60 hover:text-foreground"
             }`}
           >
             <span className="flex items-center gap-2">
@@ -255,7 +257,7 @@ export function Sidebar() {
                     key={href}
                     href={href}
                     className={`focus-ring flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
-                      active ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-foreground"
+                      active ? "bg-accent text-[var(--accent-fg)] shadow-sm" : "text-muted hover:bg-surface/60 hover:text-foreground"
                     }`}
                   >
                     <Icon className="h-4 w-4" />
@@ -349,7 +351,7 @@ export function MobileNav() {
                     key={href}
                     href={href}
                     className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium ${
-                      isActive(href) ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-foreground"
+                      isActive(href) ? "bg-accent text-[var(--accent-fg)]" : "text-muted hover:bg-surface-2 hover:text-foreground"
                     }`}
                   >
                     <Icon className="h-4 w-4" />
@@ -359,6 +361,7 @@ export function MobileNav() {
               </div>
             )}
           </div>
+          <ThemeToggleButton compact />
           <MobileLogout />
         </div>
       </header>

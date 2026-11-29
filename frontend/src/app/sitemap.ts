@@ -4,7 +4,7 @@ import { SITE_URL } from "@/lib/site";
 export default function sitemap(): MetadataRoute.Sitemap {
   const now = new Date();
   const pages: { path: string; priority: number; freq: "weekly" | "monthly" | "yearly" }[] = [
-    { path: "/welcome", priority: 1, freq: "weekly" },
+    { path: "/", priority: 1, freq: "weekly" },
     { path: "/resume-score", priority: 0.9, freq: "monthly" },
     { path: "/signup", priority: 0.8, freq: "monthly" },
     { path: "/login", priority: 0.4, freq: "yearly" },

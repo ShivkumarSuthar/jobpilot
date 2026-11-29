@@ -12,15 +12,19 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
+  Sun,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { toggleTheme } from "@/lib/theme";
 import type { Job } from "@/lib/types";
 import { ScoreRing } from "./ui";
 
 const NAV_COMMANDS = [
-  { id: "dash", label: "Go to Dashboard", hint: "Overview & agent run", href: "/", icon: LayoutDashboard },
+  { id: "dash", label: "Go to Dashboard", hint: "Overview & agent run", href: "/dashboard", icon: LayoutDashboard },
+  { id: "home", label: "Landing page", hint: "Public home page", href: "/", icon: Sparkles },
   { id: "jobs", label: "Go to Jobs", hint: "Browse & filter matches", href: "/jobs", icon: Briefcase },
   { id: "add", label: "Add a job manually", hint: "Paste URL or description", href: "/jobs?add=1", icon: Plus },
   { id: "tracker", label: "Go to Tracker", hint: "Kanban & list pipeline", href: "/tracker", icon: KanbanSquare },
@@ -29,6 +33,7 @@ const NAV_COMMANDS = [
   { id: "share", label: "Get found (LinkedIn & X post)", hint: "Open-to-work generator", href: "/share", icon: Megaphone },
   { id: "guide", label: "Daily routine guide", hint: "30-minute workflow", href: "/guide", icon: BookOpen },
   { id: "settings", label: "Settings & resume", hint: "Profile, search, keys, plan", href: "/settings", icon: Settings },
+  { id: "theme", label: "Toggle color theme", hint: "Switch between Light and Dark", href: "__toggle_theme__", icon: Sun },
 ];
 
 /**
@@ -89,6 +94,10 @@ export function CommandPalette() {
 
   function go(href: string) {
     setOpen(false);
+    if (href === "__toggle_theme__") {
+      toggleTheme();
+      return;
+    }
     router.push(href);
   }
 

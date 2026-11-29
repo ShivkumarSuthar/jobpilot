@@ -266,3 +266,49 @@ def test_daily_pass_runs_users_in_parallel(env, monkeypatch):
     took = _t.time() - start
     assert report.users_run == 12 and len(set(done)) == 12 and not report.errors
     assert peak[0] == scheduler.PARALLEL_USERS and took < 3.5  # one by one would take 6 s
+
+
+# ------------------------------------------------------------------ Brevo HTTPS email API
+def test_brevo_api_delivery(tmp_path, monkeypatch):
+    import requests
+    from types import SimpleNamespace
+    from agent import platform_settings
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
+    monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
+    monkeypatch.setattr(security, "DATA_DIR", tmp_path)
+    monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    monkeypatch.setenv("BREVO_API_KEY", "xkeysib-test-123")
+    monkeypatch.setenv("SMTP_FROM", "ApplyAlter <noreply@applyalter.in>")
+    mailer.reset_cache()
+
+    assert mailer.is_configured() is True
+    calls = []
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        calls.append({"url": url, "json": json, "headers": headers, "timeout": timeout})
+        return SimpleNamespace(status_code=201, text='{"messageId":"<1>"}', json=lambda: {"messageId": "<1>"})
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    assert mailer.send_test("user@example.com") is None
+    assert len(calls) == 1
+    assert calls[0]["url"] == "https://api.brevo.com/v3/smtp/email"
+    assert calls[0]["headers"]["api-key"] == "xkeysib-test-123"
+    assert calls[0]["json"]["sender"] == {"email": "noreply@applyalter.in", "name": "ApplyAlter"}
+    assert calls[0]["json"]["to"] == [{"email": "user@example.com"}]
+    assert calls[0]["json"]["subject"] == "ApplyAlter test email"
+
+    # Admin key storage and HTTP error propagation
+    monkeypatch.delenv("BREVO_API_KEY", raising=False)
+    conn = db.connect()
+    platform_settings.set_key(conn, "brevo_api_key", "xkeysib-admin-456")
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda *a, **k: SimpleNamespace(status_code=401, text='{"message":"Key not found"}',
+                                        json=lambda: {"message": "Key not found"}),
+    )
+    err = mailer.send_test("user@example.com")
+    assert err == "Brevo API (401): Key not found"
+    mailer.reset_cache()

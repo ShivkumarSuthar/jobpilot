@@ -343,6 +343,7 @@ class PlatformKeys(BaseModel):
     razorpay_key_secret: str | None = Field(default=None, max_length=200)
     razorpay_webhook_secret: str | None = Field(default=None, max_length=200)
     smtp_password: str | None = Field(default=None, max_length=300)
+    brevo_api_key: str | None = Field(default=None, max_length=300)
     inbound_email_secret: str | None = Field(default=None, max_length=200)
 
 

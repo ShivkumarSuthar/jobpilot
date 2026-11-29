@@ -6,6 +6,7 @@ import { AccountDataCard } from "@/components/AccountDataCard";
 import { PlanCard } from "@/components/PlanCard";
 import { ResumeCheck } from "@/components/ResumeCheck";
 import { SourcesPanel } from "@/components/SourcesPanel";
+import { ThemePreferenceCard } from "@/components/ThemeControl";
 import { useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -314,6 +315,7 @@ export default function SettingsPage() {
 
       {tab === "advanced" && (
         <div id="advanced" className="space-y-6">
+          <ThemePreferenceCard />
           <AccountDataCard />
         </div>
       )}

@@ -23,6 +23,7 @@ const KEY_GROUP: Record<string, KeyGroup> = {
   razorpay_key_id: "payments",
   razorpay_webhook_secret: "payments",
   smtp_password: "email",
+  brevo_api_key: "email",
   inbound_email_secret: "email",
 };
 
@@ -100,6 +101,13 @@ const KEY_ROWS: {
     link: { href: "https://resend.com/docs/send-with-smtp", label: "Resend SMTP" },
     fields: [{ name: "smtp_password", placeholder: "SMTP password / API key", secret: true }],
     tag: { label: "Email", tone: "neutral" },
+  },
+  {
+    title: "Brevo API key (HTTPS)",
+    help: "Recommended if your host blocks SMTP ports (like Render free tier). Uses Brevo's HTTPS API directly — just set a verified From address above and leave SMTP fields blank if you like.",
+    link: { href: "https://app.brevo.com/settings/keys/api", label: "Brevo API keys" },
+    fields: [{ name: "brevo_api_key", placeholder: "xkeysib-...", secret: true }],
+    tag: { label: "Email", tone: "good" },
   },
   {
     title: "Job-alert forwarding secret",
@@ -408,7 +416,7 @@ function EmailFields({
         <Button size="sm" onClick={test} loading={testing}>
           Send me a test email
         </Button>
-        <span className="ml-3 text-xs text-muted">Save first, and add the SMTP password below.</span>
+        <span className="ml-3 text-xs text-muted">Save first, and add a Brevo API key or SMTP password below.</span>
       </div>
     </>
   );

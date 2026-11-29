@@ -33,7 +33,7 @@ function ResetForm() {
     setError(null);
     try {
       await api.resetPassword(token, password);
-      router.replace("/");
+      router.replace("/dashboard");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");

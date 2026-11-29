@@ -322,6 +322,7 @@ export type PlatformKeyName =
   | "razorpay_key_secret"
   | "razorpay_webhook_secret"
   | "smtp_password"
+  | "brevo_api_key"
   | "inbound_email_secret";
 
 export type PlatformKeyStatus = Record<

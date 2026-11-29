@@ -67,12 +67,33 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.add("hidden"), 2600);
 }
 
+function showErrorModal(msg, title = "Something went wrong") {
+  const modal = $("error-modal");
+  if (!modal) return toast(msg);
+  $("error-modal-title").textContent = title;
+  $("error-modal-msg").textContent = msg;
+  modal.classList.remove("hidden");
+  $("error-modal-ok")?.focus();
+}
+
+function hideErrorModal() {
+  $("error-modal")?.classList.add("hidden");
+}
+
+$("error-modal-ok")?.addEventListener("click", hideErrorModal);
+$("error-modal")?.addEventListener("click", (e) => {
+  if (e.target === $("error-modal")) hideErrorModal();
+});
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("error-modal")?.classList.contains("hidden")) hideErrorModal();
+});
+
 async function copy(text, what = "Copied") {
   try {
     await navigator.clipboard.writeText(text);
     toast(`${what} to clipboard`);
   } catch {
-    toast("Couldn't copy. Select the text and press Ctrl+C.");
+    showErrorModal("Couldn't copy. Select the text and press Ctrl+C.");
   }
 }
 
@@ -136,10 +157,10 @@ async function act(button, busyLabel, fn, errorSpot, progress) {
       // Not in the user's plan (or used up): say why, with a way to the plans.
       const plans = link(`${state.baseUrl}/settings#billing`, "See plans", "btn pri-btn sm");
       if (errorSpot) errorSpot.replaceChildren(h("div", { class: "status error" }, h("p", { text: e.message }), plans));
-      else toast(`${e.message} Open ApplyAlter → Settings → Plan.`);
+      else showErrorModal(`${e.message} Open ApplyAlter → Settings → Plan.`, "Plan required");
     } else if (e.status !== 401) {
       if (errorSpot) errorSpot.replaceChildren(h("div", { class: "status error", text: e.message || String(e) }));
-      else toast(e.message || String(e));
+      else showErrorModal(e.message || String(e));
     }
   } finally {
     state.busy--;
@@ -301,29 +322,53 @@ async function extractFromPage() {
 
     if (descEl) {
       description = (descEl.innerText || "").trim();
-      // Walk up from the description to the smallest box that also holds the job's heading.
-      const HEAD = [
-        "[data-testid='jobsearch-JobInfoHeader-title']", "[data-testid*='jobTitle' i]", "[class*='JobInfoHeader-title']",
-        ".job-details-jobs-unified-top-card__job-title", ".jobs-unified-top-card__job-title",
-        "[class*='jd-header-title']", ".job__title", ".profile", "[class*='job-title']", "[class*='jobTitle']", "h1", "h2", "h3",
-      ].join(",");
-      // Section headings inside a job post are never the job's title.
-      const SECTION = /^(about( the)? (job|role|position|company|us|this role)|(full )?job description|description|job (details|summary|overview)|details|responsibilities|key responsibilities|requirements|overview|qualifications|skills( required)?|what you('|’)ll do|who (we are|you are)|benefits|perks|activity on this job|similar jobs)\b/i;
-      let pane = descEl.parentElement;
-      let heading = null;
-      while (pane && pane !== document.body) {
-        heading = [...pane.querySelectorAll(HEAD)].find((h) => {
-          const t = textOf(h);
-          return !descEl.contains(h) && t.length > 1 && t.length < 150 && !SECTION.test(t) &&
-            (h.compareDocumentPosition(descEl) & Node.DOCUMENT_POSITION_FOLLOWING);
-        });
-        if (heading) break;
-        pane = pane.parentElement;
-      }
+      const TITLE_SELECTORS = [
+        "[data-testid='jobsearch-JobInfoHeader-title']",
+        "[data-testid='simpler-jobTitle']",
+        "[data-testid*='jobTitle' i]",
+        "[class*='JobInfoHeader-title']",
+        ".job-details-jobs-unified-top-card__job-title",
+        ".jobs-unified-top-card__job-title",
+        "[class*='jd-header-title']",
+        ".job__title",
+        ".profile",
+        "[class*='job-title']",
+        "[class*='jobTitle']",
+      ];
+      // Section headings inside a job post (such as Indeed's "Job Post Details") are never the job's title.
+      const SECTION = /^(about( the)? (job|role|position|company|us|this role)|(full )?job description|description|job (post details|posting details|post|posting|details|summary|overview|info|information|insights)|(role|position|posting) details|profile insights|details|responsibilities|key responsibilities|requirements|overview|qualifications|skills( required)?|what you('|’)ll do|who (we are|you are)|benefits|perks|pay|salary|compensation|shift( and schedule)?|work (setting|location)|location|company (info|overview)|activity on this job|similar jobs|report job)\b/i;
+      const cleanTitle = (s) => clean(s).replace(/\s*[-–—]\s*job post$/i, "").trim();
+      const isHeading = (el) => {
+        const inner = /^H[1-3]$/.test(el.tagName) ? null : el.querySelector("h1, h2, h3");
+        const t = cleanTitle((inner || el).textContent);
+        return (
+          !descEl.contains(el) &&
+          t.length > 1 &&
+          t.length < 150 &&
+          !SECTION.test(t) &&
+          (el.compareDocumentPosition(descEl) & Node.DOCUMENT_POSITION_FOLLOWING)
+        );
+      };
+      // Walk up from the description to the smallest box holding a real job title; check specific selectors before generic headings.
+      const findInAncestors = (selectors) => {
+        let cur = descEl.parentElement;
+        while (cur && cur !== document.body) {
+          for (const sel of selectors) {
+            const hit = [...cur.querySelectorAll(sel)].find(isHeading);
+            if (hit) return { pane: cur, heading: hit };
+          }
+          cur = cur.parentElement;
+        }
+        return null;
+      };
+      const found = findInAncestors(TITLE_SELECTORS) || findInAncestors(["h1", "h2", "h3"]);
+      const pane = found ? found.pane : null;
+      const heading = found ? found.heading : null;
       if (heading) {
         // A title box can also hold the location (Greenhouse): use the real heading inside it when there is one.
         const inner = /^H[1-3]$/.test(heading.tagName) ? null : heading.querySelector("h1, h2, h3");
-        title = textOf(inner || heading).replace(/\s*-\s*job post$/i, "");
+        title = cleanTitle(textOf(inner || heading));
+        if (SECTION.test(title)) title = "";
         const root = pane || document;
         company = pick([
           "[data-testid='inlineHeader-companyName']", "[data-company-name]", ".job-details-jobs-unified-top-card__company-name",
@@ -1172,12 +1217,31 @@ function onPageChange() {
   }, 600);
 }
 
+function applyExtensionTheme(theme) {
+  const mode = theme === "light" || theme === "dark" ? theme : "system";
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  if (meta) meta.setAttribute("content", mode === "system" ? "light dark" : mode);
+  for (const btn of document.querySelectorAll("#theme-picker button[data-theme]")) {
+    const active = btn.getAttribute("data-theme") === mode;
+    btn.setAttribute("aria-checked", active ? "true" : "false");
+  }
+}
+
 async function init() {
   // applyalterBaseUrl is the current key; jobpilotBaseUrl is read once as a fallback so older installs keep their address.
-  const saved = await chrome.storage.local.get(["applyalterBaseUrl", "jobpilotBaseUrl"]);
+  const saved = await chrome.storage.local.get(["applyalterBaseUrl", "jobpilotBaseUrl", "applyalterTheme"]);
   const stored = saved.applyalterBaseUrl || saved.jobpilotBaseUrl;
   state.baseUrl = (stored || DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
   $("base-url").value = state.baseUrl;
+  applyExtensionTheme(saved.applyalterTheme || "system");
+  for (const btn of document.querySelectorAll("#theme-picker button[data-theme]")) {
+    btn.addEventListener("click", async () => {
+      const next = btn.getAttribute("data-theme") || "system";
+      applyExtensionTheme(next);
+      if (next === "system") await chrome.storage.local.remove("applyalterTheme");
+      else await chrome.storage.local.set({ applyalterTheme: next });
+    });
+  }
   try {
     state.windowId = (await chrome.windows.getCurrent()).id;
   } catch {

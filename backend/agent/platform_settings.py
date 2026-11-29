@@ -98,6 +98,7 @@ KEY_ENV = {
     "razorpay_key_secret": "PLATFORM_RAZORPAY_KEY_SECRET",
     "razorpay_webhook_secret": "RAZORPAY_WEBHOOK_SECRET",   # the secret typed when adding the Razorpay webhook
     "smtp_password": "SMTP_PASSWORD",                       # outgoing email
+    "brevo_api_key": "BREVO_API_KEY",                       # outgoing email via Brevo HTTPS API
     "inbound_email_secret": "INBOUND_EMAIL_SECRET",         # job-alert forwarding webhook
 }
 KEY_FIELDS = tuple(KEY_ENV)

@@ -36,7 +36,7 @@ export default function AdminPage() {
   useEffect(() => {
     api
       .me()
-      .then((u) => (u.role === "admin" ? setAllowed(true) : (setAllowed(false), router.replace("/"))))
+      .then((u) => (u.role === "admin" ? setAllowed(true) : (setAllowed(false), router.replace("/dashboard"))))
       .catch(() => setAllowed(false));
   }, [router]);
 

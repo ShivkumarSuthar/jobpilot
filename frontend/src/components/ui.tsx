@@ -111,10 +111,9 @@ export function Chip({
 }
 
 function scoreColor(score: number) {
-  // Black and white only: a better match draws a darker (light mode) / brighter (dark mode) ring.
   if (score >= 85) return { stroke: "var(--foreground)", text: "text-foreground", label: "Strong" };
-  if (score >= 65) return { stroke: "#737373", text: "text-foreground", label: "Good" };
-  if (score >= 40) return { stroke: "#a3a3a3", text: "text-muted", label: "Weak" };
+  if (score >= 65) return { stroke: "var(--accent)", text: "text-foreground", label: "Good" };
+  if (score >= 40) return { stroke: "var(--accent-2)", text: "text-muted", label: "Weak" };
   return { stroke: "var(--muted)", text: "text-muted", label: "Low" };
 }
 

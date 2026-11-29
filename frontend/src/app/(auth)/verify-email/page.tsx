@@ -43,7 +43,7 @@ function Verify() {
         <span>{state.kind === "loading" ? "Checking your link..." : state.text}</span>
       </div>
       {state.kind !== "loading" && (
-        <Link href="/" className={buttonClass("primary", "lg", "mt-6 w-full")}>
+        <Link href={state.kind === "ok" ? "/dashboard" : "/"} className={buttonClass("primary", "lg", "mt-6 w-full")}>
           {state.kind === "ok" ? "Go to your dashboard" : "Open ApplyAlter"}
         </Link>
       )}

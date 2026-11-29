@@ -14,7 +14,7 @@ export default function ResumeScorePage() {
   return (
     <div className="min-h-screen">
       <header className="mx-auto flex max-w-5xl items-center justify-between px-5 py-5">
-        <Link href="/welcome" className="flex items-center gap-2.5">
+        <Link href="/" className="flex items-center gap-2.5">
           <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white">
             <Sparkles className="h-[18px] w-[18px]" />
           </span>

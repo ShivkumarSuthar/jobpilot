@@ -10,8 +10,8 @@ import { Button, ErrorBox } from "./ui";
 const POLL_MS = 1200;
 
 const STEPS = [
-  { key: "Fetching", label: "Fetch jobs", hint: "Free job APIs", icon: Download },
-  { key: "Filtering", label: "Smart filter", hint: "Free, no AI", icon: Filter },
+  { key: "Fetching", label: "Search boards", hint: "Scanning job boards", icon: Download },
+  { key: "Filtering", label: "Smart filter", hint: "Matching your filters", icon: Filter },
   { key: "passed the filter", label: "Rank by skills", hint: "Best matches first", icon: ListOrdered },
   { key: "Done", label: "Ready", hint: "Review results", icon: Flag },
 ];
@@ -97,7 +97,7 @@ export function RunPanel({
       setState(s);
       if (wasRunning.current && !s.running) {
         onFinished?.();
-        if (s.error) toast("Run failed", "error");
+        if (s.error) toast(s.error || "Run failed", "error");
         else if (s.result)
           toast(
             `Done: ${s.result.new_jobs} new jobs this run, ${s.result.top_matches} good matches waiting for review`,
@@ -149,13 +149,8 @@ export function RunPanel({
               {running
                 ? "Searching boards, filtering, and ranking matches..."
                 : r
-                  ? `Last run: ${r.new_jobs} new · ${r.top_matches} good matches · ${r.cost_tracked === false
-                    ? "cost n/a"
-                    : r.scored === 0 && r.cost_usd === 0
-                      ? "free (no AI)"
-                      : `$${r.cost_usd.toFixed(3)}`
-                  }`
-                  : "Searches job boards and ranks jobs by how many of your skills they ask for. Free."}
+                  ? `Last run: ${r.new_jobs} new · ${r.top_matches} good matches found`
+                  : "Searches job boards and ranks jobs by how well they match your skills."}
             </p>
             {state?.trigger === "auto" && state.started_at ? (
               <p className="mt-0.5 text-xs text-muted">
@@ -280,22 +275,11 @@ export function RunPanel({
               <ErrorBox message={error || state?.error || null} />
 
               {r && !running && (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <Metric label="Jobs found" value={r.fetched} />
                   <Metric label="Passed filter" value={r.passed_filter} />
                   <Metric label="New jobs" value={r.new_jobs} />
-                  <Metric label="AI scored" value={r.scored} />
-                  <Metric
-                    label="Run cost"
-                    value={
-                      r.cost_tracked === false
-                        ? "Not tracked"
-                        : r.scored === 0 && r.cost_usd === 0
-                          ? "$0 (no AI)"
-                          : `$${r.cost_usd.toFixed(3)}`
-                    }
-                    accent
-                  />
+                  <Metric label="Good matches" value={r.top_matches} accent />
                 </div>
               )}
               {r && r.errors.length > 0 && (
