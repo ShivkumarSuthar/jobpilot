@@ -75,3 +75,8 @@ def test_health(env, monkeypatch):
 def test_record_never_raises(monkeypatch):
     monkeypatch.setattr(errors.db, "connect", lambda: (_ for _ in ()).throw(OSError("no db")))
     errors.record("api", "x", ValueError("y"))  # must not raise
+
+
+def test_ping_works_without_the_database(env, monkeypatch):
+    monkeypatch.setattr(api.db, "connect", lambda: (_ for _ in ()).throw(OSError("disk")))
+    assert env.get("/api/ping").json() == {"ok": True}

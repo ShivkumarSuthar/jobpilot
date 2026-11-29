@@ -217,8 +217,12 @@ def pool(url: str) -> ConnectionPool:
             p = _POOLS.get(url)
             if p is None:
                 # check=: hosted Postgres (Neon) closes idle connections; test each one before handing it out.
+                # prepare_threshold=None: no server-side prepared statements. Through Neon's "-pooler" address
+                # (PgBouncer) the next query can land on another server connection where that statement doesn't
+                # exist ("prepared statement _pg3_0 does not exist"). timeout: give up after 15 s instead of 30 s
+                # when every pooled connection is busy.
                 p = ConnectionPool(url, min_size=1, max_size=10, open=True, check=ConnectionPool.check_connection,
-                                   kwargs={"autocommit": False})
+                                   timeout=15, kwargs={"autocommit": False, "prepare_threshold": None})
                 _POOLS[url] = p
     return p
 

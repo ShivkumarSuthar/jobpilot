@@ -130,3 +130,18 @@ def test_resume_extract_rejects_bad_input():
     with pytest.raises(ResumeError):
         extract_text("cv.txt", b"too short")
     assert extract_text("cv.txt", b"a" * 300) == "a" * 300
+
+
+def test_resume_extract_broken_or_huge_pdf_is_a_clear_error():
+    """A damaged PDF, or a 500-page one, is a message for the user, not a server error."""
+    import io
+    from pypdf import PdfWriter
+    with pytest.raises(ResumeError):
+        extract_text("cv.pdf", b"%PDF-1.4\n garbage that is not a pdf " * 20)
+    w = PdfWriter()
+    for _ in range(40):
+        w.add_blank_page(width=200, height=200)
+    buf = io.BytesIO()
+    w.write(buf)
+    with pytest.raises(ResumeError, match="pages"):
+        extract_text("cv.pdf", buf.getvalue())

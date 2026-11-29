@@ -23,6 +23,7 @@ from typing import Literal
 
 from dotenv import load_dotenv
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
@@ -69,7 +70,7 @@ async def unexpected_error(request: Request, exc: Exception):
     route = request.scope.get("route")
     place = f"{request.method} {getattr(route, 'path', request.url.path)}"
     log.exception("Unhandled error in %s", place)
-    errors.record("api", place, exc)
+    await run_in_threadpool(errors.record, "api", place, exc)  # a database write and maybe an email: off the loop
     return JSONResponse(status_code=500, content={"detail": "Something went wrong on our side. It has been reported; "
                                                             "please try again in a moment."})
 
@@ -86,6 +87,13 @@ def health():
     except Exception:  # noqa: BLE001
         return JSONResponse(status_code=503, content={"ok": False, "db": False})
     return {"ok": True, "db": True, "version": app.version}
+
+
+@app.get("/api/ping")
+def ping():
+    """For keep-awake pings on hosts that sleep when idle (Render free): answers without touching the database,
+    so pinging every few minutes doesn't also keep Neon's compute running."""
+    return {"ok": True}
 
 
 @app.post("/api/cron/daily", status_code=202)
@@ -690,9 +698,9 @@ def import_alert(body: AlertPaste, uid: int = Depends(current_user), conn=Depend
 
 
 @app.post("/api/alerts/upload")
-async def upload_alert(file: UploadFile = File(...), uid: int = Depends(current_user), conn=Depends(get_conn)):
+def upload_alert(file: UploadFile = File(...), uid: int = Depends(current_user), conn=Depends(get_conn)):
     """An alert email saved as .eml (Gmail: ⋮ -> Download message)."""
-    raw = await file.read(3_000_001)
+    raw = file.file.read(3_000_001)
     if len(raw) > 3_000_000:
         raise HTTPException(413, "That email file is too large (max 3 MB).")
     try:
@@ -742,7 +750,7 @@ def _basic_auth_password(header: str | None) -> str:
 async def inbound_alert(request: Request, conn=Depends(get_conn)):
     """Webhook for incoming email (Cloudflare Email Worker / Mailgun / Postmark ...), shared secret required.
     The user is found from the alerts+<token>@ address the email was sent to."""
-    secret = platform_settings.keys(conn).get("inbound_email_secret") or ""
+    secret = await run_in_threadpool(lambda: platform_settings.keys(conn).get("inbound_email_secret") or "")
     # Header only: a secret in the URL (?secret=) ends up in proxy and server access logs.
     # x-inbound-secret (Cloudflare Worker), or HTTP Basic auth with the secret as password (Mailgun / Postmark:
     # https://inbound:SECRET@your-domain/api/alerts/inbound - the browser-style credentials travel in a header).
@@ -779,6 +787,12 @@ async def inbound_alert(request: Request, conn=Depends(get_conn)):
         raw = b"".join(chunks)
     if len(raw) > INBOUND_MAX_BYTES or len(html_body) > INBOUND_MAX_BYTES:
         raise HTTPException(413, "Too large")
+    # Parsing, scoring and the database work are blocking: keep them off the event loop, or one big email stalls
+    # every other request (and the health check) until it is done.
+    return await run_in_threadpool(_ingest_inbound, conn, recipient, subject, html_body, raw)
+
+
+def _ingest_inbound(conn, recipient: str, subject: str, html_body: str, raw: bytes) -> dict:
     if raw:
         msg = __import__("email").message_from_bytes(raw)
         recipient = recipient or " ".join(str(msg.get(h) or "") for h in ("X-Original-To", "Delivered-To", "To"))
@@ -874,9 +888,10 @@ def billing_verify(body: PaymentDone, uid: int = Depends(current_user), conn=Dep
 async def billing_webhook(request: Request, conn=Depends(get_conn)):
     """Razorpay → us, signed with RAZORPAY_WEBHOOK_SECRET. Activates the pass even if the browser closed after paying."""
     body = await request.body()
+    signature = request.headers.get("x-razorpay-signature", "")
     try:
-        done = billing.webhook(conn, body, request.headers.get("x-razorpay-signature", ""),
-                               platform_settings.keys(conn).get("razorpay_webhook_secret") or "")
+        done = await run_in_threadpool(lambda: billing.webhook(
+            conn, body, signature, platform_settings.keys(conn).get("razorpay_webhook_secret") or ""))
     except billing.BillingError as e:
         raise HTTPException(400, str(e)) from e
     return {"ok": True, "activated": done}
@@ -914,10 +929,10 @@ PUBLIC_SCORES_PER_HOUR = 5
 
 
 @app.post("/api/public/resume-score")
-async def public_resume_score(request: Request, role: str = Form(..., min_length=2, max_length=80),
-                              years: float = Form(..., ge=0, le=50), city: str = Form(default="", max_length=60),
-                              file: UploadFile | None = File(default=None), text: str = Form(default="", max_length=60000),
-                              conn=Depends(get_conn)):
+def public_resume_score(request: Request, role: str = Form(..., min_length=2, max_length=80),
+                        years: float = Form(..., ge=0, le=50), city: str = Form(default="", max_length=60),
+                        file: UploadFile | None = File(default=None), text: str = Form(default="", max_length=60000),
+                        conn=Depends(get_conn)):
     """Free score without an account (the landing page). Nothing is saved: the resume is read, scored and dropped.
     Rate-limited per visitor. Shows the score and the top fixes; the full plan needs an account."""
     ip = _client(request)
@@ -926,7 +941,7 @@ async def public_resume_score(request: Request, role: str = Form(..., min_length
     if len(recent) >= PUBLIC_SCORES_PER_HOUR:
         raise HTTPException(429, "You've checked a few resumes already. Try again in an hour, or sign up for unlimited checks.")
     if file is not None:
-        data = await file.read(5_000_001)
+        data = file.file.read(5_000_001)
         if len(data) > 5_000_000:
             raise HTTPException(413, "The file is too large (max 5 MB).")
         try:
@@ -1463,8 +1478,10 @@ def get_resume(uid: int = Depends(current_user), conn=Depends(get_conn)):
 
 
 @app.post("/api/resume")
-async def upload_resume(file: UploadFile = File(...), uid: int = Depends(current_user), conn=Depends(get_conn)):
-    data = await file.read()
+def upload_resume(file: UploadFile = File(...), uid: int = Depends(current_user), conn=Depends(get_conn)):
+    # Sync on purpose: PDF reading and resume personalization block, so they run in the threadpool, not on the
+    # event loop. Read at most one byte past the limit instead of the whole upload.
+    data = file.file.read(5 * 1024 * 1024 + 1)
     try:
         text = extract_text(file.filename or "", data)
     except ResumeError as e:

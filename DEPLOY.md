@@ -65,6 +65,9 @@ address; press **Send me a test email**. Then:
 ## 5. Monitoring
 
 - **Uptime**: add `https://your-domain/api/health` to a free uptime monitor (UptimeRobot, Better Stack).
+  On Render's free plan the API sleeps after 15 idle minutes and takes 30–60 s to wake; a second monitor on
+  `https://your-domain/api/ping` every 5–10 minutes keeps it awake. `/api/ping` doesn't touch the database, so it
+  doesn't keep Neon's compute running too.
   It answers 200 when the app and database work.
 - **Errors**: unexpected errors appear under Admin → Errors, and admins get an email for each new one.
 - **Logs**: `docker compose logs -f backend` (or `frontend`, `caddy`, `backup`).
