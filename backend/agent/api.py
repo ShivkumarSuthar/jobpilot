@@ -272,16 +272,15 @@ def _me(conn, uid: int) -> dict:
     u = db.user_by_id(conn, uid)
     # next_step: what the user must do before the app opens ("verify_email"), or None
     step = account.gate(conn, u)
-    coin_free = u["role"] == "admin" and not u["act_as_user"]
-    if step is None and not coin_free:
-        coins.ensure_signup(conn, uid)  # the welcome coins, once the account may use AI
+    if step is None:
+        coins.ensure_signup(conn, uid)  # the welcome coins, once the account may use AI (admins too)
     return {"id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"],
             "email_verified": bool(u["email_verified"]), "next_step": step,
             "act_as_user": bool(u["act_as_user"]) if u["role"] == "admin" else False,
-            "coins": None if coin_free else coins.balance(conn, uid),
+            "coins": coins.balance(conn, uid),
             # for the extension: what each AI button costs, and today's spend
-            "coin_rates": None if coin_free else coins.config(conn)["rates"],
-            "coins_spent_today": None if coin_free else coins.spent_today(conn, uid)}
+            "coin_rates": coins.config(conn)["rates"],
+            "coins_spent_today": coins.spent_today(conn, uid)}
 
 
 @app.post("/api/auth/signup")

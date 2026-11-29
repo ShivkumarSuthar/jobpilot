@@ -201,7 +201,7 @@ def user_detail(user_id: int, _: int = Depends(require_admin), conn=Depends(get_
         "WHERE user_id = ? AND created_at >= ? GROUP BY kind ORDER BY n DESC", (user_id, since)).fetchall()
     return {
         "user": _user_row(conn, user_id),
-        "coins": coins.summary(conn, user_id, u["role"] == "admin"),
+        "coins": coins.summary(conn, user_id),
         "lots": [dict(r) for r in conn.execute(
             "SELECT id, source, coins, remaining, expires_at, order_id, note, created_at FROM coin_lots "
             "WHERE user_id = ? ORDER BY id DESC", (user_id,))],
@@ -545,13 +545,12 @@ class ActAsUser(BaseModel):
 
 @router.post("/act-as-user")
 def act_as_user(body: ActAsUser, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
-    """Switch my own admin account to work like a normal user's (coins charged, welcome coins, "not enough coins"
-    popup), to check what users get. The Admin page stays open; switch back any time."""
+    """Open the user app as my home instead of the Admin panel, to see what users get. Coins are charged either
+    way (admins pay like users, account.Context.coin_free). The Admin page stays open; switch back any time."""
     db.update_user(conn, admin_id, act_as_user=1 if body.on else 0)
     audit(conn, admin_id, "act_as_user", admin_id, "on" if body.on else "off")
-    if body.on:
-        coins.ensure_signup(conn, admin_id)
-    return {"act_as_user": body.on, "coins": coins.balance(conn, admin_id) if body.on else None}
+    coins.ensure_signup(conn, admin_id)
+    return {"act_as_user": body.on, "coins": coins.balance(conn, admin_id)}
 
 
 class GrantCoins(BaseModel):

@@ -95,7 +95,7 @@ export function UserModeBanner() {
   return (
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-foreground px-4 py-2.5 text-sm">
       <span>
-        <b>User app.</b> You&apos;re using ApplyAlter exactly like a user: AI actions cost coins.
+        <b>User app.</b> You&apos;re using ApplyAlter exactly like a user.
       </span>
       <div className="w-auto">
         <ModeSwitch compact />
@@ -104,8 +104,8 @@ export function UserModeBanner() {
   );
 }
 
-/** Admin only: switch between admin mode (Admin panel, AI free) and the user app (exactly like a user: coins are
-    charged, welcome coins, "not enough coins" popup). Reloads into the other mode. */
+/** Admin only: switch between admin mode (Admin panel) and the user app. Coins are charged in both (admins pay
+    like users, so the numbers are real). Reloads into the other mode. */
 export function ModeSwitch({ compact = false }: { compact?: boolean }) {
   const user = useUser();
   const [busy, setBusy] = useState(false);
@@ -126,7 +126,7 @@ export function ModeSwitch({ compact = false }: { compact?: boolean }) {
       type="button"
       onClick={flip}
       disabled={busy}
-      title={toUser ? "Use the app exactly like a user: coins are charged" : "Back to the Admin panel"}
+      title={toUser ? "Use the app exactly like a user" : "Back to the Admin panel"}
       className={`focus-ring flex items-center justify-center gap-2 rounded-xl border border-border font-medium transition hover:border-foreground/40 disabled:opacity-60 ${
         compact ? "px-2.5 py-1.5 text-xs" : "w-full px-3 py-2.5 text-sm"
       }`}

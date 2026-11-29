@@ -47,8 +47,10 @@ class UserContext:
 
     @property
     def coin_free(self) -> bool:
-        """AI actions cost this account no coins: admins, unless they switched to "use as a normal user"."""
-        return self.is_admin and not self.act_as_user
+        """AI actions cost this account no coins. Nobody, admins included: the admin gets welcome coins, pays per AI
+        action and sees the balance like any user, so the coin numbers are real (Admin -> Users gives more coins).
+        "Use as a normal user" now only chooses which home the admin opens (Admin panel or the user app)."""
+        return False
 
 
 def signup(conn, email: str, name: str, password: str) -> int:

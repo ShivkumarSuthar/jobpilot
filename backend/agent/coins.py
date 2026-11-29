@@ -7,7 +7,8 @@
     purchase  a coin pack bought through Razorpay (PACKS), valid PURCHASE_DAYS
     admin     coins an admin gives (support, beta testers), valid for the days the admin picks
   Spending takes from the lot that expires first. A failed AI call gives its coins back (refund()).
-  Searches, saved results, the tracker and everything without AI cost nothing. Admins never pay.
+  Searches, saved results, the tracker and everything without AI cost nothing. Admins pay like users (so the
+  numbers are real); an admin who runs out gives themself coins in Admin -> Users.
 
   Money: a pack's price includes GST when the operator charges GST. Refund rule (refund policy page): within
   REFUND_HOURS of buying, if less than REFUND_MAX_USE of that pack's coins were used.

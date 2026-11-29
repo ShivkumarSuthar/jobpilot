@@ -259,9 +259,9 @@ def test_new_user_goes_straight_in_with_welcome_coins():
     assert boss.get("/api/auth/me").json()["next_step"] is None
 
 
-def test_admin_can_use_the_app_as_a_normal_user(env, monkeypatch):
-    """The switch on the admin's own account: off = AI is free for the admin; on = coins are charged exactly like
-    a user's (welcome coins, balance, 402 when they run out), and the Admin page still works."""
+def test_admin_pays_coins_like_a_user(env, monkeypatch):
+    """Admins get welcome coins and pay for AI like any user (balance, 402 when they run out), whichever home the
+    "use as a normal user" switch picks, and the Admin page still works."""
     from types import SimpleNamespace
 
     from agent.sources import Job
@@ -279,17 +279,15 @@ def test_admin_can_use_the_app_as_a_normal_user(env, monkeypatch):
     jobs = [db.insert_job(conn, me, Job("t", str(i), "React Dev", f"Acme {i}", "Pune", "u", "react"), [])
             for i in range(3)]
 
-    assert env.get("/api/auth/me").json()["coins"] is None                 # admin: AI is free, no balance
+    assert env.get("/api/auth/me").json()["coins"] == coins.DEFAULT_SIGNUP_COINS   # welcome coins, like a user
+    assert env.get("/api/stats").json()["coins"]["admin"] is False        # the app shows the balance, popups...
     assert env.post(f"/api/jobs/{jobs[0]}/score").status_code == 200
-    assert coins.balance(db.connect(), me) == 0
+    assert coins.balance(db.connect(), me) == coins.DEFAULT_SIGNUP_COINS - 1   # charged
 
     r = env.post("/api/admin/act-as-user", json={"on": True}).json()
-    assert r["act_as_user"] is True and r["coins"] == coins.DEFAULT_SIGNUP_COINS   # welcome coins, like a user
-    me_now = env.get("/api/auth/me").json()
-    assert me_now["act_as_user"] is True and me_now["coins"] == coins.DEFAULT_SIGNUP_COINS
-    assert env.get("/api/stats").json()["coins"]["admin"] is False        # the app shows the balance, popups...
+    assert r["act_as_user"] is True and r["coins"] == coins.DEFAULT_SIGNUP_COINS - 1   # same coins either way
     assert env.post(f"/api/jobs/{jobs[1]}/score").status_code == 200
-    assert coins.balance(db.connect(), me) == coins.DEFAULT_SIGNUP_COINS - 1   # charged
+    assert coins.balance(db.connect(), me) == coins.DEFAULT_SIGNUP_COINS - 2
     conn = db.connect()
     conn.execute("UPDATE coin_lots SET remaining = 0 WHERE user_id = ?", (me,))
     conn.commit()
@@ -297,5 +295,5 @@ def test_admin_can_use_the_app_as_a_normal_user(env, monkeypatch):
     assert env.get("/api/admin/users").status_code == 200                    # the Admin page still works
 
     assert env.post("/api/admin/act-as-user", json={"on": False}).json()["act_as_user"] is False
-    assert env.post(f"/api/jobs/{jobs[2]}/score").status_code == 200         # free again
+    assert env.post(f"/api/jobs/{jobs[2]}/score").status_code == 402         # still paid: switch only moves home
     assert signup("u@x.com").post("/api/admin/act-as-user", json={"on": True}).status_code == 403
