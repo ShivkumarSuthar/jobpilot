@@ -3,6 +3,7 @@
 import {
   BookOpen,
   Briefcase,
+  ArrowLeftRight,
   ChevronDown,
   Coins,
   Gauge,
@@ -22,6 +23,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api, COINS_EVENT } from "@/lib/api";
+import { ADMIN_TABS, onAdminTabChange, showAdminTab, type AdminTab } from "@/lib/adminTabs";
 import type { Stats, User } from "@/lib/types";
 import { ThemeToggleButton } from "./ThemeControl";
 
@@ -40,16 +42,99 @@ const TOOL_LINKS = [
   { href: "/guide", label: "Daily guide", icon: BookOpen },
 ];
 
-const ADMIN_LINK = { href: "/admin", label: "Admin", icon: ShieldCheck };
+/** Admin mode: the admin's navigation is the Admin page's sections, plus their own Account. */
+const ADMIN_LINKS = [
+  ...ADMIN_TABS.map((t) => ({ href: `/admin#${t.id}`, label: t.label, icon: t.icon })),
+  { href: "/account", label: "Account", icon: UserRound },
+];
+/** Bottom bar on phones (5 fit); the rest are in the top menu. */
+const ADMIN_MOBILE = ["/admin#revenue", "/admin#users", "/admin#plans", "/admin#ops", "/account"];
+
+/** A sidebar link to an Admin section (/admin#users): on /admin it switches the section in place (Next's <Link>
+    alone wouldn't tell the page); from any other page it navigates normally. */
+function onNavClick(href: string, after?: () => void) {
+  return (e: React.MouseEvent) => {
+    const [path, id] = href.split("#");
+    if (id && path === "/admin" && window.location.pathname === "/admin" && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      e.preventDefault();
+      showAdminTab(id as AdminTab);
+    }
+    after?.();
+  };
+}
+
+/** An admin who hasn't switched to the user app. Users, and admins in the user app, see the normal app. */
+export function useAdminMode() {
+  const user = useUser();
+  return !!user && user.role === "admin" && !user.act_as_user;
+}
 
 function usePrimaryLinks() {
-  const user = useUser();
-  return user?.role === "admin" ? [...PRIMARY_LINKS, ADMIN_LINK] : PRIMARY_LINKS;
+  return useAdminMode() ? ADMIN_LINKS : PRIMARY_LINKS;
 }
 
 function useIsActive() {
   const pathname = usePathname();
-  return (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  const [hash, setHash] = useState("");
+  useEffect(() => {
+    const sync = () => setHash(window.location.hash);
+    sync();
+    return onAdminTabChange(sync);
+  }, [pathname]);
+  return (href: string) => {
+    const [path, h] = href.split("#");
+    if (h !== undefined) return pathname.startsWith(path) && (hash || "#revenue") === `#${h}`;
+    return href === "/" ? pathname === "/" : pathname.startsWith(href);
+  };
+}
+
+/** Shown on every page while an admin uses the user app, so it is never mistaken for admin mode. */
+export function UserModeBanner() {
+  const user = useUser();
+  if (!user || user.role !== "admin" || !user.act_as_user) return null;
+  return (
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-foreground px-4 py-2.5 text-sm">
+      <span>
+        <b>User app.</b> You&apos;re using ApplyAlter exactly like a user: AI actions cost coins.
+      </span>
+      <div className="w-auto">
+        <ModeSwitch compact />
+      </div>
+    </div>
+  );
+}
+
+/** Admin only: switch between admin mode (Admin panel, AI free) and the user app (exactly like a user: coins are
+    charged, welcome coins, "not enough coins" popup). Reloads into the other mode. */
+export function ModeSwitch({ compact = false }: { compact?: boolean }) {
+  const user = useUser();
+  const [busy, setBusy] = useState(false);
+  if (!user || user.role !== "admin") return null;
+  const toUser = !user.act_as_user;
+  async function flip() {
+    setBusy(true);
+    try {
+      await api.admin.actAsUser(toUser);
+      resetUserCache();
+      window.location.href = toUser ? "/dashboard" : "/admin";
+    } catch {
+      setBusy(false);
+    }
+  }
+  return (
+    <button
+      type="button"
+      onClick={flip}
+      disabled={busy}
+      title={toUser ? "Use the app exactly like a user: coins are charged" : "Back to the Admin panel"}
+      className={`focus-ring flex items-center justify-center gap-2 rounded-xl border border-border font-medium transition hover:border-foreground/40 disabled:opacity-60 ${
+        compact ? "px-2.5 py-1.5 text-xs" : "w-full px-3 py-2.5 text-sm"
+      }`}
+    >
+      {toUser ? <ArrowLeftRight className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
+      {busy ? "Switching..." : toUser ? "Open user app" : "Back to admin"}
+    </button>
+  );
 }
 
 function Logo() {
@@ -205,6 +290,7 @@ export function Sidebar() {
   const isActive = useIsActive();
   const pathname = usePathname();
   const links = usePrimaryLinks();
+  const adminMode = useAdminMode();
   const onToolPage = TOOL_LINKS.some((t) => pathname.startsWith(t.href));
   const [toolsOpen, setToolsOpen] = useState(onToolPage);
 
@@ -232,6 +318,7 @@ export function Sidebar() {
             <Link
               key={href}
               href={href}
+              onClick={onNavClick(href)}
               className={`focus-ring group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
                 active ? "bg-accent text-[var(--accent-fg)] shadow-sm" : "text-muted hover:bg-surface/60 hover:text-foreground"
               }`}
@@ -242,7 +329,7 @@ export function Sidebar() {
           );
         })}
 
-        <div className="mt-3 border-t border-border pt-3">
+        {!adminMode && <div className="mt-3 border-t border-border pt-3">
           <button
             type="button"
             onClick={() => setToolsOpen((v) => !v)}
@@ -276,10 +363,11 @@ export function Sidebar() {
               })}
             </div>
           )}
-        </div>
+        </div>}
       </nav>
       <div className="mt-auto space-y-3">
-        <SetupPill />
+        {!adminMode && <SetupPill />}
+        <ModeSwitch />
         <div className="border-t border-border pt-3">
           <UserMenu />
         </div>
@@ -315,7 +403,10 @@ function MobileCoinChip() {
 export function MobileNav() {
   const isActive = useIsActive();
   const pathname = usePathname();
-  const links = usePrimaryLinks();
+  const allLinks = usePrimaryLinks();
+  const adminMode = useAdminMode();
+  const links = adminMode ? allLinks.filter((l) => ADMIN_MOBILE.includes(l.href)) : allLinks;
+  const menuLinks = adminMode ? allLinks.filter((l) => !ADMIN_MOBILE.includes(l.href)) : TOOL_LINKS;
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -346,17 +437,18 @@ export function MobileNav() {
               className="focus-ring flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted hover:bg-surface-2 hover:text-foreground"
             >
               <Wrench className="h-4 w-4" />
-              Tools
+              {adminMode ? "More" : "Tools"}
             </button>
             {menuOpen && (
               <div
                 className="card absolute top-full right-0 mt-2 w-48 p-1.5"
                 style={{ boxShadow: "var(--shadow-lg)" }}
               >
-                {TOOL_LINKS.map(({ href, label, icon: Icon }) => (
+                {menuLinks.map(({ href, label, icon: Icon }) => (
                   <Link
                     key={href}
                     href={href}
+                    onClick={onNavClick(href, () => setMenuOpen(false))}
                     className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium ${
                       isActive(href) ? "bg-accent text-[var(--accent-fg)]" : "text-muted hover:bg-surface-2 hover:text-foreground"
                     }`}
@@ -365,6 +457,9 @@ export function MobileNav() {
                     {label}
                   </Link>
                 ))}
+                <div className="mt-1 border-t border-border pt-1.5">
+                  <ModeSwitch compact />
+                </div>
               </div>
             )}
           </div>
@@ -380,6 +475,7 @@ export function MobileNav() {
           <Link
             key={href}
             href={href}
+            onClick={onNavClick(href)}
             className={`flex min-w-0 flex-col items-center gap-1 py-2.5 text-[10.5px] font-medium ${
               isActive(href) ? "text-accent" : "text-muted"
             }`}

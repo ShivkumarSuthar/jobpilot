@@ -16,8 +16,11 @@ const CLAUDE_MODELS = [
 
 export const hourLabel = (h: number) => `${((h + 11) % 12) + 1}:00 ${h < 12 ? "AM" : "PM"}`;
 
-export type KeyGroup = "ai" | "sources" | "payments" | "email";
+export type KeyGroup = "ai" | "sources" | "payments" | "email" | "login";
 const KEY_GROUP: Record<string, KeyGroup> = {
+  google_client_id: "login",
+  github_client_id: "login",
+  linkedin_client_id: "login",
   anthropic_key: "ai",
   gemini_key: "ai",
   razorpay_key_id: "payments",
@@ -116,6 +119,36 @@ const KEY_ROWS: {
     fields: [{ name: "inbound_email_secret", placeholder: "Inbound secret", secret: true }],
     tag: { label: "Optional", tone: "neutral" },
   },
+  {
+    title: "Login with Google",
+    help: "Google Cloud Console -> APIs & Services -> Credentials -> Create OAuth client ID (Web application). Authorized redirect URI: https://<your site>/api/auth/oauth/google/callback. Set the consent screen to External and publish it.",
+    link: { href: "https://console.cloud.google.com/apis/credentials", label: "Google Console" },
+    fields: [
+      { name: "google_client_id", placeholder: "Client ID (...apps.googleusercontent.com)" },
+      { name: "google_client_secret", placeholder: "Client secret", secret: true },
+    ],
+    tag: { label: "Free", tone: "good" },
+  },
+  {
+    title: "Login with GitHub",
+    help: "GitHub -> Settings -> Developer settings -> OAuth Apps -> New OAuth App. Homepage: your site. Authorization callback URL: https://<your site>/api/auth/oauth/github/callback.",
+    link: { href: "https://github.com/settings/developers", label: "GitHub OAuth Apps" },
+    fields: [
+      { name: "github_client_id", placeholder: "Client ID" },
+      { name: "github_client_secret", placeholder: "Client secret", secret: true },
+    ],
+    tag: { label: "Free", tone: "good" },
+  },
+  {
+    title: "Login with LinkedIn",
+    help: "LinkedIn Developers -> Create app (needs a LinkedIn company page) -> Products: add \"Sign In with LinkedIn using OpenID Connect\" -> Auth: add the redirect URL https://<your site>/api/auth/oauth/linkedin/callback.",
+    link: { href: "https://www.linkedin.com/developers/apps", label: "LinkedIn Developers" },
+    fields: [
+      { name: "linkedin_client_id", placeholder: "Client ID" },
+      { name: "linkedin_client_secret", placeholder: "Primary client secret", secret: true },
+    ],
+    tag: { label: "Free", tone: "good" },
+  },
 ];
 
 const KEY_TITLES: Record<KeyGroup, string> = {
@@ -123,6 +156,7 @@ const KEY_TITLES: Record<KeyGroup, string> = {
   sources: "Job source keys",
   payments: "Razorpay keys",
   email: "Email secrets",
+  login: "Login with Google, GitHub, LinkedIn",
 };
 
 const KEY_NOTES: Record<KeyGroup, string> = {
@@ -130,6 +164,7 @@ const KEY_NOTES: Record<KeyGroup, string> = {
   sources: "Shared by all users; results are cached and reused, so cost stays flat as users grow.",
   payments: "Used to take payments for coin packs.",
   email: "Used to send email and to receive forwarded job alerts.",
+  login: "A \"Continue with...\" button appears on the login and sign-up pages once both keys of a provider are saved. Only emails the provider has verified are accepted.",
 };
 
 export function PlatformKeys({ group }: { group: KeyGroup }) {
@@ -354,14 +389,14 @@ export function PlatformSettingsCard({ section }: { section: SettingsSection }) 
                   <option value="off">Off — users click &quot;Find jobs now&quot; themselves</option>
                 </select>
               </Labeled>
-              <Labeled label="Time of the daily search" hint="Server time">
+              <Labeled label="Time of the daily search" hint="India time (IST)">
                 <select className={INPUT} value={s.auto_run_hour} onChange={(e) => set("auto_run_hour", Number(e.target.value))}>
                   {Array.from({ length: 24 }, (_, h) => (
                     <option key={h} value={h}>{hourLabel(h)}</option>
                   ))}
                 </select>
               </Labeled>
-              <Labeled label="Users searched at the same time" hint="1-16.">
+              <Labeled label="Users searched at the same time" hint="1-16. Each one uses more server memory; keep 1-2 on a small server.">
                 <input type="number" min={1} max={16} className={INPUT} value={s.auto_run_parallel} onChange={(e) => set("auto_run_parallel", Number(e.target.value))} />
               </Labeled>
             </>

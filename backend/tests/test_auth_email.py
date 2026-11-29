@@ -162,9 +162,9 @@ def test_tick_runs_once_per_day_after_the_hour(env, fake_jobs, monkeypatch):
     signup("u@x.com")
     calls = []
     monkeypatch.setattr(scheduler, "run_pass", lambda force=False: calls.append(1))
-    morning = datetime.now().replace(hour=6, minute=0)
-    assert scheduler.tick(morning) is False                    # before 7:00
-    assert scheduler.tick(morning.replace(hour=7)) is True
+    morning = datetime.now().replace(hour=5, minute=0)
+    assert scheduler.tick(morning) is False                    # before 6:00
+    assert scheduler.tick(morning.replace(hour=6)) is True
     assert scheduler.tick(morning.replace(hour=9)) is False    # already ran today
     assert calls == [1]
 

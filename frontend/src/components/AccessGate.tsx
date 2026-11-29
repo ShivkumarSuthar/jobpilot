@@ -1,9 +1,9 @@
 "use client";
 
 import { MailCheck } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, SWITCHED_KEY } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { primeUserCache, resetUserCache } from "./Nav";
 import { useToast } from "./Toast";
@@ -13,12 +13,29 @@ import { Button, ErrorBox } from "./ui";
    welcome coins. The backend enforces the same step (account.gate): until it's done, other API calls answer 403. */
 export function AccessGate({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const pathname = usePathname();
+  const router = useRouter();
+  // Admin mode: the admin's home is the Admin panel (and their Account). The user app opens with "Open user app".
+  const adminMode = !!user && user.role === "admin" && !user.act_as_user;
+  const userPage = !pathname.startsWith("/admin") && !pathname.startsWith("/account");
+  useEffect(() => {
+    if (adminMode && userPage) router.replace("/admin");
+  }, [adminMode, userPage, router]);
 
+  const toast = useToast();
   async function load() {
     resetUserCache();
     const u = await api.me();
     primeUserCache(u);
     setUser(u);
+    try {
+      if (sessionStorage.getItem(SWITCHED_KEY) === "switched") {
+        sessionStorage.removeItem(SWITCHED_KEY);
+        toast(`Another account logged in on this browser, so the previous one was logged out here. You're now ${u.email}.`);
+      }
+    } catch {
+      /* no storage: no notice */
+    }
   }
 
   useEffect(() => {
@@ -27,6 +44,7 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
 
   if (!user) return <div className="min-h-screen" />;
   if (user.next_step === "verify_email") return <VerifyStep user={user} onDone={load} />;
+  if (adminMode && userPage) return <div className="min-h-screen" />;
   return <>{children}</>;
 }
 

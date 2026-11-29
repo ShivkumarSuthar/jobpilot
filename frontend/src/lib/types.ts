@@ -171,7 +171,7 @@ export interface CoinPack {
 /** One batch of coins with its own expiry. */
 export interface CoinLot {
   id: number;
-  source: "signup" | "purchase" | "admin";
+  source: "signup" | "purchase" | "admin" | "reward";
   coins: number;
   remaining: number;
   expires_at: string;
@@ -232,8 +232,10 @@ export interface User {
   email_verified: boolean;
   /** What must happen before the app opens (backend account.gate). */
   next_step?: "verify_email" | null;
-  /** Coin balance (null for admins, who never pay). */
+  /** Coin balance (null for an admin in admin mode, who never pays). */
   coins?: number | null;
+  /** Admin only: using the user app like a normal user (coins charged). False = admin mode. */
+  act_as_user?: boolean;
 }
 
 export type AiProvider = "gemini" | "claude";
@@ -245,6 +247,8 @@ export interface AppConfig {
     name: string;
     experience_years: number | null;
     min_salary_lpa?: number | null;
+    /** Applications a week the user aims for (Dashboard "This week"); empty = 10. */
+    weekly_goal?: number | null;
     notes?: string;
     /** Referral finder: people from these colleges / companies at a job's company. */
     colleges?: string[];
@@ -348,7 +352,13 @@ export type PlatformKeyName =
   | "razorpay_webhook_secret"
   | "smtp_password"
   | "brevo_api_key"
-  | "inbound_email_secret";
+  | "inbound_email_secret"
+  | "google_client_id"
+  | "google_client_secret"
+  | "github_client_id"
+  | "github_client_secret"
+  | "linkedin_client_id"
+  | "linkedin_client_secret";
 
 export type PlatformKeyStatus = Record<
   PlatformKeyName,

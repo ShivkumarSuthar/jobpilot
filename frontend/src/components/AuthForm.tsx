@@ -3,8 +3,8 @@
 import { Brain, Eye, EyeOff, KeyRound, ShieldCheck, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, type FormEvent } from "react";
-import { api } from "@/lib/api";
+import { useEffect, useState, type FormEvent } from "react";
+import { api, setAccount } from "@/lib/api";
 import { Button, ErrorBox } from "./ui";
 import { resetUserCache } from "@/components/Nav";
 
@@ -30,8 +30,8 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     setLoading(true);
     setError(null);
     try {
-      if (isSignup) await api.signup(name, email, password);
-      else await api.login(email, password);
+      const user = isSignup ? await api.signup(name, email, password) : await api.login(email, password);
+      setAccount(user.id); // other open tabs of a previous account switch at once
       const next = params.get("next");
       // Only allow same-site relative paths to prevent open redirects.
       resetUserCache();
@@ -94,7 +94,9 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             {isSignup ? "Jobs found for you, ranked against your resume." : "Log in to see your matches."}
           </p>
 
-          <form onSubmit={submit} className="mt-8 space-y-4">
+          <OAuthButtons isSignup={isSignup} next={params.get("next")} error={params.get("oauth_error")} />
+
+          <form onSubmit={submit} className="mt-6 space-y-4">
             {isSignup && (
               <Field label="Full name">
                 <input required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="Asha Sharma" />
@@ -187,6 +189,67 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       </div>
     </div>
   );
+}
+
+/* "Continue with Google / GitHub / LinkedIn". Each is a plain link to the backend, which sends the browser to the
+   provider and back (agent/oauth.py). Shows nothing until the admin has set a provider up. */
+function OAuthButtons({ isSignup, next, error }: { isSignup: boolean; next: string | null; error: string | null }) {
+  const [providers, setProviders] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    api.oauthProviders().then((r) => setProviders(r.providers ?? [])).catch(() => setProviders([]));
+  }, []);
+  const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : null;
+  return (
+    <div className="mt-8">
+      {error && <ErrorBox message={error} />}
+      {providers.length > 0 && (
+        <>
+          <div className={`space-y-2.5 ${error ? "mt-4" : ""}`}>
+            {providers.map((p) => (
+              <a
+                key={p.id}
+                href={`/api/auth/oauth/${p.id}/start${safeNext ? `?next=${encodeURIComponent(safeNext)}` : ""}`}
+                className="focus-ring flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-border bg-surface text-sm font-medium transition hover:bg-surface-2"
+              >
+                <ProviderLogo id={p.id} />
+                {isSignup ? "Sign up" : "Continue"} with {p.name}
+              </a>
+            ))}
+          </div>
+          <div className="mt-6 flex items-center gap-3 text-xs text-muted">
+            <span className="h-px flex-1 bg-border" />
+            or with email
+            <span className="h-px flex-1 bg-border" />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ProviderLogo({ id }: { id: string }) {
+  if (id === "google")
+    return (
+      <svg viewBox="0 0 48 48" className="h-[18px] w-[18px]" aria-hidden>
+        <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+        <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+        <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+        <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+      </svg>
+    );
+  if (id === "github")
+    return (
+      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="currentColor" aria-hidden>
+        <path d="M12 .5C5.7.5.5 5.7.5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 23.5 12C23.5 5.7 18.3.5 12 .5z" />
+      </svg>
+    );
+  if (id === "linkedin")
+    return (
+      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" aria-hidden>
+        <path fill="#0A66C2" d="M20.4 20.5h-3.6v-5.6c0-1.3 0-3-1.8-3s-2.1 1.4-2.1 2.9v5.7H9.4V9h3.4v1.6h.1c.5-.9 1.6-1.8 3.4-1.8 3.6 0 4.3 2.4 4.3 5.5v6.2zM5.3 7.4a2.1 2.1 0 1 1 0-4.2 2.1 2.1 0 0 1 0 4.2zM7.1 20.5H3.6V9h3.5v11.5zM22.2 0H1.8C.8 0 0 .8 0 1.7v20.6c0 .9.8 1.7 1.8 1.7h20.4c1 0 1.8-.8 1.8-1.7V1.7C24 .8 23.2 0 22.2 0z" />
+      </svg>
+    );
+  return null;
 }
 
 export const inputCls =

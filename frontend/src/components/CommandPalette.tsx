@@ -19,6 +19,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { ADMIN_TABS, showAdminTab } from "@/lib/adminTabs";
 import { toggleTheme } from "@/lib/theme";
 import type { Job } from "@/lib/types";
 import { ScoreRing } from "./ui";
@@ -38,6 +39,13 @@ const NAV_COMMANDS = [
   { id: "theme", label: "Toggle color theme", hint: "Switch between Light and Dark", href: "__toggle_theme__", icon: Sun },
 ];
 
+/** Admin mode: the Admin sections, the Account, and the switch's destinations (no user pages). */
+const ADMIN_COMMANDS = [
+  ...ADMIN_TABS.map((t) => ({ id: `admin-${t.id}`, label: `Admin: ${t.label}`, hint: "Admin panel", href: `/admin#${t.id}`, icon: t.icon })),
+  { id: "account", label: "Account", hint: "Profile, password, data", href: "/account", icon: Coins },
+  { id: "theme", label: "Toggle color theme", hint: "Switch between Light and Dark", href: "__toggle_theme__", icon: Sun },
+];
+
 /**
  * Global Ctrl+K / Cmd+K quick command & job jump palette.
  */
@@ -46,6 +54,7 @@ export function CommandPalette() {
   const [query, setQuery] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [adminMode, setAdminMode] = useState(false); // an admin not in the user app: Admin sections, no jobs
   const inputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
@@ -73,6 +82,10 @@ export function CommandPalette() {
     setTimeout(() => inputRef.current?.focus(), 20);
     if (!loaded) {
       api
+        .me()
+        .then((u) => setAdminMode(u.role === "admin" && !u.act_as_user))
+        .catch(() => {});
+      api
         .jobs()
         .then((j) => {
           setJobs(j);
@@ -85,19 +98,25 @@ export function CommandPalette() {
   const q = query.trim().toLowerCase();
 
   const matchingNav = useMemo(
-    () => NAV_COMMANDS.filter((c) => !q || `${c.label} ${c.hint}`.toLowerCase().includes(q)),
-    [q],
+    () => (adminMode ? ADMIN_COMMANDS : NAV_COMMANDS).filter((c) => !q || `${c.label} ${c.hint}`.toLowerCase().includes(q)),
+    [q, adminMode],
   );
 
   const matchingJobs = useMemo(() => {
+    if (adminMode) return [];
     if (!q) return jobs.slice(0, 5);
     return jobs.filter((j) => `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)).slice(0, 8);
-  }, [jobs, q]);
+  }, [jobs, q, adminMode]);
 
   function go(href: string) {
     setOpen(false);
     if (href === "__toggle_theme__") {
       toggleTheme();
+      return;
+    }
+    const [path, tab] = href.split("#");
+    if (tab && path === "/admin" && window.location.pathname === "/admin") {
+      showAdminTab(tab as (typeof ADMIN_TABS)[number]["id"]);
       return;
     }
     router.push(href);

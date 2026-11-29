@@ -127,6 +127,65 @@ SOCIAL_SCHEMA = {
 }
 
 
+# ------------------------------------------------------------------ a post for one place, one audience, one reason
+PLATFORMS = {
+    "linkedin_post": ("a LinkedIn post", "120-200 words. The first line is a hook (it shows before 'see more'). Short "
+                      "paragraphs. 2-3 real results with numbers from the resume, the roles and cities wanted, a clear "
+                      "ask, then 3-5 relevant hashtags on the last line.", LINKEDIN_LIMIT),
+    "linkedin_profile": ("a LinkedIn headline and About section", "Write 'Headline:' (at most 220 characters: role, "
+                         "core skills, what the candidate is open to) and 'About:' (150-250 words, first person, "
+                         "what they do, 2-3 results with numbers, the roles they want, how to reach them).", LINKEDIN_LIMIT),
+    "x": ("a post on X (Twitter)", "At most 260 characters. Role, one standout result, what they want, #OpenToWork.", X_LIMIT),
+    "whatsapp": ("a message for WhatsApp or a college/alumni group", "60-110 words, warm and plain, no hashtags, no "
+                 "emoji overload. Who they are, what role they want, where, and one line asking for leads or a "
+                 "referral.", 1500),
+    "recruiter_dm": ("a short LinkedIn message to a recruiter", "At most 550 characters. Start 'Hi [Name],'. Role "
+                     "wanted, the strongest 1-2 facts, notice period if given, and a polite ask to be considered.", 800),
+}
+AUDIENCES = {
+    "recruiters": "recruiters and HR people who fill these roles",
+    "hiring_managers": "engineering or team managers who hire for this role",
+    "network": "the candidate's own network, alumni and ex-colleagues, who could refer them",
+    "startups": "startup founders and early teams",
+}
+GOALS = {
+    "looking": "they are actively looking for their next role",
+    "fresher": "they are a fresher looking for their first job or internship",
+    "switching": "they are switching to a new role or field and want to show how their background fits",
+    "layoff": "they were affected by a layoff; say it once, calmly and without blame, and move to what they offer",
+    "referral": "they want referrals into specific companies or roles",
+    "relocating": "they are moving to a new city and want roles there",
+}
+BRIEF_SCHEMA = {
+    "type": "object",
+    "properties": {"post": _STR, "tips": {"type": "array", "items": _STR}},
+    "required": ["post", "tips"],
+    "additionalProperties": False,
+}
+
+
+def ai_post_for(llm, model: str, cfg: dict, resume: str, platform: str, audience: str, goal: str, note: str = "") -> dict:
+    """One post for one place, written for one audience and one reason, from the resume's facts only.
+    Returns {"post", "tips", "platform"}."""
+    if platform not in PLATFORMS or audience not in AUDIENCES or goal not in GOALS:
+        raise ValueError("unknown option")
+    what, rules, limit = PLATFORMS[platform]
+    roles = ", ".join(cfg.get("search", {}).get("keywords", [])) or "the roles in the resume"
+    system = ("You write authentic, human posts and messages for job seekers in India, in the candidate's own voice. "
+              "Use ONLY facts from the candidate's resume and their note. Never invent numbers, employers, tools, "
+              "titles or achievements. No buzzwords ('passionate', 'synergy', 'rockstar'); at most 2 emojis.")
+    note_line = f"The candidate's note (use it if useful): {note.strip()[:200]}\n" if note.strip() else ""
+    user = (f"Write {what}.\nWho should notice it: {AUDIENCES[audience]}.\nWhy now: {GOALS[goal]}.\n"
+            f"Target roles: {roles}\nPreferred locations: {_places(cfg) or 'India'}\n{note_line}"
+            f"\nRules: {rules}\n\nAlso give 2-3 short tips for this exact post (when or how to post it, what to "
+            f"do after), each one line.\n\n<resume>\n{_clip(resume, MAX_RESUME_CHARS)}\n</resume>")
+    raw = llm.ask(model=model, system=system, user=user, effort="low", max_tokens=2000, schema=BRIEF_SCHEMA)
+    if not isinstance(raw, dict):
+        raise ValueError("Expected an object from the post writer")
+    tips = [str(t).strip()[:200] for t in (raw.get("tips") or []) if str(t).strip()][:3]
+    return {"post": str(raw.get("post") or "").strip()[:limit], "tips": tips, "platform": platform}
+
+
 def ai_posts(llm, model: str, cfg: dict, resume: str) -> dict:
     """Write tailored LinkedIn and X open-to-work posts in-app using only real resume facts."""
     roles = ", ".join(cfg.get("search", {}).get("keywords", [])) or "the roles in the resume"

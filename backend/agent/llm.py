@@ -29,6 +29,21 @@ class LLMError(Exception):
 
 NO_KEY_MSG = "AI isn't set up on this site yet."
 
+# What users see when an AI call fails. Never the provider's own error text (status codes, model names, raw
+# output): the admin gets those under Admin -> Errors instead.
+BUSY_MSG = "Our AI is handling heavy load right now. Please try again in a minute."
+DOWN_MSG = "We couldn't reach our AI service just now. Please try again in a few minutes."
+FAILED_MSG = ("The AI couldn't finish this one. Please try again. "
+              "If it keeps happening, contact support from the Contact page.")
+DECLINED_MSG = "The AI couldn't write this one. Please try again, or edit the text a little and retry."
+
+
+def failed(place: str, exc: BaseException | None = None, *, message: str = "") -> LLMError:
+    """An AI failure the admin should know about (not just a busy moment): record it, give the user FAILED_MSG."""
+    from . import errors  # Admin -> Errors (and an email for a new kind of error)
+    errors.record("ai", place, exc, kind="AIError", message=message)
+    return LLMError(FAILED_MSG)
+
 
 def verify_api_key(api_key: str) -> None:
     """Check a key with a free call (listing models costs no tokens). Raises LLMError if bad."""
@@ -141,25 +156,28 @@ class Claude:
                           message="The Claude key in Admin -> AI & Job sources was rejected. Replace it.")
             raise LLMError("The AI service isn't working right now (its key was rejected). The site admin has been told; please try again later.") from e
         except anthropic.NotFoundError as e:
-            raise LLMError(f"The AI model '{model}' isn't available right now. Please try again later.") from e
+            raise failed("Claude model not found", e, message=f"The model '{model}' was not found. "
+                         "Pick another under Admin -> AI & Job sources.") from e
         except anthropic.RateLimitError as e:
-            raise LLMError("Rate limited by the API. Try again in a minute.") from e
-        except anthropic.APIConnectionError as e:
-            raise LLMError("Network error while calling Claude.") from e
+            raise LLMError(BUSY_MSG) from e
+        except anthropic.APIConnectionError as e:  # includes timeouts
+            raise LLMError(DOWN_MSG) from e
         except anthropic.APIStatusError as e:
-            raise LLMError(f"Claude API error {e.status_code}: {e.message}") from e
+            if e.status_code in (429, 529) or e.status_code >= 500:  # overloaded / provider outage
+                raise LLMError(BUSY_MSG) from e
+            raise failed("Claude API error", e, message=f"Claude API error {e.status_code}: {e.message}") from e
 
         self.cost.add(resp.model, resp.usage)
 
         if resp.stop_reason == "refusal":
-            raise LLMError("Claude declined this request.")
+            raise LLMError(DECLINED_MSG)
         if resp.stop_reason == "max_tokens":
-            raise LLMError("Response was cut off (max_tokens). Increase max_tokens.")
+            raise failed("Claude answer cut off", message=f"Response hit max_tokens={max_tokens} ({model}).")
 
         text = "".join(b.text for b in resp.content if b.type == "text").strip()
         if schema:
             try:
                 return json.loads(text)
             except json.JSONDecodeError as e:
-                raise LLMError(f"Could not parse JSON from model: {text[:200]}") from e
+                raise failed("Claude answer not JSON", e, message=f"Could not parse JSON from {model}: {text[:200]}") from e
         return text

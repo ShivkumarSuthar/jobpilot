@@ -381,6 +381,32 @@
     font-weight: 500;
   }
 
+  /* "Report this problem" under an error */
+  .report {
+    margin-top: 8px;
+    font-weight: 400;
+    text-align: left;
+  }
+
+  .report textarea {
+    width: 100%;
+    box-sizing: border-box;
+    margin-bottom: 6px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    font-size: 12px;
+  }
+
+  .report .row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
   /* job header */
   .job-head {
     display: flex;
@@ -819,3 +845,46 @@
     font-weight: 600;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
   }
+/* Coin balance under the header: balance, today's use, a link to buy more or see the history. */
+.coinbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 12px;
+}
+.coinbar.low {
+  border-color: var(--fg);
+}
+.coinbar.hidden {
+  display: none;
+}
+
+/* Theme buttons in settings (System / Light / Dark) */
+.theme-picker {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  width: fit-content;
+}
+.theme-picker button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 5px 10px;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.theme-picker button[aria-checked="true"] {
+  background: var(--fg);
+  color: var(--on-fg);
+}

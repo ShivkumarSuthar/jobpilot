@@ -2,8 +2,13 @@
 
 Unexpected errors (API requests, agent runs, the daily scheduler, and crashes in users' browsers) are saved,
 grouped by a fingerprint (where + what kind), so one bug that hits 300 times is one row with a count.
-The admin sees them in the admin panel and gets an email for a NEW kind of error (at most one email per
-error per day, and at most MAX_EMAILS_PER_DAY in total), so a broken source doesn't flood the inbox.
+The admin sees them in the admin panel and gets an email at once for a NEW kind of error, with the full log
+(who, which page, the request, the traceback), and again when it keeps happening (10th, 100th, 1000th time).
+Otherwise at most one email per error per day, and at most MAX_EMAILS_PER_DAY in total, so a broken source
+doesn't flood the inbox. Emails go out in the background: the user's request never waits for them.
+
+Each API request sets REQUEST (api.py middleware), so an error recorded anywhere while serving it, even deep in
+the AI or search code, carries who and where.
 
 Never raises: recording an error must not cause another one.
 """
@@ -11,8 +16,11 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import re
+import threading
 import traceback
+from contextvars import ContextVar
 from datetime import datetime, timedelta
 
 from . import db, mailer
@@ -20,7 +28,10 @@ from . import db, mailer
 log = logging.getLogger(__name__)
 
 MAX_DETAIL = 6000
-MAX_EMAILS_PER_DAY = 10
+MAX_EMAILS_PER_DAY = 20
+REPEAT_ALERTS = (10, 100, 1000)  # also email when an error has happened this many times
+# The request being served: {"method", "path", "user_id", "ip", "agent"} (set by api.py; None outside requests)
+REQUEST: ContextVar[dict | None] = ContextVar("applyalter_request", default=None)
 _sent_today: dict[str, int] = {}
 
 # Table: app_errors (created in db.SCHEMA).
@@ -45,9 +56,18 @@ def record(source: str, place: str, exc: BaseException | None = None, *, kind: s
         if exc is not None:
             kind = kind or type(exc).__name__
             message = message or str(exc)
-            detail = detail or "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+            if not detail:
+                detail = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+                if exc.__traceback__ is None:
+                    detail = "Traceback (caller):\n" + "".join(traceback.format_stack()[:-1]) + detail
+        req = REQUEST.get()
+        if req and user_id is None:
+            user_id = req.get("user_id")
         kind, message = (kind or "Error")[:120], _scrub(message or "")[:500]
-        detail = _scrub(detail)[-MAX_DETAIL:]
+        detail = _context(req, user_id) + (detail or "")
+        if len(detail) > MAX_DETAIL:  # keep the head (who/where) and the end of the traceback
+            detail = detail[:800] + "\n...\n" + detail[-(MAX_DETAIL - 805):]
+        detail = _scrub(detail)
         place = re.sub(r"/\d+", "/{id}", place)[:200]
         fp = _fingerprint(source, place, kind, detail)
         now = datetime.now().isoformat(timespec="seconds")
@@ -67,12 +87,37 @@ def record(source: str, place: str, exc: BaseException | None = None, *, kind: s
         log.exception("Could not record an error")
 
 
+def _context(req: dict | None, user_id: int | None) -> str:
+    """The head of every log: when, where (environment), who, and which request."""
+    lines = [f"Time: {datetime.now().isoformat(timespec='seconds')}",
+             f"Environment: {os.getenv('APPLYALTER_ENV') or 'development'}"]
+    if user_id:
+        try:
+            conn = db.connect()
+            try:
+                u = conn.execute("SELECT email, role FROM users WHERE id = ?", (user_id,)).fetchone()
+            finally:
+                conn.close()
+            lines.append(f"User: #{user_id} {u['email']} ({u['role']})" if u else f"User: #{user_id}")
+        except Exception:  # noqa: BLE001
+            lines.append(f"User: #{user_id}")
+    if req:
+        lines.append(f"Request: {req.get('method')} {req.get('path')}")
+        if req.get("ip"):
+            lines.append(f"IP: {req['ip']}")
+        if req.get("agent"):
+            lines.append(f"Browser: {req['agent'][:200]}")
+    return "\n".join(lines) + "\n\n"
+
+
 def _maybe_email(conn, fp: str) -> None:
     row = conn.execute("SELECT * FROM app_errors WHERE fingerprint = ?", (fp,)).fetchone()
     if not row or not mailer.is_configured():
         return
     now = datetime.now()
-    if row["emailed_at"] and datetime.fromisoformat(row["emailed_at"]) > now - timedelta(days=1):
+    # every user report is mailed (api.REPORT_LIMITER and MAX_EMAILS_PER_DAY keep that bounded)
+    repeat = row["count"] in REPEAT_ALERTS or row["source"] == "report"
+    if not repeat and row["emailed_at"] and datetime.fromisoformat(row["emailed_at"]) > now - timedelta(days=1):
         return
     day = now.strftime("%Y-%m-%d")
     if _sent_today.get(day, 0) >= MAX_EMAILS_PER_DAY:
@@ -85,12 +130,29 @@ def _maybe_email(conn, fp: str) -> None:
     _sent_today[day] = _sent_today.get(day, 0) + 1
     conn.execute("UPDATE app_errors SET emailed_at = ? WHERE fingerprint = ?", (now.isoformat(timespec="seconds"), fp))
     conn.commit()
-    body = (f"Something failed on ApplyAlter ({row['source']}).\n\nWhere: {row['place']}\nError: {row['kind']}: "
-            f"{row['message']}\nSeen {row['count']} time(s), last at {row['last_at']}.\n\n"
-            f"Details are in the admin panel: {mailer.app_url()}/admin#errors\n\n"
-            f"You get at most one email per error per day.")
-    for to in admins:
-        mailer.send(to, f"ApplyAlter error: {row['kind']} in {row['place']}"[:150], body)
+    first = row["count"] == 1
+    body = (f"{'A new error' if first else 'An error is still happening'} on ApplyAlter ({row['source']}).\n\n"
+            f"Where: {row['place']}\nError: {row['kind']}: {row['message']}\n"
+            f"Seen {row['count']} time(s), first at {row['first_at']}, last at {row['last_at']}.\n\n"
+            "Users were shown a friendly \"please try again\" message, not this error.\n\n"
+            f"----- Full log -----\n{row['detail'] or '(no traceback)'}\n----- End of log -----\n\n"
+            f"Admin panel: {mailer.app_url()}/admin#errors (press \"Mark fixed\" after the fix)\n"
+            "You get this at once for a new error, again at its 10th, 100th and 1000th time, "
+            "otherwise at most once a day.")
+    subject = f"[ApplyAlter {'NEW' if first else str(row['count']) + 'x'}] {row['kind']} in {row['place']}"[:150]
+
+    def send():  # in the background: the user's request must not wait for the mail server
+        for to in admins:
+            try:
+                mailer.send(to, subject, body)
+            except Exception:  # noqa: BLE001
+                log.exception("Could not email an error alert")
+    _spawn(send)
+
+
+def _spawn(fn) -> None:
+    """Run fn in the background (tests replace this to run it at once)."""
+    threading.Thread(target=fn, daemon=True, name="error-alert").start()
 
 
 def recent(conn, limit: int = 50) -> list[dict]:

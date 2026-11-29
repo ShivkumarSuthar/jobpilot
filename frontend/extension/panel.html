@@ -4,6 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>ApplyAlter</title>
+    <!-- light / dark / system: set by the theme buttons in settings (panel.js applyExtensionTheme) -->
+    <meta name="color-scheme" content="light dark" />
     <link rel="stylesheet" href="panel.css" />
   </head>
   <body>
@@ -25,6 +27,8 @@
       </div>
     </header>
 
+    <div id="coinbar" class="coinbar hidden" aria-live="polite"></div>
+
     <section id="settings-box" class="card settings hidden">
       <label class="field">
         <span>ApplyAlter site address</span>
@@ -34,6 +38,14 @@
         </div>
       </label>
       <p class="hint">Only change this if you use ApplyAlter at a different address.</p>
+      <div class="field">
+        <span>Theme</span>
+        <div id="theme-picker" class="theme-picker" role="radiogroup" aria-label="Theme">
+          <button type="button" role="radio" data-theme="system" aria-checked="true">System</button>
+          <button type="button" role="radio" data-theme="light" aria-checked="false">Light</button>
+          <button type="button" role="radio" data-theme="dark" aria-checked="false">Dark</button>
+        </div>
+      </div>
     </section>
 
     <main id="main">
@@ -51,6 +63,7 @@
         <div class="modal-icon" aria-hidden="true">!</div>
         <h2 id="error-modal-title" class="modal-title">Something went wrong</h2>
         <p id="error-modal-msg" class="modal-msg"></p>
+        <div id="error-modal-report"></div>
         <div class="modal-actions">
           <button id="error-modal-ok" class="pri-btn" type="button">OK</button>
         </div>

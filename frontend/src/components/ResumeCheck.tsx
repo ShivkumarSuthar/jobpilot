@@ -14,13 +14,18 @@ import { Button, Card, ErrorBox, Skeleton } from "./ui";
 export function ResumeCheck({
   refreshKey = 0,
   onResumeUpdated,
+  defaultOpen = false,
+  onScorePage = false,
 }: {
   refreshKey?: number;
   onResumeUpdated?: () => void;
+  defaultOpen?: boolean;
+  /** On the Resume score page: a plain title, no link back to the score. */
+  onScorePage?: boolean;
 }) {
   const [data, setData] = useState<ResumeCheckResult | null>(null);
   const [missing, setMissing] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [review, setReview] = useState<ResumeAiReview | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [applying, setApplying] = useState<string | null>(null);
@@ -94,10 +99,12 @@ export function ResumeCheck({
           <ClipboardCheck className="h-4 w-4" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-semibold">Check &amp; review your resume</span>
+          <span className="block text-[15px] font-semibold">{onScorePage ? "Mistakes in your resume" : "Check & review your resume"}</span>
           <span className="block truncate text-sm text-muted">
             {c
-              ? `${c.passed} of ${c.total} quick checks passed. ${c.passed < c.total ? "See what to fix" : "Looks good"} + AI deep review.`
+              ? onScorePage
+                ? `${c.passed} of ${c.total} quick checks passed. Below: the exact lines to fix, and a detailed AI review.`
+                : `${c.passed} of ${c.total} quick checks passed. ${c.passed < c.total ? "See what to fix" : "Looks good"} + AI deep review.`
               : "Checking..."}
           </span>
         </span>
@@ -108,7 +115,39 @@ export function ResumeCheck({
         <Skeleton className="mt-4 h-40" />
       ) : (
         <div className="mt-4 space-y-5 border-t border-border pt-4">
-          <ul className="space-y-2.5">
+          {onScorePage && (
+            <div className="space-y-3">
+              {/* The fixes are listed above ("What to fix first"): here, only what failed, and the lines behind it */}
+              <div className="flex flex-wrap gap-1.5">
+                {c.items.filter((i) => !i.ok).map((i) => (
+                  <span key={i.id} className="inline-flex items-center gap-1 rounded-full border border-dashed border-foreground px-2.5 py-1 text-xs">
+                    <X className="h-3 w-3" /> {i.text}
+                  </span>
+                ))}
+              </div>
+              {c.examples.weak.length > 0 && (
+                <div>
+                  <p className="text-xs font-medium">Points that start weak (rewrite them with a strong verb):</p>
+                  {c.examples.weak.map((line) => (
+                    <span key={line} className="mt-1 block rounded-lg border-l-2 border-foreground bg-surface-2/70 px-2.5 py-1.5 text-xs">
+                      &ldquo;{line.length > 180 ? `${line.slice(0, 180)}…` : line}&rdquo;
+                    </span>
+                  ))}
+                </div>
+              )}
+              {c.examples.no_numbers.length > 0 && (
+                <div>
+                  <p className="text-xs font-medium">Points without a result or number (add one: users, %, time, money):</p>
+                  {c.examples.no_numbers.map((line) => (
+                    <span key={line} className="mt-1 block rounded-lg border-l-2 border-foreground bg-surface-2/70 px-2.5 py-1.5 text-xs">
+                      &ldquo;{line.length > 180 ? `${line.slice(0, 180)}…` : line}&rdquo;
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          <ul className={onScorePage ? "hidden" : "space-y-2.5"}>
             {c.items.map((i) => (
               <li key={i.id} className="flex items-start gap-2.5 text-sm">
                 <span
@@ -120,18 +159,30 @@ export function ResumeCheck({
                 </span>
                 <span className="min-w-0">
                   <span className={i.ok ? "" : "font-medium"}>{i.text}</span>
-                  {i.fix && <span className="block text-muted">{i.fix}</span>}
+                  {!i.ok && i.fix && <span className="block text-muted">{i.fix}</span>}
+                  {/* The exact lines behind the problem, from the resume itself */}
+                  {!i.ok && (i.id === "weak_starts" ? c.examples.weak : i.id === "numbers" ? c.examples.no_numbers : []).length > 0 && (
+                    <span className="mt-1.5 block space-y-1">
+                      {(i.id === "weak_starts" ? c.examples.weak : c.examples.no_numbers).map((line) => (
+                        <span key={line} className="block rounded-lg border-l-2 border-foreground bg-surface-2/70 px-2.5 py-1.5 text-xs">
+                          &ldquo;{line.length > 180 ? `${line.slice(0, 180)}…` : line}&rdquo;
+                        </span>
+                      ))}
+                    </span>
+                  )}
                 </span>
               </li>
             ))}
           </ul>
 
-          <p className="text-sm">
-            <Link href="/score" className="font-semibold underline">
-              See your market score
-            </Link>{" "}
-            <span className="text-muted">— how your skills compare with recent jobs.</span>
-          </p>
+          {!onScorePage && (
+            <p className="text-sm">
+              <Link href="/score" className="font-semibold underline">
+                See your market score
+              </Link>{" "}
+              <span className="text-muted">— how your skills compare with recent jobs.</span>
+            </p>
+          )}
 
           {/* In-app AI Deep Review */}
           <div className="rounded-2xl border border-border bg-surface-2/40 p-4 sm:p-5 space-y-4">

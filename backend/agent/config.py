@@ -62,7 +62,8 @@ def validate_config(cfg: dict) -> dict:
             if cfg[section].get(k) in (None, "", []):
                 raise ConfigError(f"'{section}.{k}' is required")
 
-    for k, (lo, hi) in {"experience_years": (0, 60), "min_salary_lpa": (0, 1000)}.items():
+    # weekly_goal: applications a week the user aims for (Dashboard "This week"); empty = the default 10.
+    for k, (lo, hi) in {"experience_years": (0, 60), "min_salary_lpa": (0, 1000), "weekly_goal": (1, 100)}.items():
         v = cfg["profile"].get(k)
         if v in (None, ""):
             cfg["profile"][k] = None

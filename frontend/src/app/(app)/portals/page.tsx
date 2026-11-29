@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, ExternalLink, Globe, Plus, RotateCcw, Search } from "lucide-react";
+import { Check, ExternalLink, Plus, Search } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertImport } from "@/components/AlertImport";
@@ -9,14 +9,23 @@ import { buttonClass, Card, Chip, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
 import { ALL_PORTALS, effectiveCoverage, PORTAL_GROUPS, type ActiveFeeds, type Coverage, type Portal } from "@/lib/portals";
 
-/* Every job site in one place: each search opens with the user's keyword and city filled in, and a
-   per-day checklist (this browser only) shows which sites haven't been checked yet today. */
+/* Every job site in one table: which ones ApplyAlter already searches (the default view), and the rest to check
+   by hand, each search opening with the user's role and city filled in. A per-day checklist (this browser only)
+   shows which of those haven't been checked yet today. */
 
 const COVERAGE: Record<Coverage, { label: string; tone: "good" | "neutral" | "bad" }> = {
-  in: { label: "In ApplyAlter", tone: "good" },
-  partly: { label: "Partly in ApplyAlter", tone: "neutral" },
-  no: { label: "Not in ApplyAlter", tone: "bad" },
+  in: { label: "Yes", tone: "good" },
+  partly: { label: "Partly", tone: "neutral" },
+  no: { label: "No: check it yourself", tone: "bad" },
 };
+const ORDER: Record<Coverage, number> = { in: 0, partly: 1, no: 2 };
+
+type Show = "feeds" | "yourself" | "all";
+const SHOW_OPTIONS: { id: Show; label: string; hint: string }[] = [
+  { id: "feeds", label: "Where ApplyAlter gets jobs", hint: "ApplyAlter already searches these every morning for your roles. Nothing to do here, unless you want to look yourself." },
+  { id: "yourself", label: "Check these yourself", hint: "ApplyAlter can't fetch these. Open each one with your search filled in, then tick it off for today." },
+  { id: "all", label: "All", hint: "Every job site worth knowing, in one list." },
+];
 
 const today = () => new Date().toISOString().slice(0, 10);
 const storeKey = () => `portals-checked:${today()}`;
@@ -42,11 +51,12 @@ export default function PortalsPage() {
   const [cities, setCities] = useState<string[]>([]);
   const [kw, setKw] = useState("");
   const [city, setCity] = useState("");
-  const [onlyMissing, setOnlyMissing] = useState(false);
+  const [show, setShow] = useState<Show>("feeds"); // by default: the sites ApplyAlter's own jobs come from
+  const [type, setType] = useState("all");
+  const [nameQuery, setNameQuery] = useState("");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   // Which of ApplyAlter's feeds really run for this user: "In ApplyAlter" only where that's true.
   const [active, setActive] = useState<ActiveFeeds | null>(null);
-  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set([PORTAL_GROUPS[0]?.id]));
 
   useEffect(() => {
     setChecked(loadChecked());
@@ -90,11 +100,26 @@ export default function PortalsPage() {
   const k = kw.trim();
   const c = city.trim();
 
+  // One table: every portal with its type, whether ApplyAlter already brings its jobs in, and a search link.
+  const rows = useMemo(() => {
+    const q = nameQuery.trim().toLowerCase();
+    return PORTAL_GROUPS.flatMap((g) => g.portals.map((p) => ({ p, group: g })))
+      .filter(({ p, group }) => {
+        const cv = cov(p);
+        if (show === "feeds" && cv === "no") return false;
+        if (show === "yourself" && cv === "in") return false;
+        if (type !== "all" && group.id !== type) return false;
+        return !q || p.name.toLowerCase().includes(q);
+      })
+      .sort((a, b) => ORDER[cov(a.p)] - ORDER[cov(b.p)]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [show, type, nameQuery, active]);
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Job portals"
-        subtitle="Every place jobs get posted. ApplyAlter can't fetch all of them, so check the rest here."
+        subtitle="Where jobs get posted, and which of them ApplyAlter already searches for you."
         actions={
           <Link href="/jobs?add=1" className={buttonClass("primary", "sm")}>
             <Plus className="h-4 w-4" /> Found one? Add it
@@ -102,19 +127,11 @@ export default function PortalsPage() {
         }
       />
 
-      <AlertImport />
-
       <Card>
-        <div className="grid gap-3 sm:grid-cols-[1fr_1fr]">
+        <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
-            <span className="mb-1.5 block text-xs font-medium text-muted">Search for</span>
-            <input
-              value={kw}
-              onChange={(e) => setKw(e.target.value)}
-              placeholder="e.g. react developer"
-              className={inputCls}
-              list="portal-kw"
-            />
+            <span className="mb-1.5 block text-xs font-medium text-muted">Search portals for (role)</span>
+            <input value={kw} onChange={(e) => setKw(e.target.value)} placeholder="e.g. react developer" className={inputCls} list="portal-kw" />
             <datalist id="portal-kw">
               {keywords.map((x) => (
                 <option key={x} value={x} />
@@ -122,14 +139,8 @@ export default function PortalsPage() {
             </datalist>
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-xs font-medium text-muted">City (leave empty for anywhere)</span>
-            <input
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              placeholder="e.g. Bangalore"
-              className={inputCls}
-              list="portal-city"
-            />
+            <span className="mb-1.5 block text-xs font-medium text-muted">City (empty = anywhere)</span>
+            <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Bangalore" className={inputCls} list="portal-city" />
             <datalist id="portal-city">
               {cities.map((x) => (
                 <option key={x} value={x} />
@@ -155,94 +166,142 @@ export default function PortalsPage() {
             </QuickChip>
           </div>
         )}
+      </Card>
 
-        <div className="mt-5 flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 sm:flex-1">
-            <p className="text-sm font-medium">
-              Checked today: {done} of {mustCheck.length}
-              <span className="font-normal text-muted"> sites ApplyAlter doesn&apos;t fully cover</span>
-            </p>
-            <div className="mt-2 h-1.5 max-w-sm overflow-hidden rounded-full bg-surface-2">
-              <div
-                className="h-full rounded-full bg-foreground transition-all"
-                style={{ width: `${mustCheck.length ? (done / mustCheck.length) * 100 : 0}%` }}
-              />
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={onlyMissing}
-                onChange={(e) => setOnlyMissing(e.target.checked)}
-                className="h-4 w-4 accent-current"
-              />
-              Hide sites already in ApplyAlter
-            </label>
-            {checked.size > 0 && (
+      <Card padded={false}>
+        {/* filters */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-border p-4 sm:px-5">
+          <div className="flex rounded-xl border border-border p-1 text-xs font-medium">
+            {SHOW_OPTIONS.map((o) => (
               <button
-                onClick={() => (setChecked(new Set()), saveChecked(new Set()))}
-                className={buttonClass("ghost", "sm")}
+                key={o.id}
+                type="button"
+                onClick={() => setShow(o.id)}
+                className={`rounded-lg px-2.5 py-1.5 transition ${show === o.id ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
               >
-                <RotateCcw className="h-3.5 w-3.5" /> Reset
+                {o.label}
+              </button>
+            ))}
+          </div>
+          <select
+            value={type}
+            onChange={(e) => setType(e.target.value)}
+            className="focus-ring h-9 rounded-xl border border-border bg-background px-3 text-sm"
+            aria-label="Type of site"
+          >
+            <option value="all">All types</option>
+            {PORTAL_GROUPS.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.title}
+              </option>
+            ))}
+          </select>
+          <div className="relative min-w-[160px] flex-1 sm:max-w-[220px]">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+            <input
+              value={nameQuery}
+              onChange={(e) => setNameQuery(e.target.value)}
+              placeholder="Find a portal"
+              className="focus-ring h-9 w-full rounded-xl border border-border bg-background pr-3 pl-8 text-sm"
+            />
+          </div>
+          <span className="ml-auto text-xs text-muted">
+            Checked today: <b className="text-foreground">{done}</b> of {mustCheck.length} to check yourself
+            {checked.size > 0 && (
+              <button onClick={() => (setChecked(new Set()), saveChecked(new Set()))} className="ml-2 underline">
+                reset
               </button>
             )}
-          </div>
+          </span>
+        </div>
+        <p className="border-b border-border px-4 py-2.5 text-xs text-muted sm:px-5">{SHOW_OPTIONS.find((o) => o.id === show)?.hint}</p>
+
+        {/* table */}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead>
+              <tr className="text-left text-xs text-muted">
+                <th className="w-10 px-4 py-2.5 font-medium sm:px-5" aria-label="Checked today" />
+                <th className="py-2.5 pr-3 font-medium">Portal</th>
+                <th className="py-2.5 pr-3 font-medium">Type</th>
+                <th className="py-2.5 pr-3 font-medium">In ApplyAlter</th>
+                <th className="px-4 py-2.5 text-right font-medium sm:px-5">Search</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-sm text-muted">
+                    No portals match these filters.
+                  </td>
+                </tr>
+              ) : (
+                rows.map(({ p, group }) => {
+                  const cv = cov(p);
+                  const canSearch = !!(p.search && k);
+                  const href = canSearch ? p.search!(k, c) : p.home;
+                  const done_ = checked.has(p.id);
+                  const why =
+                    cv !== p.coverage
+                      ? p.coverage === "partly"
+                        ? "Comes in through Google Jobs, which isn't switched on for this site right now."
+                        : "Not switched on for this site right now."
+                      : p.note;
+                  return (
+                    <tr key={p.id} className="border-t border-border align-top">
+                      <td className="px-4 py-3 sm:px-5">
+                        {cv !== "in" && (
+                          <input
+                            type="checkbox"
+                            checked={done_}
+                            onChange={(e) => mark(p.id, e.target.checked)}
+                            className="mt-0.5 h-4 w-4 accent-current"
+                            aria-label={`Checked ${p.name} today`}
+                          />
+                        )}
+                      </td>
+                      <td className="py-3 pr-3">
+                        <span className={`font-semibold ${done_ ? "text-muted line-through" : ""}`}>{p.name}</span>
+                        <span className="mt-0.5 block max-w-md text-xs text-muted">{why}</span>
+                      </td>
+                      <td className="py-3 pr-3 text-xs text-muted">{group.title}</td>
+                      <td className="py-3 pr-3">
+                        <Chip tone={COVERAGE[cv].tone}>{COVERAGE[cv].label}</Chip>
+                      </td>
+                      <td className="px-4 py-3 text-right sm:px-5">
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => cv !== "in" && mark(p.id, true)}
+                          className={buttonClass(cv === "no" ? "primary" : "secondary", "sm")}
+                        >
+                          {canSearch ? <Search className="h-3.5 w-3.5" /> : <ExternalLink className="h-3.5 w-3.5" />}
+                          {canSearch ? "Search" : "Open"}
+                          {done_ && <Check className="h-3.5 w-3.5" />}
+                        </a>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       </Card>
 
-      {PORTAL_GROUPS.map((g) => {
-        const list = onlyMissing ? g.portals.filter((p) => cov(p) !== "in") : g.portals;
-        if (!list.length) return null;
-        return (
-          <Card key={g.id} padded={false}>
-            <button
-              type="button"
-              aria-expanded={openGroups.has(g.id)}
-              onClick={() =>
-                setOpenGroups((o) => {
-                  const n = new Set(o);
-                  if (n.has(g.id)) n.delete(g.id);
-                  else n.add(g.id);
-                  return n;
-                })
-              }
-              className="focus-ring flex w-full items-center gap-3 rounded-2xl p-5 text-left hover:bg-surface-2/50 sm:px-6"
-            >
-              <Globe className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[15px] font-semibold">{g.title}</span>
-                <span className="block text-sm text-muted">{g.hint}</span>
-              </span>
-              <span className="shrink-0 text-right text-xs text-muted">
-                <b className="block text-sm text-foreground">
-                  {list.filter((p) => cov(p) !== "in").length}/{list.length}
-                </b>
-                to check
-              </span>
-              <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition ${openGroups.has(g.id) ? "rotate-180" : ""}`} />
-            </button>
-            {openGroups.has(g.id) && (
-            <ul className="divide-y divide-border border-t border-border px-5 sm:px-6">
-              {list.map((p) => (
-                <PortalRow
-                  key={p.id}
-                  p={p}
-                  coverage={cov(p)}
-                  kw={k}
-                  city={c}
-                  checked={checked.has(p.id)}
-                  onCheck={(on) => mark(p.id, on)}
-                />
-              ))}
-            </ul>
-            )}
-          </Card>
-        );
-      })}
+      <details className="card px-5 py-4">
+        <summary className="cursor-pointer text-[15px] font-semibold">
+          Get job-alert emails into ApplyAlter{" "}
+          <span className="text-sm font-normal text-muted">(Naukri, LinkedIn, Indeed alerts)</span>
+        </summary>
+        <div className="mt-4">
+          <AlertImport />
+        </div>
+      </details>
 
       <p className="text-xs text-muted">
-        The checklist resets every day and is saved only in this browser. Links open the sites themselves;
+        &quot;Checked today&quot; resets every day and is saved only in this browser. Links open the sites themselves;
         ApplyAlter doesn&apos;t log in to them or copy their listings.
       </p>
     </div>
@@ -259,60 +318,5 @@ function QuickChip({ active, onClick, children }: { active: boolean; onClick: ()
     >
       {children}
     </button>
-  );
-}
-
-function PortalRow({
-  p,
-  coverage,
-  kw,
-  city,
-  checked,
-  onCheck,
-}: {
-  p: Portal;
-  coverage: Coverage;
-  kw: string;
-  city: string;
-  checked: boolean;
-  onCheck: (on: boolean) => void;
-}) {
-  const canSearch = !!(p.search && kw);
-  const href = canSearch ? p.search!(kw, city) : p.home;
-  const cov = COVERAGE[coverage];
-  return (
-    <li className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center">
-      <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
-        <input
-          type="checkbox"
-          checked={checked}
-          onChange={(e) => onCheck(e.target.checked)}
-          className="mt-1 h-4 w-4 shrink-0 accent-current"
-          aria-label={`Checked ${p.name} today`}
-        />
-        <span className="min-w-0">
-          <span className="flex flex-wrap items-center gap-2">
-            <span className={`text-sm font-semibold ${checked ? "text-muted line-through" : ""}`}>{p.name}</span>
-            <Chip tone={cov.tone}>{cov.label}</Chip>
-          </span>
-          <span className="mt-0.5 block text-sm text-muted">
-            {coverage !== p.coverage
-              ? `${p.coverage === "partly" ? "Its jobs reach ApplyAlter only through Google Jobs, which isn't running on this site right now" : "Not running on this site right now"}, so check it yourself.`
-              : p.note}
-          </span>
-        </span>
-      </label>
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={() => onCheck(true)}
-        className={`${buttonClass(coverage === "no" ? "primary" : "secondary", "sm")} shrink-0 self-start sm:self-center`}
-      >
-        {canSearch ? <Search className="h-3.5 w-3.5" /> : <ExternalLink className="h-3.5 w-3.5" />}
-        {canSearch ? "Search" : "Open"}
-        {checked && <Check className="h-3.5 w-3.5" />}
-      </a>
-    </li>
   );
 }

@@ -1,6 +1,6 @@
 """Daily automatic run: every morning, search jobs for every active user and email new matches.
 
-- Runs inside the web server (a background thread), once per day at the admin's chosen hour.
+- Runs inside the web server (a background thread), once per day at the admin's chosen hour (India time, IST).
 - With several server processes, a database "claim" makes sure only one of them runs it.
 - Users are run one after another, so the shared job pool makes every user after the first fast.
 - AI scoring is used when the user's AI is available and the daily limit allows it; otherwise
@@ -17,7 +17,7 @@ import os
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from . import account, coins, db, errors, followup, mailer, platform_settings, runs
 from .config import search_ready
@@ -25,6 +25,8 @@ from .config import search_ready
 log = logging.getLogger(__name__)
 
 CLAIM_KEY = "auto_run:last_date"
+# The daily hour is India time whatever the server's clock is (Render runs on UTC: 7 there was 12:30 PM IST).
+IST = timezone(timedelta(hours=5, minutes=30), "IST")
 CHECK_EVERY_SECONDS = 60
 INACTIVE_DAYS = 14
 DIGEST_MAX_JOBS = 8
@@ -104,7 +106,7 @@ You can turn off these emails or the daily search in Settings.
 """)
 
 
-PARALLEL_USERS = 4  # users searched at the same time (default; admin setting "auto_run_parallel")
+PARALLEL_USERS = 2  # users searched at the same time (default; admin setting "auto_run_parallel")
 
 
 def _run_one(uid: int, force: bool, report: PassReport, lock: threading.Lock) -> None:
@@ -171,8 +173,8 @@ def run_pass(force: bool = False) -> PassReport | None:
 
 
 def tick(now: datetime | None = None) -> bool:
-    """Run today's pass if it's time and nobody ran it yet. True if this call ran it."""
-    now = now or datetime.now()
+    """Run today's pass if it's time (IST) and nobody ran it yet. True if this call ran it."""
+    now = now or datetime.now(IST)
     conn = db.connect()
     try:
         s = platform_settings.settings(conn)

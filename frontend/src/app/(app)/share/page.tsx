@@ -9,8 +9,30 @@ import { Button, Card, ErrorBox, PageHeader, SectionTitle, Skeleton } from "@/co
 import { api } from "@/lib/api";
 import type { SocialPosts } from "@/lib/types";
 
-/* "Get found": an open-to-work post so recruiters come to you. Built from the user's own facts (free),
-   with optional one-click AI polish right inside ApplyAlter. Posting itself happens on LinkedIn / X. */
+/* "Get found": first ask where the post goes, who should notice it and why, then write it for exactly that
+   (AI, from the resume's facts only). Free LinkedIn / X templates stay below. Posting happens on the site itself. */
+
+const WHERE = [
+  { id: "linkedin_post", label: "LinkedIn post", share: "linkedin" as const },
+  { id: "linkedin_profile", label: "LinkedIn headline + About", share: null },
+  { id: "x", label: "X (Twitter)", share: "x" as const },
+  { id: "whatsapp", label: "WhatsApp / college group", share: null },
+  { id: "recruiter_dm", label: "Message to a recruiter", share: null },
+];
+const WHO = [
+  { id: "recruiters", label: "Recruiters & HR" },
+  { id: "hiring_managers", label: "Hiring managers" },
+  { id: "network", label: "My network & alumni" },
+  { id: "startups", label: "Startup founders" },
+];
+const WHY = [
+  { id: "looking", label: "Actively looking" },
+  { id: "fresher", label: "Fresher, first job" },
+  { id: "switching", label: "Switching roles" },
+  { id: "layoff", label: "After a layoff" },
+  { id: "referral", label: "Want referrals" },
+  { id: "relocating", label: "Moving city" },
+];
 
 const LINKEDIN_LIMIT = 3000;
 const X_LIMIT = 280;
@@ -23,6 +45,28 @@ export default function SharePage() {
   const [li, setLi] = useState("");
   const [x, setX] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
+  const [where, setWhere] = useState("linkedin_post");
+  const [who, setWho] = useState("recruiters");
+  const [why, setWhy] = useState("looking");
+  const [note, setNote] = useState("");
+  const [written, setWritten] = useState<{ post: string; tips: string[]; platform: string } | null>(null);
+  const [writing, setWriting] = useState(false);
+  const [writeError, setWriteError] = useState<string | null>(null);
+
+  async function write() {
+    setWriting(true);
+    setWriteError(null);
+    try {
+      const r = await api.writePost({ platform: where, audience: who, goal: why, note });
+      setWritten(r);
+    } catch (e) {
+      // not enough coins opens the coins popup (api.ts)
+      if (!(e instanceof Error && "status" in e && (e as { status: number }).status === 402))
+        setWriteError(e instanceof Error ? e.message : "Couldn't write it");
+    } finally {
+      setWriting(false);
+    }
+  }
   const toast = useToast();
 
   useEffect(() => {
@@ -50,16 +94,45 @@ export default function SharePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Get found by recruiters"
-        subtitle="Recruiters search LinkedIn every day. Tell them you're looking: a short, honest post brings messages to you."
-        actions={
-          data && (
-            <Button variant="primary" size="sm" loading={aiBusy} onClick={rewriteWithAi}>
-              <Sparkles className="h-4 w-4" /> Rewrite with AI
-            </Button>
-          )
-        }
+        title="Get found"
+        subtitle="Tell the right people you're looking. Pick where it goes, who should see it and why: we write it from your resume."
       />
+
+      <Card>
+        <div className="space-y-5">
+          <Choice step={1} title="Where will you post it?" options={WHERE} value={where} onChange={(v) => (setWhere(v), setWritten(null))} />
+          <Choice step={2} title="Who should notice it?" options={WHO} value={who} onChange={(v) => (setWho(v), setWritten(null))} />
+          <Choice step={3} title="Why now?" options={WHY} value={why} onChange={(v) => (setWhy(v), setWritten(null))} />
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium">
+              Anything to mention? <span className="font-normal text-muted">optional</span>
+            </span>
+            <input
+              value={note}
+              maxLength={200}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="e.g. 30 days notice, can join immediately, open to Pune or Bangalore"
+              className="focus-ring h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
+            />
+          </label>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="primary" loading={writing} onClick={write}>
+              {!writing && <Sparkles className="h-4 w-4" />} {written ? "Write it again" : "Write it"}
+            </Button>
+            <span className="text-xs text-muted">Uses AI (coins), only facts from your resume. You can edit everything.</span>
+          </div>
+          <ErrorBox message={writeError} />
+        </div>
+      </Card>
+
+      {written && (
+        <WrittenPost
+          key={written.post}
+          initial={written.post}
+          tips={written.tips}
+          where={WHERE.find((w) => w.id === written.platform) ?? WHERE[0]}
+        />
+      )}
       {error && (
         <Card>
           <ErrorBox message={error} />
@@ -86,6 +159,16 @@ export default function SharePage() {
             </Card>
           )}
 
+          <details className="rounded-2xl border border-border">
+            <summary className="cursor-pointer px-5 py-3.5 text-sm font-medium">
+              Free templates (no AI): a LinkedIn and an X post built from your resume
+            </summary>
+            <div className="space-y-4 border-t border-border p-4">
+              <div className="flex justify-end">
+                <Button size="sm" variant="secondary" loading={aiBusy} onClick={rewriteWithAi}>
+                  <Sparkles className="h-3.5 w-3.5" /> Rewrite both with AI
+                </Button>
+              </div>
           <PostCard
             title="LinkedIn post"
             hint="Written only from your resume and settings. Edit anything, then post it from your own account."
@@ -106,6 +189,8 @@ export default function SharePage() {
             share={xShare}
             network="X"
           />
+            </div>
+          </details>
 
           <details className="rounded-2xl border border-border">
             <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-3.5 text-xs font-medium text-muted hover:text-foreground">
@@ -216,6 +301,118 @@ function PostCard({
           {text.length}/{limit}
         </span>
       </div>
+    </Card>
+  );
+}
+
+function Choice({
+  step,
+  title,
+  options,
+  value,
+  onChange,
+}: {
+  step: number;
+  title: string;
+  options: { id: string; label: string }[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <div>
+      <p className="mb-2 flex items-center gap-2 text-sm font-medium">
+        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-foreground text-[11px] font-semibold text-background">{step}</span>
+        {title}
+      </p>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={title}>
+        {options.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={value === o.id}
+            onClick={() => onChange(o.id)}
+            className={`focus-ring rounded-full border px-3.5 py-1.5 text-sm transition ${
+              value === o.id ? "border-foreground bg-foreground text-background" : "border-border text-muted hover:border-foreground/40 hover:text-foreground"
+            }`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* The written post: edit it, copy it, open the site with it (LinkedIn / X), and the tips for it. */
+function WrittenPost({
+  initial,
+  tips,
+  where,
+}: {
+  initial: string;
+  tips: string[];
+  where: { id: string; label: string; share: "linkedin" | "x" | null };
+}) {
+  const [text, setText] = useState(initial);
+  if (where.share) {
+    return (
+      <>
+        <PostCard
+          title={`Your ${where.label}`}
+          hint="Edit anything, then post it from your own account."
+          text={text}
+          setText={setText}
+          limit={where.share === "x" ? X_LIMIT : LINKEDIN_LIMIT}
+          rows={where.share === "x" ? 4 : 12}
+          share={where.share === "x" ? xShare : linkedinShare}
+          network={where.share === "x" ? "X" : "LinkedIn"}
+        />
+        <Tips tips={tips} />
+      </>
+    );
+  }
+  return (
+    <>
+      <CopyCard title={`Your ${where.label}`} text={text} setText={setText} />
+      <Tips tips={tips} />
+    </>
+  );
+}
+
+function CopyCard({ title, text, setText }: { title: string; text: string; setText: (t: string) => void }) {
+  const toast = useToast();
+  return (
+    <Card>
+      <SectionTitle icon={<Megaphone className="h-4 w-4" />}>{title}</SectionTitle>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={10}
+        className="focus-ring w-full rounded-xl border border-border bg-background p-3 text-sm leading-relaxed"
+        aria-label={title}
+      />
+      <Button
+        className="mt-2"
+        variant="primary"
+        onClick={() => navigator.clipboard.writeText(text).then(() => toast("Copied"), () => toast("Couldn't copy", "error"))}
+      >
+        <Copy className="h-4 w-4" /> Copy
+      </Button>
+    </Card>
+  );
+}
+
+function Tips({ tips }: { tips: string[] }) {
+  if (!tips.length) return null;
+  return (
+    <Card>
+      <SectionTitle icon={<Lightbulb className="h-4 w-4" />}>Make this one work</SectionTitle>
+      <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted">
+        {tips.map((t) => (
+          <li key={t}>{t}</li>
+        ))}
+      </ul>
     </Card>
   );
 }

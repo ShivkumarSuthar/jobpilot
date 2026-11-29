@@ -3,6 +3,7 @@
 import { RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useEffect } from "react";
+import { ReportProblem } from "@/components/ReportProblem";
 import { buttonClass } from "@/components/ui";
 import { reportError } from "@/lib/reportError";
 
@@ -19,9 +20,12 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
         <button onClick={reset} className={buttonClass("primary")}>
           <RotateCcw className="h-4 w-4" /> Try again
         </button>
-        <Link href="/" className={buttonClass("secondary")}>
+        <Link href="/dashboard" className={buttonClass("secondary")}>
           Dashboard
         </Link>
+      </div>
+      <div className="mt-6">
+        <ReportProblem message={`Page crashed: ${error.message}`.slice(0, 500)} />
       </div>
     </div>
   );

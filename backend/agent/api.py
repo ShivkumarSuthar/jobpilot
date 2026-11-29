@@ -21,20 +21,20 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Literal
 
-from dotenv import load_dotenv
-from fastapi.responses import JSONResponse
+from urllib.parse import urlencode
+
+from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from . import account, admin_api, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_public, runs, scheduler, security, trust
+from . import account, admin_api, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_public, runs, scheduler, security, trust
 from .account import AccountError
 from .config import ConfigError, search_ready
 from .deps import COOKIE, current_user, get_conn
 from .llm import LLMError, verify_api_key  # noqa: F401  (admin_api validates platform keys through api.*)
 from .providers import BUDGET_MSG, choose, gemini_models, make_ai, no_key_message, over_budget  # noqa: F401
 from .dedupe import Seen
-from .paths import BASE_DIR
 from .prefilter import skill_matches
 from .scorer import build_system_prompt, score_job
 from .sources import Job
@@ -49,12 +49,16 @@ from .writer import (
     write_hr_email,
 )
 
-load_dotenv(BASE_DIR / ".env")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("api")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    from . import APP_ENV
+    where = "Postgres (DATABASE_URL)" if db.DATABASE_URL else f"SQLite file {db.DB_PATH}"
+    log.info("ApplyAlter backend: environment=%s, database=%s", APP_ENV, where)
+    if APP_ENV != "production" and db.DATABASE_URL:
+        log.warning("Environment %s is using a Postgres DATABASE_URL: make sure it isn't the live database.", APP_ENV)
     scheduler.start()  # daily automatic run (no-op when APPLYALTER_SCHEDULER=off)
     yield
 
@@ -64,13 +68,40 @@ app.include_router(admin_api.router)
 app.include_router(routes_public.router)
 
 
+def _request_info(request: Request) -> dict:
+    """Who and where, for error logs (errors.REQUEST). Never the request body or cookies."""
+    session = security.read_session(request.cookies.get(COOKIE) or "")
+    query = f"?{request.url.query}" if request.url.query else ""
+    return {"method": request.method, "path": request.url.path + query,
+            "user_id": session[0] if session else None, "ip": _client(request),
+            "agent": request.headers.get("user-agent", "")}
+
+
+@app.middleware("http")
+async def remember_request(request: Request, call_next):
+    """Errors recorded while serving this request (AI, search, anything) say which user and which page."""
+    token = errors.REQUEST.set(_request_info(request))
+    try:
+        return await call_next(request)
+    finally:
+        errors.REQUEST.reset(token)
+
+
 @app.exception_handler(Exception)
 async def unexpected_error(request: Request, exc: Exception):
     """A bug, not a user mistake: record it for the admin and give the user a calm message."""
     route = request.scope.get("route")
     place = f"{request.method} {getattr(route, 'path', request.url.path)}"
     log.exception("Unhandled error in %s", place)
-    await run_in_threadpool(errors.record, "api", place, exc)  # a database write and maybe an email: off the loop
+    info = _request_info(request)  # this handler runs outside the middleware above, so set it again
+
+    def record():
+        token = errors.REQUEST.set(info)
+        try:
+            errors.record("api", place, exc)
+        finally:
+            errors.REQUEST.reset(token)
+    await run_in_threadpool(record)  # a database write: off the loop
     return JSONResponse(status_code=500, content={"detail": "Something went wrong on our side. It has been reported; "
                                                             "please try again in a moment."})
 
@@ -119,6 +150,32 @@ def cron_daily(request: Request):
 
 
 CLIENT_ERRORS: dict[str, list[float]] = {}
+
+
+class ProblemReport(BaseModel):
+    message: str = Field(default="", max_length=500)   # what the user saw
+    page: str = Field(default="", max_length=300)
+    note: str = Field(default="", max_length=1000)     # what they were doing (optional)
+
+
+
+@app.post("/api/report-problem")
+def report_problem(body: ProblemReport, request: Request, conn=Depends(get_conn)):
+    """"Report this problem" on an error message. The admin gets it at once (with who/where, errors.REQUEST).
+    A logged-in user whose problem the server really recorded gets bonus coins (coins.give_report_reward)."""
+    ip = _client(request)
+    REPORT_LIMITER.check(ip)
+    REPORT_LIMITER.fail(ip)  # counts every report
+    session = security.read_session(request.cookies.get(COOKIE) or "")
+    uid = session[0] if session else None
+    page = re.sub(r"/\d+", "/{id}", (body.page or "unknown page").split("?")[0])[:200]
+    errors.record("report", f"User report: {page}", kind="UserReport", message=body.message or "(no message)",
+                  detail=f"What the user wrote: {body.note.strip() or '(nothing)'}\n", user_id=uid)
+    reward = 0
+    u = db.user_by_id(conn, uid) if uid else None
+    if u and not u["disabled"] and not (u["role"] == "admin" and not u["act_as_user"]):
+        reward = coins.give_report_reward(conn, uid)
+    return {"ok": True, "coins": reward}
 
 
 class ClientError(BaseModel):
@@ -194,6 +251,9 @@ IP_LIMITER = LoginLimiter(max_fails=30, message="Too many failed logins from you
 EMAIL_LIMITER = LoginLimiter(window=3600, max_fails=3, message="Too many emails requested. Try again in an hour.")
 # New accounts per visitor address: stops bots from mass-creating accounts (each one sends a verification email).
 SIGNUP_LIMITER = LoginLimiter(window=3600, max_fails=5, message="Too many new accounts from your network. Try again in an hour.")
+# "Report this problem": 10 an hour per address is plenty for a person, too few to flood the admin.
+REPORT_LIMITER = LoginLimiter(window=3600, max_fails=10, message="Thanks, we already have your reports. "
+                                                                   "Please try again in a little while.")
 
 
 # ================================================================== auth routes
@@ -212,11 +272,16 @@ def _me(conn, uid: int) -> dict:
     u = db.user_by_id(conn, uid)
     # next_step: what the user must do before the app opens ("verify_email"), or None
     step = account.gate(conn, u)
-    if step is None and u["role"] != "admin":
+    coin_free = u["role"] == "admin" and not u["act_as_user"]
+    if step is None and not coin_free:
         coins.ensure_signup(conn, uid)  # the welcome coins, once the account may use AI
     return {"id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"],
             "email_verified": bool(u["email_verified"]), "next_step": step,
-            "coins": None if u["role"] == "admin" else coins.balance(conn, uid)}
+            "act_as_user": bool(u["act_as_user"]) if u["role"] == "admin" else False,
+            "coins": None if coin_free else coins.balance(conn, uid),
+            # for the extension: what each AI button costs, and today's spend
+            "coin_rates": None if coin_free else coins.config(conn)["rates"],
+            "coins_spent_today": None if coin_free else coins.spent_today(conn, uid)}
 
 
 @app.post("/api/auth/signup")
@@ -284,6 +349,73 @@ def login(body: LoginBody, request: Request, response: Response, conn=Depends(ge
 def logout(response: Response):
     response.delete_cookie(COOKIE, path="/")
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ Continue with Google / GitHub / LinkedIn
+def _site(request: Request) -> str:
+    """The site address the browser uses (the redirect URL registered with the provider must match exactly).
+    The admin's site address when set; else (a local install) the host the request came through."""
+    if configured := mailer.configured_app_url():
+        return configured
+    peer = request.client.host if request.client else ""
+    host = (request.headers.get("x-forwarded-host") if _is_local(peer) else None) or request.headers.get("host", "")
+    proto = (request.headers.get("x-forwarded-proto") if _is_local(peer) else None) or request.url.scheme
+    return f"{proto.split(',')[0].strip()}://{host.split(',')[0].strip()}"
+
+
+def _oauth_fail(message: str) -> RedirectResponse:
+    resp = RedirectResponse(f"/login?{urlencode({'oauth_error': message[:200]})}", status_code=303)
+    resp.delete_cookie(oauth.STATE_COOKIE, path="/api/auth/oauth")
+    return resp
+
+
+@app.get("/api/auth/oauth/providers")
+def oauth_providers(conn=Depends(get_conn)):
+    """The login buttons to show (only providers the admin set up)."""
+    return {"providers": oauth.enabled(conn)}
+
+
+@app.get("/api/auth/oauth/{provider}/start")
+def oauth_start(provider: str, request: Request, next: str = Query("/dashboard", max_length=300),
+                conn=Depends(get_conn)):
+    if provider not in oauth.PROVIDERS or not all(oauth.credentials(conn, provider)):
+        return _oauth_fail("That sign-in option isn't available.")
+    state, nonce = oauth.make_state(provider, oauth.safe_next(next))
+    resp = RedirectResponse(oauth.authorize_url(conn, provider, _site(request), state), status_code=303)
+    resp.set_cookie(oauth.STATE_COOKIE, nonce, max_age=oauth.STATE_MINUTES * 60, httponly=True,
+                    samesite="lax", secure=_cookie_secure(), path="/api/auth/oauth")
+    return resp
+
+
+@app.get("/api/auth/oauth/{provider}/callback")
+def oauth_callback(provider: str, request: Request, code: str = Query("", max_length=2000),
+                   state: str = Query("", max_length=2000), error: str = Query("", max_length=200),
+                   conn=Depends(get_conn)):
+    if provider not in oauth.PROVIDERS:
+        return _oauth_fail("That sign-in option isn't available.")
+    if error or not code:  # the person pressed Cancel on the provider's page
+        return _oauth_fail(f"{oauth.PROVIDERS[provider].name} sign-in was cancelled.")
+    ip = _client(request)
+    try:
+        next_path = oauth.read_state(state, request.cookies.get(oauth.STATE_COOKIE), provider)
+        email, name = oauth.profile(conn, provider, code, _site(request))
+        if not db.user_by_email(conn, email):
+            SIGNUP_LIMITER.check(ip)
+        uid, is_new = account.oauth_login(conn, email, name)
+    except HTTPException as e:
+        return _oauth_fail(str(e.detail))
+    except (oauth.OAuthError, AccountError) as e:
+        return _oauth_fail(str(e))
+    if is_new:
+        SIGNUP_LIMITER.fail(ip)
+    db.touch_user(conn, uid)
+    u = db.user_by_id(conn, uid)
+    # Admins land on the admin panel (as with an email login), others where they were going.
+    dest = "/admin" if u["role"] == "admin" and not u["act_as_user"] and next_path == "/dashboard" else next_path
+    resp = RedirectResponse(dest, status_code=303)
+    resp.delete_cookie(oauth.STATE_COOKIE, path="/api/auth/oauth")
+    _set_session(resp, conn, uid)
+    return resp
 
 
 @app.get("/api/auth/me")
@@ -368,7 +500,7 @@ def _counted(kind: str, ok: bool) -> str:
 
 def _welcome(conn, ctx) -> None:
     """The welcome coins, once the account may use AI (email confirmed when that is required)."""
-    if not ctx.is_admin and account.gate(conn, db.user_by_id(conn, ctx.user_id)) is None:
+    if not ctx.coin_free and account.gate(conn, db.user_by_id(conn, ctx.user_id)) is None:
         coins.ensure_signup(conn, ctx.user_id)
 
 
@@ -377,7 +509,7 @@ def _charge(conn, ctx, kind: str, job_id: int | None = None) -> int | None:
     Returns the spend id: pass it to coins.refund() if the AI call fails, so the user loses nothing."""
     _welcome(conn, ctx)
     try:
-        return coins.spend(conn, ctx.user_id, kind, job_id=job_id, is_admin=ctx.is_admin)
+        return coins.spend(conn, ctx.user_id, kind, job_id=job_id, is_admin=ctx.coin_free)
     except coins.NotEnoughCoins as e:
         raise HTTPException(402, str(e)) from e
 
@@ -578,7 +710,7 @@ def _score_one(conn, uid: int, job_id: int) -> tuple[bool, str]:
     except LLMError as e:
         return False, str(e)
     _welcome(conn, ctx)
-    charge = coins.spend(conn, uid, "score", job_id=job_id, is_admin=ctx.is_admin)
+    charge = coins.spend(conn, uid, "score", job_id=job_id, is_admin=ctx.coin_free)
     ok = False
     try:
         db.save_score(conn, uid, job_id, score_job(ai.llm, ai.scoring_model, ctx.cfg,
@@ -667,9 +799,17 @@ def open_to_work_post(uid: int = Depends(current_user), conn=Depends(get_conn)):
     return {**social.posts(ctx.cfg, ctx.resume, name), "prompt": social.prompt(ctx.cfg, ctx.resume)}
 
 
+class SocialBrief(BaseModel):
+    """Where the post goes, who should notice it and why (Get found page). Without it: LinkedIn + X posts."""
+    platform: Literal["linkedin_post", "linkedin_profile", "x", "whatsapp", "recruiter_dm"]
+    audience: Literal["recruiters", "hiring_managers", "network", "startups"]
+    goal: Literal["looking", "fresher", "switching", "layoff", "referral", "relocating"]
+    note: str = Field(default="", max_length=200)
+
+
 @app.post("/api/social/post")
-def generate_social_post_ai(uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """Write richer LinkedIn and X 'open to work' posts in-app with AI."""
+def generate_social_post_ai(body: SocialBrief | None = None, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Write a post with AI: for one place, audience and reason (body), or LinkedIn and X 'open to work' posts."""
     ctx = account.context(conn, uid)
     if not ctx.resume:
         raise HTTPException(400, "Upload your resume first: the post is built from it.")
@@ -680,7 +820,9 @@ def generate_social_post_ai(uid: int = Depends(current_user), conn=Depends(get_c
     charge = _charge(conn, ctx, "social_post")
     ok = False
     try:
-        posts = social.ai_posts(ai.llm, ai.writing_model, ctx.cfg, ctx.resume)
+        posts = (social.ai_post_for(ai.llm, ai.writing_model, ctx.cfg, ctx.resume, body.platform, body.audience,
+                                    body.goal, body.note) if body else
+                 social.ai_posts(ai.llm, ai.writing_model, ctx.cfg, ctx.resume))
         ok = True
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
@@ -854,7 +996,7 @@ def billing_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
         "WHERE user_id = ? AND status != 'created' ORDER BY id DESC LIMIT 50", (uid,))]
     return {
         "enabled": billing.enabled(s, platform_settings.keys(conn)),
-        "coins": coins.summary(conn, uid, ctx.is_admin),
+        "coins": coins.summary(conn, uid, ctx.coin_free),
         "lots": coins.lots(conn, uid),
         "history": coins.history(conn, uid, 100),
         "payments": payments,
@@ -1474,8 +1616,9 @@ def stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
         "ai_key_set": choice is not None,
         "ai_billing": choice.billing if choice else "none",
         "adzuna_key_set": bool(pipeline.source_keys(ctx).adzuna_app_id),
-        "coins": coins.summary(conn, uid, ctx.is_admin),
+        "coins": coins.summary(conn, uid, ctx.coin_free),
         "is_admin": ctx.is_admin,
+        "act_as_user": ctx.act_as_user and ctx.is_admin,
         # New users start from example search settings; ask them to review until they save their own.
         "search_reviewed": bool(ctx.cfg.get("meta", {}).get("search_reviewed")),
         "search_from_resume": bool(ctx.cfg.get("meta", {}).get("from_resume")),

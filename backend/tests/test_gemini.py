@@ -73,14 +73,16 @@ def test_ask_retries_on_rate_limit(monkeypatch, fast):
 def test_ask_gives_up_with_clear_message(monkeypatch, fast):
     limited = errors.ClientError(429, {"error": {"message": "quota", "status": "RESOURCE_EXHAUSTED"}})
     g, _ = make_client(monkeypatch, [limited, limited, limited])
-    with pytest.raises(LLMError, match="free limit reached"):
+    with pytest.raises(LLMError, match="heavy load") as e:
         g.ask(model="m", system="s", user="u")
+    assert "Gemini" not in str(e.value) and "429" not in str(e.value)  # users never see provider details
 
 
 def test_ask_truncated(monkeypatch, fast):
     g, _ = make_client(monkeypatch, [fake_response("partial", finish="MAX_TOKENS")])
-    with pytest.raises(LLMError, match="cut off"):
+    with pytest.raises(LLMError, match="try again") as e:
         g.ask(model="m", system="s", user="u")
+    assert "max_tokens" not in str(e.value).lower() and "Gemini" not in str(e.value)
 
 
 def test_no_key():

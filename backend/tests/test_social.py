@@ -76,3 +76,23 @@ def test_api(tmp_path, monkeypatch):
     ai_res = c.post("/api/social/post")
     assert ai_res.status_code == 200
     assert "40k users" in ai_res.json()["linkedin"]
+
+
+def test_post_for_a_place_audience_and_reason():
+    """Get found: the brief reaches the AI, the answer is trimmed to the place's limit, bad options are refused."""
+    seen = {}
+
+    class LLM:
+        def ask(self, **k):
+            seen.update(k)
+            return {"post": "x" * 400, "tips": ["Post it on Tuesday morning.", "Reply to every comment.", "a", "b"]}
+
+    out = social.ai_post_for(LLM(), "m", cfg(), RESUME, "x", "recruiters", "layoff", "30 days notice")
+    assert out["platform"] == "x" and len(out["post"]) <= social.X_LIMIT and len(out["tips"]) == 3
+    assert "layoff" in seen["user"] and "recruiters" in seen["user"] and "30 days notice" in seen["user"]
+    assert "<resume>" in seen["user"]
+    try:
+        social.ai_post_for(LLM(), "m", cfg(), RESUME, "myspace", "recruiters", "looking")
+        raise AssertionError("unknown platform should fail")
+    except ValueError:
+        pass

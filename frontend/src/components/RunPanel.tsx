@@ -1,8 +1,9 @@
 "use client";
 
-import { ListOrdered, Check, ChevronDown, Download, Filter, Flag, Loader2, Pencil, Rocket } from "lucide-react";
+import { ChevronDown, Download, Filter, Flag, ListOrdered, Pencil, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { todayKey } from "@/lib/freshness";
 import type { AppConfig, RunState } from "@/lib/types";
 import { useToast } from "./Toast";
 import { Button, ErrorBox } from "./ui";
@@ -128,80 +129,56 @@ export function RunPanel({
   }
 
   const running = !!state?.running;
-  const step = running ? currentStep(state) : state?.result ? STEPS.length : -1;
+  const step = running ? Math.max(0, currentStep(state)) : -1;
   const r = state?.result;
   const [expanded, setExpanded] = useState(false);
-  const showDetails = running || expanded || !!error || !!state?.error || (!!r && r.errors.length > 0);
+  const problem = error || state?.error || (r && r.errors.length > 0 ? (r.errors.length === 1 ? r.errors[0] : `${r.errors.length} job boards had problems. First: ${r.errors[0]}`) : null);
+  const kw = config?.search.keywords ?? [];
+  const cities = config?.search.locations ?? [];
+  const lastRun = state?.finished_at || state?.started_at;
+  const when = lastRun
+    ? `${lastRun.slice(0, 10) === todayKey() ? "Today" : new Date(lastRun).toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${lastRun.slice(11, 16)}`
+    : null;
 
   return (
-    <section className="card relative overflow-hidden">
-      <div className="relative flex flex-wrap items-center justify-between gap-4 p-5 sm:px-6">
-        <div className="flex items-center gap-3.5">
-          <div className="gradient-accent flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-md shadow-neutral-500/20">
-            <Rocket className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold tracking-tight sm:text-lg">Find matching jobs</h2>
-            <p className="text-xs text-muted sm:text-sm">
-              {running
-                ? "Searching boards, filtering, and ranking matches..."
-                : r
-                  ? `Last run: ${r.new_jobs} new · ${r.top_matches} good matches found`
-                  : "Searches job boards and ranks jobs by how well they match your skills."}
+    <section className="card p-4 sm:p-5">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground text-background">
+            <Search className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[15px] font-semibold">
+              Job search <span className="text-xs font-normal text-muted">· every morning · free</span>
             </p>
-            {state?.trigger === "auto" && state.started_at ? (
-              <p className="mt-0.5 text-xs text-muted">
-                {state?.trigger === "auto" && state.started_at && (
-                  <span className="mr-2 font-medium text-accent">
-                    {state.running ? "Daily search running..." : `Auto-ran at ${state.started_at.slice(11, 16)}`}
-                  </span>
-                )}
+            {!editingSearch && (
+              <p className="truncate text-sm text-muted">
+                <span className="text-foreground">{kw.length ? kw.slice(0, 3).join(", ") : "No roles yet"}</span>
+                {" · "}
+                {[cities.slice(0, 3).join(", ") || "Anywhere", config?.search.remote_ok ? "Remote" : ""].filter(Boolean).join(", ")}
+                {when && !running ? ` · last ${when}${state?.trigger === "auto" ? " (daily)" : ""}${r ? `: ${r.new_jobs} new` : ""}` : ""}
               </p>
-            ) : null}
-            {config && !editingSearch && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
-                <span className="rounded-md bg-surface-2 px-2 py-0.5 text-foreground/80">
-                  {config.search.keywords.slice(0, 3).join(", ") || "No keywords"}
-                </span>
-                {config.search.locations.length > 0 && (
-                  <span className="rounded-md bg-surface-2 px-2 py-0.5 text-foreground/80">
-                    {config.search.locations.slice(0, 3).join(", ")}
-                  </span>
-                )}
-                {config.search.remote_ok && <span className="rounded-md bg-surface-2 px-2 py-0.5">Remote</span>}
-                <button
-                  type="button"
-                  onClick={openSearchEditor}
-                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-accent hover:bg-accent-soft"
-                >
-                  <Pencil className="h-3 w-3" /> Edit
-                </button>
-              </div>
             )}
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-          <Button variant="primary" size="md" onClick={start} loading={running}>
-            {running ? "Running..." : "Find jobs now"}
-          </Button>
-          {!running && (r || (state && state.log.length > 0)) && (
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-muted hover:bg-surface-2 hover:text-foreground"
-            >
-              Details
-              <ChevronDown className={`h-3.5 w-3.5 transition ${showDetails ? "rotate-180" : ""}`} />
-            </button>
-          )}
-        </div>
+        {!editingSearch && (
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            {config && (
+              <Button size="sm" variant="ghost" onClick={openSearchEditor}>
+                <Pencil className="h-3.5 w-3.5" /> Edit
+              </Button>
+            )}
+            <Button variant="primary" className="flex-1 sm:flex-none" onClick={kw.length ? start : openSearchEditor} loading={running}>
+              {running ? "Searching..." : kw.length ? "Find jobs now" : "Add roles"}
+            </Button>
+          </div>
+        )}
       </div>
 
-      {editingSearch && (
-        <div className="grid gap-3 border-t border-border bg-surface-2/40 px-5 py-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end sm:px-6">
+      {editingSearch ? (
+        <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <label className="block">
-            <span className="mb-1 block text-xs font-medium text-muted">Roles / keywords</span>
+            <span className="mb-1 block text-xs font-medium text-muted">Roles (comma separated)</span>
             <input
               value={kwInput}
               onChange={(e) => setKwInput(e.target.value)}
@@ -210,7 +187,7 @@ export function RunPanel({
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs font-medium text-muted">Cities</span>
+            <span className="mb-1 block text-xs font-medium text-muted">Cities (empty = anywhere)</span>
             <input
               value={cityInput}
               onChange={(e) => setCityInput(e.target.value)}
@@ -218,16 +195,11 @@ export function RunPanel({
               className="focus-ring h-9 w-full rounded-xl border border-border bg-surface px-3 text-sm"
             />
           </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-2 text-xs">
-              <input
-                type="checkbox"
-                checked={remoteInput}
-                onChange={(e) => setRemoteInput(e.target.checked)}
-                className="accent-current"
-              />
-              Remote
-            </label>
+          <label className="flex cursor-pointer items-center gap-2 text-sm sm:col-span-3">
+            <input type="checkbox" checked={remoteInput} onChange={(e) => setRemoteInput(e.target.checked)} className="accent-current" />
+            Include remote jobs
+          </label>
+          <div className="flex gap-2 sm:col-start-3 sm:row-start-1">
             <Button size="sm" variant="primary" loading={savingSearch} onClick={saveQuickSearch}>
               Save
             </Button>
@@ -236,67 +208,57 @@ export function RunPanel({
             </Button>
           </div>
         </div>
+      ) : null}
+
+      {running && (
+        <div className="mt-4" aria-live="polite">
+          <div className="mb-1.5 flex justify-between text-xs">
+            <span className="font-medium">
+              Step {step + 1} of {STEPS.length}: {STEPS[step].label}
+            </span>
+            <span className="text-muted">{STEPS[step].hint}</span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
+            <div className="h-full rounded-full bg-foreground transition-all" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
+          </div>
+        </div>
       )}
 
-      {showDetails && (
-        <>
-          {/* stepper */}
-          <ol className="relative grid grid-cols-2 gap-3 border-t border-border px-6 py-4 sm:grid-cols-4">
-            {STEPS.map((s, i) => {
-              const done = step > i;
-              const active = running && step === i;
-              const Icon = s.icon;
-              return (
-                <li key={s.key} className="flex items-center gap-3">
-                  <span
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-colors ${done
-                      ? "bg-neutral-500/15 text-neutral-600 dark:text-neutral-400"
-                      : active
-                        ? "bg-accent-soft text-accent ring-2 ring-accent/40"
-                        : "bg-surface-2 text-muted"
-                      }`}
-                  >
-                    {done ? <Check className="h-4 w-4" /> : active ? <Loader2 className="h-4 w-4 animate-spin" /> : <Icon className="h-4 w-4" />}
-                  </span>
-                  <span className="min-w-0">
-                    <span className={`block text-xs font-medium sm:text-sm ${done || active ? "" : "text-muted"}`}>{s.label}</span>
-                    <span className="block truncate text-[11px] text-muted">{s.hint}</span>
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
+      {problem && (
+        <div className="mt-3">
+          <ErrorBox message={problem} />
+        </div>
+      )}
 
-          {(error || state?.error || r || (state && state.log.length > 0)) && (
-            <div className="space-y-4 border-t border-border px-6 py-4">
-              <ErrorBox message={error || state?.error || null} />
-
-              {r && !running && (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <Metric label="Jobs found" value={r.fetched} />
-                  <Metric label="Passed filter" value={r.passed_filter} />
-                  <Metric label="New jobs" value={r.new_jobs} />
-                  <Metric label="Good matches" value={r.top_matches} accent />
+      {!running && (r || (state && state.log.length > 0)) && (
+        <div className="mt-3 border-t border-border pt-3">
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-foreground"
+          >
+            <ChevronDown className={`h-3.5 w-3.5 transition ${expanded ? "rotate-180" : ""}`} />
+            {expanded ? "Hide details" : "Details of the last search"}
+          </button>
+          {expanded && (
+            <div className="mt-3 space-y-3">
+              {r && (
+                <div className="grid grid-cols-2 gap-2">
+                  <Metric label="Found" value={r.fetched} />
+                  <Metric label="Fit your filters" value={r.passed_filter} />
+                  <Metric label="New for you" value={r.new_jobs} />
+                  <Metric label="Good matches" value={r.top_matches} />
                 </div>
               )}
-              {r && r.errors.length > 0 && (
-                <ErrorBox
-                  message={
-                    r.errors.length === 1 ? r.errors[0] : `${r.errors.length} problems. First one: ${r.errors[0]}`
-                  }
-                />
-              )}
-
               {state && state.log.length > 0 && (
                 <div>
                   <button
                     onClick={() => setShowLog((v) => !v)}
-                    className="flex items-center gap-1 text-xs font-medium text-muted hover:text-foreground"
+                    className="text-xs font-medium text-muted underline hover:text-foreground"
                   >
-                    <ChevronDown className={`h-3.5 w-3.5 transition ${showLog || running ? "rotate-180" : ""}`} />
-                    {showLog || running ? "Hide" : "Show"} activity log
+                    {showLog ? "Hide" : "Show"} activity log
                   </button>
-                  {(showLog || running) && (
+                  {showLog && (
                     <pre className="mt-2 max-h-48 overflow-auto rounded-xl bg-surface-2 p-3 font-mono text-[11px] leading-relaxed text-muted">
                       {state.log.join("\n")}
                     </pre>
@@ -305,17 +267,17 @@ export function RunPanel({
               )}
             </div>
           )}
-        </>
+        </div>
       )}
     </section>
   );
 }
 
-function Metric({ label, value, accent }: { label: string; value: string | number; accent?: boolean }) {
+function Metric({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="rounded-xl bg-surface-2 px-3.5 py-2.5">
-      <div className="text-[11px] font-medium text-muted uppercase">{label}</div>
-      <div className={`mt-0.5 text-lg font-semibold tabular-nums ${accent ? "text-gradient" : ""}`}>{value}</div>
+    <div className="rounded-xl bg-surface-2 px-3 py-2">
+      <div className="text-[11px] text-muted">{label}</div>
+      <div className="mt-0.5 text-base font-semibold tabular-nums">{value}</div>
     </div>
   );
 }

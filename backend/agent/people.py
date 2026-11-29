@@ -112,21 +112,29 @@ def parse_results(organic: list[dict], company: str) -> list[dict]:
 
 
 def _serper(key: str, q: str) -> list[dict]:
+    # Users get a calm message; the admin gets the real reason under Admin -> Errors (and by email).
+    from . import errors
+    busy = "People search is under heavy load right now. Please try again in a few minutes."
+    broken = ("People search isn't working right now. We've been told and are fixing it; "
+              "please try again later or contact support.")
     try:
         r = requests.post(SERPER_URL, headers={"X-API-KEY": key, "Content-Type": "application/json"},
                           json={"q": q, "num": SERPER_NUM}, timeout=20)
     except requests.RequestException as e:
-        raise PeopleError(f"Search service not reachable: {e.__class__.__name__}") from e
+        errors.record("people", "Serper.dev not reachable", e, kind="PeopleSearchDown")
+        raise PeopleError(busy) from e
     if r.status_code in (401, 403):
-        raise PeopleError("The people-search key (Serper.dev) was rejected. Ask the admin to check it.")
+        errors.record("people", "Serper.dev key rejected", kind="PeopleSearchKey",
+                      message=f"Serper.dev answered {r.status_code}: replace the key under Admin -> AI & Job sources.")
+        raise PeopleError(broken)
     if r.status_code == 429 or (r.status_code == 400 and "credit" in r.text.lower()):
-        raise PeopleError("The people-search service is out of credits or rate-limited. Try again later.")
+        errors.record("people", "Serper.dev out of credits or rate-limited", kind="PeopleSearchQuota",
+                      message=f"Serper.dev answered {r.status_code}: {r.text[:300]}")
+        raise PeopleError(busy)
     if r.status_code != 200:
-        try:
-            why = str(r.json().get("message") or "")[:160]
-        except ValueError:
-            why = ""
-        raise PeopleError(f"Search service error ({r.status_code}){': ' + why if why else ''}.")
+        errors.record("people", "Serper.dev error", kind="PeopleSearchError",
+                      message=f"Serper.dev answered {r.status_code}", detail=f"query: {q}\n\n{r.text[:2000]}")
+        raise PeopleError(broken if r.status_code < 500 else busy)
     return r.json().get("organic") or []
 
 

@@ -145,3 +145,14 @@ def test_resume_extract_broken_or_huge_pdf_is_a_clear_error():
     w.write(buf)
     with pytest.raises(ResumeError, match="pages"):
         extract_text("cv.pdf", buf.getvalue())
+
+
+def test_weekly_goal_is_checked():
+    cfg = default_config("Asha")
+    cfg["profile"]["weekly_goal"] = "15"
+    assert validate_config(cfg)["profile"]["weekly_goal"] == 15
+    cfg["profile"]["weekly_goal"] = 500
+    with pytest.raises(ConfigError):
+        validate_config(cfg)
+    cfg["profile"]["weekly_goal"] = ""
+    assert validate_config(cfg)["profile"]["weekly_goal"] is None   # empty = the default 10

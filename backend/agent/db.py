@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS users (
     email_verified INTEGER NOT NULL DEFAULT 0,
     session_epoch INTEGER NOT NULL DEFAULT 0,     -- bump to log out every session (password reset)
     last_seen_at  TEXT,
-    plan_chosen   INTEGER NOT NULL DEFAULT 0      -- picked Free or bought a plan (asked once, before the app opens)
+    plan_chosen   INTEGER NOT NULL DEFAULT 0,     -- picked Free or bought a plan (asked once, before the app opens)
+    act_as_user   INTEGER NOT NULL DEFAULT 0      -- admin only: use the app as a normal user (coins are charged)
 );
 
 CREATE TABLE IF NOT EXISTS user_settings (
@@ -410,7 +411,8 @@ def _migrate(conn) -> None:
                      ("email_verified", "INTEGER NOT NULL DEFAULT 0"),
                      ("session_epoch", "INTEGER NOT NULL DEFAULT 0"), ("last_seen_at", "TEXT"),
                      ("alert_token", "TEXT"), ("pro_until", "TEXT"),
-                     ("plan_chosen", "INTEGER NOT NULL DEFAULT 0")):
+                     ("plan_chosen", "INTEGER NOT NULL DEFAULT 0"),
+                     ("act_as_user", "INTEGER NOT NULL DEFAULT 0")):
         if ucols and col not in ucols:
             conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             if col == "email_verified":  # accounts made before verification existed count as verified
@@ -470,14 +472,14 @@ def user_by_email(conn, email: str):
 def user_by_id(conn, user_id: int):
     return conn.execute(
         """SELECT id, email, name, created_at, role, disabled, run_limit, kit_limit, email_verified,
-                  session_epoch, last_seen_at, plan_chosen FROM users WHERE id = ?""",
+                  session_epoch, last_seen_at, plan_chosen, act_as_user FROM users WHERE id = ?""",
         (user_id,),
     ).fetchone()
 
 
 def update_user(conn, user_id: int, **fields) -> None:
     allowed = {"role", "disabled", "run_limit", "kit_limit", "email_verified", "session_epoch",
-               "last_seen_at", "password_hash", "plan_chosen", "name"}
+               "last_seen_at", "password_hash", "plan_chosen", "name", "act_as_user"}
     bad = set(fields) - allowed
     if bad:
         raise ValueError(f"Unknown user fields: {bad}")

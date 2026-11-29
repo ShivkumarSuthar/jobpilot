@@ -1,9 +1,12 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
+import { FileText, RefreshCw, Upload } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MarketScoreView } from "@/components/MarketScoreView";
+import { ResumeCheck } from "@/components/ResumeCheck";
+import { SafeSection } from "@/components/SafeSection";
+import { useToast } from "@/components/Toast";
 import { Button, buttonClass, Card, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { MarketScore } from "@/lib/types";
@@ -14,9 +17,12 @@ export default function ScorePage() {
   const [s, setS] = useState<MarketScore | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [resume, setResume] = useState<{ name: string | null; characters: number } | null>(null);
+  const [version, setVersion] = useState(0); // a new resume: score and checks run again
 
   const load = useCallback(async () => {
     setBusy(true);
+    api.resume().then(setResume).catch(() => setResume(null));
     try {
       setS(await api.marketScore());
       setError(null);
@@ -28,7 +34,7 @@ export default function ScorePage() {
   }, []);
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, version]);
 
   return (
     <div className="space-y-6">
@@ -43,6 +49,8 @@ export default function ScorePage() {
           )
         }
       />
+      <ResumeUsed resume={resume} onUploaded={() => setVersion((n) => n + 1)} />
+
       {error ? (
         <Card>
           <ErrorBox message={error} />
@@ -57,16 +65,19 @@ export default function ScorePage() {
           s={s}
           extra={
             <div className="mt-4 flex flex-wrap gap-2">
-              <Link href="/settings" className={buttonClass("secondary", "sm")}>
-                Upload improved resume
-              </Link>
               <Link href="/settings" className={buttonClass("ghost", "sm")}>
-                Change role or years
+                Change role or years of experience
               </Link>
             </div>
           }
         />
       )}
+      {resume?.name && (
+        <SafeSection name="Resume mistakes">
+          <ResumeCheck refreshKey={version} defaultOpen onScorePage onResumeUpdated={() => setVersion((n) => n + 1)} />
+        </SafeSection>
+      )}
+
       {s && (
         <p className="text-xs text-muted">
           The role comes from your job-search keywords ({s.role || "not set"}) and your years of experience from your
@@ -75,5 +86,69 @@ export default function ScorePage() {
         </p>
       )}
     </div>
+  );
+}
+
+/* Which resume is being scored (the one used everywhere: scores, tailored resumes, letters), and a new one in a
+   click: upload it here and the score and checks run again. */
+function ResumeUsed({ resume, onUploaded }: { resume: { name: string | null; characters: number } | null; onUploaded: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+
+  async function upload(file: File) {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.uploadResume(file);
+      toast(`Using ${r.saved_as} now. Scoring it again.`);
+      onUploaded();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't read that file");
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = "";
+    }
+  }
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-4">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-2">
+          <FileText className="h-5 w-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs text-muted">Resume being scored</p>
+          <p className="truncate text-[15px] font-semibold">
+            {resume?.name ? resume.name : "No resume uploaded yet"}
+            {resume?.name ? <span className="ml-2 text-xs font-normal text-muted">{resume.characters.toLocaleString("en-IN")} characters</span> : null}
+          </p>
+          <p className="text-xs text-muted">The same resume is used for match scores, tailored resumes and letters.</p>
+        </div>
+        <div className="flex gap-2">
+          <input
+            ref={input}
+            type="file"
+            accept=".pdf,.txt,.md"
+            className="hidden"
+            onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
+          />
+          <Button variant="primary" size="sm" loading={busy} onClick={() => input.current?.click()}>
+            {!busy && <Upload className="h-3.5 w-3.5" />} {resume?.name ? "Upload a new version" : "Upload resume"}
+          </Button>
+          {resume?.name && (
+            <Link href="/settings" className={buttonClass("ghost", "sm")}>
+              Edit text
+            </Link>
+          )}
+        </div>
+      </div>
+      {error && (
+        <div className="mt-3">
+          <ErrorBox message={error} />
+        </div>
+      )}
+    </Card>
   );
 }

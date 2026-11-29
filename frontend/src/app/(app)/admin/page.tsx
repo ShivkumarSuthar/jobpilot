@@ -1,8 +1,9 @@
 "use client";
 
-import { Activity, AlertTriangle, Bot, Coins, Database, Globe, History, IndianRupee, Megaphone, Tags, Users, Wrench } from "lucide-react";
+import { Activity, AlertTriangle, Coins, Database, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { ModeSwitch } from "@/components/Nav";
 import { PlatformKeys, PlatformSettingsCard } from "@/components/admin/AdminKeysAndSettings";
 import { DailyRunCard, ErrorsCard, PostedJobsCard, ReportsCard, SourcesCard } from "@/components/admin/AdminOps";
 import { AnnouncementCard, AuditCard, CoinsEditor } from "@/components/admin/AdminCoins";
@@ -10,21 +11,9 @@ import { PaymentsCard, RevenueCard } from "@/components/admin/AdminRevenue";
 import { money, UsersTable } from "@/components/admin/AdminUsers";
 import { ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { ADMIN_TABS, onAdminTabChange, showAdminTab, tabFromHash, type AdminTab } from "@/lib/adminTabs";
 import type { AdminOverview } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
-
-type AdminTab = "revenue" | "users" | "plans" | "ai" | "site" | "announce" | "ops" | "audit";
-
-const TABS: { id: AdminTab; label: string; icon: ReactNode }[] = [
-  { id: "revenue", label: "Revenue", icon: <IndianRupee className="h-4 w-4" /> },
-  { id: "users", label: "Users", icon: <Users className="h-4 w-4" /> },
-  { id: "plans", label: "Coins & Payments", icon: <Tags className="h-4 w-4" /> },
-  { id: "ai", label: "AI & Job sources", icon: <Bot className="h-4 w-4" /> },
-  { id: "site", label: "Email & site", icon: <Globe className="h-4 w-4" /> },
-  { id: "announce", label: "Announce", icon: <Megaphone className="h-4 w-4" /> },
-  { id: "ops", label: "Ops & Health", icon: <Wrench className="h-4 w-4" /> },
-  { id: "audit", label: "Audit log", icon: <History className="h-4 w-4" /> },
-];
 
 export default function AdminPage() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -53,18 +42,24 @@ export default function AdminPage() {
     if (allowed) load();
   }, [allowed, load]);
 
+  // The section is in the address (#users): the sidebar links to it, and back/forward work.
   useEffect(() => {
-    const h = window.location.hash.slice(1);
-    if (h === "errors") setTab("ops");
-    else if (TABS.some((t) => t.id === h)) setTab(h as AdminTab);
+    const sync = () => setTab(tabFromHash(window.location.hash));
+    sync();
+    return onAdminTabChange(sync);
   }, []);
+
+  function open(t: AdminTab) {
+    setTab(t);
+    showAdminTab(t);
+  }
 
   if (!allowed) return null;
   if (error && !overview) return <ErrorBox message={error} />;
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Admin" subtitle="Revenue, users, coins, keys and operations." />
+      <PageHeader title="Admin" subtitle="Revenue, users, coins, keys and operations." actions={<ModeSwitch compact />} />
       <ErrorBox message={error} />
 
       {overview && overview.setup_warnings.length > 0 && (
@@ -102,17 +97,18 @@ export default function AdminPage() {
         <Stat icon={<Database />} label="Jobs in shared pool" value={overview?.pooled_jobs.toLocaleString("en-IN")} sub="Fetched once, reused by all" />
       </div>
 
-      <div className="-mx-1 flex gap-1.5 overflow-x-auto border-b border-border px-1 pb-3">
-        {TABS.map((t) => (
+      {/* Phones: the sections as tabs. On wider screens the sidebar lists them, so this row would repeat it. */}
+      <div className="-mx-1 flex gap-1.5 overflow-x-auto border-b border-border px-1 pb-3 lg:hidden">
+        {ADMIN_TABS.map((t) => (
           <button
             key={t.id}
             type="button"
-            onClick={() => setTab(t.id)}
+            onClick={() => open(t.id)}
             className={`focus-ring flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition ${
               tab === t.id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2 hover:text-foreground"
             }`}
           >
-            {t.icon}
+            <t.icon className="h-4 w-4" />
             {t.label}
           </button>
         ))}
@@ -149,6 +145,7 @@ export default function AdminPage() {
           <SafeSection name="Settings"><PlatformSettingsCard section="email" /></SafeSection>
           <SafeSection name="Keys"><PlatformKeys group="email" /></SafeSection>
           <SafeSection name="Settings"><PlatformSettingsCard section="site" /></SafeSection>
+          <SafeSection name="Login keys"><PlatformKeys group="login" /></SafeSection>
         </div>
       )}
 

@@ -9,14 +9,28 @@ import { JobDrawer } from "@/components/JobDrawer";
 import { useToast } from "@/components/Toast";
 import { Button, buttonClass, EmptyState, ErrorBox, JobCardSkeleton, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
-import { isFresh, postedHoursAgo } from "@/lib/freshness";
-import { STATUSES, type Job, type JobStatus } from "@/lib/types";
+import { isFresh, isNewToday, postedHoursAgo } from "@/lib/freshness";
+import type { Job, JobStatus } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
 
 type Filter = JobStatus | "all";
 type SortBy = "match" | "newest" | "oldest" | "score" | "company";
 
 const PAGE = 25;
+const VIEW_KEY = "applyalter:jobs-view";
+
+/** Plain names for the job states (the tabs). */
+const TAB_LABEL: Record<Filter, string> = {
+  all: "All",
+  new: "To review",
+  shortlisted: "Saved",
+  applied: "Applied",
+  interview: "Interview",
+  offer: "Offer",
+  rejected: "Rejected",
+  skipped: "Not interested",
+};
+const TAB_ORDER: Filter[] = ["all", "new", "shortlisted", "applied", "interview", "offer", "rejected", "skipped"];
 
 export default function JobsPage() {
   const [all, setAll] = useState<Job[] | null>(null);
@@ -26,8 +40,25 @@ export default function JobsPage() {
   const [hideScam, setHideScam] = useState(false);
   const [onlyRemote, setOnlyRemote] = useState(false);
   const [onlyFresh, setOnlyFresh] = useState(false);
+  const [onlyToday, setOnlyToday] = useState(false);
   const [sortBy, setSortBy] = useState<SortBy>("match");
-  const [compact, setCompact] = useState(false);
+  // One-line rows by default (many jobs at a glance); cards on request. The choice is remembered.
+  const [compact, setCompactState] = useState(true);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(VIEW_KEY) === "cards") setCompactState(false);
+    } catch {
+      /* no storage */
+    }
+  }, []);
+  function setCompact(v: boolean) {
+    setCompactState(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v ? "rows" : "cards");
+    } catch {
+      /* no storage */
+    }
+  }
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -37,7 +68,7 @@ export default function JobsPage() {
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
-  useEffect(() => setShown(PAGE), [filter, minScore, query, hideScam, onlyRemote, onlyFresh, sortBy]);
+  useEffect(() => setShown(PAGE), [filter, minScore, query, hideScam, onlyRemote, onlyFresh, onlyToday, sortBy]);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("add")) setAdding(true);
   }, []);
@@ -61,6 +92,7 @@ export default function JobsPage() {
         (!hideScam || j.trust?.level !== "scam") &&
         (!onlyRemote || /remote/i.test(`${j.location} ${j.title}`)) &&
         (!onlyFresh || isFresh(j)) &&
+        (!onlyToday || isNewToday(j)) &&
         (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)),
     );
     return [...list].sort((a, b) => {
@@ -74,11 +106,16 @@ export default function JobsPage() {
       }
       if (sortBy === "company") return a.company.localeCompare(b.company);
       if (sortBy === "score") return (b.score ?? -1) - (a.score ?? -1);
-      // best match: how many of the user's skills the job asks for (free), then the AI score if there is one
-      return b.skill_matches.length - a.skill_matches.length || (b.score ?? -1) - (a.score ?? -1);
+      // best match: today's jobs first, then how many of the user's skills the job asks for, then the AI score
+      return (
+        Number(isNewToday(b)) - Number(isNewToday(a)) ||
+        b.skill_matches.length - a.skill_matches.length ||
+        (b.score ?? -1) - (a.score ?? -1)
+      );
     });
-  }, [all, filter, minScore, query, hideScam, onlyRemote, onlyFresh, sortBy]);
+  }, [all, filter, minScore, query, hideScam, onlyRemote, onlyFresh, onlyToday, sortBy]);
 
+  const todayCount = useMemo(() => (all ?? []).filter(isNewToday).length, [all]);
   const scamCount = useMemo(() => (all ?? []).filter((j) => j.trust?.level === "scam").length, [all]);
   const previewIdx = useMemo(() => (previewId === null ? -1 : visible.findIndex((j) => j.id === previewId)), [previewId, visible]);
 
@@ -99,7 +136,7 @@ export default function JobsPage() {
       const updated = await Promise.all(ids.map((id) => api.setStatus(id, status)));
       const map = new Map(updated.map((j) => [j.id, j]));
       setAll((prev) => (prev ?? []).map((j) => (map.has(j.id) ? { ...j, ...map.get(j.id)! } : j)));
-      toast(`Updated ${ids.length} ${ids.length === 1 ? "job" : "jobs"} to ${status}`);
+      toast(`${ids.length} ${ids.length === 1 ? "job" : "jobs"} moved to ${TAB_LABEL[status]}`);
       setSelectedIds(new Set());
       setSelectMode(false);
     } catch (e) {
@@ -113,7 +150,7 @@ export default function JobsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Jobs"
-        subtitle="Browse, filter, sort, and act on every job in your pipeline."
+        subtitle="Every job found for you. Open one to score it, tailor your resume and apply."
         actions={
           <div className="flex flex-wrap gap-2">
             <button onClick={() => setAdding(true)} className={buttonClass("primary", "sm")}>
@@ -159,7 +196,7 @@ export default function JobsPage() {
             className="focus-ring h-10 rounded-xl border border-border bg-background px-3 text-sm"
             aria-label="Sort jobs"
           >
-            <option value="match">Sort: Best keyword match</option>
+            <option value="match">Sort: Best match</option>
             <option value="newest">Sort: Newest posted</option>
             <option value="oldest">Sort: Oldest posted</option>
             <option value="score">Sort: AI match score</option>
@@ -189,8 +226,13 @@ export default function JobsPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
+            {todayCount > 0 && (
+              <FilterPill active={onlyToday} onClick={() => setOnlyToday((v) => !v)}>
+                New today ({todayCount})
+              </FilterPill>
+            )}
             <FilterPill active={onlyFresh} onClick={() => setOnlyFresh((v) => !v)}>
-              Last 48 hours
+              Posted in 48 hours
             </FilterPill>
             <FilterPill active={onlyRemote} onClick={() => setOnlyRemote((v) => !v)}>
               Remote only
@@ -214,15 +256,15 @@ export default function JobsPage() {
         </div>
 
         <div className="-mx-1 flex gap-1 overflow-x-auto border-t border-border px-1 pt-3">
-          {(["all", ...STATUSES] as Filter[]).map((s) => (
+          {TAB_ORDER.filter((s) => s === "all" || s === "new" || s === filter || (counts[s] ?? 0) > 0).map((s) => (
             <button
               key={s}
               onClick={() => setFilter(s)}
-              className={`focus-ring flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium capitalize transition ${
+              className={`focus-ring flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
                 filter === s ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-foreground"
               }`}
             >
-              {s}
+              {TAB_LABEL[s]}
               <span
                 className={`rounded-md px-1.5 text-xs tabular-nums ${filter === s ? "bg-accent/15" : "bg-surface-2"}`}
               >
@@ -256,13 +298,13 @@ export default function JobsPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={selectedIds.size === 0 || bulkBusy} onClick={() => applyBulk("shortlisted")}>
-              <Bookmark className="h-3.5 w-3.5" /> Shortlist
+              <Bookmark className="h-3.5 w-3.5" /> Save
             </Button>
             <Button size="sm" disabled={selectedIds.size === 0 || bulkBusy} onClick={() => applyBulk("applied")}>
               <CheckCircle2 className="h-3.5 w-3.5" /> Mark applied
             </Button>
             <Button size="sm" variant="ghost" disabled={selectedIds.size === 0 || bulkBusy} onClick={() => applyBulk("skipped")}>
-              <XCircle className="h-3.5 w-3.5" /> Skip
+              <XCircle className="h-3.5 w-3.5" /> Not interested
             </Button>
           </div>
         </div>

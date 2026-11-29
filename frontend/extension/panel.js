@@ -67,11 +67,12 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.add("hidden"), 2600);
 }
 
-function showErrorModal(msg, title = "Something went wrong") {
+function showErrorModal(msg, title = "Something went wrong", ours = false) {
   const modal = $("error-modal");
   if (!modal) return toast(msg);
   $("error-modal-title").textContent = title;
   $("error-modal-msg").textContent = msg;
+  $("error-modal-report")?.replaceChildren(...(ours ? [reportButton(msg)] : []));
   modal.classList.remove("hidden");
   $("error-modal-ok")?.focus();
 }
@@ -97,9 +98,26 @@ async function copy(text, what = "Copied") {
   }
 }
 
+/* Users never see raw errors (status codes, stack traces). These are the words they see instead; the server
+   records the real cause for the admin (Admin -> Errors, plus an email). Same wording as the website (lib/api.ts). */
+const MSG = {
+  offline: "You seem to be offline. Check your internet connection and try again.",
+  busy: "Our server is under heavy load right now. Please try again in a minute.",
+  broken: "Something went wrong on our side. We've been told and are on it. Please try again in a moment.",
+  tooMany: "Too many tries in a short time. Please wait a minute and try again.",
+  other: "That didn't work. Please try again. If it keeps happening, contact support.",
+};
+
+/* The web server couldn't get an answer from the API (asleep, restarting, overloaded). */
+function proxyFailed(res) {
+  if (res.status === 502 || res.status === 503 || res.status === 504) return true;
+  return res.status >= 500 && !(res.headers.get("content-type") || "").includes("application/json");
+}
+
 function errorText(body, status) {
   const d = body && body.detail;
-  if (typeof d === "string") return d;
+  if (status >= 500) return typeof d === "string" && d.trim() ? d : status >= 502 ? MSG.busy : MSG.broken;
+  if (typeof d === "string" && d.trim()) return d; // our own 4xx messages are written for users
   if (Array.isArray(d) && d.length) {
     const names = { title: "Job title", company: "Company", location: "Location", description: "Description", url: "Job link" };
     return d
@@ -107,37 +125,170 @@ function errorText(body, status) {
       .join(" · ");
   }
   if (status === 402) return "You don't have enough coins for this.";
-  if (status === 429) return "Too many requests. Try again in a minute.";
-  return `Something went wrong (error ${status}). Try again in a moment.`;
+  if (status === 429) return MSG.tooMany;
+  return MSG.other;
 }
+
+/* A problem on our side (server error, server unreachable, or the server's "AI / search is busy or down"
+   messages): the error offers "Report this problem". */
+const OURS = /heavy load|contact support|been told|couldn't reach our/i;
 
 class ApiError extends Error {
   constructor(message, status) {
     super(message);
     this.status = status;
+    this.ours = status === 0 || status >= 500 || OURS.test(message);
   }
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function api(path, { method = "GET", body } = {}) {
-  let res;
-  try {
-    res = await fetch(`${state.baseUrl}${path}`, {
-      method,
-      credentials: "include",
-      headers: body ? { "Content-Type": "application/json" } : {},
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  } catch {
-    throw new ApiError("Couldn't reach ApplyAlter. Check your internet connection.", 0);
+  let res = null;
+  // Reading is safe to repeat: while the server wakes up (free hosting sleeps) or is overloaded, wait and retry
+  // quietly. Changes are never retried, so nothing happens twice (or costs coins twice).
+  const waits = method === "GET" ? [1500, 4000] : [];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(`${state.baseUrl}${path}`, {
+        method,
+        credentials: "include",
+        headers: body ? { "Content-Type": "application/json" } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      res = null;
+    }
+    if ((res && !proxyFailed(res)) || attempt >= waits.length) break;
+    await sleep(waits[attempt]);
   }
+  if (!res) throw new ApiError(navigator.onLine === false ? MSG.offline : MSG.busy, 0);
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) {
     state.me = null;
     render();
     throw new ApiError("Please log in to ApplyAlter.", 401);
   }
-  if (!res.ok) throw new ApiError(errorText(data, res.status), res.status);
+  if (!res.ok) throw new ApiError(proxyFailed(res) ? MSG.busy : errorText(data, res.status), res.status);
   return data;
+}
+
+/* A bug in the panel itself (not the server): tell the admin, show the user calm words. */
+function reportPanelBug(e) {
+  try {
+    fetch(`${state.baseUrl}/api/client-error`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: `[extension ${chrome.runtime.getManifest().version}] ${String((e && e.message) || e)}`.slice(0, 500),
+        stack: String((e && e.stack) || "").slice(0, 4000),
+        page: "extension panel",
+      }),
+    }).catch(() => {});
+  } catch {
+    /* reporting must never cause another error */
+  }
+}
+
+/* The user-facing message for anything an action threw. */
+function userMessage(e) {
+  if (e instanceof ApiError) return e.message;
+  reportPanelBug(e);
+  return MSG.broken;
+}
+
+/* "Report this problem" (with bonus coins when the server confirms it), under an error that was on our side.
+   The admin gets it at once; see the backend's /api/report-problem. */
+function reportButton(message) {
+  const box = h("div", { class: "report" });
+  const show = () =>
+    box.replaceChildren(
+      h("button", { class: "link small", type: "button", onclick: openForm }, "Report this problem"),
+      h("span", { class: "muted small", text: " · get bonus coins for a confirmed problem" }),
+    );
+  function openForm() {
+    const note = h("textarea", { rows: 2, maxlength: 1000, placeholder: "What were you doing? (optional)" });
+    const sendBtn = h("button", { class: "pri-btn sm", type: "button" }, "Send report");
+    sendBtn.addEventListener("click", async () => {
+      sendBtn.disabled = true;
+      sendBtn.textContent = "Sending…";
+      let coins = 0;
+      try {
+        const r = await fetch(`${state.baseUrl}/api/report-problem`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message, page: `extension: ${(state.page && state.page.url) || ""}`.slice(0, 300), note: note.value }),
+        });
+        coins = (await r.json().catch(() => ({}))).coins || 0;
+      } catch {
+        /* still thank them */
+      }
+      box.replaceChildren(
+        h("p", {
+          class: "small",
+          text: coins > 0
+            ? `Thanks! We've added ${coins} bonus coins to your account, and our team is fixing it.`
+            : "Thanks! Our team has your report and is looking into it.",
+        }),
+      );
+      if (coins > 0) refreshCoins();
+    });
+    box.replaceChildren(note, h("div", { class: "row" }, sendBtn, h("button", { class: "link small", type: "button", onclick: show }, "Cancel")));
+    note.focus();
+  }
+  show();
+  return box;
+}
+
+/* " · 3 coins" after an AI button's label (nothing for admins, who don't pay). */
+function cost(kind) {
+  const n = state.me && state.me.coin_rates ? state.me.coin_rates[kind] : null;
+  return typeof n === "number" && n > 0 ? ` · ${n} coin${n === 1 ? "" : "s"}` : "";
+}
+
+/* Is the page a job post? LinkedIn jobs and pages with a JobPosting record are. A description box or selected
+   text only counts with a title and the usual words of a job post, so blogs, news and shops aren't saved as jobs. */
+const JOB_WORDS = /\b(responsibilit\w*|requirements?|qualifications?|experience|skills?|salary|ctc|stipend|apply|applicants?|candidates?|hiring|full[- ]time|part[- ]time|internship|job description|about the role|we are looking for|you will|years? of)\b/gi;
+function looksLikeJob(p) {
+  if (!p || !p.readable) return false;
+  if (p.how === "linkedin" || p.how === "jsonld") return true;
+  const words = new Set(((p.description || "").match(JOB_WORDS) || []).map((w) => w.toLowerCase()));
+  if (p.how === "pane") return !!p.title && words.size >= 3;
+  if (p.how === "selection") return (p.description || "").length >= MIN_DESC && words.size >= 3;
+  return false;
+}
+
+/* Several people can use one Chrome: the panel works as whoever is logged in on the site right now. Before an
+   action, and when the page changes, check that it's still the same account; if not, switch the panel to the new
+   one (and don't run the action for the wrong person). Returns true when it's the same account. */
+async function sameAccount() {
+  let res;
+  try {
+    res = await fetch(`${state.baseUrl}/api/auth/me`, { credentials: "include" });
+  } catch {
+    return true; // offline: the action itself will say so
+  }
+  if (res.status === 401 || res.status === 403) {
+    state.me = null;
+    renderAuth("logged-out");
+    return false;
+  }
+  if (!res.ok) return true;
+  const me = await res.json();
+  const before = state.me;
+  state.me = me;
+  showWho();
+  if (before && before.id !== me.id) {
+    state.job = null;
+    state.people = state.warm = state.followup = undefined;
+    state.note = null;
+    toast(`${before.email} was logged out here: ${me.email} logged in on ApplyAlter in this browser.`);
+    detect();
+    return false;
+  }
+  return true;
 }
 
 /* Run an action with a busy button and an inline error spot. */
@@ -150,6 +301,7 @@ async function act(button, busyLabel, fn, errorSpot, progress) {
   if (errorSpot) errorSpot.replaceChildren(...(progress ? [working(progress)] : []));
   state.busy++;
   try {
+    if (!(await sameAccount())) return; // another account logged in on the site: switched, nothing run
     await fn();
     if (errorSpot && errorSpot.isConnected) errorSpot.replaceChildren();
   } catch (e) {
@@ -159,8 +311,11 @@ async function act(button, busyLabel, fn, errorSpot, progress) {
       if (errorSpot) errorSpot.replaceChildren(h("div", { class: "status error" }, h("p", { text: e.message }), buy));
       else showErrorModal(`${e.message} Open ApplyAlter → Account to get more coins.`, "More coins needed");
     } else if (e.status !== 401) {
-      if (errorSpot) errorSpot.replaceChildren(h("div", { class: "status error", text: e.message || String(e) }));
-      else showErrorModal(e.message || String(e));
+      const msg = userMessage(e);
+      const ours = !(e instanceof ApiError) || e.ours;
+      if (errorSpot) {
+        errorSpot.replaceChildren(h("div", { class: "status error" }, h("p", { text: msg }), ours ? reportButton(msg) : null));
+      } else showErrorModal(msg, undefined, ours);
     }
   } finally {
     refreshCoins();
@@ -241,6 +396,7 @@ async function extractFromPage() {
   let place = "";
   let description = "";
   let source = "";
+  let how = ""; // linkedin | jsonld | pane | selection: how sure we are this is a job post
 
   // 1. LinkedIn
   if (/(^|\.)linkedin\.com$/.test(host)) {
@@ -256,7 +412,7 @@ async function extractFromPage() {
           place = pick([".topcard__flavor--bullet"], doc);
           const desc = doc.querySelector(".show-more-less-html__markup, .description__text");
           if (desc) description = htmlToText(desc.innerHTML);
-          if (title && description) source = "linkedin";
+          if (title && description) (source = "linkedin"), (how = "linkedin");
         }
       } catch {
         /* read the page below */
@@ -294,7 +450,7 @@ async function extractFromPage() {
           const addr = loc?.address;
           place = clean(addr?.addressLocality || addr?.addressRegion || (jp.jobLocationType === "TELECOMMUTE" ? "Remote" : ""));
           if (jp.description) description = htmlToText(jp.description);
-          if (title && description) source = "page";
+          if (title && description) (source = "page"), (how = "jsonld");
           break;
         }
       } catch {
@@ -390,6 +546,7 @@ async function extractFromPage() {
         }
       }
       source = "page";
+      how = "pane";
     }
   }
 
@@ -407,6 +564,7 @@ async function extractFromPage() {
   if (selected.length >= 80) {
     description = selected;
     source = source || "selection";
+    if (!how || how === "pane") how = "selection";
   }
 
   return {
@@ -416,6 +574,7 @@ async function extractFromPage() {
     location: place.slice(0, 120),
     description: description.slice(0, 20000),
     source,
+    how,
     site: host.replace(/^www\./, ""),
   };
 }
@@ -459,6 +618,10 @@ async function detect() {
   if (!state.me) return;
   state.pageChanged = false;
   renderLoading("Reading this page…");
+  const before = state.me.id;
+  await sameAccount();
+  if (!state.me) return;
+  if (state.me.id !== before) return; // sameAccount() already re-read the page for the new account
   state.page = await readTab();
   state.job = null;
   try {
@@ -474,9 +637,24 @@ async function detect() {
 /* "Signed in as ... · 120 coins" (admins never pay, so no balance for them). */
 function showWho() {
   const me = state.me;
-  if (!me) return;
-  const coins = typeof me.coins === "number" ? ` · ${me.coins.toLocaleString("en-IN")} coins` : "";
-  $("who").textContent = (me.email ? `Signed in as ${me.email}` : "Signed in") + coins;
+  const bar = $("coinbar");
+  if (!me) {
+    bar.classList.add("hidden");
+    return;
+  }
+  $("who").textContent = me.email ? `Signed in as ${me.email}` : "Signed in";
+  if (typeof me.coins !== "number") {
+    bar.classList.add("hidden"); // admin mode: AI is free
+    return;
+  }
+  const low = me.coin_rates && me.coins < (me.coin_rates.resume || 3) + (me.coin_rates.cover_letter || 2) + (me.coin_rates.email || 1);
+  bar.replaceChildren(
+    h("span", null, h("b", { text: me.coins.toLocaleString("en-IN") }), " coins"),
+    h("span", { class: "muted", text: `${(me.coins_spent_today || 0).toLocaleString("en-IN")} used today` }),
+    link(`${state.baseUrl}/account#coins`, low ? "Get coins" : "History", low ? "btn pri-btn sm" : "link small"),
+  );
+  bar.classList.toggle("low", !!low);
+  bar.classList.remove("hidden");
 }
 
 /* The balance changes after an AI action or a purchase on the site: read it again (quietly). */
@@ -494,24 +672,40 @@ async function refreshCoins() {
 }
 
 async function checkLogin() {
-  try {
-    const res = await fetch(`${state.baseUrl}/api/auth/me`, { credentials: "include" });
+  // "offline": no internet or wrong site address; "busy": the site answers but the server is waking up/overloaded
+  for (const wait of [0, 2000, 5000]) {
+    if (wait) await sleep(wait);
+    let res;
+    try {
+      res = await fetch(`${state.baseUrl}/api/auth/me`, { credentials: "include" });
+    } catch {
+      if (navigator.onLine === false) break;
+      continue;
+    }
     if (res.status === 401 || res.status === 403) {
       state.me = null;
       return "logged-out";
     }
-    if (!res.ok) throw new Error(String(res.status));
-    state.me = await res.json();
-    return "ok";
-  } catch {
-    state.me = null;
-    return "offline";
+    if (res.ok) {
+      try {
+        state.me = await res.json();
+        return "ok";
+      } catch {
+        /* not our API's answer: try again */
+      }
+    }
+    if (wait === 5000) {
+      state.me = null;
+      return "busy";
+    }
   }
+  state.me = null;
+  return navigator.onLine === false ? "offline" : "busy";
 }
 
 async function start() {
   renderLoading("Connecting to ApplyAlter…");
-  $("open-app").href = state.baseUrl;
+  $("open-app").href = `${state.baseUrl}/dashboard`; // the site sends admins on to their Admin page
   const s = await checkLogin();
   if (s !== "ok") return renderAuth(s);
   showWho();
@@ -528,19 +722,23 @@ function renderLoading(text) {
 }
 
 function renderAuth(kind) {
-  $("who").textContent = kind === "offline" ? "Not connected" : "Not logged in";
-  const offline = kind === "offline";
+  const busy = kind === "busy";
+  const offline = kind === "offline" || busy;
+  $("who").textContent = offline ? "Not connected" : "Not logged in";
   mount(
     h(
       "section",
       { class: "card center" },
-      h("p", { class: "big", text: offline ? "Can't reach ApplyAlter" : "Log in to ApplyAlter" }),
+      h("p", { class: "big", text: busy ? "ApplyAlter is busy" : offline ? "You seem to be offline" : "Log in to ApplyAlter" }),
       h("p", {
         class: "muted",
-        text: offline
-          ? `Tried ${state.baseUrl}. Check your internet, or the site address in settings (gear icon).`
-          : "Log in once in this browser. Then save jobs, tailor your resume and find recruiters from any job page.",
+        text: busy
+          ? MSG.busy
+          : offline
+            ? "Check your internet connection and try again."
+            : "Log in once in this browser. Then save jobs, tailor your resume and find recruiters from any job page.",
       }),
+      busy ? reportButton(MSG.busy) : null,
       link(offline ? state.baseUrl : `${state.baseUrl}/login`, offline ? "Open ApplyAlter" : "Log in to ApplyAlter", "btn pri-btn full"),
       h("button", { class: "link", type: "button", onclick: start }, "I've logged in, try again"),
     ),
@@ -550,7 +748,39 @@ function renderAuth(kind) {
 function render() {
   if (!state.me) return renderAuth("logged-out");
   if (state.job) return renderJob();
+  if (!looksLikeJob(state.page)) return renderNotAJob();
   return renderForm();
+}
+
+/* ---- the page isn't a job post: nothing to save here */
+function renderNotAJob() {
+  const p = state.page || {};
+  const why = !p.readable
+    ? "Chrome doesn't let extensions read this page."
+    : "This page doesn't look like a job post, so there's nothing to save.";
+  mount(
+    ...[
+      changedBanner(),
+      h(
+        "section",
+        { class: "card stack" },
+        h("p", { class: "big", text: "Open a job post" }),
+        h("p", { class: "muted", text: why }),
+        h(
+          "ul",
+          { class: "bullets small" },
+          h("li", { text: "Open a job on LinkedIn, Naukri, Indeed or a company's careers page, and the panel reads it." }),
+          h("li", { text: "If a job page isn't recognised, select the whole job description on the page, then press Re-read." }),
+        ),
+        h(
+          "div",
+          { class: "row" },
+          h("button", { class: "sec-btn grow", type: "button", onclick: detect }, "Re-read"),
+          link(`${state.baseUrl}/jobs`, "Add a job in ApplyAlter", "btn sec-btn grow"),
+        ),
+      ),
+    ].filter(Boolean),
+  );
 }
 
 function changedBanner() {
@@ -593,7 +823,7 @@ function renderForm() {
   }
 
   const errorSpot = h("div");
-  const saveBtn = h("button", { class: "pri-btn grow", type: "submit" }, "Save & score");
+  const saveBtn = h("button", { class: "pri-btn grow", type: "submit" }, `Save & score${cost("score")}`);
   const laterBtn = h("button", { class: "sec-btn grow", type: "button", title: "Save now, score it when you come back. Uses no AI." }, "Save for later");
   laterBtn.addEventListener("click", () => saveJob(laterBtn, errorSpot, false));
   const form = h(
@@ -752,7 +982,7 @@ function matchTab() {
   const err = h("div");
 
   if (typeof j.score !== "number") {
-    const b = h("button", { class: "pri-btn full", type: "button" }, "Score against my resume");
+    const b = h("button", { class: "pri-btn full", type: "button" }, `Score against my resume${cost("score")}`);
     b.addEventListener("click", () =>
       act(b, "Scoring… (up to 30s)", async () => {
         state.job = await api(`/api/jobs/${j.id}/score`, { method: "POST" });
@@ -868,7 +1098,7 @@ function resumeTab() {
   const j = state.job;
   const r = j.tailored_resume;
   const err = h("div");
-  const gen = h("button", { class: r ? "sec-btn sm" : "pri-btn full", type: "button" }, r ? "Rewrite" : "Tailor my resume for this job");
+  const gen = h("button", { class: r ? "sec-btn sm" : "pri-btn full", type: "button" }, (r ? "Rewrite" : "Tailor my resume for this job") + cost("resume"));
   gen.addEventListener("click", () => {
     act(gen, "Tailoring…", async () => {
       const res = await api(`/api/jobs/${j.id}/resume`, { method: "POST" });
@@ -963,7 +1193,7 @@ function outreachTab() {
 
 function personRow(p) {
   const initials = (p.name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
-  const noteBtn = h("button", { class: "sec-btn sm", type: "button" }, "Write note");
+  const noteBtn = h("button", { class: "sec-btn sm", type: "button" }, `Write note${cost("linkedin_note")}`);
   noteBtn.addEventListener("click", () => writeNote(noteBtn, p));
   return h(
     "li",
@@ -1005,7 +1235,7 @@ async function renderPeople(box) {
   } else if (res) {
     parts.push(h("p", { class: "small muted", text: `No public profiles found for ${company}. Try LinkedIn search.` }));
   } else if (d?.configured) {
-    const b = h("button", { class: "pri-btn full", type: "button" }, `Find recruiters at ${company}`);
+    const b = h("button", { class: "pri-btn full", type: "button" }, `Find recruiters at ${company}${cost("people")}`);
     b.addEventListener("click", () =>
       act(b, "Searching…", async () => {
         state.people = await api(`/api/jobs/${j.id}/people`, { method: "POST" });
@@ -1053,7 +1283,7 @@ async function renderWarm(box) {
       parts.push(g.people.length ? h("ul", { class: "list" }, g.people.slice(0, 5).map(personRow)) : h("p", { class: "small muted", text: "No one found." }));
     }
     if (searched.length < groups.length && d.configured) {
-      const b = h("button", { class: searched.length ? "sec-btn full" : "pri-btn full", type: "button" }, `Find alumni & ex-colleagues at ${d.company || j.company}`);
+      const b = h("button", { class: searched.length ? "sec-btn full" : "pri-btn full", type: "button" }, `Find alumni & ex-colleagues at ${d.company || j.company}${cost("warm")}`);
       b.addEventListener("click", () =>
         act(b, "Searching…", async () => {
           state.warm = await api(`/api/jobs/${j.id}/warm`, { method: "POST" });
@@ -1070,8 +1300,8 @@ async function renderWarm(box) {
 }
 
 const DOCS = {
-  hr_email: { title: "Email to the recruiter", path: "email", key: "hr_email", button: "Write recruiter email", busy: "Writing…" },
-  cover_letter: { title: "Cover letter", path: "cover-letter", key: "cover_letter", button: "Write cover letter", busy: "Writing…" },
+  hr_email: { title: "Email to the recruiter", path: "email", key: "hr_email", button: "Write recruiter email", busy: "Writing…", coin: "email" },
+  cover_letter: { title: "Cover letter", path: "cover-letter", key: "cover_letter", button: "Write cover letter", busy: "Writing…", coin: "cover_letter" },
 };
 
 function docCard(kind) {
@@ -1080,7 +1310,7 @@ function docCard(kind) {
   const box = h("div", { class: "stack" });
   const err = h("div");
   const value = j[cfg.key];
-  const gen = h("button", { class: value ? "sec-btn sm" : "sec-btn full", type: "button" }, value ? "Rewrite" : cfg.button);
+  const gen = h("button", { class: value ? "sec-btn sm" : "sec-btn full", type: "button" }, (value ? "Rewrite" : cfg.button) + cost(cfg.coin));
   gen.addEventListener("click", () =>
     act(gen, cfg.busy, async () => {
       const res = await api(`/api/jobs/${j.id}/${cfg.path}`, { method: "POST" });
@@ -1127,7 +1357,7 @@ function noteCard() {
 function fillNoteCard(box) {
   const n = state.note;
   const err = h("div");
-  const gen = h("button", { class: n ? "sec-btn sm" : "sec-btn full", type: "button" }, n ? "Rewrite" : "Write LinkedIn connection note");
+  const gen = h("button", { class: n ? "sec-btn sm" : "sec-btn full", type: "button" }, (n ? "Rewrite" : "Write LinkedIn connection note") + cost("linkedin_note"));
   gen.addEventListener("click", () => writeNote(gen, n?.person || null, err));
   const parts = n?.person?.name ? [h("p", { class: "small", style: "font-weight:600", text: `To ${n.person.name}` })] : [];
   if (n) {
@@ -1167,7 +1397,7 @@ function interviewTab() {
   const p = j.interview_prep;
   const wrap = h("section", { class: p ? "card accs" : "card stack" });
   const err = h("div");
-  const gen = h("button", { class: p ? "sec-btn sm" : "pri-btn full", type: "button" }, p ? "Regenerate" : "Create my interview prep pack");
+  const gen = h("button", { class: p ? "sec-btn sm" : "pri-btn full", type: "button" }, (p ? "Regenerate" : "Create my interview prep pack") + cost("interview_prep"));
   gen.addEventListener("click", () => {
     act(gen, "Preparing…", async () => {
       const res = await api(`/api/jobs/${j.id}/interview-prep`, { method: "POST" });

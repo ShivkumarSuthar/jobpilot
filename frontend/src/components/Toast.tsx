@@ -2,7 +2,8 @@
 
 import { CheckCircle2, Info, X, XCircle } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { UPGRADE_EVENT } from "@/lib/api";
+import { isOurProblem, UPGRADE_EVENT } from "@/lib/api";
+import { ReportProblem } from "./ReportProblem";
 import { Button } from "./ui";
 
 type Tone = "success" | "error" | "info";
@@ -140,6 +141,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <p id="swal-error-msg" className="mt-2 whitespace-pre-line break-words text-sm text-muted">
               {currentError.message}
             </p>
+            {isOurProblem(currentError.message) && <ReportProblem key={currentError.id} message={currentError.message} />}
             <div className="mt-6 flex justify-center">
               <Button variant="primary" className="min-w-28" onClick={dismissError} autoFocus>
                 OK

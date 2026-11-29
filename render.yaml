@@ -9,6 +9,8 @@ services:
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
     envVars:
+      - key: APPLYALTER_ENV       # production: the live settings (see backend/agent/__init__.py)
+        value: production
       - key: DATABASE_URL        # Neon connection string
         sync: false
       - key: ADMIN_EMAILS        # your email

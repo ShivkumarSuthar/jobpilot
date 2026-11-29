@@ -19,7 +19,7 @@ from .sources import ADZUNA_MAX_PAGES, Job, Query, calls_made, reset_calls
 
 log = logging.getLogger(__name__)
 
-MAX_WORKERS = 8
+MAX_WORKERS = 4  # parallel source fetches per run; each holds a response in memory (free server: 512 MB)
 POOL_KEEP_DAYS = 45  # jobs not seen by any query for this long are deleted
 
 

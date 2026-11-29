@@ -27,7 +27,7 @@ The agent never applies on anyone's behalf. Users click the company link and app
 ## Accounts, admin and API keys
 
 - Sign up with name, email and password at `/signup`. Each user has their own resume, settings, jobs and tracker.
-- **Admins are chosen, never automatic.** Put your email in `ADMIN_EMAILS` (backend/.env) and sign up with it,
+- **Admins are chosen, never automatic.** Put your email in `ADMIN_EMAILS` (backend/.env.development locally, the host's settings live) and sign up with it,
   or run `npm run admin -- add you@example.com`. Admins can promote others on the Admin page.
   The admin sees an **Admin** page with: **Revenue** (sales, refunds, Razorpay fees, AI cost, profit, what sold,
     free-to-paid and renewal rates, a 30-day chart), **Users** (search, filters, a detail panel to give, extend or end a
@@ -59,7 +59,7 @@ daily AI-document allowance with the full application kit. The agent never appli
 
 ## Daily automatic search
 
-Every day at the admin's chosen hour (default 7:00, server time) the server runs the agent for
+Every day at the admin's chosen hour (default 6:00 AM, India time) the server runs the agent for
 every active user, one after another, and emails each user their good new matches.
 - Users switch it (and the email) on or off in **Settings → Daily search**.
 - Accounts unused for 14 days are skipped until the user logs in again, so idle accounts cost nothing.
@@ -154,7 +154,7 @@ setup (`backend/config.yaml`, `backend/resume.*`) if those files exist.
 ## Server configuration
 
 **Every key and secret is set in the admin panel** (stored encrypted): AI keys, job-source keys, Razorpay keys and
-webhook secret, SMTP email, the site address, job-alert forwarding. `backend/.env` only needs:
+webhook secret, SMTP email, the site address, job-alert forwarding. Locally the settings file is `backend/.env.development` (`npm run dev`, own SQLite database); `backend/.env.production` holds the live database URL and is used only with `npm run dev:prod` / `npm run admin:prod`. On a server, `backend/.env` (or the host's environment) only needs:
 
 | Variable | Default | Purpose |
 |---|---|---|

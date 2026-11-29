@@ -6,6 +6,7 @@ import os
 import json
 import logging
 import re
+import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -38,10 +39,16 @@ class UserContext:
     email_verified: bool = True
     verification_required: bool = False  # platform setting on AND email can actually be sent
     platform_spent_today: float = 0.0    # platform-billed AI cost today, all users (for the daily budget)
+    act_as_user: bool = False            # an admin using the app as a normal user (Admin switch)
 
     @property
     def is_admin(self) -> bool:
         return self.role == "admin"
+
+    @property
+    def coin_free(self) -> bool:
+        """AI actions cost this account no coins: admins, unless they switched to "use as a normal user"."""
+        return self.is_admin and not self.act_as_user
 
 
 def signup(conn, email: str, name: str, password: str) -> int:
@@ -114,6 +121,37 @@ def login(conn, email: str, password: str) -> int:
     return user["id"]
 
 
+def oauth_login(conn, email: str, name: str) -> tuple[int, bool]:
+    """Log in (or sign up) with an email a provider (Google, GitHub, LinkedIn) verified. (user id, is new).
+
+    The provider proved the person owns the address, so the account counts as email-verified. A new account
+    gets an unusable password; "Forgot password" sets a real one later if they want to log in with email."""
+    email = email.strip().lower()
+    if not EMAIL_RE.match(email):
+        raise AccountError("The provider didn't give a valid email address.")
+    user = db.user_by_email(conn, email)
+    if user:
+        if user["disabled"]:
+            raise AccountError("This account is disabled. Contact the admin.")
+        if not user["email_verified"]:
+            db.update_user(conn, user["id"], email_verified=1)
+        if user["role"] != "admin" and email in admin_emails():
+            conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (user["id"],))
+            conn.commit()
+        return user["id"], False
+    make_admin = email in admin_emails()
+    if not make_admin and not platform_settings.settings(conn)["signup_open"]:
+        raise AccountError("New signups are closed. Ask the admin for access.")
+    first_user = db.count_users(conn) == 0
+    name = (name or "").strip()[:100] or email.split("@")[0]
+    # "!" + random: bcrypt can never match it, so password login is impossible until a reset sets one.
+    uid = db.create_user(conn, email, name, "!" + secrets.token_hex(16), default_config(name),
+                         role="admin" if make_admin else "user", email_verified=True)
+    if first_user:
+        _import_legacy_single_user_data(conn, uid)
+    return uid, True
+
+
 def delete_account(conn, user_id: int, password: str) -> None:
     """Delete the user and everything stored for them (jobs, documents, resume, keys, usage, reports).
     Shared, non-personal data stays: the job pool and saved recruiter search results."""
@@ -170,6 +208,7 @@ def context(conn, user_id: int) -> UserContext:
         verification_required=bool(plat["require_email_verification"])
         and (mailer.is_configured() or mailer.is_public_deployment()),
         platform_spent_today=db.platform_cost_since(conn, db.today()),
+        act_as_user=bool(u["act_as_user"]) if u else False,
     )
 
 

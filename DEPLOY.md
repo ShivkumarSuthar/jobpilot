@@ -60,7 +60,7 @@ address; press **Send me a test email**. Then:
    the Anthropic console.
 2. **Platform settings**: your name or company as the site operator, a privacy contact email, daily limits,
    and the JSearch/Adzuna request limits that match your plans.
-3. Check **Job sources** after the first daily search (7:00 server time) to see that every source returns jobs.
+3. Check **Job sources** after the first daily search (6:00 AM India time) to see that every source returns jobs.
 
 ## 5. Monitoring
 
@@ -123,6 +123,22 @@ Users get a free plan with daily limits; Pro (one payment, default ₹199 for 30
    ends a pass. Refunds: make them in the Razorpay dashboard; the refund.processed webhook updates ApplyAlter (or press
    **Mark refunded** on the payment).
 
+## Login with Google, GitHub, LinkedIn (optional)
+
+Each provider needs an OAuth app; paste its client ID and secret in Admin → Email & site → **Login with Google,
+GitHub, LinkedIn**. Its "Continue with..." button appears on the login and sign-up pages once both are saved.
+The redirect (callback) URL to register is `https://your-domain/api/auth/oauth/<google|github|linkedin>/callback`,
+exactly, and the **Site address** in Email & site must be `https://your-domain`.
+
+- **Google**: console.cloud.google.com → APIs & Services → OAuth consent screen (External, then Publish), then
+  Credentials → Create OAuth client ID → Web application → add the redirect URI.
+- **GitHub**: Settings → Developer settings → OAuth Apps → New OAuth App → callback URL.
+- **LinkedIn**: linkedin.com/developers → Create app (needs a company page) → Products → "Sign In with LinkedIn
+  using OpenID Connect" → Auth → add the redirect URL.
+
+Only emails the provider has verified are accepted. An existing account with that email is logged in; otherwise a
+new, already-verified account is made (no password: "Forgot password" sets one).
+
 ## Job-alert forwarding (optional)
 
 Users can always paste or upload alert emails. Automatic forwarding gives each user a private address
@@ -130,20 +146,35 @@ Users can always paste or upload alert emails. Automatic forwarding gives each u
 service that receives mail for your domain and POSTs it to ApplyAlter. With **Cloudflare Email Routing** (free):
 
 1. Add your domain to Cloudflare and enable **Email Routing** (it sets the MX records).
-2. Create an **Email Worker** with this code, and set its variables `URL` = `https://your-domain/api/alerts/inbound`
-   and `SECRET` = a long random string:
+2. Create an **Email Worker** with this code, and set its variables `URL` = `https://your-domain/api/alerts/inbound`,
+   `SECRET` = a long random string (type: Secret), and `FALLBACK` = an inbox of yours (e.g. your Gmail; add it under
+   Email Routing → Destination addresses and confirm it first):
 
    ```js
+   // Sends each alert email to ApplyAlter. The server may be waking up (free hosting sleeps), so it tries 3 times
+   // over about 40 seconds; if it still fails, the email goes to your FALLBACK inbox instead of being lost.
    export default {
      async email(message, env) {
-       await fetch(env.URL, {
-         method: "POST",
-         headers: { "content-type": "message/rfc822", "x-inbound-secret": env.SECRET },
-         body: await new Response(message.raw).arrayBuffer(),
-       });
+       const body = await new Response(message.raw).arrayBuffer();
+       for (const wait of [0, 10000, 30000]) {
+         if (wait) await new Promise((r) => setTimeout(r, wait));
+         try {
+           const res = await fetch(env.URL, {
+             method: "POST",
+             headers: { "content-type": "message/rfc822", "x-inbound-secret": env.SECRET },
+             body,
+           });
+           if (res.ok) return;                         // delivered (an unknown address also answers 200)
+           if (res.status === 403 || res.status === 413) break; // wrong secret / too large: retrying won't help
+         } catch (e) {
+           // network error or server asleep: try again
+         }
+       }
+       if (env.FALLBACK) await message.forward(env.FALLBACK);
      },
    };
    ```
+   Don't reject (bounce) failed emails: Gmail switches forwarding off for an address that bounces repeatedly.
 3. Route the **catch-all** address (or a rule matching `alerts+...`) to that worker.
 4. Admin → Email & site: **Job-alert forwarding domain** = your domain, and **Job-alert forwarding secret** = the
    same string. No restart needed.

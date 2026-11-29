@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from fastapi import Cookie, Depends, HTTPException, Request
+from fastapi import Cookie, Depends, HTTPException, Request, Response
 
 from . import db, security
 
@@ -24,13 +24,17 @@ def get_conn():
 TOUCH_EVERY = timedelta(hours=1)
 
 
-def current_user(request: Request, session: str | None = Cookie(default=None), conn=Depends(get_conn)) -> int:
+def current_user(request: Request, response: Response, session: str | None = Cookie(default=None),
+                 conn=Depends(get_conn)) -> int:
     sess = security.read_session(session) if session else None
     user = db.user_by_id(conn, sess[0]) if sess else None
     if not user or sess[1] != user["session_epoch"]:  # epoch changes on password reset
         raise HTTPException(401, "Please log in.")
     if user["disabled"]:
         raise HTTPException(403, "This account is disabled. Contact the admin.")
+    # Which account answered: a browser tab (or the extension) opened as another account notices that someone
+    # else logged in on this browser, and switches instead of mixing two people's data.
+    response.headers["X-Account"] = str(user["id"])
     if not request.url.path.startswith(GATE_FREE):
         from . import account  # late import: account imports modules that import this one
 

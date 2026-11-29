@@ -1,14 +1,70 @@
 "use client";
 
-import { ArrowUpRight, Bookmark, Check, CheckCircle2, Clock, Eye, MapPin, Wallet, X } from "lucide-react";
+import { ArrowUpRight, Bookmark, Check, Clock, Eye, MapPin, ThumbsDown, Wallet, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import type { Job, JobStatus } from "@/lib/types";
 import { useToast } from "./Toast";
 import { TrustBadge } from "./Trust";
-import { agoLabel, FRESH_HOURS, postedHoursAgo } from "@/lib/freshness";
-import { Button, buttonClass, Chip, CompanyAvatar, ScoreRing, StatusBadge } from "./ui";
+import { agoLabel, FRESH_HOURS, isNewToday, postedHoursAgo } from "@/lib/freshness";
+import { buttonClass, Chip, CompanyAvatar, ScoreRing, StatusBadge } from "./ui";
+
+/* A small square icon button with a tooltip (Quick view, Save, Not interested). */
+function IconBtn({ label, onClick, active, busy, children }: { label: string; onClick: () => void; active?: boolean; busy?: boolean; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      className={`focus-ring flex h-8 w-8 items-center justify-center rounded-lg border transition disabled:opacity-50 ${
+        active ? "border-foreground bg-foreground text-background" : "border-border text-muted hover:border-foreground/40 hover:text-foreground"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/* The job has no AI score yet: offer to get one (an empty ring looked broken). Costs coins (shown on hover). */
+function GetScore({ job, onChange, small = false }: { job: Job; onChange?: (job: Job) => void; small?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  async function score() {
+    setBusy(true);
+    try {
+      onChange?.(await api.scoreJob(job.id));
+      toast("Scored against your resume");
+    } catch (e) {
+      // not enough coins opens the coins popup (api.ts); other problems say why
+      if (!(e instanceof Error && "status" in e && (e as { status: number }).status === 402)) toast(e instanceof Error ? e.message : "Couldn't score", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <button
+      type="button"
+      onClick={score}
+      disabled={busy}
+      title="Score this job against your resume (uses coins)"
+      className={`focus-ring shrink-0 rounded-full border border-dashed border-border font-medium text-muted transition hover:border-foreground hover:text-foreground disabled:opacity-60 ${
+        small ? "px-2.5 py-1 text-[11px]" : "px-3 py-1.5 text-xs"
+      }`}
+    >
+      {busy ? "Scoring..." : "Get AI score"}
+    </button>
+  );
+}
+
+/** "New today": found by today's search. */
+function NewToday({ job }: { job: Job }) {
+  if (!isNewToday(job)) return null;
+  return <span className="rounded-md bg-foreground px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-background uppercase">New today</span>;
+}
 
 export function JobCard({
   job,
@@ -39,7 +95,7 @@ export function JobCard({
             ? `Saved "${job.title}" to shortlist`
             : status === "new"
               ? "Removed from shortlist"
-              : "Job skipped";
+              : "Hidden. You'll find it under Jobs → Skipped.";
       toast(msg, status === "applied" || status === "shortlisted" ? "success" : "info");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Failed", "error");
@@ -71,7 +127,8 @@ export function JobCard({
             <Link href={`/jobs/${job.id}`} className="truncate text-sm font-semibold hover:text-accent" title={job.title}>
               {job.title}
             </Link>
-            <StatusBadge status={job.status} />
+            <NewToday job={job} />
+            {job.status !== "new" && <StatusBadge status={job.status} />}
             <TrustBadge job={job} />
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted">
@@ -81,28 +138,20 @@ export function JobCard({
             <PostedAgo job={job} />
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <ScoreRing score={job.score} size={40} />
-          <button
-            type="button"
+        <div className="flex items-center gap-1.5">
+          {job.score === null ? <GetScore job={job} onChange={onChange} small /> : <ScoreRing score={job.score} size={40} />}
+          <IconBtn
+            label={isShortlisted ? "Saved (click to remove)" : "Save for later"}
+            active={isShortlisted}
+            busy={busy !== null}
             onClick={() => mark(isShortlisted ? "new" : "shortlisted")}
-            disabled={busy !== null}
-            title={isShortlisted ? "Remove from shortlist" : "Shortlist"}
-            aria-label={isShortlisted ? "Remove from shortlist" : "Shortlist"}
-            className={`focus-ring rounded-lg p-2 transition ${isShortlisted ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-foreground"
-              }`}
           >
             <Bookmark className={`h-4 w-4 ${isShortlisted ? "fill-current" : ""}`} />
-          </button>
-          {job.status !== "applied" && (
-            <Button size="sm" loading={busy === "applied"} onClick={() => mark("applied")}>
-              Applied
-            </Button>
-          )}
+          </IconBtn>
           {onPreview && (
-            <Button size="sm" variant="secondary" onClick={() => onPreview(job)}>
-              <Eye className="h-3.5 w-3.5" /> Quick view
-            </Button>
+            <IconBtn label="Quick view" onClick={() => onPreview(job)}>
+              <Eye className="h-4 w-4" />
+            </IconBtn>
           )}
           <Link href={`/jobs/${job.id}`} className={buttonClass("primary", "sm")}>
             Open
@@ -139,9 +188,12 @@ export function JobCard({
               >
                 {job.title}
               </Link>
-              <p className="mt-0.5 text-sm text-muted">{job.company}</p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-muted">
+                {job.company}
+                <NewToday job={job} />
+              </p>
             </div>
-            <ScoreRing score={job.score} />
+            {job.score === null ? <GetScore job={job} onChange={onChange} /> : <ScoreRing score={job.score} />}
           </div>
 
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
@@ -157,7 +209,7 @@ export function JobCard({
             )}
             <PostedAgo job={job} />
             {job.source === "curated" && <span className="font-semibold text-accent">From the ApplyAlter team</span>}
-            <StatusBadge status={job.status} />
+            {job.status !== "new" && <StatusBadge status={job.status} />}
             <TrustBadge job={job} />
           </div>
 
@@ -185,42 +237,33 @@ export function JobCard({
             </div>
           )}
 
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+          <div className="mt-4 flex items-center gap-2 border-t border-border pt-4">
             <Link href={`/jobs/${job.id}`} className={buttonClass("primary", "sm")}>
-              Prepare to apply
+              Open job
             </Link>
             {onPreview && (
-              <Button size="sm" variant="secondary" onClick={() => onPreview(job)}>
-                <Eye className="h-3.5 w-3.5" /> Quick view
-              </Button>
+              <IconBtn label="Quick view" onClick={() => onPreview(job)}>
+                <Eye className="h-4 w-4" />
+              </IconBtn>
             )}
-            <Button
-              size="sm"
-              variant={isShortlisted ? "soft" : "secondary"}
-              loading={busy === "shortlisted" || busy === "new"}
+            <IconBtn
+              label={isShortlisted ? "Saved (click to remove)" : "Save for later"}
+              active={isShortlisted}
+              busy={busy !== null}
               onClick={() => mark(isShortlisted ? "new" : "shortlisted")}
             >
-              <Bookmark className={`h-3.5 w-3.5 ${isShortlisted ? "fill-current" : ""}`} />
-              {isShortlisted ? "Shortlisted" : "Shortlist"}
-            </Button>
-            {job.status !== "applied" && (
-              <Button size="sm" loading={busy === "applied"} onClick={() => mark("applied")}>
-                <CheckCircle2 className="h-3.5 w-3.5" /> Applied
-              </Button>
-            )}
+              <Bookmark className={`h-4 w-4 ${isShortlisted ? "fill-current" : ""}`} />
+            </IconBtn>
             {job.status !== "skipped" && (
-              <Button size="sm" variant="ghost" loading={busy === "skipped"} onClick={() => mark("skipped")}>
-                Skip
-              </Button>
+              <IconBtn label="Not interested (hide)" busy={busy !== null} onClick={() => mark("skipped")}>
+                <ThumbsDown className="h-4 w-4" />
+              </IconBtn>
             )}
-            <a
-              href={job.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={buttonClass("ghost", "sm", "ml-auto")}
-            >
-              Apply link <ArrowUpRight className="h-3.5 w-3.5" />
-            </a>
+            {job.url && (
+              <a href={job.url} target="_blank" rel="noopener noreferrer" className={buttonClass("ghost", "sm", "ml-auto")}>
+                Apply <ArrowUpRight className="h-3.5 w-3.5" />
+              </a>
+            )}
           </div>
         </div>
       </div>

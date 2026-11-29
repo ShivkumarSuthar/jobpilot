@@ -101,6 +101,9 @@ def setup_warnings(conn) -> list[str]:
         if pricey:
             out.append(f"The AI model for {' and '.join(pricey)} is not Haiku 5.5. Coin prices assume Haiku; other "
                        "models cost 20-40x more per call. Change it under AI settings.")
+    for pid, name in (("google", "Google"), ("github", "GitHub"), ("linkedin", "LinkedIn")):
+        if bool(keys.get(f"{pid}_client_id")) != bool(keys.get(f"{pid}_client_secret")):
+            out.append(f"Login with {name}: enter both the client ID and the client secret, or the button stays hidden.")
     if s["billing_enabled"]:
         if not has_platform_ai:
             out.append("Payments are on but there is no platform AI key: paying users would get no AI.")
@@ -345,6 +348,12 @@ class PlatformKeys(BaseModel):
     smtp_password: str | None = Field(default=None, max_length=300)
     brevo_api_key: str | None = Field(default=None, max_length=300)
     inbound_email_secret: str | None = Field(default=None, max_length=200)
+    google_client_id: str | None = Field(default=None, max_length=300)
+    google_client_secret: str | None = Field(default=None, max_length=300)
+    github_client_id: str | None = Field(default=None, max_length=300)
+    github_client_secret: str | None = Field(default=None, max_length=300)
+    linkedin_client_id: str | None = Field(default=None, max_length=300)
+    linkedin_client_secret: str | None = Field(default=None, max_length=300)
 
 
 @router.get("/keys")
@@ -528,6 +537,21 @@ def mark_refunded(order_id: str, admin_id: int = Depends(require_admin), conn=De
     billing._refund(conn, order_id, full=True)
     audit(conn, admin_id, "refund_recorded", row["user_id"], order_id)
     return {"ok": True}
+
+
+class ActAsUser(BaseModel):
+    on: bool
+
+
+@router.post("/act-as-user")
+def act_as_user(body: ActAsUser, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Switch my own admin account to work like a normal user's (coins charged, welcome coins, "not enough coins"
+    popup), to check what users get. The Admin page stays open; switch back any time."""
+    db.update_user(conn, admin_id, act_as_user=1 if body.on else 0)
+    audit(conn, admin_id, "act_as_user", admin_id, "on" if body.on else "off")
+    if body.on:
+        coins.ensure_signup(conn, admin_id)
+    return {"act_as_user": body.on, "coins": coins.balance(conn, admin_id) if body.on else None}
 
 
 class GrantCoins(BaseModel):

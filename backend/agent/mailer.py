@@ -59,6 +59,7 @@ def _conf() -> dict:
         "password": k.get("smtp_password") or env[3],
         "from": (s.get("smtp_from") or env[4]).strip(),
         "app_url": (s.get("app_url") or env[5] or "http://localhost:3000").strip().rstrip("/"),
+        "app_url_configured": (s.get("app_url") or env[5]).strip().rstrip("/"),
         "cookie_secure": env[6].lower() == "true",
         "brevo_api_key": (k.get("brevo_api_key") or env[7]).strip(),
     }
@@ -81,6 +82,11 @@ def is_public_deployment() -> bool:
 
 def app_url() -> str:
     return _conf()["app_url"]
+
+
+def configured_app_url() -> str:
+    """Explicit admin/env site address, or '' on an unconfigured local install."""
+    return _conf()["app_url_configured"]
 
 
 def _build(to: str, subject: str, text: str) -> EmailMessage:

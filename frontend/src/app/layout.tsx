@@ -99,10 +99,12 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
                   operatingSystem: "Web, Chrome",
                   url: SITE_URL,
                   description: SITE.description,
+                  // Keep in step with the default coin packs (backend agent/coins.py DEFAULT_PACKS).
                   offers: [
-                    { "@type": "Offer", name: "Free", price: "0", priceCurrency: "INR" },
-                    { "@type": "Offer", name: "Base", price: "199", priceCurrency: "INR" },
-                    { "@type": "Offer", name: "Max", price: "349", priceCurrency: "INR" },
+                    { "@type": "Offer", name: "Free (welcome coins)", price: "0", priceCurrency: "INR" },
+                    { "@type": "Offer", name: "Starter: 450 coins", price: "99", priceCurrency: "INR" },
+                    { "@type": "Offer", name: "Popular: 1,000 coins", price: "199", priceCurrency: "INR" },
+                    { "@type": "Offer", name: "Pro: 2,700 coins", price: "499", priceCurrency: "INR" },
                   ],
                 },
               ],

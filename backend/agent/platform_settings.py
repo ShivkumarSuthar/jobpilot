@@ -33,8 +33,8 @@ DEFAULTS: dict = {
     "max_description_chars": 5000,    # job text sent to the AI is cut to this length
     "require_email_verification": True,  # unverified users can't use platform AI (needs SMTP)
     "auto_run_enabled": True,         # daily automatic job search for every active user
-    "auto_run_hour": 7,               # server local time, 0-23
-    "auto_run_parallel": 4,           # users searched at the same time in the daily pass
+    "auto_run_hour": 6,               # India time (IST), 0-23
+    "auto_run_parallel": 2,           # users searched at the same time in the daily pass (more = more RAM)
     "default_people_limit": 10,       # recruiter searches (new companies) per user per day; cached ones are free
     "jsearch_monthly_limit": 200,     # JSearch requests per calendar month (free plan: 200); 0 = no limit
     "adzuna_daily_limit": 200,        # Adzuna requests per day on the platform key; 0 = no limit
@@ -100,6 +100,13 @@ KEY_ENV = {
     "smtp_password": "SMTP_PASSWORD",                       # outgoing email
     "brevo_api_key": "BREVO_API_KEY",                       # outgoing email via Brevo HTTPS API
     "inbound_email_secret": "INBOUND_EMAIL_SECRET",         # job-alert forwarding webhook
+    # "Continue with Google / GitHub / LinkedIn" (agent/oauth.py); a button shows once both of its keys are set
+    "google_client_id": "GOOGLE_CLIENT_ID",
+    "google_client_secret": "GOOGLE_CLIENT_SECRET",
+    "github_client_id": "GITHUB_CLIENT_ID",
+    "github_client_secret": "GITHUB_CLIENT_SECRET",
+    "linkedin_client_id": "LINKEDIN_CLIENT_ID",
+    "linkedin_client_secret": "LINKEDIN_CLIENT_SECRET",
 }
 KEY_FIELDS = tuple(KEY_ENV)
 

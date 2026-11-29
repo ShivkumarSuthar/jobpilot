@@ -157,7 +157,10 @@ def test_serper_asks_for_10_and_reports_the_reason(monkeypatch):
         sent.update(k["json"])
         return R()
 
+    recorded = []
+    monkeypatch.setattr("agent.errors.record", lambda *a, **k: recorded.append((a, k)))
     monkeypatch.setattr(people.requests, "post", fake_post)
-    with pytest.raises(people.PeopleError, match="not allowed for free accounts"):
+    with pytest.raises(people.PeopleError, match="isn't working right now"):
         people._serper("KEY", 'site:linkedin.com/in "Acme" recruiter')
     assert sent["num"] == 10
+    assert any("not allowed for free accounts" in k.get("detail", "") for _, k in recorded)

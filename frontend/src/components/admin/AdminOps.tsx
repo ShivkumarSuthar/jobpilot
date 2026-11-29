@@ -137,7 +137,24 @@ export function ErrorsCard() {
                 </Button>
               </div>
               {open === r.fingerprint && r.detail && (
-                <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-surface-2 p-3 text-[11px] leading-relaxed whitespace-pre-wrap">{r.detail}</pre>
+                <>
+                  <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-surface-2 p-3 text-[11px] leading-relaxed whitespace-pre-wrap">{r.detail}</pre>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="mt-1"
+                    onClick={() =>
+                      navigator.clipboard
+                        .writeText(
+                          `${r.kind}: ${r.message}\nWhere: ${r.source} · ${r.place}\nSeen ${r.count}x, last ${r.last_at}\n\n${r.detail}`,
+                        )
+                        .then(() => toast("Full log copied"))
+                        .catch(() => toast("Couldn't copy. Select the log and copy it.", "info"))
+                    }
+                  >
+                    Copy full log
+                  </Button>
+                </>
               )}
             </li>
           ))}

@@ -1,334 +1,274 @@
 "use client";
 
-import {
-  ArrowRight,
-  Ban,
-  CalendarClock,
-  Check,
-  CircleDashed,
-  FilePenLine,
-  Ghost,
-  Handshake,
-  MessageSquareText,
-  OctagonAlert,
-  Search,
-  Send,
-  ShieldCheck,
-  Sun,
-  Target,
-  X,
-} from "lucide-react";
+import { ArrowRight, Ban, Check, ChevronDown, ShieldCheck, Target, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { buttonClass, Card, PageHeader, SectionTitle } from "@/components/ui";
 import { api } from "@/lib/api";
+import { todayKey } from "@/lib/freshness";
 import type { Stats } from "@/lib/types";
 
-/* How to use ApplyAlter to get shortlisted. The setup checklist is live (from /api/stats);
-   everything else is advice, written as advice, with no promised results. */
+/* Daily guide: today's plan as a checklist (ticks reset every day, kept in this browser), the mistakes most job
+   seekers make with what to do instead, then the weekly routine, safety and interviews. Advice only: no promised
+   results and no made-up statistics. Button names must match the app (Dashboard, Jobs, job page tabs). */
+
+type Step = { id: string; title: string; why: string; href: string; cta: string; time: string };
+
+const TODAY: Step[] = [
+  {
+    id: "review",
+    title: "Look at today's new jobs",
+    why: "The morning search has already run. Start with the \"New today\" list on the Dashboard.",
+    href: "/dashboard",
+    cta: "Open Dashboard",
+    time: "2 min",
+  },
+  {
+    id: "pick",
+    title: "Pick 3 to 5 that really fit, and get their AI score",
+    why: "A few strong applications beat 30 copy-paste ones. Press Get AI score; prefer 75 and above. Hide the rest with the thumbs-down.",
+    href: "/jobs",
+    cta: "Open Jobs",
+    time: "5 min",
+  },
+  {
+    id: "apply",
+    title: "Tailor your resume and apply the same day",
+    why: "On the job page: Resume tab → tailor, read it once, download the PDF, apply on the company's page, then mark it Applied. Early applicants are often read first.",
+    href: "/jobs",
+    cta: "Open Jobs",
+    time: "5 min / job",
+  },
+  {
+    id: "reach",
+    title: "Message 1 or 2 people for each job",
+    why: "Outreach tab on the job page: find the recruiter or hiring manager, write the note, send it on LinkedIn. A real person reading your name is what gets you shortlisted.",
+    href: "/jobs",
+    cta: "Open Jobs",
+    time: "3 min / job",
+  },
+  {
+    id: "followup",
+    title: "Send the follow-ups that are due",
+    why: "Applied a week ago and no reply? The Tracker has the message ready. One polite follow-up, not daily ones.",
+    href: "/tracker",
+    cta: "Open Tracker",
+    time: "2 min",
+  },
+];
+
+const MISTAKES: { mistake: string; instead: string }[] = [
+  {
+    mistake: "Sending the same resume to every job",
+    instead: "Tailor it for each job so the skills the post asks for are easy to see. Software and recruiters both scan for them.",
+  },
+  {
+    mistake: "Applying to dozens of jobs a day",
+    instead: "Choose a handful that truly fit and do each one properly: tailored resume, a message to a person, a follow-up.",
+  },
+  {
+    mistake: "Applying a week after the job was posted",
+    instead: "Check every morning and apply within a day or two. Many roles get most of their applicants in the first days.",
+  },
+  {
+    mistake: "Only clicking Apply and waiting",
+    instead: "Reach the recruiter, the hiring manager, or someone you know at the company. A referral or a reply moves you to the top of the pile.",
+  },
+  {
+    mistake: "A resume that lists duties",
+    instead: "Write results: what you built, for whom, and a number (users, %, time saved, money). See Resume score for the exact lines to fix.",
+  },
+  {
+    mistake: "A LinkedIn profile nobody can find",
+    instead: "Clear headline with your role and main skills, \"Open to work\" switched on, and one post saying you're looking (Get found).",
+  },
+  {
+    mistake: "Never following up, or following up every day",
+    instead: "One short, polite follow-up about a week after applying. Then move on and put the energy into new jobs.",
+  },
+  {
+    mistake: "Claiming skills you don't have",
+    instead: "It falls apart in the interview. Show what you really did, and learn the skills that keep coming up as missing.",
+  },
+  {
+    mistake: "Walking into interviews unprepared",
+    instead: "Prepare 3 to 5 stories from your work (situation, what you did, the result) and practise answering out loud.",
+  },
+  {
+    mistake: "Stopping after a few rejections",
+    instead: "Rejections are part of every search. Keep a steady weekly pace and look at your numbers, not single replies.",
+  },
+];
+
+const DONE_KEY = () => `guide-done:${todayKey()}`;
 
 export default function GuidePage() {
   const [stats, setStats] = useState<Stats | null>(null);
+  const [done, setDone] = useState<Set<string>>(new Set());
   useEffect(() => {
     api.stats().then(setStats).catch(() => setStats(null));
+    try {
+      setDone(new Set(JSON.parse(localStorage.getItem(DONE_KEY()) || "[]")));
+    } catch {
+      /* no storage: ticks just won't be remembered */
+    }
   }, []);
 
-  const setup: { done: boolean | undefined; title: string; body: string; href: string; cta: string }[] = [
-    {
-      done: stats?.resume_found,
-      title: "Upload your resume",
-      body: "Everything depends on it: match scores, tailored resumes, notes. Keep it complete and up to date; the AI only uses facts written in it.",
-      href: "/settings",
-      cta: "Settings",
-    },
-    {
-      done: stats?.search_reviewed,
-      title: "Set what you're looking for",
-      body: "Job titles, skills, cities, remote, experience and minimum salary. Precise keywords = fewer, better matches.",
-      href: "/settings",
-      cta: "Settings",
-    },
-  ];
-  const doneCount = setup.filter((s) => s.done).length;
+  function tick(id: string) {
+    setDone((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      try {
+        localStorage.setItem(DONE_KEY(), JSON.stringify([...next]));
+      } catch {
+        /* no storage */
+      }
+      return next;
+    });
+  }
+
+  const setupMissing = stats && (!stats.resume_found || !stats.search_reviewed);
+  const pct = Math.round((done.size / TODAY.length) * 100);
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
-      <PageHeader
-        title="How to get shortlisted"
-        subtitle="A simple routine that uses every ApplyAlter tool. About 30 minutes a day."
-      />
+      <PageHeader title="Daily guide" subtitle="About 30 minutes a day. Do these in order, tick them off, and come back tomorrow." />
 
-      {/* honest expectations */}
-      <Card className="border-2 !border-foreground">
-        <div className="flex gap-4">
-          <Target className="mt-0.5 h-5 w-5 shrink-0" />
-          <div className="space-y-2 text-sm leading-relaxed">
-            <p className="font-semibold">What actually gets you shortlisted</p>
-            <p className="text-muted">
-              Recruiters shortlist people who <b className="text-foreground">fit the role</b>, who{" "}
-              <b className="text-foreground">applied early</b>, whose resume{" "}
-              <b className="text-foreground">clearly shows the skills asked for</b>, and who{" "}
-              <b className="text-foreground">a real person noticed</b> (a message, or better, a referral). ApplyAlter helps
-              with each of these. It can&apos;t add experience you don&apos;t have, and no tool can promise interviews.
-            </p>
-          </div>
-        </div>
-      </Card>
+      {setupMissing && (
+        <Card className="border-2 !border-foreground">
+          <p className="text-sm font-semibold">Before you start</p>
+          <p className="mt-1 text-sm text-muted">
+            {!stats?.resume_found ? "Upload your resume" : "Set the roles and cities you're looking for"}: everything below depends on it.
+          </p>
+          <Link href="/settings" className={buttonClass("primary", "sm", "mt-3")}>
+            Open Settings
+          </Link>
+        </Card>
+      )}
 
-      {/* 1. setup */}
+      {/* today */}
       <section>
-        <SectionTitle aside={stats && <span className="text-xs text-muted">{doneCount}/{setup.length} done</span>}>
-          1. One-time setup
+        <SectionTitle aside={<span className="text-xs text-muted tabular-nums">{done.size} of {TODAY.length} done</span>}>
+          Today&apos;s plan
         </SectionTitle>
+        <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-surface-2">
+          <div className="h-full rounded-full bg-foreground transition-all" style={{ width: `${pct}%` }} />
+        </div>
+        <ol className="space-y-2.5">
+          {TODAY.map((s, i) => {
+            const on = done.has(s.id);
+            return (
+              <li key={s.id} className={`card flex items-start gap-4 p-4 ${on ? "opacity-60" : ""}`}>
+                <button
+                  type="button"
+                  onClick={() => tick(s.id)}
+                  aria-pressed={on}
+                  aria-label={on ? `Mark "${s.title}" not done` : `Mark "${s.title}" done`}
+                  className={`focus-ring mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-semibold transition ${
+                    on ? "border-foreground bg-foreground text-background" : "border-border hover:border-foreground"
+                  }`}
+                >
+                  {on ? <Check className="h-4 w-4" /> : i + 1}
+                </button>
+                <div className="min-w-0 flex-1">
+                  <p className={`text-sm font-semibold ${on ? "line-through" : ""}`}>
+                    {s.title} <span className="ml-1 text-xs font-normal text-muted">{s.time}</span>
+                  </p>
+                  <p className="mt-0.5 text-sm text-muted">{s.why}</p>
+                </div>
+                <Link href={s.href} className={buttonClass("secondary", "sm", "shrink-0")}>
+                  {s.cta} <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </li>
+            );
+          })}
+        </ol>
+        <p className="mt-2 text-xs text-muted">Ticks reset every day and are kept only in this browser.</p>
+      </section>
+
+      {/* mistakes */}
+      <section>
+        <SectionTitle icon={<Target className="h-4 w-4" />}>Mistakes most job seekers make</SectionTitle>
         <div className="grid gap-3 sm:grid-cols-2">
-          {setup.map((s) => (
-            <Card key={s.title} className="flex gap-3 !p-4">
-              <span
-                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-                  s.done ? "bg-foreground text-background" : "border-2 border-dashed border-border text-muted"
-                }`}
-                aria-label={s.done ? "Done" : "Not done"}
-              >
-                {s.done ? <Check className="h-4 w-4" /> : <CircleDashed className="h-4 w-4" />}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">{s.title}</p>
-                <p className="mt-1 text-xs leading-relaxed text-muted">{s.body}</p>
-                {!s.done && stats && (
-                  <Link href={s.href} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold hover:underline">
-                    Open {s.cta} <ArrowRight className="h-3 w-3" />
-                  </Link>
-                )}
-              </div>
-            </Card>
+          {MISTAKES.map((m) => (
+            <div key={m.mistake} className="card p-4">
+              <p className="flex items-start gap-2 text-sm font-semibold">
+                <X className="mt-0.5 h-4 w-4 shrink-0" /> {m.mistake}
+              </p>
+              <p className="mt-1.5 flex items-start gap-2 text-sm text-muted">
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-foreground" /> {m.instead}
+              </p>
+            </div>
           ))}
         </div>
       </section>
 
-      {/* 2. daily routine */}
-      <section>
-        <SectionTitle>2. Every day (about 30 minutes)</SectionTitle>
-        <Card padded={false}>
-          <ol className="divide-y divide-border">
-            <Step n={1} icon={<Sun className="h-4 w-4" />} title="Open the Dashboard in the morning" time="2 min">
-              The agent searches automatically every morning and ranks new jobs by how many of your skills they ask
-              for. Click <b>Find jobs now</b> if you want a fresh search. Start with <b>Top matches</b>.
-            </Step>
-            <Step n={2} icon={<Target className="h-4 w-4" />} title="Pick 3 to 5 jobs, not 30" time="5 min">
-              Open the ones that look right and press <b>Check AI match score</b>: prefer <b>75+</b> and a{" "}
-              <b>Verified employer</b> label. Skip jobs marked <b>Scam risk</b>, and don&apos;t pin hopes on a{" "}
-              <b>Possible ghost job</b>. Mark the rest as Skipped so tomorrow&apos;s list stays clean.
-            </Step>
-            <Step n={3} icon={<FilePenLine className="h-4 w-4" />} title="Tailor your resume for each" time="3 min / job">
-              On the job page click <b>Prepare Resume + Mail</b> (or <b>Tailor resume</b>). Read it once: fix anything
-              that isn&apos;t exactly true, then <b>Download PDF</b>. It puts the job&apos;s own keywords first, which helps with automatic resume
-              filters (ATS).
-            </Step>
-            <Step n={4} icon={<Send className="h-4 w-4" />} title="Apply the same day" time="5 min / job">
-              Click <b>Apply now</b> and upload the job resume. Many recruiters review the earliest applicants first.
-              Then mark the job <b>Applied</b> so it moves to your Tracker.
-            </Step>
-            <Step n={5} icon={<Handshake className="h-4 w-4" />} title="Reach a real person" time="3 min / job">
-              In the job&apos;s <b>Outreach</b> tab, press <b>Find recruiters &amp; hiring managers</b>, write a connection
-              note for one or two of them and copy it; then on LinkedIn: Connect → Add a note → paste. Two people per job
-              is enough.
-            </Step>
-          </ol>
-        </Card>
+      {/* weekly + safety + interviews, folded so the page stays short */}
+      <section className="space-y-3">
+        <Fold title="Once a week (15 minutes)">
+          <Bullets
+            items={[
+              <>Look at <b>Skills these jobs ask for</b> on the Dashboard: learn the ones that keep coming up, or add them to your resume if you already have them.</>,
+              <>After a new project, certificate or job, upload the new resume on <b>Resume score</b> and fix the lines it points out.</>,
+              <>Check <b>This week</b> on the Dashboard. Under your goal? Widen the roles or cities in your job search. Too many weak matches? Narrow them.</>,
+              <>Post once on LinkedIn (<b>Get found</b>) and update your Naukri profile: recently updated profiles show higher in recruiter searches.</>,
+            ]}
+          />
+        </Fold>
+        <Fold title="Stay safe from fake hiring">
+          <Bullets
+            items={[
+              <><b>A real employer never asks you to pay</b> for a job, training, a laptop or &quot;registration&quot;. Never share OTPs or bank details.</>,
+              <>Jobs marked <b>Scam risk</b> or <b>Check first</b> show why on their page. Read it before you apply.</>,
+              <>Seen a fake job? On its page, under the scam check, choose <b>Report it</b>: it warns other users too.</>,
+            ]}
+            icon={<Ban className="mt-0.5 h-4 w-4 shrink-0" />}
+          />
+        </Fold>
+        <Fold title="Got an interview?">
+          <Bullets
+            items={[
+              <>Move the job to <b>Interview</b> in the Tracker, then open the <b>Interview</b> tab on the job page.</>,
+              <>Create the <b>interview prep</b> pack: likely questions with answer outlines from your resume, your weak spots, and questions to ask them.</>,
+              <>Do a <b>mock interview</b> once or twice, answering out loud.</>,
+              <>The night before: re-read the job post, your resume and your 3 best stories.</>,
+            ]}
+            icon={<ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />}
+          />
+        </Fold>
       </section>
 
-      {/* 3. follow-up timeline */}
-      <section>
-        <SectionTitle>3. After you apply</SectionTitle>
-        <div className="grid gap-3 sm:grid-cols-4">
-          <Timeline day="Day 0" icon={<Send className="h-4 w-4" />}>
-            Apply + connection notes to a recruiter and the hiring manager.
-          </Timeline>
-          <Timeline day="When they accept" icon={<MessageSquareText className="h-4 w-4" />}>
-            Thank them, one line on why you fit, attach the job resume. Ask if they could refer you or pass it on.
-          </Timeline>
-          <Timeline day="Day 5 to 7" icon={<CalendarClock className="h-4 w-4" />}>
-            No reply? One short, polite follow-up. Use <b>Write Mail</b> if the post has an email.
-          </Timeline>
-          <Timeline day="Day 14" icon={<ArrowRight className="h-4 w-4" />}>
-            Still nothing? Move on, keep the job in Tracker, and put the energy into new matches.
-          </Timeline>
-        </div>
-      </section>
-
-      {/* 4. messages */}
-      <section className="grid gap-6 md:grid-cols-2">
-        <Card>
-          <SectionTitle icon={<Check className="h-4 w-4" />}>Messages that get replies</SectionTitle>
-          <ul className="space-y-2.5 text-sm leading-relaxed">
-            <Tip ok>Name the exact role (and job link if you can).</Tip>
-            <Tip ok>One concrete fact: &quot;Built X used by Y&quot;, &quot;4 years of Python payments APIs&quot;.</Tip>
-            <Tip ok>A small, easy ask: &quot;Could I share my resume?&quot; or &quot;Would you be open to referring me?&quot;</Tip>
-            <Tip ok>Short. LinkedIn notes are max 300 characters; the AI note respects that.</Tip>
-          </ul>
-        </Card>
-        <Card>
-          <SectionTitle icon={<X className="h-4 w-4" />}>Avoid</SectionTitle>
-          <ul className="space-y-2.5 text-sm leading-relaxed">
-            <Tip>&quot;Hi&quot;, &quot;Dear Sir/Madam&quot;, or &quot;Please refer me&quot; with nothing else.</Tip>
-            <Tip>Messaging 10 people at one company on the same day.</Tip>
-            <Tip>Claiming skills you don&apos;t have. It falls apart in the interview.</Tip>
-            <Tip>Daily follow-ups. Once after a week is enough.</Tip>
-          </ul>
-        </Card>
-      </section>
-
-      {/* 5. fake hiring */}
-      <section>
-        <SectionTitle>4. Stay safe from fake hiring</SectionTitle>
-        <Card>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Label icon={<OctagonAlert className="h-4 w-4" />} title="Scam risk" solid>
-              The post asks for a fee, ID / bank details / OTP, or uses a cheque or gift-card trick.
-            </Label>
-            <Label icon={<Ghost className="h-4 w-4" />} title="Possible ghost job" dashed>
-              Listed for months, reposted, or &quot;talent pool&quot; wording. Apply if you like; don&apos;t wait on it.
-            </Label>
-            <Label icon={<ShieldCheck className="h-4 w-4" />} title="Verified employer">
-              Posted on the company&apos;s own hiring system. The safest kind of job.
-            </Label>
-          </div>
-          <p className="mt-4 flex items-start gap-2 border-t border-border pt-4 text-sm">
-            <Ban className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>
-              <b>A real employer never asks you to pay</b> for a job, training or &quot;registration&quot;. Seen a fake
-              job? Use <b>Report</b> on its page, it warns other users too.
-            </span>
-          </p>
-        </Card>
-      </section>
-
-      {/* 6. interview */}
-      <section>
-        <SectionTitle>5. Got an interview?</SectionTitle>
-        <Card>
-          <ol className="space-y-3 text-sm leading-relaxed">
-            <Tip ok>
-              Move the job to <b>Interview</b> in the Tracker, then open <b>Interview prep</b> on its card (or the{" "}
-              <b>Interview prep</b> tab on the job page).
-            </Tip>
-            <Tip ok>
-              <b>Prep pack:</b> one click copies a ready-made prompt with the job and your resume and opens Gemini,
-              ChatGPT or Claude. Paste and send. You get likely questions, answer outlines from your resume, and your
-              weak spots.
-            </Tip>
-            <Tip ok>
-              <b>Real experiences:</b> the assistant searches the web for what candidates reported about this
-              company&apos;s interviews, with links.
-            </Tip>
-            <Tip ok>
-              <b>Mock interview:</b> 2 or 3 sessions before the real one. Answer out loud with the voice mode in the
-              Gemini or ChatGPT app, and read the feedback after each answer.
-            </Tip>
-            <Tip ok>The night before: re-read the job post, your own resume, and your 3 best project stories.</Tip>
-          </ol>
-          <p className="mt-4 border-t border-border pt-3 text-xs text-muted">
-            Predicted questions come from the job post and your resume. They are good preparation, not a leak of the
-            real questions.
-          </p>
-        </Card>
-      </section>
-
-      {/* 6. weekly */}
-      <section>
-        <SectionTitle>6. Once a week</SectionTitle>
-        <Card>
-          <ul className="space-y-2.5 text-sm leading-relaxed">
-            <Tip ok>
-              Check <b>Skills in demand</b> on the Dashboard: skills that keep showing up as missing are worth learning
-              or, if you already have them, adding to your resume.
-            </Tip>
-            <Tip ok>Update your resume in Settings after a new project, certificate or job.</Tip>
-            <Tip ok>
-              Getting few matches? Widen your job titles or cities in Settings. Too many weak ones? Narrow them.
-            </Tip>
-          </ul>
-        </Card>
-      </section>
-
-      <div className="flex flex-wrap gap-3 pb-4">
-        <Link href="/" className={buttonClass("primary")}>
-          <Search className="h-4 w-4" /> Go to today&apos;s matches
-        </Link>
-        <Link href="/tracker" className={buttonClass("secondary")}>
-          Open Tracker
+      <div className="flex flex-wrap gap-2">
+        <Link href="/dashboard" className={buttonClass("primary")}>
+          Start with today&apos;s jobs <ArrowRight className="h-4 w-4" />
         </Link>
       </div>
     </div>
   );
 }
 
-function Step({ n, icon, title, time, children }: { n: number; icon: ReactNode; title: string; time: string; children: ReactNode }) {
+function Fold({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <li className="flex gap-4 p-5">
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-foreground text-sm font-bold text-background">
-        {n}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <p className="flex items-center gap-2 text-sm font-semibold">
-            {icon} {title}
-          </p>
-          <span className="text-xs text-muted">{time}</span>
-        </div>
-        <p className="mt-1.5 text-sm leading-relaxed text-muted">{children}</p>
-      </div>
-    </li>
+    <details className="card group px-5 py-4">
+      <summary className="flex cursor-pointer list-none items-center justify-between text-[15px] font-semibold [&::-webkit-details-marker]:hidden">
+        {title}
+        <ChevronDown className="h-4 w-4 text-muted transition group-open:rotate-180" />
+      </summary>
+      <div className="mt-3">{children}</div>
+    </details>
   );
 }
 
-function Timeline({ day, icon, children }: { day: string; icon: ReactNode; children: ReactNode }) {
+function Bullets({ items, icon }: { items: ReactNode[]; icon?: ReactNode }) {
   return (
-    <Card className="!p-4">
-      <p className="flex items-center gap-2 text-xs font-bold uppercase">
-        {icon} {day}
-      </p>
-      <p className="mt-2 text-sm leading-relaxed text-muted">{children}</p>
-    </Card>
-  );
-}
-
-function Tip({ ok = false, children }: { ok?: boolean; children: ReactNode }) {
-  return (
-    <li className="flex gap-2">
-      {ok ? <Check className="mt-0.5 h-4 w-4 shrink-0" /> : <X className="mt-0.5 h-4 w-4 shrink-0 text-muted" />}
-      <span>{children}</span>
-    </li>
-  );
-}
-
-function Label({
-  icon,
-  title,
-  solid,
-  dashed,
-  children,
-}: {
-  icon: ReactNode;
-  title: string;
-  solid?: boolean;
-  dashed?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div>
-      <span
-        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-          solid
-            ? "bg-foreground text-background"
-            : dashed
-              ? "border-2 border-dashed border-foreground"
-              : "bg-surface-2 ring-1 ring-border ring-inset"
-        }`}
-      >
-        {icon} {title}
-      </span>
-      <p className="mt-2 text-sm leading-relaxed text-muted">{children}</p>
-    </div>
+    <ul className="space-y-2 text-sm text-muted">
+      {items.map((it, i) => (
+        <li key={i} className="flex items-start gap-2">
+          {icon ?? <Check className="mt-0.5 h-4 w-4 shrink-0 text-foreground" />}
+          <span>{it}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -45,6 +45,43 @@ import type {
 
 /** Fired (with the message as detail) when the backend says there are not enough coins (HTTP 402). */
 export const UPGRADE_EVENT = "applyalter:upgrade";
+/* One browser, one account. The backend tags every signed-in answer with its account (X-Account). Each tab
+   remembers its account; when an answer comes from another one (someone logged in as somebody else in another
+   tab), or another tab logs in or out, this tab drops the old account at once instead of mixing two people's
+   data: it reloads as whoever is logged in now (or goes to the login page). */
+const ACCOUNT_KEY = "applyalter:account";
+export const SWITCHED_KEY = "applyalter:switched";
+let myAccount: string | null = null;
+
+function leaveAccount(loggedOut: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(SWITCHED_KEY, loggedOut ? "out" : "switched");
+  } catch {
+    /* private mode: no notice, the switch still happens */
+  }
+  window.location.href = loggedOut ? "/login" : "/dashboard";
+}
+
+/** This tab is now this account (after login, signup or the first answer); other tabs hear about it. */
+export function setAccount(id: number | string | null) {
+  myAccount = id === null ? null : String(id);
+  try {
+    if (myAccount) localStorage.setItem(ACCOUNT_KEY, myAccount);
+    else localStorage.removeItem(ACCOUNT_KEY);
+  } catch {
+    /* storage blocked: X-Account still catches the switch on the next request */
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key !== ACCOUNT_KEY || !myAccount) return;
+    if (e.newValue === null) leaveAccount(true); // logged out in another tab
+    else if (e.newValue !== myAccount) leaveAccount(false); // another account logged in in another tab
+  });
+}
+
 /** Fired after anything that may change the coin balance (an AI action, a purchase): the balance in the nav refreshes. */
 export const COINS_EVENT = "applyalter:coins";
 /** Requests that may spend coins: every POST/PUT under /jobs/, plus resume review and social posts. */
@@ -67,32 +104,100 @@ function goToLogin() {
   }
 }
 
+/* Users never see raw errors ("Request failed (502)", stack traces, provider codes). These are the words they
+   see instead; the backend records the real cause for the admin (Admin -> Errors, plus an email). */
+export const MSG = {
+  offline: "You seem to be offline. Check your internet connection and try again.",
+  busy: "Our server is under heavy load right now. Please try again in a minute.",
+  broken: "Something went wrong on our side. We've been told and are on it. Please try again in a moment.",
+  tooMany: "Too many tries in a short time. Please wait a minute and try again.",
+  invalid: "Some details didn't look right. Please check what you entered and try again.",
+  notFound: "We couldn't find that. It may have been removed. Please refresh the page.",
+  tooLarge: "That file is too large. Please upload a smaller one.",
+  other: "That didn't work. Please try again. If it keeps happening, contact support.",
+};
+
+function friendlyMessage(status: number, detail: string | null): string {
+  if (status === 0) return typeof navigator !== "undefined" && navigator.onLine === false ? MSG.offline : MSG.busy;
+  if (status === 502 || status === 503 || status === 504) return detail || MSG.busy; // backend asleep / overloaded
+  if (status >= 500) return detail || MSG.broken;
+  if (status === 422) return MSG.invalid; // FastAPI field errors are written for developers
+  if (detail) return detail; // our own 4xx messages are written for users
+  if (status === 429) return MSG.tooMany;
+  if (status === 404) return MSG.notFound;
+  if (status === 413) return MSG.tooLarge;
+  return MSG.other;
+}
+
+/* The last problem that was on our side (server error, or the server couldn't be reached). Error messages showing
+   it offer "Report this problem" (components/ReportProblem). */
+let lastProblem: { message: string; at: number } | null = null;
+export function isOurProblem(message: string | null | undefined): boolean {
+  return !!message && !!lastProblem && lastProblem.message === message && Date.now() - lastProblem.at < 30 * 60_000;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The web server couldn't get an answer from the API (asleep, restarting, overloaded): 502/503/504, or a 5xx
+ *  that isn't our API's JSON (the proxy's own error page). */
+function proxyFailed(res: Response): boolean {
+  if (res.status === 502 || res.status === 503 || res.status === 504) return true;
+  return res.status >= 500 && !(res.headers.get("content-type") || "").includes("application/json");
+}
+
 async function request<T>(path: string, init?: RequestInit, opts: { redirectOn401?: boolean } = {}): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`/api${path}`, {
-      ...init,
-      credentials: "same-origin",
-      headers:
-        init?.body instanceof FormData
-          ? init.headers
-          : { "Content-Type": "application/json", ...init?.headers },
-      cache: "no-store",
-    });
-  } catch {
-    throw new ApiError("Could not reach ApplyAlter. Check your internet connection and try again.", 0);
+  let res: Response | null = null;
+  const method = (init?.method || "GET").toUpperCase();
+  // Reading is safe to repeat: when the server is waking up (free hosting sleeps) or overloaded, wait and retry
+  // quietly before showing anything. Changes (POST/PUT/DELETE) are never retried, so nothing happens twice.
+  const waits = method === "GET" ? [1500, 4000] : [];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(`/api${path}`, {
+        ...init,
+        credentials: "same-origin",
+        headers:
+          init?.body instanceof FormData
+            ? init.headers
+            : { "Content-Type": "application/json", ...init?.headers },
+        cache: "no-store",
+      });
+    } catch {
+      res = null;
+    }
+    const retryable = !res || proxyFailed(res);
+    if (!retryable || attempt >= waits.length) break;
+    await sleep(waits[attempt]);
+  }
+  if (!res) {
+    const message = friendlyMessage(0, null);
+    lastProblem = { message, at: Date.now() };
+    throw new ApiError(message, 0);
   }
   if (res.status === 401 && opts.redirectOn401 !== false) {
     goToLogin();
   }
+  const answeredAs = res.headers.get("X-Account");
+  if (answeredAs) {
+    if (myAccount && answeredAs !== myAccount) {
+      leaveAccount(false);
+      throw new ApiError("Another account logged in on this browser. Switching…", 409);
+    }
+    if (!myAccount) setAccount(answeredAs);
+  }
   if (!res.ok) {
-    let message = `Request failed (${res.status})`;
+    let detail: string | null = null;
     try {
       const body = await res.json();
-      if (typeof body.detail === "string") message = body.detail;
-      else if (Array.isArray(body.detail)) message = body.detail[0]?.msg ?? message;
+      if (typeof body.detail === "string" && body.detail.trim()) detail = body.detail;
     } catch {
-      /* non-JSON error body */
+      /* non-JSON error body (a proxy's HTML error page): never shown */
+    }
+    const message = proxyFailed(res) ? detail || MSG.busy : friendlyMessage(res.status, detail);
+    // Our side failed: a server error, or one of the backend's "AI / search is down or busy" messages
+    // (backend llm.py BUSY_MSG/DOWN_MSG/FAILED_MSG, people.py), which come back as 400 so coins are handled.
+    if (res.status >= 500 || /heavy load|contact support|been told|couldn't reach our/i.test(message)) {
+      lastProblem = { message, at: Date.now() };
     }
     // 402 = not enough coins for this AI action: offer coin packs (components/UpgradeModal).
     if (res.status === 402 && typeof window !== "undefined") {
@@ -100,7 +205,6 @@ async function request<T>(path: string, init?: RequestInit, opts: { redirectOn40
     }
     throw new ApiError(message, res.status);
   }
-  const method = (init?.method || "GET").toUpperCase();
   if (method !== "GET" && SPENDS.test(path) && typeof window !== "undefined") {
     window.setTimeout(() => window.dispatchEvent(new Event(COINS_EVENT)), 0);
   }
@@ -115,7 +219,15 @@ export const api = {
     request<User>("/auth/signup", json("POST", { name, email, password }), { redirectOn401: false }),
   login: (email: string, password: string) =>
     request<User>("/auth/login", json("POST", { email, password }), { redirectOn401: false }),
-  logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }),
+  logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }).finally(() => setAccount(null)),
+  // "Report this problem" on an error: the admin is told at once; may give bonus coins (backend report_problem)
+  reportProblem: (message: string, page: string, note: string) =>
+    request<{ ok: boolean; coins: number }>("/report-problem", json("POST", { message, page, note }), {
+      redirectOn401: false,
+    }),
+  // "Continue with Google / GitHub / LinkedIn": only the providers the admin set up
+  oauthProviders: () =>
+    request<{ providers: { id: string; name: string }[] }>("/auth/oauth/providers", undefined, { redirectOn401: false }),
   me: () => request<User>("/auth/me"),
   forgotPassword: (email: string) =>
     request<{ ok: boolean; message: string }>("/auth/forgot", json("POST", { email }), { redirectOn401: false }),
@@ -149,6 +261,9 @@ export const api = {
     request<MarketScore>("/public/resume-score", { method: "POST", body: form }, { redirectOn401: false }),
   socialPost: () => request<SocialPosts>("/social/post"),
   generateSocialPost: () => request<{ linkedin: string; x: string; cost_summary: string }>("/social/post", { method: "POST" }),
+  /** One post for one place, audience and reason (Get found). */
+  writePost: (brief: { platform: string; audience: string; goal: string; note: string }) =>
+    request<{ post: string; tips: string[]; platform: string; cost_summary: string }>("/social/post", json("POST", brief)),
   billing: () => request<BillingStatus>("/billing"),
   announcement: () => request<{ announcement: Announcement | null }>("/announcement"),
   sourcesStatus: () => request<SourcesStatus>("/sources/status"),
@@ -294,6 +409,8 @@ export const api = {
     markRefunded: (orderId: string) =>
       request<{ ok: boolean }>(`/admin/payments/${encodeURIComponent(orderId)}/refunded`, { method: "POST" }),
     revenue: (days = 30) => request<AdminRevenue>(`/admin/revenue?days=${days}`),
+    actAsUser: (on: boolean) =>
+      request<{ act_as_user: boolean; coins: number | null }>("/admin/act-as-user", json("POST", { on })),
     grantCoins: (id: number, coins: number, days: number, note: string) =>
       request<{ ok: boolean; balance: number }>(`/admin/users/${id}/coins`, json("POST", { coins, days, note })),
     coins: () => request<CoinConfig>("/admin/coins"),

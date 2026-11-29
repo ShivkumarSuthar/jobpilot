@@ -885,6 +885,21 @@ export default async function WelcomePage() {
           </div>
         </section>
 
+        {/* FAQ as structured data, for search engines and AI assistants (string answers only) */}
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "FAQPage",
+              mainEntity: FAQ.filter((f) => typeof f.a === "string").map((f) => ({
+                "@type": "Question",
+                name: f.q,
+                acceptedAnswer: { "@type": "Answer", text: f.a },
+              })),
+            }).replace(/</g, "\\u003c"),
+          }}
+        />
         {/* faq */}
         <section id="faq" className="scroll-mt-20 border-t border-border bg-surface">
           <div className="mx-auto grid max-w-6xl gap-10 px-5 py-20 sm:py-28 lg:grid-cols-[1fr_1.6fr] lg:gap-16">

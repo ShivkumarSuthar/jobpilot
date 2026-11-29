@@ -25,7 +25,7 @@ import { api } from "@/lib/api";
 import type { Job, JobStatus } from "@/lib/types";
 
 const COLUMNS: { status: JobStatus; label: string; icon: ReactNode; bar: string }[] = [
-  { status: "shortlisted", label: "Shortlisted", icon: <Bookmark />, bar: "bg-neutral-500" },
+  { status: "shortlisted", label: "Saved", icon: <Bookmark />, bar: "bg-neutral-500" },
   { status: "applied", label: "Applied", icon: <Send />, bar: "bg-neutral-500" },
   { status: "interview", label: "Interview", icon: <Users />, bar: "bg-neutral-500" },
   { status: "offer", label: "Offer", icon: <Trophy />, bar: "bg-foreground" },
@@ -33,6 +33,8 @@ const COLUMNS: { status: JobStatus; label: string; icon: ReactNode; bar: string 
 ];
 
 const TRACKED_SET = new Set<JobStatus>(COLUMNS.map((c) => c.status));
+/** The board shows the live stages side by side; rejected applications sit in a fold below it. */
+const BOARD = COLUMNS.filter((c) => c.status !== "rejected");
 
 function daysSince(iso: string | null): number | null {
   if (!iso) return null;
@@ -95,20 +97,14 @@ export default function TrackerPage() {
 
   const listItems = useMemo(() => filtered.filter((j) => TRACKED_SET.has(j.status)), [filtered]);
 
-  const followUps = due.size;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Application tracker"
-        subtitle="Drag cards, switch to list view, or move stages directly."
+        subtitle="Where every application stands, and what to do next on each."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {followUps > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-neutral-500/10 px-3 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                <AlarmClock className="h-3.5 w-3.5" /> {followUps} follow-up{followUps > 1 ? "s" : ""} due
-              </span>
-            )}
             <Button variant="primary" size="sm" onClick={() => setAdding(true)}>
               <Plus className="h-4 w-4" /> Add application
             </Button>
@@ -125,22 +121,6 @@ export default function TrackerPage() {
       )}
       <ErrorBox message={error} />
       <FollowUps refreshKey={refresh} onSent={() => setRefresh((n) => n + 1)} />
-
-      {/* Pipeline summary strip */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-        {COLUMNS.map((col) => {
-          const count = filtered.filter((j) => j.status === col.status).length;
-          return (
-            <div key={col.status} className="card flex items-center justify-between px-3.5 py-2.5">
-              <span className="flex items-center gap-2 text-xs font-medium text-muted">
-                <span className={`h-2 w-2 rounded-full ${col.bar}`} />
-                {col.label}
-              </span>
-              <span className="text-base font-semibold tabular-nums">{jobs ? count : "–"}</span>
-            </div>
-          );
-        })}
-      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
@@ -176,15 +156,16 @@ export default function TrackerPage() {
 
       {jobs && !jobs.some((j) => j.status !== "new" && j.status !== "skipped") && (
         <div className="rounded-xl border border-border bg-surface-2/60 px-4 py-3 text-sm">
-          <b>Your tracker is empty.</b> Jobs land here when you press <b>Shortlist</b> or <b>Mark applied</b> on a job
-          (Dashboard or <Link href="/jobs" className="font-medium underline">Jobs</Link>), or when you add one with{" "}
-          <b>Add application</b>. Then drag a card along as things move: Applied → Interview → Offer.
+          <b>Your tracker is empty.</b> Jobs land here when you <b>save</b> one (the bookmark) or mark it{" "}
+          <b>Applied</b> on a job page, or when you add one with <b>Add application</b>. Then move each card along as
+          things happen: Saved → Applied → Interview → Offer.
         </div>
       )}
 
       {view === "board" ? (
-        <div className="flex snap-x gap-3 overflow-x-auto pb-4">
-          {COLUMNS.map((col) => {
+        <>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {BOARD.map((col) => {
             const items = filtered.filter((j) => j.status === col.status);
             return (
               <section
@@ -196,7 +177,7 @@ export default function TrackerPage() {
                   setDragId(null);
                   setOver(null);
                 }}
-                className={`flex min-w-[220px] flex-1 snap-start flex-col rounded-2xl border bg-surface-2/60 transition ${
+                className={`flex min-w-0 flex-col rounded-2xl border bg-surface-2/60 transition ${
                   over === col.status ? "border-accent bg-accent-soft/60" : "border-border"
                 }`}
               >
@@ -248,6 +229,18 @@ export default function TrackerPage() {
                             {followUp ? "Follow up due" : days === 0 ? "Moved today" : `${days}d in this stage`}
                           </p>
                         )}
+                        {job.status === "shortlisted" && (
+                          <div className="mt-2.5 flex gap-2">
+                            {job.url && (
+                              <a href={job.url} target="_blank" rel="noopener noreferrer" className={buttonClass("soft", "sm", "flex-1")}>
+                                Apply
+                              </a>
+                            )}
+                            <button onClick={() => move(job.id, "applied")} className={buttonClass("primary", "sm", "flex-1")}>
+                              Mark applied
+                            </button>
+                          </div>
+                        )}
                         {job.status === "applied" && (
                           <button
                             onClick={() => toggleReplied(job)}
@@ -289,6 +282,40 @@ export default function TrackerPage() {
             );
           })}
         </div>
+        {(() => {
+          const rejected = filtered.filter((j) => j.status === "rejected");
+          if (!rejected.length) return null;
+          return (
+            <details className="card px-4 py-3">
+              <summary className="cursor-pointer text-sm font-medium">
+                Rejected ({rejected.length}) <span className="font-normal text-muted">: part of the process, keep going</span>
+              </summary>
+              <ul className="mt-3 divide-y divide-border">
+                {rejected.map((job) => (
+                  <li key={job.id} className="flex items-center gap-3 py-2">
+                    <CompanyAvatar name={job.company} size={28} />
+                    <Link href={`/jobs/${job.id}`} className="min-w-0 flex-1 truncate text-sm hover:underline">
+                      {job.title} <span className="text-muted">· {job.company}</span>
+                    </Link>
+                    <select
+                      value={job.status}
+                      onChange={(e) => move(job.id, e.target.value as JobStatus)}
+                      className="focus-ring h-8 rounded-lg border border-border bg-background px-2 text-xs"
+                      aria-label="Move to stage"
+                    >
+                      {COLUMNS.map((c) => (
+                        <option key={c.status} value={c.status}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          );
+        })()}
+        </>
       ) : (
         <div className="card divide-y divide-border overflow-hidden">
           {jobs === null ? (

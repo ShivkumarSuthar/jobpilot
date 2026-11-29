@@ -1,6 +1,8 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
 import type { JobStatus } from "@/lib/types";
+import { isOurProblem } from "@/lib/api";
+import { ReportProblem } from "./ReportProblem";
 
 /* ------------------------------------------------------------------ layout */
 export function Card({
@@ -188,12 +190,23 @@ const STATUS_STYLE: Record<JobStatus, { dot: string; cls: string }> = {
   offer: { dot: "bg-neutral-500", cls: "bg-neutral-500/15 text-neutral-700 dark:text-neutral-300" },
 };
 
+/** The same plain names everywhere (Jobs tabs, tracker, badges). */
+export const STATUS_LABEL: Record<JobStatus, string> = {
+  new: "To review",
+  shortlisted: "Saved",
+  applied: "Applied",
+  interview: "Interview",
+  offer: "Offer",
+  rejected: "Rejected",
+  skipped: "Not interested",
+};
+
 export function StatusBadge({ status }: { status: JobStatus }) {
   const s = STATUS_STYLE[status];
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium capitalize ${s.cls}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${s.cls}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
-      {status}
+      {STATUS_LABEL[status]}
     </span>
   );
 }
@@ -204,7 +217,11 @@ export function ErrorBox({ message }: { message: string | null }) {
   return (
     <div className="flex items-start gap-3 rounded-xl border border-neutral-500/25 bg-neutral-500/5 px-4 py-3 text-sm text-neutral-700 dark:text-neutral-300">
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-      <span>{message}</span>
+      <div className="min-w-0 flex-1">
+        <span>{message}</span>
+        {/* only for problems on our side, not for "enter your name" */}
+        {isOurProblem(message) && <ReportProblem message={message} compact />}
+      </div>
     </div>
   );
 }

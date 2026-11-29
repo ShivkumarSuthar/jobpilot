@@ -43,7 +43,29 @@ LABELS: dict[str, str] = {
     "people": "Recruiter search", "warm": "Alumni & ex-colleague search", "mock_interview": "Mock interview",
     "signup": "Welcome coins", "purchase": "Coins bought", "admin": "Coins from ApplyAlter",
     "refund": "Returned (AI call failed)", "revoked": "Purchase refunded",
+    "reward": "Thanks for reporting a problem",
 }
+
+REPORT_REWARD = 10       # bonus coins for reporting a problem the server really had (see api.report_problem)
+REPORT_REWARD_DAYS = 30  # they expire like welcome coins
+REPORT_WINDOW_MIN = 30   # the problem must have been recorded for this user within this many minutes
+
+
+def give_report_reward(conn, uid: int, now: datetime | None = None) -> int:
+    """REPORT_REWARD coins for reporting a problem, when the server itself recorded an error for this user in the
+    last REPORT_WINDOW_MIN minutes (so a made-up report earns nothing), at most once a day. Coins given (or 0)."""
+    now = _now(now)
+    with _lock(uid):
+        if conn.execute("SELECT 1 FROM coin_lots WHERE user_id = ? AND source = 'reward' AND created_at > ? LIMIT 1",
+                        (uid, _iso(now - timedelta(days=1)))).fetchone():
+            return 0
+        # app_errors.last_at is local time (errors.py); browser crashes can be posted by anyone, so they don't count
+        since = (datetime.now() - timedelta(minutes=REPORT_WINDOW_MIN)).isoformat(timespec="seconds")
+        if not conn.execute("SELECT 1 FROM app_errors WHERE last_user = ? AND last_at >= ? "
+                            "AND source NOT IN ('browser', 'report') LIMIT 1", (uid, since)).fetchone():
+            return 0
+        grant(conn, uid, REPORT_REWARD, "reward", REPORT_REWARD_DAYS, note=LABELS["reward"], now=now)  # same lock
+    return REPORT_REWARD
 
 
 @dataclass(frozen=True)
@@ -187,6 +209,14 @@ def save_config(conn, patch: dict) -> dict:
 def balance(conn, uid: int, now: datetime | None = None) -> int:
     row = conn.execute("SELECT COALESCE(SUM(remaining), 0) FROM coin_lots WHERE user_id = ? AND remaining > 0 "
                        "AND expires_at > ?", (uid, _iso(_now(now)))).fetchone()
+    return int(row[0] or 0)
+
+
+def spent_today(conn, uid: int, now: datetime | None = None) -> int:
+    """Coins this user spent today (failed AI calls given back are not counted)."""
+    day = _now(now).strftime("%Y-%m-%d")
+    row = conn.execute("SELECT COALESCE(-SUM(delta), 0) FROM coin_ledger WHERE user_id = ? AND delta < 0 "
+                       "AND refunded = 0 AND kind != 'revoked' AND created_at >= ?", (uid, day)).fetchone()
     return int(row[0] or 0)
 
 

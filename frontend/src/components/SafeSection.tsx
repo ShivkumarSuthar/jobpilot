@@ -3,6 +3,7 @@
 import { RotateCcw } from "lucide-react";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { reportError } from "@/lib/reportError";
+import { ReportProblem } from "./ReportProblem";
 
 /* Keeps one broken part from taking the whole page down. If anything inside throws while rendering, only this
    part shows a short note with "Try again"; the rest of the page keeps working. The error is reported to the
@@ -61,6 +62,7 @@ export class SafeSection extends Component<Props, State> {
         >
           <RotateCcw className="h-3.5 w-3.5" /> Try again
         </button>
+        <ReportProblem message={`${this.props.name} couldn't load: ${this.state.error.message}`.slice(0, 500)} compact />
       </div>
     );
   }

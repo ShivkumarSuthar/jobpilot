@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { AccessGate } from "@/components/AccessGate";
 import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { CommandPalette } from "@/components/CommandPalette";
-import { MobileNav, Sidebar } from "@/components/Nav";
+import { MobileNav, Sidebar, UserModeBanner } from "@/components/Nav";
 import { SafeSection } from "@/components/SafeSection";
 import { UpgradeModal } from "@/components/UpgradeModal";
 import { VerifyBanner } from "@/components/VerifyBanner";
@@ -31,6 +31,9 @@ export default function AppLayout({ children }: Readonly<{ children: React.React
       </SafeSection>
       <div className="lg:pl-64">
         <main className="mx-auto max-w-6xl px-4 pt-6 pb-24 sm:px-8 sm:pt-10 lg:pb-12">
+          <SafeSection name="Mode banner" quiet>
+            <UserModeBanner />
+          </SafeSection>
           <SafeSection name="Email banner" quiet>
             <VerifyBanner />
           </SafeSection>

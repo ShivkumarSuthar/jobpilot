@@ -151,3 +151,16 @@ def test_a_failed_ai_call_gives_the_coins_back(env, monkeypatch):
     assert coins.balance(db.connect(), env.uid) == before
     kinds = [h["kind"] for h in env.c.get("/api/billing").json()["history"]]
     assert kinds.count("refund") == 2
+
+
+def test_me_gives_the_panel_its_account_and_coins(env):
+    """The panel shows the balance, today's use and each button's price, and notices another account logging in."""
+    r = env.c.get("/api/auth/me")
+    assert r.headers["X-Account"] == str(env.uid)                      # which account answered
+    me = r.json()
+    assert me["coin_rates"]["score"] == coins.rate(db.connect(), "score") and me["coins_spent_today"] == 0
+    save(env.c, 1)                                                      # Save & score: 1 coin
+    assert env.c.get("/api/auth/me").json()["coins_spent_today"] == coins.rate(db.connect(), "score")
+    other = TestClient(api.app)
+    other.post("/api/auth/signup", json={"name": "Ravi", "email": "ravi@x.com", "password": "password123"})
+    assert other.get("/api/jobs").headers["X-Account"] != str(env.uid)  # another account: the panel switches

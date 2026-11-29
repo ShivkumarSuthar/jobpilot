@@ -24,3 +24,13 @@ export function agoLabel(hours: number): string {
   const d = Math.round(hours / 24);
   return `Posted ${d} day${d > 1 ? "s" : ""} ago`;
 }
+
+/** Today's date (YYYY-MM-DD) on this device. */
+export function todayKey(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Found by today's search (the daily run, or "Find jobs now" today): shown first, with a "New today" tag. */
+export function isNewToday(job: Pick<Job, "fetched_at">): boolean {
+  return !!job.fetched_at && job.fetched_at.slice(0, 10) === todayKey();
+}

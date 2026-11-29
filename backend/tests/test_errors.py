@@ -13,6 +13,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(mailer, "_deliver", lambda msg: None)
     mailer.OUTBOX.clear()
     errors._sent_today.clear()
+    monkeypatch.setattr(errors, "_spawn", lambda fn: fn())  # send alerts at once, not in a thread
     api.CLIENT_ERRORS.clear()
     c = TestClient(api.app, raise_server_exceptions=False)
     c.post("/api/auth/signup", json={"name": "Boss", "email": "admin@x.com", "password": "password123"})
@@ -38,19 +39,64 @@ def test_unexpected_error_is_recorded_grouped_and_scrubbed(env, monkeypatch):
     assert env.get("/api/admin/errors").json() == []
 
 
-def test_admin_emailed_once_per_error_per_day(env, monkeypatch):
+def alerts():
+    return [m for m in mailer.OUTBOX if m["Subject"].startswith("[ApplyAlter")]
+
+
+def test_admin_emailed_at_once_with_full_log_then_daily(env, monkeypatch):
     monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
     for _ in range(3):
         errors.record("run", "agent run", ValueError("bad"))
-    sent = [m for m in mailer.OUTBOX if m["Subject"].startswith("ApplyAlter error")]
+    sent = alerts()
     assert len(sent) == 1 and sent[0]["To"] == "admin@x.com" and "agent run" in sent[0]["Subject"]
+    assert "NEW" in sent[0]["Subject"]
+    body = sent[0].get_content()
+    assert "Full log" in body and "Traceback" in body and "ValueError: bad" in body
     errors.record("run", "agent run", KeyError("other"))  # a different error: its own email
-    assert len([m for m in mailer.OUTBOX if m["Subject"].startswith("ApplyAlter error")]) == 2
+    assert len(alerts()) == 2
+    for _ in range(7):  # the 10th time: a reminder that it keeps happening
+        errors.record("run", "agent run", ValueError("bad"))
+    assert len(alerts()) == 3 and "10x" in alerts()[-1]["Subject"]
+
+
+def test_log_says_who_and_where(env, monkeypatch):
+    monkeypatch.setattr(api.db, "get", lambda conn, uid, job_id: boom(job_id))
+    env.get("/api/jobs/12", headers={"User-Agent": "TestBrowser/1.0"})
+    detail = env.get("/api/admin/errors").json()[0]["detail"]
+    assert "User: #" in detail and "admin@x.com" in detail
+    assert "Request: GET /api/jobs/12" in detail and "TestBrowser/1.0" in detail and "Traceback" in detail
+
+
+def test_report_problem_emails_admin_and_rewards_real_problems(env, monkeypatch):
+    from agent import coins
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    u = TestClient(api.app, raise_server_exceptions=False)
+    u.post("/api/auth/signup", json={"name": "U", "email": "u@x.com", "password": "password123"})
+    conn = db.connect()
+    db.update_user(conn, db.user_by_email(conn, "u@x.com")["id"], email_verified=1)  # email is "set up" here
+    start = u.get("/api/auth/me").json()["coins"]
+
+    # nothing went wrong on the server for this user: thanks, but no coins
+    r = u.post("/api/report-problem", json={"message": "It broke", "page": "/jobs/5", "note": "clicked score"})
+    assert r.json() == {"ok": True, "coins": 0}
+    mail = [m for m in alerts() if "User report" in m["Subject"]]
+    assert mail and "u@x.com" in mail[-1].get_content() and "clicked score" in mail[-1].get_content()
+
+    # a real server error for this user, then a report: bonus coins, once a day
+    monkeypatch.setattr(api.db, "get", lambda conn, uid, job_id: boom(job_id))
+    assert u.get("/api/jobs/5").status_code == 500
+    assert u.post("/api/report-problem", json={"message": "x", "page": "/jobs/5"}).json()["coins"] == coins.REPORT_REWARD
+    assert u.get("/api/auth/me").json()["coins"] == start + coins.REPORT_REWARD
+    assert u.post("/api/report-problem", json={"message": "x", "page": "/jobs/5"}).json()["coins"] == 0
+    assert len([m for m in alerts() if "User report" in m["Subject"]]) == 3  # every report reaches the admin
+
+    # a logged-out visitor can report too (no coins)
+    assert TestClient(api.app).post("/api/report-problem", json={"message": "x"}).json() == {"ok": True, "coins": 0}
 
 
 def test_no_email_without_smtp(env):
     errors.record("run", "agent run", ValueError("bad"))
-    assert not [m for m in mailer.OUTBOX if m["Subject"].startswith("ApplyAlter error")]
+    assert not alerts()
 
 
 def test_browser_errors_and_rate_limit(env):

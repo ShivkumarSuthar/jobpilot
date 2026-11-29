@@ -218,7 +218,7 @@ export function BalanceCard({ b }: { b: BillingStatus }) {
                   <td className="py-1.5 tabular-nums">
                     {l.remaining.toLocaleString("en-IN")} <span className="text-muted">of {l.coins.toLocaleString("en-IN")}</span>
                   </td>
-                  <td className="py-1.5">{{ signup: "Welcome coins", purchase: "Bought", admin: "From ApplyAlter" }[l.source]}</td>
+                  <td className="py-1.5">{{ signup: "Welcome coins", purchase: "Bought", admin: "From ApplyAlter", reward: "Problem report bonus" }[l.source]}</td>
                   <td className="py-1.5 text-right">{fmtDay(l.expires_at)}</td>
                 </tr>
               ))}

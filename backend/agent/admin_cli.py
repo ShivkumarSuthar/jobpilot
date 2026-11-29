@@ -12,14 +12,12 @@ from __future__ import annotations
 
 import sys
 
-from dotenv import load_dotenv
-
 from . import db
-from .paths import BASE_DIR
 
 
 def main(argv: list[str]) -> int:
-    load_dotenv(BASE_DIR / ".env")
+    from . import APP_ENV
+    print(f"Environment: {APP_ENV} ({'Postgres' if db.DATABASE_URL else 'SQLite ' + str(db.DB_PATH)})")
     if not argv or argv[0] not in ("list", "add", "remove") or (argv[0] != "list" and len(argv) != 2):
         print(__doc__.strip())
         return 2

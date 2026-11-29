@@ -16,6 +16,7 @@ import time
 from google import genai
 from google.genai import errors, types
 
+from . import llm
 from .llm import CostTracker, LLMError
 
 log = logging.getLogger(__name__)
@@ -130,9 +131,11 @@ class Gemini:
                                   message="The Gemini key in Admin -> AI & Job sources was rejected. Replace it.")
                     raise LLMError("The AI service isn't working right now (its key was rejected). The site admin "
                                    "has been told; please try again later.") from e
-                raise err from e
+                if e.code == 429 or (e.code or 0) >= 500:  # still limited after retrying / provider outage
+                    raise LLMError(llm.BUSY_MSG) from e
+                raise llm.failed("Gemini API error", e, message=str(err)) from e
             except Exception as e:
-                raise LLMError(f"Could not reach the Gemini API: {e}") from e
+                raise LLMError(llm.DOWN_MSG) from e
 
         usage = resp.usage_metadata
         self.cost.add_free(
@@ -143,16 +146,16 @@ class Gemini:
         finish = resp.candidates[0].finish_reason if resp.candidates else None
         finish_name = getattr(finish, "name", str(finish))
         if finish_name == "MAX_TOKENS":
-            raise LLMError("Gemini response was cut off. Try again or shorten the job description limit.")
+            raise llm.failed("Gemini answer cut off", message=f"Response hit max_tokens={max_tokens} ({model}).")
         if finish_name in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "RECITATION"):
-            raise LLMError("Gemini declined this request.")
+            raise LLMError(llm.DECLINED_MSG)
 
         text = (resp.text or "").strip()
         if not text:
-            raise LLMError("Gemini returned an empty response.")
+            raise LLMError(llm.BUSY_MSG)  # usually a passing hiccup on Gemini's side
         if schema:
             try:
                 return json.loads(text)
             except json.JSONDecodeError as e:
-                raise LLMError(f"Could not parse JSON from Gemini: {text[:200]}") from e
+                raise llm.failed("Gemini answer not JSON", e, message=f"Could not parse JSON from {model}: {text[:200]}") from e
         return text
