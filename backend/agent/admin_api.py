@@ -197,7 +197,7 @@ def user_detail(user_id: int, _: int = Depends(require_admin), conn=Depends(get_
         raise HTTPException(404, "User not found")
     since = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
     usage_rows = conn.execute(
-        "SELECT kind, COUNT(*) AS n, ROUND(COALESCE(SUM(cost_usd), 0), 4) AS cost_usd FROM usage "
+        "SELECT kind, COUNT(*) AS n, COALESCE(SUM(cost_usd), 0) AS cost_usd FROM usage "
         "WHERE user_id = ? AND created_at >= ? GROUP BY kind ORDER BY n DESC", (user_id, since)).fetchall()
     return {
         "user": _user_row(conn, user_id),
@@ -209,7 +209,10 @@ def user_detail(user_id: int, _: int = Depends(require_admin), conn=Depends(get_
         "payments": [dict(r) for r in conn.execute(
             "SELECT order_id, payment_id, item, amount_paise, status, created_at, paid_at FROM payments "
             "WHERE user_id = ? ORDER BY id DESC", (user_id,))],
-        "ai_last_30_days": [dict(r) for r in usage_rows],
+        "ai_last_30_days": [
+            {"kind": r["kind"], "n": r["n"], "cost_usd": round(float(r["cost_usd"] or 0), 4)}
+            for r in usage_rows
+        ],
         "audit": [dict(r) for r in conn.execute(
             "SELECT admin_email, action, detail, created_at FROM admin_audit WHERE target_user = ? "
             "ORDER BY id DESC LIMIT 50", (user_id,))],
@@ -404,8 +407,10 @@ def reports(_: int = Depends(require_admin), conn=Depends(get_conn)):
     """Jobs users flagged as fake hiring, most reported first (latest 200)."""
     rows = conn.execute(
         """SELECT r.job_key,
-                  SUM(r.reason = 'scam') AS scam, SUM(r.reason = 'not_hiring') AS not_hiring,
-                  SUM(r.reason = 'closed') AS closed, MAX(r.created_at) AS last_at,
+                  SUM(CASE WHEN r.reason = 'scam' THEN 1 ELSE 0 END) AS scam,
+                  SUM(CASE WHEN r.reason = 'not_hiring' THEN 1 ELSE 0 END) AS not_hiring,
+                  SUM(CASE WHEN r.reason = 'closed' THEN 1 ELSE 0 END) AS closed,
+                  MAX(r.created_at) AS last_at,
                   (SELECT title FROM jobs j WHERE j.job_key = r.job_key LIMIT 1) AS title,
                   (SELECT company FROM jobs j WHERE j.job_key = r.job_key LIMIT 1) AS company,
                   (SELECT url FROM jobs j WHERE j.job_key = r.job_key LIMIT 1) AS url

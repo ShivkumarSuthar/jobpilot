@@ -154,9 +154,20 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 /** One user: coins (balance, batches, history, give coins), payments, AI use, support actions, admin history. */
 function UserDrawer({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged: () => void }) {
   const [d, setD] = useState<AdminUserDetail | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const toast = useToast();
-  const load = useCallback(() => api.admin.user(id).then(setD).catch((e) => toast(e.message, "error")), [id, toast]);
+  const load = useCallback(() => {
+    setErr(null);
+    return api.admin
+      .user(id)
+      .then(setD)
+      .catch((e) => {
+        const msg = e instanceof Error ? e.message : "Could not load user";
+        setErr(msg);
+        toast(msg, "error");
+      });
+  }, [id, toast]);
   useEffect(() => {
     load();
   }, [load]);
@@ -194,7 +205,14 @@ function UserDrawer({ id, onClose, onChanged }: { id: number; onClose: () => voi
             <X className="h-5 w-5" />
           </button>
         </div>
-        {!d || !u ? (
+        {err ? (
+          <div className="mt-6 space-y-3">
+            <ErrorBox message={err} />
+            <Button size="sm" variant="secondary" onClick={load}>
+              Retry
+            </Button>
+          </div>
+        ) : !d || !u ? (
           <Skeleton className="mt-6 h-64 !rounded-xl" />
         ) : (
           <div className="mt-6 space-y-7">
