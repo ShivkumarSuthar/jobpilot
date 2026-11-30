@@ -2,12 +2,15 @@ import type { Metadata } from "next";
 import { PublicHeader } from "@/components/PublicHeader";
 import { ResumeBuilder } from "@/components/ResumeBuilder";
 import { SiteFooter } from "@/components/SiteFooter";
+import { buildRouteMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
-  title: "Free ATS resume builder",
-  description:
-    "Build an ATS-friendly resume with 3 recruiter-approved templates and live A4 preview without logging in. Sign up free to download PDFs and unlock AI resume review & market score.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return buildRouteMetadata("/resume-builder", {
+    title: "Free ATS resume builder",
+    description:
+      "Build an ATS-friendly resume with 3 recruiter-approved templates and live A4 preview without logging in. Sign up free to download PDFs and unlock AI resume review & market score.",
+  });
+}
 
 export default function PublicResumeBuilderPage() {
   return (

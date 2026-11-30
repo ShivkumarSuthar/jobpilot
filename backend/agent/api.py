@@ -28,7 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from . import account, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_public, runs, scheduler, security, trust
+from . import account, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_public, runs, scheduler, security, seo_routes, trust
 from .account import AccountError
 from .config import ConfigError, search_ready
 from .deps import COOKIE, current_user, get_conn
@@ -87,6 +87,7 @@ app = FastAPI(title="ApplyAlter - Job Search AI Agent", version="0.4.0", lifespa
 app.include_router(admin_api.router)
 app.include_router(routes_public.router)
 app.include_router(routes_apply.router)
+app.include_router(seo_routes.router)
 
 
 def _request_info(request: Request) -> dict:

@@ -386,6 +386,67 @@ CREATE TABLE IF NOT EXISTS fetch_cache (
     fetched_at TEXT NOT NULL,
     job_keys   TEXT NOT NULL            -- JSON list of job_pool keys
 );
+
+-- CMS Pages & per-page SEO settings (agent/cms_seo.py): manages built-in routes and custom CMS pages.
+CREATE TABLE IF NOT EXISTS cms_pages (
+    id               SERIAL PRIMARY KEY,
+    slug             TEXT NOT NULL UNIQUE,
+    builtin_key      TEXT UNIQUE,
+    title            TEXT NOT NULL,
+    excerpt          TEXT NOT NULL DEFAULT '',
+    content_html     TEXT NOT NULL DEFAULT '',
+    status           TEXT NOT NULL DEFAULT 'published',  -- 'draft' | 'published'
+    is_public        INTEGER NOT NULL DEFAULT 1,
+    seo_title        TEXT NOT NULL DEFAULT '',
+    meta_description TEXT NOT NULL DEFAULT '',
+    focus_keyword    TEXT NOT NULL DEFAULT '',
+    canonical_url    TEXT NOT NULL DEFAULT '',
+    robots_index     INTEGER NOT NULL DEFAULT 1,
+    robots_follow    INTEGER NOT NULL DEFAULT 1,
+    og_title         TEXT NOT NULL DEFAULT '',
+    og_description   TEXT NOT NULL DEFAULT '',
+    og_image         TEXT NOT NULL DEFAULT '',
+    og_image_alt     TEXT NOT NULL DEFAULT '',
+    schema_type      TEXT NOT NULL DEFAULT 'WebPage',
+    schema_json      TEXT NOT NULL DEFAULT '',
+    audit_summary    TEXT NOT NULL DEFAULT '',
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
+    published_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cms_pages_status ON cms_pages(status, is_public, robots_index);
+CREATE INDEX IF NOT EXISTS idx_cms_pages_canonical ON cms_pages(canonical_url);
+
+-- Header & navigation structure (agent/cms_seo.py): parent menus, submenus, ordering, page assignments.
+CREATE TABLE IF NOT EXISTS cms_nav_items (
+    id              SERIAL PRIMARY KEY,
+    menu_group      TEXT NOT NULL DEFAULT 'main',        -- 'main' | 'tools' | 'pages_guide' | 'pages_legal'
+    parent_id       INTEGER REFERENCES cms_nav_items(id) ON DELETE CASCADE,
+    label           TEXT NOT NULL,
+    subtitle        TEXT NOT NULL DEFAULT '',
+    page_id         INTEGER REFERENCES cms_pages(id) ON DELETE SET NULL,
+    external_url    TEXT NOT NULL DEFAULT '',
+    sort_order      INTEGER NOT NULL DEFAULT 0,
+    visible         INTEGER NOT NULL DEFAULT 1,
+    open_in_new_tab INTEGER NOT NULL DEFAULT 0,
+    updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cms_nav_group_order ON cms_nav_items(menu_group, parent_id, sort_order, id);
+
+-- URL Redirects (agent/cms_seo.py): enforced server-side in Next.js middleware with loop & chain guards.
+CREATE TABLE IF NOT EXISTS seo_redirects (
+    id              SERIAL PRIMARY KEY,
+    source_path     TEXT NOT NULL UNIQUE,
+    destination_url TEXT NOT NULL,
+    status_code     INTEGER NOT NULL DEFAULT 301,        -- 301 | 302
+    enabled         INTEGER NOT NULL DEFAULT 1,
+    hits            INTEGER NOT NULL DEFAULT 0,
+    note            TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    last_hit_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_seo_redirects_enabled ON seo_redirects(enabled, source_path);
 """
 
 

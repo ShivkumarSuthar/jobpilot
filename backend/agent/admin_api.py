@@ -357,6 +357,8 @@ class PlatformKeys(BaseModel):
     github_client_secret: str | None = Field(default=None, max_length=300)
     linkedin_client_id: str | None = Field(default=None, max_length=300)
     linkedin_client_secret: str | None = Field(default=None, max_length=300)
+    pagespeed_api_key: str | None = Field(default=None, max_length=300)
+    google_service_account_json: str | None = Field(default=None, max_length=12000)
 
 
 @router.get("/keys")
@@ -375,6 +377,13 @@ def put_platform_keys(body: PlatformKeys, admin_id: int = Depends(require_admin)
     if "adzuna_app_id" in sent or "adzuna_app_key" in sent:
         if bool(sent.get("adzuna_app_id", "").strip()) != bool(sent.get("adzuna_app_key", "").strip()):
             raise HTTPException(400, "Enter both the Adzuna App ID and App Key.")
+    if "google_service_account_json" in sent and sent["google_service_account_json"].strip():
+        try:
+            sa = json.loads(sent["google_service_account_json"])
+            if not isinstance(sa, dict) or not sa.get("client_email") or not sa.get("private_key"):
+                raise HTTPException(400, "Service Account JSON must include client_email and private_key.")
+        except json.JSONDecodeError as e:
+            raise HTTPException(400, f"Invalid Service Account JSON: {e.msg}") from e
     for field, raw in sent.items():
         value = raw.strip()
         if value:

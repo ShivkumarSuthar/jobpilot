@@ -1,7 +1,13 @@
 import type { Metadata } from "next";
 import { Contact, H, LegalPage, List, Operator } from "@/components/LegalPage";
+import { buildRouteMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = { title: "Privacy Policy" };
+export async function generateMetadata(): Promise<Metadata> {
+  return buildRouteMetadata("/privacy", {
+    title: "Privacy Policy",
+    description: "Privacy Policy for ApplyAlter.",
+  });
+}
 
 /* Written to match what the code actually does (backend agent/*, the extension in frontend/extension). If you
    change what is stored, read, or who it is sent to, update this page too, and the Chrome Web Store listing. */

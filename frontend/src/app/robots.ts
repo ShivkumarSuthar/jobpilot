@@ -1,24 +1,78 @@
 import type { MetadataRoute } from "next";
+import { fetchPublicBootstrap } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site";
 
-// AI assistants that answer questions from the web (ChatGPT, Perplexity, Claude, Gemini, Copilot...). Named so
-// they're welcome on the public pages even where a host blocks unknown bots by default.
+export const dynamic = "force-dynamic";
+
 const AI_CRAWLERS = [
-  "GPTBot", "OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "Perplexity-User", "ClaudeBot", "Claude-User",
-  "Claude-SearchBot", "Google-Extended", "Applebot-Extended", "Bingbot", "CCBot", "meta-externalagent",
+  "GPTBot",
+  "OAI-SearchBot",
+  "ChatGPT-User",
+  "PerplexityBot",
+  "Perplexity-User",
+  "ClaudeBot",
+  "Claude-User",
+  "Claude-SearchBot",
+  "Google-Extended",
+  "Applebot-Extended",
+  "Bingbot",
+  "CCBot",
+  "meta-externalagent",
 ];
 
-// Public pages are indexed. The logged-in app (dashboard, jobs, settings, admin, API) is not.
-export default function robots(): MetadataRoute.Robots {
+const DEFAULT_ALLOW = ["/", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/signup"];
+const DEFAULT_DISALLOW = [
+  "/api/",
+  "/dashboard",
+  "/admin",
+  "/jobs",
+  "/tracker",
+  "/settings",
+  "/account",
+  "/portals",
+  "/guide",
+  "/score",
+  "/share",
+  "/print/",
+  "/reset-password",
+  "/verify-email",
+  "/forgot-password",
+  "/extension/",
+];
+
+function parseCustomDisallows(raw: string): { allow: string[]; disallow: string[] } {
+  const allow: string[] = [];
+  const disallow: string[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const clean = line.split("#", 1)[0].trim();
+    if (!clean) continue;
+    const low = clean.toLowerCase();
+    if (low.startsWith("disallow:")) {
+      const val = clean.slice(9).trim();
+      if (val && val !== "/" && val !== "/*" && !val.startsWith("/_next")) disallow.push(val);
+    } else if (low.startsWith("allow:")) {
+      const val = clean.slice(6).trim();
+      if (val) allow.push(val);
+    }
+  }
+  return { allow, disallow };
+}
+
+export default async function robots(): Promise<MetadataRoute.Robots> {
+  const boot = await fetchPublicBootstrap();
+  const r = boot?.robots;
+  const custom = parseCustomDisallows(r?.custom_rules || "");
+  const base = r?.base_url || SITE_URL;
+
   return {
     rules: [
       {
         userAgent: ["*", ...AI_CRAWLERS],
-        allow: ["/", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/login", "/signup"],
-        disallow: ["/api/", "/dashboard", "/admin", "/jobs", "/tracker", "/settings", "/portals", "/guide", "/score", "/share", "/print/", "/reset-password", "/verify-email", "/forgot-password", "/extension/"],
+        allow: Array.from(new Set([...(r?.allow || DEFAULT_ALLOW), ...custom.allow])),
+        disallow: Array.from(new Set([...(r?.disallow || DEFAULT_DISALLOW), ...custom.disallow])),
       },
     ],
-    sitemap: `${SITE_URL}/sitemap.xml`,
-    host: SITE_URL,
+    ...(r?.sitemap_url ? { sitemap: r.sitemap_url } : !r ? { sitemap: `${base}/sitemap.xml` } : {}),
+    host: base,
   };
 }

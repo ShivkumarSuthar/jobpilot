@@ -28,21 +28,19 @@ import type { ReactNode } from "react";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
+import { buildRouteMetadata } from "@/lib/seo";
 
 /* Public home page for logged-out visitors. Every claim here must match what the product actually does:
    no promised interview numbers, no invented testimonials or user counts, no "all jobs from everywhere".
    The hero preview uses made-up example companies, labelled as an example. */
 
-export const metadata: Metadata = {
-  title: "Get shortlisted, not just applied",
-  description:
-    "A job-hunting agent for India: fresh jobs every morning ranked against your resume, a tailored resume for each, application forms filled for you to check and submit, the recruiters and alumni to contact, and follow-up reminders.",
-  openGraph: {
+export async function generateMetadata(): Promise<Metadata> {
+  return buildRouteMetadata("/", {
     title: "Get shortlisted, not just applied",
-    description: "Fresh jobs ranked against your resume, tailored resumes, application forms filled in a click, recruiters and referrals to contact, and follow-ups.",
-    type: "website",
-  },
-};
+    description:
+      "A job-hunting agent for India: fresh jobs every morning ranked against your resume, a tailored resume for each, application forms filled for you to check and submit, the recruiters and alumni to contact, and follow-up reminders.",
+  });
+}
 
 const SOURCES = [
   "Google Jobs",
@@ -578,9 +576,8 @@ function FollowVisual() {
       {steps.map((s) => (
         <li key={s.day} className="flex items-center gap-3 text-xs">
           <span
-            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
-              s.done ? "bg-foreground text-background" : "border border-dashed border-muted"
-            }`}
+            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${s.done ? "bg-foreground text-background" : "border border-dashed border-muted"
+              }`}
           >
             {s.done && <Check className="h-3 w-3" />}
           </span>
@@ -755,9 +752,8 @@ export default async function WelcomePage() {
             {BIG_FEATURES.map((f) => (
               <div
                 key={f.title}
-                className={`card flex min-w-0 flex-col gap-6 p-6 sm:p-7 ${f.full ? "md:col-span-5" : f.wide ? "md:col-span-3" : "md:col-span-2"} ${
-                  f.wide || f.full ? "lg:flex-row lg:items-center" : ""
-                }`}
+                className={`card flex min-w-0 flex-col gap-6 p-6 sm:p-7 ${f.full ? "md:col-span-5" : f.wide ? "md:col-span-3" : "md:col-span-2"} ${f.wide || f.full ? "lg:flex-row lg:items-center" : ""
+                  }`}
               >
                 <div className={f.wide || f.full ? "lg:flex-1" : ""}>
                   <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft">{f.icon}</span>
@@ -882,9 +878,8 @@ export default async function WelcomePage() {
             {PLANS.map((p) => (
               <div
                 key={p.name}
-                className={`relative flex flex-col rounded-2xl p-7 ${
-                  p.featured ? "border-2 border-foreground bg-surface shadow-[var(--shadow-lg)]" : "border border-border bg-surface"
-                }`}
+                className={`relative flex flex-col rounded-2xl p-7 ${p.featured ? "border-2 border-foreground bg-surface shadow-[var(--shadow-lg)]" : "border border-border bg-surface"
+                  }`}
               >
                 {p.featured && (
                   <span className="absolute -top-3 left-7 rounded-full bg-foreground px-3 py-1 text-[11px] font-semibold text-background">

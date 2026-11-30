@@ -2,12 +2,15 @@ import type { Metadata } from "next";
 import { PublicHeader } from "@/components/PublicHeader";
 import { PublicScore } from "@/components/PublicScore";
 import { SiteFooter } from "@/components/SiteFooter";
+import { buildRouteMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
-  title: "Free resume score",
-  description:
-    "See how your resume compares with what real job posts ask for your role and experience: a score out of 100, the skills in demand, and what to fix first. Free, nothing saved.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return buildRouteMetadata("/resume-score", {
+    title: "Free resume score",
+    description:
+      "See how your resume compares with what real job posts ask for your role and experience: a score out of 100, the skills in demand, and what to fix first. Free, nothing saved.",
+  });
+}
 
 export default function ResumeScorePage() {
   return (

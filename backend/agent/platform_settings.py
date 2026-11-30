@@ -108,6 +108,9 @@ KEY_ENV = {
     "github_client_secret": "GITHUB_CLIENT_SECRET",
     "linkedin_client_id": "LINKEDIN_CLIENT_ID",
     "linkedin_client_secret": "LINKEDIN_CLIENT_SECRET",
+    # Server-only analytics & SEO integrations (never exposed to public frontend)
+    "pagespeed_api_key": "PAGESPEED_API_KEY",
+    "google_service_account_json": "GOOGLE_SERVICE_ACCOUNT_JSON",
 }
 KEY_FIELDS = tuple(KEY_ENV)
 

@@ -1,8 +1,32 @@
-import { Bot, Globe, History, IndianRupee, Megaphone, Tags, Users, Wrench, type LucideIcon } from "lucide-react";
+import {
+  Bot,
+  FileText,
+  Globe,
+  History,
+  IndianRupee,
+  Megaphone,
+  PanelTop,
+  SearchCheck,
+  Tags,
+  Users,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
 
 /* The Admin page's sections. The sidebar shows them as the admin's navigation (links to /admin#<id>), and the
    Admin page opens the one in the address. */
-export type AdminTab = "revenue" | "users" | "plans" | "ai" | "site" | "announce" | "ops" | "audit";
+export type AdminTab =
+  | "revenue"
+  | "users"
+  | "plans"
+  | "ai"
+  | "site"
+  | "header"
+  | "pages"
+  | "seo"
+  | "announce"
+  | "ops"
+  | "audit";
 
 export const ADMIN_TABS: { id: AdminTab; label: string; icon: LucideIcon }[] = [
   { id: "revenue", label: "Revenue", icon: IndianRupee },
@@ -10,6 +34,9 @@ export const ADMIN_TABS: { id: AdminTab; label: string; icon: LucideIcon }[] = [
   { id: "plans", label: "Coins & Payments", icon: Tags },
   { id: "ai", label: "AI & Job sources", icon: Bot },
   { id: "site", label: "Email & site", icon: Globe },
+  { id: "header", label: "Header Management", icon: PanelTop },
+  { id: "pages", label: "Pages Management", icon: FileText },
+  { id: "seo", label: "SEO Management", icon: SearchCheck },
   { id: "announce", label: "Announce", icon: Megaphone },
   { id: "ops", label: "Ops & Health", icon: Wrench },
   { id: "audit", label: "Audit log", icon: History },
@@ -39,4 +66,20 @@ export function onAdminTabChange(fn: () => void): () => void {
   const events = ["hashchange", "popstate", ADMIN_TAB_EVENT];
   for (const e of events) window.addEventListener(e, fn);
   return () => events.forEach((e) => window.removeEventListener(e, fn));
+}
+
+export const CMS_EDIT_PAGE_EVENT = "applyalter:cms-edit-page";
+let pendingEditPageId: number | null = null;
+
+/** Jump straight to Pages Management and open the requested page editor. */
+export function openCmsPageEditor(pageId: number, initialTab: "content" | "seo" | "audit" = "seo") {
+  pendingEditPageId = pageId;
+  showAdminTab("pages");
+  window.dispatchEvent(new CustomEvent(CMS_EDIT_PAGE_EVENT, { detail: { pageId, initialTab } }));
+}
+
+export function consumePendingCmsPageId(): number | null {
+  const id = pendingEditPageId;
+  pendingEditPageId = null;
+  return id;
 }

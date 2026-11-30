@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { AnalyticsScripts } from "@/components/AnalyticsScripts";
+import { CookieConsent } from "@/components/CookieConsent";
 import { ToastProvider } from "@/components/Toast";
+import { fetchPublicBootstrap, serializeJsonLd } from "@/lib/seo";
 import { SITE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
@@ -15,40 +18,63 @@ const jetBrainsMono = JetBrains_Mono({
   weight: ["400", "500", "600"],
 });
 
-export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
-  applicationName: SITE.name,
-  title: {
-    default: `${SITE.name}: AI job search, tailored resumes and recruiter outreach`,
-    template: `%s · ${SITE.name}`,
-  },
-  description: SITE.description,
-  keywords: [...SITE.keywords],
-  authors: [{ name: SITE.name, url: SITE_URL }],
-  creator: SITE.name,
-  publisher: SITE.name,
-  formatDetection: { email: false, address: false, telephone: false },
-  alternates: { canonical: "/" },
-  openGraph: {
-    type: "website",
-    siteName: SITE.name,
-    title: `${SITE.name}: find jobs, tailor your resume, reach the recruiter`,
-    description: SITE.description,
-    url: SITE_URL,
-    locale: "en_IN",
-    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: `${SITE.name} job search` }],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: `${SITE.name}: AI job search`,
-    description: SITE.description,
-    images: ["/opengraph-image"],
-  },
-  robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large" } },
-  icons: { icon: "/icon.svg", apple: "/apple-icon.png" },
-  manifest: "/manifest.webmanifest",
-  category: "business",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const boot = await fetchPublicBootstrap();
+  const g = boot?.global;
+  const brand = g?.brand_name || SITE.name;
+  const base = g?.resolved_base_url || SITE_URL;
+  const title = g?.default_title || `${brand}: AI job search, tailored resumes and recruiter outreach`;
+  const description = g?.default_description || SITE.description;
+  const ogImg = g?.default_og_image || "/opengraph-image";
+  const ogAlt = g?.default_og_image_alt || `${brand} job search`;
+  const verification: Metadata["verification"] = {};
+  if (g?.google_verification) verification.google = g.google_verification;
+  if (g?.bing_verification) verification.other = { "msvalidate.01": g.bing_verification };
+
+  return {
+    metadataBase: new URL(base),
+    applicationName: brand,
+    title: {
+      default: title,
+      template: `%s · ${brand}`,
+    },
+    description,
+    keywords: [...SITE.keywords],
+    authors: [{ name: brand, url: base }],
+    creator: brand,
+    publisher: brand,
+    formatDetection: { email: false, address: false, telephone: false },
+    alternates: { canonical: "/" },
+    openGraph: {
+      type: "website",
+      siteName: brand,
+      title,
+      description,
+      url: base,
+      locale: g?.default_language?.replace("-", "_") || "en_IN",
+      images: [{ url: ogImg, width: 1200, height: 630, alt: ogAlt }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [ogImg],
+    },
+    robots: {
+      index: g ? g.default_index : true,
+      follow: g ? g.default_follow : true,
+      googleBot: {
+        index: g ? g.default_index : true,
+        follow: g ? g.default_follow : true,
+        "max-image-preview": "large",
+      },
+    },
+    ...(Object.keys(verification).length > 0 ? { verification } : {}),
+    icons: { icon: "/icon.svg", apple: "/apple-icon.png" },
+    manifest: "/manifest.webmanifest",
+    category: "business",
+  };
+}
 
 export const viewport: Viewport = {
   colorScheme: "light dark",
@@ -60,9 +86,32 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const boot = await fetchPublicBootstrap();
+  const g = boot?.global;
+  const base = g?.resolved_base_url || SITE_URL;
+  const brand = g?.brand_name || SITE.name;
+  const orgGraph = g?.organization_graph ?? [
+    {
+      "@type": "Organization",
+      "@id": `${base}/#org`,
+      name: brand,
+      url: base,
+      logo: `${base}/icon.svg`,
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${base}/#website`,
+      url: base,
+      name: brand,
+      description: SITE.description,
+      inLanguage: "en-IN",
+      publisher: { "@id": `${base}/#org` },
+    },
+  ];
+
   return (
-    <html lang="en">
+    <html lang={g?.default_language?.split("-")[0] || "en"}>
       <body className={`${plusJakarta.variable} ${jetBrainsMono.variable}`}>
         <script
           dangerouslySetInnerHTML={{
@@ -72,46 +121,21 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
-            __html: JSON.stringify({
+            __html: serializeJsonLd({
               "@context": "https://schema.org",
-              "@graph": [
-                {
-                  "@type": "Organization",
-                  "@id": `${SITE_URL}/#org`,
-                  name: SITE.name,
-                  url: SITE_URL,
-                  logo: `${SITE_URL}/icon.svg`,
-                  email: SITE.email,
-                },
-                {
-                  "@type": "WebSite",
-                  "@id": `${SITE_URL}/#website`,
-                  url: SITE_URL,
-                  name: SITE.name,
-                  description: SITE.description,
-                  inLanguage: "en-IN",
-                  publisher: { "@id": `${SITE_URL}/#org` },
-                },
-                {
-                  "@type": "SoftwareApplication",
-                  name: SITE.name,
-                  applicationCategory: "BusinessApplication",
-                  operatingSystem: "Web, Chrome",
-                  url: SITE_URL,
-                  description: SITE.description,
-                  // Keep in step with the default coin packs (backend agent/coins.py DEFAULT_PACKS).
-                  offers: [
-                    { "@type": "Offer", name: "Free (welcome coins)", price: "0", priceCurrency: "INR" },
-                    { "@type": "Offer", name: "Starter: 450 coins", price: "99", priceCurrency: "INR" },
-                    { "@type": "Offer", name: "Popular: 1,000 coins", price: "199", priceCurrency: "INR" },
-                    { "@type": "Offer", name: "Pro: 2,700 coins", price: "499", priceCurrency: "INR" },
-                  ],
-                },
-              ],
-            }).replace(/</g, "\\u003c"),
+              "@graph": orgGraph,
+            }),
           }}
         />
+        <AnalyticsScripts
+          ga4Id={g?.ga4_measurement_id}
+          gtmId={g?.gtm_container_id}
+          clarityId={g?.clarity_project_id}
+          consentRequired={g?.cookie_consent_required}
+          ga4RespectConsent={g?.ga4_respect_consent}
+        />
         <ToastProvider>{children}</ToastProvider>
+        <CookieConsent required={g?.cookie_consent_required} />
       </body>
     </html>
   );

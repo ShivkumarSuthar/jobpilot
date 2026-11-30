@@ -1,14 +1,27 @@
 import type { MetadataRoute } from "next";
+import { fetchPublicBootstrap } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site";
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export const dynamic = "force-dynamic";
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const boot = await fetchPublicBootstrap();
+  if (boot) {
+    return boot.sitemap.map((entry) => ({
+      url: entry.url,
+      lastModified: entry.lastModified ? new Date(entry.lastModified) : new Date(),
+      changeFrequency: entry.changeFrequency,
+      priority: entry.priority,
+    }));
+  }
+
+  // Fallback when backend API is unavailable during build/startup
   const now = new Date();
   const pages: { path: string; priority: number; freq: "weekly" | "monthly" | "yearly" }[] = [
     { path: "/", priority: 1, freq: "weekly" },
     { path: "/resume-builder", priority: 0.9, freq: "monthly" },
     { path: "/resume-score", priority: 0.9, freq: "monthly" },
     { path: "/signup", priority: 0.8, freq: "monthly" },
-    { path: "/login", priority: 0.4, freq: "yearly" },
     { path: "/contact", priority: 0.4, freq: "yearly" },
     { path: "/privacy", priority: 0.3, freq: "yearly" },
     { path: "/terms", priority: 0.3, freq: "yearly" },

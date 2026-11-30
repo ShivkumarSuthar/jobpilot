@@ -1,0 +1,135 @@
+import type { Metadata } from "next";
+import { SITE, SITE_URL } from "@/lib/site";
+import type { CmsNavItem, CmsPage, EffectiveSeo } from "@/lib/types";
+
+const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
+
+export interface PublicBootstrap {
+  global: {
+    brand_name: string;
+    resolved_base_url: string;
+    default_title: string;
+    default_description: string;
+    default_og_image: string;
+    default_og_image_alt: string;
+    default_language: string;
+    default_index: boolean;
+    default_follow: boolean;
+    google_verification: string;
+    bing_verification: string;
+    ga4_measurement_id: string;
+    gtm_container_id: string;
+    clarity_project_id: string;
+    cookie_consent_required: boolean;
+    ga4_respect_consent: boolean;
+    organization_graph: Record<string, unknown>[];
+  };
+  nav: CmsNavItem[];
+  pages: Array<{
+    id: number;
+    slug: string;
+    builtin_key: string | null;
+    title: string;
+    status: string;
+    is_public: boolean;
+    effective_seo: EffectiveSeo;
+    structured_data: Record<string, unknown> | null;
+  }>;
+  redirects: Array<{
+    source_path: string;
+    destination_url: string;
+    status_code: 301 | 302;
+  }>;
+  sitemap: Array<{
+    url: string;
+    lastModified: string;
+    changeFrequency: "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never";
+    priority: number;
+    slug: string;
+    title: string;
+  }>;
+  robots: {
+    base_url: string;
+    sitemap_url: string | null;
+    allow: string[];
+    disallow: string[];
+    custom_rules: string;
+  };
+}
+
+export async function fetchPublicBootstrap(): Promise<PublicBootstrap | null> {
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/public/seo/bootstrap`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(1800),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as PublicBootstrap;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPublicCmsPage(
+  slug: string,
+): Promise<{ page: CmsPage; global: PublicBootstrap["global"] } | null> {
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/public/cms/page?slug=${encodeURIComponent(slug)}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(1800),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as { page: CmsPage; global: PublicBootstrap["global"] };
+  } catch {
+    return null;
+  }
+}
+
+export async function buildRouteMetadata(
+  slug: string,
+  fallback: { title: string; description: string; noindex?: boolean },
+): Promise<Metadata> {
+  const boot = await fetchPublicBootstrap();
+  const matched = boot?.pages.find((p) => p.slug === slug);
+  if (matched) {
+    const eff = matched.effective_seo;
+    return {
+      title: { absolute: eff.title },
+      description: eff.description,
+      alternates: { canonical: eff.canonical_url },
+      robots: eff.robots,
+      openGraph: {
+        type: "website",
+        siteName: boot?.global.brand_name || SITE.name,
+        title: eff.og_title,
+        description: eff.og_description,
+        url: eff.canonical_url,
+        images: [{ url: eff.og_image, width: 1200, height: 630, alt: eff.og_image_alt }],
+      },
+      twitter: {
+        card: "summary_large_image",
+        title: eff.og_title,
+        description: eff.og_description,
+        images: [eff.og_image],
+      },
+    };
+  }
+  const base = boot?.global.resolved_base_url || SITE_URL;
+  const canonical = slug === "/" ? `${base}/` : `${base}${slug}`;
+  return {
+    title: fallback.title,
+    description: fallback.description,
+    alternates: { canonical },
+    ...(fallback.noindex ? { robots: { index: false, follow: true } } : {}),
+    openGraph: {
+      title: fallback.title,
+      description: fallback.description,
+      url: canonical,
+      type: "website",
+    },
+  };
+}
+
+export function serializeJsonLd(data: unknown): string {
+  return JSON.stringify(data).replace(/</g, "\\u003c");
+}

@@ -1,9 +1,17 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AuthForm } from "@/components/AuthForm";
 import { loadOAuthProviders } from "@/lib/oauth";
+import { buildRouteMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Sign up" };
+
+export async function generateMetadata(): Promise<Metadata> {
+  return buildRouteMetadata("/signup", {
+    title: "Sign up",
+    description: "Create a free ApplyAlter account.",
+  });
+}
 
 export default async function SignupPage() {
   const providers = await loadOAuthProviders();

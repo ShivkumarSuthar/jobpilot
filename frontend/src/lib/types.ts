@@ -377,7 +377,9 @@ export type PlatformKeyName =
   | "github_client_id"
   | "github_client_secret"
   | "linkedin_client_id"
-  | "linkedin_client_secret";
+  | "linkedin_client_secret"
+  | "pagespeed_api_key"
+  | "google_service_account_json";
 
 export type PlatformKeyStatus = Record<
   PlatformKeyName,
@@ -875,4 +877,260 @@ export interface ApplicationRecord {
   by_ai: number;
   filled_at: string;
   submitted_at: string | null;
+}
+
+export type SeoSeverity = "critical" | "warning" | "recommendation";
+
+export interface SeoIssue {
+  code: string;
+  severity: SeoSeverity;
+  message: string;
+  page_id?: number;
+  slug?: string;
+  page_title?: string;
+}
+
+export interface CmsAuditReport {
+  page_id: number;
+  slug: string;
+  title: string;
+  counts: { critical: number; warning: number; recommendation: number };
+  issues: SeoIssue[];
+}
+
+export interface EffectiveSeo {
+  title: string;
+  description: string;
+  canonical_url: string;
+  robots: { index: boolean; follow: boolean };
+  og_title: string;
+  og_description: string;
+  og_image: string;
+  og_image_alt: string;
+  used_fallbacks: {
+    title: boolean;
+    description: boolean;
+    og_image: boolean;
+    canonical: boolean;
+  };
+}
+
+export interface CmsPage {
+  id: number;
+  slug: string;
+  builtin_key: string | null;
+  is_builtin: boolean;
+  title: string;
+  excerpt: string;
+  content_html: string;
+  status: "draft" | "published";
+  is_public: boolean;
+  seo_title: string;
+  meta_description: string;
+  focus_keyword: string;
+  canonical_url: string;
+  robots_index: boolean;
+  robots_follow: boolean;
+  og_title: string;
+  og_description: string;
+  og_image: string;
+  og_image_alt: string;
+  schema_type: string;
+  schema_json: string;
+  audit: CmsAuditReport | null;
+  effective_seo: EffectiveSeo;
+  structured_data: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+  published_at: string | null;
+  slug_changed?: { from: string; to: string } | null;
+}
+
+export interface CmsNavItem {
+  id: number;
+  menu_group: "main" | "tools" | "pages_guide" | "pages_legal";
+  parent_id: number | null;
+  label: string;
+  subtitle: string;
+  page_id: number | null;
+  external_url: string;
+  sort_order: number;
+  visible: boolean;
+  open_in_new_tab: boolean;
+  resolved_href: string;
+  broken_target: boolean;
+  page_slug?: string | null;
+  page_status?: string | null;
+  page_title?: string | null;
+  updated_at: string;
+}
+
+export interface SeoRedirect {
+  id: number;
+  source_path: string;
+  destination_url: string;
+  status_code: 301 | 302;
+  enabled: boolean;
+  hits: number;
+  note: string;
+  chain_target: string | null;
+  created_at: string;
+  updated_at: string;
+  last_hit_at: string | null;
+}
+
+export interface SeoGlobalConfig {
+  brand_name: string;
+  canonical_domain: string;
+  resolved_base_url: string;
+  default_title: string;
+  default_description: string;
+  default_og_image: string;
+  default_og_image_alt: string;
+  default_language: string;
+  default_index: boolean;
+  default_follow: boolean;
+  sitemap_enabled: boolean;
+  robots_custom_rules: string;
+  org_logo_url: string;
+  org_social_urls: string[];
+  google_verification: string;
+  bing_verification: string;
+  ga4_measurement_id: string;
+  ga4_property_id: string;
+  gtm_container_id: string;
+  clarity_project_id: string;
+  cookie_consent_required: boolean;
+  ga4_respect_consent: boolean;
+  operator_name: string;
+  contact_email: string;
+  operator_address: string;
+  operator_phone: string;
+  integrations: {
+    search_console_connected: boolean;
+    search_console_api_connected: boolean;
+    ga4_connected: boolean;
+    ga4_data_api_connected: boolean;
+    gtm_connected: boolean;
+    clarity_connected: boolean;
+    pagespeed_api_configured: boolean;
+  };
+}
+
+export interface PageSpeedStrategyReport {
+  strategy: "mobile" | "desktop";
+  final_url: string;
+  scores: {
+    performance: number | null;
+    accessibility: number | null;
+    best_practices: number | null;
+    seo: number | null;
+  };
+  vitals: Record<
+    "lcp" | "cls" | "inp" | "fcp" | "ttfb",
+    { label: string; display: string; score: number | null } | null
+  >;
+  opportunities: { id: string; title: string; display: string; savings_ms: number }[];
+}
+
+export interface PageSpeedAnalysisResult {
+  url: string;
+  api_key_used: boolean;
+  reports: {
+    mobile?: PageSpeedStrategyReport;
+    desktop?: PageSpeedStrategyReport;
+  };
+}
+
+export interface Ga4ReportResult {
+  connected: boolean;
+  reason?: string;
+  measurement_id_configured?: boolean;
+  property_id_configured?: boolean;
+  service_account_configured?: boolean;
+  days?: number;
+  property_id?: string;
+  summary?: {
+    visitors: number;
+    sessions: number;
+    page_views: number;
+    conversions: number;
+  };
+  traffic_sources?: { sessionDefaultChannelGroup: string; sessions: number; totalUsers: number }[];
+  top_landing_pages?: { landingPagePlusQueryString: string; sessions: number; screenPageViews: number }[];
+  devices?: { deviceCategory: string; sessions: number }[];
+  geography?: { country: string; totalUsers: number; sessions: number }[];
+  conversion_events?: { eventName: string; eventCount: number }[];
+}
+
+export interface SearchConsoleStatusResult {
+  connected: boolean;
+  verification_meta_set: boolean;
+  sitemap_url: string | null;
+  sitemaps: Array<{ path?: string; lastSubmitted?: string; isPending?: boolean; warnings?: string; errors?: string }>;
+  reason?: string;
+}
+
+export interface SeoDashboardPageRef {
+  id: number;
+  slug: string;
+  title: string;
+  status: string;
+  broken?: string[];
+}
+
+export interface SeoDashboardData {
+  stats: {
+    total_public_pages: number;
+    published_pages: number;
+    draft_pages: number;
+    indexable_pages: number;
+    noindex_pages: number;
+    sitemap_urls: number;
+    missing_seo_titles: number;
+    missing_meta_descriptions: number;
+    duplicate_seo_titles: number;
+    duplicate_descriptions: number;
+    missing_canonical_urls: number;
+    missing_h1_pages: number;
+    broken_internal_link_pages: number;
+    redirects_total: number;
+    redirects_enabled: number;
+    redirects_hits: number;
+  };
+  lists: {
+    missing_title: SeoDashboardPageRef[];
+    missing_description: SeoDashboardPageRef[];
+    duplicate_titles: SeoDashboardPageRef[][];
+    duplicate_descriptions: SeoDashboardPageRef[][];
+    missing_canonical: SeoDashboardPageRef[];
+    missing_h1: SeoDashboardPageRef[];
+    broken_links: SeoDashboardPageRef[];
+  };
+  integrations: SeoGlobalConfig["integrations"];
+}
+
+export interface SeoAuditRunResult {
+  ran_at: string;
+  totals: { critical: number; warning: number; recommendation: number };
+  issues: SeoIssue[];
+  pages: CmsAuditReport[];
+}
+
+export interface SitemapPreviewData {
+  entries: {
+    url: string;
+    lastModified: string;
+    changeFrequency: string;
+    priority: number;
+    slug: string;
+    title: string;
+  }[];
+  robots: {
+    base_url: string;
+    sitemap_url: string | null;
+    allow: string[];
+    disallow: string[];
+    custom_rules: string;
+  };
 }

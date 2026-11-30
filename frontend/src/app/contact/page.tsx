@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Contact, ContactDetails, H, LegalPage, List } from "@/components/LegalPage";
+import { buildRouteMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = { title: "Contact" };
+export async function generateMetadata(): Promise<Metadata> {
+  return buildRouteMetadata("/contact", {
+    title: "Contact",
+    description: "Contact ApplyAlter support and business details.",
+  });
+}
 
 const a = "font-semibold underline";
 

@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/LegalPage";
 import { RefundPolicy } from "@/components/RefundPolicy";
+import { buildRouteMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = { title: "Refunds & Cancellation" };
+export async function generateMetadata(): Promise<Metadata> {
+  return buildRouteMetadata("/refund-policy", {
+    title: "Refunds & Cancellation",
+    description: "Refunds and cancellation policy for ApplyAlter.",
+  });
+}
 
 export default function RefundPolicyPage() {
   return (

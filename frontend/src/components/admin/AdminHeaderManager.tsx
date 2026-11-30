@@ -1,0 +1,454 @@
+"use client";
+
+import { AlertTriangle, ArrowDown, ArrowUp, Check, ExternalLink, Eye, EyeOff, PanelTop, Plus, Sparkles, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { useToast } from "@/components/Toast";
+import { invalidateHeaderNavCache } from "@/components/PublicHeader";
+import { Button, Card, EmptyState, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
+import { showAdminTab } from "@/lib/adminTabs";
+import { api } from "@/lib/api";
+import type { CmsNavItem, CmsPage, SeoGlobalConfig } from "@/lib/types";
+import { swalConfirm } from "@/components/Toast";
+
+const INPUT =
+  "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
+
+const GROUPS: { id: CmsNavItem["menu_group"]; label: string; help: string }[] = [
+  { id: "main", label: "Top navigation bar", help: "Primary links shown horizontally in the site header." },
+  { id: "tools", label: "Tools submenu", help: "Items inside the Tools dropdown menu." },
+  { id: "pages_guide", label: "Pages submenu — Guide", help: "Left column inside the Pages dropdown menu." },
+  { id: "pages_legal", label: "Pages submenu — Company & Legal", help: "Right column inside the Pages dropdown menu." },
+];
+
+type NavDraft = {
+  id?: number;
+  menu_group: CmsNavItem["menu_group"];
+  label: string;
+  subtitle: string;
+  targetMode: "page" | "url";
+  page_id: string;
+  external_url: string;
+  sort_order: number;
+  visible: boolean;
+  open_in_new_tab: boolean;
+};
+
+export function AdminHeaderManager() {
+  const [items, setItems] = useState<CmsNavItem[] | null>(null);
+  const [pages, setPages] = useState<CmsPage[]>([]);
+  const [seo, setSeo] = useState<SeoGlobalConfig | null>(null);
+  const [brandName, setBrandName] = useState("");
+  const [logoUrl, setLogoUrl] = useState("");
+  const [savingBrand, setSavingBrand] = useState(false);
+  const [editing, setEditing] = useState<NavDraft | null>(null);
+  const [savingItem, setSavingItem] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const [navRes, pageRes, globalRes] = await Promise.all([
+        api.admin.cmsNav(),
+        api.admin.cmsPages(),
+        api.admin.seoGlobal(),
+      ]);
+      setItems(navRes.items);
+      setPages(pageRes.pages);
+      setSeo(globalRes);
+      setBrandName(globalRes.brand_name);
+      setLogoUrl(globalRes.org_logo_url || "/icon.svg");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load header configuration");
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function saveBrand() {
+    if (!brandName.trim()) {
+      toast("Website / Brand name is required", "error");
+      return;
+    }
+    setSavingBrand(true);
+    try {
+      const updated = await api.admin.saveSeoGlobal({
+        brand_name: brandName.trim(),
+        org_logo_url: logoUrl.trim(),
+      });
+      setSeo(updated);
+      invalidateHeaderNavCache();
+      toast("Header brand settings saved");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Save failed", "error");
+    } finally {
+      setSavingBrand(false);
+    }
+  }
+
+  function startNew(group: CmsNavItem["menu_group"]) {
+    const groupItems = (items ?? []).filter((i) => i.menu_group === group);
+    const maxOrder = groupItems.reduce((m, i) => Math.max(m, i.sort_order), 0);
+    setEditing({
+      menu_group: group,
+      label: "",
+      subtitle: "",
+      targetMode: "page",
+      page_id: pages.find((p) => p.status === "published")?.id.toString() ?? "",
+      external_url: "",
+      sort_order: maxOrder + 1,
+      visible: true,
+      open_in_new_tab: false,
+    });
+  }
+
+  function startEdit(item: CmsNavItem) {
+    setEditing({
+      id: item.id,
+      menu_group: item.menu_group,
+      label: item.label,
+      subtitle: item.subtitle,
+      targetMode: item.page_id ? "page" : "url",
+      page_id: item.page_id ? String(item.page_id) : "",
+      external_url: item.external_url || "",
+      sort_order: item.sort_order,
+      visible: item.visible,
+      open_in_new_tab: item.open_in_new_tab,
+    });
+  }
+
+  async function submitEdit() {
+    if (!editing) return;
+    setSavingItem(true);
+    try {
+      const payload = {
+        menu_group: editing.menu_group,
+        label: editing.label.trim(),
+        subtitle: editing.subtitle.trim(),
+        page_id: editing.targetMode === "page" && editing.page_id ? Number(editing.page_id) : null,
+        external_url: editing.targetMode === "url" ? editing.external_url.trim() : "",
+        sort_order: editing.sort_order,
+        visible: editing.visible,
+        open_in_new_tab: editing.open_in_new_tab,
+      };
+      if (editing.id) {
+        await api.admin.updateCmsNav(editing.id, payload);
+        toast("Navigation item updated");
+      } else {
+        await api.admin.createCmsNav(payload);
+        toast("Navigation item added");
+      }
+      setEditing(null);
+      invalidateHeaderNavCache();
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed to save item", "error");
+    } finally {
+      setSavingItem(false);
+    }
+  }
+
+  async function toggleVisible(item: CmsNavItem) {
+    try {
+      await api.admin.updateCmsNav(item.id, {
+        ...item,
+        visible: !item.visible,
+      });
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Update failed", "error");
+    }
+  }
+
+  async function swapOrder(groupItems: CmsNavItem[], idx: number, dir: -1 | 1) {
+    const a = groupItems[idx];
+    const b = groupItems[idx + dir];
+    if (!a || !b) return;
+    try {
+      await Promise.all([
+        api.admin.updateCmsNav(a.id, { ...a, sort_order: b.sort_order === a.sort_order ? a.sort_order + dir : b.sort_order }),
+        api.admin.updateCmsNav(b.id, { ...b, sort_order: a.sort_order }),
+      ]);
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Reorder failed", "error");
+    }
+  }
+
+  async function removeItem(item: CmsNavItem) {
+    const ok = await swalConfirm({
+      title: `Remove "${item.label}" from header?`,
+      text: "Removing a menu link does not delete the assigned page or exclude it from the sitemap.",
+      confirmText: "Remove link",
+      icon: "warning",
+    });
+    if (!ok) return;
+    try {
+      await api.admin.deleteCmsNav(item.id);
+      toast("Navigation link removed");
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Delete failed", "error");
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <ErrorBox message={error} />
+
+      <Card>
+        <SectionTitle
+          icon={<Sparkles className="h-4 w-4" />}
+          aside={
+            <Button variant="primary" size="sm" onClick={saveBrand} loading={savingBrand} disabled={!seo}>
+              <Check className="h-3.5 w-3.5" /> Save brand
+            </Button>
+          }
+        >
+          Header Logo &amp; Brand
+        </SectionTitle>
+        {!seo ? (
+          <Skeleton className="h-20 !rounded-xl" />
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block space-y-1.5">
+              <span className="block text-sm font-medium">Brand / Website Name</span>
+              <input className={INPUT} value={brandName} onChange={(e) => setBrandName(e.target.value)} maxLength={80} />
+              <span className="block text-xs text-muted">Shown in the header logo, footer, and metadata fallbacks.</span>
+            </label>
+            <label className="block space-y-1.5">
+              <span className="block text-sm font-medium">Logo Asset URL</span>
+              <input className={INPUT} value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="/icon.svg" />
+              <span className="block text-xs text-muted">Used in Organization structured data; header links always go to /.</span>
+            </label>
+          </div>
+        )}
+      </Card>
+
+      {editing && (
+        <Card>
+          <SectionTitle
+            icon={<PanelTop className="h-4 w-4" />}
+            aside={
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setEditing(null)}>Cancel</Button>
+                <Button variant="primary" size="sm" onClick={submitEdit} loading={savingItem}>
+                  <Check className="h-3.5 w-3.5" /> {editing.id ? "Save changes" : "Add item"}
+                </Button>
+              </div>
+            }
+          >
+            {editing.id ? `Edit navigation item: ${editing.label}` : "Add navigation item"}
+          </SectionTitle>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block space-y-1.5">
+              <span className="block text-sm font-medium">Label</span>
+              <input
+                className={INPUT}
+                value={editing.label}
+                maxLength={60}
+                placeholder="e.g. Resume builder"
+                onChange={(e) => setEditing({ ...editing, label: e.target.value })}
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="block text-sm font-medium">Menu group / submenu</span>
+              <select
+                className={INPUT}
+                value={editing.menu_group}
+                onChange={(e) => setEditing({ ...editing, menu_group: e.target.value as CmsNavItem["menu_group"] })}
+              >
+                {GROUPS.map((g) => (
+                  <option key={g.id} value={g.id}>{g.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block space-y-1.5">
+              <span className="block text-sm font-medium">Link destination</span>
+              <select
+                className={INPUT}
+                value={editing.targetMode}
+                onChange={(e) => setEditing({ ...editing, targetMode: e.target.value as "page" | "url" })}
+              >
+                <option value="page">Assigned CMS page (follows slug changes automatically)</option>
+                <option value="url">Custom anchor / external URL</option>
+              </select>
+            </label>
+            {editing.targetMode === "page" ? (
+              <label className="block space-y-1.5">
+                <span className="block text-sm font-medium">Assigned page</span>
+                <select
+                  className={INPUT}
+                  value={editing.page_id}
+                  onChange={(e) => setEditing({ ...editing, page_id: e.target.value })}
+                >
+                  <option value="">Select a page…</option>
+                  {pages.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title} ({p.slug}) — {p.status}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label className="block space-y-1.5">
+                <span className="block text-sm font-medium">Target URL</span>
+                <input
+                  className={INPUT}
+                  value={editing.external_url}
+                  placeholder="/#features or https://..."
+                  onChange={(e) => setEditing({ ...editing, external_url: e.target.value })}
+                />
+              </label>
+            )}
+            <label className="block space-y-1.5 sm:col-span-2">
+              <span className="block text-sm font-medium">Dropdown subtitle (optional)</span>
+              <input
+                className={INPUT}
+                value={editing.subtitle}
+                maxLength={120}
+                placeholder="Shown under the item title inside dropdown menus"
+                onChange={(e) => setEditing({ ...editing, subtitle: e.target.value })}
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-6 sm:col-span-2">
+              <label className="inline-flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={editing.visible}
+                  onChange={(e) => setEditing({ ...editing, visible: e.target.checked })}
+                />
+                Visible in header
+              </label>
+              <label className="inline-flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={editing.open_in_new_tab}
+                  onChange={(e) => setEditing({ ...editing, open_in_new_tab: e.target.checked })}
+                />
+                Open in new tab
+              </label>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      <Card>
+        <SectionTitle
+          icon={<PanelTop className="h-4 w-4" />}
+          aside={
+            <Button variant="ghost" size="sm" onClick={() => showAdminTab("pages")}>
+              Manage Pages →
+            </Button>
+          }
+        >
+          Navigation Menu Structure
+        </SectionTitle>
+        <p className="-mt-2 mb-5 text-sm text-muted">
+          Header navigation stays decoupled from Pages Management: hiding or removing a menu item never deletes a page
+          or removes it from the sitemap, and assigned page links automatically follow slug updates.
+        </p>
+
+        {!items ? (
+          <Skeleton className="h-52 !rounded-xl" />
+        ) : items.length === 0 ? (
+          <EmptyState title="No navigation items">Add a header item to get started.</EmptyState>
+        ) : (
+          <div className="space-y-6">
+            {GROUPS.map((g) => {
+              const groupItems = items.filter((i) => i.menu_group === g.id);
+              return (
+                <div key={g.id} className="rounded-xl border border-border bg-surface-2/25 p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold">{g.label}</h3>
+                      <p className="text-xs text-muted">{g.help}</p>
+                    </div>
+                    <Button size="sm" variant="secondary" onClick={() => startNew(g.id)}>
+                      <Plus className="h-3.5 w-3.5" /> Add item
+                    </Button>
+                  </div>
+                  {groupItems.length === 0 ? (
+                    <p className="text-xs text-muted">No items in this group.</p>
+                  ) : (
+                    <div className="divide-y divide-border rounded-xl border border-border bg-surface">
+                      {groupItems.map((item, idx) => (
+                        <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={`text-sm font-medium ${item.visible ? "" : "text-muted line-through"}`}>
+                                {item.label}
+                              </span>
+                              <code className="rounded bg-surface-2 px-1.5 py-0.5 text-xs text-muted">
+                                {item.resolved_href || "unlinked"}
+                              </code>
+                              {item.page_id ? (
+                                <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-muted">
+                                  Page #{item.page_id}
+                                </span>
+                              ) : (
+                                <span className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted">
+                                  URL
+                                </span>
+                              )}
+                              {item.open_in_new_tab && <ExternalLink className="h-3 w-3 text-muted" aria-label="New tab" />}
+                              {item.broken_target && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                                  <AlertTriangle className="h-3 w-3" /> Unpublished target
+                                </span>
+                              )}
+                            </div>
+                            {item.subtitle && <p className="mt-0.5 text-xs text-muted">{item.subtitle}</p>}
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => swapOrder(groupItems, idx, -1)}
+                              disabled={idx === 0}
+                              title="Move up"
+                              className="focus-ring rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground disabled:opacity-30"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => swapOrder(groupItems, idx, 1)}
+                              disabled={idx === groupItems.length - 1}
+                              title="Move down"
+                              className="focus-ring rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground disabled:opacity-30"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleVisible(item)}
+                              title={item.visible ? "Hide from header" : "Show in header"}
+                              className="focus-ring rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
+                            >
+                              {item.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                            </button>
+                            <Button size="sm" variant="ghost" onClick={() => startEdit(item)}>Edit</Button>
+                            <button
+                              type="button"
+                              onClick={() => removeItem(item)}
+                              title="Remove link"
+                              className="focus-ring rounded-lg p-1.5 text-muted hover:bg-red-500/10 hover:text-red-500"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}

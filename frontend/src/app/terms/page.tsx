@@ -2,8 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Contact, H, LegalPage, List, Operator } from "@/components/LegalPage";
 import { PaidPlanTerms } from "@/components/PaidPlanTerms";
+import { buildRouteMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = { title: "Terms of Use" };
+export async function generateMetadata(): Promise<Metadata> {
+  return buildRouteMetadata("/terms", {
+    title: "Terms of Use",
+    description: "Terms of Use for ApplyAlter.",
+  });
+}
 
 /* Written to match what the service and the extension actually do. Prices, coin rules and refunds come from the
    backend (components/PaidPlanTerms), so they always match what is charged. Keep in step with the Privacy Policy. */

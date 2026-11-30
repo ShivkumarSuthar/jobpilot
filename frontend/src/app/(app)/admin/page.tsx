@@ -4,11 +4,14 @@ import { Activity, AlertTriangle, Coins, Database, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ModeSwitch } from "@/components/Nav";
-import { PlatformKeys, PlatformSettingsCard } from "@/components/admin/AdminKeysAndSettings";
-import { DailyRunCard, ErrorsCard, PostedJobsCard, ReportsCard, SourcesCard } from "@/components/admin/AdminOps";
 import { CatalogCard } from "@/components/admin/AdminCatalog";
 import { AnnouncementCard, AuditCard, CoinsEditor } from "@/components/admin/AdminCoins";
+import { AdminHeaderManager } from "@/components/admin/AdminHeaderManager";
+import { PlatformKeys, PlatformSettingsCard } from "@/components/admin/AdminKeysAndSettings";
+import { DailyRunCard, ErrorsCard, PostedJobsCard, ReportsCard, SourcesCard } from "@/components/admin/AdminOps";
+import { AdminPagesManager } from "@/components/admin/AdminPagesManager";
 import { PaymentsCard, RevenueCard } from "@/components/admin/AdminRevenue";
+import { AdminSeoManager } from "@/components/admin/AdminSeoManager";
 import { money, UsersTable } from "@/components/admin/AdminUsers";
 import { ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -149,6 +152,12 @@ export default function AdminPage() {
           <SafeSection name="Login keys"><PlatformKeys group="login" /></SafeSection>
         </div>
       )}
+
+      {tab === "header" && <SafeSection name="Header Management"><AdminHeaderManager /></SafeSection>}
+
+      {tab === "pages" && <SafeSection name="Pages Management"><AdminPagesManager /></SafeSection>}
+
+      {tab === "seo" && <SafeSection name="SEO Management"><AdminSeoManager /></SafeSection>}
 
       {tab === "announce" && <SafeSection name="Announcement"><AnnouncementCard /></SafeSection>}
 
