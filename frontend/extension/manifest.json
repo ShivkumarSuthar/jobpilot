@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "ApplyAlter: Save, Tailor and Apply",
-  "version": "3.3.0",
-  "description": "Save jobs from LinkedIn, Naukri, Indeed or any career page, tailor your resume, fill application forms, find recruiters, prep for interviews.",
+  "name": "ApplyAlter: Job Application Assistant",
+  "version": "3.3.1",
+  "description": "AI job application assistant to analyze job match, tailor keywords, and autofill application forms directly in your side panel.",
   "minimum_chrome_version": "120",
   "permissions": [
     "activeTab",

@@ -116,6 +116,17 @@ function collectFiles(dir, prefix = "") {
         data = Buffer.from(content, "utf8");
       }
 
+      // In production manifest, ensure host_permissions are clean without localhost/127.0.0.1
+      if (entry.name === "manifest.json") {
+        const manifestObj = JSON.parse(data.toString("utf8"));
+        if (Array.isArray(manifestObj.host_permissions)) {
+          manifestObj.host_permissions = manifestObj.host_permissions.filter(
+            (p) => !p.includes("localhost") && !p.includes("127.0.0.1")
+          );
+        }
+        data = Buffer.from(JSON.stringify(manifestObj, null, 2), "utf8");
+      }
+
       result.push({ name: rel, data, full });
     }
   }
