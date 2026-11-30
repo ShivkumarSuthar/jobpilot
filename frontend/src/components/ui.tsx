@@ -71,7 +71,7 @@ const SIZES: Record<Size, string> = {
 };
 
 export function buttonClass(variant: Variant = "secondary", size: Size = "md", className = "") {
-  return `focus-ring inline-flex items-center justify-center gap-2 whitespace-nowrap disabled:pointer-events-none disabled:opacity-50 ${VARIANTS[variant]} ${SIZES[size]} ${className}`;
+  return `focus-ring inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:pointer-events-none disabled:opacity-50 ${VARIANTS[variant]} ${SIZES[size]} ${className}`;
 }
 
 export function Button({

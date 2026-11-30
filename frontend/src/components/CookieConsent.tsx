@@ -1,5 +1,6 @@
 "use client";
 
+import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getStoredConsent, setStoredConsent, type ConsentStatus } from "@/lib/analytics";
@@ -35,33 +36,42 @@ export function CookieConsent({ required = false }: CookieConsentProps) {
     <aside
       aria-label="Cookie and Privacy Consent"
       role="region"
-      className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-2xl animate-in fade-in slide-in-from-bottom-4 duration-300 sm:bottom-6"
+      className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-3xl animate-in fade-in slide-in-from-bottom-5 duration-300 sm:bottom-6"
     >
-      <div className="rounded-2xl border border-border bg-surface/95 p-4 shadow-2xl backdrop-blur-md sm:p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1 text-xs text-muted sm:text-sm">
-            <p className="font-semibold text-foreground">Cookie &amp; Privacy Preferences</p>
-            <p>
-              We use essential cookies for security and session state, plus optional analytics (GA4, Clarity) to
-              improve your experience. You can accept or decline optional tracking at any time.
-              {" "}
-              <Link href="/privacy" className="text-accent underline underline-offset-2 hover:opacity-80">
-                Privacy Policy
-              </Link>
-            </p>
+      <div className="rounded-2xl border border-border/90 bg-surface/98 p-5 shadow-2xl backdrop-blur-xl ring-1 ring-black/5 dark:ring-white/10 sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-foreground">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-foreground">
+                Your Privacy &amp; Cookie Preferences
+              </p>
+              <p className="text-xs leading-relaxed text-muted sm:text-sm">
+                We use cookies to maintain your session and improve site performance. Optional analytics (GA4 &amp; Clarity) are only loaded with your permission.{" "}
+                <Link
+                  href="/privacy"
+                  className="font-medium text-foreground underline underline-offset-4 transition hover:text-muted"
+                >
+                  Privacy Policy
+                </Link>
+              </p>
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2 pt-1 sm:pt-0">
+
+          <div className="flex shrink-0 items-center gap-2.5 pt-2 sm:pt-0">
             <button
               type="button"
               onClick={handleDecline}
-              className="focus-ring rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-surface-hover"
+              className="focus-ring flex h-10 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface px-4 text-xs font-semibold text-foreground transition-all duration-150 hover:bg-surface-2 active:scale-95 sm:text-sm"
             >
               Decline Optional
             </button>
             <button
               type="button"
               onClick={handleAccept}
-              className="focus-ring rounded-xl bg-accent px-4 py-1.5 text-xs font-semibold text-accent-contrast shadow-sm transition hover:opacity-95"
+              className="focus-ring flex h-10 cursor-pointer items-center justify-center rounded-xl bg-foreground px-5 text-xs font-bold text-background shadow-lg transition-all duration-150 hover:opacity-90 active:scale-95 sm:text-sm"
             >
               Accept All
             </button>

@@ -1,4 +1,4 @@
-import { Sparkles } from "lucide-react";
+import { Heart, Sparkles } from "lucide-react";
 import Link from "next/link";
 
 const PRODUCT_LINKS: [string, string][] = [
@@ -45,9 +45,12 @@ export function SiteFooter({ wide = false }: { wide?: boolean }) {
         <FooterCol title="Legal" links={LEGAL_LINKS} />
       </div>
       <div className="border-t border-border">
-        <p className={`mx-auto py-6 text-xs text-muted ${containerCls}`}>
-          © {new Date().getFullYear()} ApplyAlter. Made in India.
-        </p>
+        <div className={`mx-auto flex flex-col items-center justify-between gap-3 py-6 text-xs text-muted sm:flex-row ${containerCls}`}>
+          <p>© {new Date().getFullYear()} ApplyAlter. All rights reserved.</p>
+          <p className="flex items-center gap-1.5 font-medium">
+            Developed with <Heart className="h-3.5 w-3.5 fill-red-500 text-red-500 inline-block" aria-label="love" /> for job seekers in India
+          </p>
+        </div>
       </div>
     </footer>
   );

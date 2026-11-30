@@ -127,6 +127,26 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Global cursor fixes: ensure buttons, interactive triggers, and links always show pointer cursor */
+button,
+[role="button"],
+select,
+summary,
+input[type="checkbox"],
+input[type="radio"],
+input[type="submit"],
+input[type="button"],
+a {
+  cursor: pointer;
+}
+
+button:disabled,
+[role="button"]:disabled,
+select:disabled,
+input:disabled {
+  cursor: not-allowed;
+}
+
 ::selection {
   background: var(--ring);
 }
@@ -156,6 +176,7 @@ body {
    click presses it all the way down. Black on light mode, white outline/shadow on dark mode. */
 .btn-press {
   --press: 4px;
+  cursor: pointer;
   background: var(--surface);
   color: var(--foreground);
   border: 2px solid var(--foreground);
