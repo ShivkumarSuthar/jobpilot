@@ -82,85 +82,91 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           <div className="flex items-center justify-center px-5 py-10 sm:px-10 sm:py-12">
             <div className="w-full max-w-sm">
 
-          <h1 className="text-2xl font-semibold tracking-tight">{isSignup ? "Create your account" : "Welcome back"}</h1>
-          <p className="mt-1.5 text-sm text-muted">
-            {isSignup ? "Jobs found for you, ranked against your resume." : "Log in to see your matches."}
-          </p>
-
-          <OAuthButtons isSignup={isSignup} next={params.get("next")} error={params.get("oauth_error")} />
-
-          <form onSubmit={submit} className="mt-6 space-y-4">
-            {isSignup && (
-              <Field label="Full name">
-                <input required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="Asha Sharma" />
-              </Field>
-            )}
-            <Field label="Email">
-              <input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} placeholder="you@example.com" />
-            </Field>
-            <Field
-              label="Password"
-              aside={
-                !isSignup && (
-                  <Link href="/forgot-password" className="text-xs font-medium text-accent hover:underline">
-                    Forgot password?
-                  </Link>
-                )
-              }
-            >
-              <div className="relative">
-                <input
-                  required
-                  type={show ? "text" : "password"}
-                  autoComplete={isSignup ? "new-password" : "current-password"}
-                  minLength={isSignup ? 8 : undefined}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className={`${inputCls} pr-11`}
-                  placeholder={isSignup ? "At least 8 characters" : "••••••••"}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShow((v) => !v)}
-                  className="absolute top-1/2 right-3 -translate-y-1/2 text-muted hover:text-foreground"
-                  aria-label={show ? "Hide password" : "Show password"}
-                >
-                  {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </Field>
-
-            <ErrorBox message={error} />
-
-            <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
-              {isSignup ? "Create account" : "Log in"}
-            </Button>
-            {isSignup && (
-              <p className="text-center text-xs leading-relaxed text-balance text-muted">
-                By creating an account, you agree to our{" "}
-                <Link href="/terms" className="font-medium whitespace-nowrap text-foreground underline underline-offset-2">
-                  Terms of Use
-                </Link>{" "}
-                and{" "}
-                <Link href="/privacy" className="font-medium whitespace-nowrap text-foreground underline underline-offset-2">
-                  Privacy Policy
-                </Link>
-                .
+              <h1 className="text-2xl font-semibold tracking-tight">{isSignup ? "Create your account" : "Welcome back"}</h1>
+              <p className="mt-1.5 text-sm text-muted">
+                {isSignup ? "Jobs found for you, ranked against your resume." : "Log in to see your matches."}
               </p>
-            )}
-          </form>
 
-          {isSignup && params.get("deleted") && (
-            <p className="mt-6 rounded-xl border border-border bg-surface-2 px-4 py-3 text-center text-sm">
-              Your account and data were deleted.
-            </p>
-          )}
-          <p className="mt-6 text-center text-sm text-muted">
-            {isSignup ? "Already have an account? " : "New here? "}
-            <Link href={isSignup ? "/login" : "/signup"} className="font-medium text-accent hover:underline">
-              {isSignup ? "Log in" : "Create an account"}
-            </Link>
-          </p>
+              <OAuthButtons isSignup={isSignup} next={params.get("next")} error={params.get("oauth_error")} />
+
+              <form onSubmit={submit} className="mt-6 space-y-4">
+                {isSignup && (
+                  <Field label="Full name">
+                    <input required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="Asha Sharma" />
+                  </Field>
+                )}
+                <Field label="Email">
+                  <input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} placeholder="you@example.com" />
+                </Field>
+                <Field
+                  label="Password"
+                  aside={
+                    !isSignup && (
+                      <Link href="/forgot-password" className="text-xs font-medium text-accent hover:underline">
+                        Forgot password?
+                      </Link>
+                    )
+                  }
+                >
+                  <div className="relative">
+                    <input
+                      required
+                      type={show ? "text" : "password"}
+                      autoComplete={isSignup ? "new-password" : "current-password"}
+                      minLength={isSignup ? 8 : undefined}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className={`${inputCls} pr-11`}
+                      placeholder={isSignup ? "At least 8 characters" : "••••••••"}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShow((v) => !v)}
+                      className="absolute top-1/2 right-3 -translate-y-1/2 text-muted hover:text-foreground"
+                      aria-label={show ? "Hide password" : "Show password"}
+                    >
+                      {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </Field>
+
+                <ErrorBox message={error} />
+
+                <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
+                  {isSignup ? "Create account" : "Log in"}
+                </Button>
+                {isSignup && (
+                  <p className="text-center text-xs leading-relaxed text-muted">
+                    By signing up, you agree to our{" "}
+                    <Link
+                      href="/terms"
+                      className="font-medium whitespace-nowrap text-foreground/90 underline decoration-muted/50 underline-offset-4 transition hover:text-foreground hover:decoration-foreground"
+                    >
+                      Terms
+                    </Link>{" "}
+                    and{" "}
+                    <Link
+                      href="/privacy"
+                      className="font-medium whitespace-nowrap text-foreground/90 underline decoration-muted/50 underline-offset-4 transition hover:text-foreground hover:decoration-foreground"
+                    >
+                      Privacy Policy
+                    </Link>
+                    .
+                  </p>
+                )}
+              </form>
+
+              {isSignup && params.get("deleted") && (
+                <p className="mt-6 rounded-xl border border-border bg-surface-2 px-4 py-3 text-center text-sm">
+                  Your account and data were deleted.
+                </p>
+              )}
+              <p className="mt-6 text-center text-sm text-muted">
+                {isSignup ? "Already have an account? " : "New here? "}
+                <Link href={isSignup ? "/login" : "/signup"} className="font-medium text-accent hover:underline">
+                  {isSignup ? "Log in" : "Create an account"}
+                </Link>
+              </p>
             </div>
           </div>
         </div>
@@ -201,9 +207,8 @@ function OAuthButtons({ isSignup, next, error }: { isSignup: boolean; next: stri
                 }}
                 aria-busy={pending === p.id}
                 aria-disabled={pending !== null}
-                className={`focus-ring flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-border bg-surface text-sm font-medium transition hover:bg-surface-2 ${
-                  pending && pending !== p.id ? "pointer-events-none opacity-50" : ""
-                } ${pending === p.id ? "cursor-wait" : ""}`}
+                className={`focus-ring flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-border bg-surface text-sm font-medium transition hover:bg-surface-2 ${pending && pending !== p.id ? "pointer-events-none opacity-50" : ""
+                  } ${pending === p.id ? "cursor-wait" : ""}`}
               >
                 {pending === p.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <ProviderLogo id={p.id} />}
                 {pending === p.id ? `Opening ${p.name}…` : `${isSignup ? "Sign up" : "Continue"} with ${p.name}`}
