@@ -156,7 +156,7 @@ export function SourcesPanel({
   const count = (list: SourceInfo[]) => list.filter((s) => stateOf(s) === "on").length;
   const week = (list: { jobs_7d: number }[]) => list.reduce((n, s) => n + s.jobs_7d, 0);
   const builtinOn = src.company_list !== false;
-  const builtinCount = data.boards.reduce((n, b) => n + b.companies.length, 0);
+  const builtinCount = data.boards.reduce((n, b) => n + (b.total ?? b.companies.length), 0);
   const ownCount = data.boards.reduce((n, b) => n + ((src[`${b.id}_companies` as BoardKey] as string[] | undefined)?.length ?? 0), 0);
 
   return (
@@ -209,8 +209,8 @@ export function SourcesPanel({
           <span className="text-sm">
             <b>Search {builtinCount} companies hiring in India</b>
             <span className="block text-xs text-muted">
-              Their own career pages, checked every day. Big Indian names (Razorpay, Swiggy, Flipkart...) aren&apos;t on
-              these systems; their jobs come through Google Jobs.
+              Their own career pages, read once a day for everyone. Companies whose pages can&apos;t be read (Workday,
+              or sites without job data) reach you through Google Jobs.
             </span>
           </span>
         </label>
@@ -218,7 +218,7 @@ export function SourcesPanel({
           {data.boards.map((b) => {
             const key = `${b.id}_companies` as BoardKey;
             const own = (src[key] as string[] | undefined) ?? [];
-            if (!b.companies.length && !own.length && b.id !== "recruitee") return null;
+            const more = (b.total ?? b.companies.length) - b.companies.length;
             return (
               <div key={b.id}>
                 <p className="mb-1.5 text-xs font-semibold tracking-wide text-muted uppercase">
@@ -238,9 +238,10 @@ export function SourcesPanel({
                         <ExternalLink className="h-3 w-3 text-muted" />
                       </a>
                     ))}
+                    {more > 0 && <span className="px-1 py-1 text-xs text-muted">and {more} more</span>}
                   </div>
                 )}
-                {tagInput(own, (v) => set({ [key]: v } as Partial<Sources>), `Add a company on ${b.name}`)}
+                {tagInput(own, (v) => set({ [key]: v } as Partial<Sources>), b.id === "careers" ? "Add a careers page link" : `Add a company on ${b.name}`)}
                 <p className="mt-1 text-[11px] text-muted">From the careers page address: {b.example}</p>
               </div>
             );

@@ -76,7 +76,10 @@ def _store(conn, query_key: str, jobs: list[Job]) -> None:
              location=excluded.location, url=excluded.url, description=excluded.description,
              salary=excluded.salary, posted=excluded.posted, remote=excluded.remote,
              fetched_at=excluded.fetched_at,
-             tagged=CASE WHEN job_pool.description IS excluded.description AND job_pool.title IS excluded.title
+             tagged=CASE WHEN (job_pool.description = excluded.description
+                               OR (job_pool.description IS NULL AND excluded.description IS NULL))
+                              AND (job_pool.title = excluded.title
+                               OR (job_pool.title IS NULL AND excluded.title IS NULL))
                          THEN job_pool.tagged ELSE 0 END""",
         [(j.key, j.source, j.source_id, j.title, j.company, j.location, j.url, j.description, j.salary,
           j.posted, int(j.remote), now, now) for j in jobs],

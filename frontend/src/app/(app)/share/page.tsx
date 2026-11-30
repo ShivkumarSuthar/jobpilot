@@ -2,12 +2,13 @@
 
 import { ArrowUpRight, ChevronDown, Copy, Lightbulb, Megaphone, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PromptBlock } from "@/components/InterviewPrep";
 import { LiveProgress } from "@/components/LiveProgress";
 import { useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, PageHeader, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { useTask } from "@/lib/tasks";
 import type { SocialPosts } from "@/lib/types";
 
 /* "Get found": first ask where the post goes, who should notice it and why, then write it for exactly that
@@ -45,51 +46,70 @@ export default function SharePage() {
   const [error, setError] = useState<string | null>(null);
   const [li, setLi] = useState("");
   const [x, setX] = useState("");
-  const [aiBusy, setAiBusy] = useState(false);
   const [where, setWhere] = useState("linkedin_post");
   const [who, setWho] = useState("recruiters");
   const [why, setWhy] = useState("looking");
   const [note, setNote] = useState("");
   const [written, setWritten] = useState<{ post: string; tips: string[]; platform: string } | null>(null);
-  const [writing, setWriting] = useState(false);
   const [writeError, setWriteError] = useState<string | null>(null);
 
-  async function write() {
-    setWriting(true);
-    setWriteError(null);
-    try {
-      const r = await api.writePost({ platform: where, audience: who, goal: why, note });
-      setWritten(r);
-    } catch (e) {
-      // not enough coins opens the coins popup (api.ts)
-      if (!(e instanceof Error && "status" in e && (e as { status: number }).status === 402))
-        setWriteError(e instanceof Error ? e.message : "Couldn't write it");
-    } finally {
-      setWriting(false);
-    }
-  }
   const toast = useToast();
+
+  /* Background tasks (lib/tasks.ts): writing keeps going if the user leaves this page, and the post is here
+     when they come back. */
+  const writeTask = useTask<{ post: string; tips: string[]; platform: string }>("social:write", {
+    onDone: (r) => {
+      setWhere(r.platform);
+      setWritten(r);
+    },
+    // not enough coins opens the coins popup (api.ts)
+    onError: (message, status) => {
+      if (status !== 402) setWriteError(message);
+    },
+  });
+  const writing = writeTask.running;
+
+  function write() {
+    setWriteError(null);
+    const brief = { platform: where, audience: who, goal: why, note };
+    writeTask.run(() => api.writePost(brief), { label: "post", doneMessage: "Your post is written", href: "/share" });
+  }
+
+  // Set once AI posts are shown, so the free templates loading below don't replace them.
+  const polished = useRef(false);
+  const polishTask = useTask<{ linkedin: string; x: string }>("social:post", {
+    onDone: (res, late) => {
+      polished.current = true;
+      setLi(res.linkedin);
+      setX(res.x);
+      if (!late) toast("Posts rewritten with AI");
+    },
+    onError: (message, status) => {
+      if (status !== 402) setError(message);
+    },
+  });
+  const aiBusy = polishTask.running;
 
   useEffect(() => {
     api
       .socialPost()
-      .then((d) => (setData(d), setLi(d.linkedin), setX(d.x)))
+      .then((d) => {
+        setData(d);
+        if (!polished.current) {
+          setLi(d.linkedin);
+          setX(d.x);
+        }
+      })
       .catch((e) => setError(e instanceof Error ? e.message : "Couldn't build the post"));
   }, []);
 
-  async function rewriteWithAi() {
-    setAiBusy(true);
+  function rewriteWithAi() {
     setError(null);
-    try {
-      const res = await api.generateSocialPost();
-      setLi(res.linkedin);
-      setX(res.x);
-      toast("Posts rewritten with AI");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't polish posts with AI");
-    } finally {
-      setAiBusy(false);
-    }
+    polishTask.run(() => api.generateSocialPost(), {
+      label: "AI post rewrite",
+      doneMessage: "Your posts are rewritten with AI",
+      href: "/share",
+    });
   }
 
   return (

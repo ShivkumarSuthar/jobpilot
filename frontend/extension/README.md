@@ -1,41 +1,165 @@
-# ApplyAlter Chrome extension (Manifest V3, side panel)
+# ApplyAlter Chrome extension
 
-Click the ApplyAlter icon on any job post and a side panel opens next to the page. It stays open while you browse,
-and follows you when you pick another job on LinkedIn, Indeed or Naukri.
+A Manifest V3 **side panel** (Chrome 120+, also Edge and Brave). Click the ApplyAlter icon on a job post and the
+panel opens next to the page. It stays open while the user browses, follows them to the next job on LinkedIn,
+Indeed or Naukri, and fills the job's application form when they ask. It uses the same account and API as the
+website (the site's login cookie), so there is nothing to sign in to separately.
 
-What it does, using the same ApplyAlter account and API as the website:
+## What the panel does
 
-- **Save & score**: reads the job (LinkedIn, Indeed, Naukri, Internshala, Greenhouse, Lever, Ashby, most career
-  pages), saves it and scores it against your resume. Already-saved jobs open straight away.
-- **Match**: score, matching and missing skills, scam / ghost-job warnings, application status
-  (Shortlisted → Applied → Interview → Offer), and a ready follow-up message when nobody has replied.
-- **Resume**: a resume tailored to the job, its keywords, and a PDF download.
-- **Outreach**: recruiters and hiring managers, alumni and ex-colleagues, a LinkedIn connection note for each,
-  an email to the recruiter and a cover letter, each with copy buttons.
-- **Interview**: a prep pack (likely questions with STAR outlines, weak spots, questions to ask) and a link to
-  the mock interview.
+The top of the panel shows the job (score, verdict, scam / ghost-job / closed badges), the application status
+(Saved → Applied → Interview → Offer, Rejected, Skipped) and links to the job in ApplyAlter. The coin bar shows the
+balance. Below that are five tabs:
 
-## Files
+| Tab | What it does | Coins |
+|---|---|---|
+| **Match** | AI score, matching and missing skills, trust warnings, the next step, a ready follow-up message when nobody replied | Score: 1 |
+| **Apply** | Fills the job's application form (see below), lists what's left, records what was sent | Free; AI answers 1 each |
+| **Resume** | A resume tailored to this job, its keywords and what changed; edit on the site, download the PDF | 3 |
+| **Outreach** | Recruiters and hiring managers, alumni and ex-colleagues, a LinkedIn note for each, a recruiter email and a cover letter, with copy buttons | Per action |
+| **Interview** | A prep pack (likely questions with STAR outlines, weak spots, questions to ask) and the mock interview on the site | 3 |
 
-- `manifest.json`: permissions and the side panel.
-- `background.js`: opens the side panel when the icon is clicked.
-- `panel.html`, `panel.css`, `panel.js`: the panel. `extractFromPage()` in `panel.js` runs inside the job tab
-  and must stay self-contained.
+**Reading the job.** `extractFromPage()` reads, in order: LinkedIn's public job record (by the job id), a
+schema.org `JobPosting` (Greenhouse, Lever, Ashby, Naukri and most career pages), the job pane of split views
+(Indeed, LinkedIn, Naukri), or text the user selected. A page that doesn't look like a job post isn't offered for
+saving. A job already in ApplyAlter (same link, or same title and company) opens straight away.
+
+## Filling application forms
+
+On a saved job's application form the panel opens the **Apply** tab. It needs the user's **Apply profile**
+(website → Settings → Apply profile), which starts pre-filled from the resume.
+
+1. The user picks the resume (tailored for this job, or the main one) and whether to add the cover letter.
+2. **Fill this form** asks the API for the PDFs (`POST /api/jobs/{id}/apply/fill`, which also records the
+   application), then fills the page in every frame:
+   - empty fields it recognises from the Apply profile: **green** outline;
+   - the resume and cover letter into upload fields (or the letter into a cover-letter box);
+   - other questions answered on earlier forms, from **saved answers**: **blue** outline.
+3. The panel lists what's left: open questions with **Write N answers with AI** (purple outline when filled),
+   choice questions and required fields for the user. Each new step of a multi-step form is filled as it opens.
+4. The user checks everything and presses Next / Submit on the page.
+5. When the page confirms ("Thank you for applying", "Your application was sent"), the job becomes **Applied**
+   with an Undo, and the answers the user typed are saved for next time. If the page doesn't say clearly, the
+   panel asks "Did your application go through?".
+
+**It never:** submits or presses Next, creates accounts or touches passwords, fills a field that already has a
+value, or answers personal questions (gender, caste / category, disability, date of birth, religion, nationality,
+ID numbers, consent and legal declarations). Skill-specific questions ("years of experience with React") are not
+filled with total experience.
+
+### Where it works
+
+| Forms | How |
+|---|---|
+| Greenhouse, Lever, Ashby, Recruitee, most career pages | Native fields, matched by label, `name`, `id`, placeholder, `aria-label` and `autocomplete`. Greenhouse forms inside an iframe on the company site work (every frame is filled) |
+| LinkedIn Easy Apply, Indeed | Inside an open dialog, only the dialog is read. New steps are filled as they appear |
+| Workday, SuccessFactors, iCIMS, Taleo | Custom dropdowns (a button that opens a list) and search boxes with suggestions are opened, the matching option is clicked, and the list closed. A separate country-code field gets "India (+91)" and the phone goes in without "+91". Address, state and PIN come from the Apply profile |
+| An apply page on another site | Opened within 45 minutes of viewing a saved job, it's offered for that job, with **Not this job** to refuse |
+
+Choice answers are matched to options by exact text, then starts-with, then a number inside a range ("3-5 years",
+"15 days or less"), then contains. React-style inputs get their value through the native setter plus `input` /
+`change` events, so the page's own state updates.
+
+## How it's built
+
+```
+panel.html / panel.css   the panel
+panel.js                 everything the panel does (no build step, no dependencies besides SweetAlert2)
+background.js            opens the side panel when the icon is clicked
+manifest.json            permissions, side panel, version
+sweetalert2.all.min.js   error and confirm popups
+icons/                   16, 48, 128 px
+```
+
+`panel.js` talks to the site's API at `state.baseUrl` with `credentials: "include"`. Before each action it checks
+that the site is still logged in as the same account (`sameAccount()`), so two people sharing a Chrome never mix
+data. GET requests retry while a sleeping server wakes up; changes are never retried, so nothing costs coins twice.
+
+**Functions that run inside the job's tab** (through `chrome.scripting.executeScript`) must stay self-contained,
+with no outside variables:
+
+| Function | Mode | Does |
+|---|---|---|
+| `extractFromPage()` | | Reads the job post |
+| `applyForm(mode, payload)` | `"scan"` | Is there an application form, how many fields it knows, resume upload or not |
+| | `"fill"` | Fills from the profile, attaches the files, returns the other questions with a `ref` each, starts the page watcher |
+| | `"answer"` | Puts answers (saved or AI) into questions by `ref` |
+| `pageSaysApplied()` | | After a submit and a page change: does the new page confirm it? |
+
+`applyForm` is async (custom dropdowns need a moment to open). Question refs are `data-applyalter-ref` attributes;
+the panel keys them as `frameId|ref` because every frame numbers its own.
+
+**Messages from the page to the panel** (`chrome.runtime.sendMessage`, from the watcher `applyForm("fill")`
+installs once per page):
+
+| `type` | When | Panel does |
+|---|---|---|
+| `applyalter-step` | New, unseen fields appeared (the next step of a form) | Fills them like the first step |
+| `applyalter-answers` | Before a submit or a page change: the user's own answers, across steps | Keeps them until the submit is confirmed, then saves them |
+| `applyalter-submit` | `state`: `confirmed` (the page says so), `unsure` (15 s, no confirmation) or `left` (the page changed) | Marks Applied / asks / checks the next page |
+
+The watcher stops after 30 minutes or once the application is confirmed.
+
+## Permissions
+
+| Permission | Why |
+|---|---|
+| `sidePanel` | The panel itself |
+| `activeTab`, `tabs` | The job on the open tab, and following the user to the next job |
+| `scripting` | Reading the job post, and filling the application form when the user presses Fill |
+| `storage` | The site address and the light/dark theme, nothing else |
+| Host access to `https://*/*` | Job posts and application forms are on any company's careers site (and Workday, Greenhouse, LinkedIn, Indeed...); also the API calls to the ApplyAlter site |
+| `http://localhost/*`, `http://127.0.0.1/*` | Local development only; removed from the Web Store build |
+
+**What it keeps in the browser:** `applyalterBaseUrl` (the site address; the older `jobpilotBaseUrl` is still
+read) and `applyalterTheme`. Everything else lives in the user's ApplyAlter account. **What it sends:** only to the
+ApplyAlter site, and only on the user's actions (saving a job, filling a form, AI answers). The "Chrome extension"
+section of the site's privacy page (`src/app/privacy/page.tsx`) describes this; **update it before shipping
+anything that reads or sends something new**, and the Web Store listing too.
 
 ## Install
 
-Users download it from the landing page (`/extension/download`), which zips this folder with the site's own
-address in place of `http://localhost:3000`. Then: unzip, open `chrome://extensions`, turn on Developer mode,
-**Load unpacked**, and pick the folder. Needs Chrome 120+ (or Edge / Brave on the same version).
+**Users** download it from the site at `/extension/download`: a zip of this folder with the site's address
+written in place of `http://localhost:3000`. Unzip, open `chrome://extensions`, turn on **Developer mode**, press
+**Load unpacked** and pick the folder. Or install it from the Chrome Web Store once it's published there.
 
-When developing, load this folder directly; the panel's gear icon changes the site address.
+## Developing
 
-## Chrome Web Store
+1. `npm run dev` in the repo root (site on `http://localhost:3000`).
+2. `chrome://extensions` → Developer mode → **Load unpacked** → this folder. Log in on the site in the same Chrome.
+3. After editing, press the reload icon on the extension's card, then close and reopen the panel. Reload the job
+   page too: the watcher `applyForm` leaves on a page (steps, saved answers, submit) runs once per page load, and
+   an old copy stays until then.
+4. The panel's gear icon changes the site address (to try against a deployed site).
+5. Debug: right-click inside the panel → **Inspect** for the panel's console; the page's own DevTools console
+   shows errors from code injected into the page.
 
-Keep `http://localhost:3000` as the default in `panel.js` (the download route and local development rely on it).
-For the store, bump `version` in `manifest.json`, then run `npm run build:extension` from the repo root: it writes
-`dist/applyalter-extension-<version>.zip` with `https://applyalter.in` as the default address (pass another
-`https://` address as an argument to change it) and without the `localhost` / `127.0.0.1` host permissions, which
-only local development needs. The store refuses a version number it has already received, so bump it every upload. Once the listing is live, set `NEXT_PUBLIC_CHROME_STORE_URL` so the
-landing page links to the store. If the extension starts reading or sending anything new, update the
-"Chrome extension" section of the privacy page (`src/app/privacy/page.tsx`).
+`node --check frontend/extension/panel.js` catches syntax errors. There are no automated tests for the panel;
+`applyForm` is easiest to try on a saved HTML copy of a form, calling `await applyForm("fill", payload)` from
+DevTools (stub `chrome.runtime.sendMessage` first).
+
+### Before shipping a change to form filling
+
+Try a real application (stop before Submit, or use a test posting) on at least:
+
+- [ ] Greenhouse (also one embedded in a company site), Lever, Ashby
+- [ ] LinkedIn Easy Apply with two or more steps
+- [ ] Indeed's apply flow
+- [ ] A Workday form: country, state, phone device type, country phone code, "How did you hear about us?"
+- [ ] A form with a cover-letter upload or box
+- [ ] Submit confirmation → Applied with Undo, and saved answers appear in Settings → Apply profile
+
+## Releasing
+
+1. Bump `version` in `manifest.json` (the store refuses a version it has seen; users of the zip see it too).
+2. The download route (`/extension/download`) serves the new code as soon as the site is deployed.
+3. For the **Chrome Web Store**: from the repo root, `npm run build:extension -- https://your-domain` writes
+   `dist/applyalter-extension-<version>.zip` with that address as the default (without an argument:
+   `https://applyalter.in`, or `EXTENSION_SITE_URL`) and without the localhost permissions. Upload it in the
+   developer dashboard. Listing notes (privacy policy, single purpose, permission reasons) are in
+   [DEPLOY.md](../../DEPLOY.md#chrome-extension).
+4. Once the listing is live, set `NEXT_PUBLIC_CHROME_STORE_URL` (Vercel) or `CHROME_STORE_URL` (Docker,
+   `deploy/.env`) and rebuild the site: it then links to the store instead of the zip.
+
+Keep `http://localhost:3000` as `DEFAULT_BASE_URL` in `panel.js`: the download route and the store build replace
+exactly that string.

@@ -1,14 +1,17 @@
-"""Keep tests away from the real database and secret: point the app at a temp data dir
-before any agent module is imported."""
+"""Keep tests away from the real database and secret: point the app at a temp data dir and a Postgres test
+database before any agent module is imported.
+
+Tests run on Postgres, like production. The test database is emptied for each test, so never point this at a
+database that holds data: by default the one `npm run db` starts (docker-compose.dev.yml), else
+APPLYALTER_TEST_DATABASE_URL."""
 import os
 import tempfile
 
 os.environ["APPLYALTER_DATA_DIR"] = tempfile.mkdtemp(prefix="applyalter-test-")
 os.environ["APPLYALTER_SCHEDULER"] = "off"
-# Never the real database from backend/.env. Set APPLYALTER_TEST_DATABASE_URL to run the tests on a Postgres
-# test database (emptied before each test); without it they use throwaway SQLite files.
-os.environ["DATABASE_URL"] = os.environ.get("APPLYALTER_TEST_DATABASE_URL", "")
-PG_TESTS = bool(os.environ["DATABASE_URL"])
+# Never the real database from backend/.env*: always the test database.
+DEFAULT_TEST_DATABASE_URL = "postgresql://applyalter:applyalter@localhost:5433/applyalter_test"
+os.environ["DATABASE_URL"] = os.environ.get("APPLYALTER_TEST_DATABASE_URL") or DEFAULT_TEST_DATABASE_URL
 for _var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "APP_URL", "ADMIN_EMAIL"):
     os.environ.pop(_var, None)
 # Nobody is admin automatically: tests name their owner/admin accounts here, like ADMIN_EMAILS on a server.
@@ -32,10 +35,47 @@ if os.path.exists(_env_file):
 
 import pytest  # noqa: E402
 
-if PG_TESTS:
-    from agent import db as _db
+from agent import db as _db  # noqa: E402
 
-    _db.PG_RESET_PER_PATH = True
+
+
+def pytest_sessionstart(session):
+    """Say clearly when the test database isn't there, instead of failing every test."""
+    import psycopg
+
+    try:
+        psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5).close()
+    except psycopg.Error as e:
+        pytest.exit(f"Can't reach the test database ({e.__class__.__name__}). Start it with `npm run db` "
+                    "(docker-compose.dev.yml), or set APPLYALTER_TEST_DATABASE_URL to an empty Postgres database.",
+                    returncode=3)
+
+
+@pytest.fixture()
+def old_database():
+    """Build an old-style database by hand, before the app's first connect upgrades it (migration tests).
+    old_database("CREATE TABLE users (...); INSERT INTO users ...")"""
+    from agent import pg
+
+    def make(sql: str) -> None:
+        _db.start_empty()
+        conn = pg.connect(os.environ["DATABASE_URL"])
+        try:
+            conn.executescript(pg.schema_sql(sql))
+            conn.commit()
+        finally:
+            conn.close()
+
+    return make
+
+
+@pytest.fixture(autouse=True)
+def _own_database(request):
+    """Every test gets its own empty database: emptied at the test's first connect (tests that never touch the
+    database cost nothing)."""
+    _db.TEST_SCOPE = request.node.nodeid
+    yield
+    _db.TEST_SCOPE = None
 
 
 @pytest.fixture(autouse=True)
@@ -46,22 +86,6 @@ def _clear_rate_limits():
     for lim in (api.LIMITER, api.IP_LIMITER, api.EMAIL_LIMITER, api.SIGNUP_LIMITER, api.REPORT_LIMITER):
         lim.fails.clear()
     yield
-
-
-def pytest_collection_modifyitems(config, items):
-    """On Postgres, skip tests that build an old SQLite file by hand (upgrades of SQLite databases, backups)."""
-    if not PG_TESTS:
-        return
-    import inspect
-
-    skip = pytest.mark.skip(reason="SQLite-file test (upgrade/backup); not applicable to Postgres")
-    for item in items:
-        try:
-            src = inspect.getsource(item.function)
-        except (OSError, TypeError):
-            continue
-        if "sqlite3" in src or "executescript" in src or "reset_ready" in src or "backup" in item.nodeid:
-            item.add_marker(skip)
 
 
 def pytest_configure(config):
@@ -77,3 +101,12 @@ def _example_search(request, monkeypatch):
     from agent import account
 
     monkeypatch.setattr(account, "blank_template_search", lambda cfg: cfg)
+
+
+@pytest.fixture(autouse=True)
+def _no_catalog_sweep_in_daily_pass(monkeypatch):
+    """The daily pass reads the company catalog over the network first; tests never touch the network
+    (tests/test_catalog.py calls catalog.sweep() itself, with fake readers)."""
+    from agent import catalog
+
+    monkeypatch.setattr(catalog, "AUTO_SWEEP", False)

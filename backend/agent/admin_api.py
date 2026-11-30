@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 import threading
 
-from . import account, coins, curated, db, errors, mailer, platform_settings, scheduler
+from . import account, catalog, coins, curated, db, errors, mailer, platform_settings, scheduler
 from .llm import USD_TO_INR
 from .deps import get_conn, require_admin
 from .llm import LLMError
@@ -72,8 +72,8 @@ def overview(_: int = Depends(require_admin), conn=Depends(get_conn)):
     }
 
 
-DOC_KINDS = ("kit", "resume", "cover_letter", "email", "linkedin_note", "resume_review", "social_post",
-             "interview_prep", "mock_interview")
+DOC_KINDS = ("kit", "resume", "cover_letter", "email", "linkedin_note", "resume_review", "resume_bullet",
+             "resume_summary", "resume_import", "social_post", "interview_prep", "mock_interview")
 
 
 def setup_warnings(conn) -> list[str]:
@@ -108,7 +108,7 @@ def setup_warnings(conn) -> list[str]:
         if not has_platform_ai:
             out.append("Payments are on but there is no platform AI key: paying users would get no AI.")
         if not keys.get("razorpay_webhook_secret"):
-            out.append("Payments are on but the Razorpay webhook secret is not set (Plans & Payments): a user who "
+            out.append("Payments are on but the Razorpay webhook secret is not set (Coins & Payments): a user who "
                        "closes the tab right after paying won't get their coins.")
         missing = [label for key, label in (("operator_name", "business name"), ("contact_email", "contact email"),
                                              ("operator_address", "address"), ("operator_phone", "phone"))
@@ -134,7 +134,7 @@ def list_users(q: str = "", plan: str = "", status: str = "", limit: int = 50, o
     limit, offset = max(1, min(200, limit)), max(0, offset)
     where, args = ["1 = 1"], {"now": now, "today": today, "month": month}
     if q.strip():
-        where.append("(u.email LIKE :q OR u.name LIKE :q)")
+        where.append("(u.email ILIKE :q OR u.name ILIKE :q)")
         args["q"] = f"%{q.strip()}%"
     status = status or {"free": "free"}.get(plan, "paid" if plan else "")
     if status == "paid":
@@ -323,7 +323,7 @@ def get_settings(_: int = Depends(require_admin), conn=Depends(get_conn)):
 def put_settings(patch: dict, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
     if patch.get("billing_enabled") and not platform_settings.settings(conn)["billing_enabled"] \
             and not platform_settings.keys(conn).get("razorpay_webhook_secret"):
-        raise HTTPException(400, "Add the Razorpay webhook secret first (Plans & Payments -> Razorpay keys, and the "
+        raise HTTPException(400, "Add the Razorpay webhook secret first (Coins & Payments -> Razorpay keys, and the "
                                  "same secret on the webhook in your Razorpay dashboard): without it, a user who "
                                  "closes the tab after paying gets nothing.")
     before = platform_settings.settings(conn)
@@ -418,6 +418,59 @@ def reports(_: int = Depends(require_admin), conn=Depends(get_conn)):
            ORDER BY COUNT(*) DESC, last_at DESC LIMIT 200""",
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+# ------------------------------------------------------------------ company catalog (read daily for all users)
+class CatalogAdd(BaseModel):
+    url: str = Field(min_length=4, max_length=500)
+    name: str = Field(default="", max_length=120)
+
+
+class CatalogPatch(BaseModel):
+    active: bool
+
+
+@router.get("/catalog")
+def catalog_list(_: int = Depends(require_admin), conn=Depends(get_conn)):
+    catalog.ensure_seed(conn)
+    return {"companies": catalog.listing(conn), "summary": catalog.summary(conn), "sweeping": catalog.is_sweeping()}
+
+
+@router.post("/catalog")
+def catalog_add(body: CatalogAdd, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Add a company from its careers link (Greenhouse, Lever, Ashby, Recruitee, SmartRecruiters, Workable, or the
+    company's own careers page). It is read once now, so the result shows at once."""
+    try:
+        row = catalog.add(conn, body.url, body.name, admin_id)
+    except catalog.CatalogError as e:
+        raise HTTPException(400, str(e)) from e
+    audit(conn, admin_id, "catalog_add", None, f"{row['name']} ({row['system']}: {row['ident']})"[:200])
+    return row
+
+
+@router.patch("/catalog/{row_id}")
+def catalog_patch(row_id: int, body: CatalogPatch, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    if not catalog.set_active(conn, row_id, body.active):
+        raise HTTPException(404, "Not found")
+    audit(conn, admin_id, "catalog_on" if body.active else "catalog_off", None, str(row_id))
+    return {"ok": True}
+
+
+@router.delete("/catalog/{row_id}")
+def catalog_delete(row_id: int, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    if not catalog.remove(conn, row_id):
+        raise HTTPException(404, "Not found")
+    audit(conn, admin_id, "catalog_remove", None, str(row_id))
+    return {"ok": True}
+
+
+@router.post("/catalog/sweep")
+def catalog_sweep(admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Read every company in the catalog now, in the background (it can take a while)."""
+    started = catalog.sweep_in_background(force=True)
+    if started:
+        audit(conn, admin_id, "catalog_sweep", None, "")
+    return {"started": started, "sweeping": catalog.is_sweeping()}
 
 
 # ------------------------------------------------------------------ job sources: health and API quotas
@@ -595,8 +648,8 @@ def revenue(days: int = 30, _: int = Depends(require_admin), conn=Depends(get_co
     ai_inr = round(ai_usd * USD_TO_INR, 2)
     by_item = [dict(r) for r in conn.execute(
         "SELECT COALESCE(item, 'month') AS item, COUNT(*) AS sold, SUM(amount_paise) / 100.0 AS revenue "
-        "FROM payments WHERE status IN ('paid', 'partially_refunded') AND paid_at >= ? GROUP BY item "
-        "ORDER BY revenue DESC", (month,))]
+        "FROM payments WHERE status IN ('paid', 'partially_refunded') AND paid_at >= ? "
+        "GROUP BY COALESCE(item, 'month') ORDER BY revenue DESC", (month,))]
     packs = coins.config(conn)["packs"]
     for r in by_item:
         pack = packs.get(r["item"])
@@ -605,11 +658,11 @@ def revenue(days: int = 30, _: int = Depends(require_admin), conn=Depends(get_co
     users_total = one("SELECT COUNT(*) FROM users WHERE role != 'admin'")
     paying_ever = one("SELECT COUNT(DISTINCT user_id) FROM payments WHERE status IN ('paid', 'partially_refunded')")
     renewing = one("SELECT COUNT(*) FROM (SELECT user_id FROM payments WHERE status IN ('paid', "
-                   "'partially_refunded') GROUP BY user_id HAVING COUNT(*) >= 2)")
+                   "'partially_refunded') GROUP BY user_id HAVING COUNT(*) >= 2) AS t")
     payers_month = one("SELECT COUNT(DISTINCT user_id) FROM payments WHERE status IN ('paid', 'partially_refunded') "
                        "AND paid_at >= ?", month)
     new_payers_month = one("SELECT COUNT(*) FROM (SELECT user_id, MIN(paid_at) AS first FROM payments WHERE status "
-                           "IN ('paid', 'partially_refunded', 'refunded') GROUP BY user_id) WHERE first >= ?", month)
+                           "IN ('paid', 'partially_refunded', 'refunded') GROUP BY user_id) AS t WHERE first >= ?", month)
     coins_out = one("SELECT SUM(remaining) FROM coin_lots WHERE remaining > 0 AND expires_at > ?", now)
     coins_spent_month = one("SELECT -SUM(delta) FROM coin_ledger WHERE delta < 0 AND refunded = 0 AND kind != "
                             "'revoked' AND created_at >= ?", month)

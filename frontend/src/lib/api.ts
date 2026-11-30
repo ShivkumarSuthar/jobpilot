@@ -13,6 +13,12 @@ import type {
   BillingStatus,
   AdminUser,
   AppConfig,
+  CatalogCompany,
+  CatalogResponse,
+  ApplicationRecord,
+  ApplyProfile,
+  ApplyProfileResponse,
+  SavedAnswer,
   AppErrorRow,
   FollowUp,
   Funnel,
@@ -38,6 +44,8 @@ import type {
   InterviewPrompts,
   MockStepResponse,
   ResumeAiReview,
+  ResumeBuilderResponse,
+  ResumeTemplateId,
   TailoredResume,
   User,
   WarmResponse,
@@ -85,7 +93,7 @@ if (typeof window !== "undefined") {
 /** Fired after anything that may change the coin balance (an AI action, a purchase): the balance in the nav refreshes. */
 export const COINS_EVENT = "applyalter:coins";
 /** Requests that may spend coins: every POST/PUT under /jobs/, plus resume review and social posts. */
-const SPENDS = /^\/(jobs\/|resume\/review|social\/post)/;
+const SPENDS = /^\/(jobs\/|resume\/review|resume\/builder\/ai-|social\/post)/;
 
 export class ApiError extends Error {
   constructor(
@@ -96,11 +104,15 @@ export class ApiError extends Error {
   }
 }
 
+let redirectingToLogin = false;
+
 function goToLogin() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || redirectingToLogin) return;
   const here = window.location.pathname + window.location.search;
   if (!here.startsWith("/login") && !here.startsWith("/signup")) {
-    window.location.href = `/login?next=${encodeURIComponent(here)}`;
+    redirectingToLogin = true;
+    setAccount(null);
+    window.location.replace(`/login?expired=1&next=${encodeURIComponent(here)}`);
   }
 }
 
@@ -356,6 +368,17 @@ export const api = {
     request<{ hr_email: HrEmail; cost_summary: string }>(`/jobs/${id}/email`, { method: "POST" }),
   saveHrEmail: (id: number, email: HrEmail) => request<{ hr_email: HrEmail }>(`/jobs/${id}/email`, json("PUT", email)),
 
+  // Apply profile (filled into application forms by the extension) and the forms filled for a job
+  applyProfile: () => request<ApplyProfileResponse>("/apply/profile"),
+  saveApplyProfile: (p: ApplyProfile) =>
+    request<{ profile: ApplyProfile; saved: boolean; missing: (keyof ApplyProfile)[] }>("/apply/profile", json("PUT", p)),
+  applications: (jobId: number) => request<ApplicationRecord[]>(`/jobs/${jobId}/applications`),
+  savedAnswers: () => request<{ answers: SavedAnswer[]; remember_answers: boolean }>("/apply/answers"),
+  editSavedAnswer: (id: number, answer: string) => request<{ ok: boolean }>(`/apply/answers/${id}`, json("PATCH", { answer })),
+  deleteSavedAnswer: (id: number) => request<{ ok: boolean }>(`/apply/answers/${id}`, { method: "DELETE" }),
+  deleteAllSavedAnswers: () => request<{ deleted: number }>("/apply/answers", { method: "DELETE" }),
+  setRememberAnswers: (on: boolean) => request<{ remember_answers: boolean }>("/apply/remember", json("PUT", { on })),
+
   builtinCompanies: () => request<{ count: number; companies: string[] }>("/sources/companies"),
 
   // agent runs
@@ -365,7 +388,56 @@ export const api = {
   // settings
   config: () => request<AppConfig>("/config"),
   saveConfig: (cfg: AppConfig) => request<AppConfig>("/config", json("PUT", cfg)),
-  resume: () => request<{ name: string | null; characters: number; preview: string; text?: string }>("/resume"),
+  resume: () =>
+    request<{ name: string | null; characters: number; preview: string; text?: string; template?: ResumeTemplateId; has_builder?: boolean }>("/resume"),
+  resumeBuilder: () => request<ResumeBuilderResponse>("/resume/builder"),
+  saveResumeBuilder: (resume: TailoredResume, template: ResumeTemplateId) =>
+    request<{
+      resume: TailoredResume;
+      template: ResumeTemplateId;
+      saved_as: string;
+      characters: number;
+      preview: string;
+      text: string;
+      personalized: { role: string | null; skills: string[]; keywords: string[]; experience_years: number | null } | null;
+    }>("/resume/builder", json("PUT", { resume, template })),
+  importResumeToBuilder: () => request<{ resume: TailoredResume }>("/resume/builder/import", { method: "POST" }),
+  aiImportResumeToBuilder: () =>
+    request<{ resume: TailoredResume; cost_summary: string }>("/resume/builder/ai-import", { method: "POST" }),
+  aiBuilderBullet: (bullet: string, role = "", context = "") =>
+    request<{ after: string; ask_metric: string; cost_summary: string }>(
+      "/resume/builder/ai-bullet",
+      json("POST", { bullet, role, context }),
+    ),
+  aiBuilderSummary: (resume: TailoredResume) =>
+    request<{ summary: string; cost_summary: string }>("/resume/builder/ai-summary", json("POST", { resume })),
+  applyResumeFix: (kind: "summary" | "bullet", before: string, after: string) =>
+    request<{ applied: boolean; used_builder: boolean }>("/resume/builder/apply-fix", json("POST", { kind, before, after })),
+  fillBuilderFromProfile: (resume: TailoredResume) =>
+    request<{ resume: TailoredResume }>("/resume/builder/fill-from-profile", json("POST", { resume })),
+  downloadResumePdf: async (resume: TailoredResume, template: ResumeTemplateId): Promise<{ blob: Blob; filename: string }> => {
+    const res = await fetch("/api/resume/pdf", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ resume, template }),
+      cache: "no-store",
+    });
+    if (res.status === 401) goToLogin();
+    if (!res.ok) {
+      let detail = "Could not generate PDF";
+      try {
+        const b = await res.json();
+        if (typeof b.detail === "string" && b.detail.trim()) detail = b.detail;
+      } catch {
+        /* ignore */
+      }
+      throw new ApiError(detail, res.status);
+    }
+    const disp = res.headers.get("content-disposition") || "";
+    const m = /filename="([^"]+)"/i.exec(disp);
+    return { blob: await res.blob(), filename: m?.[1] || "Resume.pdf" };
+  },
   saveResumeText: (text: string, name = "") =>
     request<{
       saved_as: string;
@@ -442,6 +514,11 @@ export const api = {
     keys: () => request<PlatformKeyStatus>("/admin/keys"),
     reports: () => request<JobReportRow[]>("/admin/reports"),
     sources: () => request<{ sources: SourceHealth[]; quotas: SourceQuota[] }>("/admin/sources"),
+    catalog: () => request<CatalogResponse>("/admin/catalog"),
+    addCatalog: (url: string, name = "") => request<CatalogCompany>("/admin/catalog", json("POST", { url, name })),
+    setCatalogActive: (id: number, active: boolean) => request<{ ok: boolean }>(`/admin/catalog/${id}`, json("PATCH", { active })),
+    removeCatalog: (id: number) => request<{ ok: boolean }>(`/admin/catalog/${id}`, { method: "DELETE" }),
+    sweepCatalog: () => request<{ started: boolean; sweeping: boolean }>("/admin/catalog/sweep", { method: "POST" }),
     postJob: (body: {
       url: string;
       title: string;

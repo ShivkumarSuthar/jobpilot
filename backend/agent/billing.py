@@ -60,7 +60,7 @@ def create_order(conn, uid: int, item: str, settings: dict, platform_keys: dict)
             reason = (r.json().get("error") or {}).get("description") or ""
         except ValueError:
             reason = r.text[:200]
-        hint = " Check the Razorpay key ID and secret in Admin -> Plans & Payments." if r.status_code == 401 else ""
+        hint = " Check the Razorpay key ID and secret in Admin -> Coins & Payments." if r.status_code == 401 else ""
         errors.record("billing", "Razorpay refused the order", kind="BillingError", user_id=uid,
                       message=f"{r.status_code}: {reason}{hint}")
         raise BillingError(f"Payments aren't working right now (error {r.status_code}), so nothing was charged. "

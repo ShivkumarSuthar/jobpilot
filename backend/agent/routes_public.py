@@ -61,13 +61,19 @@ def sources_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
     own settings (shown live by the page, saved with Settings)."""
     from datetime import datetime, timedelta
 
+    from . import catalog
     from .pipeline import source_keys
-    from .sources import BOARD_INFO, BUILTIN_COMPANIES, SOURCE_INFO, company_name
+    from .sources import BOARD_INFO, SOURCE_INFO
 
     ctx = account.context(conn, uid)
     keys = source_keys(ctx)
     has_key = {"adzuna": bool(keys.adzuna_app_id and keys.adzuna_app_key), "jsearch": bool(keys.jsearch_key),
-               "jooble": bool(keys.jooble_key)}
+               "jooble": bool(keys.jooble_key), "careerjet": bool(keys.careerjet_affid)}
+    catalog.ensure_seed(conn)
+    listed: dict[str, list] = {}
+    for r in conn.execute("SELECT name, system, ident FROM company_catalog WHERE active = 1 "
+                          "ORDER BY COALESCE(last_india_jobs, 0) DESC, name").fetchall():
+        listed.setdefault(r["system"], []).append(r)
     since = (datetime.now() - timedelta(days=7)).isoformat(timespec="seconds")
     found = dict(conn.execute("SELECT source, COUNT(*) FROM jobs WHERE user_id = ? AND fetched_at >= ? "
                               "GROUP BY source", (uid, since)).fetchall())
@@ -75,18 +81,21 @@ def sources_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
                 "available": info["needs"] is None or has_key[info["needs"]],
                 "jobs_7d": int(found.get(sid, 0))}
                for sid, info in SOURCE_INFO.items()]
+    # The catalog per system: the first 40 by open roles in India, and how many there are in all.
     boards = [{"id": b, "name": i["name"], "example": i["example"], "jobs_7d": int(found.get(b, 0)),
-               "companies": [{"slug": c, "name": company_name(c), "url": i["page"].format(c)}
-                             for c in BUILTIN_COMPANIES[b]]}
+               "total": len(listed.get(b, [])),
+               "companies": [{"slug": r["ident"], "name": r["name"], "url": i["page"].format(r["ident"])}
+                             for r in listed.get(b, [])[:40]]}
               for b, i in BOARD_INFO.items()]
     return {"sources": sources, "boards": boards,
             "other_7d": int(sum(n for s_, n in found.items() if s_ not in SOURCE_INFO and s_ not in BOARD_INFO))}
 
 
 @router.get("/api/sources/companies")
-def builtin_companies(_: int = Depends(current_user)):
-    """The built-in company career boards."""
-    from .sources import BUILTIN_COMPANIES
+def builtin_companies(_: int = Depends(current_user), conn=Depends(get_conn)):
+    """The companies in the shared catalog (read every day for all users)."""
+    from . import catalog
 
-    names = sorted({c for board in BUILTIN_COMPANIES.values() for c in board})
+    catalog.ensure_seed(conn)
+    names = sorted({r["name"] for r in conn.execute("SELECT name FROM company_catalog WHERE active = 1")})
     return {"count": len(names), "companies": names}

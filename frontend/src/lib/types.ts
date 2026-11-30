@@ -104,6 +104,8 @@ export interface HrEmail {
   body: string;
 }
 
+export type ResumeTemplateId = "classic" | "modern" | "compact";
+
 export interface TailoredResume {
   name: string;
   headline: string;
@@ -116,6 +118,13 @@ export interface TailoredResume {
   certifications: string[];
   other_sections: { title: string; items: string[] }[];
   notes: { keywords_used: string[]; not_claimed: string[]; changes: string };
+}
+
+export interface ResumeBuilderResponse {
+  resume: TailoredResume;
+  template: ResumeTemplateId;
+  from_import: boolean;
+  has_uploaded_resume: boolean;
 }
 
 export interface RunResult {
@@ -142,6 +151,7 @@ export type CoinKind =
   | "email"
   | "linkedin_note"
   | "social_post"
+  | "form_answer"
   | "cover_letter"
   | "resume_review"
   | "resume"
@@ -277,11 +287,17 @@ export interface AppConfig {
     jooble?: boolean;
     jsearch?: boolean;
     company_list?: boolean;
+    hackernews?: boolean;
+    careerjet?: boolean;
     adzuna: { enabled: boolean; country: string };
     greenhouse_companies: string[];
     lever_companies: string[];
     ashby_companies?: string[];
     recruitee_companies?: string[];
+    smartrecruiters_companies?: string[];
+    workable_companies?: string[];
+    /** Careers page links (read from the JobPosting data they publish). */
+    careers_companies?: string[];
   };
   schedule?: {
     daily_run: boolean;
@@ -348,6 +364,7 @@ export type PlatformKeyName =
   | "adzuna_app_key"
   | "jooble_key"
   | "jsearch_key"
+  | "careerjet_affid"
   | "serper_key"
   | "razorpay_key_id"
   | "razorpay_key_secret"
@@ -753,14 +770,109 @@ export interface SourceInfo {
   jobs_7d: number;
 }
 export interface BoardInfo {
-  id: "greenhouse" | "lever" | "ashby" | "recruitee";
+  id: "greenhouse" | "lever" | "ashby" | "recruitee" | "smartrecruiters" | "workable" | "careers";
   name: string;
   example: string;
   jobs_7d: number;
+  /** Companies in the shared catalog on this system (only the first 40 are listed). */
+  total: number;
   companies: { slug: string; name: string; url: string }[];
+}
+
+/** A company in the shared catalog (backend agent/catalog.py): read every day for all users. */
+export interface CatalogCompany {
+  id: number;
+  name: string;
+  system: BoardInfo["id"];
+  ident: string;
+  url: string;
+  active: boolean;
+  added_by: number | null;
+  created_at: string;
+  last_fetched_at: string | null;
+  last_jobs: number | null;
+  last_india_jobs: number | null;
+  last_error: string | null;
+}
+export interface CatalogResponse {
+  companies: CatalogCompany[];
+  summary: {
+    companies: number;
+    india_jobs: number;
+    by_system: Record<string, { companies: number; india_jobs: number }>;
+    last_sweep: { started_at: string; finished_at: string; companies_read: number; due: number; seconds: number } | null;
+  };
+  sweeping: boolean;
 }
 export interface SourcesStatus {
   sources: SourceInfo[];
   boards: BoardInfo[];
   other_7d: number;
+}
+
+/** What the extension fills into job application forms (backend agent/apply.py). Sensitive fields don't exist. */
+export interface ApplyProfile {
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string;
+  city: string;
+  state: string;
+  postal_code: string;
+  address_line: string;
+  country: string;
+  linkedin: string;
+  github: string;
+  portfolio: string;
+  current_company: string;
+  current_title: string;
+  experience_years: number | "";
+  notice_period_days: number | "";
+  current_ctc_lpa: number | "";
+  expected_ctc_lpa: number | "";
+  relocate: "" | "yes" | "no";
+  degree: string;
+  college: string;
+  graduation_year: number | "";
+}
+
+export interface ApplyProfileResponse {
+  profile: ApplyProfile;
+  suggested: ApplyProfile;
+  saved: boolean;
+  missing: (keyof ApplyProfile)[];
+  fields: Record<keyof ApplyProfile, { label: string; kind: string }>;
+  essential: (keyof ApplyProfile)[];
+  remember_answers: boolean;
+}
+
+/** An answer the user gave on an application form, filled again when the same question comes up. */
+export interface SavedAnswer {
+  id: number;
+  question: string;
+  answer: string;
+  kind: "text" | "textarea" | "select" | "radio" | "checkbox";
+  /** "" = fits any job; else the company it names (used for that company only). */
+  company: string;
+  uses: number;
+  updated_at: string;
+}
+
+/** One application form the extension filled for a job: which resume went in, and whether it was submitted. */
+export interface ApplicationRecord {
+  id: number;
+  resume_kind: "tailored" | "master";
+  file_name: string;
+  page_url: string | null;
+  site: string | null;
+  /** The application system the form was on: Workday, Greenhouse, LinkedIn Easy Apply, Company careers page... */
+  ats: string;
+  fields_filled: number;
+  resume_attached: boolean;
+  cover_letter_attached: boolean;
+  has_cover_letter: boolean;
+  from_memory: number;
+  by_ai: number;
+  filled_at: string;
+  submitted_at: string | null;
 }

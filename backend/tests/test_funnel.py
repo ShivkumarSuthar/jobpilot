@@ -9,7 +9,6 @@ from agent.sources import Job
 
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
     monkeypatch.setattr(security, "DATA_DIR", tmp_path)
     monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)
@@ -123,10 +122,7 @@ def test_unanswered_after_two_weeks(client):
     assert (t["waiting"], t["no_answer"]) == (0, 1)
 
 
-def test_migration_backfills_old_statuses(tmp_path, monkeypatch):
-    import sqlite3
-    path = tmp_path / "old.db"
-    monkeypatch.setattr(db, "DB_PATH", path)
+def test_migration_backfills_old_statuses():
     conn = db.connect()
     conn.execute("INSERT INTO users (email, name, password_hash, created_at) VALUES ('o@x.com','O','h','2026-01-01')")
     conn.execute("""INSERT INTO jobs (user_id, job_key, status, status_at) VALUES
@@ -140,4 +136,3 @@ def test_migration_backfills_old_statuses(tmp_path, monkeypatch):
     rows = {r["job_key"]: r for r in conn.execute("SELECT * FROM jobs")}
     assert rows["a"]["applied_at"] == rows["a"]["interview_at"] == "2026-11-01T10:00:00"
     assert rows["b"]["applied_at"] is None
-    assert isinstance(conn, sqlite3.Connection)

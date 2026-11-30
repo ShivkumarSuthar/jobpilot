@@ -9,7 +9,6 @@ from agent.sources import Job, Query
 
 @pytest.fixture()
 def conn(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     return db.connect()
 
 

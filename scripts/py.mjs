@@ -1,5 +1,5 @@
 // Runs the backend's virtualenv Python on any OS, from the backend/ folder.
-//   node scripts/py.mjs -m uvicorn agent.api:app --port 8000                    development (local SQLite)
+//   node scripts/py.mjs -m uvicorn agent.api:app --port 8000                    development (the dev Postgres, npm run db)
 //   node scripts/py.mjs --env=production -m uvicorn agent.api:app --port 8000   production (backend/.env.production)
 // --prod is short for --env=production. The backend loads backend/.env.<env> (see backend/agent/__init__.py).
 import { spawn } from "node:child_process";

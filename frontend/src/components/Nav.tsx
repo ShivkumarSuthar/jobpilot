@@ -6,7 +6,7 @@ import {
   ArrowLeftRight,
   ChevronDown,
   Coins,
-  Gauge,
+  FileText,
   Globe,
   KanbanSquare,
   LayoutDashboard,
@@ -37,7 +37,7 @@ const PRIMARY_LINKS = [
 ];
 
 const TOOL_LINKS = [
-  { href: "/score", label: "Resume score", icon: Gauge },
+  { href: "/score", label: "Resume & Score", icon: FileText },
   { href: "/portals", label: "Job portals", icon: Globe },
   { href: "/share", label: "Get found", icon: Megaphone },
   { href: "/guide", label: "Daily guide", icon: BookOpen },
@@ -140,7 +140,7 @@ export function ModeSwitch({ compact = false }: { compact?: boolean }) {
 
 function Logo() {
   return (
-    <Link href="/dashboard" className="flex items-center gap-2.5">
+    <Link href="/" className="focus-ring flex items-center gap-2.5 rounded-lg transition hover:opacity-85" aria-label="ApplyAlter home">
       <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-md shadow-neutral-500/30">
         <Sparkles className="h-[18px] w-[18px]" />
       </span>

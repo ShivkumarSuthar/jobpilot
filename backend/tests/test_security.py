@@ -42,7 +42,6 @@ def test_ip_limiter_stops_password_spraying(client):  # noqa: F811
 def _fresh_client(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from agent import api, db, security
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
     monkeypatch.setattr(security, "DATA_DIR", tmp_path)
     monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)

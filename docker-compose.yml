@@ -1,15 +1,35 @@
 # ApplyAlter in production: one command on a fresh server (see DEPLOY.md).
 #   docker compose --env-file deploy/.env up -d --build
 services:
+  # The database. Its files live in the pg-data volume; it is reachable only inside this compose network.
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: applyalter
+      POSTGRES_DB: applyalter
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U applyalter -d applyalter"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
   backend:
     build: ./backend
     env_file: ./backend/.env            # ADMIN_EMAILS (+ optional APP_SECRET); keys and email: admin panel
     environment:
-      APPLYALTER_DATA_DIR: /data
+      APPLYALTER_DATA_DIR: /data        # secret.key lives here; all app data is in Postgres
+      DATABASE_URL: postgresql://applyalter:${POSTGRES_PASSWORD}@db:5432/applyalter
       COOKIE_SECURE: "true"
       APP_URL: https://${DOMAIN}
     volumes:
       - applyalter-data:/data
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -17,6 +37,8 @@ services:
       context: ./frontend
       args:
         BACKEND_URL: http://backend:8000
+        NEXT_PUBLIC_SITE_URL: https://${DOMAIN}
+        NEXT_PUBLIC_CHROME_STORE_URL: ${CHROME_STORE_URL:-}
     depends_on:
       backend:
         condition: service_healthy
@@ -39,24 +61,34 @@ services:
       - frontend
     restart: unless-stopped
 
-  # A consistent copy of the database every day, kept 14 days, in ./backups on the server.
-  # Copy ./backups off the server too (another machine or cloud storage); a server can die with its disk.
+  # A pg_dump of the database every day, checked (pg_restore --list) before it gets its final name, kept 14 days,
+  # in ./backups on the server. Copy ./backups off the server too (another machine or cloud storage): a server can
+  # die with its disk. Keep APP_SECRET / secret.key safe somewhere else: saved API keys in a dump are encrypted
+  # with it. Restore: see DEPLOY.md.
   backup:
-    build: ./backend
+    image: postgres:17
     environment:
-      APPLYALTER_DATA_DIR: /data
+      PGHOST: db
+      PGUSER: applyalter
+      PGDATABASE: applyalter
+      PGPASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - applyalter-data:/data
       - ./backups:/backups
-    entrypoint: ["sh", "-c", "while true; do python -m agent.backup --dest /backups --keep 14 || echo 'BACKUP FAILED'; sleep 86400; done"]
-    healthcheck:
-      disable: true
+    entrypoint: ["sh", "/backup.sh"]
+    configs:
+      - source: backup-script
+        target: /backup.sh
     depends_on:
-      backend:
+      db:
         condition: service_healthy
     restart: unless-stopped
 
+configs:
+  backup-script:
+    file: ./deploy/backup.sh
+
 volumes:
+  pg-data:
   applyalter-data:
   caddy-data:
   caddy-config:

@@ -8,6 +8,7 @@ const MIN_DESC = 80;
 const STATUS_LABELS = { shortlisted: "Saved", applied: "Applied", interview: "Interview", offer: "Offer", rejected: "Rejected", skipped: "Skipped" };
 const TABS = [
   ["match", "Match"],
+  ["apply", "Apply"],
   ["resume", "Resume"],
   ["outreach", "Outreach"],
   ["interview", "Interview"],
@@ -27,6 +28,15 @@ const state = {
   note: null, // generated LinkedIn note {person, text}
   openAcc: {}, // open accordion section per group
   windowId: null,
+  apply: null, // the Apply tab for the open job (freshApply)
+  pendingSubmit: null, // {jobId, appId, at}: a form was submitted and the page then changed
+  askSubmit: null, // {jobId, appId}: ask "Did your application go through?"
+  marked: null, // {jobId, appId, previous}: just marked applied (Undo)
+  applySession: null, // the form being filled: payload for the next steps, totals, questions left
+  pendingAnswers: {}, // appId -> {jobId, answers}: the user's answers, saved once the form is submitted
+  lastJob: null, // {id, at}: the last saved job opened, for an apply page on another site (Indeed, Workday...)
+  applyContext: null, // {jobId, url}: this page was taken as that job's application form
+  dismissedContexts: new Set(), // pages the user said aren't that job's form
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -465,7 +475,10 @@ async function extractFromPage() {
           place = pick([".topcard__flavor--bullet"], doc);
           const desc = doc.querySelector(".show-more-less-html__markup, .description__text");
           if (desc) description = htmlToText(desc.innerHTML);
-          if (title && description) (source = "linkedin"), (how = "linkedin");
+          if (title && description) {
+            source = "linkedin";
+            how = "linkedin";
+          }
         }
       } catch {
         /* read the page below */
@@ -503,7 +516,10 @@ async function extractFromPage() {
           const addr = loc?.address;
           place = clean(addr?.addressLocality || addr?.addressRegion || (jp.jobLocationType === "TELECOMMUTE" ? "Remote" : ""));
           if (jp.description) description = htmlToText(jp.description);
-          if (title && description) (source = "page"), (how = "jsonld");
+          if (title && description) {
+            source = "page";
+            how = "jsonld";
+          }
           break;
         }
       } catch {
@@ -633,6 +649,635 @@ async function extractFromPage() {
 }
 
 /* ------------------------------------------------------------------ reading the tab */
+/* ------------------------------------------------------------------ filling an application form
+   Runs inside the job's application form, in every frame of the tab (Greenhouse forms often sit in an iframe on
+   the company's own site), so like extractFromPage it must be self-contained.
+     mode "scan":   is there a form here, how many fields we know, is there a resume upload
+     mode "fill":   fill the EMPTY fields we recognise from the Apply profile, attach the resume (and the cover
+                    letter), outline what was filled, and list the form's other questions with a ref each (the panel
+                    answers them from saved answers or AI). Then watch the page: report new steps (LinkedIn Easy Apply,
+                    Indeed, Workday), remember the answers the user typed, and report Submit.
+     mode "answer": put answers into questions by ref (from saved answers or AI).
+   Custom dropdowns (Workday, SuccessFactors, iCIMS: a button that opens a list, or a search box with suggestions)
+   are opened, the matching option is clicked, and they're closed again: that's why this function is async.
+   Never submits, never presses Next, never answers personal questions (gender, caste, disability, birth date...).
+   Inside an open dialog (LinkedIn / Indeed Easy Apply) only the dialog is read. */
+async function applyForm(mode, payload) {
+  const SENSITIVE = /\b(gender|sex|race|ethnic\w*|veteran|disab\w*|caste|category|religio\w*|birth|dob|age|marital|pronoun\w*|sexual\w*|nationality|passport|aadhaa?r|pan (card|number)|ssn|social security|password|signature|i (hereby )?(certify|confirm|agree|declare|consent)|terms|privacy policy|criminal|convict\w*|medical|health condition)\b/i;
+  const RULES = [
+    ["expected_ctc_lpa", /expected\s*(ctc|salary|compensation|pay|annual)|salary expectation|desired (salary|compensation|ctc)/i],
+    ["current_ctc_lpa", /current\s*(ctc|salary|compensation|annual|fixed)|present ctc|\bctc\b/i],
+    ["notice_period_days", /notice\s*period|how soon can you (join|start)|joining (time|period)|days to join|earliest start/i],
+    ["experience_years", /total\s*(work\s*)?experience|years of (\w+ )?experience|experience\s*\(?(in )?years|how many years/i],
+    ["first_name", /first[\s_-]?name|given[\s_-]?name|\bfname\b|forename/i],
+    ["last_name", /last[\s_-]?name|surname|family[\s_-]?name|\blname\b/i],
+    ["email", /e-?mail/i],
+    ["phone_country", /country\s*(phone\s*)?code|phone\s*(country\s*)?code|dial(l)?ing code|calling code|country.*phone.*code/i],
+    ["phone_type", /phone\s*(device\s*)?type|type of phone/i],
+    ["phone", /phone|mobile|contact\s*(number|no)|whatsapp/i],
+    ["linkedin", /linked\s?in/i],
+    ["github", /git\s?hub/i],
+    ["portfolio", /portfolio|personal\s*(web)?site|\bwebsite\b|\bblog\b|other (link|url|website)/i],
+    ["current_company", /current\s*(company|employer|organi[sz]ation)|present\s*(company|employer)|(latest|most recent)\s*(company|employer)/i],
+    ["current_title", /current\s*(job\s*)?(title|role|designation|position)|present designation/i],
+    ["graduation_year", /graduation\s*(year|date)|year of (graduation|passing)|passing year/i],
+    ["college", /college|university|\bschool\b|institute/i],
+    ["degree", /\bdegree\b|highest qualification|education level|\bqualification\b/i],
+    ["relocate", /relocat/i],
+    ["postal_code", /postal|pin\s*code|\bpin\b|\bzip\b/i],
+    ["address_line", /address\s*(line)?\s*1\b|street|^\s*address\s*[*✱]?\s*$|residential address|current address|^address line/i],
+    ["state", /\bstate\b|province|\bregion\b/i],
+    ["city", /current\s*(city|location)|\bcity\b|\blocation\b|where are you (based|located)|residen/i],
+    ["country", /\bcountry\b/i],
+    ["full_name", /full[\s_-]?name|^\s*name\s*\*?\s*$|^your name|candidate name|legal name/i],
+  ];
+  // "How many years of experience do you have with React?" is about one skill, not total experience.
+  const SKILL_YEARS = /years?\b.*\bexperience\b.*\b(with|in|using|on|working with)\b\s*\S|experience (with|in|using) .+ years?/i;
+  const AUTOCOMPLETE = { "given-name": "first_name", "family-name": "last_name", email: "email", tel: "phone", name: "full_name",
+    "address-level2": "city", "country-name": "country", organization: "current_company", "organization-title": "current_title" };
+  const TEXTLIKE = /^(text|email|tel|url|number|search|)$/;
+  const COVER = /cover\s*letter|covering letter|motivation letter/i;
+  const DONE = /thank(s| you) for (applying|your (application|interest))|application (was |has been )?(successfully )?(submitted|received|sent)|your application was sent|we('ve| have) received your application|successfully (submitted|applied)|you('ve| have) (successfully )?applied|application submitted/i;
+  const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length) && getComputedStyle(el).visibility !== "hidden";
+
+  // An open dialog with form fields (LinkedIn / Indeed Easy Apply) is the form; the page behind it is not.
+  const dialogs = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open]')].filter(
+    (d) => visible(d) && d.querySelector("input:not([type=hidden]), select, textarea"),
+  );
+  const root = dialogs.length ? dialogs[dialogs.length - 1] : document;
+
+  function labelOf(el) {
+    const parts = [];
+    if (el.labels) for (const l of el.labels) parts.push(l.textContent);
+    const by = el.getAttribute("aria-labelledby");
+    if (by) for (const id of by.split(/\s+/)) parts.push(document.getElementById(id)?.textContent || "");
+    if (!parts.join("").trim()) {
+      // The question text near the field (Lever, Ashby): the closest ancestor holding only this one field.
+      let p = el.parentElement;
+      for (let i = 0; p && i < 4; i++, p = p.parentElement) {
+        if (p.querySelectorAll("input:not([type=hidden]),select,textarea").length > (el.type === "radio" || el.type === "checkbox" ? 12 : 1)) break;
+        const t = clean(p.textContent.replace(el.textContent || "", "")); // a select's own options aren't its label
+        if (t) {
+          parts.push(t.slice(0, 300));
+          break;
+        }
+      }
+    }
+    return clean(parts.join(" ")).slice(0, 300);
+  }
+  function groupQuestion(el) {
+    const set = el.closest("fieldset, [role=radiogroup], [role=group]");
+    const legend = set?.querySelector("legend, [role=heading]")?.textContent || set?.getAttribute("aria-label");
+    return clean(legend || (set ? labelOf(set) : "") || labelOf(el)).slice(0, 300);
+  }
+  function describe(el) {
+    return clean([labelOf(el), el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.getAttribute("data-automation-id")].filter(Boolean).join(" | "));
+  }
+  function keyFor(el, desc) {
+    const ac = (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).pop();
+    if (AUTOCOMPLETE[ac]) return AUTOCOMPLETE[ac];
+    if (el.type === "email") return "email";
+    if (el.type === "tel") return "phone";
+    const label = labelOf(el) || desc;
+    if (SKILL_YEARS.test(label)) return null;
+    for (const [key, re] of RULES) if (re.test(label)) return key;
+    if (!labelOf(el)) for (const [key, re] of RULES) if (re.test(desc)) return key;
+    return null;
+  }
+  const isEmpty = (el) => (el.tagName === "SELECT" ? !el.value || el.selectedIndex <= 0 : !clean(el.value));
+  const optionText = (sel) => [...sel.options].filter((o) => o.value !== "" && !o.disabled).map((o) => clean(o.textContent)).filter(Boolean);
+  const radioLabel = (r) => clean(r.labels?.[0]?.textContent || r.closest("label")?.textContent || r.value);
+
+  // Custom dropdowns: a button that opens a list (Workday "Select One"), or a search box with suggestions.
+  const EMPTY_TEXT = /^(select( one| an option| one or more)?|choose( one| an option)?|please select|--+|none selected|search|)$/i;
+  const comboInputs = [...root.querySelectorAll('input[role="combobox"], input[data-automation-id="searchBox"], input[aria-autocomplete="list"]')].filter(
+    (el) => visible(el) && !el.disabled && !el.readOnly,
+  );
+  const comboSet = new Set(comboInputs);
+  const listButtons = [...root.querySelectorAll('button[aria-haspopup="listbox"], [role="button"][aria-haspopup="listbox"], [role="combobox"]:not(input)')].filter(
+    (el) => visible(el) && !el.disabled && el.getAttribute("aria-disabled") !== "true" && !el.querySelector("input"),
+  );
+  const isCustom = (el) => comboSet.has(el) || listButtons.includes(el);
+  const pills = (el) => el.closest('[data-automation-id="multiselectInputContainer"], [data-uxi-widget-type="multiselect"], [data-automation-id="multiSelectContainer"]')?.querySelectorAll('[data-automation-id="selectedItem"], [data-automation-id="selectedItemList"] li');
+  const customValue = (el) => {
+    if (comboSet.has(el)) {
+      const chosen = pills(el);
+      return chosen && chosen.length ? [...chosen].map((c) => clean(c.textContent)).join(", ") : clean(el.value);
+    }
+    const t = clean(el.textContent);
+    return EMPTY_TEXT.test(t) ? "" : t;
+  };
+
+  const all = [...root.querySelectorAll("input, select, textarea")];
+  const fields = all.filter((el) => {
+    if (el.disabled || el.readOnly || comboSet.has(el)) return false;
+    if (el.tagName === "INPUT" && !TEXTLIKE.test((el.getAttribute("type") || "").toLowerCase()) && !/^(radio|checkbox)$/.test(el.type)) return false;
+    return visible(el) || (/^(radio|checkbox)$/.test(el.type) && visible(el.closest("label, fieldset, div") || el));
+  });
+  const files = [...root.querySelectorAll('input[type="file"]')].filter((el) => !el.disabled);
+  const isCoverInput = (f) => COVER.test(describe(f));
+  const resumeInput =
+    files.find((f) => /resume|\bcv\b|curriculum/i.test(describe(f)) && !isCoverInput(f)) ||
+    (files.filter((f) => !isCoverInput(f)).length === 1 ? files.find((f) => !isCoverInput(f)) : null);
+  const coverInput = files.find((f) => f !== resumeInput && isCoverInput(f)) || null;
+
+  // Sort every field: known profile fields, the cover-letter box, sensitive ones, and other questions.
+  const known = [];
+  const others = [];
+  const groups = new Map(); // radio / checkbox groups by name
+  let coverBox = null;
+  let sensitive = 0;
+  for (const el of fields) {
+    if (/^(radio|checkbox)$/.test(el.type)) {
+      const name = el.name || el.id;
+      if (!name) continue;
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(el);
+      continue;
+    }
+    const desc = describe(el);
+    const label = labelOf(el) || desc;
+    if (SENSITIVE.test(label)) {
+      sensitive++;
+      continue;
+    }
+    if (el.tagName === "TEXTAREA" && COVER.test(label)) {
+      coverBox = el;
+      continue;
+    }
+    const key = el.tagName === "TEXTAREA" ? null : keyFor(el, desc);
+    if (key) known.push({ el, key });
+    else if (label) others.push({ el, question: label });
+  }
+  for (const [name, els] of groups) {
+    const q = groupQuestion(els[0]);
+    if (!q) continue;
+    if (SENSITIVE.test(q)) {
+      sensitive++;
+      continue;
+    }
+    if (/relocat/i.test(q) && els[0].type === "radio") known.push({ el: els[0], key: "relocate", group: els });
+    else others.push({ el: els[0], question: q, group: els, name });
+  }
+  for (const el of [...listButtons, ...comboInputs]) {
+    const label = clean(labelOf(el) || el.getAttribute("aria-label") || "").replace(/\b(select one|required)\b/gi, "").trim();
+    if (!label) continue;
+    if (SENSITIVE.test(label)) {
+      sensitive++;
+      continue;
+    }
+    let key = null;
+    if (!SKILL_YEARS.test(label)) for (const [k, re] of RULES) if (re.test(label)) {
+      key = k;
+      break;
+    }
+    if (key) known.push({ el, key, custom: true, label });
+    else others.push({ el, question: label, custom: true });
+  }
+  const hasForm = known.length >= 2 || (!!resumeInput && known.length >= 1) || (dialogs.length > 0 && (known.length + others.length > 0 || !!resumeInput));
+
+  if (mode === "scan") {
+    return { found: hasForm, fields: known.length, questions: others.length, resumeUpload: !!resumeInput, coverUpload: !!coverInput || !!coverBox, url: location.href };
+  }
+
+  const setValue = (el, v) => {
+    const proto = el.tagName === "SELECT" ? HTMLSelectElement.prototype : el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value").set;
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      /* some fields refuse focus */
+    }
+    setter.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    el.dispatchEvent(new Event("blur", { bubbles: true }));
+  };
+  const nums = (s) => (s.match(/\d+(\.\d+)?/g) || []).map(Number);
+  // The option for a value: exact text, then starts-with, then a number inside a range ("3-5 years"), then contains.
+  const pickFrom = (opts, textOf, key, v) => {
+    const want = String(v).toLowerCase().trim();
+    let hit = opts.find((o) => textOf(o).toLowerCase() === want) || opts.find((o) => textOf(o).toLowerCase().startsWith(want));
+    if (!hit && /^(experience_years|notice_period_days)$/.test(key) && !isNaN(Number(v))) {
+      // "3-5 years", "15 days or less", "10+ years": the option whose range holds the number
+      const n = Number(v);
+      hit = opts.find((o) => {
+        const t = textOf(o).toLowerCase();
+        const [a, b] = nums(t);
+        if (a === undefined) return false;
+        if (b !== undefined) return n >= a && n <= b;
+        if (/\+|more|above|over/.test(t)) return n >= a;
+        if (/less|under|below|within|upto|up to/.test(t)) return n <= a;
+        return n === a;
+      });
+    }
+    if (!hit && want.length >= 3) hit = opts.find((o) => textOf(o).toLowerCase().includes(want));
+    // Phone country code: "India (+91)", "+91" when the country name isn't listed.
+    if (!hit && key === "phone_country") {
+      const code = (String(payload?.profile?.phone || "").match(/^\+(\d{1,3})/) || [])[1];
+      if (code) hit = opts.find((o) => new RegExp(`\\+\\s?${code}\\b`).test(textOf(o)));
+    }
+    return hit || null;
+  };
+  const pickOption = (sel, key, v) => pickFrom([...sel.options].filter((o) => o.value !== "" && !o.disabled), (o) => clean(o.textContent), key, v);
+
+  // Custom dropdowns: open, wait for the options, click the match, close. Never more than a couple of seconds.
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const choiceText = (o) => clean(o.getAttribute("data-automation-label") || o.getAttribute("aria-label") || o.textContent);
+  const optionsFor = (el) => {
+    const id = el.getAttribute("aria-controls") || el.getAttribute("aria-owns");
+    const scope = (id && document.getElementById(id)) || document;
+    return [...scope.querySelectorAll('[role="option"], [data-automation-id="promptOption"], [data-automation-id="menuItem"]')].filter(
+      (o) => visible(o) && o.getAttribute("aria-disabled") !== "true",
+    );
+  };
+  const waitOptions = async (el, ms) => {
+    const end = Date.now() + ms;
+    for (;;) {
+      const o = optionsFor(el);
+      if (o.length || Date.now() > end) return o;
+      await sleep(80);
+    }
+  };
+  const press = (el) => {
+    for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup"]) el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window }));
+    el.click();
+  };
+  const escape = (el) => {
+    for (const target of [el, document.activeElement || document.body]) {
+      target?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
+    }
+  };
+  const chooseCustom = async (el, key, v) => {
+    if (customValue(el)) return false;
+    let opts;
+    if (comboSet.has(el)) {
+      try {
+        el.focus({ preventScroll: true });
+      } catch {
+        /* ignore */
+      }
+      setValue(el, String(v));
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      opts = await waitOptions(el, 2500);
+    } else {
+      el.click();
+      opts = await waitOptions(el, 700);
+      if (!opts.length) {
+        press(el);
+        opts = await waitOptions(el, 1500);
+      }
+    }
+    const hit = pickFrom(opts, choiceText, key, v);
+    if (!hit) {
+      if (comboSet.has(el)) setValue(el, "");
+      escape(el);
+      await sleep(120);
+      return false;
+    }
+    hit.scrollIntoView?.({ block: "nearest" });
+    press(hit);
+    await sleep(250);
+    if (comboSet.has(el) && optionsFor(el).length) escape(el); // a multi-select stays open after a choice
+    return true;
+  };
+  const COLORS = { profile: "#16a34a", memory: "#2563eb", ai: "#7c3aed" };
+  const mark = (el, how = "profile") => {
+    const target = /^(radio|checkbox)$/.test(el.type) ? el.closest("fieldset, [role=radiogroup], label") || el : el;
+    target.style.outline = `2px solid ${COLORS[how] || COLORS.profile}`;
+    target.style.outlineOffset = "1px";
+    target.setAttribute("data-applyalter", how);
+  };
+  const putAnswer = (el, group, answer, how) => {
+    const v = String(answer);
+    if (group) {
+      if (group.some((r) => r.checked)) return false;
+      if (group[0].type === "checkbox" && group.length === 1) {
+        if (!/^(yes|true|checked|1)$/i.test(v)) return false;
+        group[0].click();
+        mark(group[0], how);
+        return true;
+      }
+      const want = v.toLowerCase();
+      const hit = group.find((r) => radioLabel(r).toLowerCase() === want) || group.find((r) => radioLabel(r).toLowerCase().startsWith(want));
+      if (!hit) return false;
+      hit.click();
+      mark(hit, how);
+      return true;
+    }
+    if (!isEmpty(el)) return false;
+    if (el.tagName === "SELECT") {
+      const opt = pickOption(el, "", v);
+      if (!opt) return false;
+      setValue(el, opt.value);
+    } else {
+      const max = el.maxLength > 0 ? el.maxLength : 0;
+      setValue(el, max ? v.slice(0, max) : v);
+    }
+    mark(el, how);
+    return true;
+  };
+  const attachFile = (input, f) => {
+    if (!input || !f || !f.b64) return false;
+    try {
+      const bin = atob(f.b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], f.name, { type: "application/pdf", lastModified: Date.now() }));
+      input.files = dt.files;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      const shown = input.closest("div,label,section") || input;
+      if (input.files.length === 1 && visible(shown)) mark(shown);
+      return input.files.length === 1;
+    } catch {
+      return false;
+    }
+  };
+
+  // Every question gets a ref, kept on the element, so answers can be put in later (mode "answer").
+  window.__applyalterRefs = window.__applyalterRefs || { n: 0, map: new Map() };
+  const refs = window.__applyalterRefs;
+  const refOf = (el) => {
+    let r = el.getAttribute("data-applyalter-ref");
+    if (!r) {
+      r = `q${++refs.n}`;
+      el.setAttribute("data-applyalter-ref", r);
+    }
+    return r;
+  };
+
+  if (mode === "answer") {
+    const filled = [];
+    for (const a of payload.answers || []) {
+      const el = (root === document ? document : root).querySelector(`[data-applyalter-ref="${CSS.escape(a.ref)}"]`) || document.querySelector(`[data-applyalter-ref="${CSS.escape(a.ref)}"]`);
+      if (!el) continue;
+      const how = a.source === "ai" ? "ai" : "memory";
+      if (isCustom(el) || el.getAttribute("aria-haspopup") === "listbox" || el.getAttribute("role") === "combobox") {
+        if (!comboSet.has(el) && !listButtons.includes(el)) {
+          // the step re-rendered: treat it as a list button or a search box by what it is now
+          if (el.tagName === "INPUT") comboSet.add(el);
+          else listButtons.push(el);
+        }
+        if (await chooseCustom(el, "", a.answer)) {
+          mark(el, how);
+          filled.push(a.ref);
+        }
+        continue;
+      }
+      const group = /^(radio|checkbox)$/.test(el.type) && (el.name || el.id) ? [...document.querySelectorAll(`input[name="${CSS.escape(el.name || el.id)}"]`)] : null;
+      if (putAnswer(el, group, a.answer, how)) filled.push(a.ref);
+    }
+    return { filled, url: location.href };
+  }
+
+  // ---- fill
+  const p = payload.profile || {};
+  // A separate country-code field means the phone field wants the number without "+91".
+  const hasPhoneCode = known.some((k) => k.key === "phone_country");
+  const valueFor = (key) => {
+    if (key === "full_name") return [p.first_name, p.last_name].filter(Boolean).join(" ");
+    if (key === "phone_country") return p.phone || p.country ? p.country || "India" : "";
+    if (key === "phone_type") return p.phone ? "Mobile" : "";
+    if (key === "phone" && hasPhoneCode) return String(p.phone || "").replace(/^\+\d{1,3}[\s-]*/, "").replace(/[\s-]/g, "");
+    if (key === "relocate") return p.relocate === "yes" ? "Yes" : p.relocate === "no" ? "No" : "";
+    const v = p[key];
+    return v === undefined || v === null ? "" : String(v);
+  };
+  const filled = [];
+  let alreadyFilled = 0;
+  const seen = new Set();
+  for (const { el, key, group, custom, label } of known) {
+    if (custom) {
+      if (customValue(el)) {
+        alreadyFilled++;
+        continue;
+      }
+      if (key === "full_name" || ((key === "first_name" || key === "last_name") && seen.has("full_name"))) continue;
+      const v = valueFor(key);
+      if (v && (await chooseCustom(el, key, v))) {
+        seen.add(key);
+        mark(el);
+        filled.push(label || key);
+      }
+      continue;
+    }
+    if (group) {
+      if (group.some((r) => r.checked)) {
+        alreadyFilled++;
+        continue;
+      }
+      const v = valueFor(key);
+      if (v && putAnswer(el, group, v, "profile")) filled.push("Willing to relocate");
+      continue;
+    }
+    if (!isEmpty(el)) {
+      alreadyFilled++;
+      continue;
+    }
+    if ((key === "first_name" || key === "last_name") && seen.has("full_name")) continue;
+    const v = valueFor(key);
+    if (!v) continue;
+    if (el.tagName === "SELECT") {
+      const opt = pickOption(el, key, v);
+      if (!opt) continue;
+      setValue(el, opt.value);
+    } else {
+      setValue(el, v);
+    }
+    seen.add(key);
+    mark(el);
+    filled.push(labelOf(el) || key);
+  }
+
+  const attached = resumeInput && !resumeInput.files?.length ? attachFile(resumeInput, payload.file) : !!resumeInput?.files?.length;
+  let coverAttached = false;
+  if (payload.coverLetter) {
+    if (coverInput && !coverInput.files?.length) coverAttached = attachFile(coverInput, payload.coverLetter);
+    else if (coverBox && isEmpty(coverBox) && payload.coverLetter.text) {
+      setValue(coverBox, coverBox.maxLength > 0 ? payload.coverLetter.text.slice(0, coverBox.maxLength) : payload.coverLetter.text);
+      mark(coverBox);
+      coverAttached = true;
+    }
+  }
+
+  // The other questions, still empty: the panel answers them from saved answers, or offers AI for open ones.
+  const questions = [];
+  for (const o of others) {
+    const el = o.el;
+    if (o.custom) {
+      if (customValue(el)) continue;
+      const required = el.getAttribute("aria-required") === "true" || / required\b|[*✱]/i.test(el.getAttribute("aria-label") || "");
+      questions.push({ ref: refOf(el), question: o.question.replace(/\s*[*✱]\s*$/, "").slice(0, 300), kind: "select", options: [], custom: true, required, max_chars: 0 });
+      continue;
+    }
+    if (o.group ? o.group.some((r) => r.checked) : !isEmpty(el)) continue;
+    const kind = o.group ? (o.group[0].type === "checkbox" ? "checkbox" : "radio") : el.tagName === "SELECT" ? "select" : el.tagName === "TEXTAREA" ? "textarea" : "text";
+    const options = o.group ? o.group.map(radioLabel).filter(Boolean) : el.tagName === "SELECT" ? optionText(el) : [];
+    const required = o.group ? o.group.some((r) => r.required) : el.required || el.getAttribute("aria-required") === "true";
+    questions.push({ ref: refOf(el), question: o.question.replace(/\s*[*✱]\s*$/, "").slice(0, 300), kind, options: options.slice(0, 60), required: !!required, max_chars: el.maxLength > 0 ? el.maxLength : 0 });
+  }
+
+  // Required fields still empty (other than the questions above), for the user.
+  const todo = [];
+  for (const el of root.querySelectorAll("input:not([type=hidden]), select, textarea")) {
+    if (el.disabled || !(el.required || el.getAttribute("aria-required") === "true")) continue;
+    if (el.hasAttribute("data-applyalter-ref")) continue;
+    if (el.type === "file") {
+      if (!el.files?.length && el !== resumeInput && el !== coverInput) todo.push(labelOf(el) || "A file upload");
+      continue;
+    }
+    if (el.type === "radio" || el.type === "checkbox") {
+      if (el.name && ![...document.querySelectorAll(`input[name="${CSS.escape(el.name)}"]`)].some((r) => r.checked)) todo.push(groupQuestion(el));
+      continue;
+    }
+    if (visible(el) && isEmpty(el)) todo.push(labelOf(el) || el.name || "A required field");
+  }
+  const missing = [...new Set(todo.map((t) => t.replace(/\s*[*✱]\s*$/, "").slice(0, 90)).filter(Boolean))].slice(0, 15);
+
+  // ---- watch the page (once per page): new steps, the user's own answers, and Submit.
+  window.__applyalterApp = { appId: payload.appId, jobId: payload.jobId };
+  const send = (msg) => {
+    try {
+      chrome.runtime.sendMessage({ ...msg, ...window.__applyalterApp });
+    } catch {
+      /* the panel was closed or the extension reloaded */
+    }
+  };
+  // The fields of the steps already seen, so only a new step is reported.
+  window.__applyalterSeen = window.__applyalterSeen || new WeakSet();
+  for (const el of all) window.__applyalterSeen.add(el);
+  if (!window.__applyalterWatch) {
+    window.__applyalterWatch = true;
+    // The whole watcher ends after 30 minutes (privacy page: "until you leave it, at most 30 minutes").
+    const until = Date.now() + 30 * 60_000;
+    const live = () => Date.now() < until;
+    const before = DONE.test(document.body?.innerText || "");
+    const answers = new Map(); // question -> {answer, kind}: what the user answered, across steps
+    const collect = () => {
+      const scope = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open]')].filter(visible).pop() || document;
+      const doneGroups = new Set();
+      for (const el of scope.querySelectorAll("input, select, textarea")) {
+        if (el.disabled || el.type === "hidden" || el.type === "file" || el.type === "password") continue;
+        const how = el.getAttribute("data-applyalter");
+        if (how === "profile") continue; // profile fields are already saved in the Apply profile
+        let q = "";
+        let a = "";
+        let kind = "text";
+        if (el.type === "radio" || el.type === "checkbox") {
+          const name = el.name || el.id;
+          if (!name || doneGroups.has(name)) continue;
+          doneGroups.add(name);
+          const group = [...document.querySelectorAll(`input[name="${CSS.escape(name)}"]`)];
+          const checked = group.filter((r) => r.checked);
+          if (!checked.length) continue;
+          q = groupQuestion(el);
+          kind = el.type === "checkbox" ? "checkbox" : "radio";
+          a = el.type === "checkbox" && group.length === 1 ? "Yes" : checked.map(radioLabel).join(", ");
+        } else {
+          if (!/^(text|email|tel|url|number|search|)$/.test(el.type || "") && el.tagName === "INPUT") continue;
+          if (isEmpty(el)) continue;
+          q = labelOf(el);
+          kind = el.tagName === "SELECT" ? "select" : el.tagName === "TEXTAREA" ? "textarea" : "text";
+          a = el.tagName === "SELECT" ? clean(el.options[el.selectedIndex]?.textContent) : el.value.trim();
+          if (keyFor(el, describe(el)) || COVER.test(q)) continue; // profile fields and the cover letter
+        }
+        q = clean(q).replace(/\s*[*✱]\s*$/, "");
+        if (!q || !a || SENSITIVE.test(q)) continue;
+        answers.set(q, { question: q, answer: a.slice(0, 5000), kind });
+      }
+      // Custom dropdowns (Workday...): the chosen option is the button's text.
+      for (const el of scope.querySelectorAll('button[aria-haspopup="listbox"], [role="button"][aria-haspopup="listbox"], [role="combobox"]:not(input)')) {
+        if (el.getAttribute("data-applyalter") === "profile") continue;
+        const a = clean(el.textContent);
+        const q = clean(labelOf(el) || el.getAttribute("aria-label") || "").replace(/\b(select one|required)\b/gi, "").replace(/\s*[*✱]\s*$/, "").trim();
+        if (!q || !a || EMPTY_TEXT.test(a) || SENSITIVE.test(q) || RULES.some(([, re]) => re.test(q))) continue;
+        answers.set(q, { question: q, answer: a.slice(0, 5000), kind: "select" });
+      }
+    };
+    let watching = false;
+    const onSubmit = () => {
+      if (!live()) return;
+      collect();
+      if (watching) return;
+      watching = true;
+      let n = 0;
+      const t = setInterval(() => {
+        n++;
+        if (!before && DONE.test(document.body?.innerText || "")) {
+          clearInterval(t);
+          watching = false;
+          stopSteps();
+          send({ type: "applyalter-answers", answers: [...answers.values()] });
+          send({ type: "applyalter-submit", state: "confirmed" });
+        } else if (n >= 15) {
+          clearInterval(t);
+          watching = false;
+          send({ type: "applyalter-submit", state: "unsure", answers: [...answers.values()] });
+        }
+      }, 1000);
+    };
+    document.addEventListener("submit", onSubmit, true);
+    document.addEventListener(
+      "click",
+      (e) => {
+        const b = e.target?.closest?.('button, input[type="submit"], [role="button"]');
+        if (!b || !live()) return;
+        const t = clean(b.innerText || b.value || b.getAttribute("aria-label") || "");
+        if (/^(next|continue|review|save and continue|save & continue)\b/i.test(t)) collect(); // a step of a longer form
+        else if (/^(submit|apply|send)\b|submit (your )?application|send application|apply now/i.test(t) && !/^apply with|^apply using/i.test(t)) onSubmit();
+      },
+      true,
+    );
+    window.addEventListener("pagehide", () => {
+      if (!live()) return;
+      collect();
+      if (answers.size) send({ type: "applyalter-answers", answers: [...answers.values()], partial: !watching });
+      if (watching) send({ type: "applyalter-submit", state: "left" });
+    });
+
+    // New step (LinkedIn / Indeed Easy Apply, Workday...): new empty fields appeared. Tell the panel, which fills
+    // them the same way. Stops after 30 minutes or once the application is sent.
+    let timer = null;
+    const obs = new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const fresh = [...document.querySelectorAll("input:not([type=hidden]), select, textarea")].filter(
+          (el) => !window.__applyalterSeen.has(el) && !el.disabled && (visible(el) || el.type === "file"),
+        );
+        if (!fresh.length) return;
+        for (const el of fresh) window.__applyalterSeen.add(el);
+        send({ type: "applyalter-step" });
+      }, 700);
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+    const stopSteps = () => obs.disconnect();
+    setTimeout(stopSteps, 30 * 60_000);
+  }
+
+  return {
+    found: hasForm,
+    filled,
+    alreadyFilled,
+    attached,
+    resumeUpload: !!resumeInput,
+    coverAttached,
+    coverUpload: !!coverInput || !!coverBox,
+    questions,
+    missing,
+    sensitive,
+    url: location.href,
+  };
+}
+
+/* After an application form was sent and the page changed: does the new page say it went through? (self-contained) */
+function pageSaysApplied() {
+  const DONE = /thank(s| you) for (applying|your (application|interest))|application (was |has been )?(successfully )?(submitted|received|sent)|your application was sent|we('ve| have) received your application|successfully (submitted|applied)|you('ve| have) (successfully )?applied|application submitted/i;
+  return DONE.test(document.body?.innerText || "");
+}
+
 async function readTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const tabUrl = tab?.url || "";
@@ -665,6 +1310,8 @@ async function loadJob(id) {
   state.followup = undefined;
   state.note = null;
   state.openAcc = {};
+  state.apply = freshApply();
+  state.lastJob = { id: state.job.id, at: Date.now() };
 }
 
 async function detect() {
@@ -677,9 +1324,36 @@ async function detect() {
   if (state.me.id !== before) return; // sameAccount() already re-read the page for the new account
   state.page = await readTab();
   state.job = null;
+  // A form was just submitted and the page changed (often to a "thank you" page): finish that first.
+  const pending = state.pendingSubmit && Date.now() - state.pendingSubmit.at < 3 * 60_000 ? state.pendingSubmit : null;
+  state.pendingSubmit = null;
   try {
-    const id = await findSaved(state.page);
+    state.applyContext = null;
+    const id = (await findSaved(state.page)) || (pending ? pending.jobId : null);
     if (id) await loadJob(id);
+    else if (state.lastJob && Date.now() - state.lastJob.at < 45 * 60_000 && !state.dismissedContexts.has(state.page.tabUrl)) {
+      // An application form on another site (Indeed's apply pages, Workday, a careers portal) right after the
+      // user looked at a saved job: offer to fill it for that job.
+      const sc = await scanForm();
+      if (sc.found) {
+        await loadJob(state.lastJob.id);
+        state.applyContext = { jobId: state.job.id, url: state.page.tabUrl };
+        state.tab = "apply";
+        state.apply.scan = sc;
+      }
+    }
+    if (pending && state.job) {
+      state.tab = "apply";
+      if (await pageConfirmsApplied()) await markSubmitted(pending.jobId, pending.appId);
+      else state.askSubmit = { jobId: pending.jobId, appId: pending.appId };
+    } else if (state.job && state.tab !== "apply") {
+      // On a saved job's application form: open the Apply tab.
+      const sc = await scanForm();
+      if (sc.found && (sc.resumeUpload || sc.fields >= 4)) {
+        state.tab = "apply";
+        state.apply.scan = sc;
+      }
+    }
   } catch (e) {
     if (e.status === 401) return;
   }
@@ -1004,8 +1678,8 @@ function renderJob() {
     ),
   );
 
-  const body = { match: matchTab, resume: resumeTab, outreach: outreachTab, interview: interviewTab }[state.tab]();
-  mount(...[changedBanner(), head, tabs, body].filter(Boolean));
+  const body = { match: matchTab, apply: applyTab, resume: resumeTab, outreach: outreachTab, interview: interviewTab }[state.tab]();
+  mount(...[changedBanner(), submitBanner(), head, tabs, body].filter(Boolean));
 }
 
 function statusPicker() {
@@ -1229,6 +1903,527 @@ function resumeTab() {
         { group: "resume" },
       ),
     );
+  }
+  return wrap;
+}
+
+/* ---- Apply: fill the application form on this page. Profile, saved answers and the resume are free; AI-written
+   answers cost coins per answer. The user checks everything and submits it. */
+const freshApply = () => ({ profile: undefined, scan: undefined, resume: null, cover: null, history: undefined });
+const AI_BATCH = 8; // questions per AI call (backend AI_MAX_QUESTIONS)
+
+async function activeTabId() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab && /^https?:/.test(tab.url || "") ? tab.id : null;
+}
+
+/* Is there an application form on the current tab (any frame)? */
+async function scanForm() {
+  const tabId = await activeTabId();
+  if (!tabId) return { found: false, fields: 0, questions: 0, resumeUpload: false };
+  try {
+    const results = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: applyForm, args: ["scan", null] });
+    const frames = results.map((r) => r.result).filter(Boolean);
+    return {
+      found: frames.some((f) => f.found),
+      fields: frames.reduce((n, f) => n + (f.fields || 0), 0),
+      questions: frames.reduce((n, f) => n + (f.questions || 0), 0),
+      resumeUpload: frames.some((f) => f.resumeUpload),
+      coverUpload: frames.some((f) => f.coverUpload),
+    };
+  } catch {
+    return { found: false, fields: 0, questions: 0, resumeUpload: false };
+  }
+}
+
+async function pageConfirmsApplied() {
+  const tabId = await activeTabId();
+  if (!tabId) return false;
+  try {
+    const results = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: pageSaysApplied });
+    return results.some((r) => r.result === true);
+  } catch {
+    return false;
+  }
+}
+
+/* Put answers into the form, frame by frame. `answers`: [{key: "frameId|ref", answer}]. Returns the keys filled. */
+async function injectAnswers(tabId, answers, source) {
+  const byFrame = new Map();
+  for (const a of answers) {
+    const [frameId, ref] = a.key.split("|");
+    if (!byFrame.has(frameId)) byFrame.set(frameId, []);
+    byFrame.get(frameId).push({ ref, answer: a.answer, source });
+  }
+  const done = new Set();
+  for (const [frameId, list] of byFrame) {
+    try {
+      const res = await chrome.scripting.executeScript({ target: { tabId, frameIds: [Number(frameId)] }, func: applyForm, args: ["answer", { answers: list }] });
+      for (const ref of res?.[0]?.result?.filled || []) done.add(`${frameId}|${ref}`);
+    } catch {
+      /* that frame went away (a new step loaded) */
+    }
+  }
+  return done;
+}
+
+/* One fill pass over the current page (the first one, or a new step of a multi-step form): profile fields, resume,
+   cover letter, then the other questions from saved answers. Updates the session's totals. */
+async function fillPass(s) {
+  const tabId = await activeTabId();
+  if (!tabId) throw new Error("Open the application form in this tab first.");
+  let results;
+  try {
+    results = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: applyForm, args: ["fill", s.payload] });
+  } catch {
+    throw new Error("Chrome didn't let ApplyAlter fill this page. Reload the page and try again.");
+  }
+  const frames = results.filter((r) => r.result && r.result.url).map((r) => ({ frameId: r.frameId, ...r.result }));
+  s.filled.push(...frames.flatMap((f) => f.filled || []));
+  s.attached = s.attached || frames.some((f) => f.attached);
+  s.resumeUpload = s.resumeUpload || frames.some((f) => f.resumeUpload);
+  s.coverAttached = s.coverAttached || frames.some((f) => f.coverAttached);
+  s.coverUpload = s.coverUpload || frames.some((f) => f.coverUpload);
+  s.alreadyFilled = frames.reduce((n, f) => n + (f.alreadyFilled || 0), 0);
+  s.sensitive = frames.reduce((n, f) => n + (f.sensitive || 0), 0);
+  s.missing = [...new Set(frames.flatMap((f) => f.missing || []))];
+  // This step's other questions (an earlier step's questions are gone from the page).
+  const qs = frames.flatMap((f) => (f.questions || []).map((q) => ({ ...q, key: `${f.frameId}|${q.ref}` })));
+  let fromMemory = new Set();
+  if (qs.length) {
+    try {
+      const r = await api(`/api/jobs/${s.jobId}/apply/match`, {
+        method: "POST",
+        body: { questions: qs.slice(0, 80).map((q) => ({ ref: q.key, question: q.question, kind: q.kind, options: q.options, max_chars: q.max_chars, custom: !!q.custom })) },
+      });
+      fromMemory = await injectAnswers(tabId, (r.answers || []).map((a) => ({ key: a.ref, answer: a.answer })), "memory");
+    } catch {
+      /* no saved answers this time; the questions stay for the user or AI */
+    }
+  }
+  s.fromMemory += fromMemory.size;
+  s.questions = qs.filter((q) => !fromMemory.has(q.key));
+  s.forYou = new Set([...s.forYou].filter((k) => s.questions.some((q) => q.key === k)));
+  reportFill(s);
+}
+
+function reportFill(s) {
+  api(`/api/jobs/${s.jobId}/applications/${s.appId}/filled`, {
+    method: "POST",
+    body: { fields: s.filled.length, resume_attached: s.attached, cover_letter_attached: s.coverAttached, from_memory: s.fromMemory, by_ai: s.byAi },
+  }).catch(() => {});
+}
+
+const openQuestion = (q) => q.kind === "text" || q.kind === "textarea";
+
+/* AI answers for the open questions still empty (coins per answer written). */
+async function answerWithAI(s) {
+  const tabId = await activeTabId();
+  if (!tabId) throw new Error("Open the application form in this tab first.");
+  const batch = s.questions.filter((q) => openQuestion(q) && !s.forYou.has(q.key)).slice(0, AI_BATCH);
+  if (!batch.length) return;
+  const r = await api(`/api/jobs/${s.jobId}/apply/ai-answers`, {
+    method: "POST",
+    body: { questions: batch.map((q) => ({ ref: q.key, question: q.question, kind: q.kind, max_chars: q.max_chars })) },
+  });
+  const done = await injectAnswers(tabId, (r.answers || []).map((a) => ({ key: a.ref, answer: a.answer })), "ai");
+  s.byAi += done.size;
+  for (const k of r.left_to_you || []) s.forYou.add(k);
+  s.questions = s.questions.filter((q) => !done.has(q.key));
+  reportFill(s);
+  toast(done.size ? `AI wrote ${done.size} answer${done.size === 1 ? "" : "s"} (outlined in purple). Read and edit them before you submit.` : "These need facts only you know: please answer them yourself.");
+}
+
+/* Answers the user gave on a submitted form: saved for next time (when they allow it). */
+async function saveAnswers(appId) {
+  const p = state.pendingAnswers[appId];
+  delete state.pendingAnswers[appId];
+  if (!p || !p.answers || !p.answers.length) return;
+  try {
+    const r = await api(`/api/jobs/${p.jobId}/apply/remember`, { method: "POST", body: { items: p.answers.slice(0, 80) } });
+    if (r.saved) toast(`Saved ${r.saved} answer${r.saved === 1 ? "" : "s"} for your next applications`);
+  } catch {
+    /* not important enough to interrupt the user */
+  }
+}
+
+/* The form was sent: the job becomes Applied (with an Undo), and the user's answers are saved. */
+async function markSubmitted(jobId, appId) {
+  const r = await api(`/api/jobs/${jobId}/applications/${appId}/submitted`, { method: "POST", body: {} });
+  state.askSubmit = null;
+  state.marked = r.changed ? { jobId, appId, previous: r.previous_status } : null;
+  if (state.applySession && state.applySession.appId === appId) state.applySession.submitted = true;
+  if (state.job && state.job.id === jobId) {
+    state.job = { ...state.job, status: r.status };
+    state.followup = undefined;
+    state.apply.history = undefined;
+    renderJob();
+  }
+  toast(r.changed ? "Marked as applied. ApplyAlter will remind you to follow up." : "Application saved in your history");
+  saveAnswers(appId);
+}
+
+async function undoSubmitted() {
+  const m = state.marked;
+  if (!m) return;
+  const r = await api(`/api/jobs/${m.jobId}/applications/${m.appId}/submitted`, { method: "POST", body: { undo: true, previous: m.previous } });
+  state.marked = null;
+  if (state.job && state.job.id === m.jobId) {
+    state.job = { ...state.job, status: r.status };
+    state.apply.history = undefined;
+    renderJob();
+  }
+  toast("Undone");
+}
+
+/* Banners at the top of the job: "Is this the right job?", "Did it go through?", "Marked as applied · Undo". */
+function submitBanner() {
+  const j = state.job;
+  const parts = [];
+  if (state.applyContext && state.applyContext.jobId === j.id) {
+    parts.push(
+      h(
+        "div",
+        { class: "detect row between" },
+        h("span", null, "This form looks like your application for ", h("b", { text: `${j.title} at ${j.company}` }), "."),
+        h("button", {
+          class: "sec-btn sm",
+          type: "button",
+          onclick: () => {
+            state.dismissedContexts.add(state.applyContext.url);
+            state.applyContext = null;
+            state.job = null;
+            render();
+          },
+        }, "Not this job"),
+      ),
+    );
+  }
+  if (state.askSubmit && state.askSubmit.jobId === j.id) {
+    const ask = state.askSubmit;
+    const yes = h("button", { class: "pri-btn sm", type: "button" }, "Yes, mark as applied");
+    yes.addEventListener("click", () => act(yes, "Saving…", () => markSubmitted(ask.jobId, ask.appId)));
+    parts.push(
+      h(
+        "div",
+        { class: "status stack" },
+        h("p", { text: "Did your application go through?" }),
+        h("div", { class: "row wrap" }, yes, h("button", { class: "sec-btn sm", type: "button", onclick: () => { state.askSubmit = null; renderJob(); } }, "Not yet")),
+      ),
+    );
+  } else if (state.marked && state.marked.jobId === j.id) {
+    const undo = h("button", { class: "sec-btn sm", type: "button" }, "Undo");
+    undo.addEventListener("click", () => act(undo, "Undoing…", undoSubmitted));
+    parts.push(h("div", { class: "detect row between" }, h("span", null, h("b", { text: "Marked as applied" }), " after you submitted the form."), undo));
+  }
+  return parts.length ? h("div", { class: "stack" }, ...parts) : null;
+}
+
+function fmtWhen(iso) {
+  try {
+    return new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  } catch {
+    return iso || "";
+  }
+}
+
+function legendDot(color, text) {
+  return h("span", { class: "small muted", style: "display:inline-flex;align-items:center;gap:4px;margin-right:10px" }, h("span", { style: `width:9px;height:9px;border-radius:3px;border:2px solid ${color};display:inline-block` }), text);
+}
+
+function applyTab() {
+  const j = state.job;
+  const a = state.apply;
+  if (!a.resume) a.resume = j.tailored_resume ? "tailored" : "master";
+  if (a.cover === null) a.cover = !!j.cover_letter;
+  const s = state.applySession && state.applySession.jobId === j.id ? state.applySession : null;
+  const wrap = h("section", { class: "card stack" });
+  const err = h("div");
+
+  wrap.append(
+    h("p", { class: "big", text: "Fill the application form" }),
+    h("p", { class: "muted small", text: "Open the job's application form, then press Fill. ApplyAlter fills your details, attaches your resume and answers questions you've answered before. Check everything and press Submit on the page yourself." }),
+  );
+
+  // Apply profile
+  const profileBox = h("div");
+  wrap.append(profileBox);
+  const showProfile = () => {
+    if (a.profile === undefined) return profileBox.replaceChildren(working("Loading your Apply profile…"));
+    if (a.profile === null) return profileBox.replaceChildren(h("p", { class: "small muted", text: "Couldn't load your Apply profile." }));
+    const miss = a.profile.missing || [];
+    const labels = a.profile.fields || {};
+    const editLink = link(`${state.baseUrl}/settings#apply`, miss.length || !a.profile.saved ? "Complete Apply profile" : "Edit", "btn sec-btn sm");
+    profileBox.replaceChildren(
+      !a.profile.saved
+        ? h("div", { class: "status stack" }, h("p", { text: "Set up your Apply profile once: phone, city, experience, notice period, CTC, links. It's filled from your resume; you just check it." }), editLink)
+        : miss.length
+          ? h("div", { class: "status stack" }, h("p", { text: `Missing in your Apply profile: ${miss.map((k) => (labels[k]?.label || k).toLowerCase()).join(", ")}.` }), editLink)
+          : h("div", { class: "detect row between" }, h("span", null, h("b", { text: "Apply profile ready" })), editLink),
+    );
+  };
+  showProfile();
+  if (a.profile === undefined) {
+    api("/api/apply/profile")
+      .then((d) => (a.profile = d))
+      .catch(() => (a.profile = null))
+      .finally(() => {
+        if (state.apply === a && profileBox.isConnected) renderJob();
+      });
+  }
+
+  // Which resume, and the cover letter
+  const seg = h("div", { class: "seg two", role: "radiogroup", "aria-label": "Resume to attach" });
+  for (const [kind, label] of [["tailored", "Tailored resume"], ["master", "Main resume"]]) {
+    const off = kind === "tailored" && !j.tailored_resume;
+    seg.append(
+      h("button", {
+        type: "button",
+        role: "radio",
+        "aria-checked": a.resume === kind ? "true" : "false",
+        disabled: off,
+        title: off ? "Tailor your resume for this job first (Resume tab)" : "",
+        onclick: () => {
+          a.resume = kind;
+          renderJob();
+        },
+      }, label),
+    );
+  }
+  wrap.append(h("p", { class: "section-title", text: "Resume to attach" }), seg);
+  if (!j.tailored_resume) {
+    wrap.append(
+      h("p", { class: "small muted" }, "No tailored resume for this job yet. ", h("button", { class: "link", type: "button", onclick: () => { state.tab = "resume"; renderJob(); } }, "Tailor it"), ` (${cost("resume").replace(" · ", "") || "uses coins"}) so the form gets a resume written for this job.`),
+    );
+  }
+  const goCover = () => {
+    state.tab = "outreach";
+    state.openAcc.outreach = "acc-cover";
+    renderJob();
+  };
+  wrap.append(
+    j.cover_letter
+      ? h(
+          "label",
+          { class: "row small", style: "gap:8px;align-items:center" },
+          h("input", { type: "checkbox", checked: a.cover ? true : null, onchange: (e) => (a.cover = e.target.checked) }),
+          "Attach my cover letter when the form asks for one",
+        )
+      : h("p", { class: "small muted" }, "No cover letter for this job. ", h("button", { class: "link", type: "button", onclick: goCover }, "Write one"), ` (${cost("cover_letter").replace(" · ", "") || "uses coins"}) if the form asks for it.`),
+  );
+  if (a.profile && a.profile !== null) {
+    wrap.append(
+      h(
+        "label",
+        { class: "row small", style: "gap:8px;align-items:center" },
+        h("input", {
+          type: "checkbox",
+          checked: a.profile.remember_answers ? true : null,
+          onchange: (e) => {
+            const on = e.target.checked;
+            a.profile.remember_answers = on;
+            api("/api/apply/remember", { method: "PUT", body: { on } }).catch(() => {});
+          },
+        }),
+        "Remember my answers to other questions for next time",
+      ),
+    );
+  }
+
+  // Is there a form on this page? (LinkedIn's Easy Apply opens later: keep looking while this tab is open.)
+  const scanBox = h("div");
+  const fillBtn = h("button", { class: "pri-btn full", type: "button" }, s && !s.submitted ? "Fill again" : "Fill this form");
+  const showScan = () => {
+    const sc = a.scan;
+    fillBtn.disabled = !sc || !sc.found;
+    if (sc === undefined || sc === null) return scanBox.replaceChildren(working("Looking for an application form on this page…"));
+    if (!sc.found) {
+      const onLinkedIn = /linkedin\.com/.test(state.page?.tabUrl || "");
+      return scanBox.replaceChildren(
+        h(
+          "div",
+          { class: "status stack" },
+          h("p", { text: onLinkedIn ? "Press Easy Apply on LinkedIn: ApplyAlter finds the form as soon as it opens." : "No application form on this page yet. Open the job's Apply page (the one with name, email and resume fields): ApplyAlter keeps looking." }),
+          h(
+            "div",
+            { class: "row wrap" },
+            safeUrl(j.url) ? link(j.url, "Open job post", "btn sec-btn sm") : null,
+            h("button", { class: "sec-btn sm", type: "button", onclick: () => { a.scan = undefined; renderJob(); } }, "Check again"),
+          ),
+        ),
+      );
+    }
+    scanBox.replaceChildren(
+      h(
+        "div",
+        { class: "detect" },
+        h("b", { text: "Application form found" }),
+        ` · ${sc.fields} detail${sc.fields === 1 ? "" : "s"} we can fill${sc.questions ? ` · ${sc.questions} other question${sc.questions === 1 ? "" : "s"}` : ""}${sc.resumeUpload ? " · resume upload" : ""}`,
+      ),
+    );
+  };
+  showScan();
+  const rescan = () => {
+    a.scan = a.scan || null;
+    scanForm().then((sc) => {
+      if (state.apply !== a) return;
+      a.scan = sc;
+      if (scanBox.isConnected) showScan();
+      if (!sc.found && scanBox.isConnected && state.tab === "apply") setTimeout(() => scanBox.isConnected && document.visibilityState === "visible" && rescan(), 2500);
+    });
+  };
+  if (a.scan === undefined) rescan();
+  else if (a.scan && !a.scan.found) setTimeout(() => scanBox.isConnected && rescan(), 2500);
+
+  fillBtn.addEventListener("click", () =>
+    act(fillBtn, "Filling…", async () => {
+      // Same form, same resume, not sent yet: fill again in the same application (no second record).
+      if (s && !s.submitted && s.resume.kind === a.resume && !!s.coverLetter === !!(a.cover && j.cover_letter)) {
+        await fillPass(s);
+        renderJob();
+        toast("Filled again. Check it, then press Submit on the page.");
+        return;
+      }
+      const res = await api(`/api/jobs/${j.id}/apply/fill`, {
+        method: "POST",
+        body: { resume: a.resume, page_url: state.page?.tabUrl || "", cover_letter: !!(a.cover && j.cover_letter) },
+      });
+      const session = {
+        appId: res.application_id,
+        jobId: j.id,
+        resume: res.resume,
+        coverLetter: res.cover_letter,
+        payload: {
+          profile: res.profile,
+          file: { name: res.resume.file_name, b64: res.resume.pdf_base64 },
+          coverLetter: res.cover_letter ? { name: res.cover_letter.file_name, b64: res.cover_letter.pdf_base64, text: res.cover_letter.text } : null,
+          appId: res.application_id,
+          jobId: j.id,
+        },
+        filled: [],
+        attached: false,
+        resumeUpload: false,
+        coverAttached: false,
+        coverUpload: false,
+        fromMemory: 0,
+        byAi: 0,
+        questions: [],
+        forYou: new Set(),
+        missing: [],
+        alreadyFilled: 0,
+        sensitive: 0,
+        submitted: false,
+      };
+      state.applySession = session;
+      await fillPass(session);
+      a.history = undefined;
+      renderJob();
+      const n = session.filled.length + session.fromMemory;
+      toast(n || session.attached ? "Form filled. Check it, then press Submit on the page." : "Nothing could be filled on this page");
+    }, err),
+  );
+  wrap.append(scanBox, fillBtn, err);
+
+  // What was filled
+  if (s) {
+    const open = s.questions.filter((q) => openQuestion(q) && !s.forYou.has(q.key));
+    const choice = s.questions.filter((q) => !openQuestion(q) || s.forYou.has(q.key));
+    const aiErr = h("div");
+    const aiBtn = open.length
+      ? (() => {
+          const n = Math.min(open.length, AI_BATCH);
+          const coinsNeeded = (state.me?.coin_rates?.form_answer ?? 1) * n;
+          const price = cost("form_answer") ? ` · up to ${coinsNeeded} coin${coinsNeeded === 1 ? "" : "s"}` : "";
+          return h("button", { class: "sec-btn full", type: "button" }, `Write ${n} answer${n === 1 ? "" : "s"} with AI${price}`);
+        })()
+      : null;
+    if (aiBtn) aiBtn.addEventListener("click", () => act(aiBtn, "Writing…", async () => { await answerWithAI(s); renderJob(); }, aiErr, ["Reading the questions", "Matching your resume to the job", "Writing your answers"]));
+    wrap.append(
+      h(
+        "div",
+        { class: "stack" },
+        h("p", { class: "section-title", text: "Filled on this page" }),
+        h("div", null, legendDot("#16a34a", "Profile"), legendDot("#2563eb", "Saved answers"), legendDot("#7c3aed", "AI")),
+        h(
+          "ul",
+          { class: "bullets small" },
+          h("li", { text: s.filled.length ? `${s.filled.length} detail${s.filled.length === 1 ? "" : "s"} from your Apply profile` : "No empty profile fields on this step" }),
+          s.fromMemory ? h("li", { text: `${s.fromMemory} answer${s.fromMemory === 1 ? "" : "s"} you gave before` }) : null,
+          s.byAi ? h("li", { text: `${s.byAi} answer${s.byAi === 1 ? "" : "s"} written by AI: read them before you submit` }) : null,
+          s.alreadyFilled ? h("li", { text: `${s.alreadyFilled} already had an answer, left as they were` }) : null,
+          h("li", { text: s.attached ? `Resume attached: ${s.resume.file_name}` : s.resumeUpload ? "Couldn't attach the resume here: upload it yourself" : "No resume upload on this step" }),
+          s.coverLetter ? h("li", { text: s.coverAttached ? `Cover letter added: ${s.coverLetter.file_name}` : "This step has no cover letter field" }) : null,
+          s.sensitive ? h("li", { text: `${s.sensitive} personal question${s.sensitive === 1 ? "" : "s"} (gender, category, birth date...) left for you` }) : null,
+        ),
+        h(
+          "div",
+          { class: "row wrap" },
+          link(`${state.baseUrl}/api/jobs/${j.id}/applications/${s.appId}/file`, "View resume PDF", "btn sec-btn sm"),
+          s.coverLetter ? link(`${state.baseUrl}/api/jobs/${j.id}/applications/${s.appId}/cover-letter`, "View cover letter", "btn sec-btn sm") : null,
+        ),
+        open.length
+          ? h(
+              "div",
+              { class: "status stack" },
+              h("p", { text: `${open.length} question${open.length === 1 ? "" : "s"} to write:` }),
+              h("ul", { class: "bullets small" }, open.slice(0, 10).map((q) => h("li", { text: q.question }))),
+              aiBtn,
+              h("p", { class: "small muted", text: "AI writes from your resume and this job only. Questions it can't answer truthfully (salary, visa, dates) stay for you, and cost nothing." }),
+              aiErr,
+            )
+          : null,
+        choice.length || s.missing.length
+          ? h(
+              "div",
+              { class: "status stack" },
+              h("p", { text: "Answer these yourself before you submit:" }),
+              h("ul", { class: "bullets small" }, [...choice.map((q) => q.question), ...s.missing].slice(0, 15).map((t) => h("li", { text: t }))),
+            )
+          : null,
+        h("p", { class: "small muted", text: "On forms with several steps (LinkedIn, Indeed, Workday), each new step is filled as it opens. Press Next and Submit yourself; ApplyAlter marks the job as applied when the page confirms it." }),
+      ),
+    );
+  }
+
+  // History: which resume went where
+  const hist = h("div", { class: "stack" });
+  wrap.append(hist);
+  const showHistory = () => {
+    const rows = a.history;
+    if (!rows || !rows.length) return hist.replaceChildren();
+    hist.replaceChildren(
+      h("p", { class: "section-title", text: "Forms filled for this job" }),
+      h(
+        "ul",
+        { class: "list" },
+        rows.slice(0, 5).map((x) =>
+          h(
+            "li",
+            { class: "stack", style: "gap:2px" },
+            h("span", { class: "small" }, h("b", { text: x.resume_kind === "tailored" ? "Tailored resume" : "Main resume" }), ` · ${x.ats && x.ats !== "Unknown" ? x.ats : x.site || "this site"} · ${fmtWhen(x.filled_at)}`),
+            h(
+              "span",
+              { class: "small muted" },
+              x.submitted_at ? `Submitted ${fmtWhen(x.submitted_at)}` : "Not submitted",
+              " · ",
+              h("a", { href: `${state.baseUrl}/api/jobs/${j.id}/applications/${x.id}/file`, target: "_blank", rel: "noopener noreferrer", text: x.file_name }),
+              x.has_cover_letter ? " · " : null,
+              x.has_cover_letter ? h("a", { href: `${state.baseUrl}/api/jobs/${j.id}/applications/${x.id}/cover-letter`, target: "_blank", rel: "noopener noreferrer", text: "cover letter" }) : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  };
+  showHistory();
+  if (a.history === undefined) {
+    a.history = null;
+    api(`/api/jobs/${j.id}/applications`)
+      .then((rows) => (a.history = rows))
+      .catch(() => (a.history = []))
+      .finally(() => {
+        if (state.apply === a && hist.isConnected) showHistory();
+      });
   }
   return wrap;
 }
@@ -1605,6 +2800,38 @@ async function init() {
   chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
     if (!tab.active || (state.windowId !== null && tab.windowId !== state.windowId)) return;
     if (info.url) onPageChange(); // includes LinkedIn/Indeed switching jobs inside the page
+  });
+  // The application form reports Submit (applyForm's watcher): mark Applied, or ask, or wait for the next page.
+  chrome.runtime.onMessage.addListener((msg, sender) => {
+    if (!msg || !/^applyalter-(submit|answers|step)$/.test(msg.type || "") || !msg.jobId || !msg.appId) return;
+    if (state.windowId !== null && sender.tab && sender.tab.windowId !== state.windowId) return;
+    if (msg.type === "applyalter-answers" || (msg.type === "applyalter-submit" && msg.answers)) {
+      if (Array.isArray(msg.answers) && msg.answers.length) state.pendingAnswers[msg.appId] = { jobId: msg.jobId, answers: msg.answers };
+      if (msg.type === "applyalter-answers") return;
+    }
+    if (msg.type === "applyalter-step") {
+      // A new step of a multi-step form opened: fill it like the first one.
+      const s = state.applySession;
+      if (!s || s.appId !== msg.appId || s.submitted || state.busy) return;
+      fillPass(s)
+        .then(() => {
+          if (state.job && state.job.id === s.jobId && state.tab === "apply") renderJob();
+          if (s.filled.length || s.fromMemory) toast("Filled the next step. Check it before you continue.");
+        })
+        .catch(() => {});
+      return;
+    }
+    if (msg.state === "confirmed") {
+      markSubmitted(msg.jobId, msg.appId).catch(() => {
+        state.askSubmit = { jobId: msg.jobId, appId: msg.appId };
+        if (state.job && state.job.id === msg.jobId) renderJob();
+      });
+    } else if (msg.state === "left") {
+      state.pendingSubmit = { jobId: msg.jobId, appId: msg.appId, at: Date.now() };
+    } else if (msg.state === "unsure") {
+      state.askSubmit = { jobId: msg.jobId, appId: msg.appId };
+      if (state.job && state.job.id === msg.jobId) renderJob();
+    }
   });
   // Coming back to the panel after logging in on the site
   document.addEventListener("visibilitychange", () => {

@@ -1,5 +1,5 @@
 # ApplyAlter API (FastAPI). One worker on purpose: the daily scheduler and the in-memory rate limits live in this
-# process, and SQLite is happiest with a single writer. Scale up the machine before adding workers.
+# process. Scale up the machine before adding workers.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 APPLYALTER_DATA_DIR=/data

@@ -39,7 +39,7 @@ def _conf() -> dict:
     from . import db
     env = tuple(os.getenv(k) or "" for k in ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM",
                                                "APP_URL", "COOKIE_SECURE", "BREVO_API_KEY"))
-    key = (str(db.DB_PATH), env)
+    key = (db.scope(), env)
     if _CACHE["conf"] is not None and _CACHE["key"] == key and time.monotonic() - _CACHE["at"] < CACHE_SECONDS:
         return _CACHE["conf"]
     s, k = {}, {}

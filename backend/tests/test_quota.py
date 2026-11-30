@@ -7,7 +7,6 @@ from agent.sources import Job, Query
 
 @pytest.fixture()
 def conn(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     return db.connect()
 
 
@@ -80,7 +79,6 @@ def test_platform_quotas_always_apply():
 def test_admin_sources_endpoint(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from agent import api, security
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
     monkeypatch.setattr(security, "DATA_DIR", tmp_path)
     monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)

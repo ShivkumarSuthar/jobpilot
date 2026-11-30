@@ -3,70 +3,153 @@ import { Contact, H, LegalPage, List, Operator } from "@/components/LegalPage";
 
 export const metadata: Metadata = { title: "Privacy Policy" };
 
-/* Written to match what the code actually does. If you change what is stored or who it is sent to,
-   update this page too. */
+/* Written to match what the code actually does (backend agent/*, the extension in frontend/extension). If you
+   change what is stored, read, or who it is sent to, update this page too, and the Chrome Web Store listing. */
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="29 November 2026">
+    <LegalPage title="Privacy Policy" updated="30 November 2026">
       <p>
-        ApplyAlter is run by <Operator />. This page explains what we store about you, why, who else receives it, and
-        how you can see or delete it. Questions or requests: <Contact />.
+        ApplyAlter is run by <Operator />. This page explains what we store about you, what the ApplyAlter Chrome
+        extension reads and does, who else receives your data, how long we keep it, and how you can see, correct or
+        delete it. Questions or requests: <Contact />.
       </p>
 
       <H>What we store</H>
       <List>
         <li>
-          <b>Account:</b> your name, email address and password. The password is stored only as a salted bcrypt
-          hash; nobody can read it.
+          <b>Account:</b> your name and email address, and your password stored only as a salted bcrypt hash that
+          nobody can read. If you sign in with Google, GitHub or LinkedIn, we receive your name and verified email
+          from them; no password is stored until you set one.
         </li>
         <li>
-          <b>Your resume and job preferences:</b> the text of the resume you upload (the file itself is not kept)
-          and your search settings (job titles, skills, cities, salary).
+          <b>Resume and job preferences:</b> the text of the resume you upload (the file itself is not kept) and your
+          search settings: job titles, skills, cities, experience, salary, and the colleges and past companies you add
+          for finding alumni.
         </li>
         <li>
-          <b>Jobs and documents:</b> jobs found for you, their AI scores, your status and notes, and documents you
-          create (job resumes, cover letters, emails, LinkedIn notes).
+          <b>Jobs and documents:</b> jobs found for you or added by you, their AI scores, your application status and
+          notes, and what you create for them: tailored resumes, cover letters, recruiter emails, LinkedIn notes,
+          interview prep packs, and your mock-interview answers with their feedback. Also your resume market scores.
         </li>
         <li>
-          <b>Usage records:</b> when you ran a search or created a document, which AI model was used, and its cost.
+          <b>Apply profile:</b> what you enter for filling application forms (Settings → Apply profile): name, email,
+          phone, address, city, state, PIN code, country, current company and title, experience, notice period, current
+          and expected salary (CTC), willingness to relocate, profile links, degree, college and graduation year.
+        </li>
+        <li>
+          <b>Applications filled with the extension:</b> for each form it filled, the resume and cover letter that
+          went in (their content, so you can download exactly what you sent), the address of the form&apos;s page, how
+          many answers came from your profile, your saved answers or AI, and when you submitted it.
+        </li>
+        <li>
+          <b>Saved answers:</b> if you allow it (on by default, Settings → Apply profile), the answers you typed
+          yourself to other questions on forms you submitted, for example &quot;Are you open to night shifts?&quot;, so
+          they can be filled next time. An answer that names a company is used for that company only.
+        </li>
+        <li>
+          <b>Job-alert emails</b> you forward or upload: we read them to find the jobs in them, and keep the subject,
+          how many jobs were found and added, and the email provider&apos;s forwarding-confirmation link. Not the rest
+          of the email.
+        </li>
+        <li>
+          <b>Coins and payments:</b> your coin balance and history (what each coin was spent on), and for purchases
+          the Razorpay order and payment IDs, amount and date.
+        </li>
+        <li>
+          <b>Usage records:</b> when you ran a search or used an AI feature, which AI model was used, and its cost.
           Used for coin charges and cost control.
+        </li>
+        <li>
+          <b>Problem reports and errors:</b> if you press &quot;Report this problem&quot;, the error message, the page
+          and what you wrote. Errors that happen while you use the site are recorded with your account so we can fix
+          them.
         </li>
         <li>
           <b>Fake-job reports</b> you submit. Other users see only the count of reports on a job, never who reported
           it.
         </li>
       </List>
-
-      <H>Cookies</H>
       <p>
-        One cookie: <b>session</b>, which keeps you logged in (it is http-only and lasts 7 days after you log in,
-        or until you log out). No advertising or tracking cookies, and no analytics tools.
+        We never store your card, UPI or bank details, your browsing history, your passwords for other sites, or your
+        answers to personal questions on application forms (gender, caste or category, disability, date of birth,
+        religion and similar).
       </p>
 
-      <H>Chrome extension</H>
-      <p>The ApplyAlter Chrome extension works only while you have its side panel open:</p>
+      <H>How we use it</H>
+      <p>
+        Only to run ApplyAlter for you: find and rank jobs, write the documents you ask for, fill the forms you ask
+        it to fill, track your applications and show what got replies, send emails (password reset, email
+        confirmation, a reminder before your coins expire, and, unless you turn emails off in Settings → Daily search,
+        your daily matches and occasional news about ApplyAlter), charge coins, prevent abuse, and fix problems. We don&apos;t
+        sell your data, use it for advertising, use it to decide creditworthiness, or use it to train AI models.
+      </p>
+
+      <H>Cookies and browser storage</H>
       <List>
         <li>
-          <b>What it reads:</b> the job post on the tab you are looking at (job title, company, location, description
-          and link), so it can show whether that job is already saved. It reads nothing while the panel is closed.
+          <b>session:</b> keeps you logged in. It is http-only and lasts 7 days after you log in, or until you log
+          out.
         </li>
         <li>
-          <b>What it sends:</b> the job details are sent to ApplyAlter only when you save the job, and are then stored
-          with your account like any other job (see &quot;What we store&quot;). Your browsing history, the other tabs
-          you visit, and your passwords on other sites are never collected or sent.
+          <b>oauth_state:</b> only while you sign in with Google, GitHub or LinkedIn, for at most 10 minutes, to make
+          sure the sign-in is yours.
         </li>
         <li>
-          <b>What it keeps in your browser:</b> only the ApplyAlter site address and your light/dark theme choice. You
-          stay logged in through the same session cookie as the website.
+          <b>Browser storage</b> (stays on your device, not sent to us): your light/dark theme, which account this
+          browser is using (so two people on one computer never see each other&apos;s data), your job-list view,
+          today&apos;s ticks on the Guide and Job portals pages, and which announcement you closed.
+        </li>
+      </List>
+      <p>No advertising or tracking cookies, and no analytics tools.</p>
+
+      <H>Chrome extension</H>
+      <p>
+        The ApplyAlter Chrome extension acts only on the tab you are using, and only while its side panel is open or
+        right after you asked it to fill a form there.
+      </p>
+      <List>
+        <li>
+          <b>Reading job posts:</b> it reads the job on the open tab (title, company, location, description and link)
+          to show whether it is already saved. To read a LinkedIn job it may load that job&apos;s public LinkedIn page,
+          without your LinkedIn login.
         </li>
         <li>
-          <b>Who it talks to:</b> only ApplyAlter. To read a LinkedIn job it may also load that job&apos;s public
-          LinkedIn page, without your LinkedIn login.
+          <b>Finding an application form:</b> on a saved job&apos;s application page it looks at the form&apos;s
+          questions (their labels and whether they are filled) to tell you what it can fill. It does not read what you
+          typed at this point.
+        </li>
+        <li>
+          <b>Filling it:</b> only when you press <b>Fill this form</b>, it fills empty fields with your Apply profile,
+          your saved answers and, if you press <b>Write with AI</b>, AI answers, and attaches the resume and cover
+          letter you chose. It never submits a form, never presses Next, never creates accounts or touches passwords,
+          and never answers personal questions.
+        </li>
+        <li>
+          <b>After filling:</b> on that page, until you leave it (at most 30 minutes), it notices when a new step of
+          the form opens (to fill it too) and when you press Submit, and it reads the page&apos;s confirmation message
+          to mark the job as applied. When you submit, it reads the answers you typed yourself to other questions, to
+          save them for next time if you allow it; personal questions, consent boxes, ID numbers, phone numbers and
+          email addresses are left out.
+        </li>
+        <li>
+          <b>What it sends to ApplyAlter:</b> the job details when you save a job; when you fill a form, the
+          form&apos;s page address and its questions (to find your saved answers); when you submit, your answers (if
+          saving answers is on). Nothing else: not your browsing history, not other tabs, not your passwords.
+        </li>
+        <li>
+          <b>What the employer receives:</b> the extension sends nothing to employers itself. When <b>you</b> press
+          Submit, the company&apos;s site (or its hiring system, such as Workday, Greenhouse, LinkedIn or Indeed)
+          receives what is in the form, under that site&apos;s own privacy policy.
+        </li>
+        <li>
+          <b>What it keeps in your browser:</b> only the ApplyAlter site address and your light/dark theme. You stay
+          logged in through the website&apos;s session cookie.
         </li>
       </List>
       <p>
-        The extension&apos;s use of this information is limited to the features above. We don&apos;t sell it, use it
-        for advertising, or use it to decide creditworthiness.
+        The extension&apos;s use of this information is limited to the features above. We don&apos;t sell it,
+        transfer it except as described on this page, use it for advertising, use it to decide creditworthiness, or let
+        people read it except as needed to run and fix the service.
       </p>
 
       <H>Who else receives data</H>
@@ -74,51 +157,71 @@ export default function PrivacyPage() {
       <List>
         <li>
           <b>AI providers</b> (Anthropic for Claude, Google for Gemini), only when you use an AI feature: your resume
-          text, your preferences, and the job description, so the AI can score a job or write a document for it.
+          text, your preferences and the job description, so the AI can score a job or write a document for it. Also,
+          per feature: your mock-interview answers; for <b>AI answers on a form</b>, the questions&apos; text and from
+          your Apply profile only your name, city, current company and title, experience and education (not your
+          phone, address or salary). Anthropic and Google don&apos;t train their models on data sent through their
+          paid APIs; if this site uses Google&apos;s free Gemini tier, Google&apos;s terms for that tier apply.
         </li>
         <li>
-          <b>Job sources</b> (for example Remotive, Adzuna, Jooble, company career boards): only search keywords and
-          locations. Not your name, email or resume.
+          <b>Job sources</b> (for example Remotive, Adzuna, Jooble, Careerjet, Hacker News, company career boards and
+          careers pages): only search keywords and locations, or nothing at all for a company&apos;s board. Not your
+          name, email or resume.
         </li>
         <li>
-          <b>Recruiter search</b> (Serper.dev, if enabled): only the company name and role type. Results are public
-          search results and are saved for 14 days so other users don&apos;t trigger a new search.
+          <b>Recruiter and alumni search</b> (Serper.dev, if enabled): the company name and role type, and for alumni
+          search the names of the colleges and past companies you added. Results are public search results, saved for
+          14 days so other users don&apos;t trigger a new search.
         </li>
         <li>
-          <b>Email delivery</b> (the site&apos;s email provider): your email address and the message, for password
-          reset, email confirmation and the daily job digest.
+          <b>Email delivery</b> (the site&apos;s email provider): your email address and the message.
         </li>
         <li>
           <b>Payments</b> (Razorpay, only if you buy coins): Razorpay handles your card, UPI or bank details; we never
-          see or store them. We keep the order and payment ID, amount and date.
+          see or store them.
         </li>
         <li>
-          <b>Hosting:</b> the server and its backups hold the database.
+          <b>Sign-in providers</b> (Google, GitHub, LinkedIn), only if you choose to sign in with them.
+        </li>
+        <li>
+          <b>Email forwarding</b> (only if you set up job-alert forwarding): the alert emails pass through the
+          site&apos;s inbound email service on their way to ApplyAlter.
+        </li>
+        <li>
+          <b>Hosting:</b> the companies that run our servers, database and backups store the data for us.
         </li>
       </List>
       <p>
         Interview-prep prompts are copied by <b>you</b> into an AI assistant you choose; ApplyAlter does not send them
-        anywhere. We don&apos;t sell your data or use it for advertising.
+        anywhere.
       </p>
 
       <H>How long we keep it</H>
       <p>
-        As long as your account exists. When you delete your account, everything listed under &quot;What we
-        store&quot; is deleted at once. Copies in server backups disappear as the backups expire (within 14 days).
-        Shared job listings and saved public recruiter search results are not personal data about you and stay.
+        As long as your account exists (saved answers can also be deleted any time in Settings → Apply profile).
+        When you delete your account, everything listed under &quot;What we store&quot; is deleted at once;
+        error records are kept to fix the bug but no longer linked to you, and records of actions our staff took on
+        your account (for example coins given) keep no email address. Copies in backups disappear as the backups
+        expire, within 30 days. Shared job listings and saved public recruiter search results are not personal data
+        about you and stay. Razorpay keeps its own payment records as the law requires it to.
       </p>
 
       <H>Your rights</H>
       <List>
         <li>
-          <b>See your data:</b> Settings → Your data → <b>Download my data</b> (a JSON file of everything stored
-          about you).
+          <b>See your data:</b> Account → Your data → <b>Download my data</b> (a JSON file of everything stored about
+          you, including your Apply profile, saved answers and the forms filled).
         </li>
         <li>
-          <b>Correct it:</b> edit your profile, resume and preferences in Settings at any time.
+          <b>Correct it:</b> edit your profile, resume and preferences in Settings, and your Apply profile and saved
+          answers in Settings → Apply profile, at any time.
         </li>
         <li>
-          <b>Delete it:</b> Settings → Your data → <b>Delete my account</b>.
+          <b>Stop or limit it:</b> turn off saving answers (Settings → Apply profile), delete saved answers one by
+          one or all at once, turn off the daily search and emails (Settings → Daily search), or remove the extension.
+        </li>
+        <li>
+          <b>Delete it:</b> Account → Your data → <b>Delete my account</b>.
         </li>
         <li>
           <b>Complaints or questions</b> (including under India&apos;s Digital Personal Data Protection Act, 2023):
@@ -128,7 +231,8 @@ export default function PrivacyPage() {
 
       <H>Security</H>
       <p>
-        Passwords are hashed, the session cookie is http-only, and logins are rate-limited.
+        Everything travels over HTTPS. Passwords are hashed, the session cookie is http-only, logins are
+        rate-limited, every request only sees the logged-in user&apos;s data, and service keys are stored encrypted.
         No system is perfectly secure; if we learn of a breach affecting your data, we will tell you by email.
       </p>
 

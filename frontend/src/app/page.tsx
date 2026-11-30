@@ -2,6 +2,7 @@ import {
   AlarmClock,
   ArrowRight,
   BarChart3,
+  ClipboardCheck,
   Check,
   CircleCheck,
   Clock,
@@ -24,7 +25,8 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ThemeToggleButton } from "@/components/ThemeControl";
+import { PublicHeader } from "@/components/PublicHeader";
+import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
 
 /* Public home page for logged-out visitors. Every claim here must match what the product actually does:
@@ -34,21 +36,13 @@ import { buttonClass } from "@/components/ui";
 export const metadata: Metadata = {
   title: "Get shortlisted, not just applied",
   description:
-    "A job-hunting agent for India: fresh jobs every morning ranked against your resume, a tailored resume for each, the recruiters and alumni to contact, and follow-up reminders.",
+    "A job-hunting agent for India: fresh jobs every morning ranked against your resume, a tailored resume for each, application forms filled for you to check and submit, the recruiters and alumni to contact, and follow-up reminders.",
   openGraph: {
     title: "Get shortlisted, not just applied",
-    description: "Fresh jobs ranked against your resume, tailored resumes, recruiters and referrals to contact, and follow-ups.",
+    description: "Fresh jobs ranked against your resume, tailored resumes, application forms filled in a click, recruiters and referrals to contact, and follow-ups.",
     type: "website",
   },
 };
-
-const NAV = [
-  { href: "#how", label: "How it works" },
-  { href: "#features", label: "Features" },
-  { href: "#extension", label: "Extension" },
-  { href: "#pricing", label: "Pricing" },
-  { href: "#faq", label: "FAQ" },
-];
 
 const SOURCES = [
   "Google Jobs",
@@ -68,6 +62,7 @@ const SOURCES = [
 const BEFORE_AFTER: { before: string; after: string }[] = [
   { before: "Scroll five job portals every morning", after: "One shortlist, ranked against your resume" },
   { before: "Same resume sent to every job", after: "A resume rewritten around each job's skills" },
+  { before: "Type the same details into every application form", after: "Forms filled from your profile, the right resume attached" },
   { before: "Apply and hope someone reads it", after: "Recruiters and alumni to message, drafts ready" },
   { before: "Forget who you applied to last week", after: "A tracker with follow-up reminders" },
   { before: "Fall for a fee-charging 'job'", after: "Scams, ghost jobs and closed posts flagged" },
@@ -76,20 +71,21 @@ const BEFORE_AFTER: { before: string; after: string }[] = [
 const STEPS = [
   { n: "01", title: "Add your resume", body: "Upload it once and pick the roles and cities you want. About two minutes." },
   { n: "02", title: "Get your best matches", body: "Every morning it searches job boards and career pages, drops scams and duplicates, and ranks the rest against you." },
-  { n: "03", title: "Apply with a way in", body: "A resume tailored to the job, the recruiters to message, and alumni or ex-colleagues who can refer you." },
-  { n: "04", title: "Follow up and improve", body: "Reminders when nobody replies, and your own numbers on which habits actually get replies." },
+  { n: "03", title: "Apply with a way in", body: "A resume tailored to the job, the form filled for you to check and submit, and the recruiters and alumni who can refer you." },
+  { n: "04", title: "Follow up and improve", body: "Reminders when nobody replies, and your own numbers on what actually gets replies." },
 ];
 
 const SMALL_FEATURES: { icon: ReactNode; title: string; body: string }[] = [
   { icon: <ShieldAlert className="h-5 w-5" />, title: "Fake jobs flagged", body: "Fee requests, WhatsApp-only contacts, ghost jobs open for months, and posts that have already closed." },
-  { icon: <BarChart3 className="h-5 w-5" />, title: "Know what works", body: "Your reply and interview rate, and how tailoring, applying early or following up changes it." },
+  { icon: <BarChart3 className="h-5 w-5" />, title: "Know what works", body: "Your reply and interview rate, and how tailoring, applying early, following up or the resume you sent changes it." },
   { icon: <MessagesSquare className="h-5 w-5" />, title: "Interview coach", body: "Prep packs tailored to the job with STAR outlines, plus AI mock interviews with live scoring." },
   { icon: <Puzzle className="h-5 w-5" />, title: "Save from any site", body: "Found a job on Naukri, LinkedIn or a career page? Save it with the Chrome extension in one click, or paste the link." },
 ];
 
 const NOT = [
-  "Apply on your behalf or send messages for you. Bots get accounts banned and recruiters ignore them.",
-  "Log in to LinkedIn or Naukri as you, or crawl them. The extension reads only the job page you open and click on.",
+  "Submit applications or send messages for you. It fills a form when you ask, and you press Submit: bots get accounts banned and recruiters ignore them.",
+  "Log in to LinkedIn or Naukri as you, or crawl them. The extension works only on the page you open, when you use it.",
+  "Answer personal questions on forms (gender, category, date of birth) or store your passwords.",
   "Invent skills, numbers or experience in your resume.",
   "Promise a job. It helps you get noticed; the interview is yours.",
 ];
@@ -109,7 +105,7 @@ const FALLBACK: ApiPricing = {
     { code: "c199", name: "Popular", price_inr: 199, coins: 1000 },
     { code: "c499", name: "Pro", price_inr: 499, coins: 2700 },
   ],
-  rates: { score: 1, email: 1, linkedin_note: 1, cover_letter: 2, resume: 3, interview_prep: 3, people: 3, mock_interview: 8 },
+  rates: { score: 1, email: 1, linkedin_note: 1, form_answer: 1, cover_letter: 2, resume: 3, interview_prep: 3, people: 3, mock_interview: 8 },
   signup_coins: 100,
   purchase_days: 365,
 };
@@ -139,7 +135,7 @@ async function loadPlans(): Promise<PlanCard[]> {
       points: [
         `${b.signup_coins} free coins when you sign up`,
         "Every matching job, the tracker and follow-ups",
-        "Chrome extension",
+        "Chrome extension, and forms filled from your profile",
         "Searches never cost coins",
       ],
       cta: "Start free",
@@ -153,6 +149,7 @@ async function loadPlans(): Promise<PlanCard[]> {
         `About ${Math.floor(p.coins / perApp)} full applications`,
         `Match score ${r.score ?? 1} · tailored resume ${r.resume ?? 3} · cover letter ${r.cover_letter ?? 2} coins`,
         `Interview prep ${r.interview_prep ?? 3} · recruiter search ${r.people ?? 3} coins`,
+        `AI answers on application forms ${r.form_answer ?? 1} coin each`,
         `Valid for ${valid}, nothing renews`,
       ],
       cta: "Start free, buy later",
@@ -172,11 +169,15 @@ const FAQ: { q: string; a: ReactNode }[] = [
   },
   {
     q: "What does the Chrome extension do?",
-    a: "It brings ApplyAlter to the job post. Click the icon on LinkedIn, Naukri, Indeed or a company's career page and a side panel opens: save the job and see your match score, tailor your resume and download the PDF, find recruiters and alumni with a note ready to copy, write the recruiter email or cover letter, prep for the interview, and update the application status. It reads only the job page you're on, and never logs in, applies or sends messages for you.",
+    a: "It brings ApplyAlter to the job post. Click the icon on LinkedIn, Naukri, Indeed or a company's career page and a side panel opens: save the job and see your match score, tailor your resume, fill the job's application form, find recruiters and alumni with a note ready to copy, write the recruiter email or cover letter, prep for the interview, and track the application. It works only on the page you're on, when you use it, and never logs in, submits or sends messages for you.",
   },
   {
     q: "Will it apply to jobs for me?",
-    a: "No, on purpose. Auto-apply bots get accounts flagged and recruiters ignore spray-and-pray applications. ApplyAlter does the slow work (finding, ranking, tailoring, finding who to contact) so the applications you send are few and strong.",
+    a: "It does everything up to the Submit button, and you press it. On the application form it fills your details, attaches the resume and cover letter, and answers questions you've answered before; you check it and submit. Auto-apply bots get accounts flagged and recruiters ignore spray-and-pray applications, so the applications you send stay few, strong and yours.",
+  },
+  {
+    q: "Which application forms can it fill?",
+    a: "Greenhouse, Lever, Ashby, Recruitee, Workday, SuccessFactors, iCIMS, Taleo, LinkedIn Easy Apply, Indeed and most company career pages, including forms with several steps. It fills only empty fields: your name, contact details, address, experience, notice period, CTC and links from your Apply profile, attaches your tailored resume (or main resume) and cover letter as PDFs, and fills questions you've answered on earlier forms. Open questions like \"Why do you want to join?\" can be written with AI from your resume, 1 coin per answer. Personal questions (gender, category, date of birth) are always left for you.",
   },
   {
     q: "Does the tailored resume make things up?",
@@ -186,8 +187,9 @@ const FAQ: { q: string; a: ReactNode }[] = [
     q: "Who sees my resume?",
     a: (
       <>
-        Only you. It&apos;s sent to the AI provider only to score jobs or write documents for you, and never sold or shared.
-        You can download or delete everything any time. Details in the{" "}
+        Only you, until you choose to send it. It goes to the AI provider only to score jobs or write documents for you,
+        and an employer gets it only when you submit their application form. Never sold or shared. You can download or
+        delete everything any time. Details in the{" "}
         <Link href="/privacy" className="font-medium text-foreground underline underline-offset-2">
           Privacy Policy
         </Link>
@@ -405,15 +407,18 @@ function ExtensionInstall() {
   );
 }
 
-/* The extension: a job page in the browser with the ApplyAlter popup open over it (illustrative). */
+/* The extension filling an application form (illustrative, example company): the form with outlined answers and
+   the side panel beside it. */
 function ExtensionPreview() {
-  const fields: [string, string][] = [
-    ["Title", "Backend Engineer, Payments"],
-    ["Company", "Lumen Health"],
-    ["Location", "Hyderabad · Remote OK"],
+  const fields: { label: string; value: string; color: string }[] = [
+    { label: "Full name", value: "Asha Rao", color: "#16a34a" },
+    { label: "Phone", value: "+91 98765 43210", color: "#16a34a" },
+    { label: "Notice period", value: "30 days", color: "#16a34a" },
+    { label: "Open to night shifts?", value: "Yes", color: "#2563eb" },
+    { label: "Why do you want to join Lumen Health?", value: "I've built payment flows for 4 years and…", color: "#7c3aed" },
   ];
   return (
-    <div className="relative mx-auto w-full max-w-lg pb-10 lg:max-w-none">
+    <div className="relative mx-auto w-full min-w-0 max-w-lg pb-8 sm:pb-14 lg:max-w-none">
       <div className="card overflow-hidden rounded-2xl">
         <div className="flex items-center gap-3 border-b border-border bg-surface-2 px-4 py-2.5">
           <span className="flex gap-1.5">
@@ -422,42 +427,46 @@ function ExtensionPreview() {
             <span className="h-2.5 w-2.5 rounded-full bg-border" />
           </span>
           <span className="min-w-0 flex-1 truncate rounded-md bg-background px-3 py-1 text-[11px] text-muted">
-            jobs.example.com/backend-engineer-payments
+            lumenhealth.example.com/careers/backend-engineer/apply
           </span>
           <span className="gradient-accent flex h-6 w-6 shrink-0 items-center justify-center rounded-md ring-2 ring-foreground ring-offset-2 ring-offset-surface-2">
             <Sparkles className="h-3.5 w-3.5" />
           </span>
         </div>
-        <div aria-hidden className="space-y-3 p-5 opacity-60">
-          <div className="h-4 w-2/3 rounded bg-surface-2" />
-          <div className="h-3 w-1/3 rounded bg-surface-2" />
-          <div className="space-y-2 pt-3">
-            {[100, 95, 88, 92, 70, 96, 80].map((w, i) => (
-              <div key={i} className="h-2.5 rounded bg-surface-2" style={{ width: `${w}%` }} />
-            ))}
-          </div>
+        <div className="space-y-2.5 p-5 pr-5 sm:pr-[15.5rem]">
+          <p className="text-sm font-semibold">Apply: Backend Engineer, Payments</p>
+          {fields.map((f) => (
+            <div key={f.label}>
+              <p className="text-[10px] font-semibold tracking-wide text-muted">{f.label}</p>
+              <p className="truncate rounded-md bg-background px-2 py-1 text-xs" style={{ boxShadow: `inset 0 0 0 2px ${f.color}` }}>
+                {f.value}
+              </p>
+            </div>
+          ))}
+          <p className="truncate rounded-md border border-dashed border-border px-2 py-1 text-[11px] text-muted">
+            Resume: Asha_Rao_Resume_Lumen_Health.pdf ✓
+          </p>
         </div>
       </div>
 
-      <div className="card absolute right-2 -bottom-2 w-[min(19rem,88%)] rounded-xl p-4 shadow-[var(--shadow-lg)] sm:right-6">
+      <div className="card relative mx-auto mt-4 w-full max-w-[15rem] rounded-xl p-4 shadow-[var(--shadow-lg)] sm:absolute sm:top-14 sm:right-4 sm:mt-0 sm:w-[13rem]">
         <div className="flex items-center gap-2">
           <span className="gradient-accent flex h-6 w-6 items-center justify-center rounded-md">
             <Sparkles className="h-3.5 w-3.5" />
           </span>
-          <p className="text-sm font-semibold">Save to ApplyAlter</p>
+          <p className="text-sm font-semibold">Apply</p>
         </div>
-        <div className="mt-3 space-y-2">
-          {fields.map(([label, value]) => (
-            <div key={label}>
-              <p className="text-[10px] font-semibold tracking-wide text-muted uppercase">{label}</p>
-              <p className="truncate rounded-md border border-border bg-background px-2 py-1 text-xs">{value}</p>
-            </div>
-          ))}
+        <p className="mt-2 text-[11px] leading-snug text-muted">Form found · 9 details · resume upload</p>
+        <div className="mt-2 grid grid-cols-2 gap-1 rounded-md bg-surface-2 p-0.5 text-[10px] font-medium">
+          <span className="rounded bg-background px-1.5 py-1 text-center shadow-sm">Tailored</span>
+          <span className="px-1.5 py-1 text-center text-muted">Main</span>
         </div>
         <span className="mt-3 flex h-8 items-center justify-center rounded-lg bg-foreground text-xs font-semibold text-background">
-          Save job
+          Fill this form
         </span>
+        <p className="mt-2 text-[10px] leading-snug text-muted">You check it and press Submit.</p>
       </div>
+      <p className="absolute bottom-0 left-1 text-[11px] text-muted">Example</p>
     </div>
   );
 }
@@ -535,6 +544,29 @@ function PeopleVisual() {
   );
 }
 
+function ApplyVisual() {
+  const rows: { color: string; label: string; text: string }[] = [
+    { color: "#16a34a", label: "From your profile", text: "Name, email, phone, city, experience, notice period, CTC, LinkedIn" },
+    { color: "#2563eb", label: "Answered before", text: "\u201cAre you open to night shifts?\u201d Yes" },
+    { color: "#7c3aed", label: "Written with AI", text: "\u201cWhy do you want to join us?\u201d from your resume" },
+  ];
+  return (
+    <div className="space-y-2.5 rounded-xl border border-border bg-background p-4">
+      {rows.map((r) => (
+        <div key={r.label} className="rounded-lg px-3 py-2" style={{ boxShadow: `inset 0 0 0 2px ${r.color}` }}>
+          <p className="text-[11px] font-semibold tracking-wide uppercase" style={{ color: r.color }}>
+            {r.label}
+          </p>
+          <p className="mt-0.5 truncate text-xs">{r.text}</p>
+        </div>
+      ))}
+      <p className="flex items-center gap-1.5 pt-1 text-[11px] text-muted">
+        <FilePenLine className="h-3 w-3" /> Asha_Rao_Resume_Northwind.pdf attached · you press Submit
+      </p>
+    </div>
+  );
+}
+
 function FollowVisual() {
   const steps = [
     { day: "Day 0", text: "Applied with tailored resume", done: true },
@@ -560,7 +592,7 @@ function FollowVisual() {
   );
 }
 
-const BIG_FEATURES: { icon: ReactNode; title: string; body: string; visual: ReactNode; wide?: boolean }[] = [
+const BIG_FEATURES: { icon: ReactNode; title: string; body: string; visual: ReactNode; wide?: boolean; full?: boolean }[] = [
   {
     icon: <Target className="h-5 w-5" />,
     title: "A match score with reasons",
@@ -587,6 +619,13 @@ const BIG_FEATURES: { icon: ReactNode; title: string; body: string; visual: Reac
     visual: <FollowVisual />,
     wide: true,
   },
+  {
+    icon: <ClipboardCheck className="h-5 w-5" />,
+    title: "Application forms in a click",
+    body: "On Workday, Greenhouse, Lever, LinkedIn Easy Apply, Indeed and most career pages, the Chrome extension fills the form from your Apply profile, attaches the resume tailored to that job and your cover letter, and fills questions you answered before. Open questions can be written with AI. You check it and press Submit, and the job moves to Applied.",
+    visual: <ApplyVisual />,
+    full: true,
+  },
 ];
 
 /* ------------------------------------------------------------------ page */
@@ -594,63 +633,41 @@ const BIG_FEATURES: { icon: ReactNode; title: string; body: string; visual: Reac
 export default async function WelcomePage() {
   const PLANS = await loadPlans();
   return (
-    <div className="min-h-screen overflow-x-clip">
-      {/* header */}
-      <header className="sticky top-0 z-40 border-b border-transparent bg-background/80 backdrop-blur-md supports-[backdrop-filter]:bg-background/70">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5">
-          <Link href="/" className="flex items-center gap-2.5" aria-label="ApplyAlter home">
-            <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl">
-              <Sparkles className="h-[18px] w-[18px]" />
-            </span>
-            <span className="text-lg font-semibold tracking-tight">ApplyAlter</span>
-          </Link>
-          <nav aria-label="Sections" className="hidden items-center gap-1 md:flex">
-            {NAV.map((n) => (
-              <a key={n.href} href={n.href} className="rounded-lg px-3 py-2 text-sm font-medium text-muted transition hover:text-foreground">
-                {n.label}
-              </a>
-            ))}
-          </nav>
-          <div className="flex items-center gap-2">
-            <ThemeToggleButton variant="pill" />
-            <Link href="/login" className={buttonClass("ghost", "md", "px-3 sm:px-4")}>
-              Log in
-            </Link>
-            <Link href="/signup" className={buttonClass("primary", "md")}>
-              Sign up free
-            </Link>
-          </div>
-        </div>
-      </header>
+    <div className="flex min-h-screen flex-col overflow-x-clip">
+      <PublicHeader active="home" />
 
-      <main>
+      <main className="flex-1">
         {/* hero */}
         <section className="relative">
           <div aria-hidden className="hero-grid pointer-events-none absolute inset-0 -z-10" />
           <div className="mx-auto grid max-w-6xl items-center gap-14 px-5 pt-14 pb-20 sm:pt-20 lg:grid-cols-[1.05fr_1fr] lg:gap-12 lg:pt-24 lg:pb-28">
             <div className="fade-up text-center lg:text-left">
-              <Link
-                href="/resume-score"
+              <a
+                href="#extension"
                 className="group inline-flex items-center gap-2 rounded-full border border-border bg-surface py-1 pr-3 pl-1 text-xs font-medium text-muted transition hover:text-foreground"
               >
                 <span className="rounded-full bg-foreground px-2 py-0.5 text-[11px] font-semibold text-background">New</span>
-                Free resume score, no account needed
+                Application forms filled in a click
                 <ArrowRight className="h-3 w-3 transition group-hover:translate-x-0.5" />
-              </Link>
+              </a>
               <h1 className="mt-6 text-[2.6rem] leading-[1.05] font-semibold tracking-tight text-balance sm:text-6xl lg:text-[4.1rem]">
                 Get shortlisted,
                 <br />
                 <span className="text-muted">not just applied.</span>
               </h1>
               <p className="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-pretty text-muted lg:mx-0">
-                ApplyAlter finds fresh jobs that fit your resume, tailors your resume to each one, shows you who to contact
-                for a referral, and reminds you to follow up. Thirty focused minutes a day instead of hours of scrolling.
+                ApplyAlter finds fresh jobs that fit your resume, tailors your resume to each one, fills the application form
+                for you to check and submit, shows you who to contact for a referral, and reminds you to follow up. Thirty
+                focused minutes a day instead of hours of scrolling.
               </p>
               <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row lg:justify-start">
                 <Link href="/signup" className={buttonClass("primary", "lg")}>
                   Start free <ArrowRight className="h-4 w-4" />
                 </Link>
-                <Link href="/resume-score" className={buttonClass("secondary", "lg")}>
+                <Link href="/resume-builder" className={buttonClass("secondary", "lg")}>
+                  Build my resume
+                </Link>
+                <Link href="/resume-score" className={buttonClass("ghost", "lg")}>
                   Score my resume
                 </Link>
               </div>
@@ -738,16 +755,16 @@ export default async function WelcomePage() {
             {BIG_FEATURES.map((f) => (
               <div
                 key={f.title}
-                className={`card flex flex-col gap-6 p-6 sm:p-7 ${f.wide ? "md:col-span-3" : "md:col-span-2"} ${
-                  f.wide ? "lg:flex-row lg:items-center" : ""
+                className={`card flex min-w-0 flex-col gap-6 p-6 sm:p-7 ${f.full ? "md:col-span-5" : f.wide ? "md:col-span-3" : "md:col-span-2"} ${
+                  f.wide || f.full ? "lg:flex-row lg:items-center" : ""
                 }`}
               >
-                <div className={f.wide ? "lg:flex-1" : ""}>
+                <div className={f.wide || f.full ? "lg:flex-1" : ""}>
                   <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft">{f.icon}</span>
                   <h3 className="mt-4 text-lg font-semibold">{f.title}</h3>
                   <p className="mt-2 text-sm leading-relaxed text-muted">{f.body}</p>
                 </div>
-                <div className={`mt-auto ${f.wide ? "lg:mt-0 lg:w-[52%] lg:shrink-0" : ""}`}>{f.visual}</div>
+                <div className={`mt-auto ${f.full ? "lg:mt-0 lg:w-[46%] lg:shrink-0" : f.wide ? "lg:mt-0 lg:w-[52%] lg:shrink-0" : ""}`}>{f.visual}</div>
               </div>
             ))}
           </div>
@@ -765,23 +782,25 @@ export default async function WelcomePage() {
         {/* chrome extension */}
         <section id="extension" className="scroll-mt-20 border-y border-border bg-surface">
           <div className="mx-auto grid max-w-6xl items-center gap-14 px-5 py-20 sm:py-28 lg:grid-cols-2 lg:gap-16">
-            <div>
+            <div className="min-w-0">
               <Eyebrow>Chrome extension</Eyebrow>
               <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
                 All of ApplyAlter, right next to the job post.
               </h2>
               <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">
                 On LinkedIn, Naukri, Indeed or any company&apos;s career page, click the ApplyAlter icon. A side panel opens
-                beside the job: save it, see your match, tailor your resume and reach the recruiter without switching
-                tabs. Pick another job in the list and the panel follows.
+                beside the job: save it, see your match, tailor your resume, fill the application form and reach the
+                recruiter without switching tabs. Pick another job in the list and the panel follows.
               </p>
               <ul className="mt-7 space-y-3 text-sm">
                 {[
                   "Match score with the skills you have and the ones you're missing",
                   "A resume tailored to the job, downloaded as a PDF",
+                  "Application forms filled from your profile, with your tailored resume and cover letter attached, step by step on multi-page forms",
+                  "Questions you answered before filled again; open questions written with AI if you want",
                   "Recruiters, alumni and ex-colleagues, with a note or email ready to copy",
                   "Interview prep pack, application status and follow-up reminders",
-                  "Reads only the job page you're on, and never applies or messages for you",
+                  "Works only on the page you're on, when you use it, and never submits or messages for you",
                 ].map((x) => (
                   <li key={x} className="flex gap-2.5">
                     <Check className="mt-0.5 h-4 w-4 shrink-0" /> {x}
@@ -794,27 +813,35 @@ export default async function WelcomePage() {
           </div>
         </section>
 
-        {/* free resume score */}
+        {/* free resume builder + score */}
         <section className="mx-auto max-w-6xl px-5 py-20 sm:py-28">
           <div className="relative overflow-hidden rounded-3xl bg-foreground px-6 py-10 text-background sm:px-12 sm:py-14">
             <div aria-hidden className="hero-grid-inverse pointer-events-none absolute inset-0" />
-            <div className="relative grid items-center gap-8 md:grid-cols-[1.4fr_1fr]">
+            <div className="relative grid items-center gap-8 md:grid-cols-[1.3fr_1fr]">
               <div>
-                <p className="text-xs font-semibold tracking-[0.18em] uppercase opacity-60">Free tool · no account</p>
-                <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">How does your resume score?</h2>
+                <p className="text-xs font-semibold tracking-[0.18em] uppercase opacity-60">Free tools · no account needed</p>
+                <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+                  Build your resume &amp; see how it scores
+                </h2>
                 <p className="mt-4 max-w-lg leading-relaxed opacity-75">
-                  Compared with what recent jobs ask of someone with your role and years, like a MERN developer with 4
-                  years. A score out of 100 and exactly what to fix. Nothing is saved.
+                  Build an ATS-friendly resume with 3 recruiter-approved templates and live A4 preview without logging in,
+                  or compare your existing resume against real jobs for your role. Sign up free when you&apos;re ready to
+                  download PDFs and unlock AI review.
                 </p>
               </div>
-              <div className="md:text-right">
+              <div className="flex flex-wrap gap-3 md:justify-end">
                 <Link
-                  href="/resume-score"
+                  href="/resume-builder"
                   className="inline-flex h-12 items-center gap-2 rounded-xl bg-background px-6 font-bold text-foreground transition hover:opacity-90"
                 >
-                  Check my resume <ArrowRight className="h-4 w-4" />
+                  Build my resume <ArrowRight className="h-4 w-4" />
                 </Link>
-                <p className="mt-3 text-xs opacity-60">Takes under a minute</p>
+                <Link
+                  href="/resume-score"
+                  className="inline-flex h-12 items-center gap-2 rounded-xl border border-background/35 px-5 font-semibold text-background transition hover:bg-background/10"
+                >
+                  Score my resume
+                </Link>
               </div>
             </div>
           </div>
@@ -959,73 +986,7 @@ export default async function WelcomePage() {
         </section>
       </main>
 
-      <footer className="border-t border-border bg-surface">
-        <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr]">
-          <div>
-            <Link href="/" className="flex items-center gap-2.5">
-              <span className="gradient-accent flex h-8 w-8 items-center justify-center rounded-lg">
-                <Sparkles className="h-4 w-4" />
-              </span>
-              <span className="font-semibold tracking-tight">ApplyAlter</span>
-            </Link>
-            <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted">
-              A job-hunting agent for India. Find the right jobs, apply with a way in, and follow up.
-            </p>
-          </div>
-          <FooterCol
-            title="Product"
-            links={[
-              ["#how", "How it works"],
-              ["#features", "Features"],
-              ["#extension", "Chrome extension"],
-              ["#pricing", "Pricing"],
-              ["/resume-score", "Free resume score"],
-            ]}
-          />
-          <FooterCol
-            title="Account"
-            links={[
-              ["/signup", "Sign up"],
-              ["/login", "Log in"],
-              ["/contact", "Contact"],
-            ]}
-          />
-          <FooterCol
-            title="Legal"
-            links={[
-              ["/privacy", "Privacy"],
-              ["/terms", "Terms"],
-              ["/refund-policy", "Refunds"],
-            ]}
-          />
-        </div>
-        <div className="border-t border-border">
-          <p className="mx-auto max-w-6xl px-5 py-6 text-xs text-muted">© {new Date().getFullYear()} ApplyAlter. Made in India.</p>
-        </div>
-      </footer>
-    </div>
-  );
-}
-
-function FooterCol({ title, links }: { title: string; links: [string, string][] }) {
-  return (
-    <div>
-      <p className="text-sm font-semibold">{title}</p>
-      <ul className="mt-4 space-y-2.5 text-sm text-muted">
-        {links.map(([href, label]) => (
-          <li key={href}>
-            {href.startsWith("#") ? (
-              <a href={href} className="transition hover:text-foreground">
-                {label}
-              </a>
-            ) : (
-              <Link href={href} className="transition hover:text-foreground">
-                {label}
-              </Link>
-            )}
-          </li>
-        ))}
-      </ul>
+      <SiteFooter />
     </div>
   );
 }

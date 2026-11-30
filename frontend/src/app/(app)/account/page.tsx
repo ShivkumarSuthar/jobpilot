@@ -67,12 +67,16 @@ export default function AccountPage() {
           <CoinsSection />
         </SafeSection>
       </div>
-      <SafeSection name="Payments">
-        <Payments />
-      </SafeSection>
-      <SafeSection name="Your data">
-        <AccountDataCard />
-      </SafeSection>
+      <div id="payments" className="scroll-mt-24">
+        <SafeSection name="Payments">
+          <Payments />
+        </SafeSection>
+      </div>
+      <div id="data" className="scroll-mt-24">
+        <SafeSection name="Your data">
+          <AccountDataCard />
+        </SafeSection>
+      </div>
     </div>
   );
 }

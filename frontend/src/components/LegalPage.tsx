@@ -1,10 +1,9 @@
 "use client";
 
-import { ArrowLeft, Sparkles } from "lucide-react";
-import Link from "next/link";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
-import { ThemeToggleButton } from "./ThemeControl";
+import { PublicHeader } from "./PublicHeader";
+import { SiteFooter } from "./SiteFooter";
 
 type Info = {
   operator_name: string;
@@ -76,41 +75,16 @@ export function LegalPage({ title, updated, children }: { title: string; updated
 
   return (
     <InfoCtx.Provider value={info}>
-      <div className="mx-auto max-w-3xl px-5 py-10 sm:py-14">
-        <div className="mb-10 flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-2.5">
-            <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl">
-              <Sparkles className="h-[18px] w-[18px]" />
-            </span>
-            <span className="text-lg font-semibold">ApplyAlter</span>
-          </Link>
-          <div className="flex items-center gap-3">
-            <ThemeToggleButton variant="pill" />
-            <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground">
-              <ArrowLeft className="h-4 w-4" /> Back
-            </Link>
+      <div className="flex min-h-screen flex-col">
+        <PublicHeader active="legal" />
+        <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-10 sm:py-14">
+          <div className="mx-auto max-w-3xl">
+            <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
+            <p className="mt-2 text-sm text-muted">Last updated: {updated}</p>
+            <div className="legal mt-8 space-y-6 text-[15px] leading-relaxed">{children}</div>
           </div>
-        </div>
-        <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
-        <p className="mt-2 text-sm text-muted">Last updated: {updated}</p>
-        <div className="legal mt-8 space-y-6 text-[15px] leading-relaxed">{children}</div>
-        <p className="mt-12 border-t border-border pt-6 text-sm text-muted">
-          <Link href="/privacy" className="underline">
-            Privacy Policy
-          </Link>{" "}
-          ·{" "}
-          <Link href="/terms" className="underline">
-            Terms of Use
-          </Link>{" "}
-          ·{" "}
-          <Link href="/refund-policy" className="underline">
-            Refunds & Cancellation
-          </Link>{" "}
-          ·{" "}
-          <Link href="/contact" className="underline">
-            Contact
-          </Link>
-        </p>
+        </main>
+        <SiteFooter />
       </div>
     </InfoCtx.Provider>
   );

@@ -1,19 +1,34 @@
 """Agent runs: one at a time per user, shared by the web API and the daily scheduler.
 
-Run status lives in memory (this process), which is what the dashboard polls.
+The run's status lives in memory in the process that runs it (fast, what the dashboard polls), and is also saved
+in the database (table run_state), so that:
+  - the last run's result still shows after the server restarts;
+  - a run that dies with its process (restart, redeploy, a free host going to sleep) shows as stopped, with a
+    message to run it again, instead of disappearing or spinning forever;
+  - another server process (if there ever is one) sees that a run is going and doesn't start a second one.
+While a run is going, its row is refreshed every HEARTBEAT_SECONDS; a "running" row older than STALE_SECONDS
+belonged to a process that is gone.
 """
 from __future__ import annotations
 
+import json
 import logging
 import threading
+import time
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from . import errors, pipeline
+from . import db, errors, pipeline
 from .account import UserContext
 from .pipeline import RunResult
 
 log = logging.getLogger(__name__)
+
+HEARTBEAT_SECONDS = 20
+STALE_SECONDS = 120
+SAVE_EVERY_SECONDS = 3  # progress lines are saved at most this often (the final state is always saved)
+INTERRUPTED_MSG = ("The search stopped because our server restarted. Jobs it already found are saved. "
+                   "Press \"Find jobs now\" to run it again.")
 
 
 class RunState:
@@ -34,45 +49,139 @@ class RunState:
 RUNS: dict[int, RunState] = defaultdict(RunState)
 RUNS_LOCK = threading.Lock()
 
+_EMPTY = RunState().snapshot()
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+# ------------------------------------------------------------------ database copy
+def _save(user_id: int, snap: dict) -> None:
+    """Write the user's run snapshot. Never breaks a run: a failed write is logged and skipped."""
+    try:
+        conn = db.connect()
+        try:
+            conn.execute("INSERT INTO run_state (user_id, state, updated_at) VALUES (?, ?, ?) "
+                         "ON CONFLICT(user_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at",
+                         (user_id, json.dumps(snap), _now()))
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 - the user still sees the in-memory status
+        log.warning("Couldn't save run state for user %s", user_id, exc_info=True)
+
+
+def _load(user_id: int) -> dict | None:
+    """The saved snapshot, with a dead run (not refreshed for STALE_SECONDS) turned into a stopped one."""
+    try:
+        conn = db.connect()
+        try:
+            row = conn.execute("SELECT state, updated_at FROM run_state WHERE user_id = ?", (user_id,)).fetchone()
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001
+        log.warning("Couldn't read run state for user %s", user_id, exc_info=True)
+        return None
+    if not row:
+        return None
+    try:
+        snap = {**_EMPTY, **json.loads(row["state"])}
+    except (TypeError, ValueError):
+        return None
+    if snap["running"] and _stale(row["updated_at"]):
+        snap.update(running=False, error=INTERRUPTED_MSG, finished_at=row["updated_at"])
+        snap["log"] = (snap.get("log") or []) + [f"{datetime.fromisoformat(row['updated_at']):%H:%M:%S}  Stopped: the server restarted"]
+        _save(user_id, snap)
+    return snap
+
+
+def _stale(updated_at: str) -> bool:
+    try:
+        return datetime.fromisoformat(updated_at) < datetime.now() - timedelta(seconds=STALE_SECONDS)
+    except (TypeError, ValueError):
+        return True
+
+
+# ------------------------------------------------------------------ runs
+def status(user_id: int) -> dict:
+    """What the dashboard shows: this process's run if it has one, else the saved one."""
+    with RUNS_LOCK:
+        state = RUNS.get(user_id)
+        if state is not None and state.started_at:
+            return state.snapshot()
+    return _load(user_id) or dict(_EMPTY)
+
 
 def begin(user_id: int, trigger: str = "manual") -> dict | None:
-    """Mark a run as started. None if this user already has one running."""
+    """Mark a run as started. None if this user already has one running (here or in another live process)."""
     with RUNS_LOCK:
         state = RUNS[user_id]
         if state.running:
             return None
+    saved = _load(user_id)
+    with RUNS_LOCK:
+        if state.running or (saved and saved["running"]):
+            return None
         state.__init__()
         state.running = True
         state.trigger = trigger
-        state.started_at = datetime.now().isoformat(timespec="seconds")
-        return state.snapshot()
+        state.started_at = _now()
+        snap = state.snapshot()
+    _save(user_id, snap)
+    return snap
 
 
 def execute(ctx: UserContext, use_ai: bool) -> RunResult | None:
     """Run the pipeline for a user whose run was `begin()`-ed. Blocks until done."""
-    state = RUNS[ctx.user_id]
+    uid = ctx.user_id
+    state = RUNS[uid]
+    last_save = [0.0]
+    done = threading.Event()
+
+    def save(force: bool = False) -> None:
+        if not force and time.monotonic() - last_save[0] < SAVE_EVERY_SECONDS:
+            return
+        last_save[0] = time.monotonic()
+        with RUNS_LOCK:
+            snap = state.snapshot()
+        _save(uid, snap)
+
+    def heartbeat() -> None:  # keeps the saved row fresh during long steps with no progress lines
+        while not done.wait(HEARTBEAT_SECONDS):
+            save(force=True)
 
     def progress(msg: str) -> None:
-        log.info("[user %s] %s", ctx.user_id, msg)
+        log.info("[user %s] %s", uid, msg)
         with RUNS_LOCK:
             state.log.append(f"{datetime.now():%H:%M:%S}  {msg}")
+        save()
 
+    threading.Thread(target=heartbeat, daemon=True).start()
     result = None
     try:
         result = pipeline.run(ctx, use_ai=use_ai, progress=progress)
         with RUNS_LOCK:
             state.result = result.to_dict()
     except Exception as e:  # surface any failure in the UI instead of dying silently
-        log.exception("Run failed for user %s", ctx.user_id)
-        errors.record("run", "agent run", e, user_id=ctx.user_id)
+        log.exception("Run failed for user %s", uid)
+        errors.record("run", "agent run", e, user_id=uid)
         with RUNS_LOCK:
             state.error = str(e)
     finally:
+        done.set()
         with RUNS_LOCK:
             state.running = False
-            state.finished_at = datetime.now().isoformat(timespec="seconds")
+            state.finished_at = _now()
+        save(force=True)
     return result
 
 
 def start_background(ctx: UserContext, use_ai: bool) -> None:
     threading.Thread(target=execute, args=(ctx, use_ai), daemon=True).start()
+
+
+def forget(user_id: int) -> None:
+    """Drop a user's run from memory (account deleted; the saved row goes with the account)."""
+    with RUNS_LOCK:
+        RUNS.pop(user_id, None)

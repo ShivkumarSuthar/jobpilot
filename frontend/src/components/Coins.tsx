@@ -35,7 +35,7 @@ const fmtWhen = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** Order the actions for the price list: cheapest first, then by name. */
-const ORDER: CoinKind[] = ["score", "email", "linkedin_note", "social_post", "cover_letter", "resume_review", "resume",
+const ORDER: CoinKind[] = ["score", "email", "linkedin_note", "social_post", "form_answer", "cover_letter", "resume_review", "resume",
   "kit", "interview_prep", "people", "warm", "mock_interview"];
 
 /** Load coins + payments, and buy a coin pack with Razorpay Checkout. */
@@ -151,10 +151,42 @@ function PackTile({ p, rates, enabled, busy, onBuy }: { p: CoinPack; rates: Reco
   );
 }
 
-/** Every coin pack side by side. */
+/** The free start every account gets: welcome coins, and everything without AI free for good. */
+function FreeTile({ b }: { b: BillingStatus }) {
+  const days = b.signup_days % 365 === 0 ? `${b.signup_days / 365} year` : `${b.signup_days} days`;
+  const got = b.lots.some((l) => l.source === "signup") || b.history.some((h) => h.kind === "signup");
+  return (
+    <div className="relative flex flex-col rounded-2xl border border-dashed border-border bg-surface p-5">
+      <h3 className="text-base font-semibold">Free</h3>
+      <div className="mt-3 flex items-baseline gap-1.5">
+        <span className="text-3xl font-semibold tracking-tight">₹0</span>
+      </div>
+      {b.signup_coins > 0 && (
+        <p className="mt-1 flex items-center gap-1.5 text-sm font-medium">
+          <CoinsIcon className="h-4 w-4" /> {b.signup_coins.toLocaleString("en-IN")} welcome coins
+        </p>
+      )}
+      <ul className="mt-2 space-y-1 text-xs text-muted">
+        {b.signup_coins > 0 && (
+          <li>
+            Once, after you confirm your email · valid {days} · about {applicationsFor(b.signup_coins, b.coins.rates)} full applications
+          </li>
+        )}
+        <li>Job search, tracker, follow-ups and the extension are always free</li>
+      </ul>
+      <div className="mt-5 flex-1" />
+      <Button variant="secondary" className="w-full" disabled>
+        {got ? "Welcome coins added" : "Included with your account"}
+      </Button>
+    </div>
+  );
+}
+
+/** The free start and every coin pack side by side. */
 export function PackGrid({ b, busy, buy }: { b: BillingStatus; busy: string | null; buy: (item: string) => void }) {
   return (
-    <div className="grid gap-4 pt-3 sm:grid-cols-3">
+    <div className={`grid gap-4 pt-3 sm:grid-cols-2 ${b.packs.length === 3 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
+      <FreeTile b={b} />
       {b.packs.map((p) => (
         <PackTile key={p.code} p={p} rates={b.coins.rates} enabled={b.enabled} busy={busy === p.code} onBuy={() => buy(p.code)} />
       ))}

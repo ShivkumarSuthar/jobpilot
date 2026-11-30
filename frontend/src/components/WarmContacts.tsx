@@ -4,6 +4,7 @@ import { ArrowUpRight, Copy, GraduationCap, Handshake, Search } from "lucide-rea
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { useTask } from "@/lib/tasks";
 import type { Job, Person, WarmGroup, WarmResponse } from "@/lib/types";
 import { useToast } from "./Toast";
 import { LiveProgress } from "./LiveProgress";
@@ -27,7 +28,6 @@ function referralNote(person: Person | null, g: WarmGroup, company: string, titl
 
 export function WarmContacts({ job, company }: { job: Job; company: string }) {
   const [data, setData] = useState<WarmResponse | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<{ key: string; text: string } | null>(null);
   const toast = useToast();
@@ -36,16 +36,22 @@ export function WarmContacts({ job, company }: { job: Job; company: string }) {
     api.warm(job.id).then(setData).catch(() => setData(null));
   }, [job.id]);
 
-  async function find() {
-    setBusy(true);
+  // A background task (lib/tasks.ts): leaving the page doesn't stop the search.
+  const task = useTask<WarmResponse>(`job:${job.id}:warm`, {
+    onDone: (res) => setData(res),
+    onError: (message, status) => {
+      if (status !== 402) setError(message);
+    },
+  });
+  const busy = task.running;
+
+  function find() {
     setError(null);
-    try {
-      setData(await api.findWarm(job.id));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Search failed");
-    } finally {
-      setBusy(false);
-    }
+    task.run(() => api.findWarm(job.id), {
+      label: "alumni search",
+      doneMessage: `People you may know at ${company} found`,
+      href: `/jobs/${job.id}`,
+    });
   }
 
   async function copy(text: string) {

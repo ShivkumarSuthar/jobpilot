@@ -9,6 +9,12 @@ requests==2.34.2
 pyyaml==6.0.4
 pypdf==7.1.1
 python-dotenv==1.2.4
+# Resume PDFs for application forms (agent/pdf.py): fpdf2 with HarfBuzz text shaping (Devanagari), and its deps
+fpdf2==2.8.3
+uharfbuzz==0.57.0
+fonttools==4.69.1
+pillow==13.0.0
+defusedxml==0.7.1
 pyjwt==2.15.1
 bcrypt==5.0.0
 cryptography==50.0.2

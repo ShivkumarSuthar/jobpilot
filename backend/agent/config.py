@@ -33,10 +33,12 @@ AI_DEFAULTS = {
 # Sources added after users already had saved settings: switched on unless the user turns them off.
 SOURCE_DEFAULTS = {
     "remotive": True, "remoteok": True, "jobicy": True, "himalayas": True, "weworkremotely": True,
-    "arbeitnow": False, "jooble": False, "jsearch": True, "company_list": True,
+    "arbeitnow": False, "jooble": False, "jsearch": True, "company_list": True, "hackernews": True,
+    "careerjet": True,
 }
 SCHEDULE_DEFAULTS = {"daily_run": True, "email_digest": True}
-BOARD_LISTS = ("greenhouse_companies", "lever_companies", "ashby_companies", "recruitee_companies")
+BOARD_LISTS = ("greenhouse_companies", "lever_companies", "ashby_companies", "recruitee_companies",
+               "smartrecruiters_companies", "workable_companies", "careers_companies")
 
 ALLOWED_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}
 PROVIDERS = ("claude", "gemini")
@@ -111,6 +113,13 @@ def validate_config(cfg: dict) -> dict:
         val = src.get(k) or []
         if not isinstance(val, list) or not all(isinstance(x, str) for x in val):
             raise ConfigError(f"'sources.{k}' must be a list of company names")
+        if k == "careers_companies":
+            from .sources import detect_board
+            for x in val:
+                try:
+                    detect_board(x)
+                except ValueError as e:
+                    raise ConfigError(f"{x}: {e}") from e
         if len(val) > 100:
             raise ConfigError(f"'sources.{k}' can have at most 100 companies")
         src[k] = [x.strip() for x in val if x.strip()]

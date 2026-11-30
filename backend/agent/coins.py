@@ -28,6 +28,10 @@ DEFAULT_RATES: dict[str, int] = {
     "email": 1,            # email to the recruiter
     "linkedin_note": 1,    # LinkedIn connection note
     "social_post": 1,      # "open to work" posts
+    "form_answer": 1,      # one AI-written answer to a question on a job application form (per question)
+    "resume_bullet": 1,    # rewrite one bullet point inside Resume Builder
+    "resume_summary": 1,   # write a resume summary inside Resume Builder
+    "resume_import": 1,    # AI-structured import of a messy uploaded PDF into Resume Builder
     "cover_letter": 2,
     "resume_review": 2,    # AI review of the base resume
     "resume": 3,           # resume tailored to one job
@@ -39,7 +43,9 @@ DEFAULT_RATES: dict[str, int] = {
 }
 LABELS: dict[str, str] = {
     "score": "AI match score", "email": "Recruiter email", "linkedin_note": "LinkedIn note",
-    "social_post": "Open-to-work post", "cover_letter": "Cover letter", "resume_review": "Resume review",
+    "social_post": "Open-to-work post", "form_answer": "Application answer",
+    "resume_bullet": "Builder: rewrite bullet", "resume_summary": "Builder: write summary",
+    "resume_import": "Builder: AI resume import", "cover_letter": "Cover letter", "resume_review": "Resume review",
     "resume": "Tailored resume", "kit": "Application kit", "interview_prep": "Interview prep",
     "people": "Recruiter search", "warm": "Alumni & ex-colleague search", "mock_interview": "Mock interview",
     "signup": "Welcome coins", "purchase": "Coins bought", "admin": "Coins from ApplyAlter",
@@ -104,9 +110,10 @@ _locks_lock = threading.Lock()
 class NotEnoughCoins(Exception):
     """The user can't pay for this action. The API answers 402 with the message."""
 
-    def __init__(self, kind: str, need: int, have: int):
+    def __init__(self, kind: str, need: int, have: int, units: int = 1):
         self.kind, self.need, self.have = kind, need, have
-        super().__init__(f"{LABELS.get(kind, kind)} costs {need} coin{'s' if need != 1 else ''} and you have "
+        what = LABELS.get(kind, kind) + (f" x{units}" if units > 1 else "")
+        super().__init__(f"{what} costs {need} coin{'s' if need != 1 else ''} and you have "
                          f"{have}. Buy coins in Account to keep going.")
 
 
@@ -292,14 +299,17 @@ def ensure_signup(conn, uid: int, now: datetime | None = None) -> bool:
 
 # ------------------------------------------------------------------ spending
 def spend(conn, uid: int, kind: str, *, job_id: int | None = None, is_admin: bool = False,
-          now: datetime | None = None) -> int | None:
-    """Take the coins for one AI action before it runs. Returns the ledger id to pass to refund() if the action
-    fails, or None when nothing was taken (admins, or an action that costs 0). Raises NotEnoughCoins."""
+          now: datetime | None = None, units: int = 1) -> int | None:
+    """Take the coins for one AI action before it runs (`units` of it: 3 form answers cost 3x the rate).
+    Returns the ledger id to pass to refund() if the action fails, or None when nothing was taken (admins, or an
+    action that costs 0). Raises NotEnoughCoins."""
     if kind not in DEFAULT_RATES:
         raise ValueError(kind)
+    if units < 1:
+        raise ValueError(units)
     if is_admin:
         return None
-    need = rate(conn, kind)
+    need = rate(conn, kind) * units
     if need <= 0:
         return None
     now = _now(now)
@@ -308,7 +318,7 @@ def spend(conn, uid: int, kind: str, *, job_id: int | None = None, is_admin: boo
                             "AND expires_at > ? ORDER BY expires_at, id", (uid, _iso(now))).fetchall()
         have = sum(r["remaining"] for r in rows)
         if have < need:
-            raise NotEnoughCoins(kind, need, have)
+            raise NotEnoughCoins(kind, need, have, units)
         taken, left = [], need
         for r in rows:
             n = min(left, r["remaining"])

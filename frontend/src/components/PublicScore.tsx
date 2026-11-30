@@ -126,6 +126,13 @@ export function PublicScore() {
             <Lock className="h-3.5 w-3.5" /> Free. Your resume is read, scored and not saved.
           </span>
         </div>
+        <p className="mt-3 text-xs text-muted">
+          Want to build or reformat your resume first?{" "}
+          <Link href="/resume-builder" className="font-medium text-foreground underline underline-offset-2">
+            Try the free Resume Builder
+          </Link>
+          .
+        </p>
       </Card>
 
       {result && (

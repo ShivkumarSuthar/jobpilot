@@ -25,7 +25,6 @@ class FakeResp:
 
 @pytest.fixture()
 def conn(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     return db.connect()
 
 
@@ -43,7 +42,7 @@ def test_plan_reports_missing_keys():
 
 
 def test_plan_uses_keys_and_caps_paid_queries():
-    queries, notes = plan(cfg(jooble=True), SourceKeys("id", "key", "jk", "jsk"))
+    queries, notes = plan(cfg(jooble=True), SourceKeys("id", "key", "jk", "jsk", "affid", "https://applyalter.in"))
     by_source = {}
     for q in queries:
         by_source.setdefault(q.source, []).append(q)
@@ -51,7 +50,9 @@ def test_plan_uses_keys_and_caps_paid_queries():
     assert len(by_source["jsearch"]) == sources.JSEARCH_MAX_QUERIES
     assert all(q.ttl_hours == 24 for q in by_source["jsearch"])
     assert len(by_source["adzuna"]) == 9 and len(by_source["jooble"]) == 9  # 3 keywords x 3 cities
-    assert "greenhouse:stripe" in {q.key for q in queries}
+    assert len(by_source["careerjet"]) == 9
+    # ApplyAlter's own company list is read by the shared catalog (agent/catalog.py), not per user.
+    assert not any(q.key.endswith(":stripe") for q in queries)
 
 
 def test_plan_no_remote_boards_when_remote_off():
@@ -65,7 +66,8 @@ def test_plan_company_lists_dedupe_and_reject_bad_slugs():
     c = cfg(company_list=False, greenhouse_companies=["Stripe", "stripe", "../etc", "acme"])
     queries, _ = plan(c, SourceKeys())
     gh = [q.key for q in queries if q.source == "greenhouse"]
-    assert gh == ["greenhouse:stripe", "greenhouse:acme"]
+    # the same cache key as the catalog's read of the company, so one read serves both
+    assert gh == ["catalog:greenhouse:stripe", "catalog:greenhouse:acme"]
 
 
 # ------------------------------------------------------------------ job pool
@@ -238,7 +240,6 @@ def test_sources_status_lists_every_source_with_links(tmp_path, monkeypatch):
     from agent import api, db, platform_settings, security
     from agent.sources import Job as J
 
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
     monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)
     c = TestClient(api.app)

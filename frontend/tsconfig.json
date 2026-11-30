@@ -32,11 +32,13 @@
     "**/*.ts",
     "**/*.tsx",
     ".next-audit/types/**/*.ts",
+    ".next-buildcheck/types/**/*.ts",
     ".next-preview/types/**/*.ts",
+    ".next-shot/types/**/*.ts",
     ".next-vercelcheck/types/**/*.ts",
     ".next/types/**/*.ts",
     "next-env.d.ts",
-    ".next-buildcheck/types/**/*.ts"
+    ".next-pay/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

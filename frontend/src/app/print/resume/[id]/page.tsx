@@ -2,7 +2,7 @@
 
 import { Download, Loader2 } from "lucide-react";
 import { use, useEffect, useState } from "react";
-import { ResumeDocument, type ResumeTemplate } from "@/components/ResumeDocument";
+import { RESUME_TEMPLATES, ResumeDocument, type ResumeTemplate } from "@/components/ResumeDocument";
 import { api } from "@/lib/api";
 import type { TailoredResume } from "@/lib/types";
 
@@ -15,7 +15,7 @@ export default function PrintResumePage({ params }: { params: Promise<{ id: stri
 
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("template");
-    if (t === "compact" || t === "skills" || t === "classic") setTemplate(t);
+    if (t === "compact" || t === "modern" || t === "classic" || t === "skills") setTemplate(t);
     api
       .job(Number(id))
       .then((j) => {
@@ -40,9 +40,11 @@ export default function PrintResumePage({ params }: { params: Promise<{ id: stri
               aria-label="Resume layout"
               className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium"
             >
-              <option value="classic">Classic layout</option>
-              <option value="compact">Compact 1-page</option>
-              <option value="skills">Skills-first</option>
+              {RESUME_TEMPLATES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
             </select>
             <button
               onClick={() => window.print()}

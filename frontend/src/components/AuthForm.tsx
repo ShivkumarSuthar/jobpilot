@@ -7,7 +7,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, setAccount } from "@/lib/api";
 import { Button, ErrorBox } from "./ui";
 import { resetUserCache } from "@/components/Nav";
-import { ThemeToggleButton } from "./ThemeControl";
+import { PublicHeader } from "./PublicHeader";
+import { SiteFooter } from "./SiteFooter";
 
 const FEATURES = [
   { icon: Sparkles, title: "Fresh jobs every morning", body: "From job portals, LinkedIn and company career pages, with scam and ghost jobs flagged." },
@@ -45,53 +46,41 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   }
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-2">
-      {/* brand panel */}
-      {/* Always black with white text (in light and dark mode), so its white text stays readable. */}
-      <div className="relative hidden overflow-hidden border-r border-border bg-neutral-950 p-12 text-white lg:flex lg:flex-col">
-        <div className="relative flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 backdrop-blur">
-            <Sparkles className="h-5 w-5" />
-          </span>
-          <span className="text-lg font-semibold tracking-tight">ApplyAlter</span>
-        </div>
-        <div className="relative mt-auto mb-auto max-w-md">
-          <h2 className="text-4xl leading-tight font-semibold tracking-tight">Get shortlisted, not just applied.</h2>
-          <p className="mt-4 text-white/80">
-            Your job-hunting agent finds the right jobs, tailors your resume, finds who to contact and reminds you to
-            follow up. 30 minutes a day instead of hours of scrolling.
-          </p>
-          <ul className="mt-10 space-y-5">
-            {FEATURES.map(({ icon: Icon, title, body }) => (
-              <li key={title} className="flex gap-4">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
-                  <Icon className="h-5 w-5" />
-                </span>
-                <span>
-                  <span className="block font-medium">{title}</span>
-                  <span className="block text-sm text-white/75">{body}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <p className="relative flex items-center gap-2 text-xs text-white/70">
-          <ShieldCheck className="h-4 w-4" /> Your data stays private. Delete it any time.
-        </p>
-      </div>
-
-      {/* form */}
-      <div className="relative flex items-center justify-center px-5 py-12">
-        <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
-          <ThemeToggleButton variant="pill" />
-        </div>
-        <div className="w-full max-w-sm">
-          <div className="mb-8 flex items-center gap-2.5 lg:hidden">
-            <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white">
-              <Sparkles className="h-[18px] w-[18px]" />
-            </span>
-            <span className="text-lg font-semibold">ApplyAlter</span>
+    <div className="flex min-h-screen flex-col">
+      <PublicHeader active="auth" />
+      <main className="mx-auto flex w-full max-w-6xl flex-1 items-center px-5 py-8 sm:py-12">
+        <div className="grid w-full overflow-hidden rounded-2xl border border-border bg-surface shadow-sm lg:grid-cols-2">
+          {/* brand panel */}
+          {/* Always black with white text (in light and dark mode), so its white text stays readable. */}
+          <div className="relative hidden flex-col justify-between overflow-hidden border-r border-border bg-neutral-950 p-10 text-white lg:flex xl:p-12">
+            <div className="relative my-auto max-w-md">
+              <h2 className="text-3xl leading-tight font-semibold tracking-tight xl:text-4xl">Get shortlisted, not just applied.</h2>
+              <p className="mt-4 text-white/80">
+                Your job-hunting agent finds the right jobs, tailors your resume, finds who to contact and reminds you to
+                follow up. 30 minutes a day instead of hours of scrolling.
+              </p>
+              <ul className="mt-8 space-y-5">
+                {FEATURES.map(({ icon: Icon, title, body }) => (
+                  <li key={title} className="flex gap-4">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <span>
+                      <span className="block font-medium">{title}</span>
+                      <span className="block text-sm text-white/75">{body}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <p className="relative mt-8 flex items-center gap-2 text-xs text-white/70">
+              <ShieldCheck className="h-4 w-4" /> Your data stays private. Delete it any time.
+            </p>
           </div>
+
+          {/* form */}
+          <div className="flex items-center justify-center px-5 py-10 sm:px-10 sm:py-12">
+            <div className="w-full max-w-sm">
 
           <h1 className="text-2xl font-semibold tracking-tight">{isSignup ? "Create your account" : "Welcome back"}</h1>
           <p className="mt-1.5 text-sm text-muted">
@@ -147,13 +136,13 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               {isSignup ? "Create account" : "Log in"}
             </Button>
             {isSignup && (
-              <p className="text-center text-xs leading-relaxed text-muted">
-                By creating an account you agree to the{" "}
-                <Link href="/terms" className="font-medium text-foreground underline">
+              <p className="text-center text-xs leading-relaxed text-balance text-muted">
+                By creating an account, you agree to our{" "}
+                <Link href="/terms" className="font-medium whitespace-nowrap text-foreground underline underline-offset-2">
                   Terms of Use
                 </Link>{" "}
                 and{" "}
-                <Link href="/privacy" className="font-medium text-foreground underline">
+                <Link href="/privacy" className="font-medium whitespace-nowrap text-foreground underline underline-offset-2">
                   Privacy Policy
                 </Link>
                 .
@@ -172,25 +161,11 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               {isSignup ? "Log in" : "Create an account"}
             </Link>
           </p>
-          <p className="mt-8 text-center text-xs text-muted">
-            <Link href="/privacy" className="hover:underline">
-              Privacy
-            </Link>{" "}
-            ·{" "}
-            <Link href="/terms" className="hover:underline">
-              Terms
-            </Link>{" "}
-            ·{" "}
-            <Link href="/refund-policy" className="hover:underline">
-              Refunds
-            </Link>{" "}
-            ·{" "}
-            <Link href="/contact" className="hover:underline">
-              Contact
-            </Link>
-          </p>
+            </div>
+          </div>
         </div>
-      </div>
+      </main>
+      <SiteFooter />
     </div>
   );
 }
@@ -288,21 +263,16 @@ export function Field({ label, aside, children }: { label: string; aside?: React
 
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
   return (
-    <div className="relative flex min-h-screen items-center justify-center px-5 py-12">
-      <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
-        <ThemeToggleButton variant="pill" />
-      </div>
-      <div className="w-full max-w-sm">
-        <Link href="/login" className="mb-8 flex items-center gap-2.5">
-          <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white">
-            <Sparkles className="h-[18px] w-[18px]" />
-          </span>
-          <span className="text-lg font-semibold">ApplyAlter</span>
-        </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        {subtitle && <p className="mt-1.5 text-sm text-muted">{subtitle}</p>}
-        <div className="mt-8">{children}</div>
-      </div>
+    <div className="flex min-h-screen flex-col">
+      <PublicHeader active="auth" />
+      <main className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center px-5 py-12 sm:py-16">
+        <div className="card w-full max-w-md p-6 sm:p-8">
+          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          {subtitle && <p className="mt-1.5 text-sm text-muted">{subtitle}</p>}
+          <div className="mt-8">{children}</div>
+        </div>
+      </main>
+      <SiteFooter />
     </div>
   );
 }

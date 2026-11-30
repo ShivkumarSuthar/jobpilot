@@ -1,34 +1,35 @@
-"""Storage: a SQLite file by default, Postgres when DATABASE_URL is set (see agent/pg.py).
-Every user-owned row carries user_id and every query filters on it."""
+"""Storage: Postgres (DATABASE_URL), the same database in development, tests and production.
+Every user-owned row carries user_id and every query filters on it.
+
+Queries are Postgres SQL with `?` (positional) or `:name` (named) placeholders; agent/pg.py passes them to
+psycopg as %s / %(name)s."""
 from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import threading
 from datetime import datetime
 
-from .paths import DATA_DIR
 from .sources import Job
 
-DB_PATH = DATA_DIR / "app.db"
-# postgresql://user:password@host/db: use Postgres instead of the SQLite file (hosts without a lasting disk).
+# postgresql://user:password@host/db. Required: development (docker-compose.dev.yml), tests and production.
 DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
-# Tests against Postgres: a new DB_PATH (each test sets one) means "start from an empty database".
-PG_RESET_PER_PATH = False
+# Tests only (tests/conftest.py): a name per test. Each new name starts on an empty database at its first connect.
+TEST_SCOPE: str | None = None
+
+NO_DATABASE_MSG = ("DATABASE_URL is not set. ApplyAlter runs on Postgres: set DATABASE_URL to the database "
+                   "(see DEPLOY.md). In development it defaults to the local one that `npm run db` starts.")
 
 
 def is_postgres() -> bool:
-    return bool(DATABASE_URL)
+    return True
 
 STATUSES = ["new", "shortlisted", "skipped", "applied", "interview", "rejected", "offer"]
 
 SCHEMA = """
-PRAGMA foreign_keys = ON;
-
 CREATE TABLE IF NOT EXISTS users (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    email         TEXT UNIQUE NOT NULL COLLATE NOCASE,
+    id            SERIAL PRIMARY KEY,
+    email         TEXT UNIQUE NOT NULL,              -- always stored lower-cased
     name          TEXT NOT NULL,
     password_hash TEXT NOT NULL,
     created_at    TEXT NOT NULL,
@@ -48,6 +49,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
     config_json     TEXT NOT NULL,
     resume_text     TEXT,
     resume_name     TEXT,
+    resume_json     TEXT,
+    resume_template TEXT NOT NULL DEFAULT 'classic',
     anthropic_key   TEXT,   -- unused: users can't add their own keys (always NULL)
     gemini_key      TEXT,   -- unused
     adzuna_app_id   TEXT,   -- unused
@@ -56,7 +59,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
 );
 
 CREATE TABLE IF NOT EXISTS jobs (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    id            SERIAL PRIMARY KEY,
     user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     job_key       TEXT NOT NULL,
     source        TEXT,
@@ -90,20 +93,20 @@ CREATE INDEX IF NOT EXISTS idx_jobs_user_status ON jobs(user_id, status);
 
 -- Resume market score history (agent/market.py): one row per new score.
 CREATE TABLE IF NOT EXISTS resume_scores (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    id          SERIAL PRIMARY KEY,
     user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     at          TEXT NOT NULL,
     total       INTEGER NOT NULL,
     parts       TEXT NOT NULL,
     resume_hash TEXT NOT NULL,
     role        TEXT,
-    years       REAL,
+    years       DOUBLE PRECISION,
     sample      INTEGER
 );
 
 -- Pro pass purchases (agent/billing.py).
 CREATE TABLE IF NOT EXISTS payments (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    id           SERIAL PRIMARY KEY,
     user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     order_id     TEXT NOT NULL UNIQUE,
     payment_id   TEXT,
@@ -118,9 +121,10 @@ CREATE TABLE IF NOT EXISTS payments (
     coins        INTEGER                 -- coin pack: the coins this order gives (fixed when the order is made)
 );
 
--- Paid (or admin-given) passes: plan + dates. See agent/plans.py.
+-- Old plan passes (before coins, see agent/coins.py). Kept so older payments and exports still read; only the
+-- one-time migration of the old Pro pass below (users.pro_until) adds rows.
 CREATE TABLE IF NOT EXISTS passes (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    id           SERIAL PRIMARY KEY,
     user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     plan         TEXT NOT NULL,
     starts_at    TEXT NOT NULL,
@@ -137,7 +141,7 @@ CREATE INDEX IF NOT EXISTS idx_passes_user ON passes(user_id, ends_at);
 
 -- What admins did (plans given, users disabled, settings changed...): who, what, to whom, when.
 CREATE TABLE IF NOT EXISTS admin_audit (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    id          SERIAL PRIMARY KEY,
     admin_id    INTEGER,
     admin_email TEXT,
     action      TEXT NOT NULL,
@@ -150,7 +154,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_time ON admin_audit(created_at);
 
 -- Add-on packs bought for one pass (extra AI scores, applications...).
 CREATE TABLE IF NOT EXISTS pass_packs (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    id           SERIAL PRIMARY KEY,
     user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     pass_id      INTEGER NOT NULL REFERENCES passes(id) ON DELETE CASCADE,
     pack         TEXT NOT NULL,
@@ -162,7 +166,7 @@ CREATE TABLE IF NOT EXISTS pass_packs (
 -- Coins (agent/coins.py). A lot is one batch of coins with its own expiry: the signup gift, a purchase, an
 -- admin gift. Spending takes from the lot that expires first.
 CREATE TABLE IF NOT EXISTS coin_lots (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    id           SERIAL PRIMARY KEY,
     user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     source       TEXT NOT NULL,          -- signup / purchase / admin
     coins        INTEGER NOT NULL,
@@ -178,7 +182,7 @@ CREATE INDEX IF NOT EXISTS idx_coin_lots_user ON coin_lots(user_id, expires_at);
 -- Every coin movement, for the Account page: + added (signup, purchase, admin, refund of a failed AI call),
 -- - spent (one row per AI action) or revoked (a refunded purchase).
 CREATE TABLE IF NOT EXISTS coin_ledger (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    id           SERIAL PRIMARY KEY,
     user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     delta        INTEGER NOT NULL,
     kind         TEXT NOT NULL,          -- signup / purchase / admin / refund / revoked / an AI action (score, resume...)
@@ -192,7 +196,7 @@ CREATE INDEX IF NOT EXISTS idx_coin_ledger_user ON coin_ledger(user_id, id);
 
 -- Job-alert emails received at a user's forwarding address (agent/alerts.py): last few, for the setup screen.
 CREATE TABLE IF NOT EXISTS alert_inbox (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    id           SERIAL PRIMARY KEY,
     user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     received_at  TEXT NOT NULL,
     subject      TEXT,
@@ -218,7 +222,7 @@ CREATE TABLE IF NOT EXISTS app_errors (
 
 -- Jobs the admin posts for users (found on LinkedIn, Naukri, groups... anywhere ApplyAlter doesn't fetch).
 CREATE TABLE IF NOT EXISTS curated_jobs (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    id          SERIAL PRIMARY KEY,
     title       TEXT NOT NULL,
     company     TEXT NOT NULL,
     location    TEXT,
@@ -248,9 +252,82 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value TEXT
 );
 
+-- Companies whose career boards ApplyAlter reads every day for all users (agent/catalog.py): a hiring system
+-- (greenhouse, lever, ashby, recruitee, smartrecruiters, workable) with the company's board id, or "careers"
+-- with the address of the company's own careers page.
+CREATE TABLE IF NOT EXISTS company_catalog (
+    id              SERIAL PRIMARY KEY,
+    name            TEXT NOT NULL,
+    system          TEXT NOT NULL,
+    ident           TEXT NOT NULL,
+    active          INTEGER NOT NULL DEFAULT 1,
+    added_by        INTEGER,                 -- the admin who added it; NULL = came with ApplyAlter
+    created_at      TEXT NOT NULL,
+    last_fetched_at TEXT,
+    last_jobs       INTEGER,                 -- jobs on the board at the last read
+    last_india_jobs INTEGER,                 -- of those, in India or remote
+    last_error      TEXT,
+    UNIQUE (system, ident)
+);
+
+-- What the extension fills into job application forms (agent/apply.py): one JSON object per user.
+CREATE TABLE IF NOT EXISTS apply_profiles (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    data       TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    remember_answers INTEGER NOT NULL DEFAULT 1   -- save answers the user gives on forms, to fill them next time
+);
+
+-- Answers the user gave to application-form questions (agent/apply.py), filled again when the same question comes
+-- up. company = '' for answers that fit any job; a company name for answers that mention that company.
+CREATE TABLE IF NOT EXISTS saved_answers (
+    id           SERIAL PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    question     TEXT NOT NULL,
+    question_key TEXT NOT NULL,          -- normalised question, for matching
+    answer       TEXT NOT NULL,
+    kind         TEXT NOT NULL DEFAULT 'text',   -- text / textarea / select / radio / checkbox
+    company      TEXT NOT NULL DEFAULT '',
+    uses         INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    UNIQUE (user_id, question_key, company)
+);
+
+-- Each time the extension filled an application form: which resume went into it (the exact content, so the
+-- user can see and download what they sent), on which site, and whether the form was submitted.
+CREATE TABLE IF NOT EXISTS applications (
+    id            SERIAL PRIMARY KEY,
+    user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    job_id        INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    resume_kind   TEXT NOT NULL,          -- tailored / master
+    resume_json   TEXT NOT NULL,          -- tailored: the resume JSON; master: {"name", "text"}
+    file_name     TEXT NOT NULL,
+    page_url      TEXT,
+    site          TEXT,
+    fields_filled INTEGER NOT NULL DEFAULT 0,
+    resume_attached INTEGER NOT NULL DEFAULT 0,
+    cover_letter  TEXT,                   -- the cover letter that went in (text), if one did
+    cover_letter_attached INTEGER NOT NULL DEFAULT 0,
+    from_memory   INTEGER NOT NULL DEFAULT 0,   -- answers filled from saved answers
+    by_ai         INTEGER NOT NULL DEFAULT 0,   -- answers written by AI
+    filled_at     TEXT NOT NULL,
+    submitted_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_applications_job ON applications(user_id, job_id);
+
+-- Each user's latest agent run (agent/runs.py): what the dashboard shows, kept across server restarts.
+-- While a run is going, updated_at is refreshed every few seconds; a "running" row that stops being refreshed
+-- belonged to a server process that died (restart, redeploy, a free host going to sleep).
+CREATE TABLE IF NOT EXISTS run_state (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    state      TEXT NOT NULL,        -- JSON snapshot (runs.RunState.snapshot)
+    updated_at TEXT NOT NULL
+);
+
 -- One row per agent run or application kit, for limits and cost reporting.
 CREATE TABLE IF NOT EXISTS usage (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    id            SERIAL PRIMARY KEY,
     user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     kind          TEXT NOT NULL,        -- 'run' | 'kit'
     billing       TEXT NOT NULL,        -- 'platform' | 'own' | 'none'
@@ -259,7 +336,7 @@ CREATE TABLE IF NOT EXISTS usage (
     calls         INTEGER DEFAULT 0,
     input_tokens  INTEGER DEFAULT 0,
     output_tokens INTEGER DEFAULT 0,
-    cost_usd      REAL DEFAULT 0,
+    cost_usd      DOUBLE PRECISION DEFAULT 0,
     created_at    TEXT NOT NULL,
     job_id        INTEGER               -- the job an AI document / score was for (plan counting)
 );
@@ -316,60 +393,79 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-_READY: set[str] = set()      # database files whose schema/migrations already ran in this process
+_READY: set[str] = set()      # databases whose schema/migrations already ran in this process
+_RESET: set[str] = set()      # tests: databases already emptied (an "old database" test builds its tables first)
 _READY_LOCK = threading.Lock()
 
 
-def connect() -> sqlite3.Connection:
-    """A connection per request. Creating tables and checking migrations is done once per database file per
-    process (it used to run on every request: ~8 ms each, most of a fast request's time)."""
-    if DATABASE_URL:
-        return _connect_postgres()
-    if str(DB_PATH) not in _READY:
-        DB_PATH.parent.mkdir(parents=True, exist_ok=True)  # before connect: SQLite won't create the folder
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")    # per connection in SQLite (ON DELETE CASCADE needs it)
-    conn.execute("PRAGMA synchronous = NORMAL")  # safe with WAL, much faster commits
-    key = str(DB_PATH)
-    if key not in _READY:
-        with _READY_LOCK:
-            if key not in _READY:
-                DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-                conn.execute("PRAGMA journal_mode=WAL")  # stored in the file: once is enough
-                conn.executescript(SCHEMA)
-                _migrate(conn)
-                _READY.add(key)
-    return conn
+def scope() -> str:
+    """Which database is in use: "app", or one per test (caches keyed on the database use this)."""
+    return f"test:{TEST_SCOPE}" if TEST_SCOPE else "app"
 
 
-def _connect_postgres():
+def columns(conn, table: str) -> set[str]:
+    """The table's column names (empty if it doesn't exist yet), for migrations."""
+    return {r[0] for r in conn.execute("SELECT column_name FROM information_schema.columns "
+                                       "WHERE table_schema = current_schema() AND table_name = ?", (table,))}
+
+
+def connect():
+    """A pooled Postgres connection (agent/pg.py). Creating tables and checking migrations is done once per
+    database per process (it used to run on every request: most of a fast request's time)."""
+    if not DATABASE_URL:
+        raise RuntimeError(NO_DATABASE_MSG)
     from . import pg
 
-    conn = pg.connect(DATABASE_URL)
-    key = f"pg:{DB_PATH}" if PG_RESET_PER_PATH else "pg"
+    key = scope()
     if key not in _READY:
         with _READY_LOCK:
             if key not in _READY:
-                if PG_RESET_PER_PATH:
+                if TEST_SCOPE and key not in _RESET:  # tests: empty first (it ends every other session)
                     pg.reset_schema(DATABASE_URL)
+                    _RESET.add(key)
+                conn = pg.connect(DATABASE_URL)
                 conn.executescript(pg.schema_sql(SCHEMA))
                 _migrate(conn)
                 _READY.add(key)
-    return conn
+                return conn
+    return pg.connect(DATABASE_URL)
+
+
+def start_empty() -> None:
+    """Tests: empty the database now, so a test can create old-style tables before the app's first connect
+    (which then upgrades them, as on a real server)."""
+    from . import pg
+
+    key = scope()
+    with _READY_LOCK:
+        pg.reset_schema(DATABASE_URL)
+        _RESET.add(key)
+        _READY.discard(key)
 
 
 def reset_ready() -> None:
-    """Run schema setup again on the next connect (after restoring a backup over the file, or in tests)."""
+    """Run schema setup again on the next connect (after a restore, or in tests)."""
     with _READY_LOCK:
         _READY.clear()
 
 
 def _migrate(conn) -> None:
     """Add columns introduced after a database was first created."""
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(user_settings)")}
+    acols = columns(conn, "applications")
+    for col, decl in (("cover_letter", "TEXT"), ("cover_letter_attached", "INTEGER NOT NULL DEFAULT 0"),
+                      ("from_memory", "INTEGER NOT NULL DEFAULT 0"), ("by_ai", "INTEGER NOT NULL DEFAULT 0")):
+        if acols and col not in acols:
+            conn.execute(f"ALTER TABLE applications ADD COLUMN {col} {decl}")
+    pcols = columns(conn, "apply_profiles")
+    if pcols and "remember_answers" not in pcols:
+        conn.execute("ALTER TABLE apply_profiles ADD COLUMN remember_answers INTEGER NOT NULL DEFAULT 1")
+    cols = columns(conn, "user_settings")
     if "gemini_key" not in cols:
         conn.execute("ALTER TABLE user_settings ADD COLUMN gemini_key TEXT")
+    if cols and "resume_json" not in cols:
+        conn.execute("ALTER TABLE user_settings ADD COLUMN resume_json TEXT")
+    if cols and "resume_template" not in cols:
+        conn.execute("ALTER TABLE user_settings ADD COLUMN resume_template TEXT NOT NULL DEFAULT 'classic'")
     # Users can no longer bring their own API keys (only the admin's platform keys are used), so keys saved
     # before that change are wiped: an unused secret should not sit in the database or in backups.
     key_cols = [c for c in ("anthropic_key", "gemini_key", "adzuna_app_id", "adzuna_app_key")
@@ -377,7 +473,7 @@ def _migrate(conn) -> None:
     if cols:
         conn.execute(f"UPDATE user_settings SET {', '.join(f'{c} = NULL' for c in key_cols)} "
                      f"WHERE {' OR '.join(f'{c} IS NOT NULL' for c in key_cols)}")
-    jcols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
+    jcols = columns(conn, "jobs")
     for col in ("tailored_resume", "cover_letter", "hr_email", "interview_prep", "mock_history", "ai_flags"):
         if jcols and col not in jcols:
             conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")
@@ -396,8 +492,8 @@ def _migrate(conn) -> None:
         conn.execute("UPDATE jobs SET interview_at = status_at WHERE status IN ('interview','offer')")
         conn.execute("UPDATE jobs SET offer_at = status_at WHERE status = 'offer'")
         conn.execute("UPDATE jobs SET rejected_at = status_at WHERE status = 'rejected'")
-    pcols = {r[1] for r in conn.execute("PRAGMA table_info(job_pool)")}
-    for col, ddl in (("skills", "TEXT"), ("exp_min", "REAL"), ("exp_max", "REAL"), ("tagged", "INTEGER NOT NULL DEFAULT 0")):
+    pcols = columns(conn, "job_pool")
+    for col, ddl in (("skills", "TEXT"), ("exp_min", "DOUBLE PRECISION"), ("exp_max", "DOUBLE PRECISION"), ("tagged", "INTEGER NOT NULL DEFAULT 0")):
         if pcols and col not in pcols:  # resume market score (agent/market.py)
             conn.execute(f"ALTER TABLE job_pool ADD COLUMN {col} {ddl}")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_tagged ON job_pool(tagged)")
@@ -405,7 +501,7 @@ def _migrate(conn) -> None:
         conn.execute("ALTER TABLE job_pool ADD COLUMN first_seen TEXT")
         conn.execute("UPDATE job_pool SET first_seen = fetched_at")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_company ON job_pool(company)")
-    ucols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+    ucols = columns(conn, "users")
     for col, ddl in (("role", "TEXT NOT NULL DEFAULT 'user'"), ("disabled", "INTEGER NOT NULL DEFAULT 0"),
                      ("run_limit", "INTEGER"), ("kit_limit", "INTEGER"),
                      ("email_verified", "INTEGER NOT NULL DEFAULT 0"),
@@ -419,19 +515,19 @@ def _migrate(conn) -> None:
                 conn.execute("UPDATE users SET email_verified = 1")
             if col == "plan_chosen":  # anyone who already paid has chosen; the rest pick once at next visit
                 conn.execute("UPDATE users SET plan_chosen = 1 WHERE id IN (SELECT user_id FROM passes)")
-    gcols = {r[1] for r in conn.execute("PRAGMA table_info(usage)")}
+    gcols = columns(conn, "usage")
     if gcols and "job_id" not in gcols:
         conn.execute("ALTER TABLE usage ADD COLUMN job_id INTEGER")
-    paycols = {r[1] for r in conn.execute("PRAGMA table_info(payments)")}
+    paycols = columns(conn, "payments")
     for col in ("item", "replaces_pass", "pass_id", "coins"):
         if paycols and col not in paycols:
             conn.execute(f"ALTER TABLE payments ADD COLUMN {col} {'TEXT' if col == 'item' else 'INTEGER'}")
-    passcols = {r[1] for r in conn.execute("PRAGMA table_info(passes)")}
+    passcols = columns(conn, "passes")
     for col in ("reminded_soon_at", "reminded_end_at"):
         if passcols and col not in passcols:
             conn.execute(f"ALTER TABLE passes ADD COLUMN {col} TEXT")
     # The old single "Pro pass" (users.pro_until) becomes a Max 30 days pass until the same date, once.
-    if ucols and "pro_until" in {r[1] for r in conn.execute("PRAGMA table_info(users)")}:
+    if ucols and "pro_until" in columns(conn, "users"):
         now = _now()
         for r in conn.execute("SELECT id, pro_until FROM users WHERE pro_until > ? AND id NOT IN "
                               "(SELECT user_id FROM passes)", (now,)).fetchall():
@@ -503,7 +599,7 @@ def settings(conn, user_id: int):
 
 
 def update_settings(conn, user_id: int, **fields) -> None:
-    allowed = {"config_json", "resume_text", "resume_name"}
+    allowed = {"config_json", "resume_text", "resume_name", "resume_json", "resume_template"}
     bad = set(fields) - allowed
     if bad:
         raise ValueError(f"Unknown settings fields: {bad}")
@@ -535,10 +631,10 @@ def job_fingerprints(conn, user_id: int):
 
 def insert_job(conn, user_id: int, job: Job, matched: list[str]) -> int:
     cur = conn.execute(
-        """INSERT OR IGNORE INTO jobs
+        """INSERT INTO jobs
            (user_id, job_key, source, title, company, location, url, description,
             salary, posted, fetched_at, skill_matches)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
         (user_id, job.key, job.source, job.title, job.company, job.location, job.url,
          job.description, job.salary, job.posted, _now(), json.dumps(matched)),
     )
@@ -619,12 +715,8 @@ def set_status(conn, user_id: int, job_id: int, status: str, note: str = ""):
         parts.append("followup_count = 0")
     if "applied_at" in set_cols:
         # What the application went out with, frozen now so later edits don't rewrite history.
-        if is_postgres():
-            parts.append("""apply_meta = COALESCE(apply_meta, json_build_object(
-                'tailored', (tailored_resume IS NOT NULL)::int, 'email', (hr_email IS NOT NULL)::int)::text)""")
-        else:
-            parts.append("""apply_meta = COALESCE(apply_meta, json_object(
-                'tailored', tailored_resume IS NOT NULL, 'email', hr_email IS NOT NULL))""")
+        parts.append("""apply_meta = COALESCE(apply_meta, json_build_object(
+            'tailored', (tailored_resume IS NOT NULL)::int, 'email', (hr_email IS NOT NULL)::int)::text)""")
     extra = (", " + ", ".join(parts)) if parts else ""
     conn.execute(
         f"""UPDATE jobs SET status = :status, status_at = :now, notes = COALESCE(notes,'') || :note{extra}
@@ -786,7 +878,7 @@ def use_auth_token(conn, token_hash: str, purpose: str) -> int | None:
 # ================================================================== daily job
 def claim_daily(conn, key: str, day: str) -> bool:
     """True for exactly one caller per day, even with several server processes."""
-    conn.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)", (key, json.dumps("")))
+    conn.execute("INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT DO NOTHING", (key, json.dumps("")))
     cur = conn.execute("UPDATE app_settings SET value = ? WHERE key = ? AND value != ?",
                        (json.dumps(day), key, json.dumps(day)))
     conn.commit()

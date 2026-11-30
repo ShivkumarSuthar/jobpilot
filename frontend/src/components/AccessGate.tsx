@@ -2,7 +2,7 @@
 
 import { MailCheck } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, SWITCHED_KEY } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { primeUserCache, resetUserCache } from "./Nav";
@@ -24,7 +24,7 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
   }, [adminMode, userPage, router]);
 
   const toast = useToast();
-  async function load() {
+  const load = useCallback(async () => {
     resetUserCache();
     const u = await api.me();
     primeUserCache(u);
@@ -37,11 +37,11 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
     } catch {
       /* no storage: no notice */
     }
-  }
+  }, [toast]);
 
   useEffect(() => {
     load().catch(() => { }); // 401 redirects to login inside api
-  }, []);
+  }, [load]);
 
   if (!user) return <div className="min-h-screen" />;
   if (user.next_step === "verify_email") return <VerifyStep user={user} onDone={load} />;

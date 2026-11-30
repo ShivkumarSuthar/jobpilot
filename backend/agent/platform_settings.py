@@ -93,6 +93,7 @@ KEY_ENV = {
     "adzuna_app_key": "PLATFORM_ADZUNA_APP_KEY",
     "jooble_key": "PLATFORM_JOOBLE_API_KEY",
     "jsearch_key": "PLATFORM_JSEARCH_API_KEY",
+    "careerjet_affid": "PLATFORM_CAREERJET_AFFID",          # Careerjet affiliate ID (free, careerjet.co.in/partners)
     "serper_key": "PLATFORM_SERPER_API_KEY",
     "razorpay_key_id": "PLATFORM_RAZORPAY_KEY_ID",          # payments (plans and packs)
     "razorpay_key_secret": "PLATFORM_RAZORPAY_KEY_SECRET",

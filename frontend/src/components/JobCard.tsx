@@ -4,6 +4,7 @@ import { ArrowUpRight, Bookmark, Check, Clock, Eye, MapPin, ThumbsDown, Wallet, 
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
+import { useTask } from "@/lib/tasks";
 import type { Job, JobStatus } from "@/lib/types";
 import { useToast } from "./Toast";
 import { TrustBadge } from "./Trust";
@@ -31,19 +32,25 @@ function IconBtn({ label, onClick, active, busy, children }: { label: string; on
 
 /* The job has no AI score yet: offer to get one (an empty ring looked broken). Costs coins (shown on hover). */
 function GetScore({ job, onChange, small = false }: { job: Job; onChange?: (job: Job) => void; small?: boolean }) {
-  const [busy, setBusy] = useState(false);
   const toast = useToast();
-  async function score() {
-    setBusy(true);
-    try {
-      onChange?.(await api.scoreJob(job.id));
-      toast("Scored against your resume");
-    } catch (e) {
-      // not enough coins opens the coins popup (api.ts); other problems say why
-      if (!(e instanceof Error && "status" in e && (e as { status: number }).status === 402)) toast(e instanceof Error ? e.message : "Couldn't score", "error");
-    } finally {
-      setBusy(false);
-    }
+  // A background task (lib/tasks.ts): keeps going if the user leaves the list, never charged twice.
+  const task = useTask<Job>(`job:${job.id}:score`, {
+    onDone: (j, late) => {
+      onChange?.(j);
+      if (!late) toast("Scored against your resume");
+    },
+    // not enough coins opens the coins popup (api.ts); other problems say why
+    onError: (message, status) => {
+      if (status !== 402) toast(message, "error");
+    },
+  });
+  const busy = task.running;
+  function score() {
+    task.run(() => api.scoreJob(job.id), {
+      label: "AI match score",
+      doneMessage: `AI match score for ${job.title} is ready`,
+      href: `/jobs/${job.id}`,
+    });
   }
   return (
     <button

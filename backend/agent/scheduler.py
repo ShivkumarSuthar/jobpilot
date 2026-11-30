@@ -153,6 +153,13 @@ def run_pass(force: bool = False) -> PassReport | None:
     report = PassReport(started_at=datetime.now().isoformat(timespec="seconds"))
     lock = threading.Lock()
     try:
+        # First refresh the shared company catalog, so every user's run below finds today's openings.
+        from . import catalog
+        if catalog.AUTO_SWEEP:
+            try:
+                catalog.sweep()
+            except Exception:  # noqa: BLE001 - users still get every other source
+                log.exception("Catalog sweep failed")
         conn = db.connect()
         try:
             users = eligible_users(conn)

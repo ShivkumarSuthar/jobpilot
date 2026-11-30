@@ -1,4 +1,9 @@
-"""Job sources. Free public APIs plus two optional keyed aggregators - no scraping of LinkedIn/Naukri.
+"""Job sources. Free public APIs plus optional keyed aggregators - no scraping of LinkedIn/Naukri.
+
+Never read: sites whose terms forbid it or that block automated clients (LinkedIn, Naukri, Indeed, Foundit,
+Glassdoor, Instahyre, Cutshort, Wellfound, Internshala, Apna...). Workday career sites rate-limit automated
+clients (HTTP 429 from their CDN after a few requests), so they aren't read either. We always identify ourselves
+(HEADERS) and never disguise the client.
 
 Each source is split into small *queries* (one keyword, one city, one company board...).
 `plan()` turns a user's settings into queries; `jobpool.collect()` runs them through a shared
@@ -7,10 +12,15 @@ Age filtering happens per user after the cache (see `too_old`).
 """
 from __future__ import annotations
 
+import hashlib
 import html
+import json
 import logging
 import re
 import threading
+import time
+from urllib.parse import urljoin, urlparse
+from urllib.robotparser import RobotFileParser
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -62,6 +72,12 @@ SOURCE_INFO: dict[str, dict] = {
     "jooble": {"name": "Jooble", "url": "https://in.jooble.org", "group": "city",
                "about": "Job aggregator. Off by default: for Indian city searches it rarely returns usable jobs.",
                "needs": "jooble"},
+    "careerjet": {"name": "Careerjet", "url": "https://www.careerjet.co.in", "group": "city",
+                  "about": "Job search engine for Indian cities, from company sites and job boards.",
+                  "needs": "careerjet"},
+    "hackernews": {"name": "Hacker News: Who is hiring", "url": "https://news.ycombinator.com/submitted?id=whoishiring",
+                   "group": "remote", "about": "The monthly hiring thread: startups posting roles in India or open "
+                                              "to remote work worldwide.", "needs": None},
 }
 BOARD_INFO: dict[str, dict] = {
     "greenhouse": {"name": "Greenhouse", "page": "https://job-boards.greenhouse.io/{}",
@@ -69,6 +85,10 @@ BOARD_INFO: dict[str, dict] = {
     "lever": {"name": "Lever", "page": "https://jobs.lever.co/{}", "example": "jobs.lever.co/cred -> cred"},
     "ashby": {"name": "Ashby", "page": "https://jobs.ashbyhq.com/{}", "example": "jobs.ashbyhq.com/notion -> notion"},
     "recruitee": {"name": "Recruitee", "page": "https://{}.recruitee.com", "example": "acme.recruitee.com -> acme"},
+    "smartrecruiters": {"name": "SmartRecruiters", "page": "https://careers.smartrecruiters.com/{}",
+                        "example": "careers.smartrecruiters.com/Freshworks -> Freshworks"},
+    "workable": {"name": "Workable", "page": "https://apply.workable.com/{}", "example": "apply.workable.com/acme -> acme"},
+    "careers": {"name": "Company careers page", "page": "{}", "example": "https://acme.com/careers"},
 }
 COMPANY_NAMES = {"cred": "CRED", "fampay": "FamPay", "hevodata": "Hevo Data", "mindtickle": "MindTickle",
                  "paytm": "Paytm", "openai": "OpenAI", "hackerrank": "HackerRank", "highradius": "HighRadius",
@@ -108,6 +128,8 @@ class SourceKeys:
     adzuna_app_key: str | None = None
     jooble_key: str | None = None
     jsearch_key: str | None = None
+    careerjet_affid: str | None = None
+    site_url: str | None = None  # Careerjet wants to know which site calls it (Referer)
 
 
 @dataclass
@@ -423,18 +445,318 @@ def fetch_recruitee(company: str) -> list[Job]:
     return out
 
 
+# ================================================================== more hiring systems (no key)
+SR_MAX_DETAILS = 150  # job pages read per SmartRecruiters company per day (one request each); India roles only
+
+
+def fetch_smartrecruiters(company: str) -> list[Job]:
+    """SmartRecruiters' public Posting API. Lists every posting, then reads the full ad of the ones in India
+    (the list has no description). `company` is the case-sensitive identifier, e.g. "Freshworks"."""
+    base = f"https://api.smartrecruiters.com/v1/companies/{company}/postings"
+    postings, offset = [], 0
+    while offset < 1000:
+        d = _get(base, params={"limit": 100, "offset": offset}).json()
+        page = d.get("content") or []
+        postings += page
+        offset += len(page)
+        if not page or offset >= int(d.get("totalFound") or 0):
+            break
+    out = []
+    for p in postings:
+        loc = p.get("location") or {}
+        if (loc.get("country") or "").lower() != "in":
+            continue
+        if len(out) >= SR_MAX_DETAILS:
+            break
+        det = _get(f"{base}/{p['id']}").json()
+        sec = (det.get("jobAd") or {}).get("sections") or {}
+        parts = [clean_html((sec.get(k) or {}).get("text"))
+                 for k in ("jobDescription", "qualifications", "additionalInformation", "companyDescription")]
+        place = loc.get("fullLocation") or ", ".join(x for x in (loc.get("city"), "India") if x)
+        out.append(Job(
+            source="smartrecruiters", source_id=f"{company}-{p['id']}", title=(p.get("name") or "").strip(),
+            company=(p.get("company") or {}).get("name") or company_name(company),
+            location=re.sub(r"(,\s*)+", ", ", place).strip(", "),
+            url=det.get("postingUrl") or f"https://jobs.smartrecruiters.com/{company}/{p['id']}",
+            description="\n\n".join(x for x in parts if x), posted=p.get("releasedDate", "") or "",
+            remote=bool(loc.get("remote")),
+        ))
+    return out
+
+
+def fetch_workable(company: str) -> list[Job]:
+    """Workable's public jobs widget for one company (apply.workable.com/<company>)."""
+    d = _get(f"https://apply.workable.com/api/v1/widget/accounts/{company}", params={"details": "true"}).json()
+    out = []
+    for j in d.get("jobs") or []:
+        loc = ", ".join(x for x in (j.get("city"), j.get("state"), j.get("country")) if x)
+        remote = bool(j.get("telecommuting"))
+        out.append(Job(
+            source="workable", source_id=f"{company}-{j.get('shortcode') or j.get('id')}", title=j.get("title", ""),
+            company=d.get("name") or company_name(company), location=loc or ("Remote" if remote else ""),
+            url=j.get("url") or j.get("shortlink") or j.get("application_url") or "",
+            description=clean_html(j.get("description")), posted=j.get("published_on") or j.get("created_at") or "",
+            remote=remote,
+        ))
+    return out
+
+
+# ================================================================== Hacker News "Who is hiring" (no key)
+INDIA_PLACES = re.compile(r"\b(india|bengaluru|bangalore|hyderabad|pune|mumbai|delhi|new delhi|ncr|gurgaon|gurugram|"
+                          r"noida|chennai|kolkata|ahmedabad|kochi|jaipur|indore|chandigarh|coimbatore)\b", re.I)
+REMOTE_ANYWHERE = re.compile(r"remote\s*[(:-]?\s*(worldwide|global|anywhere|international|any\s+timezone)|"
+                             r"\b(worldwide|anywhere in the world|fully remote,? global)\b", re.I)
+ROLE_WORDS = re.compile(r"engineer|developer|designer|manager|scientist|analyst|lead|architect|intern|sre|devops|"
+                        r"product|marketing|sales|recruiter|writer|researcher|consultant|specialist|head of|cto", re.I)
+
+
+def fetch_hn_hiring() -> list[Job]:
+    """The latest monthly "Ask HN: Who is hiring?" thread (HN's Algolia API). Only posts naming a place in India or
+    remote work open worldwide. A post's first line is "Company | Role | Location | ..."."""
+    hits = _get("https://hn.algolia.com/api/v1/search_by_date",
+                params={"tags": "story,author_whoishiring", "query": "Who is hiring"}).json().get("hits") or []
+    story = next((h for h in hits if (h.get("title") or "").lower().startswith("ask hn: who is hiring")), None)
+    if not story:
+        return []
+    item = _get(f"https://hn.algolia.com/api/v1/items/{story['objectID']}").json()
+    out = []
+    for c in item.get("children") or []:
+        plain = clean_html(c.get("text"))
+        first = plain.split("\n", 1)[0]
+        if "|" not in first:
+            continue
+        india, anywhere = INDIA_PLACES.search(first), REMOTE_ANYWHERE.search(first)
+        if not (india or anywhere):
+            continue
+        parts = [p.strip() for p in first.split("|") if p.strip()]
+        loc = next((p for p in parts[1:] if INDIA_PLACES.search(p) or re.search(r"remote", p, re.I)), "")
+        role = next((p for p in parts[1:] if p != loc and ROLE_WORDS.search(p)), "")
+        if not role:
+            continue
+        out.append(Job(
+            source="hackernews", source_id=str(c["id"]), title=role[:200], company=parts[0][:120],
+            location=loc[:200] or ("Remote (worldwide)" if anywhere else "India"),
+            url=f"https://news.ycombinator.com/item?id={c['id']}", description=plain,
+            posted=c.get("created_at") or "", remote=bool(re.search(r"remote", first, re.I)),
+        ))
+    return out
+
+
+# ================================================================== Careerjet (free affiliate ID)
+def fetch_careerjet(kw: str, loc: str, affid: str, site_url: str) -> list[Job]:
+    """Careerjet's public search API (affiliate ID from careerjet.co.in/partners). It refuses calls without a
+    Referer naming the calling site."""
+    r = _get("https://public.api.careerjet.net/search", headers={"Referer": site_url or "https://applyalter.in"},
+             params={"locale_code": "en_IN", "keywords": kw, "location": loc, "affid": affid, "pagesize": 99,
+                     "sort": "date", "user_ip": "127.0.0.1", "user_agent": HEADERS["User-Agent"]})
+    d = r.json()
+    if d.get("type") == "ERROR":
+        raise ValueError(f"Careerjet: {d.get('error')}")
+    out = []
+    for j in d.get("jobs") or []:
+        url = j.get("url") or ""
+        place = j.get("locations") or ""
+        out.append(Job(
+            source="careerjet", source_id=hashlib.sha1(url.encode()).hexdigest()[:20], title=clean_html(j.get("title")),
+            company=j.get("company") or "", location=place, url=url, description=clean_html(j.get("description")),
+            salary=j.get("salary") or "", posted=_careerjet_date(j.get("date") or ""),
+            remote="remote" in (place + " " + (j.get("title") or "")).lower(),
+        ))
+    return out
+
+
+def _careerjet_date(value: str) -> str:
+    try:
+        return parsedate_to_datetime(value).isoformat() if value else ""
+    except (TypeError, ValueError):
+        return ""
+
+
+# ================================================================== a company's own careers page (no key)
+CAREERS_MAX_PAGES = 40     # job pages read per careers page per day
+CAREERS_DELAY = 0.6        # seconds between requests to one site
+JOB_LINK = re.compile(r"/(jobs?|careers?|openings?|positions?|vacanc(y|ies)|roles?|opportunit(y|ies))/[^\s#?]*[\w-]{3,}",
+                      re.I)
+
+
+def _robots(url: str) -> RobotFileParser:
+    p = urlparse(url)
+    rp = RobotFileParser()
+    try:
+        r = requests.get(f"{p.scheme}://{p.netloc}/robots.txt", headers=HEADERS, timeout=TIMEOUT)
+        rp.parse(r.text.splitlines() if r.status_code == 200 else [])
+    except requests.RequestException:
+        rp.parse([])
+    return rp
+
+
+def _ld_blocks(page: str) -> list:
+    out = []
+    for raw in re.findall(r"<script[^>]+application/ld\+json[^>]*>(.*?)</script>", page, flags=re.S | re.I):
+        try:
+            out.append(json.loads(html.unescape(raw.strip())))
+        except ValueError:
+            continue
+    return out
+
+
+def _postings(node) -> list[dict]:
+    """Every schema.org JobPosting in a JSON-LD block (also inside @graph and ItemList)."""
+    found = []
+    if isinstance(node, list):
+        for n in node:
+            found += _postings(n)
+    elif isinstance(node, dict):
+        t = node.get("@type")
+        types = t if isinstance(t, list) else [t]
+        if "JobPosting" in types:
+            found.append(node)
+        for k in ("@graph", "itemListElement", "item", "mainEntity"):
+            if k in node:
+                found += _postings(node[k])
+    return found
+
+
+def _posting_place(p: dict) -> tuple[str, bool]:
+    locs = p.get("jobLocation") or []
+    locs = locs if isinstance(locs, list) else [locs]
+    places = []
+    for loc in locs:
+        a = (loc or {}).get("address") or {}
+        if isinstance(a, str):
+            places.append(a)
+            continue
+        country = a.get("addressCountry")
+        country = country.get("name") if isinstance(country, dict) else country
+        places.append(", ".join(str(x) for x in (a.get("addressLocality"), a.get("addressRegion"), country) if x))
+    remote = str(p.get("jobLocationType") or "").upper() == "TELECOMMUTE"
+    return "; ".join(x for x in places if x) or ("Remote" if remote else ""), remote
+
+
+def _posting_job(p: dict, page_url: str) -> Job | None:
+    title = clean_html(str(p.get("title") or ""))
+    if not title:
+        return None
+    org = p.get("hiringOrganization") or {}
+    org = org[0] if isinstance(org, list) and org else org
+    company = (org.get("name") if isinstance(org, dict) else str(org or "")) or urlparse(page_url).netloc
+    url = p.get("url") or page_url
+    place, remote = _posting_place(p)
+    sal = p.get("baseSalary") or {}
+    salary = ""
+    if isinstance(sal, dict):
+        v = sal.get("value") or {}
+        lo, hi = (v.get("minValue"), v.get("maxValue")) if isinstance(v, dict) else (v, None)
+        if lo or hi:
+            salary = f"{sal.get('currency', '')} {lo or ''}{' - ' + str(hi) if hi else ''}".strip()
+    host = urlparse(page_url).netloc.lower()
+    return Job(
+        source="careers", source_id=f"{host}-{hashlib.sha1(str(url).encode()).hexdigest()[:16]}", title=title,
+        company=str(company)[:120], location=place, url=str(url), description=clean_html(str(p.get("description") or "")),
+        salary=salary, posted=str(p.get("datePosted") or ""), remote=remote,
+    )
+
+
+def fetch_careers_page(url: str) -> list[Job]:
+    """Jobs from a company's own careers page, read from the schema.org JobPosting data careers sites publish for
+    Google's job search. Reads the page, and when it only lists jobs, up to CAREERS_MAX_PAGES of its job pages on
+    the same site. Honours robots.txt and waits between requests."""
+    rp = _robots(url)
+    agent = HEADERS["User-Agent"]
+    if not rp.can_fetch(agent, url):
+        raise ValueError("robots.txt doesn't allow reading this careers page")
+    page = _get(url).text
+    jobs = {j.key: j for j in (_posting_job(p, url) for b in _ld_blocks(page) for p in _postings(b)) if j}
+    if not jobs:
+        host = urlparse(url).netloc
+        links = []
+        for href in re.findall(r'href=["\']([^"\'#]+)["\']', page):
+            full = urljoin(url, html.unescape(href))
+            if urlparse(full).netloc == host and JOB_LINK.search(urlparse(full).path) and full.rstrip("/") != url.rstrip("/"):
+                if full not in links:
+                    links.append(full)
+        for link in links[:CAREERS_MAX_PAGES]:
+            if not rp.can_fetch(agent, link):
+                continue
+            time.sleep(CAREERS_DELAY)
+            try:
+                sub = _get(link).text
+            except requests.RequestException:
+                continue
+            for b in _ld_blocks(sub):
+                for p in _postings(b):
+                    j = _posting_job(p, link)
+                    if j:
+                        jobs[j.key] = j
+    return list(jobs.values())
+
+
+# ================================================================== recognising a careers link
+WORKDAY = re.compile(r"(^|\.)myworkdayjobs\.com$|(^|\.)myworkdaysite\.com$", re.I)
+
+
+def detect_board(url: str) -> tuple[str, str]:
+    """(system, id) for a careers link: ("greenhouse", "stripe"), ("smartrecruiters", "Freshworks"),
+    ("careers", "<url>") for any other site. Raises ValueError for links ApplyAlter can't read."""
+    raw = (url or "").strip()
+    if not re.match(r"^https?://", raw, re.I):
+        raw = "https://" + raw
+    u = urlparse(raw)
+    host, parts = u.netloc.lower(), [p for p in u.path.split("/") if p]
+    if not host or "." not in host:
+        raise ValueError("That doesn't look like a link.")
+    if WORKDAY.search(host):
+        raise ValueError("Workday career sites block automated reading, so ApplyAlter can't follow them.")
+    if re.search(r"(^|\.)(linkedin|naukri|indeed|foundit|glassdoor|instahyre|cutshort|wellfound|internshala|apna)\.",
+                 host):
+        raise ValueError("That job site doesn't allow other apps to read it. Save its jobs with the extension instead.")
+    if host.endswith("greenhouse.io") and parts:
+        slug = parts[1] if parts[0] in ("v1", "boards", "embed") and len(parts) > 1 else parts[0]
+        return "greenhouse", slug.lower()
+    if host in ("jobs.lever.co", "jobs.eu.lever.co", "api.lever.co") and parts:
+        return "lever", (parts[2] if parts[0] == "v0" and len(parts) > 2 else parts[0]).lower()
+    if host == "jobs.ashbyhq.com" and parts:
+        return "ashby", parts[0].lower()
+    if host.endswith(".recruitee.com"):
+        return "recruitee", host.split(".")[0]
+    if host in ("careers.smartrecruiters.com", "jobs.smartrecruiters.com") and parts:
+        return "smartrecruiters", parts[0]
+    if host == "apply.workable.com" and parts:
+        return "workable", parts[0].lower()
+    if host.endswith(".workable.com") and host.count(".") == 2:
+        return "workable", host.split(".")[0]
+    return "careers", u._replace(fragment="").geturl()
+
+
 BOARD_FETCHERS = {"greenhouse": fetch_greenhouse, "lever": fetch_lever, "ashby": fetch_ashby,
                   "recruitee": fetch_recruitee}
+# Everything the shared company catalog can read (agent/catalog.py), by system.
+CATALOG_FETCHERS = {**BOARD_FETCHERS, "smartrecruiters": fetch_smartrecruiters, "workable": fetch_workable,
+                    "careers": fetch_careers_page}
 
 
 # ================================================================== planning
+USER_BOARDS = ("greenhouse", "lever", "ashby", "recruitee", "smartrecruiters", "workable", "careers")
+CASE_SENSITIVE = {"smartrecruiters"}  # "Freshworks" and "freshworks" are different SmartRecruiters companies
+
+
 def _companies(src: dict, board: str) -> list[str]:
-    own = src.get(f"{board}_companies") or []
-    builtin = BUILTIN_COMPANIES[board] if src.get("company_list", True) else []
+    """The user's own companies on one system (ApplyAlter's built-in list is read through the catalog)."""
     seen, out = set(), []
-    for c in [*own, *builtin]:
-        c = c.strip().lower()
-        if c and re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,80}", c) and c not in seen:
+    for c in src.get(f"{board}_companies") or []:
+        c = c.strip()
+        if board == "careers":
+            try:
+                system, c = detect_board(c)
+            except ValueError:
+                continue
+            if system != "careers":
+                continue
+        else:
+            c = c if board in CASE_SENSITIVE else c.lower()
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}", c):
+                continue
+        if c not in seen:
             seen.add(c)
             out.append(c)
     return out
@@ -467,6 +789,8 @@ def plan(cfg: dict, keys: SourceKeys) -> tuple[list[Query], list[str]]:
                 add(f"weworkremotely:{cat}", "weworkremotely", fetch_weworkremotely, cat)
         if src.get("arbeitnow"):
             add("arbeitnow:latest", "arbeitnow", fetch_arbeitnow)
+    if src.get("hackernews", True):
+        add("hackernews:latest", "hackernews", fetch_hn_hiring, ttl=24)
 
     places = locations + (["remote"] if remote_ok else [])
     adz = src.get("adzuna") or {}
@@ -488,6 +812,15 @@ def plan(cfg: dict, keys: SourceKeys) -> tuple[list[Query], list[str]]:
         else:
             notes.append("Jooble skipped: no Jooble key on this server.")
 
+    if src.get("careerjet", True):
+        if keys.careerjet_affid:
+            for kw in keywords:
+                for loc in locations or [""]:
+                    add(f"careerjet:{kw}:{loc.lower()}", "careerjet", fetch_careerjet, kw, loc, keys.careerjet_affid,
+                        keys.site_url or "")
+        else:
+            notes.append("Careerjet skipped: the admin has not added a Careerjet affiliate ID yet.")
+
     if src.get("jsearch"):
         if keys.jsearch_key:
             country = (adz.get("country") or "in").lower()
@@ -500,8 +833,10 @@ def plan(cfg: dict, keys: SourceKeys) -> tuple[list[Query], list[str]]:
         else:
             notes.append("Google Jobs (JSearch) skipped: no JSearch key on this server.")
 
-    for board, fn in BOARD_FETCHERS.items():
+    for board in USER_BOARDS:
+        fn = CATALOG_FETCHERS[board]
         for company in _companies(src, board):
-            add(f"{board}:{company}", board, fn, company)
+            # the same key as the catalog's read of this company, so one read serves both
+            add(f"catalog:{board}:{company}", board, fn, company, ttl=20)
 
     return queries, notes

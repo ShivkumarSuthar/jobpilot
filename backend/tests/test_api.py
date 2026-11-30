@@ -8,7 +8,6 @@ from agent.sources import Job
 
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
     monkeypatch.setattr(security, "DATA_DIR", tmp_path)
     monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)  # no legacy import in tests
@@ -202,11 +201,14 @@ def test_forgot_password_is_honest_without_email(client):
 
 
 def test_builtin_company_count_is_real(client):
+    """The count shown to users is the companies really in the catalog (agent/catalog.py)."""
+    from agent.catalog import EXTRA_SEED
     from agent.sources import BUILTIN_COMPANIES
 
     signup(client, "a@x.com")
     r = client.get("/api/sources/companies").json()
-    assert r["count"] == len({c for b in BUILTIN_COMPANIES.values() for c in b}) == len(r["companies"])
+    seeded = sum(len(b) for b in BUILTIN_COMPANIES.values()) + len(EXTRA_SEED)
+    assert r["count"] == seeded == len(r["companies"])
 
 
 @pytest.mark.blank_new_user

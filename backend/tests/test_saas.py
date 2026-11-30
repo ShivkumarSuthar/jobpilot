@@ -1,5 +1,4 @@
 """Admin, platform keys, daily limits and usage. No network, no AI calls."""
-import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,7 +8,6 @@ from agent import api, db, security
 
 @pytest.fixture()
 def app_env(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
     monkeypatch.setattr(security, "DATA_DIR", tmp_path)
     monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)
@@ -77,18 +75,14 @@ def test_admin_cannot_lock_themselves_out(admin):
     assert admin.patch(f"/api/admin/users/{me}", json={"role": "user"}).status_code == 400
 
 
-def test_existing_install_only_admin_emails_become_admin(tmp_path, monkeypatch):
+def test_existing_install_only_admin_emails_become_admin(old_database, monkeypatch):
     """Installs from before roles existed: the owner's ADMIN_EMAILS account becomes admin, never "the oldest"."""
     monkeypatch.setenv("ADMIN_EMAILS", "b@x.com")
-    path = tmp_path / "old.db"
-    old = sqlite3.connect(path)
-    old.executescript("""
-        CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL,
+    old_database("""
+        CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL,
                             name TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
         INSERT INTO users (email, name, password_hash, created_at) VALUES ('a@x.com','A','h','t'), ('b@x.com','B','h','t');
     """)
-    old.close()
-    monkeypatch.setattr(db, "DB_PATH", path)
     conn = db.connect()
     roles = dict(conn.execute("SELECT email, role FROM users").fetchall())
     assert roles == {"a@x.com": "user", "b@x.com": "admin"}
@@ -133,8 +127,11 @@ def test_search_is_never_limited(admin, user):
     assert user.post("/api/run", json={"use_ai": True}).status_code == 200
 
 
-def test_admin_never_pays_coins(admin):
-    assert admin.get("/api/stats").json()["coins"]["admin"] is True
+def test_admin_pays_coins_like_users(admin):
+    """Admins get welcome coins and pay per AI action like everyone, so the coin numbers are real
+    (account.Context.coin_free)."""
+    c = admin.get("/api/stats").json()["coins"]
+    assert c["admin"] is False and isinstance(c["balance"], int)
 
 
 def test_coins_checked_before_ai_call(admin, user, monkeypatch):

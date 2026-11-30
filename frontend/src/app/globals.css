@@ -423,6 +423,43 @@ html {
   }
 }
 
+/* Segmented [Light | Dark] pill active thumb follows active scheme without hydration flash. */
+.theme-thumb-light {
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: var(--shadow);
+}
+
+.theme-thumb-dark {
+  color: var(--muted);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-thumb-light {
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-thumb-dark {
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: var(--shadow);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-thumb-light {
+    background: transparent;
+    color: var(--muted);
+    box-shadow: none;
+  }
+
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-thumb-dark {
+    background: var(--surface);
+    color: var(--foreground);
+    box-shadow: var(--shadow);
+  }
+}
+
 /* ------------------------------------------------------------------ SweetAlert2 theme sync */
 .swal2-container {
   z-index: 100 !important;

@@ -15,6 +15,7 @@ import {
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { useTask } from "@/lib/tasks";
 import type { Job, JobStatus } from "@/lib/types";
 import { useToast } from "./Toast";
 import { TrustBadge } from "./Trust";
@@ -45,7 +46,18 @@ export function JobDrawer({
   const [job, setJob] = useState<Job | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<JobStatus | null>(null);
-  const [scoring, setScoring] = useState(false);
+  // A background task (lib/tasks.ts): closing the preview doesn't stop it.
+  const scoreTask = useTask<Job>(jobId === null ? null : `job:${jobId}:score`, {
+    onDone: (scored, late) => {
+      setJob((prev) => (prev && prev.id === scored.id ? scored : prev));
+      onChange(scored);
+      if (!late) toast("Match score updated");
+    },
+    onError: (message, status) => {
+      if (status !== 402) toast(message, "error");
+    },
+  });
+  const scoring = scoreTask.running;
   const toast = useToast();
 
   useEffect(() => {
@@ -104,19 +116,14 @@ export function JobDrawer({
     }
   }
 
-  async function scoreNow() {
+  function scoreNow() {
     if (!job) return;
-    setScoring(true);
-    try {
-      const scored = await api.scoreJob(job.id);
-      setJob(scored);
-      onChange(scored);
-      toast("Match score updated");
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "Could not score this job", "error");
-    } finally {
-      setScoring(false);
-    }
+    const j = job;
+    scoreTask.run(() => api.scoreJob(j.id), {
+      label: "AI match score",
+      doneMessage: `AI match score for ${j.title} is ready`,
+      href: `/jobs/${j.id}`,
+    });
   }
 
   const isShortlisted = job?.status === "shortlisted";

@@ -26,7 +26,7 @@ import {
 import Link from "next/link";
 import { use, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { ResumeDocument, type ResumeTemplate } from "@/components/ResumeDocument";
+import { RESUME_TEMPLATES, ResumeDocument, type ResumeTemplate } from "@/components/ResumeDocument";
 import { useToast } from "@/components/Toast";
 import { InterviewPrep } from "@/components/InterviewPrep";
 import { hiringEmails, RecruiterCard } from "@/components/RecruiterCard";
@@ -44,7 +44,8 @@ import {
   StatusBadge,
 } from "@/components/ui";
 import { api, COINS_EVENT } from "@/lib/api";
-import { STATUSES, type HrEmail, type Job, type JobStatus, type CoinSummary, type LiveCheck, type TailoredResume } from "@/lib/types";
+import { useTask } from "@/lib/tasks";
+import { STATUSES, type ApplicationRecord, type HrEmail, type Job, type JobStatus, type CoinSummary, type LiveCheck, type TailoredResume } from "@/lib/types";
 import { LiveProgress } from "@/components/LiveProgress";
 import { SafeSection } from "@/components/SafeSection";
 
@@ -58,8 +59,6 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   const [error, setError] = useState<string | null>(null);
   const [costNote, setCostNote] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
-  const [creating, setCreating] = useState<DocKind | null>(null);
-  const [bundling, setBundling] = useState(false);
   const [bundleStage, setBundleStage] = useState<"resume" | "email">("resume");
   const [noteInput, setNoteInput] = useState("");
   const [savingNote, setSavingNote] = useState(false);
@@ -71,66 +70,110 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
       .job(jobId)
       .then((j) => {
         setJob(j);
-        if (requested === "interview") setTab("interview");
-        else if (j.tailored_resume) setTab("resume");
+        if (requested === "interview" || requested === "cover" || requested === "email") setTab(requested);
+        else if (requested === "resume" || j.tailored_resume) setTab("resume");
       })
       .catch((e) => setError(e.message));
   }, [jobId]);
 
+  /* The AI documents run as background tasks (lib/tasks.ts): leaving this page doesn't stop them, coming back
+     shows them still running (or done), and a second click never starts (or pays for) a second one. */
+  const fail = (message: string, status: number) => {
+    if (status !== 402) setError(message); // not enough coins already opened the coins popup
+  };
+  const resumeTask = useTask<{ tailored_resume: TailoredResume; cost_summary: string }>(`job:${jobId}:resume`, {
+    onDone: (res, late) => {
+      setJob((j) => (j ? { ...j, tailored_resume: res.tailored_resume } : j));
+      setCostNote(res.cost_summary);
+      if (!late) toast("Your resume is tailored to this job");
+    },
+    onError: fail,
+  });
+  const coverTask = useTask<{ cover_letter: string; cost_summary: string }>(`job:${jobId}:cover`, {
+    onDone: (res, late) => {
+      setJob((j) => (j ? { ...j, cover_letter: res.cover_letter } : j));
+      setCostNote(res.cost_summary);
+      if (!late) toast("Cover letter is ready");
+    },
+    onError: fail,
+  });
+  const emailTask = useTask<{ hr_email: HrEmail; cost_summary: string }>(`job:${jobId}:email`, {
+    onDone: (res, late) => {
+      setJob((j) => (j ? { ...j, hr_email: res.hr_email } : j));
+      setCostNote(res.cost_summary);
+      if (!late) toast("Mail is ready");
+    },
+    onError: fail,
+  });
+  type Bundle = { tailored_resume?: TailoredResume; hr_email?: HrEmail; cost_summary?: string };
+  const bundleTask = useTask<Bundle>(`job:${jobId}:bundle`, {
+    onDone: (res, late) => {
+      setJob((j) => (j ? { ...j, ...(res.tailored_resume && { tailored_resume: res.tailored_resume }), ...(res.hr_email && { hr_email: res.hr_email }) } : j));
+      if (res.cost_summary) setCostNote(res.cost_summary);
+      setTab("resume");
+      if (!late) toast("Tailored resume and outreach mail are ready");
+    },
+    onError: fail,
+  });
+  const creating: DocKind | null = resumeTask.running ? "resume" : coverTask.running ? "cover" : emailTask.running ? "email" : null;
+  const bundling = bundleTask.running;
+  const title = job ? `${job.title} at ${job.company}` : "this job";
+
   /** Create one AI document (tailored resume, cover letter or HR mail) and open its tab. */
-  async function createDoc(kind: DocKind) {
-    setCreating(kind);
+  function createDoc(kind: DocKind) {
     setError(null);
     setTab(kind);
-    try {
-      if (kind === "resume") {
-        const res = await api.createJobResume(jobId);
-        setJob((j) => (j ? { ...j, tailored_resume: res.tailored_resume } : j));
-        setCostNote(res.cost_summary);
-        toast("Your resume is tailored to this job");
-      } else if (kind === "cover") {
-        const res = await api.createCoverLetter(jobId);
-        setJob((j) => (j ? { ...j, cover_letter: res.cover_letter } : j));
-        setCostNote(res.cost_summary);
-        toast("Cover letter is ready");
-      } else {
-        const res = await api.createHrEmail(jobId);
-        setJob((j) => (j ? { ...j, hr_email: res.hr_email } : j));
-        setCostNote(res.cost_summary);
-        toast("Mail is ready");
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to create");
-    } finally {
-      setCreating(null);
+    const href = `/jobs/${jobId}?tab=${kind}`;
+    if (kind === "resume") {
+      resumeTask.run(() => api.createJobResume(jobId), {
+        label: "tailored resume",
+        doneMessage: `Your tailored resume for ${title} is ready`,
+        href,
+      });
+    } else if (kind === "cover") {
+      coverTask.run(() => api.createCoverLetter(jobId), {
+        label: "cover letter",
+        doneMessage: `Your cover letter for ${title} is ready`,
+        href,
+      });
+    } else {
+      emailTask.run(() => api.createHrEmail(jobId), {
+        label: "recruiter mail",
+        doneMessage: `Your mail for ${title} is ready`,
+        href,
+      });
     }
   }
 
   /** One-click prepare: creates tailored resume and outreach email together when missing. */
-  async function prepareBundle() {
+  function prepareBundle() {
     if (!job) return;
-    setBundling(true);
     setError(null);
-    try {
-      if (!job.tailored_resume) {
-        setBundleStage("resume");
-        const r = await api.createJobResume(jobId);
-        setJob((j) => (j ? { ...j, tailored_resume: r.tailored_resume } : j));
-        setCostNote(r.cost_summary);
-      }
-      if (!job.hr_email) {
-        setBundleStage("email");
-        const m = await api.createHrEmail(jobId);
-        setJob((j) => (j ? { ...j, hr_email: m.hr_email } : j));
-        setCostNote(m.cost_summary);
-      }
-      setTab("resume");
-      toast("Tailored resume and outreach mail are ready");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to prepare kit");
-    } finally {
-      setBundling(false);
-    }
+    const needResume = !job.tailored_resume;
+    const needEmail = !job.hr_email;
+    bundleTask.run(
+      async () => {
+        const out: Bundle = {};
+        if (needResume) {
+          setBundleStage("resume");
+          const r = await api.createJobResume(jobId);
+          out.tailored_resume = r.tailored_resume;
+          out.cost_summary = r.cost_summary;
+        }
+        if (needEmail) {
+          setBundleStage("email");
+          const m = await api.createHrEmail(jobId);
+          out.hr_email = m.hr_email;
+          out.cost_summary = m.cost_summary;
+        }
+        return out;
+      },
+      {
+        label: "resume and mail",
+        doneMessage: `Your tailored resume and mail for ${title} are ready`,
+        href: `/jobs/${jobId}?tab=resume`,
+      },
+    );
   }
 
   async function changeStatus(status: JobStatus) {
@@ -398,6 +441,10 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
             <SectionTitle>Is this hiring real?</SectionTitle>
             <SafeSection name="Scam check"><TrustPanel job={job} onChange={setJob} /></SafeSection>
           </Card>
+
+          <SafeSection name="Applications sent" quiet>
+            <ApplicationsSent jobId={job.id} status={job.status} />
+          </SafeSection>
 
           <Card>
             <SectionTitle aside={<StatusBadge status={job.status} />}>Application status</SectionTitle>
@@ -734,9 +781,11 @@ function JobResumePanel({
             aria-label="Resume template"
             className="focus-ring h-8 rounded-lg border border-border bg-background px-2.5 text-xs font-medium"
           >
-            <option value="classic">Classic layout</option>
-            <option value="compact">Compact 1-page</option>
-            <option value="skills">Skills-first</option>
+            {RESUME_TEMPLATES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
           </select>
           <Button size="sm" variant="ghost" onClick={onCreate}>
             <RefreshCw className="h-3.5 w-3.5" /> Create again
@@ -897,21 +946,26 @@ function CoinHint() {
 }
 
 function ScoreNow({ jobId, onScored }: { jobId: number; onScored: (j: Job) => void }) {
-  const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState<string | null>(null);
   const toast = useToast();
+  const task = useTask<Job>(`job:${jobId}:score`, {
+    onDone: (j, late) => {
+      onScored(j);
+      if (!late) toast("Scored");
+    },
+    onError: (message, status) => {
+      if (status !== 402) setWhy(message);
+    },
+  });
+  const busy = task.running;
 
-  async function score() {
-    setBusy(true);
+  function score() {
     setWhy(null);
-    try {
-      onScored(await api.scoreJob(jobId));
-      toast("Scored");
-    } catch (e) {
-      setWhy(e instanceof Error ? e.message : "Couldn't score this job");
-    } finally {
-      setBusy(false);
-    }
+    task.run(() => api.scoreJob(jobId), {
+      label: "AI match score",
+      doneMessage: "Your AI match score is ready",
+      href: `/jobs/${jobId}`,
+    });
   }
 
   return (
@@ -993,5 +1047,61 @@ function StillOpen({ job }: { job: Job }) {
       </span>
       {again}
     </p>
+  );
+}
+
+/* Forms the extension filled for this job: which resume went in (the exact PDF stays downloadable), where, and
+   whether it was submitted. Hidden until the first one. */
+function ApplicationsSent({ jobId, status }: { jobId: number; status: JobStatus }) {
+  const [rows, setRows] = useState<ApplicationRecord[] | null>(null);
+  useEffect(() => {
+    api
+      .applications(jobId)
+      .then(setRows)
+      .catch(() => setRows([]));
+  }, [jobId, status]); // status changes when the extension marks it applied
+  if (!rows || rows.length === 0) return null;
+  const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  return (
+    <Card>
+      <SectionTitle icon={<FileText className="h-4 w-4" />}>What you sent</SectionTitle>
+      <ul className="space-y-3">
+        {rows.slice(0, 5).map((r) => (
+          <li key={r.id} className="rounded-xl border border-border p-3 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <b>{r.resume_kind === "tailored" ? "Tailored resume" : "Main resume"}</b>
+              <span className={`text-xs ${r.submitted_at ? "font-semibold" : "text-muted"}`}>{r.submitted_at ? "Submitted" : "Filled, not submitted"}</span>
+            </div>
+            <p className="mt-1 text-xs text-muted">
+              {r.ats && r.ats !== "Unknown" ? r.ats : r.site || "Application form"} · {when(r.submitted_at || r.filled_at)} · {r.fields_filled} detail{r.fields_filled === 1 ? "" : "s"}
+              {r.from_memory ? ` · ${r.from_memory} saved answer${r.from_memory === 1 ? "" : "s"}` : ""}
+              {r.by_ai ? ` · ${r.by_ai} AI answer${r.by_ai === 1 ? "" : "s"}` : ""}
+              {r.resume_attached ? "" : " · resume not attached"}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+              <a
+                href={`/api/jobs/${jobId}/applications/${r.id}/file`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium underline"
+              >
+                <Download className="h-3.5 w-3.5" /> {r.file_name}
+              </a>
+              {r.has_cover_letter && (
+                <a
+                  href={`/api/jobs/${jobId}/applications/${r.id}/cover-letter`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium underline"
+                >
+                  <Download className="h-3.5 w-3.5" /> Cover letter{r.cover_letter_attached ? "" : " (not attached)"}
+                </a>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs text-muted">Filled by the ApplyAlter extension. The file is exactly what went into the form.</p>
+    </Card>
   );
 }

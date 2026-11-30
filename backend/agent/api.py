@@ -28,7 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from . import account, admin_api, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_public, runs, scheduler, security, trust
+from . import account, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_public, runs, scheduler, security, trust
 from .account import AccountError
 from .config import ConfigError, search_ready
 from .deps import COOKIE, current_user, get_conn
@@ -55,17 +55,38 @@ log = logging.getLogger("api")
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     from . import APP_ENV
-    where = "Postgres (DATABASE_URL)" if db.DATABASE_URL else f"SQLite file {db.DB_PATH}"
-    log.info("ApplyAlter backend: environment=%s, database=%s", APP_ENV, where)
-    if APP_ENV != "production" and db.DATABASE_URL:
-        log.warning("Environment %s is using a Postgres DATABASE_URL: make sure it isn't the live database.", APP_ENV)
-    scheduler.start()  # daily automatic run (no-op when APPLYALTER_SCHEDULER=off)
-    yield
+    from urllib.parse import urlparse
+
+    if not db.DATABASE_URL:
+        raise RuntimeError(db.NO_DATABASE_MSG)
+    host = urlparse(db.DATABASE_URL).hostname or "localhost"
+    log.info("ApplyAlter backend: environment=%s, database=Postgres at %s", APP_ENV, host)
+    if APP_ENV != "production" and host not in ("localhost", "127.0.0.1", "::1"):
+        log.warning("Environment %s is using the database at %s: make sure it isn't the live one.", APP_ENV, host)
+    try:
+        try:  # say plainly when the database isn't there, instead of failing on the first request
+            db.connect().close()
+        except Exception as e:  # noqa: BLE001 - psycopg / pool errors
+            hint = " Start the local one with `npm run db` (needs Docker)." if APP_ENV == "development" else ""
+            raise RuntimeError(f"Can't reach the database at {host} ({e.__class__.__name__}).{hint}") from e
+        # Data that a restart would wipe: refuse to serve the live site that way; warn anywhere else.
+        problems = paths.storage_problems(db.DATABASE_URL, os.getenv("APP_SECRET", ""))
+        if problems and APP_ENV == "production":
+            raise RuntimeError("Not starting: " + "; ".join(problems) + ".")
+        for p in problems:
+            log.warning("Data would be lost on restart: %s.", p)
+        scheduler.start()  # daily automatic run (no-op when APPLYALTER_SCHEDULER=off)
+        yield
+    finally:
+        from . import pg
+
+        pg.close_pools()
 
 
 app = FastAPI(title="ApplyAlter - Job Search AI Agent", version="0.4.0", lifespan=lifespan)
 app.include_router(admin_api.router)
 app.include_router(routes_public.router)
+app.include_router(routes_apply.router)
 
 
 def _request_info(request: Request) -> dict:
@@ -82,7 +103,11 @@ async def remember_request(request: Request, call_next):
     """Errors recorded while serving this request (AI, search, anything) say which user and which page."""
     token = errors.REQUEST.set(_request_info(request))
     try:
-        return await call_next(request)
+        res = await call_next(request)
+        # Clear any stale/invalid session cookie on 401 so Next.js middleware won't bounce /login back to /dashboard.
+        if res.status_code == 401 and request.cookies.get(COOKIE):
+            res.delete_cookie(COOKIE, path="/")
+        return res
     finally:
         errors.REQUEST.reset(token)
 
@@ -529,8 +554,7 @@ def start_run(body: RunRequest, uid: int = Depends(current_user), conn=Depends(g
 
 @app.get("/api/run")
 def run_status(uid: int = Depends(current_user)):
-    with runs.RUNS_LOCK:
-        return runs.RUNS[uid].snapshot()
+    return runs.status(uid)  # this process's run, or the saved one (also after a restart; agent/runs.py)
 
 
 # ================================================================== jobs
@@ -1570,7 +1594,7 @@ def delete_account(body: DeleteAccountBody, request: Request, response: Response
         if "password" in str(e).lower():
             LIMITER.fail(key)
         raise HTTPException(400, str(e)) from e
-    runs.RUNS.pop(uid, None)
+    runs.forget(uid)
     response.delete_cookie(COOKIE, path="/")
     return {"ok": True}
 
@@ -1649,19 +1673,24 @@ def put_config(cfg: dict, uid: int = Depends(current_user), conn=Depends(get_con
         raise HTTPException(400, str(e)) from e
 
 
+def _personalize_after_resume(conn, uid: int, text: str) -> dict | None:
+    cfg = account.context(conn, uid).cfg
+    if not personalize.may_personalize(cfg):
+        return None
+    new_cfg, personalized = personalize.from_resume(cfg, text)
+    if personalized:
+        try:
+            account.save_config(conn, uid, new_cfg)
+        except ConfigError:
+            return None
+    return personalized
+
+
 def _save_and_personalize_resume(conn, uid: int, filename: str, text: str) -> dict:
     account.save_resume(conn, uid, filename, text)
     # Starter settings (React in Bangalore...) don't fit most people: fill role, skills and experience from the
     # resume, unless the user already saved their own search settings.
-    personalized = None
-    cfg = account.context(conn, uid).cfg
-    if personalize.may_personalize(cfg):
-        new_cfg, personalized = personalize.from_resume(cfg, text)
-        if personalized:
-            try:
-                account.save_config(conn, uid, new_cfg)
-            except ConfigError:
-                personalized = None
+    personalized = _personalize_after_resume(conn, uid, text)
     return {"saved_as": filename, "characters": len(text), "preview": text[:600], "text": text,
             "personalized": personalized}
 
@@ -1670,7 +1699,282 @@ def _save_and_personalize_resume(conn, uid: int, filename: str, text: str) -> di
 def get_resume(uid: int = Depends(current_user), conn=Depends(get_conn)):
     s = db.settings(conn, uid)
     text = s["resume_text"] or ""
-    return {"name": s["resume_name"], "characters": len(text), "preview": text[:600], "text": text}
+    template = resume_builder.normalize_template(s["resume_template"] if "resume_template" in s.keys() else "classic")
+    has_builder = bool(s["resume_json"] if "resume_json" in s.keys() else None)
+    return {"name": s["resume_name"], "characters": len(text), "preview": text[:600], "text": text,
+            "template": template, "has_builder": has_builder}
+
+
+@app.get("/api/resume/builder")
+def get_resume_builder(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Load the structured resume for the Resume Builder (saved JSON, parsed uploaded text, or starter profile)."""
+    s = db.settings(conn, uid)
+    u = db.user_by_id(conn, uid)
+    ctx = account.context(conn, uid)
+    template = resume_builder.normalize_template(s["resume_template"] if "resume_template" in s.keys() else "classic")
+    raw_json = s["resume_json"] if "resume_json" in s.keys() else None
+    text = (s["resume_text"] or "").strip()
+    if raw_json:
+        try:
+            data = resume_builder.clean_builder_resume(json.loads(raw_json))
+            return {"resume": data, "template": template, "from_import": False, "has_uploaded_resume": bool(text)}
+        except ValueError:
+            pass
+    if text:
+        data = resume_builder.parse_resume_text(
+            text,
+            fallback_name=(u["name"] or "") if u else "",
+            fallback_email=(u["email"] or "") if u else "",
+        )
+        return {"resume": data, "template": template, "from_import": True, "has_uploaded_resume": True}
+    ap = apply.get(conn, uid)
+    data = resume_builder.starter_resume(
+        name=(u["name"] or "") if u else "",
+        email=(u["email"] or "") if u else "",
+        cfg=ctx.cfg,
+        apply_profile=ap,
+    )
+    return {"resume": data, "template": template, "from_import": False, "has_uploaded_resume": False}
+
+
+class ResumeBuilderBody(BaseModel):
+    resume: dict
+    template: str = Field(default="classic", max_length=24)
+
+
+@app.put("/api/resume/builder")
+def save_resume_builder(body: ResumeBuilderBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Save the structured Resume Builder data + template and sync plain text for scoring, jobs, and extension."""
+    if len(json.dumps(body.resume)) > 100_000:
+        raise HTTPException(413, "Resume is too large.")
+    try:
+        cleaned = resume_builder.clean_builder_resume(body.resume)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    text = resume_builder.resume_to_text(cleaned)
+    if len(text.strip()) < 50:
+        raise HTTPException(400, "Add at least your name/contact and a bit of experience, skills, or education before saving.")
+    tpl = resume_builder.normalize_template(body.template)
+    existing = db.settings(conn, uid)
+    name = (existing["resume_name"] or "").strip() or f"{cleaned.get('name') or 'Resume'} (Builder)"
+    if name.lower().endswith((".pdf", ".txt", ".md")):
+        name = f"{cleaned.get('name') or 'Resume'} (Builder)"
+    account.save_resume_builder(conn, uid, json.dumps(cleaned), tpl, text, name[:120])
+    personalized = _personalize_after_resume(conn, uid, text)
+    return {
+        "resume": cleaned,
+        "template": tpl,
+        "saved_as": name,
+        "characters": len(text),
+        "preview": text[:600],
+        "text": text,
+        "personalized": personalized,
+    }
+
+
+@app.post("/api/resume/builder/import")
+def import_resume_to_builder(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Parse the user's current plain-text / uploaded resume into structured Resume Builder fields."""
+    s = db.settings(conn, uid)
+    u = db.user_by_id(conn, uid)
+    text = (s["resume_text"] or "").strip()
+    if not text:
+        raise HTTPException(400, "Upload a resume first before importing.")
+    data = resume_builder.parse_resume_text(
+        text,
+        fallback_name=(u["name"] or "") if u else "",
+        fallback_email=(u["email"] or "") if u else "",
+    )
+    return {"resume": data}
+
+
+@app.get("/api/resume/pdf")
+def download_resume_pdf(template: str | None = None, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Download the user's built (or uploaded) resume as a clean, ATS-readable PDF."""
+    s = db.settings(conn, uid)
+    u = db.user_by_id(conn, uid)
+    tpl = resume_builder.normalize_template(template or (s["resume_template"] if "resume_template" in s.keys() else "classic"))
+    raw_json = s["resume_json"] if "resume_json" in s.keys() else None
+    text = (s["resume_text"] or "").strip()
+    data = None
+    if raw_json:
+        try:
+            data = resume_builder.clean_builder_resume(json.loads(raw_json))
+        except ValueError:
+            data = None
+    if data is None and text:
+        data = resume_builder.parse_resume_text(
+            text,
+            fallback_name=(u["name"] or "") if u else "",
+            fallback_email=(u["email"] or "") if u else "",
+        )
+    if data is not None and (data.get("name") or data.get("experience") or data.get("skills") or data.get("education")):
+        pdf_bytes = pdf.resume_pdf(data, tpl)
+        filename = apply.file_name({}, data.get("name") or (u["name"] if u else "") or "Resume", None)
+    elif text:
+        full_name = (u["name"] or "") if u else ""
+        pdf_bytes = pdf.text_pdf(full_name, text)
+        filename = apply.file_name({}, full_name or "Resume", None)
+    else:
+        raise HTTPException(400, "Build or upload your resume first.")
+    return Response(
+        pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _run_builder_ai(conn, uid: int, kind: str, fn):
+    """Shared coin-charged AI helper for Resume Builder (bullet rewrite, summary writer, AI import)."""
+    ctx = account.context(conn, uid)
+    try:
+        ai = make_ai(ctx)
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    charge = _charge(conn, ctx, kind)
+    ok = False
+    try:
+        result = fn(ai, ctx)
+        ok = True
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+    finally:
+        db.record_usage(conn, uid, _counted(kind, ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
+        if not ok:
+            coins.refund(conn, charge)
+    return result, ai.llm.cost.summary()
+
+
+class BulletAiBody(BaseModel):
+    bullet: str = Field(min_length=4, max_length=600)
+    role: str = Field(default="", max_length=200)
+    context: str = Field(default="", max_length=200)
+
+
+@app.post("/api/resume/builder/ai-bullet")
+def builder_ai_bullet(body: BulletAiBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Rewrite one Resume Builder bullet point truthfully with AI (coins rate 'resume_bullet')."""
+    res, cost_summary = _run_builder_ai(
+        conn, uid, "resume_bullet",
+        lambda ai, _ctx: resume_builder.ai_rewrite_bullet(
+            ai.llm, ai.writing_model, body.bullet, role=body.role, context=body.context
+        ),
+    )
+    return {**res, "cost_summary": cost_summary}
+
+
+class ResumeDraftBody(BaseModel):
+    resume: dict
+
+
+@app.post("/api/resume/builder/ai-summary")
+def builder_ai_summary(body: ResumeDraftBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Generate a crisp professional summary from the user's current builder draft (coins rate 'resume_summary')."""
+    if len(json.dumps(body.resume)) > 100_000:
+        raise HTTPException(413, "Resume is too large.")
+    try:
+        cleaned = resume_builder.clean_builder_resume(body.resume)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    if len(resume_builder.resume_to_text(cleaned).strip()) < 40:
+        raise HTTPException(400, "Add some experience, skills, or projects first so AI has facts to summarize.")
+    summary, cost_summary = _run_builder_ai(
+        conn, uid, "resume_summary",
+        lambda ai, ctx: resume_builder.ai_write_summary(ai.llm, ai.writing_model, cleaned, ctx.cfg),
+    )
+    return {"summary": summary, "cost_summary": cost_summary}
+
+
+@app.post("/api/resume/builder/ai-import")
+def builder_ai_import(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Use AI to cleanly parse a messy uploaded resume into Resume Builder fields (coins rate 'resume_import')."""
+    s = db.settings(conn, uid)
+    text = (s["resume_text"] or "").strip()
+    if not text:
+        raise HTTPException(400, "Upload a resume first before importing.")
+    parsed, cost_summary = _run_builder_ai(
+        conn, uid, "resume_import",
+        lambda ai, _ctx: resume_builder.ai_parse_resume(ai.llm, ai.writing_model, text),
+    )
+    return {"resume": parsed, "cost_summary": cost_summary}
+
+
+class ApplyFixBody(BaseModel):
+    kind: Literal["summary", "bullet"]
+    before: str = Field(default="", max_length=1500)
+    after: str = Field(min_length=2, max_length=1500)
+
+
+@app.post("/api/resume/builder/apply-fix")
+def builder_apply_fix(body: ApplyFixBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Apply an AI review suggestion directly into structured Builder JSON (and sync plain text), or plain text."""
+    s = db.settings(conn, uid)
+    raw_json = s["resume_json"] if "resume_json" in s.keys() else None
+    if raw_json:
+        try:
+            current_json = json.loads(raw_json)
+            updated, matched = resume_builder.apply_fix_to_resume(
+                current_json, kind=body.kind, before=body.before, after=body.after
+            )
+            if matched:
+                text = resume_builder.resume_to_text(updated)
+                tpl = resume_builder.normalize_template(s["resume_template"] if "resume_template" in s.keys() else "classic")
+                name = (s["resume_name"] or "").strip() or f"{updated.get('name') or 'Resume'} (Builder)"
+                account.save_resume_builder(conn, uid, json.dumps(updated), tpl, text, name[:120])
+                return {"applied": True, "used_builder": True}
+        except ValueError:
+            pass
+    current_text = (s["resume_text"] or "").strip()
+    if not current_text:
+        return {"applied": False, "used_builder": False}
+    if body.before and body.before in current_text:
+        next_text = current_text.replace(body.before, body.after, 1)
+    elif body.kind == "summary":
+        next_text = f"Summary\n{body.after}\n\n{current_text}"
+    else:
+        return {"applied": False, "used_builder": False}
+    name = (s["resume_name"] or "").strip() or "master-resume.txt"
+    account.save_resume(conn, uid, name, next_text)
+    return {"applied": True, "used_builder": False}
+
+
+@app.post("/api/resume/builder/fill-from-profile")
+def builder_fill_from_profile(body: ResumeDraftBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Fill empty contact, headline, current role, and education fields from Settings -> Apply profile."""
+    if len(json.dumps(body.resume)) > 100_000:
+        raise HTTPException(413, "Resume is too large.")
+    u = db.user_by_id(conn, uid)
+    ap = apply.get(conn, uid)
+    try:
+        merged = resume_builder.merge_apply_profile(
+            body.resume,
+            ap,
+            fallback_name=(u["name"] or "") if u else "",
+            fallback_email=(u["email"] or "") if u else "",
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"resume": merged}
+
+
+@app.post("/api/resume/pdf")
+def render_resume_pdf(body: ResumeBuilderBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Render an ATS-readable PDF directly from the current builder draft without forcing a save first."""
+    u = db.user_by_id(conn, uid)
+    try:
+        cleaned = resume_builder.clean_builder_resume(body.resume)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    tpl = resume_builder.normalize_template(body.template)
+    pdf_bytes = pdf.resume_pdf(cleaned, tpl)
+    filename = apply.file_name({}, cleaned.get("name") or (u["name"] if u else "") or "Resume", None)
+    return Response(
+        pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.post("/api/resume")

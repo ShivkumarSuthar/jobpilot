@@ -19,7 +19,15 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
-import type { InterviewPrepPack, InterviewPrompts, MockFinalReport, MockSession, MockTurnFeedback } from "@/lib/types";
+import { useTask } from "@/lib/tasks";
+import type {
+  InterviewPrepPack,
+  InterviewPrompts,
+  MockFinalReport,
+  MockSession,
+  MockStepResponse,
+  MockTurnFeedback,
+} from "@/lib/types";
 import { useToast } from "./Toast";
 import { LiveProgress } from "./LiveProgress";
 import { Button, ErrorBox, Skeleton } from "./ui";
@@ -61,7 +69,6 @@ export function InterviewPrep({
 
   // In-app AI Prep Pack state (initialized from saved job document if present)
   const [prep, setPrep] = useState<InterviewPrepPack | null>(initialPrep);
-  const [prepLoading, setPrepLoading] = useState(false);
   const [prepError, setPrepError] = useState<string | null>(null);
   const [openQ, setOpenQ] = useState<number | null>(0);
 
@@ -71,7 +78,6 @@ export function InterviewPrep({
   const [turns, setTurns] = useState<MockTurn[]>(initialMockHistory[0]?.turns ?? []);
   const [currentQuestion, setCurrentQuestion] = useState<string | null>(initialMockHistory[0]?.current_question ?? null);
   const [answerInput, setAnswerInput] = useState("");
-  const [mockBusy, setMockBusy] = useState(false);
   const [mockError, setMockError] = useState<string | null>(null);
   const [finalReport, setFinalReport] = useState<MockFinalReport | null>(initialMockHistory[0]?.final_report ?? null);
   const toast = useToast();
@@ -111,84 +117,47 @@ export function InterviewPrep({
 
   useEffect(loadPrompts, [loadPrompts]);
 
-  async function generatePrep() {
-    setPrepLoading(true);
-    setPrepError(null);
-    try {
-      const res = await api.createInterviewPrep(jobId);
+  /* Background tasks (lib/tasks.ts): the prep pack and each mock-interview turn keep going if the user leaves
+     the page; coming back shows them running, or their result. */
+  const prepTask = useTask<{ prep: InterviewPrepPack }>(`job:${jobId}:interview-prep`, {
+    onDone: (res, late) => {
       setPrep(res.prep);
       onPrepSaved?.(res.prep);
       setOpenQ(0);
-      toast("Interview prep pack saved to this job");
-    } catch (e) {
-      setPrepError(e instanceof Error ? e.message : "Couldn't generate interview prep");
-    } finally {
-      setPrepLoading(false);
-    }
-  }
+      if (!late) toast("Interview prep pack saved to this job");
+    },
+    onError: (message, status) => {
+      if (status !== 402) setPrepError(message);
+    },
+  });
+  const prepLoading = prepTask.running;
 
-  async function startMock() {
-    setMockBusy(true);
-    setMockError(null);
-    setTurns([]);
-    setFinalReport(null);
-    setCurrentQuestion(null);
-    setSessionId(null);
-    try {
-      const res = await api.mockInterviewStep(jobId, {
-        round,
-        total_questions: totalQuestions,
-        history: [],
-        action: "start",
-      });
-      if (res.session_id) setSessionId(res.session_id);
+  type MockCtx = { action: "start" | "answer" | "skip" | "finish"; question: string | null; answer: string };
+  const mockTask = useTask<{ res: MockStepResponse; ctx: MockCtx }>(`job:${jobId}:mock`, {
+    onDone: ({ res, ctx }, late) => {
       if (res.mock_history) {
         setSessions(res.mock_history);
         onMockSaved?.(res.mock_history);
       }
-      setCurrentQuestion(res.next_question);
-      setAnswerInput("");
-    } catch (e) {
-      setMockError(e instanceof Error ? e.message : "Couldn't start mock interview");
-    } finally {
-      setMockBusy(false);
-    }
-  }
-
-  async function submitMock(action: "answer" | "skip" | "finish") {
-    if (action === "answer" && !answerInput.trim()) return;
-    setMockBusy(true);
-    setMockError(null);
-
-    const historyForApi = [
-      ...turns.map((t) => ({ question: t.question, answer: t.skipped ? "" : t.answer })),
-      ...(currentQuestion && action !== "finish"
-        ? [{ question: currentQuestion, answer: action === "skip" ? "" : answerInput.trim() }]
-        : []),
-    ];
-
-    try {
-      const res = await api.mockInterviewStep(jobId, {
-        round,
-        total_questions: totalQuestions,
-        history: historyForApi,
-        action,
-        user_answer: action === "answer" ? answerInput.trim() : "",
-        session_id: sessionId,
-      });
-      if (res.session_id) setSessionId(res.session_id);
-      if (res.mock_history) {
-        setSessions(res.mock_history);
-        onMockSaved?.(res.mock_history);
+      if (late) {
+        // The user left during this turn: show the session as the server saved it.
+        const saved = res.mock_history?.find((m) => m.id === res.session_id) ?? res.mock_history?.[0];
+        if (saved) loadSession(saved);
+        return;
       }
-
-      if (currentQuestion && action !== "finish") {
+      if (res.session_id) setSessionId(res.session_id);
+      if (ctx.action === "start") {
+        setCurrentQuestion(res.next_question);
+        setAnswerInput("");
+        return;
+      }
+      if (ctx.question && ctx.action !== "finish") {
         setTurns((prev) => [
           ...prev,
           {
-            question: currentQuestion,
-            answer: action === "skip" ? "(Skipped)" : answerInput.trim(),
-            skipped: action === "skip",
+            question: ctx.question!,
+            answer: ctx.action === "skip" ? "(Skipped)" : ctx.answer,
+            skipped: ctx.action === "skip",
             feedback: res.feedback,
           },
         ]);
@@ -200,11 +169,61 @@ export function InterviewPrep({
       } else {
         setCurrentQuestion(res.next_question);
       }
-    } catch (e) {
-      setMockError(e instanceof Error ? e.message : "Couldn't continue mock interview");
-    } finally {
-      setMockBusy(false);
-    }
+    },
+    onError: (message, status, late) => {
+      if (status !== 402 && !late) setMockError(message);
+    },
+  });
+  const mockBusy = mockTask.running;
+
+  function generatePrep() {
+    setPrepError(null);
+    prepTask.run(() => api.createInterviewPrep(jobId), {
+      label: "interview prep pack",
+      doneMessage: "Your interview prep pack is ready",
+      href: `/jobs/${jobId}?tab=interview`,
+    });
+  }
+
+  const mockMeta = {
+    label: "mock interview reply",
+    doneMessage: "Your mock interviewer has replied",
+    href: `/jobs/${jobId}?tab=interview`,
+  };
+
+  function startMock() {
+    setMockError(null);
+    setTurns([]);
+    setFinalReport(null);
+    setCurrentQuestion(null);
+    setSessionId(null);
+    const r = round;
+    const n = totalQuestions;
+    mockTask.run(async () => {
+      const res = await api.mockInterviewStep(jobId, { round: r, total_questions: n, history: [], action: "start" });
+      return { res, ctx: { action: "start" as const, question: null, answer: "" } };
+    }, { ...mockMeta, label: "mock interview" , doneMessage: "Your mock interview is ready to start" });
+  }
+
+  function submitMock(action: "answer" | "skip" | "finish") {
+    if (action === "answer" && !answerInput.trim()) return;
+    setMockError(null);
+
+    const answer = answerInput.trim();
+    const question = currentQuestion;
+    const historyForApi = [
+      ...turns.map((t) => ({ question: t.question, answer: t.skipped ? "" : t.answer })),
+      ...(question && action !== "finish" ? [{ question, answer: action === "skip" ? "" : answer }] : []),
+    ];
+    const body = {
+      round,
+      total_questions: totalQuestions,
+      history: historyForApi,
+      action,
+      user_answer: action === "answer" ? answer : "",
+      session_id: sessionId,
+    };
+    mockTask.run(async () => ({ res: await api.mockInterviewStep(jobId, body), ctx: { action, question, answer } }), mockMeta);
   }
 
   if (promptError) return <p className="text-sm text-muted">{promptError}</p>;

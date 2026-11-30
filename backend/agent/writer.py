@@ -254,3 +254,71 @@ def clean_note(text) -> str:
     cut = t[:NOTE_LIMIT]
     end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
     return cut[:end + 1] if end > 150 else cut[:cut.rfind(" ")].rstrip(",;:") + "…"
+
+
+# ================================================================== answers for application-form questions (on demand)
+FORM_ANSWERS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "answers": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "ref": {"type": "string", "description": "The question's ref, exactly as given"},
+                    "answer": {"type": "string", "description": "The answer, or an empty string to leave it to the candidate"},
+                },
+                "required": ["ref", "answer"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["answers"],
+    "additionalProperties": False,
+}
+
+FORM_ANSWERS_TASK = """The candidate is filling in the application form for this job. Write their answers to the
+questions below, in the first person, as the candidate.
+
+<job>
+{job}
+</job>
+
+<candidate_details>
+{details}
+</candidate_details>
+
+<questions>
+{questions}
+</questions>
+
+Rules:
+- Use only facts from the resume and the candidate details. Never invent experience, numbers, employers or skills.
+- Make each answer specific to this company and role, using the job post. Plain text, no Markdown, no greeting.
+- Keep each answer within its max_chars. Short-answer questions get one or two sentences.
+- If answering needs a fact you don't have (salary, visa or work permit, availability or joining date, willingness
+  to relocate or work shifts, personal details, references, yes/no eligibility), return an empty answer: the
+  candidate answers it.
+- Return every ref once."""
+
+
+def write_form_answers(llm, model: str, cfg: dict, resume: str, row, details: dict, questions: list[dict]) -> dict:
+    """{ref: answer} for open questions on an application form. Empty answers mean "the candidate answers this"."""
+    qs = "\n".join(
+        f'<question ref="{q["ref"]}" max_chars="{q["max_chars"]}">{q["question"]}</question>' for q in questions)
+    info = "\n".join(f"{k}: {v}" for k, v in details.items() if v not in ("", None))
+    out = llm.ask(
+        model=model, system=build_writer_prompt(cfg, resume), effort="medium", max_tokens=8000,
+        user=FORM_ANSWERS_TASK.format(job=format_job(row, int(cfg["ai"]["max_description_chars"])),
+                                      details=info or "(none)", questions=qs),
+        schema=FORM_ANSWERS_SCHEMA,
+    )
+    if not isinstance(out, dict) or not isinstance(out.get("answers"), list):
+        raise ValueError("Form answers must be an object with answers")
+    limits = {q["ref"]: q["max_chars"] for q in questions}
+    answers = {}
+    for a in out["answers"]:
+        if isinstance(a, dict) and a.get("ref") in limits:
+            text = re.sub(r"\s+\n", "\n", str(a.get("answer") or "")).strip()
+            answers[a["ref"]] = text[: limits[a["ref"]]].rstrip()
+    return answers

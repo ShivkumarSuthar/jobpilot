@@ -5,7 +5,7 @@ import logging
 from dataclasses import asdict, dataclass, field
 from typing import Callable
 
-from . import curated, db, jobpool
+from . import catalog, curated, db, jobpool
 from .dedupe import Seen, dedupe
 from .account import UserContext
 from .llm import LLMError
@@ -49,6 +49,8 @@ def source_keys(ctx: UserContext) -> SourceKeys:
         adzuna_app_key=pk.get("adzuna_app_key"),
         jooble_key=pk.get("jooble_key"),
         jsearch_key=pk.get("jsearch_key"),
+        careerjet_affid=pk.get("careerjet_affid"),
+        site_url=(ctx.platform or {}).get("app_url") or "",
     )
 
 
@@ -80,6 +82,13 @@ def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] =
         if pooled.errors:
             progress(f"{len(pooled.errors)} searches failed (kept older results where possible).")
             res.errors.extend(pooled.errors[:10])
+        # Companies in the shared catalog, read once a day for everyone: only the ones that fit this search.
+        if cfg["sources"].get("company_list", True):
+            have = {j.key for j in pooled.jobs}
+            extra = [j for j in catalog.jobs_for(conn, cfg) if j.key not in have]
+            if extra:
+                progress(f"{len(extra)} jobs from the company catalog fit your search.")
+            pooled.jobs.extend(extra)
         max_days = int(cfg["search"].get("max_job_age_days") or 0)
         jobs = [j for j in pooled.jobs if not too_old(j.posted, max_days)]
         res.fetched = len(jobs)

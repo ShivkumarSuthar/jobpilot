@@ -22,7 +22,6 @@ class R:
 
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
     monkeypatch.setattr(security, "DATA_DIR", tmp_path)
     monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)
@@ -178,23 +177,20 @@ def test_order_service_down(env, monkeypatch):
     turn_on(admin)
     monkeypatch.setattr(billing.requests, "post", lambda *a, **k: R(401, {}))
     r = user.post("/api/billing/order", json={"item": "c199"})
-    assert r.status_code == 502 and "refused" in r.json()["detail"]
+    # The user gets a plain message (no provider details); the admin gets Razorpay's reason under Admin -> Errors.
+    assert r.status_code == 502 and "nothing was charged" in r.json()["detail"]
+    assert any(e["place"] == "Razorpay refused the order" and e["message"].startswith("401")
+               and "Coins & Payments" in e["message"] for e in admin.get("/api/admin/errors").json())
 
 
-def test_old_pro_pass_migration_still_runs(tmp_path, monkeypatch):
+def test_old_pro_pass_migration_still_runs(old_database):
     """Very old databases (users.pro_until) still open; the old pass is kept on record."""
-    import sqlite3
-    path = tmp_path / "old.db"
-    old = sqlite3.connect(path)
     until = (datetime.now() + timedelta(days=12)).isoformat(timespec="seconds")
-    old.executescript(f"""
+    old_database(f"""
         CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, name TEXT, password_hash TEXT, created_at TEXT,
                             pro_until TEXT);
         INSERT INTO users VALUES (1, 'a@x.com', 'A', 'h', '2026-01-01', '{until}');
     """)
-    old.commit()
-    old.close()
-    monkeypatch.setattr(db, "DB_PATH", path)
     conn = db.connect()
     p = conn.execute("SELECT * FROM passes WHERE user_id = 1").fetchone()
     assert p["plan"] == "month" and p["ends_at"] == until and p["source"] == "legacy"

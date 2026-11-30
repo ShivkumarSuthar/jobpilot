@@ -88,3 +88,30 @@ def test_change_name_and_password(client):  # noqa: F811
     other = TestClient(api.app)
     assert other.post("/api/auth/login", json={"email": "asha2@x.com", "password": "password123"}).status_code == 401
     assert other.post("/api/auth/login", json={"email": "asha2@x.com", "password": "newpass123"}).status_code == 200
+
+
+def test_delete_account_leaves_nothing_that_points_at_the_user(client):  # noqa: F811
+    from agent import admin_api, apply, errors
+
+    admin = signup(client, "admin@x.com")
+    b = TestClient(api.app)
+    signup(b, "b@x.com")
+    conn = db.connect()
+    uid_b = db.user_by_email(conn, "b@x.com")["id"]
+    job = db.insert_job(conn, uid_b, Job("t", "1", "Dev", "Acme", "Pune", "u", "python"), [])
+    apply.save(conn, uid_b, {"first_name": "B", "phone": "+91 98765 43210"})
+    apply.remember(conn, uid_b, [{"question": "Open to night shifts?", "answer": "Yes"}], "Acme")
+    apply.record(conn, uid_b, job, "master", {"name": "B", "text": "resume"}, "B_Resume.pdf", "https://x/apply")
+    errors.record("report", "User report: /jobs", kind="UserReport", message="It broke", detail="What the user wrote: my note", user_id=uid_b)
+    errors.record("api", "POST /api/jobs/{id}/resume", kind="ValueError", message="boom", user_id=uid_b)
+    admin_api.audit(conn, db.user_by_email(conn, "admin@x.com")["id"], "grant_coins", uid_b, "50 coins")
+    assert admin.get("/api/auth/me").status_code == 200
+
+    assert b.post("/api/account/delete", json={"password": "password123"}).status_code == 200
+    for table in ("apply_profiles", "saved_answers", "applications"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE user_id = ?", (uid_b,)).fetchone()[0] == 0, table
+    assert conn.execute("SELECT COUNT(*) FROM app_errors WHERE source = 'report'").fetchone()[0] == 0  # their note is gone
+    left = conn.execute("SELECT last_user FROM app_errors WHERE source = 'api'").fetchall()
+    assert left and all(r["last_user"] is None for r in left)  # the bug stays on record, not who hit it
+    row = conn.execute("SELECT target_user, target_email FROM admin_audit WHERE action = 'grant_coins'").fetchone()
+    assert row["target_email"] is None

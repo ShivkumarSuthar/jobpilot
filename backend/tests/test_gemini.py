@@ -93,7 +93,6 @@ def test_no_key():
 # ------------------------------------------------------------------ API
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
     monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)
     providers._gemini_models.clear()
@@ -108,14 +107,7 @@ def test_new_users_default_to_gemini(client):
     assert client.get("/api/stats").json()["ai_key_set"] is False
 
 
-def test_migration_adds_gemini_column(tmp_path, monkeypatch):
-    import sqlite3
-
-    path = tmp_path / "old.db"
-    old = sqlite3.connect(path)
-    old.execute("CREATE TABLE user_settings (user_id INTEGER PRIMARY KEY, config_json TEXT NOT NULL)")
-    old.commit()
-    old.close()
-    monkeypatch.setattr(db, "DB_PATH", path)
-    cols = {r[1] for r in db.connect().execute("PRAGMA table_info(user_settings)")}
+def test_migration_adds_gemini_column(old_database):
+    old_database("CREATE TABLE user_settings (user_id INTEGER PRIMARY KEY, config_json TEXT NOT NULL)")
+    cols = db.columns(db.connect(), "user_settings")
     assert "gemini_key" in cols

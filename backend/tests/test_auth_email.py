@@ -1,18 +1,16 @@
 """Password reset, email verification and the daily automatic run. No network, no real email."""
 import re
-import sqlite3
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import account, api, db, mailer, pipeline, scheduler, security
+from agent import account, api, db, mailer, pipeline, platform_settings, scheduler, security
 from agent.sources import Job, Query
 
 
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
     monkeypatch.setattr(security, "DATA_DIR", tmp_path)
     monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)
@@ -135,17 +133,13 @@ def test_resend_verification(env, smtp):
     assert len(mailer.OUTBOX) == 1
 
 
-def test_existing_users_count_as_verified(tmp_path, monkeypatch):
-    path = tmp_path / "old.db"
-    old = sqlite3.connect(path)
-    old.executescript("""
-        CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL,
+def test_existing_users_count_as_verified(old_database):
+    old_database("""
+        CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL,
                             name TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL,
                             role TEXT NOT NULL DEFAULT 'user');
         INSERT INTO users (email, name, password_hash, created_at) VALUES ('a@x.com','A','h','t');
     """)
-    old.close()
-    monkeypatch.setattr(db, "DB_PATH", path)
     assert db.connect().execute("SELECT email_verified FROM users").fetchone()[0] == 1
 
 
@@ -222,7 +216,8 @@ def test_admin_can_trigger_daily_run(env, fake_jobs):
         time.sleep(0.05)
     assert scheduler.LAST_REPORT.users_run == 1
     status = admin.get("/api/admin/overview").json()["auto_run"]
-    assert status["hour"] == 7 and status["email_configured"] is False
+    # The default hour lives in platform settings (6 AM India time today); the test follows it.
+    assert status["hour"] == platform_settings.DEFAULTS["auto_run_hour"] and status["email_configured"] is False
 
 
 def test_digest_includes_follow_ups(env, smtp):
@@ -274,7 +269,6 @@ def test_brevo_api_delivery(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from agent import platform_settings
 
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
     monkeypatch.setattr(security, "DATA_DIR", tmp_path)
     monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)

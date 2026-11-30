@@ -4,6 +4,8 @@ import { Link2, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { useTask } from "@/lib/tasks";
+import type { Job } from "@/lib/types";
 import { inputCls } from "./AuthForm";
 import { useToast } from "./Toast";
 import { Button, Card, ErrorBox, SectionTitle } from "./ui";
@@ -18,12 +20,26 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
   const [description, setDescription] = useState("");
   const [posted, setPosted] = useState("");
   const [reading, setReading] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [adminSaving, setAdminSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [everyone, setEveryone] = useState(false);
   const router = useRouter();
   const toast = useToast();
+
+  /* Adding a job may score it (coins), so it runs as a background task (lib/tasks.ts): closing this window or
+     leaving the page doesn't stop it, and a toast with an Open link says when the job is in. */
+  const addTask = useTask<{ job: Job; note: string }>("job:add", {
+    onDone: (r, late) => {
+      if (late) return; // the "job added" toast with its Open link already told the user
+      toast(r.note);
+      router.push(`/jobs/${r.job.id}`);
+    },
+    onError: (message, status) => {
+      if (status !== 402) setError(message);
+    },
+  });
+  const saving = adminSaving || addTask.running;
 
   useEffect(() => {
     if (admin) return;
@@ -54,34 +70,37 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
   }
 
   async function save() {
-    setSaving(true);
     setError(null);
+    const body = { url: url.trim(), title, company, location, description, posted };
+    if (!admin) {
+      addTask.run(() => api.addJob(body), {
+        label: "new job",
+        doneMessage: `${title.trim() || "Your job"} is added`,
+        href: "/jobs",
+        hrefFrom: (r) => `/jobs/${(r as { job: Job }).job.id}`,
+      });
+      return;
+    }
+    setAdminSaving(true);
     try {
-      const body = { url: url.trim(), title, company, location, description, posted };
-      if (admin) {
-        const r = await api.admin.postJob({ ...body, audience: everyone ? "all" : "match" });
-        toast(
-          r.delivered
-            ? `Sent to ${r.delivered} ${r.delivered === 1 ? "user" : "users"}`
-            : "Posted. No current user's search matches it yet; new matches get it on their next search.",
-        );
-        setUrl("");
-        setTitle("");
-        setCompany("");
-        setLocation("");
-        setDescription("");
-        setPosted("");
-        setHint(null);
-        setSaving(false);
-        onPosted?.();
-        return;
-      }
-      const r = await api.addJob(body);
-      toast(r.note);
-      router.push(`/jobs/${r.job.id}`);
+      const r = await api.admin.postJob({ ...body, audience: everyone ? "all" : "match" });
+      toast(
+        r.delivered
+          ? `Sent to ${r.delivered} ${r.delivered === 1 ? "user" : "users"}`
+          : "Posted. No current user's search matches it yet; new matches get it on their next search.",
+      );
+      setUrl("");
+      setTitle("");
+      setCompany("");
+      setLocation("");
+      setDescription("");
+      setPosted("");
+      setHint(null);
+      onPosted?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't save the job");
-      setSaving(false);
+    } finally {
+      setAdminSaving(false);
     }
   }
 

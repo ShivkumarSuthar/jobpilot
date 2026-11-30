@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Refunds & Cancellation" };
 
 export default function RefundPolicyPage() {
   return (
-    <LegalPage title="Refunds, cancellation and delivery" updated="27 November 2026">
+    <LegalPage title="Refunds, cancellation and delivery" updated="30 November 2026">
       <RefundPolicy />
     </LegalPage>
   );

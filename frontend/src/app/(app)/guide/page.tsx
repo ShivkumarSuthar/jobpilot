@@ -1,16 +1,17 @@
 "use client";
 
-import { ArrowRight, Ban, Check, ChevronDown, ShieldCheck, Target, X } from "lucide-react";
+import { ArrowRight, Ban, Check, ChevronDown, ClipboardList, Puzzle, ShieldCheck, Target, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { buttonClass, Card, PageHeader, SectionTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { todayKey } from "@/lib/freshness";
-import type { Stats } from "@/lib/types";
+import type { ApplyProfileResponse, Stats } from "@/lib/types";
 
 /* Daily guide: today's plan as a checklist (ticks reset every day, kept in this browser), the mistakes most job
    seekers make with what to do instead, then the weekly routine, safety and interviews. Advice only: no promised
-   results and no made-up statistics. Button names must match the app (Dashboard, Jobs, job page tabs). */
+   results and no made-up statistics. Button names must match the app (Dashboard, Jobs, job page tabs, the
+   extension's Apply tab). */
 
 type Step = { id: string; title: string; why: string; href: string; cta: string; time: string };
 
@@ -34,7 +35,7 @@ const TODAY: Step[] = [
   {
     id: "apply",
     title: "Tailor your resume and apply the same day",
-    why: "On the job page: Resume tab → tailor, read it once, download the PDF, apply on the company's page, then mark it Applied. Early applicants are often read first.",
+    why: "On the job page, Resume tab → tailor it and read it once. Then open the company's application form, click the ApplyAlter extension → Apply tab → Fill this form: your details, the tailored resume and cover letter go in. Check every field, answer what's left, press Submit; the job moves to Applied by itself. Without the extension: download the PDF, apply, and mark it Applied. Early applicants are often read first.",
     href: "/jobs",
     cta: "Open Jobs",
     time: "5 min / job",
@@ -65,6 +66,14 @@ const MISTAKES: { mistake: string; instead: string }[] = [
   {
     mistake: "Applying to dozens of jobs a day",
     instead: "Choose a handful that truly fit and do each one properly: tailored resume, a message to a person, a follow-up.",
+  },
+  {
+    mistake: "Typing your details into every form, or attaching the wrong resume",
+    instead: "Fill your Apply profile once. The extension fills each application form and attaches the resume tailored to that job; you only check and submit.",
+  },
+  {
+    mistake: "Submitting AI-written answers without reading them",
+    instead: "Read every answer before you press Submit and change anything that doesn't sound like you. Questions the AI can't answer truthfully are left for you.",
   },
   {
     mistake: "Applying a week after the job was posted",
@@ -105,8 +114,10 @@ const DONE_KEY = () => `guide-done:${todayKey()}`;
 export default function GuidePage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [done, setDone] = useState<Set<string>>(new Set());
+  const [applyProfile, setApplyProfile] = useState<ApplyProfileResponse | null>(null);
   useEffect(() => {
     api.stats().then(setStats).catch(() => setStats(null));
+    api.applyProfile().then(setApplyProfile).catch(() => setApplyProfile(null));
     try {
       setDone(new Set(JSON.parse(localStorage.getItem(DONE_KEY()) || "[]")));
     } catch {
@@ -129,6 +140,8 @@ export default function GuidePage() {
   }
 
   const setupMissing = stats && (!stats.resume_found || !stats.search_reviewed);
+  // Apply faster: shown until the Apply profile is saved with the details most forms ask for.
+  const applySetup = !setupMissing && applyProfile && (!applyProfile.saved || applyProfile.missing.length > 0);
   const pct = Math.round((done.size / TODAY.length) * 100);
 
   return (
@@ -147,6 +160,27 @@ export default function GuidePage() {
         </Card>
       )}
 
+      {applySetup && (
+        <Card>
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <ClipboardList className="h-4 w-4" /> Apply faster: set up once (5 minutes)
+          </p>
+          <p className="mt-1 text-sm text-muted">
+            {applyProfile?.saved
+              ? `Your Apply profile is missing: ${applyProfile.missing.map((k) => applyProfile.fields[k]?.label.toLowerCase() ?? k).join(", ")}. Most forms ask for these.`
+              : "Save your Apply profile (it's filled from your resume; just check it), and add the Chrome extension. Then every application form is filled for you to check and submit."}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link href="/settings#apply" className={buttonClass("primary", "sm")}>
+              <ClipboardList className="h-3.5 w-3.5" /> {applyProfile?.saved ? "Complete Apply profile" : "Set up Apply profile"}
+            </Link>
+            <a href="/extension/download" download className={buttonClass("secondary", "sm")}>
+              <Puzzle className="h-3.5 w-3.5" /> Get the extension
+            </a>
+          </div>
+        </Card>
+      )}
+
       {/* today */}
       <section>
         <SectionTitle aside={<span className="text-xs text-muted tabular-nums">{done.size} of {TODAY.length} done</span>}>
@@ -159,7 +193,7 @@ export default function GuidePage() {
           {TODAY.map((s, i) => {
             const on = done.has(s.id);
             return (
-              <li key={s.id} className={`card flex items-start gap-4 p-4 ${on ? "opacity-60" : ""}`}>
+              <li key={s.id} className={`card flex flex-wrap items-start gap-x-4 gap-y-3 p-4 sm:flex-nowrap ${on ? "opacity-60" : ""}`}>
                 <button
                   type="button"
                   onClick={() => tick(s.id)}
@@ -171,13 +205,14 @@ export default function GuidePage() {
                 >
                   {on ? <Check className="h-4 w-4" /> : i + 1}
                 </button>
-                <div className="min-w-0 flex-1">
+                {/* On phones the button goes under the text, so the text keeps the card's width. */}
+                <div className="min-w-[calc(100%-2.75rem)] flex-1 sm:min-w-0">
                   <p className={`text-sm font-semibold ${on ? "line-through" : ""}`}>
                     {s.title} <span className="ml-1 text-xs font-normal text-muted">{s.time}</span>
                   </p>
                   <p className="mt-0.5 text-sm text-muted">{s.why}</p>
                 </div>
-                <Link href={s.href} className={buttonClass("secondary", "sm", "shrink-0")}>
+                <Link href={s.href} className={buttonClass("secondary", "sm", "ml-11 shrink-0 sm:ml-0")}>
                   {s.cta} <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </li>
@@ -210,6 +245,8 @@ export default function GuidePage() {
           <Bullets
             items={[
               <>Look at <b>Skills these jobs ask for</b> on the Dashboard: learn the ones that keep coming up, or add them to your resume if you already have them.</>,
+              <>Open <b>Your results</b> on the Dashboard: which resume, cover letter, site and habits got replies. Do more of what works.</>,
+              <>Keep your <b>Apply profile</b> current (notice period, CTC, city) and tidy your <b>Saved answers</b> in Settings → Apply profile.</>,
               <>After a new project, certificate or job, upload the new resume on <b>Resume score</b> and fix the lines it points out.</>,
               <>Check <b>This week</b> on the Dashboard. Under your goal? Widen the roles or cities in your job search. Too many weak matches? Narrow them.</>,
               <>Post once on LinkedIn (<b>Get found</b>) and update your Naukri profile: recently updated profiles show higher in recruiter searches.</>,
@@ -221,7 +258,8 @@ export default function GuidePage() {
             items={[
               <><b>A real employer never asks you to pay</b> for a job, training, a laptop or &quot;registration&quot;. Never share OTPs or bank details.</>,
               <>Jobs marked <b>Scam risk</b> or <b>Check first</b> show why on their page. Read it before you apply.</>,
-              <>Seen a fake job? On its page, under the scam check, choose <b>Report it</b>: it warns other users too.</>,
+              <>Seen a fake job? On its page, under <b>Is this hiring real?</b>, report it: it warns other users too.</>,
+              <>Application forms never need your Aadhaar, PAN or bank details. Share them only after an offer, with an employer you&apos;ve checked. ApplyAlter never fills them.</>,
             ]}
             icon={<Ban className="mt-0.5 h-4 w-4 shrink-0" />}
           />

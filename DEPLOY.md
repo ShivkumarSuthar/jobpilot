@@ -1,24 +1,51 @@
 # Deploying ApplyAlter
 
-One server, one command: the API, the web app, HTTPS (Caddy, automatic certificates) and daily database backups,
-all in Docker. Tested end to end with `docker compose` (HTTPS, security headers, secure login cookie, backups).
+There are two ready ways to run ApplyAlter for real users. Pick one:
 
-## What you need
+| | **A. One server with Docker** | **B. Render + Vercel + Neon** |
+|---|---|---|
+| What runs where | API, web app, HTTPS (Caddy) and daily backups on one Linux server | API on Render, web app on Vercel, database on Neon Postgres |
+| Database | Postgres 17 in its own container (Docker volume) | Neon Postgres (`DATABASE_URL`) |
+| Cost to start | A small VPS (2 GB RAM) | Free plans (the API sleeps when idle) |
+| Daily search | Built-in scheduler | An outside cron calls `/api/cron/daily` |
+| Files | `docker-compose.yml`, `deploy/` | `render.yaml` |
 
-- A Linux server (Ubuntu 22.04/24.04) with **2 GB RAM**, 1-2 CPUs, 25 GB disk. Enough for a few hundred users.
-- A **domain** with an `A` record pointing at the server's IP (and `www` too, if you want it).
-- Ports **80** and **443** open in the server's firewall.
-- An **SMTP** account for email (password reset, verification, daily digests): Brevo, Resend, Amazon SES or
-  a Gmail app password for a small beta.
+Both use the same code. Nothing extra has to be installed for resume and cover-letter PDFs: the fonts ship in
+`backend/agent/fonts` and the PDF packages (fpdf2, HarfBuzz) are in `backend/requirements.txt`.
 
-## 1. Install Docker on the server
+## What you need (both ways)
+
+- A **domain**.
+- An **SMTP** account for email (password reset, email confirmation, daily matches): Brevo, Resend, Amazon SES,
+  or a Gmail app password for a small beta.
+- An **AI key**: Anthropic (Claude) or Google AI Studio (Gemini). Set a monthly spend limit there.
+- Optional keys for job sources: Adzuna and Jooble (free), JSearch (RapidAPI, paid), Serper (recruiter and alumni
+  search, paid).
+- For selling coins: a **Razorpay** account (see [Payments](#payments-coin-packs)).
+
+All keys, the SMTP account, Razorpay and OAuth apps are entered in the **admin panel** after the first login, and
+stored encrypted. The server environment only needs a few settings (below).
+
+---
+
+## A. One server with Docker
+
+One command starts Postgres, the API, the web app, HTTPS with automatic certificates, and daily database backups.
+
+### A1. The server
+
+- Linux (Ubuntu 22.04 / 24.04), **2 GB RAM**, 1-2 CPUs, 25 GB disk. Enough for a few hundred active users.
+- The domain's `A` record (and `www`, if you want it) pointing at the server's IP.
+- Ports **80** and **443** open.
+
+Install Docker:
 
 ```bash
 curl -fsSL https://get.docker.com | sh
 sudo usermod -aG docker $USER   # log out and back in after this
 ```
 
-## 2. Put the code on the server and configure it
+### A2. Configure
 
 Copy the project folder to the server (for example to `/opt/applyalter`), then:
 
@@ -28,72 +55,71 @@ cp backend/.env.example backend/.env
 cp deploy/.env.example deploy/.env
 ```
 
-Edit **`deploy/.env`**: `DOMAIN` (e.g. `applyalter.in`) and `ACME_EMAIL`.
-
-Edit **`backend/.env`**:
+**`deploy/.env`** (read by `docker-compose.yml`):
 
 | Setting | Value |
 |---|---|
-| `ADMIN_EMAILS` | Your email (comma-separate several). Only these accounts become admin; nobody is admin automatically. |
-| `APP_SECRET` | Optional. Run `openssl rand -hex 32` and paste the result (or leave it empty: one is generated in the data volume). **Save a copy somewhere off the server**: backups can't be decrypted without it. |
+| `DOMAIN` | Your domain, e.g. `applyalter.in`. Also used as the site's public address in page metadata and the sitemap |
+| `POSTGRES_PASSWORD` | The database password: `openssl rand -hex 24` (letters and digits only, it goes inside a URL). Set it once: the database keeps the password it was first started with. The database is not reachable from outside the server |
+| `ACME_EMAIL` | Your email, for Let's Encrypt certificate notices |
+| `CHROME_STORE_URL` | Optional. The extension's Chrome Web Store listing, once it's published |
 
-That's all for `.env`. Every API key, the Razorpay keys and webhook secret, and email (SMTP) are entered in the admin
-panel after the first login (step 4). `COOKIE_SECURE`, `APP_URL` and the data folder are set by `docker-compose.yml`.
+**`backend/.env`**:
 
-## 3. Start it
+| Setting | Value |
+|---|---|
+| `ADMIN_EMAILS` | Your email (comma-separate several). Only these accounts become admin; nobody is admin automatically |
+| `APP_SECRET` | Recommended. `openssl rand -hex 32`. Left empty, one is generated in the data volume. **Keep a copy off the server**: without it, backups' saved keys can't be decrypted and everyone is logged out |
+
+`DATABASE_URL` (the `db` container), `COOKIE_SECURE`, `APP_URL` and the data folder (`/data`, a Docker volume
+holding `secret.key`) are set by `docker-compose.yml`. Don't put `DATABASE_URL` in `backend/.env`: the compose
+value wins anyway.
+
+### A3. Start and check
 
 ```bash
 docker compose --env-file deploy/.env up -d --build
-docker compose ps          # all services "Up", backend "healthy"
+docker compose ps                              # all "Up", db and backend "healthy"
+curl -s https://your-domain/api/health         # {"ok": true, ...}
 ```
 
-Open `https://your-domain`. The first start takes a minute while Caddy gets the certificate.
+The first start takes a minute while Caddy gets the certificate. Then open `https://your-domain` and **sign up with
+an `ADMIN_EMAILS` address**: that account is the admin. To make an admin later:
+`docker compose exec backend python -m agent.admin_cli add you@example.com` (`list` and `remove` work too).
 
-**Sign up with an `ADMIN_EMAILS` address**: that account becomes the admin. Without `ADMIN_EMAILS` nobody is admin; make one on the server with `npm run admin -- add you@example.com` (`list` and `remove` work too). With Docker: `docker compose exec backend python -m agent.admin_cli add you@example.com`.
+Then set up the [admin panel](#after-the-first-login-admin-panel).
 
-## 4. In the admin panel
+### A4. Backups
 
-First, **Email & site**: the site address (`https://your-domain`), SMTP host, port, user, password and from
-address; press **Send me a test email**. Then:
-
-1. **Platform API keys**: Claude or Gemini (AI matching), JSearch, Adzuna, Serper. Set a monthly spend limit in
-   the Anthropic console.
-2. **Platform settings**: your name or company as the site operator, a privacy contact email, daily limits,
-   and the JSearch/Adzuna request limits that match your plans.
-3. Check **Job sources** after the first daily search (6:00 AM India time) to see that every source returns jobs.
-
-## 5. Monitoring
-
-- **Uptime**: add `https://your-domain/api/health` to a free uptime monitor (UptimeRobot, Better Stack).
-  On Render's free plan the API sleeps after 15 idle minutes and takes 30–60 s to wake; a second monitor on
-  `https://your-domain/api/ping` every 5–10 minutes keeps it awake. `/api/ping` doesn't touch the database, so it
-  doesn't keep Neon's compute running too.
-  It answers 200 when the app and database work.
-- **Errors**: unexpected errors appear under Admin → Errors, and admins get an email for each new one.
-- **Logs**: `docker compose logs -f backend` (or `frontend`, `caddy`, `backup`).
-
-## 6. Backups
-
-The `backup` service writes a checked copy of the database to `./backups` every day and keeps 14 days.
-A server can die with its disk, so **copy `./backups` off the server** regularly, for example:
+The `backup` service (`deploy/backup.sh`) makes a `pg_dump` of the database every day into `./backups`
+(`app-YYYYmmdd-HHMMSS.dump`). Each dump is checked with `pg_restore --list` before it gets its final name, and
+dumps older than 14 days are deleted. `docker compose logs backup` shows each one written (or `BACKUP FAILED`).
+A server can die with its disk, so **copy `./backups` off the server** too:
 
 ```bash
 # from your own computer, daily (cron) or weekly
 rsync -az user@server:/opt/applyalter/backups/ ~/applyalter-backups/
 ```
 
-Restore (stops the app for a minute):
+A backup right now (before an update, say):
 
 ```bash
-docker compose stop backend backup
-docker run --rm -v applyalter_applyalter-data:/data -v "$PWD/backups":/b alpine \
-  sh -c 'cp /b/app-YYYYmmdd-HHMMSS.db /data/app.db && rm -f /data/app.db-wal /data/app.db-shm && chown 10001 /data/app.db'
-docker compose start backend backup
+docker compose --env-file deploy/.env exec -T db pg_dump -U applyalter -Fc applyalter > backups/manual-$(date +%F).dump
 ```
 
-(The volume name is `<folder name>_applyalter-data`; `docker volume ls` shows it.)
+Restore (stops the app for a minute; the dump replaces what is in the database):
 
-## 7. Updating
+```bash
+docker compose --env-file deploy/.env stop backend backup
+docker compose --env-file deploy/.env exec -T db pg_restore -U applyalter -d applyalter --clean --if-exists --no-owner \
+  < backups/app-YYYYmmdd-HHMMSS.dump
+docker compose --env-file deploy/.env start backend backup
+```
+
+Keep `APP_SECRET` (or the data volume's `secret.key`) separately from the backups: saved API keys in a dump are
+encrypted with it.
+
+### A5. Updating
 
 ```bash
 cd /opt/applyalter
@@ -101,27 +127,149 @@ cd /opt/applyalter
 docker compose --env-file deploy/.env up -d --build
 ```
 
-Database changes are applied automatically when the API starts. Run the tests before deploying
-(`npm test` on your machine).
+Run the tests before (`npm test` on your machine). Database changes (new tables and columns) are applied
+automatically when the API starts. Users get the new extension from `/extension/download`, or from the store
+after you publish it ([Chrome extension](#chrome-extension)).
 
-## Payments: the Pro pass (optional)
+Logs: `docker compose logs -f backend` (or `db`, `frontend`, `caddy`, `backup`).
 
-Users get a free plan with daily limits; Pro (one payment, default ₹199 for 30 days, no auto-renewal) raises them.
+---
 
-1. Admin → Platform settings: fill in **business name, contact email, phone and address** first. Razorpay's KYC
-   reviews these public pages: `/terms`, `/privacy`, `/refund-policy` (refunds, cancellation, delivery) and
-   `/contact`. Give Razorpay those URLs. The Admin page lists anything still missing under "Fix before going live".
+## B. Render + Vercel + Neon
+
+The API runs on Render (Docker, Singapore), the web app on Vercel, the database on Neon. The browser only talks
+to Vercel; Vercel forwards `/api/*` to Render.
+
+### B1. Neon (database)
+
+Create a project in the Singapore region (`aws-ap-southeast-1`) and copy its connection string
+(`postgresql://...?sslmode=require`). The tables are created on the API's first start.
+
+### B2. Render (API)
+
+New → **Blueprint** → this repository. `render.yaml` creates the `applyalter-api` web service. Set:
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | The Neon connection string |
+| `ADMIN_EMAILS` | Your email |
+| `APP_URL` | `https://your-domain` (the blueprint has `https://applyalter.in`; change it for another domain) |
+
+Already set by the blueprint: `APPLYALTER_ENV=production`, `APP_SECRET` and `CRON_SECRET` (generated: **copy
+`APP_SECRET` somewhere safe**), `COOKIE_SECURE=true`, `PROXY_HOPS=2` (Vercel and Render both add to
+`X-Forwarded-For`), and the data folder in `/tmp`. The `/tmp` folder is wiped on every restart; that's fine here
+because the database is on Neon and the secret is in the environment. The API **refuses to start** in
+production if either is missing, rather than lose data on the next restart.
+
+Check `https://applyalter-api.onrender.com/api/health` (your service's address).
+
+### B3. Vercel (web app)
+
+New project → this repository, **Root Directory `frontend`** (Next.js is detected). Environment variables, for
+Production (they are read at build time, so redeploy after changing them):
+
+| Variable | Value |
+|---|---|
+| `BACKEND_URL` | The Render service's address, e.g. `https://applyalter-api.onrender.com` |
+| `NEXT_PUBLIC_SITE_URL` | `https://your-domain` (page metadata, sitemap, share previews) |
+| `NEXT_PUBLIC_CHROME_STORE_URL` | Optional: the extension's store listing, once published |
+
+Add your domain in Vercel → Domains and point DNS as it says. Open `https://your-domain` and sign up with an
+`ADMIN_EMAILS` address. To make an admin from your computer: `npm run admin:prod -- add you@example.com` (needs
+`backend/.env.production` with the Neon `DATABASE_URL`).
+
+### B4. Daily search and reminders (cron)
+
+The free Render plan sleeps, so its built-in scheduler can't be trusted to wake up at 6 AM. Use an outside cron
+(cron-job.org is free):
+
+- **POST** `https://your-domain/api/cron/daily`, header `X-Cron-Secret: <CRON_SECRET from Render>`, every
+  **15 minutes**. It starts today's search only once, at the admin's chosen hour, and sends the reminder emails.
+
+### B5. Keep it awake (optional)
+
+The free API sleeps after 15 idle minutes and takes 30-60 seconds to wake. A monitor on
+`https://your-domain/api/ping` every 5-10 minutes keeps it awake; `/api/ping` doesn't touch the database, so it
+doesn't keep Neon's compute running too. A paid Render instance doesn't sleep.
+
+### B6. Backups
+
+Neon keeps a restore history (how far back depends on the plan): restore from its console. For your own copies,
+from any computer with the Postgres client:
+
+```bash
+pg_dump "$DATABASE_URL" -Fc -f applyalter-$(date +%F).dump        # restore: pg_restore -d "$DATABASE_URL" --clean file.dump
+```
+
+Keep `APP_SECRET` separately from the dumps.
+
+### B7. Updating
+
+Push to the branch Render and Vercel deploy from: both rebuild. Database changes apply when the API starts.
+
+---
+
+## After the first login: admin panel
+
+Open **Admin** (the sidebar) as the admin. The page lists anything still missing under **Fix before going live**.
+
+1. **Email & site:** the site address (`https://your-domain`), SMTP host, port, user, password and from address;
+   press **Send me a test email**. Fill in the operator name, address, phone and privacy contact email: they
+   appear on `/privacy`, `/terms`, `/refund-policy` and `/contact`.
+2. **AI & Job sources:** the Claude or Gemini key (checked with a free call before saving), the models for scoring
+   and for writing, the **daily AI budget**, per-run limits, and the job-source keys (Adzuna, Jooble, JSearch,
+   Serper) with their request limits.
+3. **Coins & Payments:** coin rates (including **Application answer**, the AI answers on application forms),
+   packs, welcome coins and expiry. Turn on **Sell coins** once Razorpay is set up (below).
+4. After the first daily search (6:00 AM India time by default), check **Ops & Health**: every job source should
+   return jobs, and errors users hit are listed there.
+
+## Payments: coin packs
+
+Every account gets free welcome coins once its email is confirmed. AI actions cost coins, and users buy more as
+coin packs with one payment (UPI, card, netbanking; nothing renews). Defaults: Starter ₹99 / 450 coins, Popular
+₹199 / 1,000, Pro ₹499 / 2,700, bought coins valid 365 days. Rules: `backend/agent/coins.py`.
+
+1. Fill in the operator details under Admin → Email & site first. Razorpay's KYC reviews these public pages:
+   `/terms`, `/privacy`, `/refund-policy` (refunds, cancellation, delivery) and `/contact`. Give Razorpay those URLs.
 2. Create a Razorpay account and complete KYC.
-3. Admin → Platform API keys → **Razorpay keys**: start with **test** keys (`rzp_test_...`) and pay with
-   Razorpay's test cards/UPI to try it; switch to **live** keys after activation.
-4. Razorpay dashboard → Webhooks → add `https://your-domain/api/billing/webhook` with the events **order.paid**
-   and **refund.processed**, and a secret; paste the same secret in Admin → Plans & Payments → **Razorpay webhook
-   secret** (no restart needed). order.paid activates Pro even if the user closes the tab right after paying; refund.processed takes the
-   pass's days back after a full refund (also for Razorpay's automatic refunds).
-5. Admin → Plans & Payments: **Sell plans** → On, and check the prices and limits under **Plans & prices**.
-6. Sales, profit and payments show under Admin → Revenue. A user's detail panel (Admin → Users) gives, extends or
-   ends a pass. Refunds: make them in the Razorpay dashboard; the refund.processed webhook updates ApplyAlter (or press
-   **Mark refunded** on the payment).
+3. Admin → Coins & Payments → **Razorpay keys**: start with **test** keys (`rzp_test_...`) and pay with
+   Razorpay's test cards / UPI to try it; switch to **live** keys after activation.
+4. Razorpay dashboard → Webhooks → add `https://your-domain/api/billing/webhook` with the events **order.paid**,
+   **payment.captured** and **refund.processed**, and a secret; paste the same secret in Admin → Coins & Payments
+   → **Razorpay webhook secret** (no restart needed). order.paid / payment.captured add the coins even if the user
+   closes the tab right after paying; refund.processed takes the pack's coins back after a full refund (also for
+   Razorpay's automatic refunds).
+5. Admin → Coins & Payments: **Sell coins** → On, and check the pack prices, coin rates and expiry.
+6. Sales, profit and payments show under Admin → Revenue. A user's detail panel (Admin → Users) gives coins.
+   Refund rule shown to users: within 24 hours of buying, if less than 10% of the pack was used. Make refunds in the
+   Razorpay dashboard; the refund.processed webhook updates ApplyAlter (or press **Mark refunded** on the payment).
+
+## Chrome extension
+
+Users get the extension from the site at `/extension/download`: a zip of `frontend/extension` with your site's
+address written in. They unzip it, open `chrome://extensions`, turn on Developer mode and press **Load unpacked**.
+This works as soon as the site is up.
+
+To publish it on the **Chrome Web Store** (easier for users, and it updates itself):
+
+1. Bump `version` in `frontend/extension/manifest.json` (the store refuses a version it has already seen).
+2. `npm run build:extension -- https://your-domain` writes `dist/applyalter-extension-<version>.zip` with your
+   address as the default and without the `localhost` permissions.
+3. In the Chrome Web Store developer dashboard, upload the zip. For the listing:
+   - **Privacy policy:** `https://your-domain/privacy` (its "Chrome extension" section describes what the extension
+     reads, fills and sends).
+   - **Single purpose:** helping the user save jobs and apply to them with their ApplyAlter account.
+   - **Permissions:** `sidePanel` (the panel), `activeTab` / `tabs` (the job on the open tab), `scripting` (read
+     the job post and fill the application form the user asks it to fill), `storage` (the site address and theme),
+     host access to all `https` sites (job posts and application forms are on any company's careers site, Workday,
+     Greenhouse, LinkedIn, Indeed...).
+   - **Remote code:** none; all code ships in the package.
+4. Once the listing is live, set `CHROME_STORE_URL` (Docker, `deploy/.env`) or `NEXT_PUBLIC_CHROME_STORE_URL`
+   (Vercel) and rebuild: the site links to the store instead of the zip.
+
+If the extension starts reading or sending anything new, update the "Chrome extension" section of
+`frontend/src/app/privacy/page.tsx` before publishing.
 
 ## Login with Google, GitHub, LinkedIn (optional)
 
@@ -184,8 +332,35 @@ Mailgun (form posts) and Postmark (JSON) inbound webhooks work too: point them a
 A `?secret=...` in the URL is **not** accepted: URLs are written to access logs. Gmail's forwarding-confirmation
 email arrives like any other, and its confirm link is shown to the user on the Job portals page.
 
+## Monitoring
+
+- **Uptime:** add `https://your-domain/api/health` to an uptime monitor (UptimeRobot, Better Stack). It answers
+  200 when the app and the database work.
+- **Errors:** errors users hit are listed under Admin → Ops & Health, and admins get an email for each new one.
+  Users can press "Report this problem" on an error; it reaches the admin at once.
+- **AI spend:** Admin → Revenue shows the AI cost against sales; the daily AI budget (Admin → AI & Job sources)
+  caps it.
+- **Logs:** `docker compose logs -f backend` (Docker), or the Render and Vercel dashboards.
+
+## Go-live checklist
+
+- [ ] HTTPS works, `https://your-domain/api/health` answers 200.
+- [ ] `APP_SECRET` is fixed and a copy is kept off the server, away from the backups.
+- [ ] Signed up with an `ADMIN_EMAILS` address; the Admin page shows nothing under "Fix before going live".
+- [ ] Test email received; a new account gets its confirmation email.
+- [ ] AI key saved, spend limit set at the provider, daily AI budget set in the admin panel.
+- [ ] A search finds jobs; tailoring a resume and its PDF download work.
+- [ ] The extension, downloaded from `/extension/download`, logs in, saves a job and fills an application form.
+- [ ] Backups run (Docker: a file appears in `./backups` the next day; Neon: restore history on) and are copied
+      somewhere else.
+- [ ] Payments: a test-mode purchase adds coins, then live keys and **Sell coins** on.
+- [ ] Render + Vercel: the cron calls `/api/cron/daily` every 15 minutes.
+
 ## Limits of this setup
 
-- One API process with SQLite: comfortable for a few hundred active users. Beyond that, move to Postgres and
-  several workers (the scheduler and rate limits then need a shared store).
-- No content security policy header yet (Next.js inline scripts need a nonce setup first).
+- **One API process.** The daily scheduler and the login rate limits live in that process (the Dockerfile runs
+  uvicorn with `--workers 1`). Comfortable for a few hundred active users; for more, a bigger machine first,
+  before adding workers (the rate limits would then need a shared store).
+- **No content security policy header yet** (Next.js inline scripts need a nonce setup first).
+- **The extension's form filling** is checked on the common application systems, but every company configures its
+  forms a little differently. Check it on a few real applications after each extension update.

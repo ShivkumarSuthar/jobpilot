@@ -4,6 +4,7 @@ import { Check, ChevronDown, ClipboardCheck, Copy, Sparkles, X } from "lucide-re
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { useTask } from "@/lib/tasks";
 import type { ResumeAiReview, ResumeCheckResult } from "@/lib/types";
 import { PromptBlock } from "./InterviewPrep";
 import { LiveProgress } from "./LiveProgress";
@@ -28,7 +29,6 @@ export function ResumeCheck({
   const [missing, setMissing] = useState(false);
   const [open, setOpen] = useState(defaultOpen);
   const [review, setReview] = useState<ResumeAiReview | null>(null);
-  const [reviewing, setReviewing] = useState(false);
   const [applying, setApplying] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const toast = useToast();
@@ -40,18 +40,25 @@ export function ResumeCheck({
       .catch(() => setMissing(true));
   }, [refreshKey]);
 
-  async function runReview() {
-    setReviewing(true);
-    setReviewError(null);
-    try {
-      const res = await api.resumeReview();
+  // A background task (lib/tasks.ts): the review keeps going if the user leaves, and shows when they come back.
+  const reviewTask = useTask<{ review: ResumeAiReview }>("resume:review", {
+    onDone: (res, late) => {
       setReview(res.review);
-      toast("AI resume review complete");
-    } catch (e) {
-      setReviewError(e instanceof Error ? e.message : "Couldn't run AI review");
-    } finally {
-      setReviewing(false);
-    }
+      setOpen(true);
+      if (!late) toast("AI resume review complete");
+    },
+    onError: (message, status) => {
+      if (status !== 402) setReviewError(message);
+    },
+  });
+  const reviewing = reviewTask.running;
+
+  function runReview() {
+    setReviewError(null);
+    reviewTask.run(() => api.resumeReview(), {
+      label: "AI resume review",
+      doneMessage: "Your AI resume review is ready",
+    });
   }
 
   function copyText(t: string, label: string) {
@@ -64,20 +71,14 @@ export function ResumeCheck({
   async function applyToResume(key: string, before: string, after: string) {
     setApplying(key);
     try {
-      const r = await api.resume();
-      const current = r.text || "";
-      let next = current;
-      if (before && current.includes(before)) {
-        next = current.replace(before, after);
-      } else if (key === "summary") {
-        next = `Summary\n${after}\n\n${current}`;
-      } else {
-        toast("Exact line not found in resume text — copied instead so you can paste it.", "info");
+      const kind = key === "summary" ? "summary" : "bullet";
+      const res = await api.applyResumeFix(kind, before, after);
+      if (!res.applied) {
+        toast("Exact line not found in resume — copied instead so you can paste it.", "info");
         copyText(after, "Suggested wording");
         return;
       }
-      await api.saveResumeText(next);
-      toast("Applied directly to your master resume");
+      toast(res.used_builder ? "Applied directly to your Resume Builder & synced!" : "Applied directly to your master resume");
       onResumeUpdated?.();
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not update resume", "error");
@@ -178,7 +179,7 @@ export function ResumeCheck({
 
           {!onScorePage && (
             <p className="text-sm">
-              <Link href="/score" className="font-semibold underline">
+              <Link href="/score?tab=score" className="font-semibold underline">
                 See your market score
               </Link>{" "}
               <span className="text-muted">— how your skills compare with recent jobs.</span>

@@ -9,7 +9,7 @@ const backend = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "b
 const win = process.platform === "win32";
 const venv = path.join(backend, ".venv");
 const venvPy = win ? path.join(venv, "Scripts", "python.exe") : path.join(venv, "bin", "python");
-const sysPy = win ? "python" : "python3";
+const MIN = [3, 10];
 
 const run = (cmd, args) => spawnSync(cmd, args, { cwd: backend, stdio: "inherit" }).status === 0;
 const quiet = (cmd, args) => spawnSync(cmd, args, { cwd: backend, stdio: "ignore" }).status === 0;
@@ -18,19 +18,62 @@ const fail = (msg) => {
   process.exit(1);
 };
 
-if (!quiet(sysPy, ["--version"])) fail(`${sysPy} not found. Install Python 3.10+ first.`);
+/** [major, minor] of a Python command, or null if it doesn't run (missing, or the Windows Store stub). */
+function version(cmd, pre = []) {
+  const r = spawnSync(cmd, [...pre, "-c", "import sys; print(sys.version_info[0], sys.version_info[1])"], {
+    cwd: backend,
+    encoding: "utf8",
+  });
+  if (r.status !== 0 || !r.stdout) return null;
+  const [maj, min] = r.stdout.trim().split(/\s+/).map(Number);
+  return Number.isFinite(maj) && Number.isFinite(min) ? [maj, min] : null;
+}
+const newEnough = (v) => !!v && (v[0] > MIN[0] || (v[0] === MIN[0] && v[1] >= MIN[1]));
+
+// The system Python: the first candidate that is 3.10 or newer. On Windows, `python` may be the Store stub,
+// so the `py` launcher is tried too.
+const candidates = win
+  ? [["py", ["-3"]], ["python", []], ["python3", []]]
+  : [["python3", []], ["python", []], ["python3.13", []], ["python3.12", []], ["python3.11", []], ["python3.10", []]];
+let sys = null;
+let found = null;
+for (const [cmd, pre] of candidates) {
+  const v = version(cmd, pre);
+  if (newEnough(v)) {
+    sys = { cmd, pre };
+    break;
+  }
+  if (v && !found) found = `${cmd} is Python ${v.join(".")}`;
+}
+if (!sys) fail(found ? `${found}; ApplyAlter needs Python ${MIN.join(".")}+. Install a newer one first.` : `Python not found. Install Python ${MIN.join(".")}+ first.`);
+const py = (args) => [sys.cmd, [...sys.pre, ...args]];
+
+// A .venv left from an older or removed Python (its python no longer runs, or is too old) is rebuilt.
+if (existsSync(venv) && !newEnough(version(venvPy))) {
+  console.log("backend/.venv is broken or uses an old Python. Rebuilding it ...");
+  rmSync(venv, { recursive: true, force: true });
+}
 
 if (!existsSync(venvPy)) {
   console.log("Creating Python environment in backend/.venv ...");
-  if (!quiet(sysPy, ["-m", "venv", ".venv"])) {
+  if (!quiet(...py(["-m", "venv", ".venv"]))) {
     rmSync(venv, { recursive: true, force: true });
-    if (!run(sysPy, ["-m", "venv", "--without-pip", ".venv"])) fail("Could not create backend/.venv");
+    if (!run(...py(["-m", "venv", "--without-pip", ".venv"]))) fail("Could not create backend/.venv");
   }
 }
 
 const requirements = ["install", "-q", "-r", "requirements.txt"];
-const ok = quiet(venvPy, ["-m", "pip", "--version"])
-  ? run(venvPy, ["-m", "pip", ...requirements])
-  : run(sysPy, ["-m", "pip", "--python", venvPy, ...requirements]); // venv made without pip
+let ok;
+if (quiet(venvPy, ["-m", "pip", "--version"])) {
+  ok = run(venvPy, ["-m", "pip", ...requirements]);
+} else if (quiet(...py(["-m", "pip", "--version"]))) {
+  ok = run(...py(["-m", "pip", "--python", venvPy, ...requirements])); // venv made without pip (needs pip 22.3+)
+} else {
+  fail(
+    "pip is missing. Install it, then run `npm run setup:api` again:\n" +
+      "    Ubuntu/Debian: sudo apt install python3-venv python3-pip\n" +
+      "    Other systems: python3 -m ensurepip --upgrade",
+  );
+}
 if (!ok) fail("Installing Python packages failed (see the error above).");
 console.log("Python packages installed.");

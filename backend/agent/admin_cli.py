@@ -17,7 +17,10 @@ from . import db
 
 def main(argv: list[str]) -> int:
     from . import APP_ENV
-    print(f"Environment: {APP_ENV} ({'Postgres' if db.DATABASE_URL else 'SQLite ' + str(db.DB_PATH)})")
+    from urllib.parse import urlparse
+
+    host = urlparse(db.DATABASE_URL).hostname if db.DATABASE_URL else None
+    print(f"Environment: {APP_ENV} (Postgres at {host or 'nowhere: DATABASE_URL is not set'})")
     if not argv or argv[0] not in ("list", "add", "remove") or (argv[0] != "list" and len(argv) != 2):
         print(__doc__.strip())
         return 2

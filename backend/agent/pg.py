@@ -1,9 +1,8 @@
-"""Postgres support (used when DATABASE_URL is set; without it the app keeps using the SQLite file).
+"""The Postgres connection the whole app uses (DATABASE_URL; agent/db.py).
 
-The app's SQL is written for SQLite. Instead of two copies of every query, this module gives the rest of the code
-a connection that behaves like sqlite3's: `conn.execute(sql, params)` with `?` or `:name` placeholders, rows that
-work both as tuples and by column name, `cursor.lastrowid`, `cursor.rowcount`, `executescript`. The few SQLite-only
-phrases the app uses are rewritten on the way through (see `translate`).
+A small layer over a psycopg connection pool: `conn.execute(sql, params)` with `?` / `:name` placeholders (sent to
+psycopg as %s / %(name)s), rows that work both as tuples and by column name, `cursor.lastrowid` (an INSERT into a
+table with an `id SERIAL` column gets `RETURNING id`), `cursor.rowcount`, `executemany` and `executescript`.
 """
 from __future__ import annotations
 
@@ -17,40 +16,27 @@ from psycopg_pool import ConnectionPool
 # Tables with an `id SERIAL` column: an INSERT into one gets `RETURNING id` so `cursor.lastrowid` works.
 ID_TABLES = {"users", "jobs", "resume_scores", "payments", "passes", "admin_audit", "pass_packs", "alert_inbox",
              "coin_lots", "coin_ledger",
-             "curated_jobs", "usage"}
+             "curated_jobs", "usage", "applications", "saved_answers", "company_catalog"}
 
 IntegrityError = psycopg.IntegrityError
 
 
-def schema_sql(sqlite_schema: str) -> str:
-    """The SQLite schema, in Postgres words, plus small SQL helpers the queries use."""
-    s = re.sub(r"PRAGMA[^;]*;", "", sqlite_schema)
-    s = s.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
-    s = s.replace(" COLLATE NOCASE", "")       # emails are stored and looked up lower-cased
-    s = re.sub(r"\bREAL\b", "DOUBLE PRECISION", s)
-    # JSON lives in TEXT columns (as in SQLite); json_array_length(text) lets queries call it the same way.
-    return s + """
+def schema_sql(schema: str) -> str:
+    """The schema plus small SQL helpers the queries use."""
+    # JSON lives in TEXT columns; json_array_length(text) lets queries call it on them directly.
+    return schema.rstrip().rstrip(";") + ";\n" + """
 CREATE OR REPLACE FUNCTION json_array_length(t text) RETURNS integer
     LANGUAGE sql IMMUTABLE AS $$ SELECT CASE WHEN t IS NULL OR t = '' THEN NULL ELSE json_array_length(t::json) END $$;
 """
 
 
-_INSERT_TABLE = re.compile(r"^\s*INSERT\s+(?:OR\s+\w+\s+)?INTO\s+(\w+)", re.I)
+_INSERT_TABLE = re.compile(r"^\s*INSERT\s+INTO\s+(\w+)", re.I)
 _NAMED = re.compile(r"(?<![:\w]):([A-Za-z_]\w*)")
-_TABLE_INFO = re.compile(r"^\s*PRAGMA\s+table_info\((\w+)\)\s*$", re.I)
 
 
 def translate(sql: str, params) -> tuple[str, object, bool]:
-    """SQLite SQL -> Postgres SQL. Returns (sql, params, returns_id)."""
-    m = _TABLE_INFO.match(sql)
-    if m:  # used by migrations to see which columns exist; r[1] is the column name, as in SQLite
-        return ("SELECT ordinal_position, column_name FROM information_schema.columns "
-                "WHERE table_schema = current_schema() AND table_name = %s ORDER BY ordinal_position",
-                (m.group(1),), False)
-    insert_or_ignore = re.match(r"^\s*INSERT\s+OR\s+IGNORE\s+INTO", sql, re.I) is not None
-    if insert_or_ignore:
-        sql = re.sub(r"^\s*INSERT\s+OR\s+IGNORE\s+INTO", "INSERT INTO", sql, flags=re.I) + " ON CONFLICT DO NOTHING"
-    sql = re.sub(r"\bLIKE\b", "ILIKE", sql)    # SQLite's LIKE ignores case
+    """Placeholders to psycopg's (? -> %s, :name -> %(name)s) and `RETURNING id` where an id is made.
+    Returns (sql, params, returns_id)."""
     if params is not None:
         sql = sql.replace("%", "%%")
         if isinstance(params, dict):
@@ -67,17 +53,17 @@ def translate(sql: str, params) -> tuple[str, object, bool]:
 
 
 def _param(v):
-    return int(v) if isinstance(v, bool) else v  # SQLite stores booleans as 0/1 in INTEGER columns
+    return int(v) if isinstance(v, bool) else v  # flags are 0/1 INTEGER columns
 
 
 def _value(v):
-    if isinstance(v, Decimal):  # SUM() of integers is NUMERIC in Postgres; SQLite gives int/float
+    if isinstance(v, Decimal):  # SUM() of integers is NUMERIC: callers get a plain int (or float)
         return int(v) if v == v.to_integral_value() else float(v)
     return v
 
 
 class Row(tuple):
-    """Like sqlite3.Row: row[0], row["name"], dict(row), row.keys()."""
+    """A result row: row[0], row["name"], dict(row), row.keys()."""
     __slots__ = ()
     _names: tuple = ()
 
@@ -141,17 +127,13 @@ class _Empty:
 
 
 class Connection:
-    """A pooled Postgres connection with sqlite3's interface. close() gives it back to the pool."""
-
-    row_factory = None  # set by callers used to sqlite3; rows are always Row here
+    """A pooled Postgres connection. close() gives it back to the pool."""
 
     def __init__(self, pool: ConnectionPool):
         self._pool = pool
         self._conn = pool.getconn()
 
     def execute(self, sql: str, params=None):
-        if re.match(r"^\s*PRAGMA\b", sql, re.I) and not _TABLE_INFO.match(sql):
-            return _Empty()  # foreign_keys / journal_mode / synchronous: SQLite only
         sql, params, returns_id = translate(sql, params)
         cur = self._conn.cursor()
         cur.execute(sql, params)
@@ -161,6 +143,18 @@ class Connection:
             lastrowid = row[0] if row else None
             return Cursor(_NoRows(cur), lastrowid)
         return Cursor(cur, lastrowid)
+
+    def executemany(self, sql: str, seq_of_params):
+        """The same statement for every set of parameters, in one round of calls."""
+        rows = list(seq_of_params)
+        if not rows:
+            return _Empty()
+        pg_sql, _, returns_id = translate(sql, rows[0])
+        if returns_id:  # the ids of a batch aren't asked for
+            pg_sql = re.sub(r"\s+RETURNING id$", "", pg_sql)
+        cur = self._conn.cursor()
+        cur.executemany(pg_sql, [translate(sql, p)[1] for p in rows])
+        return Cursor(_NoRows(cur), None)
 
     def executescript(self, script: str) -> None:
         self._conn.execute(script)
@@ -175,14 +169,14 @@ class Connection:
         if self._conn is None:
             return
         try:
-            self._conn.rollback()  # anything uncommitted is dropped, as when a sqlite3 connection closes
+            self._conn.rollback()  # anything uncommitted is dropped, never left open on a pooled connection
         finally:
             self._pool.putconn(self._conn)
             self._conn = None
 
     def __del__(self):
-        # A connection dropped without close() goes back to the pool, as a sqlite3 one would just be freed;
-        # otherwise the pool runs dry and every later request waits.
+        # A connection dropped without close() goes back to the pool; otherwise the pool runs dry and every
+        # later request waits.
         try:
             self.close()
         except Exception:  # noqa: BLE001 - interpreter shutdown / pool already closed
@@ -200,7 +194,7 @@ class Connection:
 
 
 class _NoRows:
-    """An INSERT ... RETURNING id whose id was already read: callers see no result rows, as in SQLite."""
+    """An INSERT ... RETURNING id whose id was already read: callers see no result rows."""
 
     def __init__(self, cur):
         self.rowcount = cur.rowcount
@@ -232,8 +226,31 @@ def connect(url: str) -> Connection:
     return Connection(pool(url))
 
 
+def close_pools() -> None:
+    """Close all open Postgres pools so shutdown or failed startup doesn't wait 20s on worker threads."""
+    with _POOLS_LOCK:
+        pools = list(_POOLS.values())
+        _POOLS.clear()
+    for p in pools:
+        try:
+            p.close(timeout=1)
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def reset_schema(url: str) -> None:
-    """Drop every table (tests only: each test starts with an empty database, like a new SQLite file)."""
-    with pool(url).connection() as c:
+    """Drop every table (tests only: each test starts with an empty database).
+
+    An earlier test may still hold a connection in an open transaction (a connection object not yet garbage
+    collected); its locks would make DROP SCHEMA wait forever. So the pool is closed (the next connect opens a
+    new one: a connection the old pool still counted as lent out would otherwise leave it short) and every other
+    session on this database is ended."""
+    with _POOLS_LOCK:
+        old = _POOLS.pop(url, None)
+    if old is not None:
+        old.close(timeout=0)
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                  "WHERE datname = current_database() AND pid <> pg_backend_pid()")
         c.execute("DROP SCHEMA public CASCADE")
         c.execute("CREATE SCHEMA public")

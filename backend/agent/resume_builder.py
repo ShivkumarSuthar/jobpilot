@@ -1,0 +1,560 @@
+"""Master resume builder helpers: validation, plain-text sync, starter template, and heuristic text import.
+
+All functions here run in pure Python (no AI calls, no external API keys).
+"""
+from __future__ import annotations
+
+import re
+
+from .writer import RESUME_SCHEMA, clean_resume
+
+TEMPLATES = ("classic", "modern", "compact")
+
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", re.I)
+_PHONE_RE = re.compile(r"(\+?\d[\d\s()-]{8,}\d)")
+_URL_RE = re.compile(r"(?:https?://)?(?:www\.)?(?:linkedin\.com/in/[\w-]+|github\.com/[\w.-]+|gitlab\.com/[\w.-]+|"
+                     r"behance\.net/[\w.-]+|dribbble\.com/[\w.-]+|[\w-]+\.(?:dev|io|me|app|tech|in|com)(?:/[\w./?%&=~-]*)?)",
+                     re.I)
+_BULLET_RE = re.compile(r"^\s*(?:[-•*▪●◦‣–]|\d+[.)])\s+(.+)$")
+_DATE_RANGE_RE = re.compile(
+    r"((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}|\d{1,2}/\d{4}|(?:19|20)\d{2})"
+    r"\s*(?:[-–—]|to)\s*"
+    r"(Present|Current|Now|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}|\d{1,2}/\d{4}|(?:19|20)\d{2})",
+    re.I,
+)
+_YEAR_RE = re.compile(r"\b((?:19|20)\d{2}(?:\s*[-–—]\s*(?:(?:19|20)\d{2}|Present|Current))?)\b", re.I)
+
+_SECTION_ALIASES = {
+    "summary": re.compile(r"^(summary|professional summary|profile|objective|about(?: me)?|career objective)\b[:\s]*$", re.I),
+    "skills": re.compile(r"^(technical\s+)?(skills|core competencies|tech stack|technologies|tools)\b[:\s]*$", re.I),
+    "experience": re.compile(r"^(work\s+|professional\s+)?(experience|employment|work history|internships?)\b[:\s]*$", re.I),
+    "projects": re.compile(r"^(key\s+|personal\s+|academic\s+)?projects?\b[:\s]*$", re.I),
+    "education": re.compile(r"^(education|academics?|academic background|qualifications?)\b[:\s]*$", re.I),
+    "certifications": re.compile(r"^(certifications?|licenses?(?:\s*&\s*certifications?)?|courses|training)\b[:\s]*$", re.I),
+    "other": re.compile(r"^(achievements?|awards?|honors?|languages?|interests?|publications?|extracurriculars?|volunteering)\b[:\s]*$", re.I),
+}
+
+
+def normalize_template(template: str | None) -> str:
+    t = (template or "").strip().lower()
+    if t == "skills":  # legacy template id kept compatible
+        return "compact"
+    return t if t in TEMPLATES else "classic"
+
+
+def clean_builder_resume(data: dict) -> dict:
+    """Validate and normalize structured builder JSON into the shared resume shape."""
+    cleaned = clean_resume(data)
+    if not cleaned.get("notes"):
+        cleaned["notes"] = {"keywords_used": [], "not_claimed": [], "changes": ""}
+    return cleaned
+
+
+def resume_to_text(r: dict) -> str:
+    """Serialize structured builder JSON to clean plain text so scoring, checks, and AI prompts stay in sync."""
+    lines: list[str] = []
+    name = (r.get("name") or "").strip()
+    headline = (r.get("headline") or "").strip()
+    if name:
+        lines.append(name)
+    if headline:
+        lines.append(headline)
+
+    c = r.get("contact") or {}
+    contact_parts = [
+        (c.get("email") or "").strip(),
+        (c.get("phone") or "").strip(),
+        (c.get("location") or "").strip(),
+        *[(u or "").strip() for u in (c.get("links") or []) if (u or "").strip()],
+    ]
+    contact_parts = [p for p in contact_parts if p]
+    if contact_parts:
+        lines.append(" | ".join(contact_parts))
+
+    def section(title: str) -> None:
+        if lines:
+            lines.append("")
+        lines.append(title)
+
+    summary = (r.get("summary") or "").strip()
+    if summary:
+        section("Summary")
+        lines.append(summary)
+
+    skills = [g for g in (r.get("skills") or []) if isinstance(g, dict) and g.get("items")]
+    if skills:
+        section("Skills")
+        for g in skills:
+            grp = (g.get("group") or "").strip()
+            items = ", ".join(str(x).strip() for x in g.get("items") or [] if str(x).strip())
+            if items:
+                lines.append(f"{grp}: {items}" if grp else items)
+
+    experience = [e for e in (r.get("experience") or []) if isinstance(e, dict)]
+    if experience:
+        section("Experience")
+        for e in experience:
+            role_parts = [p for p in ((e.get("title") or "").strip(), (e.get("company") or "").strip()) if p]
+            meta_parts = [p for p in ((e.get("location") or "").strip(),
+                                      " – ".join(p for p in ((e.get("start") or "").strip(), (e.get("end") or "").strip()) if p)) if p]
+            header = " — ".join(role_parts)
+            if meta_parts:
+                header = f"{header} ({', '.join(meta_parts)})" if header else ", ".join(meta_parts)
+            if header:
+                lines.append(header)
+            for b in e.get("bullets") or []:
+                bt = str(b or "").strip()
+                if bt:
+                    lines.append(f"• {bt}")
+
+    projects = [p for p in (r.get("projects") or []) if isinstance(p, dict)]
+    if projects:
+        section("Projects")
+        for p in projects:
+            pname = (p.get("name") or "").strip()
+            plink = (p.get("link") or "").strip()
+            tech = ", ".join(str(t).strip() for t in (p.get("tech") or []) if str(t).strip())
+            top = f"{pname} — {plink}" if pname and plink else (pname or plink)
+            if top:
+                lines.append(top)
+            if tech:
+                lines.append(f"Tech: {tech}")
+            for b in p.get("bullets") or []:
+                bt = str(b or "").strip()
+                if bt:
+                    lines.append(f"• {bt}")
+
+    education = [e for e in (r.get("education") or []) if isinstance(e, dict)]
+    if education:
+        section("Education")
+        for e in education:
+            deg = " — ".join(p for p in ((e.get("degree") or "").strip(), (e.get("school") or "").strip()) if p)
+            yr = (e.get("year") or "").strip()
+            line = f"{deg} ({yr})" if deg and yr else (deg or yr)
+            if line:
+                lines.append(line)
+            if (e.get("details") or "").strip():
+                lines.append((e.get("details") or "").strip())
+
+    certs = [str(x).strip() for x in (r.get("certifications") or []) if str(x).strip()]
+    if certs:
+        section("Certifications")
+        for cert in certs:
+            lines.append(f"• {cert}")
+
+    for sec in r.get("other_sections") or []:
+        if isinstance(sec, dict) and (sec.get("title") or "").strip() and sec.get("items"):
+            section((sec.get("title") or "").strip())
+            for it in sec.get("items") or []:
+                st = str(it or "").strip()
+                if st:
+                    lines.append(f"• {st}")
+
+    return "\n".join(lines).strip()
+
+
+def starter_resume(name: str = "", email: str = "", cfg: dict | None = None,
+                   apply_profile: dict | None = None) -> dict:
+    """Starter structured resume pre-filled from account, search settings, and apply profile."""
+    cfg = cfg or {}
+    ap = apply_profile or {}
+    profile = cfg.get("profile") or {}
+    search = cfg.get("search") or {}
+
+    full_name = " ".join(x for x in (ap.get("first_name", ""), ap.get("last_name", "")) if x).strip()
+    full_name = full_name or (profile.get("name") or "").strip() or (name or "").strip()
+    headline = (ap.get("current_title") or "").strip()
+    if not headline and search.get("keywords"):
+        headline = str(search["keywords"][0]).strip().title()
+
+    links = [str(ap.get(k) or "").strip() for k in ("linkedin", "github", "portfolio") if str(ap.get(k) or "").strip()]
+    city = (ap.get("city") or "").strip()
+    if not city and search.get("locations"):
+        city = str(search["locations"][0]).strip()
+
+    skills_list = [str(s).strip() for s in (search.get("skills") or []) if str(s).strip()]
+    skills = [{"group": "Core Skills", "items": skills_list}] if skills_list else [{"group": "Core Skills", "items": []}]
+
+    exp = []
+    if ap.get("current_title") or ap.get("current_company"):
+        exp.append({
+            "title": str(ap.get("current_title") or ""),
+            "company": str(ap.get("current_company") or ""),
+            "location": city,
+            "start": "",
+            "end": "Present",
+            "bullets": [],
+        })
+
+    edu = []
+    if ap.get("degree") or ap.get("college"):
+        edu.append({
+            "degree": str(ap.get("degree") or ""),
+            "school": str(ap.get("college") or ""),
+            "year": str(ap.get("graduation_year") or ""),
+            "details": "",
+        })
+
+    return clean_builder_resume({
+        "name": full_name,
+        "headline": headline,
+        "contact": {
+            "email": str(ap.get("email") or email or "").strip(),
+            "phone": str(ap.get("phone") or "").strip(),
+            "location": city,
+            "links": links,
+        },
+        "summary": "",
+        "skills": skills,
+        "experience": exp,
+        "projects": [],
+        "education": edu,
+        "certifications": [],
+        "other_sections": [],
+        "notes": {"keywords_used": [], "not_claimed": [], "changes": ""},
+    })
+
+
+def _strip_bullet(ln: str) -> str:
+    m = _BULLET_RE.match(ln)
+    return m.group(1).strip() if m else ln.strip()
+
+
+def _classify_heading(line: str) -> tuple[str, str] | None:
+    s = line.strip().rstrip(":").strip()
+    if not s or len(s) > 48:
+        return None
+    for kind, rx in _SECTION_ALIASES.items():
+        if rx.match(s):
+            return kind, s
+    return None
+
+
+def _split_role_company(header: str) -> tuple[str, str]:
+    for sep in (" — ", " - ", " | ", " at ", ", "):
+        if sep in header:
+            left, right = header.split(sep, 1)
+            return left.strip(), right.strip()
+    return header.strip(), ""
+
+
+def parse_resume_text(text: str, *, fallback_name: str = "", fallback_email: str = "") -> dict:
+    """Heuristic plain-text parser converting an uploaded resume into structured builder JSON (free, no AI)."""
+    raw_lines = [ln.rstrip() for ln in (text or "").replace("\r", "").split("\n")]
+    lines = [ln.strip() for ln in raw_lines if ln.strip()]
+    head_text = "\n".join(lines[:8])
+
+    email_m = _EMAIL_RE.search(head_text) or _EMAIL_RE.search(text or "")
+    email = email_m.group(0) if email_m else fallback_email
+
+    phone_m = _PHONE_RE.search(head_text)
+    phone = ""
+    if phone_m and len(re.sub(r"\D", "", phone_m.group(1))) >= 10:
+        phone = re.sub(r"\s+", " ", phone_m.group(1)).strip()
+
+    links: list[str] = []
+    for m in _URL_RE.finditer(head_text):
+        u = m.group(0).rstrip(".,)")
+        if "@" in u or u.lower() == email.lower():
+            continue
+        if not u.lower().startswith(("http://", "https://")):
+            u = f"https://{u}"
+        if u not in links:
+            links.append(u)
+
+    name = fallback_name.strip()
+    headline = ""
+    location = ""
+
+    # Section splitting
+    buckets: list[tuple[str, str, list[str]]] = []
+    header_lines: list[str] = []
+    cur_kind, cur_title, cur_lines = "", "", []
+
+    for ln in lines:
+        heading = _classify_heading(ln)
+        if heading:
+            if cur_kind:
+                buckets.append((cur_kind, cur_title, cur_lines))
+            cur_kind, cur_title = heading
+            cur_lines = []
+        elif not cur_kind:
+            header_lines.append(ln)
+        else:
+            cur_lines.append(ln)
+    if cur_kind:
+        buckets.append((cur_kind, cur_title, cur_lines))
+
+    # Extract name/headline/location from header_lines before first section
+    for idx, hl in enumerate(header_lines[:4]):
+        has_contact = bool(_EMAIL_RE.search(hl) or _PHONE_RE.search(hl) or "linkedin.com" in hl.lower() or "|" in hl)
+        if idx == 0 and not has_contact and len(hl) <= 60:
+            name = hl
+        elif idx == 1 and not has_contact and len(hl) <= 90 and not headline:
+            headline = hl
+        elif "|" in hl:
+            for part in hl.split("|"):
+                p = part.strip()
+                if not p or _EMAIL_RE.search(p) or _PHONE_RE.search(p) or _URL_RE.search(p):
+                    continue
+                if len(p) <= 45 and not location:
+                    location = p
+
+    summary = ""
+    skills: list[dict] = []
+    experience: list[dict] = []
+    projects: list[dict] = []
+    education: list[dict] = []
+    certifications: list[str] = []
+    other_sections: list[dict] = []
+
+    for kind, title, sec_lines in buckets:
+        if kind == "summary":
+            summary = " ".join(sec_lines)
+        elif kind == "skills":
+            for ln in sec_lines:
+                clean_ln = _strip_bullet(ln)
+                if ":" in clean_ln:
+                    grp, rest = clean_ln.split(":", 1)
+                    items = [x.strip() for x in re.split(r"[,|•·]", rest) if x.strip()]
+                    if items:
+                        skills.append({"group": grp.strip()[:40], "items": items})
+                else:
+                    items = [x.strip() for x in re.split(r"[,|•·]", clean_ln) if x.strip()]
+                    if items:
+                        skills.append({"group": "Skills" if not skills else f"Group {len(skills) + 1}", "items": items})
+        elif kind == "experience":
+            current: dict | None = None
+            for ln in sec_lines:
+                bm = _BULLET_RE.match(ln)
+                if bm:
+                    if current is None:
+                        current = {"title": "Experience", "company": "", "location": "", "start": "", "end": "", "bullets": []}
+                    current["bullets"].append(bm.group(1).strip())
+                    continue
+                dm = _DATE_RANGE_RE.search(ln)
+                if dm or (current is None) or (len(ln) <= 90 and current["bullets"]):
+                    if current and (current["title"] or current["bullets"]):
+                        experience.append(current)
+                    start, end = (dm.group(1), dm.group(2)) if dm else ("", "")
+                    rest = _DATE_RANGE_RE.sub("", ln).strip(" |·,-–—()")
+                    role, comp = _split_role_company(rest)
+                    current = {"title": role, "company": comp, "location": "", "start": start, "end": end, "bullets": []}
+                elif current is not None:
+                    if not current["company"] and len(ln) <= 60:
+                        current["company"] = ln
+                    else:
+                        current["bullets"].append(ln)
+            if current and (current["title"] or current["bullets"]):
+                experience.append(current)
+        elif kind == "projects":
+            current_p: dict | None = None
+            for ln in sec_lines:
+                bm = _BULLET_RE.match(ln)
+                if bm:
+                    if current_p is None:
+                        current_p = {"name": "Project", "link": "", "tech": [], "bullets": []}
+                    current_p["bullets"].append(bm.group(1).strip())
+                elif ln.lower().startswith(("tech:", "stack:", "technologies:")):
+                    if current_p is None:
+                        current_p = {"name": "Project", "link": "", "tech": [], "bullets": []}
+                    tech_str = ln.split(":", 1)[1]
+                    current_p["tech"] = [t.strip() for t in re.split(r"[,|]", tech_str) if t.strip()]
+                elif current_p is None or (len(ln) <= 90 and current_p["bullets"]):
+                    if current_p and (current_p["name"] or current_p["bullets"]):
+                        projects.append(current_p)
+                    um = _URL_RE.search(ln)
+                    link = um.group(0) if um else ""
+                    if link and not link.startswith(("http://", "https://")):
+                        link = f"https://{link}"
+                    pname = _URL_RE.sub("", ln).strip(" |·,-–—()")
+                    current_p = {"name": pname or "Project", "link": link, "tech": [], "bullets": []}
+                else:
+                    current_p["bullets"].append(ln)
+            if current_p and (current_p["name"] or current_p["bullets"]):
+                projects.append(current_p)
+        elif kind == "education":
+            for ln in sec_lines:
+                clean_ln = _strip_bullet(ln)
+                ym = _YEAR_RE.search(clean_ln)
+                yr = ym.group(1) if ym else ""
+                rest = _YEAR_RE.sub("", clean_ln).strip(" |·,-–—()")
+                if education and not yr and (
+                    any(k in clean_ln.lower() for k in ("cgpa", "gpa", "%", "percentage", "grade", "honors"))
+                    or (len(clean_ln) < 60 and not any(k in clean_ln.lower() for k in ("university", "institute", "college", "school", "b.tech", "b.e", "m.tech", "bsc", "msc", "mba", "bachelor", "master")))
+                ):
+                    prev = education[-1]
+                    prev["details"] = f"{prev['details']} · {clean_ln}".strip(" ·") if prev["details"] else clean_ln
+                else:
+                    deg, school = _split_role_company(rest)
+                    education.append({"degree": deg, "school": school, "year": yr, "details": ""})
+        elif kind == "certifications":
+            for ln in sec_lines:
+                c_ln = _strip_bullet(ln)
+                if c_ln:
+                    certifications.append(c_ln)
+        elif kind == "other":
+            items = [_strip_bullet(ln) for ln in sec_lines if _strip_bullet(ln)]
+            if items:
+                other_sections.append({"title": title, "items": items})
+
+    return clean_builder_resume({
+        "name": name,
+        "headline": headline,
+        "contact": {"email": email, "phone": phone, "location": location, "links": links[:6]},
+        "summary": summary,
+        "skills": skills,
+        "experience": experience,
+        "projects": projects,
+        "education": education,
+        "certifications": certifications,
+        "other_sections": other_sections,
+        "notes": {"keywords_used": [], "not_claimed": [], "changes": ""},
+    })
+
+
+def _norm_ws(s: str) -> str:
+    return re.sub(r"\s+", " ", (s or "")).strip().lower()
+
+
+def apply_fix_to_resume(resume: dict, *, kind: str, before: str, after: str) -> tuple[dict, bool]:
+    """Apply an AI review suggestion directly into structured Builder JSON (summary or bullet).
+
+    Returns (updated_resume, applied_bool).
+    """
+    r = clean_builder_resume(resume)
+    after_clean = (after or "").strip()
+    if not after_clean:
+        return r, False
+
+    if kind == "summary":
+        r["summary"] = after_clean[:1500]
+        return r, True
+
+    target_norm = _norm_ws(before)
+    for bucket in (r["experience"], r["projects"]):
+        for entry in bucket:
+            bullets = entry.get("bullets") or []
+            for idx, b in enumerate(bullets):
+                if b == before or (target_norm and _norm_ws(b) == target_norm):
+                    bullets[idx] = after_clean[:600]
+                    return r, True
+    return r, False
+
+
+def merge_apply_profile(resume: dict, apply_profile: dict, *, fallback_name: str = "",
+                        fallback_email: str = "") -> dict:
+    """Fill empty contact, headline, current role, and education fields from Apply profile without overwriting edits."""
+    r = clean_builder_resume(resume)
+    ap = apply_profile or {}
+
+    full_name = " ".join(x for x in (ap.get("first_name", ""), ap.get("last_name", "")) if x).strip()
+    if not r["name"] and (full_name or fallback_name):
+        r["name"] = (full_name or fallback_name).strip()[:120]
+    if not r["headline"] and ap.get("current_title"):
+        r["headline"] = str(ap["current_title"]).strip()[:200]
+
+    c = r["contact"]
+    if not c["email"] and (ap.get("email") or fallback_email):
+        c["email"] = str(ap.get("email") or fallback_email).strip()[:200]
+    if not c["phone"] and ap.get("phone"):
+        c["phone"] = str(ap["phone"]).strip()[:60]
+    if not c["location"] and ap.get("city"):
+        city = str(ap["city"]).strip()
+        country = str(ap.get("country") or "").strip()
+        c["location"] = f"{city}, {country}".strip(", ")[:120] if country else city[:120]
+
+    existing_links = {lnk.lower().rstrip("/") for lnk in c["links"] if lnk}
+    for k in ("linkedin", "github", "portfolio"):
+        val = str(ap.get(k) or "").strip()
+        if val and val.lower().rstrip("/") not in existing_links and len(c["links"]) < 8:
+            c["links"].append(val)
+            existing_links.add(val.lower().rstrip("/"))
+
+    if not r["experience"] and (ap.get("current_title") or ap.get("current_company")):
+        r["experience"].append({
+            "title": str(ap.get("current_title") or "").strip(),
+            "company": str(ap.get("current_company") or "").strip(),
+            "location": str(ap.get("city") or "").strip(),
+            "start": "",
+            "end": "Present",
+            "bullets": [],
+        })
+
+    if not r["education"] and (ap.get("degree") or ap.get("college")):
+        r["education"].append({
+            "degree": str(ap.get("degree") or "").strip(),
+            "school": str(ap.get("college") or "").strip(),
+            "year": str(ap.get("graduation_year") or "").strip(),
+            "details": "",
+        })
+
+    return clean_builder_resume(r)
+
+
+_BULLET_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "after": {"type": "string"},
+        "ask_metric": {"type": "string"},
+    },
+    "required": ["after", "ask_metric"],
+    "additionalProperties": False,
+}
+
+_SUMMARY_SCHEMA = {
+    "type": "object",
+    "properties": {"summary": {"type": "string"}},
+    "required": ["summary"],
+    "additionalProperties": False,
+}
+
+
+def ai_rewrite_bullet(llm, model: str, bullet: str, *, role: str = "", context: str = "") -> dict:
+    """Strengthen one resume bullet using only true facts; suggest a metric question if numbers are missing."""
+    system = (
+        "You are an expert technical recruiter and ATS resume editor. Rewrite one resume bullet to start with a strong "
+        "action verb, read crisply in 1-2 lines, and never use first-person pronouns. "
+        "CRITICAL: Never invent numbers, percentages, tools, or outcomes not present in the original bullet. "
+        "If adding a metric would make it stronger and none exists, keep 'after' truthful and put a short question in 'ask_metric' (else '')."
+    )
+    user = (
+        (f"Target role/headline: {role}\n" if role else "")
+        + (f"Role/project context: {context}\n" if context else "")
+        + f"Original bullet:\n{bullet.strip()[:600]}"
+    )
+    out = llm.ask(model=model, system=system, user=user, effort="low", max_tokens=1000, schema=_BULLET_SCHEMA)
+    if not isinstance(out, dict):
+        raise ValueError("Expected object from bullet rewrite")
+    return {
+        "after": str(out.get("after") or "").strip()[:600] or bullet.strip()[:600],
+        "ask_metric": str(out.get("ask_metric") or "").strip()[:250],
+    }
+
+
+def ai_write_summary(llm, model: str, resume: dict, cfg: dict | None = None) -> str:
+    """Write a crisp 2-3 sentence summary strictly from the user's current builder resume facts."""
+    cleaned = clean_builder_resume(resume)
+    text = resume_to_text(cleaned)
+    roles = ", ".join((cfg or {}).get("search", {}).get("keywords", []) or []) or cleaned.get("headline") or "the target role"
+    system = (
+        "You write concise 2-3 sentence professional resume summaries in third-person (no 'I' or 'my'). "
+        "Use ONLY facts present in the candidate's resume below. Never invent years, companies, or skills."
+    )
+    user = f"Target role: {roles}\n\n<resume>\n{text[:12000]}\n</resume>"
+    out = llm.ask(model=model, system=system, user=user, effort="low", max_tokens=800, schema=_SUMMARY_SCHEMA)
+    if not isinstance(out, dict):
+        raise ValueError("Expected object from summary writer")
+    return str(out.get("summary") or "").strip()[:1500]
+
+
+def ai_parse_resume(llm, model: str, text: str) -> dict:
+    """Parse messy plain-text / multi-column PDF text into clean structured Resume Builder JSON."""
+    system = (
+        "Extract the candidate's resume into structured JSON. Preserve ALL real facts, companies, dates, titles, "
+        "projects, degrees, links, and numbers verbatim or cleanly formatted. Never invent missing details; "
+        "use empty strings or empty lists for absent fields, and empty strings/lists in notes."
+    )
+    user = f"<resume_text>\n{(text or '').strip()[:18000]}\n</resume_text>"
+    raw = llm.ask(model=model, system=system, user=user, effort="medium", max_tokens=12000, schema=RESUME_SCHEMA)
+    return clean_builder_resume(raw)

@@ -7,9 +7,11 @@ Small groups are flagged: a rate from 3 applications means very little.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timedelta
 
+from .apply import ats_of
 from .trust import _parse
 
 MIN_SAMPLE = 8          # below this a group's rate is shown as "too few to tell"
@@ -87,7 +89,7 @@ def funnel(conn, uid: int, days: int = 0, now: datetime | None = None) -> dict:
         where += " AND applied_at >= ?"
         args.append((now - timedelta(days=days)).isoformat(timespec="seconds"))
     rows = conn.execute(
-        f"""SELECT source, score, posted, fetched_at, applied_at, replied_at, interview_at, offer_at, rejected_at,
+        f"""SELECT id, source, score, posted, fetched_at, applied_at, replied_at, interview_at, offer_at, rejected_at,
                    apply_meta, followup_count FROM jobs WHERE {where}""", args).fetchall()
 
     total = _bucket()
@@ -142,6 +144,8 @@ def funnel(conn, uid: int, days: int = 0, now: datetime | None = None) -> dict:
         key = "Not scored" if s is None else "Score 80+" if s >= 80 else "Score 60-79" if s >= 60 else "Below 60"
         _add(by_score[key], r)
 
+    sent = _sent_breakdowns(conn, uid, rows)
+
     n = total["applied"]
     reply_days.sort()
     return {
@@ -160,5 +164,73 @@ def funnel(conn, uid: int, days: int = 0, now: datetime | None = None) -> dict:
             {"id": "followup", "title": "Followed up after a week (or not)", "rows": _rows(by_followup, list(by_followup))},
             {"id": "source", "title": "Where the job came from", "rows": _rows(by_source)},
             {"id": "score", "title": "Match score", "rows": _rows(by_score, list(by_score))},
+            *sent,
         ],
     }
+
+
+def _sent_breakdowns(conn, uid: int, rows) -> list[dict]:
+    """What went out through the extension's form filling (agent/apply.py), for the jobs in this period: the
+    resume version, the cover letter, the application system and AI answers, against the replies they got.
+    One application per job: the last form submitted for it."""
+    if not rows:
+        return []
+    apps = conn.execute(
+        "SELECT id, job_id, resume_kind, resume_json, site, cover_letter_attached, by_ai, filled_at, submitted_at "
+        "FROM applications WHERE user_id = ? ORDER BY id", (uid,)).fetchall()
+    # The main resume changes over time: each distinct text is a version, named by when it was first sent.
+    first_sent: dict[str, str] = {}
+    last_by_job: dict[int, object] = {}
+    for a in apps:
+        if a["resume_kind"] == "master":
+            try:
+                text = json.loads(a["resume_json"]).get("text", "")
+            except ValueError:
+                text = ""
+            v = hashlib.sha1(text.strip().encode()).hexdigest()
+            first_sent.setdefault(v, a["filled_at"])
+        if a["submitted_at"]:
+            last_by_job[a["job_id"]] = a
+
+    # Versions are numbered in the order they were first sent (two versions sent the same day stay apart).
+    number = {v: i for i, v in enumerate(first_sent, start=1)}
+
+    def version(a) -> str:
+        if a["resume_kind"] == "tailored":
+            return "Tailored for the job"
+        try:
+            text = json.loads(a["resume_json"]).get("text", "")
+        except ValueError:
+            text = ""
+        v = hashlib.sha1(text.strip().encode()).hexdigest()
+        when = _parse(first_sent.get(v))
+        return f"Main resume v{number[v]} (first sent {when:%d %b %Y})" if v in number and when else "Main resume"
+
+    by_version: dict[str, dict] = {}
+    by_cover = {"With a cover letter": _bucket(), "Without a cover letter": _bucket()}
+    by_ats: dict[str, dict] = {}
+    by_ai = {"Some answers written by AI": _bucket(), "No AI answers": _bucket()}
+    manual = _bucket()
+    any_ai = False
+    for r in rows:
+        a = last_by_job.get(r["id"])
+        if not a:
+            _add(manual, r)
+            continue
+        _add(by_version.setdefault(version(a), _bucket()), r)
+        _add(by_cover["With a cover letter" if a["cover_letter_attached"] else "Without a cover letter"], r)
+        _add(by_ats.setdefault(ats_of(a["site"]), _bucket()), r)
+        any_ai = any_ai or bool(a["by_ai"])
+        _add(by_ai["Some answers written by AI" if a["by_ai"] else "No AI answers"], r)
+    if not by_ats:
+        return []
+    if manual["applied"]:
+        by_version["Applied without the extension"] = manual
+    out = [
+        {"id": "resume_version", "title": "Resume you sent", "rows": _rows(by_version)},
+        {"id": "cover_letter", "title": "Cover letter (forms filled by the extension)", "rows": _rows(by_cover, list(by_cover))},
+        {"id": "ats", "title": "Where you applied", "rows": _rows(by_ats)},
+    ]
+    if any_ai:
+        out.append({"id": "ai_answers", "title": "AI-written answers on the form", "rows": _rows(by_ai, list(by_ai))})
+    return out

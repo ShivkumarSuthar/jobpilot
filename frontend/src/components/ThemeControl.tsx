@@ -17,25 +17,40 @@ export function ThemeToggleButton({
   variant?: "icon" | "pill";
   className?: string;
 }) {
-  const { resolved, toggle } = useTheme();
+  const { resolved, systemTheme, setPreference, toggle } = useTheme();
   const isDark = resolved === "dark";
   const label = isDark ? "Switch to light theme" : "Switch to dark theme";
-  const iconCls = compact ? "h-4 w-4" : "h-4 w-4";
+  const iconCls = compact ? "h-4.5 w-4.5" : "h-4 w-4";
 
   if (variant === "pill") {
+    const choose = (target: "light" | "dark") => setPreference(target === systemTheme ? "system" : target);
     return (
-      <button
-        type="button"
-        onClick={toggle}
-        title={label}
-        aria-label={label}
-        className={`focus-ring inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-medium text-foreground shadow-sm transition hover:bg-surface-2 ${className}`}
+      <div
+        role="group"
+        aria-label="Color theme"
+        className={`inline-flex h-8 shrink-0 items-center gap-0.5 rounded-full border border-border bg-surface-2/80 p-0.5 ${className}`}
       >
-        <Sun className={`theme-show-dark ${iconCls}`} aria-hidden />
-        <Moon className={`theme-show-light ${iconCls}`} aria-hidden />
-        <span className="theme-show-dark">Light</span>
-        <span className="theme-show-light">Dark</span>
-      </button>
+        <button
+          type="button"
+          onClick={() => choose("light")}
+          title="Light theme"
+          aria-label="Light theme"
+          aria-pressed={!isDark}
+          className="focus-ring theme-thumb-light grid h-[26px] w-7 cursor-pointer place-items-center rounded-full transition"
+        >
+          <Sun className="h-3.5 w-3.5" aria-hidden />
+        </button>
+        <button
+          type="button"
+          onClick={() => choose("dark")}
+          title="Dark theme"
+          aria-label="Dark theme"
+          aria-pressed={isDark}
+          className="focus-ring theme-thumb-dark grid h-[26px] w-7 cursor-pointer place-items-center rounded-full transition"
+        >
+          <Moon className="h-3.5 w-3.5" aria-hidden />
+        </button>
+      </div>
     );
   }
 
@@ -45,7 +60,7 @@ export function ThemeToggleButton({
       onClick={toggle}
       title={label}
       aria-label={label}
-      className={`focus-ring inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface/80 text-muted transition hover:bg-surface-2 hover:text-foreground ${className}`}
+      className={`focus-ring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-foreground ${className}`}
     >
       <Sun className={`theme-show-dark ${iconCls}`} aria-hidden />
       <Moon className={`theme-show-light ${iconCls}`} aria-hidden />

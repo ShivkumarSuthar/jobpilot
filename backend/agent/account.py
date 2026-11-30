@@ -163,6 +163,11 @@ def delete_account(conn, user_id: int, password: str) -> None:
     if user["role"] == "admin" and db.count_admins(conn) <= 1 and db.count_users(conn) > 1:
         raise AccountError("You are the only admin. Make another user an admin first (Admin page), "
                            "then delete your account.")
+    # Not linked by foreign key, so cleaned here: the user's own problem reports (with what they wrote) go, other
+    # error records stay for fixing the bug but no longer point at them, and admin actions keep no email.
+    conn.execute("DELETE FROM app_errors WHERE source = 'report' AND last_user = ?", (user_id,))
+    conn.execute("UPDATE app_errors SET last_user = NULL WHERE last_user = ?", (user_id,))
+    conn.execute("UPDATE admin_audit SET target_email = NULL WHERE target_user = ?", (user_id,))
     conn.execute("DELETE FROM users WHERE id = ?", (user_id,))  # the rest cascades (foreign keys)
     conn.commit()
 
@@ -190,6 +195,12 @@ def export_data(conn, user_id: int) -> dict:
         "payments": rows("SELECT order_id, payment_id, amount_paise, days, status, created_at, paid_at FROM payments "
                          "WHERE user_id = ? ORDER BY id"),
         "alert_emails": rows("SELECT received_at, subject, found, added FROM alert_inbox WHERE user_id = ? ORDER BY id"),
+        "apply_profile": rows("SELECT data, updated_at FROM apply_profiles WHERE user_id = ?"),
+        "applications": rows("SELECT job_id, resume_kind, resume_json, file_name, page_url, site, fields_filled, "
+                             "resume_attached, cover_letter, cover_letter_attached, from_memory, by_ai, filled_at, "
+                             "submitted_at FROM applications WHERE user_id = ? ORDER BY id"),
+        "saved_answers": rows("SELECT question, answer, kind, company, uses, created_at, updated_at FROM saved_answers "
+                              "WHERE user_id = ? ORDER BY id"),
     }
 
 
@@ -304,7 +315,19 @@ def save_config(conn, user_id: int, cfg: dict) -> dict:
 
 
 def save_resume(conn, user_id: int, filename: str, text: str) -> None:
-    db.update_settings(conn, user_id, resume_text=text, resume_name=filename)
+    db.update_settings(conn, user_id, resume_text=text, resume_name=filename, resume_json=None)
+
+
+def save_resume_builder(conn, user_id: int, resume_json: str, template: str, text: str,
+                        filename: str = "Builder Resume") -> None:
+    db.update_settings(
+        conn,
+        user_id,
+        resume_json=resume_json,
+        resume_template=template,
+        resume_text=text,
+        resume_name=filename,
+    )
 
 
 def _import_legacy_single_user_data(conn, user_id: int) -> None:

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ModeSwitch } from "@/components/Nav";
 import { PlatformKeys, PlatformSettingsCard } from "@/components/admin/AdminKeysAndSettings";
 import { DailyRunCard, ErrorsCard, PostedJobsCard, ReportsCard, SourcesCard } from "@/components/admin/AdminOps";
+import { CatalogCard } from "@/components/admin/AdminCatalog";
 import { AnnouncementCard, AuditCard, CoinsEditor } from "@/components/admin/AdminCoins";
 import { PaymentsCard, RevenueCard } from "@/components/admin/AdminRevenue";
 import { money, UsersTable } from "@/components/admin/AdminUsers";
@@ -157,6 +158,7 @@ export default function AdminPage() {
           <SafeSection name="Settings"><PlatformSettingsCard section="automation" onSaved={load} /></SafeSection>
           <SafeSection name="Errors"><ErrorsCard /></SafeSection>
           <SafeSection name="Posted jobs"><PostedJobsCard /></SafeSection>
+          <SafeSection name="Company catalog"><CatalogCard /></SafeSection>
           <SafeSection name="Job sources"><SourcesCard /></SafeSection>
           <SafeSection name="Reports"><ReportsCard /></SafeSection>
         </div>

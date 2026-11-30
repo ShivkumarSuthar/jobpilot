@@ -1,11 +1,13 @@
 "use client";
 
-import { CheckCircle2, Info } from "lucide-react";
+import { CheckCircle2, Info, Loader2, X } from "lucide-react";
+import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import Swal from "sweetalert2";
 import "sweetalert2/dist/sweetalert2.min.css";
 import { isOurProblem, UPGRADE_EVENT } from "@/lib/api";
+import { TOAST_EVENT, useRunningTasks, type ToastEventDetail } from "@/lib/tasks";
 import { ReportProblem } from "./ReportProblem";
 
 type Tone = "success" | "error" | "info";
@@ -13,6 +15,7 @@ interface Toast {
   id: number;
   tone: "success" | "info";
   message: string;
+  action?: { label: string; href: string };
 }
 
 export const ERROR_POPUP_EVENT = "applyalter:error";
@@ -210,15 +213,27 @@ const TOAST_ICONS = {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const push = useCallback((message: string, tone: Tone = "success") => {
-    if (tone === "error") {
-      openSwalError(message);
-      return;
-    }
-    const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, tone, message }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500);
-  }, []);
+  const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
+
+  const show = useCallback(
+    ({ message, tone = "success", action, durationMs = 3500 }: ToastEventDetail) => {
+      const id = Date.now() + Math.random();
+      setToasts((t) => [...t, { id, tone, message, action }]);
+      setTimeout(() => dismiss(id), durationMs);
+    },
+    [dismiss],
+  );
+
+  const push = useCallback(
+    (message: string, tone: Tone = "success") => {
+      if (tone === "error") {
+        openSwalError(message);
+        return;
+      }
+      show({ message, tone });
+    },
+    [show],
+  );
 
   useEffect(() => {
     const onUpgrade = () => {
@@ -229,18 +244,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       if (typeof detail === "string") openSwalError(detail);
       else if (detail?.message) openSwalError(detail.message, detail.title);
     };
+    // Background AI tasks (lib/tasks.ts) report here: "still working", "your cover letter is ready".
+    const onToast = (e: Event) => show((e as CustomEvent<ToastEventDetail>).detail);
     window.addEventListener(UPGRADE_EVENT, onUpgrade);
     window.addEventListener(ERROR_POPUP_EVENT, onError);
+    window.addEventListener(TOAST_EVENT, onToast);
     return () => {
       window.removeEventListener(UPGRADE_EVENT, onUpgrade);
       window.removeEventListener(ERROR_POPUP_EVENT, onError);
+      window.removeEventListener(TOAST_EVENT, onToast);
     };
-  }, []);
+  }, [show]);
 
   return (
     <ToastContext.Provider value={push}>
       {children}
-      <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col gap-2" aria-live="polite">
+      <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col items-end gap-2" aria-live="polite">
+        <BackgroundTasks />
         {toasts.map((t) => (
           <div
             key={t.id}
@@ -248,10 +268,55 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             style={{ boxShadow: "var(--shadow-lg)" }}
           >
             {TOAST_ICONS[t.tone]}
-            <span>{t.message}</span>
+            <span className="min-w-0 flex-1">{t.message}</span>
+            {t.action && (
+              <Link
+                href={t.action.href}
+                onClick={() => dismiss(t.id)}
+                className="focus-ring shrink-0 rounded-lg border border-border px-2.5 py-1 text-xs font-semibold hover:border-foreground"
+              >
+                {t.action.label}
+              </Link>
+            )}
+            {t.action && (
+              <button
+                type="button"
+                onClick={() => dismiss(t.id)}
+                aria-label="Dismiss"
+                className="focus-ring shrink-0 rounded-md p-0.5 text-muted hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         ))}
       </div>
     </ToastContext.Provider>
+  );
+}
+
+/* AI work still running after the user left its page (lib/tasks.ts): a small card per task, so they know it
+   hasn't stopped. It goes away when the task ends (a "ready" toast with an Open link takes its place). */
+function BackgroundTasks() {
+  const running = useRunningTasks().filter((t) => t.background);
+  if (running.length === 0) return null;
+  return (
+    <div
+      className="card pointer-events-auto w-72 max-w-[calc(100vw-2rem)] px-4 py-3 text-sm"
+      style={{ boxShadow: "var(--shadow-lg)" }}
+      role="status"
+    >
+      <p className="mb-1.5 text-[11px] font-semibold tracking-wide text-muted uppercase">Working in the background</p>
+      <ul className="space-y-1.5">
+        {running.map((t) => (
+          <li key={t.key} className="flex items-center gap-2">
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+            <Link href={t.href} className="min-w-0 flex-1 truncate hover:underline">
+              {t.label.charAt(0).toUpperCase() + t.label.slice(1)}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

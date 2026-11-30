@@ -61,7 +61,6 @@ React, HTML, CSS"""
 
 @pytest.fixture()
 def conn(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "app.db")
     c = db.connect()
     now = datetime.now().isoformat(timespec="seconds")
     posts = []

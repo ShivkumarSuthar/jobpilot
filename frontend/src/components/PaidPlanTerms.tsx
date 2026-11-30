@@ -42,8 +42,8 @@ export function PaidPlanTerms() {
       <CoinPrices b={b} />
       <List>
         <li>
-          AI features (match scores, tailored resumes, letters, emails, interview practice, recruiter searches) use
-          coins. Coins are bought in packs, paid once through Razorpay (UPI, cards, netbanking). Prices include
+          AI features (match scores, tailored resumes, letters, emails, notes, interview practice, recruiter and
+          alumni searches, AI answers on application forms) use coins. Coins are bought in packs, paid once through Razorpay (UPI, cards, netbanking). Prices include
           applicable taxes unless shown otherwise at checkout.
         </li>
         <li>

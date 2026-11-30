@@ -1,8 +1,10 @@
 "use client";
 
-import { AlarmClock, Check, CloudUpload, Coins, FileText, Radar, Search, Sliders, User, X } from "lucide-react";
+import { AlarmClock, Check, ClipboardList, CloudUpload, Coins, FileText, Radar, Search, Sliders, User, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ApplyProfileCard } from "@/components/ApplyProfileCard";
+import { SavedAnswersCard } from "@/components/SavedAnswersCard";
 import { ResumeCheck } from "@/components/ResumeCheck";
 import { SourcesPanel } from "@/components/SourcesPanel";
 import { ThemePreferenceCard } from "@/components/ThemeControl";
@@ -12,10 +14,11 @@ import { api } from "@/lib/api";
 import type { AppConfig } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
 
-type SettingsTab = "profile" | "search" | "advanced";
+type SettingsTab = "profile" | "apply" | "search" | "advanced";
 
 const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
   { id: "profile", label: "Profile & Resume", icon: <User className="h-4 w-4" /> },
+  { id: "apply", label: "Apply profile", icon: <ClipboardList className="h-4 w-4" /> },
   { id: "search", label: "Job Search", icon: <Search className="h-4 w-4" /> },
   { id: "advanced", label: "Advanced", icon: <Sliders className="h-4 w-4" /> },
 ];
@@ -37,6 +40,7 @@ export default function SettingsPage() {
     const syncHash = () => {
       const h = window.location.hash;
       if (h === "#advanced") setTab("advanced");
+      else if (h === "#apply") setTab("apply");
       else if (h === "#sources") setTab("search");
       else if (h === "#billing") window.location.replace("/account#coins"); // coins and payments moved to Account
       else if (h === "#search") setTab("search");
@@ -305,6 +309,17 @@ export default function SettingsPage() {
         </div>
       )}
 
+      {tab === "apply" && (
+        <div className="space-y-6">
+          <SafeSection name="Apply profile">
+            <ApplyProfileCard />
+          </SafeSection>
+          <SafeSection name="Saved answers">
+            <SavedAnswersCard />
+          </SafeSection>
+        </div>
+      )}
+
       {tab === "advanced" && (
         <div id="advanced" className="space-y-6">
           <SafeSection name="Theme"><ThemePreferenceCard /></SafeSection>
@@ -413,9 +428,14 @@ function ResumeCard({
             {status.found ? `Loaded: ${status.name ?? "resume"}` : "No resume yet"}
           </span>
         )}
-        <Button size="sm" variant="secondary" onClick={() => setEditingText((v) => !v)}>
-          {editingText ? "Back to file upload" : status?.found ? "Edit resume text" : "Paste resume text"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/score?tab=builder" className="focus-ring inline-flex h-8 items-center rounded-lg border border-border px-3 text-xs font-medium hover:bg-surface-2">
+            Open Resume Builder
+          </Link>
+          <Button size="sm" variant="secondary" onClick={() => setEditingText((v) => !v)}>
+            {editingText ? "Back to file upload" : status?.found ? "Edit resume text" : "Paste resume text"}
+          </Button>
+        </div>
       </div>
 
       {editingText ? (

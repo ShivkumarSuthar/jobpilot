@@ -1,0 +1,25 @@
+# Local development database: Postgres, like production. `npm run db` starts it (needs Docker).
+#   applyalter       the app's database (backend/.env.development points at it)
+#   applyalter_test  the tests' database, emptied by every test run
+# Only for your machine: the password is public, so the port is bound to localhost only.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: applyalter
+      POSTGRES_PASSWORD: applyalter
+      POSTGRES_DB: applyalter
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pg-dev-data:/var/lib/postgresql/data
+      - ./deploy/dev-db-init.sql:/docker-entrypoint-initdb.d/dev-db-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U applyalter -d applyalter"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  pg-dev-data:

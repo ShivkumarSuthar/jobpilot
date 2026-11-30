@@ -68,6 +68,13 @@ const KEY_ROWS: {
     tag: { label: "Free", tone: "good" },
   },
   {
+    title: "Careerjet affiliate ID",
+    help: "Job search engine with jobs in Indian cities. Sign up as a partner with your site's address (Careerjet checks that calls come from it), then paste the affiliate ID.",
+    link: { href: "https://www.careerjet.co.in/partners/", label: "Become a partner" },
+    fields: [{ name: "careerjet_affid", placeholder: "Affiliate ID (affid)" }],
+    tag: { label: "Free", tone: "good" },
+  },
+  {
     title: "JSearch key (Google Jobs)",
     help: "Jobs from Google for Jobs (LinkedIn, Indeed, Glassdoor and other public job sites). Each search is billed by RapidAPI; results are cached 24h and shared by all users.",
     link: { href: "https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch", label: "RapidAPI" },

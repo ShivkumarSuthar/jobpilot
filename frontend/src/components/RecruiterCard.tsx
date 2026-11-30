@@ -3,6 +3,7 @@
 import { ArrowUpRight, Building2, Copy, Mail, PenLine, Search, UserSearch, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { useTask } from "@/lib/tasks";
 import type { Job, PeopleResponse, Person } from "@/lib/types";
 import { useToast } from "./Toast";
 import { LiveProgress } from "./LiveProgress";
@@ -58,39 +59,54 @@ export function RecruiterCard({ job }: { job: Job }) {
   const emails = hiringEmails(job.description);
 
   const [data, setData] = useState<PeopleResponse | null>(null);
-  const [searching, setSearching] = useState(false);
+
   const [tab, setTab] = useState<"recruiters" | "managers">("recruiters");
   // The note being written: for a person (by profile url) or "general" (to a recruiter at the company).
   const [noteFor, setNoteFor] = useState<string | null>(null);
   const [note, setNote] = useState("");
-  const [writing, setWriting] = useState<string | null>(null);
+  const [writingFor, setWritingFor] = useState<string | null>(null);
 
   useEffect(() => {
     api.people(job.id).then(setData).catch(() => setData(null));
   }, [job.id]);
 
-  async function find() {
-    setSearching(true);
-    try {
-      setData(await api.findPeople(job.id));
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "Search failed", "error");
-    } finally {
-      setSearching(false);
-    }
+  /* Background tasks (lib/tasks.ts): they keep going if the user leaves the page, and come back with it. */
+  const onError = (message: string, status: number) => {
+    if (status !== 402) toast(message, "error");
+  };
+  const peopleTask = useTask<PeopleResponse>(`job:${job.id}:people`, {
+    onDone: (res) => setData(res),
+    onError,
+  });
+  const noteTask = useTask<{ note: string; key: string }>(`job:${job.id}:linkedin-note`, {
+    onDone: (res) => {
+      setNote(res.note);
+      setNoteFor(res.key);
+      setWritingFor(null);
+    },
+    onError: (message, status) => {
+      setWritingFor(null);
+      onError(message, status);
+    },
+  });
+  const searching = peopleTask.running;
+  // Which note is being written ("pending" when it was started before the user left and came back).
+  const writing = noteTask.running ? (writingFor ?? "pending") : null;
+
+  function find() {
+    peopleTask.run(() => api.findPeople(job.id), {
+      label: "recruiter search",
+      doneMessage: `Recruiters at ${name} found`,
+      href: `/jobs/${job.id}`,
+    });
   }
 
-  async function writeNote(key: string, person?: Person) {
-    setWriting(key);
-    try {
-      const res = await api.linkedinNote(job.id, person?.name ?? "", person?.headline ?? "");
-      setNote(res.note);
-      setNoteFor(key);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "Could not write the note", "error");
-    } finally {
-      setWriting(null);
-    }
+  function writeNote(key: string, person?: Person) {
+    setWritingFor(key);
+    noteTask.run(
+      async () => ({ note: (await api.linkedinNote(job.id, person?.name ?? "", person?.headline ?? "")).note, key }),
+      { label: "LinkedIn note", doneMessage: `Your LinkedIn note for ${name} is ready`, href: `/jobs/${job.id}` },
+    );
   }
 
   const copy = (text: string, what: string) =>

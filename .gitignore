@@ -35,12 +35,8 @@ backend/resume.*
 backend/config.yaml
 backend/config.yaml.bak
 backend/config.yaml.tmp
-*.db
-*.sqlite
-*.sqlite3
-*.db-journal
-*.db-wal
-*.db-shm
+*.dump
+/backups/
 
 # ---------- Node / Next.js ----------
 node_modules/

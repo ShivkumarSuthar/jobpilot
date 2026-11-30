@@ -1,0 +1,217 @@
+"use client";
+
+import { Building2, ExternalLink, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { swalConfirm, useToast } from "@/components/Toast";
+import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
+import { api } from "@/lib/api";
+import type { CatalogCompany, CatalogResponse } from "@/lib/types";
+
+/* The shared company catalog (backend agent/catalog.py): companies whose own career boards ApplyAlter reads once a
+   day for every user, before the daily search. Add one by pasting its careers link; the system is recognised from
+   the link and the board is read once at once, so it shows straight away whether it works. */
+
+const SYSTEM_NAMES: Record<string, string> = {
+  greenhouse: "Greenhouse",
+  lever: "Lever",
+  ashby: "Ashby",
+  recruitee: "Recruitee",
+  smartrecruiters: "SmartRecruiters",
+  workable: "Workable",
+  careers: "Careers page",
+};
+
+const inputCls =
+  "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3.5 text-sm transition placeholder:text-muted/70 focus:border-accent";
+
+const when = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "never";
+
+export function CatalogCard() {
+  const [data, setData] = useState<CatalogResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [url, setUrl] = useState("");
+  const [name, setName] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState<number | null>(null);
+  const toast = useToast();
+
+  const load = useCallback(() => {
+    api.admin
+      .catalog()
+      .then((d) => {
+        setData(d);
+        setError(null);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Couldn't load the catalog"));
+  }, []);
+  useEffect(load, [load]);
+  useEffect(() => {
+    if (!data?.sweeping) return;
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, [data?.sweeping, load]);
+
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (data?.companies ?? []).filter((c) => !needle || c.name.toLowerCase().includes(needle) || c.ident.toLowerCase().includes(needle));
+  }, [data, q]);
+
+  async function add() {
+    setAdding(true);
+    try {
+      const row = await api.admin.addCatalog(url.trim(), name.trim());
+      setUrl("");
+      setName("");
+      toast(
+        row.last_error
+          ? `${row.name} added, but its first read failed: ${row.last_error}`
+          : `${row.name} added: ${row.last_india_jobs ?? 0} open roles in India or remote`,
+        row.last_error ? "info" : "success",
+      );
+      load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't add it", "error");
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function toggle(c: CatalogCompany) {
+    setBusy(c.id);
+    try {
+      await api.admin.setCatalogActive(c.id, !c.active);
+      load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't change it", "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function remove(c: CatalogCompany) {
+    if (!(await swalConfirm({ title: `Remove ${c.name}?`, text: "Its jobs stop reaching users after a few days.", confirmText: "Remove" }))) return;
+    setBusy(c.id);
+    try {
+      await api.admin.removeCatalog(c.id);
+      load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't remove it", "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function sweep() {
+    try {
+      const r = await api.admin.sweepCatalog();
+      toast(r.started ? "Reading every company now. This can take a while; the list updates as it goes." : "A read is already running.", "info");
+      load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't start it", "error");
+    }
+  }
+
+  if (error && !data) return <ErrorBox message={error} />;
+  if (!data) return <Skeleton className="h-64 !rounded-2xl" />;
+  const s = data.summary;
+
+  return (
+    <Card>
+      <SectionTitle
+        icon={<Building2 className="h-4 w-4" />}
+        aside={
+          <Button size="sm" variant="secondary" onClick={sweep} loading={data.sweeping} disabled={data.sweeping}>
+            <RefreshCw className="h-3.5 w-3.5" /> {data.sweeping ? "Reading…" : "Read all now"}
+          </Button>
+        }
+      >
+        Company catalog
+      </SectionTitle>
+      <p className="-mt-2 mb-4 text-sm text-muted">
+        Companies whose own career boards are read once a day for every user, before the daily search.{" "}
+        <b>{s.companies}</b> companies · <b>{s.india_jobs}</b> open roles in India or remote at the last read
+        {s.last_sweep ? ` · last read ${when(s.last_sweep.finished_at)} (${s.last_sweep.companies_read} companies)` : ""}.
+      </p>
+
+      <div className="mb-5 grid gap-2 sm:grid-cols-[1fr_12rem_auto]">
+        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Careers link, e.g. careers.smartrecruiters.com/Freshworks" className={inputCls} aria-label="Careers link" />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (optional)" className={inputCls} aria-label="Company name" />
+        <Button variant="primary" onClick={add} loading={adding} disabled={url.trim().length < 4}>
+          <Plus className="h-4 w-4" /> Add
+        </Button>
+      </div>
+      <p className="-mt-3 mb-5 text-xs text-muted">
+        Greenhouse, Lever, Ashby, Recruitee, SmartRecruiters and Workable boards are read through their public APIs. Any
+        other careers page works when it publishes job data in the page (schema.org JobPosting); the first read shows
+        whether it does. Workday, LinkedIn, Naukri and Indeed can&apos;t be added: they don&apos;t allow automated reading.
+      </p>
+
+      {data.companies.length > 8 && (
+        <div className="relative mb-3">
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search companies" className={`${inputCls} pl-9`} />
+        </div>
+      )}
+      <div className="max-h-[32rem] overflow-y-auto rounded-xl border border-border">
+        <table className="w-full min-w-[640px] text-sm">
+          <thead className="sticky top-0 bg-surface">
+            <tr className="text-left text-xs text-muted">
+              <th className="px-3 py-2 font-medium">Company</th>
+              <th className="px-3 py-2 font-medium">System</th>
+              <th className="px-3 py-2 text-right font-medium">India / all</th>
+              <th className="px-3 py-2 font-medium">Last read</th>
+              <th className="px-3 py-2" />
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((c) => (
+              <tr key={c.id} className={`border-t border-border ${c.active ? "" : "opacity-50"}`}>
+                <td className="px-3 py-2">
+                  <a href={c.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium hover:underline">
+                    {c.name} <ExternalLink className="h-3 w-3 text-muted" />
+                  </a>
+                  {c.last_error && <p className="text-xs text-muted">Last read failed: {c.last_error}</p>}
+                </td>
+                <td className="px-3 py-2">
+                  <Chip>{SYSTEM_NAMES[c.system] ?? c.system}</Chip>
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {c.last_jobs === null ? "-" : `${c.last_india_jobs ?? 0} / ${c.last_jobs}`}
+                </td>
+                <td className="px-3 py-2 text-xs text-muted">{when(c.last_fetched_at)}</td>
+                <td className="px-3 py-2 text-right whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => toggle(c)}
+                    disabled={busy === c.id}
+                    className="focus-ring rounded-lg px-2 py-1 text-xs font-medium text-muted hover:text-foreground disabled:opacity-50"
+                  >
+                    {c.active ? "Pause" : "Resume"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => remove(c)}
+                    disabled={busy === c.id}
+                    aria-label={`Remove ${c.name}`}
+                    className="focus-ring rounded-lg p-1.5 text-muted hover:text-foreground disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {shown.length === 0 && (
+              <tr>
+                <td colSpan={5} className="px-3 py-4 text-sm text-muted">
+                  No company matches.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
