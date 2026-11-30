@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build && node scripts/build-extension.js",
+    "build:extension": "node scripts/build-extension.js",
     "start": "next start",
     "lint": "eslint"
   },
