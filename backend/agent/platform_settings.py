@@ -169,9 +169,10 @@ def save_settings(conn, patch: dict) -> dict:
 # ------------------------------------------------------------------ keys
 def keys(conn) -> dict[str, str | None]:
     """Decrypted platform keys (saved in the admin panel, else from the environment)."""
+    stored = db.all_settings(conn)
     out = {}
     for field, env in KEY_ENV.items():
-        out[field] = security.decrypt(db.get_setting(conn, f"key:{field}")) or (os.getenv(env) or "").strip() or None
+        out[field] = security.decrypt(stored.get(f"key:{field}")) or (os.getenv(env) or "").strip() or None
     return out
 
 
@@ -179,14 +180,16 @@ def set_key(conn, field: str, value: str | None) -> None:
     if field not in KEY_FIELDS:
         raise SettingsError(f"Unknown key {field}")
     db.set_setting(conn, f"key:{field}", security.encrypt(value) if value else None)
-    from . import mailer
+    from . import mailer, oauth
     mailer.reset_cache()
+    oauth.reset_cache()
 
 
 def key_status(conn) -> dict:
+    stored = db.all_settings(conn)
     out = {}
     for field, env in KEY_ENV.items():
-        saved = security.decrypt(db.get_setting(conn, f"key:{field}"))
+        saved = security.decrypt(stored.get(f"key:{field}"))
         from_env = (os.getenv(env) or "").strip()
         value = saved or from_env or None
         out[field] = {

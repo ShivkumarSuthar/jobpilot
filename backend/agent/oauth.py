@@ -12,7 +12,10 @@ a short-lived cookie, so a login can't be started in one browser and finished in
 """
 from __future__ import annotations
 
+import os
 import secrets
+import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
@@ -20,7 +23,7 @@ from urllib.parse import urlencode
 import jwt
 import requests
 
-from . import platform_settings, security
+from . import db, platform_settings, security
 
 STATE_COOKIE = "oauth_state"
 STATE_MINUTES = 10
@@ -50,14 +53,58 @@ class OAuthError(Exception):
     """Shown to the user on the login page."""
 
 
+_CACHE_TTL_SECONDS = 60.0
+_cache_lock = threading.Lock()
+_cached_providers: list[dict] | None = None
+_cache_expires_at: float = 0.0
+_cache_scope: str | None = None
+
+
+def reset_cache() -> None:
+    global _cache_expires_at, _cache_scope
+    with _cache_lock:
+        _cache_expires_at = 0.0
+        _cache_scope = None
+
+
 def credentials(conn, pid: str) -> tuple[str, str]:
     k = platform_settings.keys(conn)
     return (k.get(f"{pid}_client_id") or "").strip(), (k.get(f"{pid}_client_secret") or "").strip()
 
 
+def enabled_cached(*, allow_stale: bool = False) -> list[dict] | None:
+    scope = getattr(db, "TEST_SCOPE", None)
+    with _cache_lock:
+        if _cached_providers is not None and _cache_scope == scope and (allow_stale or time.monotonic() < _cache_expires_at):
+            return [dict(item) for item in _cached_providers]
+    return None
+
+
+def enabled_from_env() -> list[dict]:
+    out: list[dict] = []
+    for p in PROVIDERS.values():
+        cid = (os.getenv(platform_settings.KEY_ENV[f"{p.id}_client_id"]) or "").strip()
+        csec = (os.getenv(platform_settings.KEY_ENV[f"{p.id}_client_secret"]) or "").strip()
+        if cid and csec:
+            out.append({"id": p.id, "name": p.name})
+    return out
+
+
 def enabled(conn) -> list[dict]:
     """The providers the admin set up, for the login page buttons."""
-    return [{"id": p.id, "name": p.name} for p in PROVIDERS.values() if all(credentials(conn, p.id))]
+    global _cached_providers, _cache_expires_at, _cache_scope
+    k = platform_settings.keys(conn)
+    out = [
+        {"id": p.id, "name": p.name}
+        for p in PROVIDERS.values()
+        if (k.get(f"{p.id}_client_id") or "").strip() and (k.get(f"{p.id}_client_secret") or "").strip()
+    ]
+    scope = getattr(db, "TEST_SCOPE", None)
+    with _cache_lock:
+        _cached_providers = [dict(item) for item in out]
+        _cache_expires_at = time.monotonic() + _CACHE_TTL_SECONDS
+        _cache_scope = scope
+    return out
 
 
 def redirect_uri(app_url: str, pid: str) -> str:

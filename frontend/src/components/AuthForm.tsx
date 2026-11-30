@@ -16,7 +16,13 @@ const FEATURES = [
   { icon: KeyRound, title: "A way in, not just an application", body: "Recruiters, alumni and ex-colleagues at the company, with messages ready to send." },
 ];
 
-export function AuthForm({ mode }: { mode: "login" | "signup" }) {
+export function AuthForm({
+  mode,
+  initialProviders = null,
+}: {
+  mode: "login" | "signup";
+  initialProviders?: { id: string; name: string }[] | null;
+}) {
   const router = useRouter();
   const params = useSearchParams();
   const [name, setName] = useState("");
@@ -87,7 +93,12 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
                 {isSignup ? "Jobs found for you, ranked against your resume." : "Log in to see your matches."}
               </p>
 
-              <OAuthButtons isSignup={isSignup} next={params.get("next")} error={params.get("oauth_error")} />
+              <OAuthButtons
+              isSignup={isSignup}
+              next={params.get("next")}
+              error={params.get("oauth_error")}
+              initialProviders={initialProviders}
+            />
 
               <form onSubmit={submit} className="mt-6 space-y-4">
                 {isSignup && (
@@ -176,23 +187,119 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   );
 }
 
+const OAUTH_CACHE_KEY = "applyalter:oauth-providers";
+let cachedOAuthProviders: { id: string; name: string }[] | null = null;
+
+function readCachedOAuthProviders(): { id: string; name: string }[] | null {
+  if (cachedOAuthProviders !== null) return cachedOAuthProviders;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(OAUTH_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      cachedOAuthProviders = parsed;
+      return parsed;
+    }
+  } catch {
+    /* private mode */
+  }
+  return null;
+}
+
+function writeCachedOAuthProviders(list: { id: string; name: string }[]) {
+  cachedOAuthProviders = list;
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(OAUTH_CACHE_KEY, JSON.stringify(list));
+  } catch {
+    /* private mode */
+  }
+}
+
 /* "Continue with Google / GitHub / LinkedIn". Each is a plain link to the backend, which sends the browser to the
    provider and back (agent/oauth.py). Shows nothing until the admin has set a provider up. */
-function OAuthButtons({ isSignup, next, error }: { isSignup: boolean; next: string | null; error: string | null }) {
-  const [providers, setProviders] = useState<{ id: string; name: string }[]>([]);
+function OAuthButtons({
+  isSignup,
+  next,
+  error,
+  initialProviders,
+}: {
+  isSignup: boolean;
+  next: string | null;
+  error: string | null;
+  initialProviders: { id: string; name: string }[] | null;
+}) {
+  const [fetchedProviders, setFetchedProviders] = useState<{ id: string; name: string }[] | null>(null);
+  const [settled, setSettled] = useState(initialProviders !== null);
   // The provider's page can take a few seconds to open; show which button is working so nobody clicks again.
   const [pending, setPending] = useState<string | null>(null);
+
   useEffect(() => {
-    api.oauthProviders().then((r) => setProviders(r.providers ?? [])).catch(() => setProviders([]));
+    if (initialProviders !== null) {
+      writeCachedOAuthProviders(initialProviders);
+    }
+
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    if (initialProviders === null) {
+      const cached = readCachedOAuthProviders();
+      if (cached !== null) {
+        Promise.resolve().then(() => {
+          if (alive) setFetchedProviders(cached);
+        });
+      }
+
+      const load = (attempt: number) => {
+        api
+          .oauthProviders()
+          .then((r) => {
+            if (!alive) return;
+            const list = r.providers ?? [];
+            setFetchedProviders(list);
+            writeCachedOAuthProviders(list);
+            setSettled(true);
+          })
+          .catch(() => {
+            if (!alive) return;
+            if (attempt < 2) {
+              timer = setTimeout(() => load(attempt + 1), attempt === 0 ? 700 : 1800);
+            } else {
+              setSettled(true);
+            }
+          });
+      };
+
+      load(0);
+    }
+
     // Coming back with the browser's Back button restores this page from cache: clear the spinner.
     const reset = () => setPending(null);
     window.addEventListener("pageshow", reset);
-    return () => window.removeEventListener("pageshow", reset);
-  }, []);
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+      window.removeEventListener("pageshow", reset);
+    };
+  }, [initialProviders]);
+
+  const providers = initialProviders ?? fetchedProviders ?? [];
+  const loading = initialProviders === null && fetchedProviders === null && !settled;
   const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : null;
   return (
     <div className="mt-8">
       {error && <ErrorBox message={error} />}
+      {loading && providers.length === 0 && (
+        <div className="space-y-2.5" aria-hidden="true">
+          <div className="h-11 w-full animate-pulse rounded-xl border border-border bg-surface-2/60" />
+          <div className="mt-6 flex items-center gap-3">
+            <span className="h-px flex-1 bg-border" />
+            <span className="h-3 w-20 rounded bg-surface-2/60" />
+            <span className="h-px flex-1 bg-border" />
+          </div>
+        </div>
+      )}
       {providers.length > 0 && (
         <>
           <div className={`space-y-2.5 ${error ? "mt-4" : ""}`}>

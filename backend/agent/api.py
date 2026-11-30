@@ -394,9 +394,20 @@ def _oauth_fail(message: str) -> RedirectResponse:
 
 
 @app.get("/api/auth/oauth/providers")
-def oauth_providers(conn=Depends(get_conn)):
+def oauth_providers():
     """The login buttons to show (only providers the admin set up)."""
-    return {"providers": oauth.enabled(conn)}
+    cached = oauth.enabled_cached()
+    if cached is not None:
+        return {"providers": cached}
+    try:
+        conn = db.connect()
+        try:
+            return {"providers": oauth.enabled(conn)}
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001
+        stale = oauth.enabled_cached(allow_stale=True)
+        return {"providers": stale if stale is not None else oauth.enabled_from_env()}
 
 
 @app.get("/api/auth/oauth/{provider}/start")

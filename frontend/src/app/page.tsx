@@ -152,7 +152,7 @@ async function loadPlans(): Promise<PlanCard[]> {
         `AI answers on application forms ${r.form_answer ?? 1} coin each`,
         `Valid for ${valid}, nothing renews`,
       ],
-      cta: "Start free, buy later",
+      cta: `Get ${p.name}`,
       featured: p.code === "c199",
     })),
   ];
@@ -899,7 +899,7 @@ export default async function WelcomePage() {
                   <span className="text-3xl font-semibold tracking-tight">{p.price}</span>
                   <span className="text-sm text-muted">/ {p.per}</span>
                 </p>
-                <ul className="mt-6 space-y-2.5 border-t border-border pt-6 text-sm">
+                <ul className="mt-6 flex-1 space-y-2.5 border-t border-border pt-6 text-sm">
                   {p.points.map((pt) => (
                     <li key={pt} className="flex gap-2.5">
                       <Check className="mt-0.5 h-4 w-4 shrink-0" /> {pt}
