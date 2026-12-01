@@ -447,6 +447,52 @@ CREATE TABLE IF NOT EXISTS seo_redirects (
     last_hit_at     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_seo_redirects_enabled ON seo_redirects(enabled, source_path);
+
+-- Blog & Latest News posts (agent/cms_blog.py): rich articles, categories, FAQ JSON-LD, SEO metadata.
+CREATE TABLE IF NOT EXISTS cms_posts (
+    id               SERIAL PRIMARY KEY,
+    slug             TEXT NOT NULL UNIQUE,
+    post_type        TEXT NOT NULL DEFAULT 'blog',          -- 'blog' | 'news'
+    category         TEXT NOT NULL DEFAULT 'Career Guides',
+    tags_json        TEXT NOT NULL DEFAULT '[]',
+    title            TEXT NOT NULL,
+    excerpt          TEXT NOT NULL DEFAULT '',
+    content_html     TEXT NOT NULL DEFAULT '',
+    cover_image      TEXT NOT NULL DEFAULT '',
+    cover_image_alt  TEXT NOT NULL DEFAULT '',
+    author_name      TEXT NOT NULL DEFAULT 'ApplyAlter Editorial',
+    reading_time_min INTEGER NOT NULL DEFAULT 3,
+    featured         INTEGER NOT NULL DEFAULT 0,
+    status           TEXT NOT NULL DEFAULT 'draft',         -- 'draft' | 'published'
+    seo_title        TEXT NOT NULL DEFAULT '',
+    meta_description TEXT NOT NULL DEFAULT '',
+    focus_keyword    TEXT NOT NULL DEFAULT '',
+    canonical_url    TEXT NOT NULL DEFAULT '',
+    robots_index     INTEGER NOT NULL DEFAULT 1,
+    robots_follow    INTEGER NOT NULL DEFAULT 1,
+    og_title         TEXT NOT NULL DEFAULT '',
+    og_description   TEXT NOT NULL DEFAULT '',
+    og_image         TEXT NOT NULL DEFAULT '',
+    og_image_alt     TEXT NOT NULL DEFAULT '',
+    faq_json         TEXT NOT NULL DEFAULT '[]',
+    schema_type      TEXT NOT NULL DEFAULT 'BlogPosting',   -- 'BlogPosting' | 'NewsArticle'
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
+    published_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cms_posts_status ON cms_posts(status, post_type, published_at);
+CREATE INDEX IF NOT EXISTS idx_cms_posts_category ON cms_posts(category);
+
+-- Uploaded CMS images stored directly in Postgres so container restarts never wipe media.
+CREATE TABLE IF NOT EXISTS cms_media (
+    id          SERIAL PRIMARY KEY,
+    filename    TEXT NOT NULL,
+    mime_type   TEXT NOT NULL,
+    size_bytes  INTEGER NOT NULL,
+    alt_text    TEXT NOT NULL DEFAULT '',
+    data        BYTEA NOT NULL,
+    created_at  TEXT NOT NULL
+);
 """
 
 

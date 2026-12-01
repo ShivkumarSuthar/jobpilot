@@ -11,6 +11,7 @@ const OPEN_PAGES = [
   "/terms",
   "/resume-score",
   "/resume-builder",
+  "/blog",
   "/contact",
   "/refund-policy",
   "/extension/download",

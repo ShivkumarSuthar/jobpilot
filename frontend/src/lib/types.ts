@@ -1134,3 +1134,90 @@ export interface SitemapPreviewData {
     custom_rules: string;
   };
 }
+
+export interface CmsPostFaq {
+  question: string;
+  answer: string;
+}
+
+export interface CmsPostSeoCheck {
+  word_count: number;
+  h2_count: number;
+  image_count: number;
+  has_video: boolean;
+  internal_link_count: number;
+  issues: Array<{
+    code: string;
+    severity: "critical" | "warning" | "recommendation";
+    message: string;
+  }>;
+}
+
+export interface CmsPost {
+  id: number;
+  slug: string;
+  post_type: "blog" | "news";
+  category: string;
+  tags: string[];
+  title: string;
+  excerpt: string;
+  content_html: string;
+  cover_image: string;
+  cover_image_alt: string;
+  author_name: string;
+  reading_time_min: number;
+  featured: boolean;
+  status: "draft" | "published";
+  seo_title: string;
+  meta_description: string;
+  focus_keyword: string;
+  canonical_url: string;
+  robots_index: boolean;
+  robots_follow: boolean;
+  og_title: string;
+  og_description: string;
+  og_image: string;
+  og_image_alt: string;
+  faqs: CmsPostFaq[];
+  schema_type: "BlogPosting" | "NewsArticle";
+  created_at: string;
+  updated_at: string;
+  published_at: string | null;
+  effective_seo: EffectiveSeo & { public_path: string };
+  structured_data: Record<string, unknown>[];
+  seo_check: CmsPostSeoCheck;
+  slug_changed?: { from: string; to: string };
+}
+
+export interface CmsMediaItem {
+  id: number;
+  filename: string;
+  mime_type: string;
+  size_bytes: number;
+  alt_text: string;
+  url: string;
+  created_at: string;
+}
+
+export interface BlogAiTopic {
+  title: string;
+  slug: string;
+  post_type: "blog" | "news";
+  category: string;
+  focus_keyword: string;
+  secondary_keywords: string[];
+  angle: string;
+  search_intent: string;
+}
+
+export interface BlogExtractSeoResult {
+  title: string;
+  slug: string;
+  excerpt: string;
+  seo_title: string;
+  meta_description: string;
+  reading_time_min: number;
+  word_count: number;
+  faqs: CmsPostFaq[];
+  schema_type: "BlogPosting" | "NewsArticle";
+}

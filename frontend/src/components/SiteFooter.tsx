@@ -7,6 +7,7 @@ const PRODUCT_LINKS: [string, string][] = [
   ["/#features", "Features"],
   ["/#extension", "Chrome extension"],
   ["/#pricing", "Pricing"],
+  ["/blog", "Blog & Hiring News"],
   ["/resume-builder", "Free resume builder"],
   ["/resume-score", "Free resume score"],
 ];

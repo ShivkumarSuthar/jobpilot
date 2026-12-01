@@ -23,6 +23,7 @@ const DEFAULT_MAIN_LINKS: MenuLink[] = [
   { href: "/", label: "Home", matchPrefixes: ["/"] },
   { href: "/#features", label: "Features" },
   { href: "/#pricing", label: "Pricing" },
+  { href: "/blog", label: "Blog", matchPrefixes: ["/blog"] },
 ];
 
 const DEFAULT_TOOL_LINKS: MenuLink[] = [

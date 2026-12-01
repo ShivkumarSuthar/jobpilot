@@ -18,6 +18,7 @@ const eslintConfig = [
       ".next*/**",
       "out/**",
       "build/**",
+      "dist/**",
       "extension/sweetalert2.all.min.js",
       "next-env.d.ts",
     ],

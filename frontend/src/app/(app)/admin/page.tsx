@@ -4,6 +4,7 @@ import { Activity, AlertTriangle, Coins, Database, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ModeSwitch } from "@/components/Nav";
+import { AdminBlogManager } from "@/components/admin/AdminBlogManager";
 import { CatalogCard } from "@/components/admin/AdminCatalog";
 import { AnnouncementCard, AuditCard, CoinsEditor } from "@/components/admin/AdminCoins";
 import { AdminHeaderManager } from "@/components/admin/AdminHeaderManager";
@@ -156,6 +157,8 @@ export default function AdminPage() {
       {tab === "header" && <SafeSection name="Header Management"><AdminHeaderManager /></SafeSection>}
 
       {tab === "pages" && <SafeSection name="Pages Management"><AdminPagesManager /></SafeSection>}
+
+      {tab === "blog" && <SafeSection name="Blog & News"><AdminBlogManager /></SafeSection>}
 
       {tab === "seo" && <SafeSection name="SEO Management"><AdminSeoManager /></SafeSection>}
 

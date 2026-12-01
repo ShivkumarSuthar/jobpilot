@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel
 
-from . import admin_api, cms_seo, integrations
+from . import admin_api, cms_blog, cms_seo, integrations
 from .deps import get_conn, require_admin
 
 router = APIRouter(tags=["cms-seo"])
@@ -247,3 +247,169 @@ def admin_search_console_submit(admin_id: int = Depends(require_admin), conn=Dep
         raise HTTPException(400, str(e)) from e
     admin_api.audit(conn, admin_id, "search_console_sitemap_submit", detail=res["submitted"][:200])
     return res
+
+
+# ------------------------------------------------------------------ Public Blog, News & Media
+@router.get("/api/public/blog/posts")
+def public_list_blog_posts(
+    post_type: str = Query("", max_length=20),
+    category: str = Query("", max_length=80),
+    q: str = Query("", max_length=120),
+    limit: int = Query(50, ge=1, le=100),
+    conn=Depends(get_conn),
+):
+    posts = cms_blog.list_posts(conn, public_only=True, post_type=post_type, category=category, query=q, limit=limit)
+    return {
+        "posts": posts,
+        "categories": cms_blog.DEFAULT_CATEGORIES,
+        "global": cms_seo.get_public_bootstrap(conn)["global"],
+    }
+
+
+@router.get("/api/public/blog/posts/{slug}")
+def public_get_blog_post(slug: str, conn=Depends(get_conn)):
+    try:
+        post = cms_blog.get_public_post_by_slug(conn, slug)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+    if not post:
+        raise HTTPException(404, "Article not found")
+    related = [
+        p for p in cms_blog.list_posts(conn, public_only=True, limit=6)
+        if p["id"] != post["id"]
+    ][:3]
+    return {
+        "post": post,
+        "related": related,
+        "global": cms_seo.get_public_bootstrap(conn)["global"],
+    }
+
+
+@router.get("/api/public/media/{media_id}")
+@router.get("/api/public/media/{media_id}/{filename}")
+def public_serve_media(media_id: int, filename: str = "", conn=Depends(get_conn)):
+    blob = cms_blog.get_media_blob(conn, media_id)
+    if not blob:
+        raise HTTPException(404, "Media not found")
+    stored_name, mime, raw = blob
+    return Response(
+        content=raw,
+        media_type=mime,
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "Content-Disposition": f'inline; filename="{stored_name}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+# ------------------------------------------------------------------ Admin Blog, Media & AI Topic/Prompt Studio
+@router.get("/api/admin/blog/posts")
+def admin_list_blog_posts(
+    post_type: str = Query("", max_length=20),
+    _: int = Depends(require_admin),
+    conn=Depends(get_conn),
+):
+    return {
+        "posts": cms_blog.list_posts(conn, public_only=False, post_type=post_type, limit=200),
+        "categories": cms_blog.DEFAULT_CATEGORIES,
+    }
+
+
+@router.get("/api/admin/blog/posts/{post_id}")
+def admin_get_blog_post(post_id: int, _: int = Depends(require_admin), conn=Depends(get_conn)):
+    try:
+        return cms_blog.get_post(conn, post_id)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+@router.post("/api/admin/blog/posts")
+def admin_create_blog_post(body: dict[str, Any], admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    try:
+        post = cms_blog.create_post(conn, body)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    admin_api.audit(conn, admin_id, "cms_blog_create", detail=f"/blog/{post['slug']} ({post['status']})")
+    return post
+
+
+@router.put("/api/admin/blog/posts/{post_id}")
+def admin_update_blog_post(
+    post_id: int, body: dict[str, Any], admin_id: int = Depends(require_admin), conn=Depends(get_conn)
+):
+    try:
+        post = cms_blog.update_post(conn, post_id, body)
+    except ValueError as e:
+        code = 404 if "not found" in str(e).lower() else 400
+        raise HTTPException(code, str(e)) from e
+    admin_api.audit(conn, admin_id, "cms_blog_update", detail=f"/blog/{post['slug']} ({post['status']})")
+    return post
+
+
+@router.delete("/api/admin/blog/posts/{post_id}")
+def admin_delete_blog_post(post_id: int, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    try:
+        post = cms_blog.get_post(conn, post_id)
+        cms_blog.delete_post(conn, post_id)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+    admin_api.audit(conn, admin_id, "cms_blog_delete", detail=f"/blog/{post['slug']}")
+    return {"ok": True}
+
+
+@router.post("/api/admin/blog/ai/topics")
+def admin_ai_blog_topics(body: dict[str, Any], admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    res = cms_blog.ai_generate_topics(conn, body)
+    admin_api.audit(conn, admin_id, "cms_blog_ai_topics", detail=f"{body.get('post_type', 'blog')} ({res.get('source')})")
+    return res
+
+
+@router.post("/api/admin/blog/ai/prompt")
+def admin_ai_blog_prompt(body: dict[str, Any], _: int = Depends(require_admin), conn=Depends(get_conn)):
+    try:
+        cms_seo.ensure_seed(conn)
+        prompt = cms_blog.build_master_writing_prompt(body, cms_seo.get_global_seo(conn))
+        return {"prompt": prompt}
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@router.post("/api/admin/blog/ai/extract-seo")
+def admin_extract_blog_seo(body: dict[str, Any], _: int = Depends(require_admin)):
+    return cms_blog.extract_seo_from_content(
+        str(body.get("content_html") or ""),
+        str(body.get("title") or ""),
+        str(body.get("post_type") or "blog"),
+    )
+
+
+@router.get("/api/admin/media")
+def admin_list_media(_: int = Depends(require_admin), conn=Depends(get_conn)):
+    return {"items": cms_blog.list_media(conn)}
+
+
+@router.post("/api/admin/media/upload")
+async def admin_upload_media(
+    file: UploadFile = File(...),
+    alt_text: str = Form(""),
+    admin_id: int = Depends(require_admin),
+    conn=Depends(get_conn),
+):
+    raw = await file.read()
+    try:
+        saved = cms_blog.save_media(conn, file.filename or "image.png", file.content_type or "", raw, alt_text=alt_text)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    admin_api.audit(conn, admin_id, "cms_media_upload", detail=saved["url"])
+    return saved
+
+
+@router.delete("/api/admin/media/{media_id}")
+def admin_delete_media(media_id: int, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    try:
+        cms_blog.delete_media(conn, media_id)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+    admin_api.audit(conn, admin_id, "cms_media_delete", detail=str(media_id))
+    return {"ok": True}

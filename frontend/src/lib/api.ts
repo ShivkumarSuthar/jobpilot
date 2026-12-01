@@ -52,8 +52,12 @@ import type {
   SeoRedirect,
   SitemapPreviewData,
   CmsAuditReport,
+  CmsMediaItem,
   CmsNavItem,
   CmsPage,
+  CmsPost,
+  BlogAiTopic,
+  BlogExtractSeoResult,
   Ga4ReportResult,
   PageSpeedAnalysisResult,
   SearchConsoleStatusResult,
@@ -576,5 +580,31 @@ export const api = {
       request<{ ok: boolean; submitted: string }>("/admin/integrations/search-console/submit-sitemap", {
         method: "POST",
       }),
+    blogPosts: (postType = "") =>
+      request<{ posts: CmsPost[]; categories: string[] }>(
+        `/admin/blog/posts${postType ? `?post_type=${encodeURIComponent(postType)}` : ""}`,
+      ),
+    blogPost: (id: number) => request<CmsPost>(`/admin/blog/posts/${id}`),
+    createBlogPost: (body: Partial<CmsPost>) => request<CmsPost>("/admin/blog/posts", json("POST", body)),
+    updateBlogPost: (id: number, body: Partial<CmsPost> & { create_redirect_on_slug_change?: boolean }) =>
+      request<CmsPost>(`/admin/blog/posts/${id}`, json("PUT", body)),
+    deleteBlogPost: (id: number) => request<{ ok: boolean }>(`/admin/blog/posts/${id}`, { method: "DELETE" }),
+    aiBlogTopics: (body: { post_type: "blog" | "news"; audience: string; seed_topic: string; count?: number }) =>
+      request<{ source: "ai" | "curated_template"; provider?: string; note?: string; topics: BlogAiTopic[] }>(
+        "/admin/blog/ai/topics",
+        json("POST", body),
+      ),
+    aiBlogPrompt: (body: Record<string, unknown>) =>
+      request<{ prompt: string }>("/admin/blog/ai/prompt", json("POST", body)),
+    aiExtractBlogSeo: (body: { content_html: string; title?: string; post_type?: "blog" | "news" }) =>
+      request<BlogExtractSeoResult>("/admin/blog/ai/extract-seo", json("POST", body)),
+    mediaList: () => request<{ items: CmsMediaItem[] }>("/admin/media"),
+    uploadMedia: (file: File, altText = "") => {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("alt_text", altText);
+      return request<CmsMediaItem>("/admin/media/upload", { method: "POST", body: fd });
+    },
+    deleteMedia: (id: number) => request<{ ok: boolean }>(`/admin/media/${id}`, { method: "DELETE" }),
   },
 };

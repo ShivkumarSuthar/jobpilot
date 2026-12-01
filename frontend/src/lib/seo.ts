@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { SITE, SITE_URL } from "@/lib/site";
-import type { CmsNavItem, CmsPage, EffectiveSeo } from "@/lib/types";
+import type { CmsNavItem, CmsPage, CmsPost, EffectiveSeo } from "@/lib/types";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
 
@@ -132,4 +132,43 @@ export async function buildRouteMetadata(
 
 export function serializeJsonLd(data: unknown): string {
   return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
+export async function fetchPublicBlogPosts(params?: {
+  post_type?: string;
+  category?: string;
+  q?: string;
+  limit?: number;
+}): Promise<{ posts: CmsPost[]; categories: string[]; global: PublicBootstrap["global"] } | null> {
+  try {
+    const qs = new URLSearchParams();
+    if (params?.post_type) qs.set("post_type", params.post_type);
+    if (params?.category) qs.set("category", params.category);
+    if (params?.q) qs.set("q", params.q);
+    if (params?.limit) qs.set("limit", String(params.limit));
+    const qStr = qs.toString() ? `?${qs.toString()}` : "";
+    const res = await fetch(`${BACKEND_URL}/api/public/blog/posts${qStr}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(2200),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as { posts: CmsPost[]; categories: string[]; global: PublicBootstrap["global"] };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPublicBlogPost(
+  slug: string,
+): Promise<{ post: CmsPost; related: CmsPost[]; global: PublicBootstrap["global"] } | null> {
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/public/blog/posts/${encodeURIComponent(slug)}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(2200),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as { post: CmsPost; related: CmsPost[]; global: PublicBootstrap["global"] };
+  } catch {
+    return null;
+  }
 }

@@ -27,6 +27,7 @@ RESERVED_PREFIXES = (
     "/guide",
     "/print",
     "/extension",
+    "/blog",
     "/sitemap",
     "/robots.txt",
     "/manifest.webmanifest",
@@ -227,6 +228,21 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "robots_follow": 1,
         "schema_type": "WebPage",
     },
+    {
+        "builtin_key": "blog",
+        "slug": "/blog",
+        "title": "Career Blog & Hiring News",
+        "excerpt": "Practical ATS resume guides, interview prep playbooks, and latest Indian tech & fresher hiring updates.",
+        "seo_title": "Career Blog & Latest Hiring News | ApplyAlter",
+        "meta_description": (
+            "Explore ATS resume writing guides, interview strategies, recruiter outreach tips, and latest hiring "
+            "updates across India."
+        ),
+        "focus_keyword": "career blog India hiring news",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
 ]
 
 _CACHE_LOCK = threading.Lock()
@@ -392,6 +408,7 @@ def ensure_seed(conn) -> None:
             ("main", None, "Home", "", page_by_key.get("home"), "", 1),
             ("main", None, "Features", "", None, "/#features", 2),
             ("main", None, "Pricing", "", None, "/#pricing", 3),
+            ("main", None, "Blog", "", page_by_key.get("blog"), "", 4),
             ("tools", None, "Resume builder", "3 ATS templates & live A4 preview", page_by_key.get("builder"), "", 1),
             ("tools", None, "Resume score", "Benchmark against real job posts", page_by_key.get("score"), "", 2),
             ("tools", None, "Chrome extension", "Autofill forms & side panel", None, "/#extension", 3),
@@ -410,6 +427,26 @@ def ensure_seed(conn) -> None:
                    ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
                 (group, parent_id, label, subtitle, pid, ext, order, 1, 0, now),
             )
+        db.set_setting(conn, "cms_blog_nav_seeded", True)
+    elif not db.get_setting(conn, "cms_blog_nav_seeded"):
+        blog_page = conn.execute("SELECT id FROM cms_pages WHERE builtin_key = 'blog'").fetchone()
+        if blog_page:
+            has_blog_nav = conn.execute(
+                "SELECT 1 FROM cms_nav_items WHERE page_id = ? OR external_url = '/blog'",
+                (blog_page["id"],),
+            ).fetchone()
+            if not has_blog_nav:
+                max_order = conn.execute(
+                    "SELECT COALESCE(MAX(sort_order), 3) FROM cms_nav_items WHERE menu_group = 'main'"
+                ).fetchone()[0]
+                conn.execute(
+                    """INSERT INTO cms_nav_items (
+                           menu_group, parent_id, label, subtitle, page_id, external_url,
+                           sort_order, visible, open_in_new_tab, updated_at
+                       ) VALUES ('main', NULL, 'Blog', '', ?, '', ?, 1, 0, ?)""",
+                    (blog_page["id"], int(max_order) + 1, now),
+                )
+        db.set_setting(conn, "cms_blog_nav_seeded", True)
     conn.commit()
 
 
@@ -1325,8 +1362,8 @@ def get_sitemap_entries(conn) -> list[dict[str, Any]]:
             continue
         seen_urls.add(url)
         bkey = d.get("builtin_key")
-        prio = 1.0 if bkey == "home" else (0.9 if bkey in ("builder", "score") else (0.8 if bkey is None or bkey == "signup" else 0.4))
-        freq = "weekly" if bkey == "home" else ("monthly" if bkey in ("builder", "score", None) else "yearly")
+        prio = 1.0 if bkey == "home" else (0.9 if bkey in ("builder", "score", "blog") else (0.8 if bkey is None or bkey == "signup" else 0.4))
+        freq = "daily" if bkey == "blog" else ("weekly" if bkey == "home" else ("monthly" if bkey in ("builder", "score", None) else "yearly"))
         entries.append({
             "url": url,
             "lastModified": d.get("updated_at") or _now(),
@@ -1334,6 +1371,30 @@ def get_sitemap_entries(conn) -> list[dict[str, Any]]:
             "priority": prio,
             "slug": d["slug"],
             "title": d["title"],
+        })
+
+    # Also include published, indexable Blog & Latest News posts
+    from . import cms_blog
+
+    post_rows = conn.execute(
+        """SELECT * FROM cms_posts
+           WHERE status = 'published' AND robots_index = 1
+           ORDER BY COALESCE(published_at, updated_at) DESC, id DESC"""
+    ).fetchall()
+    for r in post_rows:
+        p = dict(r)
+        eff = cms_blog.resolve_post_seo(p, global_seo)
+        url = eff["canonical_url"]
+        if url in seen_urls or (url.startswith("http") and not url.startswith(base)):
+            continue
+        seen_urls.add(url)
+        entries.append({
+            "url": url,
+            "lastModified": p.get("updated_at") or p.get("published_at") or _now(),
+            "changeFrequency": "daily" if p.get("post_type") == "news" else "weekly",
+            "priority": 0.85 if p.get("featured") else 0.8,
+            "slug": f"/blog/{p['slug']}",
+            "title": p["title"],
         })
     return entries
 
@@ -1344,7 +1405,7 @@ def get_robots_config(conn) -> dict[str, Any]:
     return {
         "base_url": base,
         "sitemap_url": f"{base}/sitemap.xml" if global_seo.get("sitemap_enabled", True) else None,
-        "allow": ["/", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/signup"],
+        "allow": ["/", "/blog", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/signup"],
         "disallow": list(PROTECTED_ROBOTS_DISALLOW),
         "custom_rules": global_seo.get("robots_custom_rules") or "",
     }

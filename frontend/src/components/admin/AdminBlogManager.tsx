@@ -1,0 +1,1256 @@
+"use client";
+
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Image as ImageIcon,
+  Info,
+  Newspaper,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  Upload,
+  Wand2,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { TiptapBlogEditor } from "@/components/admin/TiptapBlogEditor";
+import { swalConfirm, useToast } from "@/components/Toast";
+import { Button, Card, EmptyState, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
+import { api } from "@/lib/api";
+import type { BlogAiTopic, CmsMediaItem, CmsPost, CmsPostFaq, SeoGlobalConfig } from "@/lib/types";
+
+const INPUT =
+  "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
+
+type AdminBlogView = "list" | "ai-studio" | "media";
+type PostEditorTab = "content" | "seo" | "faqs";
+
+type PostDraft = {
+  id?: number;
+  original_slug: string;
+  original_status: "draft" | "published";
+  title: string;
+  slug: string;
+  post_type: "blog" | "news";
+  category: string;
+  tags_text: string;
+  excerpt: string;
+  content_html: string;
+  cover_image: string;
+  cover_image_alt: string;
+  author_name: string;
+  featured: boolean;
+  status: "draft" | "published";
+  seo_title: string;
+  meta_description: string;
+  focus_keyword: string;
+  canonical_url: string;
+  robots_index: boolean;
+  robots_follow: boolean;
+  og_title: string;
+  og_description: string;
+  og_image: string;
+  og_image_alt: string;
+  schema_type: "BlogPosting" | "NewsArticle";
+  faqs: CmsPostFaq[];
+  create_redirect_on_slug_change: boolean;
+};
+
+function toDraft(p: CmsPost): PostDraft {
+  return {
+    id: p.id,
+    original_slug: p.slug,
+    original_status: p.status,
+    title: p.title,
+    slug: p.slug,
+    post_type: p.post_type,
+    category: p.category,
+    tags_text: (p.tags || []).join(", "),
+    excerpt: p.excerpt,
+    content_html: p.content_html,
+    cover_image: p.cover_image,
+    cover_image_alt: p.cover_image_alt,
+    author_name: p.author_name || "ApplyAlter Editorial",
+    featured: p.featured,
+    status: p.status,
+    seo_title: p.seo_title,
+    meta_description: p.meta_description,
+    focus_keyword: p.focus_keyword,
+    canonical_url: p.canonical_url,
+    robots_index: p.robots_index,
+    robots_follow: p.robots_follow,
+    og_title: p.og_title,
+    og_description: p.og_description,
+    og_image: p.og_image,
+    og_image_alt: p.og_image_alt,
+    schema_type: p.schema_type,
+    faqs: p.faqs || [],
+    create_redirect_on_slug_change: true,
+  };
+}
+
+function emptyDraft(overrides?: Partial<PostDraft>): PostDraft {
+  return {
+    original_slug: "",
+    original_status: "draft",
+    title: "",
+    slug: "",
+    post_type: "blog",
+    category: "Career Guides",
+    tags_text: "",
+    excerpt: "",
+    content_html: "",
+    cover_image: "",
+    cover_image_alt: "",
+    author_name: "ApplyAlter Editorial",
+    featured: false,
+    status: "draft",
+    seo_title: "",
+    meta_description: "",
+    focus_keyword: "",
+    canonical_url: "",
+    robots_index: true,
+    robots_follow: true,
+    og_title: "",
+    og_description: "",
+    og_image: "",
+    og_image_alt: "",
+    schema_type: "BlogPosting",
+    faqs: [],
+    create_redirect_on_slug_change: true,
+    ...overrides,
+  };
+}
+
+function stripTags(html: string): string {
+  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export function AdminBlogManager() {
+  const [view, setView] = useState<AdminBlogView>("list");
+  const [posts, setPosts] = useState<CmsPost[] | null>(null);
+  const [categories, setCategories] = useState<string[]>([
+    "Career Guides",
+    "Resume Tips",
+    "Interview Prep",
+    "Hiring News",
+    "Market Trends",
+    "Product Updates",
+  ]);
+  const [globalSeo, setGlobalSeo] = useState<SeoGlobalConfig | null>(null);
+  const [media, setMedia] = useState<CmsMediaItem[]>([]);
+
+  const [filterType, setFilterType] = useState<"all" | "blog" | "news">("all");
+  const [search, setSearch] = useState("");
+  const [draft, setDraft] = useState<PostDraft | null>(null);
+  const [editorTab, setEditorTab] = useState<PostEditorTab>("content");
+  const [saving, setSaving] = useState(false);
+  const [extractingSeo, setExtractingSeo] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // AI Topic & Prompt Studio state
+  const [aiPostType, setAiPostType] = useState<"blog" | "news">("blog");
+  const [aiAudience, setAiAudience] = useState("Job seekers & freshers in India");
+  const [aiSeed, setAiSeed] = useState("");
+  const [aiLoadingTopics, setAiLoadingTopics] = useState(false);
+  const [aiTopics, setAiTopics] = useState<BlogAiTopic[]>([]);
+  const [aiSourceNote, setAiSourceNote] = useState<string | null>(null);
+  const [customTopicTitle, setCustomTopicTitle] = useState("");
+  const [customFocusKw, setCustomFocusKw] = useState("");
+  const [generatedPrompt, setGeneratedPrompt] = useState("");
+  const [selectedTopic, setSelectedTopic] = useState<BlogAiTopic | null>(null);
+  const [generatingPrompt, setGeneratingPrompt] = useState(false);
+
+  const coverFileRef = useRef<HTMLInputElement>(null);
+  const mediaUploadRef = useRef<HTMLInputElement>(null);
+  const toast = useToast();
+
+  const loadAll = useCallback(async () => {
+    setError(null);
+    try {
+      const [pRes, gRes, mRes] = await Promise.all([
+        api.admin.blogPosts(),
+        api.admin.seoGlobal(),
+        api.admin.mediaList(),
+      ]);
+      setPosts(pRes.posts);
+      if (pRes.categories?.length) setCategories(pRes.categories);
+      setGlobalSeo(gRes);
+      setMedia(mRes.items);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load Blog & News CMS");
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const filteredPosts = useMemo(() => {
+    if (!posts) return [];
+    const q = search.trim().toLowerCase();
+    return posts.filter((p) => {
+      if (filterType !== "all" && p.post_type !== filterType) return false;
+      if (q && !p.title.toLowerCase().includes(q) && !p.slug.toLowerCase().includes(q) && !p.category.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [posts, filterType, search]);
+
+  // Live SEO preview & checks for editor
+  const liveSeo = useMemo(() => {
+    if (!draft) return null;
+    const base = globalSeo?.resolved_base_url || "https://applyalter.in";
+    const brand = globalSeo?.brand_name || "ApplyAlter";
+    const slugClean = (draft.slug || "new-post").replace(/^\/+(blog\/)?/, "");
+    const title = draft.seo_title.trim() || (draft.title ? `${draft.title} | ${brand}` : globalSeo?.default_title || brand);
+    const plain = stripTags(draft.content_html);
+    const words = plain ? plain.split(/\s+/).length : 0;
+    const autoDesc = draft.excerpt.trim() || (plain.length > 160 ? `${plain.slice(0, 157)}...` : plain);
+    const desc = draft.meta_description.trim() || autoDesc || globalSeo?.default_description || "";
+    const canonical = draft.canonical_url.trim() || `${base}/blog/${slugClean}`;
+    const hasH1InBody = /<h1[\s>]/i.test(draft.content_html);
+    const hasH2InBody = /<h2[\s>]/i.test(draft.content_html);
+    const hasInternalLink = /href=["']\/[a-z0-9/_-]*["']/i.test(draft.content_html);
+    const missingBodyImgAlt = /<img(?![^>]*alt=["'][^"']+["'])[^>]*>/i.test(draft.content_html);
+    const kw = draft.focus_keyword.trim().toLowerCase();
+    const kwInTitle = !kw || title.toLowerCase().includes(kw) || draft.title.toLowerCase().includes(kw);
+    const kwInIntro = !kw || plain.slice(0, 500).toLowerCase().includes(kw);
+
+    return {
+      title,
+      desc,
+      canonical,
+      slugClean,
+      words,
+      checks: [
+        { ok: draft.seo_title.trim().length >= 25 && draft.seo_title.trim().length <= 65, label: `SEO Title length (${draft.seo_title.trim().length}/60 recommended)` },
+        { ok: draft.meta_description.trim().length >= 80 && draft.meta_description.trim().length <= 160, label: `Meta Description length (${draft.meta_description.trim().length}/160 recommended)` },
+        { ok: Boolean(draft.cover_image && draft.cover_image_alt.trim()), label: "Cover image & descriptive Alt text set" },
+        { ok: !hasH1InBody && hasH2InBody, label: hasH1InBody ? "Remove duplicate H1 from body" : "Clean H2/H3 structure (single H1 from Title)" },
+        { ok: !missingBodyImgAlt, label: "All inline images have Alt text" },
+        { ok: hasInternalLink, label: "Includes internal link (e.g. /resume-builder or /resume-score)" },
+        { ok: words >= 400, label: `Article depth (${words} words; 800+ recommended for guides)` },
+        { ok: kwInTitle && kwInIntro, label: kw ? `Focus keyword "${kw}" in title & intro` : "Add a Focus Keyword for editorial guidance" },
+      ],
+    };
+  }, [draft, globalSeo]);
+
+  async function handleSavePost() {
+    if (!draft) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const payload = {
+        ...draft,
+        tags: draft.tags_text
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+      };
+      const saved = draft.id
+        ? await api.admin.updateBlogPost(draft.id, payload)
+        : await api.admin.createBlogPost(payload);
+      toast(saved.slug_changed ? `Saved · 301 redirect created from ${saved.slug_changed.from}` : "Post saved");
+      setDraft(toDraft(saved));
+      await loadAll();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Failed to save post";
+      setError(msg);
+      toast(msg, "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeletePost(p: CmsPost) {
+    const ok = await swalConfirm({
+      title: `Delete "${p.title}"?`,
+      text: `This removes /blog/${p.slug} permanently.`,
+      confirmText: "Delete post",
+      icon: "warning",
+    });
+    if (!ok) return;
+    try {
+      await api.admin.deleteBlogPost(p.id);
+      toast("Post deleted");
+      if (draft?.id === p.id) setDraft(null);
+      await loadAll();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Delete failed", "error");
+    }
+  }
+
+  async function handleAutoExtractSeo() {
+    if (!draft) return;
+    if (!draft.content_html.trim() && !draft.title.trim()) {
+      toast("Paste article content into the editor first", "error");
+      return;
+    }
+    setExtractingSeo(true);
+    try {
+      const res = await api.admin.aiExtractBlogSeo({
+        content_html: draft.content_html,
+        title: draft.title,
+        post_type: draft.post_type,
+      });
+      setDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              title: prev.title || res.title,
+              slug: prev.slug || res.slug,
+              excerpt: prev.excerpt || res.excerpt,
+              seo_title: prev.seo_title || res.seo_title,
+              meta_description: prev.meta_description || res.meta_description,
+              faqs: prev.faqs.length > 0 ? prev.faqs : res.faqs,
+            }
+          : prev,
+      );
+      toast(`Extracted reading time (~${res.reading_time_min}m), SEO metadata & ${res.faqs.length} FAQ(s)`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "SEO extraction failed", "error");
+    } finally {
+      setExtractingSeo(false);
+    }
+  }
+
+  async function handleUploadCover(file: File) {
+    setUploadingCover(true);
+    try {
+      const alt = draft?.cover_image_alt.trim() || draft?.title.trim() || file.name.replace(/\.[^.]+$/, "");
+      const saved = await api.admin.uploadMedia(file, alt);
+      setDraft((d) => (d ? { ...d, cover_image: saved.url, cover_image_alt: d.cover_image_alt || alt } : d));
+      setMedia((m) => [saved, ...m]);
+      toast("Cover image uploaded");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Upload failed", "error");
+    } finally {
+      setUploadingCover(false);
+    }
+  }
+
+  async function handleGenerateTopics() {
+    setAiLoadingTopics(true);
+    setAiSourceNote(null);
+    try {
+      const res = await api.admin.aiBlogTopics({
+        post_type: aiPostType,
+        audience: aiAudience,
+        seed_topic: aiSeed,
+        count: 6,
+      });
+      setAiTopics(res.topics);
+      if (res.source === "curated_template") {
+        setAiSourceNote(res.note ? `Using curated SEO templates (${res.note})` : "Using curated SEO templates");
+      } else {
+        setAiSourceNote(`Live topics generated via ${res.provider?.toUpperCase() || "AI"}`);
+      }
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Topic generation failed", "error");
+    } finally {
+      setAiLoadingTopics(false);
+    }
+  }
+
+  async function handleBuildPrompt(topic: BlogAiTopic | null, overrideTitle?: string, overrideKw?: string) {
+    setGeneratingPrompt(true);
+    setSelectedTopic(topic);
+    try {
+      const res = await api.admin.aiBlogPrompt({
+        title: overrideTitle || topic?.title || "",
+        post_type: topic?.post_type || aiPostType,
+        category: topic?.category || (aiPostType === "news" ? "Hiring News" : "Career Guides"),
+        focus_keyword: overrideKw || topic?.focus_keyword || "",
+        secondary_keywords: topic?.secondary_keywords || [],
+        audience: aiAudience,
+      });
+      setGeneratedPrompt(res.prompt);
+      toast("Master writing prompt generated");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Prompt build failed", "error");
+    } finally {
+      setGeneratingPrompt(false);
+    }
+  }
+
+  function startDraftFromTopic(topic: BlogAiTopic | null) {
+    setDraft(
+      emptyDraft({
+        title: topic?.title || customTopicTitle || "",
+        slug: topic?.slug || "",
+        post_type: topic?.post_type || aiPostType,
+        category: topic?.category || (aiPostType === "news" ? "Hiring News" : "Career Guides"),
+        focus_keyword: topic?.focus_keyword || customFocusKw || "",
+        tags_text: (topic?.secondary_keywords || []).slice(0, 5).join(", "),
+        schema_type: (topic?.post_type || aiPostType) === "news" ? "NewsArticle" : "BlogPosting",
+        excerpt: topic?.angle || "",
+      }),
+    );
+    setEditorTab("content");
+    setView("list");
+    toast("Draft initialized! Paste your AI-written article into the Tiptap editor.");
+  }
+
+  // ---------------------------------------------------------------- Editor View
+  if (draft) {
+    const slugChangedWhilePublished =
+      Boolean(draft.id) &&
+      draft.original_status === "published" &&
+      draft.slug.trim().replace(/^\/+(blog\/)?/, "") !== draft.original_slug;
+
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Button size="sm" variant="secondary" onClick={() => setDraft(null)}>
+              <ArrowLeft className="h-3.5 w-3.5" /> Back to Posts
+            </Button>
+            <div>
+              <h2 className="text-lg font-semibold">{draft.id ? "Edit Post" : "Create Blog / News Post"}</h2>
+              <p className="text-xs text-muted">/blog/{(draft.slug || "your-slug").replace(/^\/+(blog\/)?/, "")}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" loading={extractingSeo} onClick={handleAutoExtractSeo}>
+              <Wand2 className="h-3.5 w-3.5" /> Auto-Fill SEO
+            </Button>
+            <select
+              aria-label="Post status"
+              className="focus-ring h-9 rounded-xl border border-border bg-surface px-3 text-xs font-medium"
+              value={draft.status}
+              onChange={(e) => setDraft({ ...draft, status: e.target.value as "draft" | "published" })}
+            >
+              <option value="draft">Draft (Hidden)</option>
+              <option value="published">Published (Live + Sitemap)</option>
+            </select>
+            {draft.id && draft.status === "published" && (
+              <a
+                href={`/blog/${draft.slug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-xl border border-border px-3 text-xs font-medium hover:bg-surface-2"
+              >
+                <ExternalLink className="h-3.5 w-3.5" /> View Live
+              </a>
+            )}
+            <Button size="sm" variant="primary" loading={saving} onClick={handleSavePost}>
+              <Check className="h-3.5 w-3.5" /> Save Post
+            </Button>
+          </div>
+        </div>
+
+        <ErrorBox message={error} />
+
+        {slugChangedWhilePublished && (
+          <label className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={draft.create_redirect_on_slug_change}
+              onChange={(e) => setDraft({ ...draft, create_redirect_on_slug_change: e.target.checked })}
+            />
+            <span>
+              <strong>Published post slug changed</strong> (from <code>/blog/{draft.original_slug}</code>). Automatically create a <strong>301 redirect</strong> to preserve rankings?
+            </span>
+          </label>
+        )}
+
+        {/* Editor sub-tabs */}
+        <div className="flex flex-wrap gap-1.5 border-b border-border pb-3">
+          {(
+            [
+              ["content", "1. Article & Tiptap Editor"],
+              ["seo", "2. SEO, Cover & SERP Preview"],
+              ["faqs", `3. FAQ Schema (${draft.faqs.length})`],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setEditorTab(id)}
+              className={`focus-ring rounded-xl px-3.5 py-2 text-xs font-medium transition sm:text-sm ${
+                editorTab === id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2 hover:text-foreground"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {editorTab === "content" && (
+          <div className="space-y-5">
+            <Card>
+              <div className="grid gap-4 sm:grid-cols-12">
+                <label className="block space-y-1.5 sm:col-span-8">
+                  <span className="block text-sm font-medium">Article Title (Rendered as Single H1)</span>
+                  <input
+                    className={INPUT}
+                    value={draft.title}
+                    placeholder="e.g. ATS Resume Format in India (2026): Complete Guide"
+                    onChange={(e) => {
+                      const title = e.target.value;
+                      setDraft((d) => {
+                        if (!d) return d;
+                        const autoSlug =
+                          !d.id && !d.slug
+                            ? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+                            : d.slug;
+                        return { ...d, title, slug: autoSlug };
+                      });
+                    }}
+                  />
+                </label>
+                <label className="block space-y-1.5 sm:col-span-4">
+                  <span className="block text-sm font-medium">Type &amp; Schema</span>
+                  <select
+                    className={INPUT}
+                    value={draft.post_type}
+                    onChange={(e) => {
+                      const pt = e.target.value as "blog" | "news";
+                      setDraft({
+                        ...draft,
+                        post_type: pt,
+                        schema_type: pt === "news" ? "NewsArticle" : "BlogPosting",
+                        category: pt === "news" && draft.category === "Career Guides" ? "Hiring News" : draft.category,
+                      });
+                    }}
+                  >
+                    <option value="blog">Blog Guide (BlogPosting)</option>
+                    <option value="news">Latest News (NewsArticle)</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1.5 sm:col-span-5">
+                  <span className="block text-sm font-medium">URL Slug (/blog/...)</span>
+                  <input
+                    className={INPUT}
+                    value={draft.slug}
+                    placeholder="ats-resume-format-india-2026"
+                    onChange={(e) => setDraft({ ...draft, slug: e.target.value })}
+                  />
+                </label>
+                <label className="block space-y-1.5 sm:col-span-4">
+                  <span className="block text-sm font-medium">Category</span>
+                  <select className={INPUT} value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })}>
+                    {categories.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block space-y-1.5 sm:col-span-3">
+                  <span className="block text-sm font-medium">Author</span>
+                  <input
+                    className={INPUT}
+                    value={draft.author_name}
+                    onChange={(e) => setDraft({ ...draft, author_name: e.target.value })}
+                  />
+                </label>
+
+                <label className="block space-y-1.5 sm:col-span-8">
+                  <span className="block text-sm font-medium">Short Excerpt (Shown on /blog cards)</span>
+                  <input
+                    className={INPUT}
+                    value={draft.excerpt}
+                    placeholder="1-2 clear sentences summarizing what the reader learns."
+                    onChange={(e) => setDraft({ ...draft, excerpt: e.target.value })}
+                  />
+                </label>
+                <label className="block space-y-1.5 sm:col-span-4">
+                  <span className="block text-sm font-medium">Tags (comma separated)</span>
+                  <input
+                    className={INPUT}
+                    value={draft.tags_text}
+                    placeholder="ATS, Freshers, Resume"
+                    onChange={(e) => setDraft({ ...draft, tags_text: e.target.value })}
+                  />
+                </label>
+              </div>
+              <label className="mt-4 flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={draft.featured}
+                  onChange={(e) => setDraft({ ...draft, featured: e.target.checked })}
+                />
+                <span>Pin as Featured Post at top of /blog</span>
+              </label>
+            </Card>
+
+            {/* Tiptap Rich Editor */}
+            <TiptapBlogEditor
+              value={draft.content_html}
+              onChange={(html) => setDraft((d) => (d ? { ...d, content_html: html } : d))}
+            />
+          </div>
+        )}
+
+        {editorTab === "seo" && liveSeo && (
+          <div className="grid gap-6 xl:grid-cols-[1.2fr_0.9fr]">
+            <div className="space-y-6">
+              <Card>
+                <SectionTitle icon={<ImageIcon className="h-4 w-4" />}>Cover Image (Recommended 1200×630)</SectionTitle>
+                <div className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className="block text-sm font-medium">Cover Image URL</span>
+                      <input
+                        className={INPUT}
+                        value={draft.cover_image}
+                        placeholder="/api/public/media/... or https://..."
+                        onChange={(e) => setDraft({ ...draft, cover_image: e.target.value })}
+                      />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className="block text-sm font-medium">Cover Image Alt Text</span>
+                      <input
+                        className={INPUT}
+                        value={draft.cover_image_alt}
+                        placeholder="Descriptive alt text for Google Images"
+                        onChange={(e) => setDraft({ ...draft, cover_image_alt: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <input
+                      ref={coverFileRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleUploadCover(f);
+                        e.target.value = "";
+                      }}
+                    />
+                    <Button size="sm" variant="secondary" loading={uploadingCover} onClick={() => coverFileRef.current?.click()}>
+                      <Upload className="h-3.5 w-3.5" /> Upload Cover Image
+                    </Button>
+                    {media.length > 0 && (
+                      <select
+                        aria-label="Pick from media library"
+                        className="focus-ring h-9 rounded-xl border border-border bg-surface px-3 text-xs"
+                        value=""
+                        onChange={(e) => {
+                          const item = media.find((m) => m.url === e.target.value);
+                          if (item) {
+                            setDraft({
+                              ...draft,
+                              cover_image: item.url,
+                              cover_image_alt: draft.cover_image_alt || item.alt_text || draft.title,
+                            });
+                          }
+                        }}
+                      >
+                        <option value="" disabled>
+                          Choose from uploaded library…
+                        </option>
+                        {media.map((m) => (
+                          <option key={m.id} value={m.url}>
+                            {m.filename}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  {draft.cover_image && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={draft.cover_image}
+                      alt={draft.cover_image_alt || draft.title}
+                      className="max-h-48 w-full rounded-xl border border-border object-cover"
+                    />
+                  )}
+                </div>
+              </Card>
+
+              <Card>
+                <SectionTitle icon={<Search className="h-4 w-4" />}>Search &amp; Social SEO</SectionTitle>
+                <div className="space-y-4">
+                  <label className="block space-y-1.5">
+                    <span className="flex items-center justify-between text-sm font-medium">
+                      <span>SEO Title</span>
+                      <span className={`text-xs tabular-nums ${draft.seo_title.length > 60 ? "text-amber-600 dark:text-amber-400" : "text-muted"}`}>
+                        {draft.seo_title.length} / 60 chars
+                      </span>
+                    </span>
+                    <input
+                      className={INPUT}
+                      value={draft.seo_title}
+                      placeholder={liveSeo.title}
+                      onChange={(e) => setDraft({ ...draft, seo_title: e.target.value })}
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5">
+                    <span className="flex items-center justify-between text-sm font-medium">
+                      <span>Meta Description</span>
+                      <span className={`text-xs tabular-nums ${draft.meta_description.length > 160 ? "text-amber-600 dark:text-amber-400" : "text-muted"}`}>
+                        {draft.meta_description.length} / 160 chars
+                      </span>
+                    </span>
+                    <textarea
+                      className={`${INPUT} h-auto min-h-20 py-2`}
+                      value={draft.meta_description}
+                      placeholder={liveSeo.desc}
+                      onChange={(e) => setDraft({ ...draft, meta_description: e.target.value })}
+                    />
+                  </label>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className="block text-sm font-medium">Focus Keyword</span>
+                      <input
+                        className={INPUT}
+                        value={draft.focus_keyword}
+                        placeholder="e.g. ATS resume format India"
+                        onChange={(e) => setDraft({ ...draft, focus_keyword: e.target.value })}
+                      />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className="block text-sm font-medium">Canonical URL (optional override)</span>
+                      <input
+                        className={INPUT}
+                        value={draft.canonical_url}
+                        placeholder={liveSeo.canonical}
+                        onChange={(e) => setDraft({ ...draft, canonical_url: e.target.value })}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap gap-6 pt-1">
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={draft.robots_index}
+                        onChange={(e) => setDraft({ ...draft, robots_index: e.target.checked })}
+                      />
+                      Allow search engines to index (`index`)
+                    </label>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={draft.robots_follow}
+                        onChange={(e) => setDraft({ ...draft, robots_follow: e.target.checked })}
+                      />
+                      Allow link following (`follow`)
+                    </label>
+                  </div>
+                </div>
+              </Card>
+            </div>
+
+            {/* Right: Live SERP Preview + SEO Checklist */}
+            <div className="space-y-6">
+              <Card>
+                <SectionTitle icon={<Search className="h-4 w-4" />}>Google Search Preview</SectionTitle>
+                <div className="rounded-xl border border-border bg-background p-4">
+                  <p className="truncate text-xs text-muted">
+                    {globalSeo?.brand_name || "ApplyAlter"} › blog › {liveSeo.slugClean}
+                  </p>
+                  <p className="mt-1 truncate text-base font-medium text-[#1a0dab] dark:text-[#8ab4f8]">
+                    {liveSeo.title}
+                  </p>
+                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted">{liveSeo.desc}</p>
+                </div>
+              </Card>
+
+              <Card>
+                <SectionTitle icon={<Sparkles className="h-4 w-4" />}>Live Content SEO Checks</SectionTitle>
+                <ul className="space-y-2.5 text-xs">
+                  {liveSeo.checks.map((c, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      {c.ok ? (
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                      )}
+                      <span className={c.ok ? "text-foreground" : "text-muted"}>{c.label}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            </div>
+          </div>
+        )}
+
+        {editorTab === "faqs" && (
+          <Card>
+            <SectionTitle
+              icon={<Info className="h-4 w-4" />}
+              aside={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setDraft({ ...draft, faqs: [...draft.faqs, { question: "", answer: "" }] })}
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add FAQ
+                </Button>
+              }
+            >
+              FAQ Schema (Google Rich Results)
+            </SectionTitle>
+            <p className="-mt-2 mb-4 text-xs text-muted">
+              FAQs added here automatically render cleanly at the bottom of the article AND emit valid{" "}
+              <code>FAQPage</code> JSON-LD structured data. Tip: Click &ldquo;Auto-Fill SEO&rdquo; above if your pasted
+              article already has <code>H3</code> question headings!
+            </p>
+            {draft.faqs.length === 0 ? (
+              <EmptyState title="No FAQs added yet">Add Q&amp;As or click &ldquo;Auto-Fill SEO&rdquo; after pasting your article.</EmptyState>
+            ) : (
+              <div className="space-y-4">
+                {draft.faqs.map((faq, idx) => (
+                  <div key={idx} className="rounded-xl border border-border bg-surface-2/25 p-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-muted">FAQ #{idx + 1}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft({ ...draft, faqs: draft.faqs.filter((_, i) => i !== idx) })
+                        }
+                        className="text-xs text-red-600 hover:underline dark:text-red-400"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    <input
+                      className={INPUT}
+                      placeholder="Question..."
+                      value={faq.question}
+                      onChange={(e) => {
+                        const next = [...draft.faqs];
+                        next[idx] = { ...faq, question: e.target.value };
+                        setDraft({ ...draft, faqs: next });
+                      }}
+                    />
+                    <textarea
+                      className={`${INPUT} h-auto min-h-20 py-2`}
+                      placeholder="Clear concise answer..."
+                      value={faq.answer}
+                      onChange={(e) => {
+                        const next = [...draft.faqs];
+                        next[idx] = { ...faq, answer: e.target.value };
+                        setDraft({ ...draft, faqs: next });
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        )}
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------- Top Hub View
+  return (
+    <div className="space-y-6">
+      {/* Sub-navigation */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              ["list", "All Blog & News Posts", Newspaper],
+              ["ai-studio", "AI Topic & Prompt Studio", Sparkles],
+              ["media", `Media Library (${media.length})`, ImageIcon],
+            ] as const
+          ).map(([id, label, Icon]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setView(id)}
+              className={`focus-ring inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition sm:text-sm ${
+                view === id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2 hover:text-foreground"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <Button
+          size="sm"
+          variant="primary"
+          onClick={() => {
+            setDraft(emptyDraft());
+            setEditorTab("content");
+          }}
+        >
+          <Plus className="h-3.5 w-3.5" /> New Article / News
+        </Button>
+      </div>
+
+      <ErrorBox message={error} />
+
+      {/* 1. Posts List */}
+      {view === "list" && (
+        <Card>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ["all", "All"],
+                  ["blog", "Blog Guides"],
+                  ["news", "Latest News"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setFilterType(id)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                    filterType === id ? "bg-foreground text-background" : "bg-surface-2 text-muted hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <input
+              className={`${INPUT} max-w-xs`}
+              placeholder="Search title, category, slug..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+
+          {!posts ? (
+            <Skeleton className="h-48 !rounded-xl" />
+          ) : filteredPosts.length === 0 ? (
+            <EmptyState title="No blog posts or news articles yet">
+              Use the <strong>AI Topic &amp; Prompt Studio</strong> to generate SEO topics &amp; writing prompts, or click{" "}
+              <strong>New Article / News</strong> to write or paste content into the Tiptap editor.
+            </EmptyState>
+          ) : (
+            <div className="divide-y divide-border rounded-xl border border-border">
+              {filteredPosts.map((p) => {
+                const crit = p.seo_check.issues.filter((i) => i.severity === "critical").length;
+                const warn = p.seo_check.issues.filter((i) => i.severity === "warning").length;
+                return (
+                  <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-sm">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium">{p.title}</span>
+                        <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-semibold uppercase text-muted">
+                          {p.post_type === "news" ? "News" : "Blog"}
+                        </span>
+                        <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-muted">
+                          {p.category}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                            p.status === "published"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "bg-surface-2 text-muted"
+                          }`}
+                        >
+                          {p.status}
+                        </span>
+                        {crit > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-medium text-red-600 dark:text-red-400">
+                            <AlertCircle className="h-3 w-3" /> {crit} critical
+                          </span>
+                        )}
+                        {warn > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                            {warn} warning
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-xs text-muted">
+                        <code>/blog/{p.slug}</code> · {p.seo_check.word_count} words · ~{p.reading_time_min} min read
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {p.status === "published" && (
+                        <a
+                          href={`/blog/${p.slug}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-surface-2"
+                        >
+                          View
+                        </a>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setDraft(toDraft(p));
+                          setEditorTab("content");
+                        }}
+                      >
+                        Edit
+                      </Button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${p.title}`}
+                        onClick={() => handleDeletePost(p)}
+                        className="rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-red-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* 2. AI Topic & Prompt Studio */}
+      {view === "ai-studio" && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card>
+            <SectionTitle icon={<Sparkles className="h-4 w-4" />}>
+              1. Generate SEO Topics &amp; News Angles
+            </SectionTitle>
+            <p className="-mt-2 mb-4 text-xs text-muted">
+              Uses your platform AI key to suggest high-intent topics for ApplyAlter&apos;s audience, then builds a
+              ready-to-copy prompt you can run in ChatGPT, Claude, or Gemini and paste back into Tiptap.
+            </p>
+            <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-muted">Content Type</span>
+                  <select
+                    className={INPUT}
+                    value={aiPostType}
+                    onChange={(e) => setAiPostType(e.target.value as "blog" | "news")}
+                  >
+                    <option value="blog">Evergreen Blog Guide</option>
+                    <option value="news">Latest Hiring News / Update</option>
+                  </select>
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-muted">Target Audience</span>
+                  <input
+                    className={INPUT}
+                    value={aiAudience}
+                    onChange={(e) => setAiAudience(e.target.value)}
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-muted">Seed Keyword / Idea (optional)</span>
+                <div className="flex gap-2">
+                  <input
+                    className={INPUT}
+                    placeholder="e.g. ATS resume India, fresher layoffs 2026, cold email HR"
+                    value={aiSeed}
+                    onChange={(e) => setAiSeed(e.target.value)}
+                  />
+                  <Button variant="primary" loading={aiLoadingTopics} onClick={handleGenerateTopics}>
+                    Generate Topics
+                  </Button>
+                </div>
+              </label>
+              {aiSourceNote && <p className="text-xs text-muted">{aiSourceNote}</p>}
+            </div>
+
+            {aiTopics.length > 0 && (
+              <div className="mt-5 space-y-3">
+                {aiTopics.map((t, i) => (
+                  <div
+                    key={i}
+                    className={`rounded-xl border p-3.5 text-sm transition ${
+                      selectedTopic?.title === t.title ? "border-accent bg-accent-soft/20" : "border-border bg-surface-2/20"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-semibold text-foreground">{t.title}</p>
+                      <span className="shrink-0 rounded-full bg-surface px-2 py-0.5 text-[10px] font-medium text-muted">
+                        {t.category}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-muted">{t.angle}</p>
+                    <p className="mt-1.5 text-[11px] text-muted">
+                      Focus KW: <code className="text-foreground">{t.focus_keyword}</code> · Intent: {t.search_intent}
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        loading={generatingPrompt && selectedTopic?.title === t.title}
+                        onClick={() => handleBuildPrompt(t)}
+                      >
+                        Build Prompt →
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => startDraftFromTopic(t)}>
+                        Open Draft in Editor
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card>
+            <SectionTitle
+              icon={<Copy className="h-4 w-4" />}
+              aside={
+                generatedPrompt && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(generatedPrompt);
+                      toast("Master prompt copied! Paste it into your AI writer.");
+                    }}
+                  >
+                    <Copy className="h-3.5 w-3.5" /> Copy Prompt
+                  </Button>
+                )
+              }
+            >
+              2. Master Writing Prompt (Copy &amp; Paste Anywhere)
+            </SectionTitle>
+
+            <div className="mb-4 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+              <input
+                className={INPUT}
+                placeholder="Or type custom topic title..."
+                value={customTopicTitle}
+                onChange={(e) => setCustomTopicTitle(e.target.value)}
+              />
+              <input
+                className={INPUT}
+                placeholder="Focus keyword..."
+                value={customFocusKw}
+                onChange={(e) => setCustomFocusKw(e.target.value)}
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!customTopicTitle.trim()}
+                onClick={() => handleBuildPrompt(null, customTopicTitle, customFocusKw)}
+              >
+                Build
+              </Button>
+            </div>
+
+            {generatedPrompt ? (
+              <div className="space-y-3">
+                <textarea
+                  readOnly
+                  className="focus-ring w-full rounded-xl border border-border bg-surface-2/30 p-3 font-mono text-xs min-h-80"
+                  value={generatedPrompt}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-muted">
+                    Includes SEO structure, tables, India context, internal links &amp; FAQs.
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => startDraftFromTopic(selectedTopic)}
+                  >
+                    Step 3: Paste Result into Editor →
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <EmptyState title="Select a topic or enter one above">
+                Click <strong>Build Prompt</strong> on any topic card to generate a structured SEO writing prompt you can
+                copy into ChatGPT, Claude, or Gemini.
+              </EmptyState>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {/* 3. Media Library */}
+      {view === "media" && (
+        <Card>
+          <SectionTitle
+            icon={<ImageIcon className="h-4 w-4" />}
+            aside={
+              <div>
+                <input
+                  ref={mediaUploadRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (f) {
+                      try {
+                        await api.admin.uploadMedia(f, f.name.replace(/\.[^.]+$/, ""));
+                        toast("Image uploaded to media library");
+                        await loadAll();
+                      } catch (err) {
+                        toast(err instanceof Error ? err.message : "Upload failed", "error");
+                      }
+                    }
+                    e.target.value = "";
+                  }}
+                />
+                <Button size="sm" variant="primary" onClick={() => mediaUploadRef.current?.click()}>
+                  <Upload className="h-3.5 w-3.5" /> Upload Image (Max 3MB)
+                </Button>
+              </div>
+            }
+          >
+            Uploaded Media Library
+          </SectionTitle>
+          {media.length === 0 ? (
+            <EmptyState title="No images uploaded yet">
+              Upload images here or directly inside the Tiptap editor (supports drag-drop and Ctrl+V clipboard screenshots).
+            </EmptyState>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {media.map((m) => (
+                <div key={m.id} className="overflow-hidden rounded-xl border border-border bg-surface">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={m.url} alt={m.alt_text || m.filename} className="h-36 w-full object-cover" />
+                  <div className="space-y-2 p-3 text-xs">
+                    <p className="truncate font-medium" title={m.filename}>
+                      {m.filename}
+                    </p>
+                    <p className="text-muted">{(m.size_bytes / 1024).toFixed(1)} KB</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(m.url);
+                          toast("Image URL copied");
+                        }}
+                        className="rounded-lg border border-border px-2 py-1 hover:bg-surface-2"
+                      >
+                        Copy URL
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.admin.deleteMedia(m.id);
+                          toast("Image deleted");
+                          await loadAll();
+                        }}
+                        className="text-red-600 hover:underline dark:text-red-400"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+    </div>
+  );
+}

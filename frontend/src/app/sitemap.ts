@@ -17,8 +17,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // Fallback when backend API is unavailable during build/startup
   const now = new Date();
-  const pages: { path: string; priority: number; freq: "weekly" | "monthly" | "yearly" }[] = [
+  const pages: { path: string; priority: number; freq: "daily" | "weekly" | "monthly" | "yearly" }[] = [
     { path: "/", priority: 1, freq: "weekly" },
+    { path: "/blog", priority: 0.9, freq: "daily" },
     { path: "/resume-builder", priority: 0.9, freq: "monthly" },
     { path: "/resume-score", priority: 0.9, freq: "monthly" },
     { path: "/signup", priority: 0.8, freq: "monthly" },

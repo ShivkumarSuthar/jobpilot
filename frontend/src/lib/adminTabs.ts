@@ -5,6 +5,7 @@ import {
   History,
   IndianRupee,
   Megaphone,
+  Newspaper,
   PanelTop,
   SearchCheck,
   Tags,
@@ -23,6 +24,7 @@ export type AdminTab =
   | "site"
   | "header"
   | "pages"
+  | "blog"
   | "seo"
   | "announce"
   | "ops"
@@ -36,6 +38,7 @@ export const ADMIN_TABS: { id: AdminTab; label: string; icon: LucideIcon }[] = [
   { id: "site", label: "Email & site", icon: Globe },
   { id: "header", label: "Header Management", icon: PanelTop },
   { id: "pages", label: "Pages Management", icon: FileText },
+  { id: "blog", label: "Blog & News", icon: Newspaper },
   { id: "seo", label: "SEO Management", icon: SearchCheck },
   { id: "announce", label: "Announce", icon: Megaphone },
   { id: "ops", label: "Ops & Health", icon: Wrench },
