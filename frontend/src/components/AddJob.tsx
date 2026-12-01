@@ -1,6 +1,7 @@
 "use client";
 
 import { Link2, Plus, X } from "lucide-react";
+import { Portal } from "./Portal";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
@@ -183,6 +184,7 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
   if (admin) return content;
 
   return (
+    <Portal>
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
       onMouseDown={(e) => {
@@ -194,5 +196,6 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
     >
       {content}
     </div>
+    </Portal>
   );
 }

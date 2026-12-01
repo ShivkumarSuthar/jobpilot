@@ -7,6 +7,7 @@ const OPEN_PAGES = [
   "/welcome",
   "/reset-password",
   "/verify-email",
+  "/unsubscribe",
   "/privacy",
   "/terms",
   "/resume-score",

@@ -41,8 +41,8 @@ def test_users_search_filter_and_paging(env):
         make_user(f"user{i}@x.com")
     make_user("asha@acme.in")
     conn = db.connect()
-    coins.grant(conn, uid("user1@x.com"), 1000, "purchase", 365, order_id="o1")
-    coins.grant(conn, uid("user2@x.com"), 450, "purchase", 365, order_id="o2")
+    coins.grant(conn, uid("user1@x.com"), 1000, "purchase", order_id="o1")
+    coins.grant(conn, uid("user2@x.com"), 450, "purchase", order_id="o2")
     r = env.get("/api/admin/users?limit=3").json()
     assert r["total"] == 7 and len(r["users"]) == 3 and r["users"][0]["email"] == "asha@acme.in"  # newest first
     assert env.get("/api/admin/users?limit=3&offset=6").json()["users"][0]["email"] == "boss@x.com"
@@ -59,7 +59,7 @@ def test_users_search_filter_and_paging(env):
 def test_user_detail_and_support_actions(env):
     signup("u@x.com")
     u = uid("u@x.com")
-    coins.grant(db.connect(), u, 500, "admin", 30)
+    coins.grant(db.connect(), u, 500, "admin")
     d = env.get(f"/api/admin/users/{u}").json()
     assert d["user"]["coins"] == d["coins"]["balance"] == coins.DEFAULT_SIGNUP_COINS + 500
     assert {l["source"] for l in d["lots"]} == {"signup", "admin"} and d["history"][0]["kind"] == "admin"
@@ -94,7 +94,7 @@ def test_record_a_refund_made_in_razorpay(env):
                  "coins) VALUES (?, 'order_1', 19900, 0, 'paid', ?, ?, 'c199', 1000)",
                  (u, "2026-11-28T10:00:00", "2026-11-28T10:00:00"))
     conn.commit()
-    coins.grant(conn, u, 1000, "purchase", 365, order_id="order_1")
+    coins.grant(conn, u, 1000, "purchase", order_id="order_1")
     assert env.post("/api/admin/payments/order_1/refunded").json()["ok"]
     assert coins.balance(db.connect(), u) == coins.DEFAULT_SIGNUP_COINS     # the bought coins are gone
     assert env.post("/api/admin/payments/order_1/refunded").status_code == 400
@@ -174,7 +174,7 @@ def test_announcement_banner_and_email(env):
     conn = db.connect()
     conn.execute("UPDATE users SET email_verified = 1")
     conn.commit()
-    coins.grant(conn, uid("paid@x.com"), 1000, "purchase", 365, order_id="o_paid")
+    coins.grant(conn, uid("paid@x.com"), 1000, "purchase", order_id="o_paid")
     mailer.OUTBOX.clear()
     r = env.post("/api/admin/announce", json={"text": "Launch offer: Max Sprint ₹449 this week", "link": "/settings#billing",
                                               "audience": "free", "email": True, "days": 3}).json()
@@ -185,6 +185,7 @@ def test_announcement_banner_and_email(env):
             break
         time.sleep(0.02)
     assert {m["To"] for m in mailer.OUTBOX} == {"free@x.com", "boss@x.com"}
+    assert {m.channel for m in mailer.OUTBOX} == {mailer.GENERAL}
     assert free.get("/api/announcement").json()["announcement"]["text"].startswith("Launch offer")
     assert paid.get("/api/announcement").json()["announcement"] is None   # audience: never bought coins
     assert env.request("DELETE", "/api/admin/announce").json()["ok"]
@@ -195,8 +196,37 @@ def test_announcement_banner_and_email(env):
 def test_new_admin_routes_are_admin_only(env):
     u = signup("u@x.com")
     for method, path in (("GET", "/api/admin/revenue"), ("GET", "/api/admin/coins"), ("GET", "/api/admin/audit"),
-                         ("GET", f"/api/admin/users/{uid('u@x.com')}"), ("POST", "/api/admin/announce")):
+                         ("GET", f"/api/admin/users/{uid('u@x.com')}"), ("POST", "/api/admin/announce"),
+                         ("GET", "/api/admin/expenses"), ("POST", "/api/admin/expenses"),
+                         ("DELETE", "/api/admin/expenses/1")):
         assert u.request(method, path, json={}).status_code == 403
+
+
+def test_manual_expenses_lower_profit(env):
+    month = datetime.now().strftime("%Y-%m")
+    today = datetime.now().strftime("%Y-%m-%d")
+    r = env.post("/api/admin/expenses", json={"spent_on": today, "category": "  Domain ", "note": "applyalter.in",
+                                              "amount": 899})
+    assert r.status_code == 200 and r.json()["amount"] == 899 and r.json()["category"] == "Domain"
+    env.post("/api/admin/expenses", json={"spent_on": today, "category": "Instagram ads", "amount": 1500.5})
+    # bad input is refused
+    assert env.post("/api/admin/expenses", json={"spent_on": today, "category": "   ", "amount": 10}).status_code == 422
+    assert env.post("/api/admin/expenses", json={"spent_on": today, "category": "", "amount": 10}).status_code == 422
+    assert env.post("/api/admin/expenses", json={"spent_on": "2026-02-30", "category": "other", "amount": 10}).status_code == 400
+    assert env.post("/api/admin/expenses", json={"spent_on": today, "category": "other", "amount": 0}).status_code == 422
+
+    listed = env.get(f"/api/admin/expenses?month={month}").json()
+    assert listed["total"] == 2399.5 and listed["by_category"] == {"Domain": 899, "Instagram ads": 1500.5}
+    assert [e["category"] for e in listed["expenses"]] == ["Instagram ads", "Domain"]  # newest first
+    assert set(listed["categories"]) == {"Domain", "Instagram ads"}  # suggestions for the input
+
+    m = env.get("/api/admin/revenue").json()["month"]
+    assert m["expenses"] == 2399.5 and m["profit"] == round(-m["razorpay_fees"] - m["ai_cost"] - 2399.5, 2)
+
+    first = listed["expenses"][-1]["id"]
+    assert env.delete(f"/api/admin/expenses/{first}").status_code == 200
+    assert env.delete(f"/api/admin/expenses/{first}").status_code == 404
+    assert env.get("/api/admin/expenses").json()["total"] == 1500.5
 
 
 
@@ -209,7 +239,7 @@ def test_email_and_secrets_come_from_the_admin_panel(env, monkeypatch):
     for var in ("SMTP_HOST", "APP_URL", "RAZORPAY_WEBHOOK_SECRET", "INBOUND_EMAIL_DOMAIN", "INBOUND_EMAIL_SECRET"):
         monkeypatch.delenv(var, raising=False)
     mailer.reset_cache()
-    assert not mailer.is_configured() and mailer.app_url() == "http://localhost:3000"
+    assert not mailer.auth_configured() and mailer.app_url() == "http://localhost:3000"
     r = env.put("/api/admin/settings", json={"smtp_host": "smtp.resend.com", "smtp_port": 465, "smtp_user": "resend",
                                              "smtp_from": "ApplyAlter <hi@applyalter.in>",
                                              "inbound_email_domain": "Jobs.ApplyAlter.in"})
@@ -218,10 +248,11 @@ def test_email_and_secrets_come_from_the_admin_panel(env, monkeypatch):
                                             "inbound_email_secret": "in_secret"}).status_code == 200
     status = env.get("/api/admin/keys").json()
     assert status["smtp_password"]["set"] and "re_secret" not in str(status)
-    assert mailer.is_configured() and mailer._conf()["port"] == 465 and mailer._conf()["password"] == "re_secret"
+    assert mailer.auth_configured() and mailer.general_configured() and mailer._conf()["port"] == 465 and mailer._conf()["password"] == "re_secret"
     sent = []
     monkeypatch.setattr(mailer, "_deliver", lambda msg: sent.append(msg) or None)
-    assert env.post("/api/admin/email/test").json() == {"ok": True, "to": "boss@x.com"}
+    r = env.post("/api/admin/email/test").json()  # no channel = the auth channel
+    assert r["ok"] and r["to"] == "boss@x.com" and r["channel"] == "auth" and r["transport"] == "smtp"
     assert sent[0]["From"] == "ApplyAlter <hi@applyalter.in>"
     monkeypatch.setattr(mailer, "_deliver", lambda msg: "SMTPAuthenticationError: bad password")
     r = env.post("/api/admin/email/test")
@@ -296,3 +327,33 @@ def test_admin_pays_coins_like_a_user(env, monkeypatch):
     assert env.post("/api/admin/act-as-user", json={"on": False}).json()["act_as_user"] is False
     assert env.post(f"/api/jobs/{jobs[2]}/score").status_code == 402         # still paid: switch only moves home
     assert signup("u@x.com").post("/api/admin/act-as-user", json={"on": True}).status_code == 403
+
+
+# ------------------------------------------------------------------ blog: scheduled posts and public pages
+def test_blog_schedule_topics_and_pages(env):
+    from datetime import timezone
+    soon = (datetime.now(timezone.utc) + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for i in range(8):
+        r = env.post("/api/admin/blog/posts", json={
+            "title": f"Resume tip {i}", "status": "published", "content_html": "<p>Hello</p>",
+            "category": "Resume Tips" if i % 2 else "Interview Prep",
+            "published_at": f"2026-01-0{i + 1}T10:00:00Z"})
+        assert r.status_code == 200, r.text
+    later = env.post("/api/admin/blog/posts", json={"title": "Coming soon", "status": "published",
+                                                    "content_html": "<p>x</p>", "published_at": soon})
+    assert later.status_code == 200 and later.json()["published_at"] == soon
+    env.post("/api/admin/blog/posts", json={"title": "Just a draft", "status": "draft", "content_html": "<p>x</p>"})
+
+    pub = TestClient(api.app)
+    p1 = pub.get("/api/public/blog/posts?page=1&per_page=6").json()
+    assert p1["total"] == 8 and p1["pages"] == 2 and len(p1["posts"]) == 6  # no draft, no scheduled post
+    assert p1["posts"][0]["title"] == "Resume tip 7"  # latest first
+    assert sorted(p1["topics"]) == ["Interview Prep", "Resume Tips"]
+    p2 = pub.get("/api/public/blog/posts?page=2&per_page=6").json()
+    assert [p["title"] for p in p2["posts"]] == ["Resume tip 1", "Resume tip 0"]
+    oldest = pub.get("/api/public/blog/posts?page=1&sort=oldest").json()
+    assert oldest["posts"][0]["title"] == "Resume tip 0"
+    topic = pub.get("/api/public/blog/posts?page=1&category=Resume%20Tips").json()
+    assert topic["total"] == 4 and all(p["category"] == "Resume Tips" for p in topic["posts"])
+    # a scheduled post can't be opened before its time
+    assert pub.get(f"/api/public/blog/posts/{later.json()['slug']}").status_code == 404

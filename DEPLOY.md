@@ -16,14 +16,14 @@ Both use the same code. Nothing extra has to be installed for resume and cover-l
 ## What you need (both ways)
 
 - A **domain**.
-- An **SMTP** account for email (password reset, email confirmation, daily matches): Brevo, Resend, Amazon SES,
-  or a Gmail app password for a small beta.
+- **Resend** (account emails: confirmation, password reset) and **Brevo** (daily matches, reminders,
+  announcements), both with your domain verified. See [Email: Resend and Brevo](#email-resend-and-brevo).
 - An **AI key**: Anthropic (Claude) or Google AI Studio (Gemini). Set a monthly spend limit there.
 - Optional keys for job sources: Adzuna and Jooble (free), JSearch (RapidAPI, paid), Serper (recruiter and alumni
   search, paid).
 - For selling coins: a **Razorpay** account (see [Payments](#payments-coin-packs)).
 
-All keys, the SMTP account, Razorpay and OAuth apps are entered in the **admin panel** after the first login, and
+All keys, the email setup, Razorpay and OAuth apps are entered in the **admin panel** after the first login, and
 stored encrypted. The server environment only needs a few settings (below).
 
 ---
@@ -213,8 +213,9 @@ Push to the branch Render and Vercel deploy from: both rebuild. Database changes
 
 Open **Admin** (the sidebar) as the admin. The page lists anything still missing under **Fix before going live**.
 
-1. **Email & site:** the site address (`https://your-domain`), SMTP host, port, user, password and from address;
-   press **Send me a test email**. Fill in the operator name, address, phone and privacy contact email: they
+1. **Email & site:** the site address (`https://your-domain`), the no-reply sender (Resend), the general sender
+   and the reply-to inbox (Brevo); under **Email secrets** the Resend and Brevo API keys. Press **Send me a test
+   email** on both channels. Fill in the operator name, address, phone and privacy contact email: they
    appear on `/privacy`, `/terms`, `/refund-policy` and `/contact`.
 2. **AI & Job sources:** the Claude or Gemini key (checked with a free call before saving), the models for scoring
    and for writing, the **daily AI budget**, per-run limits, and the job-source keys (Adzuna, Jooble, JSearch,
@@ -223,6 +224,52 @@ Open **Admin** (the sidebar) as the admin. The page lists anything still missing
    packs, welcome coins and expiry. Turn on **Sell coins** once Razorpay is set up (below).
 4. After the first daily search (6:00 AM India time by default), check **Ops & Health**: every job source should
    return jobs, and errors users hit are listed there.
+
+## Email: Resend and Brevo
+
+Two providers, each with one job, never standing in for each other:
+
+| | Resend | Brevo |
+|---|---|---|
+| Sends | Sign-up confirmation, password reset, error alerts | Daily job emails, coin reminders, announcements |
+| From | `ApplyAlter <no-reply@applyalter.in>` | `ApplyAlter <hello@applyalter.in>` |
+| Replies | Not read (no Reply-To) | Go to the **Replies go to** inbox |
+| Admin panel | No-reply sender + **Resend API key** | General sender, reply-to + **Brevo API key** |
+
+**Replies need a real inbox.** Sending from `hello@` doesn't create a mailbox. Create one (e.g. Hostinger Email) or
+forward `hello@` to an inbox you read, and send a test reply before launch. Nothing ever needs to receive mail at
+`no-reply@`.
+
+### DNS (done by hand, at your DNS host)
+
+Neither the app nor this guide changes DNS. Take a screenshot of the current records first and **don't delete or
+overwrite existing ones** (website, Hostinger mail, earlier Resend records). Copy the exact values from each
+provider's dashboard; the names below show what to expect.
+
+1. **Resend** (Domains → Add domain → `applyalter.in`): a DKIM TXT record `resend._domainkey`, and an MX + SPF
+   TXT record on the `send` subdomain. These don't touch the root domain's SPF, so they can't clash with it.
+2. **Brevo** (Senders, domains & dedicated IPs → Domains → Add): a `brevo-code` TXT verification record on the root,
+   and DKIM records (`brevo1._domainkey` / `brevo2._domainkey` CNAMEs, or a `mail._domainkey` TXT on older
+   accounts). Then add `hello@applyalter.in` as a sender.
+3. **SPF: one record only.** The root domain may have exactly one TXT record starting with `v=spf1`. If Brevo asks
+   for `include:spf.brevo.com` and Hostinger mail already has a record, merge them into one:
+   `v=spf1 include:_spf.mail.hostinger.com include:spf.brevo.com ~all`. Two `v=spf1` records make SPF fail for
+   every email.
+4. **DMARC: one record** at `_dmarc`. Start with `v=DMARC1; p=none; rua=mailto:<an inbox you read>`; after a few
+   weeks of reports where Resend and Brevo both pass, move to `p=quarantine`.
+5. Press **Verify** in both dashboards, then send both test emails from the admin panel and check the headers
+   (Gmail → Show original): SPF, DKIM and DMARC should say PASS.
+
+**Daily limits.** Set each provider's daily limit under **Email & site** to match your plan (free plans: Resend
+100, Brevo 300 a day; check their current pricing). Brevo emails over the limit wait in the queue for the next day
+(the providers' day starts at midnight UTC, 5:30 AM India time); account emails are never held back, only counted,
+with a warning on the Admin page at 80%. The queue is sent by the server's scheduler every minute and by
+`/api/cron/daily` on Render, so keep that cron running. Today's figures and the latest failures are under
+**Email & site**.
+
+**Unsubscribe and contact form.** Job emails and announcements carry a one-click unsubscribe link (Gmail and Yahoo
+expect one from bulk senders). The Contact page form appears once Brevo is set up; its messages arrive in the
+**Replies go to** inbox, and replying answers the visitor.
 
 ## Payments: coin packs
 
@@ -347,7 +394,9 @@ email arrives like any other, and its confirm link is shown to the user on the J
 - [ ] HTTPS works, `https://your-domain/api/health` answers 200.
 - [ ] `APP_SECRET` is fixed and a copy is kept off the server, away from the backups.
 - [ ] Signed up with an `ADMIN_EMAILS` address; the Admin page shows nothing under "Fix before going live".
-- [ ] Test email received; a new account gets its confirmation email.
+- [ ] Both test emails received (account: from no-reply via Resend; general: from hello via Brevo, and a reply
+      to it reaches the support inbox); a new account gets its confirmation email.
+- [ ] SPF, DKIM and DMARC pass for both providers (Gmail: "Show original").
 - [ ] AI key saved, spend limit set at the provider, daily AI budget set in the admin panel.
 - [ ] A search finds jobs; tailoring a resume and its PDF download work.
 - [ ] The extension, downloaded from `/extension/download`, logs in, saves a job and fills an application form.

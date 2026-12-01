@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  AlertCircle,
   AlertTriangle,
   ArrowLeft,
   Check,
@@ -47,6 +46,7 @@ type PostDraft = {
   author_name: string;
   featured: boolean;
   status: "draft" | "published";
+  publish_at: string; // <input type="datetime-local"> value in the admin's time; "" = now, when published
   seo_title: string;
   meta_description: string;
   focus_keyword: string;
@@ -61,6 +61,29 @@ type PostDraft = {
   faqs: CmsPostFaq[];
   create_redirect_on_slug_change: boolean;
 };
+
+/** ISO time -> "YYYY-MM-DDTHH:mm" in the admin's own time zone, for <input type="datetime-local">. */
+function toLocalInput(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+type PostState = "Draft" | "Scheduled" | "Published";
+
+/** Published with a future publish time = Scheduled: it goes live by itself at that time. */
+function postState(p: Pick<CmsPost, "status" | "published_at">): PostState {
+  if (p.status !== "published") return "Draft";
+  return p.published_at && new Date(p.published_at).getTime() > Date.now() ? "Scheduled" : "Published";
+}
+
+const fmtDate = (iso: string | null | undefined) =>
+  iso
+    ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })
+    : "—";
+
+type SortKey = "title" | "category" | "state" | "published_at" | "updated_at";
 
 function toDraft(p: CmsPost): PostDraft {
   return {
@@ -79,6 +102,7 @@ function toDraft(p: CmsPost): PostDraft {
     author_name: p.author_name || "ApplyAlter Editorial",
     featured: p.featured,
     status: p.status,
+    publish_at: toLocalInput(p.published_at),
     seo_title: p.seo_title,
     meta_description: p.meta_description,
     focus_keyword: p.focus_keyword,
@@ -111,6 +135,7 @@ function emptyDraft(overrides?: Partial<PostDraft>): PostDraft {
     author_name: "ApplyAlter Editorial",
     featured: false,
     status: "draft",
+    publish_at: "",
     seo_title: "",
     meta_description: "",
     focus_keyword: "",
@@ -146,7 +171,9 @@ export function AdminBlogManager() {
   const [globalSeo, setGlobalSeo] = useState<SeoGlobalConfig | null>(null);
   const [media, setMedia] = useState<CmsMediaItem[]>([]);
 
-  const [filterType, setFilterType] = useState<"all" | "blog" | "news">("all");
+  const [stateFilter, setStateFilter] = useState<"all" | PostState>("all");
+  const [sortKey, setSortKey] = useState<SortKey>("updated_at");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState<PostDraft | null>(null);
   const [editorTab, setEditorTab] = useState<PostEditorTab>("content");
@@ -193,17 +220,17 @@ export function AdminBlogManager() {
     void loadAll();
   }, [loadAll]);
 
-  const filteredPosts = useMemo(() => {
+  const sortedPosts = useMemo(() => {
     if (!posts) return [];
     const q = search.trim().toLowerCase();
-    return posts.filter((p) => {
-      if (filterType !== "all" && p.post_type !== filterType) return false;
-      if (q && !p.title.toLowerCase().includes(q) && !p.slug.toLowerCase().includes(q) && !p.category.toLowerCase().includes(q)) {
-        return false;
-      }
-      return true;
+    const rows = posts.filter((p) => {
+      if (stateFilter !== "all" && postState(p) !== stateFilter) return false;
+      return !q || p.title.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
     });
-  }, [posts, filterType, search]);
+    const val = (p: CmsPost): string => (sortKey === "state" ? postState(p) : String(p[sortKey] ?? ""));
+    rows.sort((x, y) => val(x).localeCompare(val(y), undefined, { sensitivity: "base" }) * (sortDir === "asc" ? 1 : -1));
+    return rows;
+  }, [posts, stateFilter, search, sortKey, sortDir]);
 
   // Live SEO preview & checks for editor
   const liveSeo = useMemo(() => {
@@ -251,6 +278,8 @@ export function AdminBlogManager() {
     try {
       const payload = {
         ...draft,
+        // exact moment in UTC; empty = the backend uses "now" when the post is published
+        published_at: draft.publish_at ? new Date(draft.publish_at).toISOString() : undefined,
         tags: draft.tags_text
           .split(",")
           .map((t) => t.trim())
@@ -429,9 +458,23 @@ export function AdminBlogManager() {
               value={draft.status}
               onChange={(e) => setDraft({ ...draft, status: e.target.value as "draft" | "published" })}
             >
-              <option value="draft">Draft (Hidden)</option>
-              <option value="published">Published (Live + Sitemap)</option>
+              <option value="draft">Draft (hidden)</option>
+              <option value="published">Published</option>
             </select>
+            <label className="flex items-center gap-2 text-xs text-muted">
+              Publish on
+              <input
+                type="datetime-local"
+                aria-label="Publish date and time"
+                title="Leave empty to publish now. A future time schedules the post: it goes live by itself then."
+                value={draft.publish_at}
+                onChange={(e) => setDraft({ ...draft, publish_at: e.target.value })}
+                className="focus-ring h-9 rounded-xl border border-border bg-surface px-2.5 text-xs text-foreground"
+              />
+            </label>
+            {draft.status === "published" && draft.publish_at && new Date(draft.publish_at).getTime() > Date.now() && (
+              <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[11px] font-medium">Scheduled</span>
+            )}
             {draft.id && draft.status === "published" && (
               <a
                 href={`/blog/${draft.slug}`}
@@ -856,8 +899,9 @@ export function AdminBlogManager() {
   return (
     <div className="space-y-6">
       {/* Sub-navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-        <div className="flex flex-wrap gap-1.5">
+      {/* phones: three equal tabs, the New button across the full width under them */}
+      <div className="flex flex-col gap-3 border-b border-border pb-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="grid grid-cols-3 gap-1.5 lg:flex lg:flex-wrap">
           {(
             [
               ["list", "All Blog & News Posts", Newspaper],
@@ -869,7 +913,7 @@ export function AdminBlogManager() {
               key={id}
               type="button"
               onClick={() => setView(id)}
-              className={`focus-ring inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition sm:text-sm ${
+              className={`focus-ring inline-flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-center text-xs font-medium transition sm:text-sm lg:min-h-0 lg:flex-row lg:gap-1.5 lg:px-3.5 ${
                 view === id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2 hover:text-foreground"
               }`}
             >
@@ -882,6 +926,7 @@ export function AdminBlogManager() {
         <Button
           size="sm"
           variant="primary"
+          className="w-full lg:w-auto"
           onClick={() => {
             setDraft(emptyDraft());
             setEditorTab("content");
@@ -896,115 +941,139 @@ export function AdminBlogManager() {
       {/* 1. Posts List */}
       {view === "list" && (
         <Card>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  ["all", "All"],
-                  ["blog", "Blog Guides"],
-                  ["news", "Latest News"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setFilterType(id)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                    filterType === id ? "bg-foreground text-background" : "bg-surface-2 text-muted hover:text-foreground"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
             <input
               className={`${INPUT} max-w-xs`}
-              placeholder="Search title, category, slug..."
+              placeholder="Search title, topic or slug"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+            <select
+              aria-label="Status"
+              value={stateFilter}
+              onChange={(e) => setStateFilter(e.target.value as "all" | PostState)}
+              className="focus-ring h-10 rounded-xl border border-border bg-surface px-3 text-sm"
+            >
+              <option value="all">All statuses</option>
+              <option value="Published">Published</option>
+              <option value="Scheduled">Scheduled</option>
+              <option value="Draft">Draft</option>
+            </select>
+            {posts && (
+              <span className="ml-auto text-xs text-muted tabular-nums">
+                {sortedPosts.length} of {posts.length}
+              </span>
+            )}
           </div>
 
           {!posts ? (
             <Skeleton className="h-48 !rounded-xl" />
-          ) : filteredPosts.length === 0 ? (
-            <EmptyState title="No blog posts or news articles yet">
-              Use the <strong>AI Topic &amp; Prompt Studio</strong> to generate SEO topics &amp; writing prompts, or click{" "}
-              <strong>New Article / News</strong> to write or paste content into the Tiptap editor.
+          ) : sortedPosts.length === 0 ? (
+            <EmptyState title={posts.length ? "No posts match" : "No posts yet"}>
+              {posts.length ? "Try another search or status." : <>Press <strong>New Article / News</strong> to write the first one.</>}
             </EmptyState>
           ) : (
-            <div className="divide-y divide-border rounded-xl border border-border">
-              {filteredPosts.map((p) => {
-                const crit = p.seo_check.issues.filter((i) => i.severity === "critical").length;
-                const warn = p.seo_check.issues.filter((i) => i.severity === "warning").length;
-                return (
-                  <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-sm">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium">{p.title}</span>
-                        <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-semibold uppercase text-muted">
-                          {p.post_type === "news" ? "News" : "Blog"}
-                        </span>
-                        <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-muted">
-                          {p.category}
-                        </span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                            p.status === "published"
-                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                              : "bg-surface-2 text-muted"
-                          }`}
-                        >
-                          {p.status}
-                        </span>
-                        {crit > 0 && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-medium text-red-600 dark:text-red-400">
-                            <AlertCircle className="h-3 w-3" /> {crit} critical
-                          </span>
-                        )}
-                        {warn > 0 && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                            {warn} warning
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 text-xs text-muted">
-                        <code>/blog/{p.slug}</code> · {p.seo_check.word_count} words · ~{p.reading_time_min} min read
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {p.status === "published" && (
-                        <a
-                          href={`/blog/${p.slug}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-surface-2"
-                        >
-                          View
-                        </a>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                          setDraft(toDraft(p));
-                          setEditorTab("content");
-                        }}
+            <div className="overflow-x-auto rounded-xl border border-border">
+              <table className="w-full min-w-[760px] text-sm">
+                <thead className="bg-surface-2/60 text-left text-xs text-muted">
+                  <tr>
+                    {(
+                      [
+                        ["title", "Title"],
+                        ["category", "Topic"],
+                        ["state", "Status"],
+                        ["published_at", "Publish date"],
+                        ["updated_at", "Updated"],
+                      ] as [SortKey, string][]
+                    ).map(([key, label]) => (
+                      <th
+                        key={key}
+                        className="px-4 py-2.5 font-medium"
+                        aria-sort={sortKey === key ? (sortDir === "asc" ? "ascending" : "descending") : undefined}
                       >
-                        Edit
-                      </Button>
-                      <button
-                        type="button"
-                        aria-label={`Delete ${p.title}`}
-                        onClick={() => handleDeletePost(p)}
-                        className="rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-red-600"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+                            else {
+                              setSortKey(key);
+                              setSortDir(key === "title" || key === "category" ? "asc" : "desc");
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 hover:text-foreground"
+                        >
+                          {label}
+                          <span aria-hidden className={sortKey === key ? "text-foreground" : "opacity-30"}>
+                            {sortKey === key && sortDir === "asc" ? "↑" : "↓"}
+                          </span>
+                        </button>
+                      </th>
+                    ))}
+                    <th className="px-4 py-2.5 text-right font-medium">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {sortedPosts.map((p) => {
+                    const st = postState(p);
+                    const edit = () => {
+                      setDraft(toDraft(p));
+                      setEditorTab("content");
+                    };
+                    return (
+                      <tr key={p.id} className="hover:bg-surface-2/40">
+                        <td className="max-w-[320px] px-4 py-3">
+                          <button type="button" onClick={edit} className="block max-w-full truncate text-left font-medium hover:underline" title={p.title}>
+                            {p.title}
+                          </button>
+                          <span className="block truncate text-xs text-muted">/blog/{p.slug}</span>
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap text-muted">{p.category}</td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+                              st === "Published" ? "bg-foreground text-background" : st === "Scheduled" ? "border border-foreground" : "bg-surface-2 text-muted"
+                            }`}
+                          >
+                            {st}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap text-muted tabular-nums">{fmtDate(p.published_at)}</td>
+                        <td className="px-4 py-3 whitespace-nowrap text-muted tabular-nums">{fmtDate(p.updated_at)}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center justify-end gap-1">
+                            {st === "Published" && (
+                              <a
+                                href={`/blog/${p.slug}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`View ${p.title}`}
+                                title="View"
+                                className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-foreground"
+                              >
+                                <ExternalLink className="h-4 w-4" />
+                              </a>
+                            )}
+                            <Button size="sm" variant="secondary" onClick={edit}>
+                              Edit
+                            </Button>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${p.title}`}
+                              title="Delete"
+                              onClick={() => handleDeletePost(p)}
+                              className="rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-red-600"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </Card>

@@ -36,7 +36,7 @@ export function CookieConsent({ required = false }: CookieConsentProps) {
     <aside
       aria-label="Cookie and Privacy Consent"
       role="region"
-      className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-3xl animate-in fade-in slide-in-from-bottom-5 duration-300 sm:bottom-6"
+      className="cookie-consent fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-3xl animate-in fade-in slide-in-from-bottom-5 duration-300 sm:bottom-6"
     >
       <div className="rounded-2xl border border-border/90 bg-surface/98 p-5 shadow-2xl backdrop-blur-xl ring-1 ring-black/5 dark:ring-white/10 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

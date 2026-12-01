@@ -13,8 +13,9 @@
 }
 
 /* ------------------------------------------------------------------ tokens */
-/* Light theme: Soft Eucalyptus Sage canvas + Misty Sage sidebar + Deep Pine Teal accent + Charcoal Slate ink.
-   Dark theme: Sleek monochrome obsidian. */
+/* Bold product theme: near-black ink (#191A23), grey highlight (#e4e4e7), white cards with a solid ink edge.
+   Light: grey canvas, white cards, ink accent, grey chips outlined in ink. Dark: deep ink canvas, light-grey accent.
+   --accent stays readable as TEXT on the surface (ink in light, light grey in dark); --accent-soft is the highlight fill. */
 :root {
   color-scheme: light dark;
 
@@ -26,82 +27,92 @@
     color-scheme: light;
   }
 
-  --background: #f3f6f4;
-  --surface: #fafcfb;
-  --surface-2: #e5ecea;
-  --sidebar: #dce6e3;
-  --foreground: #1c2624;
-  --muted: #4f615d;
-  --border: #d4dedb;
-  --accent: #346257;
-  --accent-2: #6f8f88;
-  --accent-3: #9eb6b1;
-  --accent-soft: #cde0db;
+  --brand: #e4e4e7;
+  --ink: #191a23;
+  --background: #f4f4f5;
+  --surface: #ffffff;
+  --surface-2: #ececee;
+  --sidebar: #ffffff;
+  --foreground: #191a23;
+  --muted: #5a5b66;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --card-edge: #191a23;
+  --accent: #191a23;
+  --accent-2: #3b3c48;
+  --accent-3: #e4e4e7;
+  --accent-soft: #e4e4e7;
   --accent-fg: #ffffff;
-  --ring: rgba(52, 98, 87, 0.28);
-  --shadow: 0 1px 2px rgba(28, 38, 36, 0.05);
-  --shadow-lg: 0 10px 28px rgba(28, 38, 36, 0.1);
-  --btn-fill: #dce6e3;
+  --ring: rgba(25, 26, 35, 0.3);
+  --shadow: 0 1px 2px rgba(25, 26, 35, 0.06);
+  --shadow-lg: 0 12px 32px rgba(25, 26, 35, 0.14);
+  --btn-fill: #e4e4e7;
 }
 
 :root:has(> head > meta[name="color-scheme"][content="dark"]) {
-  --background: #0a0a0a;
-  --surface: #121212;
-  --surface-2: #1c1c1c;
-  --sidebar: #121212;
-  --foreground: #fafafa;
-  --muted: #a3a3a3;
-  --border: #2a2a2a;
-  --accent: #fafafa;
-  --accent-2: #fafafa;
-  --accent-3: #fafafa;
-  --accent-soft: #262626;
-  --accent-fg: #0a0a0a;
-  --ring: rgba(255, 255, 255, 0.3);
+  --background: #0f1015;
+  --surface: #191a23;
+  --surface-2: #23242f;
+  --sidebar: #14151c;
+  --foreground: #f3f3f3;
+  --muted: #a3a4ae;
+  --border: #2e2f3b;
+  --border-strong: #3f404c;
+  --card-edge: #3a3b48;
+  --accent: #d4d4d8;
+  --accent-2: #a1a1aa;
+  --accent-3: #d4d4d8;
+  --accent-soft: #27272a;
+  --accent-fg: #191a23;
+  --ring: rgba(212, 212, 216, 0.4);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.6);
-  --btn-fill: #2a2a2a;
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
+  --btn-fill: #d4d4d8;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
-    --background: #0a0a0a;
-    --surface: #121212;
-    --surface-2: #1c1c1c;
-    --sidebar: #121212;
-    --foreground: #fafafa;
-    --muted: #a3a3a3;
-    --border: #2a2a2a;
-    --accent: #fafafa;
-    --accent-2: #fafafa;
-    --accent-3: #fafafa;
-    --accent-soft: #262626;
-    --accent-fg: #0a0a0a;
-    --ring: rgba(255, 255, 255, 0.3);
+    --background: #0f1015;
+    --surface: #191a23;
+    --surface-2: #23242f;
+    --sidebar: #14151c;
+    --foreground: #f3f3f3;
+    --muted: #a3a4ae;
+    --border: #2e2f3b;
+    --border-strong: #3f404c;
+    --card-edge: #3a3b48;
+    --accent: #d4d4d8;
+    --accent-2: #a1a1aa;
+    --accent-3: #d4d4d8;
+    --accent-soft: #27272a;
+    --accent-fg: #191a23;
+    --ring: rgba(212, 212, 216, 0.4);
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.6);
-    --btn-fill: #2a2a2a;
+    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
+    --btn-fill: #d4d4d8;
   }
 }
 
 @supports (color: light-dark(white, black)) {
   :root {
-    --background: light-dark(#f3f6f4, #0a0a0a);
-    --surface: light-dark(#fafcfb, #121212);
-    --surface-2: light-dark(#e5ecea, #1c1c1c);
-    --sidebar: light-dark(#dce6e3, #121212);
-    --foreground: light-dark(#1c2624, #fafafa);
-    --muted: light-dark(#4f615d, #a3a3a3);
-    --border: light-dark(#d4dedb, #2a2a2a);
-    --accent: light-dark(#346257, #fafafa);
-    --accent-2: light-dark(#6f8f88, #fafafa);
-    --accent-3: light-dark(#9eb6b1, #fafafa);
-    --accent-soft: light-dark(#cde0db, #262626);
-    --accent-fg: light-dark(#ffffff, #0a0a0a);
-    --ring: light-dark(rgba(52, 98, 87, 0.28), rgba(255, 255, 255, 0.3));
-    --shadow: 0 1px 2px light-dark(rgba(28, 38, 36, 0.05), rgba(0, 0, 0, 0.4));
-    --shadow-lg: 0 10px 28px light-dark(rgba(28, 38, 36, 0.1), rgba(0, 0, 0, 0.6));
-    --btn-fill: light-dark(#dce6e3, #2a2a2a);
+    --background: light-dark(#f4f4f5, #0f1015);
+    --surface: light-dark(#ffffff, #191a23);
+    --surface-2: light-dark(#ececee, #23242f);
+    --sidebar: light-dark(#ffffff, #14151c);
+    --foreground: light-dark(#191a23, #f3f3f3);
+    --muted: light-dark(#5a5b66, #a3a4ae);
+    --border: light-dark(#e4e4e7, #2e2f3b);
+    --border-strong: light-dark(#d4d4d8, #3f404c);
+    --card-edge: light-dark(#191a23, #3a3b48);
+    --accent: light-dark(#191a23, #d4d4d8);
+    --accent-2: light-dark(#3b3c48, #a1a1aa);
+    --accent-3: #d4d4d8;
+    --accent-soft: light-dark(#e4e4e7, #27272a);
+    --accent-fg: light-dark(#ffffff, #191a23);
+    --ring: light-dark(rgba(25, 26, 35, 0.3), rgba(212, 212, 216, 0.4));
+    --shadow: 0 1px 2px light-dark(rgba(25, 26, 35, 0.06), rgba(0, 0, 0, 0.4));
+    --shadow-lg: 0 12px 32px light-dark(rgba(25, 26, 35, 0.14), rgba(0, 0, 0, 0.6));
+    --btn-fill: #d4d4d8;
   }
 }
 
@@ -116,6 +127,8 @@
   --color-accent-2: var(--accent-2);
   --color-accent-soft: var(--accent-soft);
   --color-accent-fg: var(--accent-fg);
+  --color-brand: var(--brand);
+  --color-ink: var(--ink);
   --font-sans: var(--font-sans-loaded), system-ui, sans-serif;
   --font-mono: var(--font-mono-loaded), ui-monospace, monospace;
 }
@@ -148,7 +161,19 @@ input:disabled {
 }
 
 ::selection {
-  background: var(--ring);
+  background: var(--brand);
+  color: var(--ink);
+}
+
+/* Grey chip behind a word or label, outlined in ink ("Services" style). */
+.highlight {
+  background: var(--brand);
+  box-shadow: inset 0 0 0 1px var(--card-edge);
+  color: var(--ink);
+  border-radius: 7px;
+  padding: 0 0.3em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 /* ------------------------------------------------------------------ helpers */
@@ -157,6 +182,11 @@ input:disabled {
   border: 1px solid var(--border);
   border-radius: 16px;
   box-shadow: var(--shadow);
+}
+
+/* a card inside a card: no second frame-and-shadow, just a quiet edge */
+.card .card {
+  box-shadow: none;
 }
 
 /* Solid fill: black with white text in light mode, white with black text in dark mode.
@@ -171,53 +201,56 @@ input:disabled {
   color: var(--foreground);
 }
 
-/* ------------------------------------------------------------------ pressable buttons
-   Outline + a solid shadow straight below. Hover sinks the button halfway onto its shadow,
-   click presses it all the way down. Black on light mode, white outline/shadow on dark mode. */
+/* ------------------------------------------------------------------ buttons
+   Flat: primary is a solid ink fill, the rest a thin outline. No raised offset shadow (it made every screen
+   look embossed). A small press-down on click. */
 .btn-press {
-  --press: 4px;
   cursor: pointer;
   background: var(--surface);
   color: var(--foreground);
-  border: 2px solid var(--foreground);
-  box-shadow: 0 var(--press) 0 0 var(--foreground);
-  transform: translateY(0);
-  transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
-}
-
-.btn-press-sm {
-  --press: 3px;
-}
-
-.btn-press-fill {
-  background: var(--btn-fill);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow);
+  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
 }
 
 .btn-press:hover {
-  transform: translateY(calc(var(--press) / 2));
-  box-shadow: 0 calc(var(--press) / 2) 0 0 var(--foreground);
+  background: var(--surface-2);
 }
 
 .btn-press:active {
-  transform: translateY(var(--press));
-  box-shadow: 0 0 0 0 var(--foreground);
+  transform: translateY(1px);
 }
 
+.btn-press-fill {
+  background: var(--foreground);
+  color: var(--background);
+  border-color: var(--foreground);
+}
+
+.btn-press-fill:hover {
+  background: color-mix(in srgb, var(--foreground) 85%, var(--background));
+}
+
+.btn-soft {
+  background: var(--surface-2);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.btn-soft:hover {
+  background: var(--border);
+}
+
+/* disabled: the same button, faded, so it never looks like it disappeared */
 .btn-press:disabled,
 .btn-press[aria-disabled="true"] {
   transform: none;
+  opacity: 0.45;
 }
 
 .focus-ring:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px var(--ring);
-}
-
-/* Keyboard focus on a pressable button: keep its shadow and add an outline around it. */
-.btn-press.focus-ring:focus-visible {
-  box-shadow: 0 var(--press) 0 0 var(--foreground);
-  outline: 2px solid var(--foreground);
-  outline-offset: 3px;
 }
 
 @keyframes shimmer {
@@ -694,4 +727,145 @@ html {
   opacity: 0.65;
   pointer-events: none;
   height: 0;
+}
+/* Tables on phones (class "rtable"): below 640px each row becomes a small card. The first cell (rt-main) is the
+   row's title across the full width; every other cell shows its column name (data-label) on the left and the
+   value on the right, so nothing hides behind a sideways scroll. Wider screens keep the normal table. */
+@media (max-width: 639.98px) {
+  .rtable {
+    min-width: 0 !important;
+  }
+  .rtable thead {
+    display: none;
+  }
+  .rtable,
+  .rtable tbody,
+  .rtable tr,
+  .rtable td {
+    display: block;
+    width: 100%;
+  }
+  .rtable tr {
+    display: flex;
+    flex-direction: column;
+    padding: 0.75rem var(--rt-px, 0rem);
+  }
+  .rtable td {
+    /* column name on the left, the cell's content (one or more lines) stacked on the right */
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    column-gap: 1rem;
+    padding: 0.2rem 0 !important;
+    text-align: right !important;
+    white-space: normal !important;
+  }
+  .rtable td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-align: left;
+  }
+  .rtable td.rt-main {
+    order: -1; /* the row's title first, wherever its column is */
+    display: block;
+    padding-bottom: 0.4rem !important;
+    text-align: left !important;
+  }
+  .rtable td[data-label] > * {
+    grid-column: 2;
+    justify-self: end; /* a chip or button keeps its size instead of stretching across */
+  }
+  .rtable td.rt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: flex-start;
+    padding-top: 0.5rem !important;
+  }
+  .rtable td.rt-empty {
+    display: block;
+    text-align: center !important;
+  }
+  .rtable td:empty {
+    display: none;
+  }
+}
+
+/* rtable-wide: a table with many columns keeps the card layout on tablets too (640-1023px), where it would
+   otherwise need a sideways scroll. */
+@media (min-width: 640px) and (max-width: 1023.98px) {
+  .rtable.rtable-wide {
+    min-width: 0 !important;
+  }
+  .rtable.rtable-wide thead {
+    display: none;
+  }
+  .rtable.rtable-wide,
+  .rtable.rtable-wide tbody,
+  .rtable.rtable-wide tr,
+  .rtable.rtable-wide td {
+    display: block;
+    width: 100%;
+  }
+  .rtable.rtable-wide tr {
+    display: flex;
+    flex-direction: column;
+    padding: 0.75rem var(--rt-px, 0rem);
+  }
+  .rtable.rtable-wide td {
+    /* column name on the left, the cell's content (one or more lines) stacked on the right */
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    column-gap: 1rem;
+    padding: 0.2rem 0 !important;
+    text-align: right !important;
+    white-space: normal !important;
+  }
+  .rtable.rtable-wide td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-align: left;
+  }
+  .rtable.rtable-wide td.rt-main {
+    order: -1; /* the row's title first, wherever its column is */
+    display: block;
+    padding-bottom: 0.4rem !important;
+    text-align: left !important;
+  }
+  .rtable.rtable-wide td[data-label] > * {
+    grid-column: 2;
+    justify-self: end; /* a chip or button keeps its size instead of stretching across */
+  }
+  .rtable.rtable-wide td.rt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: flex-start;
+    padding-top: 0.5rem !important;
+  }
+  .rtable.rtable-wide td.rt-empty {
+    display: block;
+    text-align: center !important;
+  }
+  .rtable.rtable-wide td:empty {
+    display: none;
+  }
+}
+/* rtable inside a card whose cells reach the card's edges: keep the cards' text off the edge */
+.rtable-inset {
+  --rt-px: 1.25rem;
+}
+
+/* Phones in the app: the cookie notice sits above the bottom tab bar instead of covering it. */
+@media (max-width: 1023.98px) {
+  body:has([data-mobile-tabbar]) .cookie-consent {
+    bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
 }

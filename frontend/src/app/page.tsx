@@ -2,7 +2,6 @@ import {
   AlarmClock,
   ArrowRight,
   BarChart3,
-  ClipboardCheck,
   Check,
   CircleCheck,
   Clock,
@@ -24,11 +23,13 @@ import {
 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BlogCard } from "@/components/BlogCard";
 import type { ReactNode } from "react";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
-import { buildRouteMetadata } from "@/lib/seo";
+import { fetchPublicBlogPage, buildRouteMetadata } from "@/lib/seo";
+import { duration } from "@/lib/coinValidity";
 
 /* Public home page for logged-out visitors. Every claim here must match what the product actually does:
    no promised interview numbers, no invented testimonials or user counts, no "all jobs from everywhere".
@@ -80,19 +81,12 @@ const SMALL_FEATURES: { icon: ReactNode; title: string; body: string }[] = [
   { icon: <Puzzle className="h-5 w-5" />, title: "Save from any site", body: "Found a job on Naukri, LinkedIn or a career page? Save it with the Chrome extension in one click, or paste the link." },
 ];
 
-const NOT = [
-  "Submit applications or send messages for you. It fills a form when you ask, and you press Submit: bots get accounts banned and recruiters ignore them.",
-  "Log in to LinkedIn or Naukri as you, or crawl them. The extension works only on the page you open, when you use it.",
-  "Answer personal questions on forms (gender, category, date of birth) or store your passwords.",
-  "Invent skills, numbers or experience in your resume.",
-  "Promise a job. It helps you get noticed; the interview is yours.",
-];
-
 type PlanCard = { name: string; price: string; per: string; tag: string; points: string[]; cta: string; featured?: boolean };
 type ApiPricing = {
   packs: { code: string; name: string; price_inr: number; coins: number }[];
   rates: Record<string, number>;
   signup_coins: number;
+  signup_days: number;
   purchase_days: number;
 };
 
@@ -105,7 +99,8 @@ const FALLBACK: ApiPricing = {
   ],
   rates: { score: 1, email: 1, linkedin_note: 1, form_answer: 1, cover_letter: 2, resume: 3, interview_prep: 3, people: 3, mock_interview: 8 },
   signup_coins: 100,
-  purchase_days: 365,
+  signup_days: 0,
+  purchase_days: 0,
 };
 const TAGS: Record<string, string> = { c99: "Try it out", c199: "A focused job search", c499: "Applying every day" };
 
@@ -123,7 +118,9 @@ async function loadPlans(): Promise<PlanCard[]> {
   }
   const r = b.rates;
   const perApp = (r.score ?? 1) + (r.resume ?? 3) + (r.cover_letter ?? 2) + (r.email ?? 1);
-  const valid = b.purchase_days % 365 === 0 ? `${b.purchase_days / 365} year` : `${b.purchase_days} days`;
+  // Older backends don't send the validity: treat it as "never expire" (0), like the defaults.
+  const freeDays = Number(b.signup_days) || 0;
+  const paidDays = Number(b.purchase_days) || 0;
   return [
     {
       name: "Free",
@@ -131,7 +128,7 @@ async function loadPlans(): Promise<PlanCard[]> {
       per: "to start",
       tag: "Try everything",
       points: [
-        `${b.signup_coins} free coins when you sign up`,
+        `${b.signup_coins} free coins when you sign up (about ${Math.floor(b.signup_coins / perApp)} full applications)${freeDays > 0 ? `, valid ${duration(freeDays)}` : ""}`,
         "Every matching job, the tracker and follow-ups",
         "Chrome extension, and forms filled from your profile",
         "Searches never cost coins",
@@ -148,7 +145,7 @@ async function loadPlans(): Promise<PlanCard[]> {
         `Match score ${r.score ?? 1} · tailored resume ${r.resume ?? 3} · cover letter ${r.cover_letter ?? 2} coins`,
         `Interview prep ${r.interview_prep ?? 3} · recruiter search ${r.people ?? 3} coins`,
         `AI answers on application forms ${r.form_answer ?? 1} coin each`,
-        `Valid for ${valid}, nothing renews`,
+        paidDays > 0 ? `Valid for ${duration(paidDays)}, nothing renews` : "Coins never expire, nothing renews",
       ],
       cta: `Get ${p.name}`,
       featured: p.code === "c199",
@@ -542,29 +539,6 @@ function PeopleVisual() {
   );
 }
 
-function ApplyVisual() {
-  const rows: { color: string; label: string; text: string }[] = [
-    { color: "#16a34a", label: "From your profile", text: "Name, email, phone, city, experience, notice period, CTC, LinkedIn" },
-    { color: "#2563eb", label: "Answered before", text: "\u201cAre you open to night shifts?\u201d Yes" },
-    { color: "#7c3aed", label: "Written with AI", text: "\u201cWhy do you want to join us?\u201d from your resume" },
-  ];
-  return (
-    <div className="space-y-2.5 rounded-xl border border-border bg-background p-4">
-      {rows.map((r) => (
-        <div key={r.label} className="rounded-lg px-3 py-2" style={{ boxShadow: `inset 0 0 0 2px ${r.color}` }}>
-          <p className="text-[11px] font-semibold tracking-wide uppercase" style={{ color: r.color }}>
-            {r.label}
-          </p>
-          <p className="mt-0.5 truncate text-xs">{r.text}</p>
-        </div>
-      ))}
-      <p className="flex items-center gap-1.5 pt-1 text-[11px] text-muted">
-        <FilePenLine className="h-3 w-3" /> Asha_Rao_Resume_Northwind.pdf attached · you press Submit
-      </p>
-    </div>
-  );
-}
-
 function FollowVisual() {
   const steps = [
     { day: "Day 0", text: "Applied with tailored resume", done: true },
@@ -616,19 +590,13 @@ const BIG_FEATURES: { icon: ReactNode; title: string; body: string; visual: Reac
     visual: <FollowVisual />,
     wide: true,
   },
-  {
-    icon: <ClipboardCheck className="h-5 w-5" />,
-    title: "Application forms in a click",
-    body: "On Workday, Greenhouse, Lever, LinkedIn Easy Apply, Indeed and most career pages, the Chrome extension fills the form from your Apply profile, attaches the resume tailored to that job and your cover letter, and fills questions you answered before. Open questions can be written with AI. You check it and press Submit, and the job moves to Applied.",
-    visual: <ApplyVisual />,
-    full: true,
-  },
 ];
 
 /* ------------------------------------------------------------------ page */
 
 export default async function WelcomePage() {
-  const PLANS = await loadPlans();
+  const [PLANS, blog] = await Promise.all([loadPlans(), fetchPublicBlogPage({ perPage: 3 })]);
+  const latestPosts = blog?.posts ?? [];
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip">
       <PublicHeader active="home" />
@@ -699,35 +667,45 @@ export default async function WelcomePage() {
         </section>
 
         {/* before / after */}
-        <section className="mx-auto max-w-5xl px-5 py-20 sm:py-28">
+        <section className="mx-auto max-w-5xl px-5 py-14 sm:py-20">
           <SectionHead
             eyebrow="Why ApplyAlter"
             title="Job hunting is a numbers game. Until it isn't."
             body="Sending a hundred generic applications gets silence. A few well-aimed ones, with a referral and a follow-up, get calls."
           />
-          <div className="mt-12 overflow-hidden rounded-2xl border border-border">
-            <div className="grid grid-cols-2 bg-surface-2 text-xs font-semibold tracking-wide uppercase">
-              <span className="px-4 py-3 text-muted sm:px-6">The usual way</span>
-              <span className="border-l border-border px-4 py-3 sm:px-6">With ApplyAlter</span>
+          <div className="mt-10 overflow-hidden rounded-2xl border border-border shadow-[var(--shadow)]">
+            <div className="grid grid-cols-2 border-b border-border text-[11px] font-semibold tracking-wider uppercase sm:text-xs">
+              <span className="bg-surface-2/60 px-3.5 py-3.5 text-muted sm:px-6">The usual way</span>
+              <span className="border-l border-border bg-surface px-3.5 py-3.5 text-foreground sm:px-6">
+                With ApplyAlter
+              </span>
             </div>
-            {BEFORE_AFTER.map((r) => (
-              <div key={r.before} className="grid grid-cols-2 border-t border-border bg-surface text-sm">
-                <span className="flex gap-2.5 px-4 py-4 text-muted sm:px-6">
-                  <X className="mt-0.5 h-4 w-4 shrink-0" /> {r.before}
-                </span>
-                <span className="flex gap-2.5 border-l border-border px-4 py-4 font-medium sm:px-6">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0" /> {r.after}
-                </span>
-              </div>
-            ))}
+            <div className="divide-y divide-border">
+              {BEFORE_AFTER.map((r) => (
+                <div key={r.before} className="grid grid-cols-2 text-xs leading-relaxed sm:text-sm">
+                  <span className="flex items-start gap-2 bg-surface-2/20 px-3.5 py-4 text-muted sm:gap-3 sm:px-6">
+                    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-red-500/10 text-red-600 dark:text-red-400 sm:h-5 sm:w-5">
+                      <X className="h-2.5 w-2.5 sm:h-3 sm:w-3" aria-hidden />
+                    </span>
+                    <span>{r.before}</span>
+                  </span>
+                  <span className="flex items-start gap-2 border-l border-border bg-surface px-3.5 py-4 font-medium text-foreground sm:gap-3 sm:px-6">
+                    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 sm:h-5 sm:w-5">
+                      <Check className="h-2.5 w-2.5 sm:h-3 sm:w-3" aria-hidden />
+                    </span>
+                    <span>{r.after}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
 
         {/* how it works */}
         <section id="how" className="scroll-mt-20 border-y border-border bg-surface">
-          <div className="mx-auto max-w-6xl px-5 py-20 sm:py-28">
+          <div className="mx-auto max-w-6xl px-5 py-14 sm:py-20">
             <SectionHead eyebrow="How it works" title="Set it up once. Wake up to a shortlist." />
-            <ol className="relative mt-14 grid gap-10 sm:grid-cols-2 lg:grid-cols-4 lg:gap-6">
+            <ol className="relative mt-12 grid gap-10 sm:grid-cols-2 lg:grid-cols-4 lg:gap-6">
               <span aria-hidden className="absolute top-5 right-[12%] left-[12%] hidden h-px bg-border lg:block" />
               {STEPS.map((s) => (
                 <li key={s.n} className="relative text-center lg:px-2">
@@ -743,12 +721,12 @@ export default async function WelcomePage() {
         </section>
 
         {/* features */}
-        <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-20 sm:py-28">
+        <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-14 sm:py-20">
           <SectionHead
             eyebrow="Features"
             title={<>Everything between &ldquo;found a job&rdquo; and &ldquo;got the call&rdquo;</>}
           />
-          <div className="mt-14 grid gap-5 md:grid-cols-5">
+          <div className="mt-12 grid gap-5 md:grid-cols-5">
             {BIG_FEATURES.map((f) => (
               <div
                 key={f.title}
@@ -777,7 +755,7 @@ export default async function WelcomePage() {
 
         {/* chrome extension */}
         <section id="extension" className="scroll-mt-20 border-y border-border bg-surface">
-          <div className="mx-auto grid max-w-6xl items-center gap-14 px-5 py-20 sm:py-28 lg:grid-cols-2 lg:gap-16">
+          <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-14 sm:py-20 lg:grid-cols-2 lg:gap-16">
             <div className="min-w-0">
               <Eyebrow>Chrome extension</Eyebrow>
               <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
@@ -809,66 +787,8 @@ export default async function WelcomePage() {
           </div>
         </section>
 
-        {/* free resume builder + score */}
-        <section className="mx-auto max-w-6xl px-5 py-20 sm:py-28">
-          <div className="relative overflow-hidden rounded-3xl bg-foreground px-6 py-10 text-background sm:px-12 sm:py-14">
-            <div aria-hidden className="hero-grid-inverse pointer-events-none absolute inset-0" />
-            <div className="relative grid items-center gap-8 md:grid-cols-[1.3fr_1fr]">
-              <div>
-                <p className="text-xs font-semibold tracking-[0.18em] uppercase opacity-60">Free tools · no account needed</p>
-                <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
-                  Build your resume &amp; see how it scores
-                </h2>
-                <p className="mt-4 max-w-lg leading-relaxed opacity-75">
-                  Build an ATS-friendly resume with 3 recruiter-approved templates and live A4 preview without logging in,
-                  or compare your existing resume against real jobs for your role. Sign up free when you&apos;re ready to
-                  download PDFs and unlock AI review.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-3 md:justify-end">
-                <Link
-                  href="/resume-builder"
-                  className="inline-flex h-12 items-center gap-2 rounded-xl bg-background px-6 font-bold text-foreground transition hover:opacity-90"
-                >
-                  Build my resume <ArrowRight className="h-4 w-4" />
-                </Link>
-                <Link
-                  href="/resume-score"
-                  className="inline-flex h-12 items-center gap-2 rounded-xl border border-background/35 px-5 font-semibold text-background transition hover:bg-background/10"
-                >
-                  Score my resume
-                </Link>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* honesty */}
-        <section className="border-y border-border bg-surface">
-          <div className="mx-auto grid max-w-5xl gap-10 px-5 py-20 md:grid-cols-[1fr_1.3fr] md:gap-16">
-            <div>
-              <Eyebrow>Our principles</Eyebrow>
-              <h2 className="mt-3 text-3xl font-semibold tracking-tight">What ApplyAlter won&apos;t do</h2>
-              <p className="mt-4 leading-relaxed text-muted">
-                On purpose. These shortcuts hurt your chances more than they help, and your accounts and reputation are
-                worth more than a faster click.
-              </p>
-            </div>
-            <ul className="space-y-3">
-              {NOT.map((n) => (
-                <li key={n} className="flex gap-3 rounded-xl border border-border bg-background p-4 text-sm leading-relaxed">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-foreground">
-                    <X className="h-3 w-3" />
-                  </span>
-                  <span>{n}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-
         {/* pricing */}
-        <section id="pricing" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-20 sm:py-28">
+        <section id="pricing" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-14 sm:py-20">
           <SectionHead
             eyebrow="Pricing"
             title="Start free. Pay only for what you use."
@@ -924,9 +844,29 @@ export default async function WelcomePage() {
             }).replace(/</g, "\\u003c"),
           }}
         />
+        {/* blog: the three newest articles, the rest on /blog */}
+        {latestPosts.length > 0 && (
+          <section id="blog" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-14 sm:py-20">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <Eyebrow>From the blog</Eyebrow>
+                <h2 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Guides for your job search</h2>
+              </div>
+              <Link href="/blog" className="inline-flex items-center gap-1.5 text-sm font-semibold hover:underline">
+                See all articles <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+            <div className="mt-10 grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+              {latestPosts.map((p) => (
+                <BlogCard key={p.id} post={p} />
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* faq */}
         <section id="faq" className="scroll-mt-20 border-t border-border bg-surface">
-          <div className="mx-auto grid max-w-6xl gap-10 px-5 py-20 sm:py-28 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
+          <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:py-20 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
             <div>
               <Eyebrow>FAQ</Eyebrow>
               <h2 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Questions, answered</h2>
@@ -957,7 +897,7 @@ export default async function WelcomePage() {
         {/* final cta */}
         <section className="relative border-t border-border">
           <div aria-hidden className="hero-grid pointer-events-none absolute inset-0 -z-10" />
-          <div className="mx-auto max-w-3xl px-5 py-24 text-center sm:py-32">
+          <div className="mx-auto max-w-3xl px-5 py-16 text-center sm:py-20">
             <h2 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">Your next job search, organised.</h2>
             <p className="mx-auto mt-5 max-w-xl text-lg text-muted">
               Two minutes to set up. Tomorrow morning, your first shortlist.

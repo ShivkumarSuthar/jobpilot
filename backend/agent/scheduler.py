@@ -63,7 +63,7 @@ def eligible_users(conn) -> list[int]:
 
 def _digest(conn, ctx, since: str) -> None:
     """Email the user the good matches today's run found (only if there are any)."""
-    if not (ctx.cfg.get("schedule", {}).get("email_digest") and mailer.is_configured() and ctx.email_verified):
+    if not (ctx.cfg.get("schedule", {}).get("email_digest") and mailer.general_configured() and ctx.email_verified):
         return
     # Searches don't run AI (a job is scored when the user asks), so the best new jobs are the ones that share
     # the most skills with the user's list.
@@ -98,12 +98,12 @@ def _digest(conn, ctx, since: str) -> None:
     else:
         subject = f"{len(nudges)} application{'s' if len(nudges) > 1 else ''} to follow up on"
     body = "\n\n".join(parts)
-    mailer.send(user["email"], subject, f"""Hi {user['name']},
+    mailer.send_general_email(user["email"], subject, f"""Hi {user['name']},
 
 {body}
 
 You can turn off these emails or the daily search in Settings.
-""")
+""", kind="digest", button=("See my matches", f"{mailer.app_url()}/jobs"), unsubscribe_user=user["id"])
 
 
 PARALLEL_USERS = 2  # users searched at the same time (default; admin setting "auto_run_parallel")
@@ -196,9 +196,10 @@ def tick(now: datetime | None = None) -> bool:
 
 
 def send_coin_reminders(now: datetime | None = None) -> int:
-    """"Your coins expire soon" emails, about 3 days before (once per batch of coins, see coins.py).
-    Runs on every scheduler check, whether or not the daily search is switched on. Returns emails sent."""
-    if not mailer.is_configured():
+    """"Your coins expire soon" emails, about 3 days before (once per batch of coins, see coins.py). Coins that never
+    expire get none. Runs on every scheduler check, whether or not the daily search is switched on. Returns emails
+    sent."""
+    if not mailer.general_configured():
         return 0
     conn = db.connect()
     sent = 0
@@ -212,7 +213,8 @@ def send_coin_reminders(now: datetime | None = None) -> int:
                     f"scores, tailored resumes, cover letters or interview prep before then:\n\n"
                     f"{mailer.app_url()}/jobs\n\nYour balance and history: {mailer.app_url()}/account\n")
             try:
-                mailer.send(user["email"], f"{n} coins expire on {day}", text)
+                mailer.send_general_email(user["email"], f"{n} coins expire on {day}", text, kind="coin_reminder",
+                                          button=("Use my coins", f"{mailer.app_url()}/jobs"))
                 sent += 1
             except Exception as e:  # noqa: BLE001 - one bad address must not stop the others
                 log.warning("Coin reminder to user %s failed: %s", uid, e)
@@ -234,6 +236,11 @@ def _loop() -> None:
         except Exception as e:  # noqa: BLE001 - keep the scheduler alive
             log.exception("Coin reminders failed")
             errors.record("scheduler", "coin reminders", e)
+        try:
+            mailer.flush_queue()  # queued emails held back by yesterday's limit, and retries
+        except Exception as e:  # noqa: BLE001 - keep the scheduler alive
+            log.exception("Email queue failed")
+            errors.record("scheduler", "email queue", e)
         time.sleep(CHECK_EVERY_SECONDS)
 
 
@@ -255,5 +262,5 @@ def status(conn) -> dict:
         "last_date": db.get_setting(conn, CLAIM_KEY) or None,
         "running": is_running(),
         "last_report": r.__dict__ if r else None,
-        "email_configured": mailer.is_configured(),
+        "email_configured": mailer.general_configured(),
     }

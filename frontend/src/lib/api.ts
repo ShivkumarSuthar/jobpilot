@@ -1,4 +1,9 @@
 import type {
+  Expense,
+  ExpenseMonth,
+  EmailChannel,
+  EmailStatus,
+  EmailTransport,
   AdminOverview,
   AdminPayments,
   AdminRevenue,
@@ -260,6 +265,20 @@ export const api = {
     request<{ ok: boolean; message: string }>("/auth/forgot", json("POST", { email }), { redirectOn401: false }),
   resetPassword: (token: string, password: string) =>
     request<User>("/auth/reset", json("POST", { token, password }), { redirectOn401: false }),
+  contact: (body: { name: string; email: string; topic: string; message: string; website: string }) =>
+    request<{ ok: boolean }>("/contact", json("POST", body), { redirectOn401: false }),
+  unsubscribeCheck: (u: string, t: string) =>
+    request<{ ok: boolean; email: string; subscribed: boolean }>(
+      `/email/unsubscribe?u=${encodeURIComponent(u)}&t=${encodeURIComponent(t)}`,
+      undefined,
+      { redirectOn401: false },
+    ),
+  unsubscribe: (u: string, t: string) =>
+    request<{ ok: boolean; email: string; subscribed: boolean }>(
+      `/email/unsubscribe?u=${encodeURIComponent(u)}&t=${encodeURIComponent(t)}`,
+      { method: "POST" },
+      { redirectOn401: false },
+    ),
   verifyEmail: (token: string) =>
     request<{ ok: boolean; email: string }>("/auth/verify", json("POST", { token }), { redirectOn401: false }),
   resendVerification: () => request<{ ok: boolean; message: string }>("/auth/resend-verification", { method: "POST" }),
@@ -355,6 +374,7 @@ export const api = {
       contact_email: string;
       operator_address?: string;
       operator_phone?: string;
+      contact_form?: boolean;
       billing?: {
         enabled: boolean;
         packs: { code: string; name: string; price_inr: number; coins: number }[];
@@ -498,8 +518,8 @@ export const api = {
     revenue: (days = 30) => request<AdminRevenue>(`/admin/revenue?days=${days}`),
     actAsUser: (on: boolean) =>
       request<{ act_as_user: boolean; coins: number | null }>("/admin/act-as-user", json("POST", { on })),
-    grantCoins: (id: number, coins: number, days: number, note: string) =>
-      request<{ ok: boolean; balance: number }>(`/admin/users/${id}/coins`, json("POST", { coins, days, note })),
+    grantCoins: (id: number, coins: number, note: string) =>
+      request<{ ok: boolean; balance: number }>(`/admin/users/${id}/coins`, json("POST", { coins, note })),
     coins: () => request<CoinConfig>("/admin/coins"),
     saveCoins: (patch: {
       rates?: Record<string, number>;
@@ -519,7 +539,12 @@ export const api = {
       audience: "all" | "free" | "paid";
     }) => request<{ ok: boolean; banner: boolean; emails: number; email_configured: boolean }>("/admin/announce", json("POST", body)),
     clearAnnouncement: () => request<{ ok: boolean }>("/admin/announce", { method: "DELETE" }),
-    testEmail: () => request<{ ok: boolean; to: string }>("/admin/email/test", { method: "POST" }),
+    emailStatus: () => request<EmailStatus>("/admin/email/status"),
+    testEmail: (channel: EmailChannel) =>
+      request<{ ok: boolean; to: string; channel: EmailChannel; transport: EmailTransport; from: string }>(
+        "/admin/email/test",
+        json("POST", { channel }),
+      ),
     updateUser: (
       id: number,
       patch: Partial<Pick<AdminUser, "role" | "disabled">>,
@@ -533,6 +558,9 @@ export const api = {
     addCatalog: (url: string, name = "") => request<CatalogCompany>("/admin/catalog", json("POST", { url, name })),
     setCatalogActive: (id: number, active: boolean) => request<{ ok: boolean }>(`/admin/catalog/${id}`, json("PATCH", { active })),
     removeCatalog: (id: number) => request<{ ok: boolean }>(`/admin/catalog/${id}`, { method: "DELETE" }),
+    expenses: (month?: string) => request<ExpenseMonth>(`/admin/expenses${month ? `?month=${month}` : ""}`),
+    addExpense: (e: Omit<Expense, "id" | "created_at">) => request<Expense>("/admin/expenses", json("POST", e)),
+    removeExpense: (id: number) => request<{ ok: boolean }>(`/admin/expenses/${id}`, { method: "DELETE" }),
     sweepCatalog: () => request<{ started: boolean; sweeping: boolean }>("/admin/catalog/sweep", { method: "POST" }),
     postJob: (body: {
       url: string;

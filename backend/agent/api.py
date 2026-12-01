@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
-from datetime import datetime
+from datetime import datetime, timedelta
 import hmac
 import ipaddress
 import json
@@ -156,15 +156,16 @@ def ping():
 @app.post("/api/cron/daily", status_code=202)
 def cron_daily(request: Request):
     """For an outside cron service (cron-job.org) on hosts that may sleep: starts today's automatic run if it is
-    due (same hour and once-a-day rules as the built-in scheduler) and the plan reminder emails. Needs the header
-    `X-Cron-Secret: <CRON_SECRET>`; without CRON_SECRET set on the server it is switched off."""
+    due (same hour and once-a-day rules as the built-in scheduler) and the coin expiry reminder emails. Needs the
+    header `X-Cron-Secret: <CRON_SECRET>`; without CRON_SECRET set on the server it is switched off."""
     secret = os.getenv("CRON_SECRET", "")
     given = request.headers.get("x-cron-secret", "")
     if not secret or not hmac.compare_digest(given.encode(), secret.encode()):
         raise HTTPException(403, "Forbidden")
 
     def work():
-        for name, fn in (("cron daily run", scheduler.tick), ("cron coin reminders", scheduler.send_coin_reminders)):
+        for name, fn in (("cron daily run", scheduler.tick), ("cron coin reminders", scheduler.send_coin_reminders),
+                         ("cron email queue", mailer.flush_queue)):
             try:
                 fn()
             except Exception as e:  # noqa: BLE001
@@ -475,7 +476,7 @@ class TokenBody(BaseModel):
 @app.post("/api/auth/forgot")
 def forgot_password(body: ForgotBody, request: Request, conn=Depends(get_conn)):
     """Always the same answer, so nobody can find out which emails have accounts."""
-    if not mailer.is_configured():  # the same for every address, so it reveals nothing about accounts
+    if not mailer.auth_configured():  # the same for every address, so it reveals nothing about accounts
         raise HTTPException(503, "Password reset by email isn't set up on this server yet. "
                                  "Please contact the admin to reset your password.")
     key = f"forgot|{body.email.strip().lower()}|{_client(request)}"
@@ -510,7 +511,7 @@ def verify_email(body: TokenBody, conn=Depends(get_conn)):
 def resend_verification(request: Request, uid: int = Depends(current_user), conn=Depends(get_conn)):
     if db.user_by_id(conn, uid)["email_verified"]:
         return {"ok": True, "message": "Your email is already confirmed."}
-    if not mailer.is_configured():
+    if not mailer.auth_configured():
         raise HTTPException(503, "Email isn't set up on this server, so no confirmation link can be sent. "
                                  "Confirmation is not required until it is.")
     key = f"verify|{uid}|{_client(request)}"
@@ -518,6 +519,94 @@ def resend_verification(request: Request, uid: int = Depends(current_user), conn
     EMAIL_LIMITER.fail(key)
     account.send_verification(conn, uid)
     return {"ok": True, "message": "Confirmation link sent. Check your inbox (and spam folder)."}
+
+
+# ================================================================== email: unsubscribe and the contact form
+@app.get("/api/email/unsubscribe")
+def unsubscribe_check(u: int, t: str = "", conn=Depends(get_conn)):
+    """For the /unsubscribe page: is the link valid, and are emails still on? Changes nothing (mail scanners open
+    links, so only a POST unsubscribes)."""
+    user = db.user_by_id(conn, u) if security.check_unsubscribe(u, t) else None
+    if not user:
+        raise HTTPException(400, "This unsubscribe link is not valid. Turn emails off in Settings -> Daily search.")
+    return {"ok": True, "email": mailer._mask(user["email"]), "subscribed": _emails_on(conn, u)}
+
+
+@app.post("/api/email/unsubscribe")
+def unsubscribe(u: int, t: str = "", conn=Depends(get_conn)):
+    """One-click unsubscribe (RFC 8058: mail apps POST here from the List-Unsubscribe header) and the button on the
+    /unsubscribe page: turns off the daily job emails and announcements. Settings -> Daily search turns them on
+    again."""
+    user = db.user_by_id(conn, u) if security.check_unsubscribe(u, t) else None
+    if not user:
+        raise HTTPException(400, "This unsubscribe link is not valid. Turn emails off in Settings -> Daily search.")
+    if _emails_on(conn, u):
+        cfg = account.context(conn, u).cfg
+        cfg.setdefault("schedule", {})["email_digest"] = False
+        account.save_config(conn, u, cfg)
+        log.info("email.unsubscribed user=%s", u)
+    return {"ok": True, "email": mailer._mask(user["email"]), "subscribed": False}
+
+
+def _emails_on(conn, uid: int) -> bool:
+    row = conn.execute("SELECT config_json FROM user_settings WHERE user_id = ?", (uid,)).fetchone()
+    try:
+        return bool(json.loads((row["config_json"] if row else None) or "{}").get("schedule", {}).get("email_digest", True))
+    except ValueError:
+        return True
+
+
+CONTACT_TOPICS = {"account": "Account or login", "coins": "Coins and payments", "refund": "Refund",
+                  "extension": "Chrome extension", "privacy": "Privacy or my data", "other": "Something else"}
+# A contact message costs a Brevo email and lands in the support inbox: 3 per visitor per hour, 100 a day in all.
+CONTACT_LIMITER = LoginLimiter(window=3600, max_fails=3, message="You've sent a few messages already. "
+                                                                  "Please wait an hour, or email us directly.")
+CONTACT_DAILY_MAX = 100
+
+
+class ContactBody(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    email: str = Field(min_length=3, max_length=200)
+    topic: str = Field(default="other", max_length=20)
+    message: str = Field(min_length=10, max_length=5000)
+    website: str = Field(default="", max_length=200)  # honeypot: hidden from people, filled in by bots
+
+
+@app.post("/api/contact")
+def contact(body: ContactBody, request: Request, conn=Depends(get_conn)):
+    """The Contact page form: emails the message to the support inbox (Brevo), with Reply-To set to the sender so
+    the team answers with a plain reply. Nothing is sent back to the address given (it could be anyone's)."""
+    name = " ".join(body.name.split())
+    addr = body.email.strip().lower()
+    if not name:
+        raise HTTPException(400, "Enter your name.")
+    if not re.fullmatch(r"[^@\s<>\",;]+@[^@\s<>\",;]+\.[a-z]{2,}", addr):
+        raise HTTPException(400, "Enter a valid email address, so we can reply.")
+    text = body.message.strip()
+    if len(text) < 10:
+        raise HTTPException(400, "Write a little more (at least 10 characters).")
+    if body.website.strip():  # a bot filled the hidden field: answer as if sent, send nothing
+        log.info("contact.honeypot ip=%s", _client(request))
+        return {"ok": True}
+    inbox = mailer.support_inbox()
+    if not mailer.general_configured() or not inbox:
+        raise HTTPException(503, "The contact form isn't available right now. Please email us at the address on "
+                                 "this page.")
+    key = f"contact|{_client(request)}"
+    CONTACT_LIMITER.check(key)
+    since = (datetime.now() - timedelta(days=1)).isoformat(timespec="seconds")
+    if conn.execute("SELECT COUNT(*) FROM email_queue WHERE kind = 'contact' AND created_at >= ?",
+                    (since,)).fetchone()[0] >= CONTACT_DAILY_MAX:
+        raise HTTPException(429, "We're getting a lot of messages right now. Please email us directly.")
+    CONTACT_LIMITER.fail(key)
+    topic = CONTACT_TOPICS.get(body.topic, CONTACT_TOPICS["other"])
+    account_note = "has an ApplyAlter account" if db.user_by_email(conn, addr) else "no account with this email"
+    mailer.send_general_email(
+        inbox, f"[Contact] {topic} - {name}"[:150],
+        f"From: {name} <{addr}> ({account_note})\nTopic: {topic}\n\n{text}\n\n"
+        "Reply to this email to answer them.",
+        kind="contact", reply_to=addr)
+    return {"ok": True}
 
 
 # ================================================================== runs (one at a time per user)
@@ -1037,8 +1126,8 @@ def billing_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
         "payments": payments,
         "packs": _packs(conn),
         "signup_coins": cfg["signup_coins"],
-        "signup_days": cfg["signup_days"],
-        "purchase_days": cfg["purchase_days"],
+        "signup_days": cfg["signup_days"],      # 0 = free coins never expire
+        "purchase_days": cfg["purchase_days"],  # 0 = bought coins never expire
         "refund_hours": coins.REFUND_HOURS,
         "refund_max_use_pct": int(coins.REFUND_MAX_USE * 100),
     }

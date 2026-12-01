@@ -10,6 +10,9 @@ import type { AdminPayments, AdminRevenue } from "@/lib/types";
 /* Money in vs money out (backend /api/admin/revenue): this month's sales, refunds, Razorpay fees, AI cost and
    profit; what sold; conversion and renewals; and a 30-day chart of sales against AI cost. */
 
+/** Fired after an expense is added or removed (AdminExpenses), so the Revenue card re-reads its profit. */
+export const EXPENSES_EVENT = "applyalter:expenses";
+
 export const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 function Tile({ label, value, sub, strong }: { label: string; value: string; sub?: ReactNode; strong?: boolean }) {
@@ -114,17 +117,17 @@ function SeriesTable({ series }: { series: AdminRevenue["series"] }) {
   if (!rows.length) return <p className="text-sm text-muted">No sales, AI use or sign-ups in this period.</p>;
   return (
     <div className="max-h-72 overflow-auto rounded-xl border border-border">
-      <table className="w-full text-sm">
+      <table className="rtable rtable-inset w-full text-sm">
         <thead className="sticky top-0 bg-surface-2 text-left text-xs text-muted uppercase">
           <tr><th className="px-4 py-2 font-medium">Day</th><th className="px-4 py-2 text-right font-medium">Sales</th><th className="px-4 py-2 text-right font-medium">AI cost</th><th className="px-4 py-2 text-right font-medium">Sign-ups</th></tr>
         </thead>
         <tbody>
           {rows.map((d) => (
             <tr key={d.day} className="border-t border-border">
-              <td className="px-4 py-2">{d.day}</td>
-              <td className="px-4 py-2 text-right tabular-nums">{inr(d.revenue)}</td>
-              <td className="px-4 py-2 text-right tabular-nums">{inr(d.ai_cost)}</td>
-              <td className="px-4 py-2 text-right tabular-nums">{d.signups}</td>
+              <td className="rt-main px-4 py-2 font-medium">{d.day}</td>
+              <td data-label="Sales" className="px-4 py-2 text-right tabular-nums">{inr(d.revenue)}</td>
+              <td data-label="AI cost" className="px-4 py-2 text-right tabular-nums">{inr(d.ai_cost)}</td>
+              <td data-label="Sign-ups" className="px-4 py-2 text-right tabular-nums">{d.signups}</td>
             </tr>
           ))}
         </tbody>
@@ -138,7 +141,10 @@ export function RevenueCard() {
   const [error, setError] = useState<string | null>(null);
   const [table, setTable] = useState(false);
   useEffect(() => {
-    api.admin.revenue(30).then(setR).catch((e) => setError(e.message));
+    const load = () => api.admin.revenue(30).then(setR).catch((e) => setError(e.message));
+    load();
+    window.addEventListener(EXPENSES_EVENT, load); // an expense was added or removed: profit changed
+    return () => window.removeEventListener(EXPENSES_EVENT, load);
   }, []);
 
   if (error) return <ErrorBox message={error} />;
@@ -147,23 +153,29 @@ export function RevenueCard() {
   return (
     <Card>
       <SectionTitle icon={<IndianRupee className="h-4 w-4" />}>This month</SectionTitle>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      {/* both tile groups use the same 2 / 4 column grid so their edges line up; Profit gets its own full row */}
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Tile label="Sales" value={inr(m.sales)} sub={`${m.payers} paying user${m.payers === 1 ? "" : "s"} · ARPU ${inr(m.arpu)}`} />
         <Tile label="Refunds" value={inr(m.refunds)} sub="Full refunds this month" />
         <Tile label="Razorpay fees" value={inr(m.razorpay_fees)} sub="2% + GST per payment" />
         <Tile label="AI cost" value={inr(m.ai_cost)} sub={`At ₹${r.usd_to_inr} per $`} />
-        <Tile label="Profit" value={inr(m.profit)} sub="Sales − fees − AI cost" strong />
+        <div className="col-span-full xl:col-span-1">
+          <Tile label="Other costs" value={inr(m.expenses ?? 0)} sub="Domain, email, marketing… (Expenses below)" />
+        </div>
+        <div className="col-span-full xl:col-span-3">
+          <Tile label="Profit" value={inr(m.profit)} sub="Sales − fees − AI cost − other costs" strong />
+        </div>
       </div>
       <p className="mt-2 text-xs text-muted">{r.note}</p>
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-6 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Tile label="Coins spent this month" value={r.coins_spent_month.toLocaleString("en-IN")} sub={`${r.coins_outstanding.toLocaleString("en-IN")} coins unused in accounts`} />
         <Tile label="New paying users" value={String(m.new_payers)} sub="First payment this month" />
         <Tile label="Free → paid" value={`${r.conversion_pct}%`} sub={`${r.paying_ever} of ${r.users} users ever paid`} />
         <Tile label="Renewal" value={`${r.renewal_pct}%`} sub="Payers who bought 2+ packs" />
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1.6fr_1fr]">
+      <div className="mt-6 grid gap-6 xl:grid-cols-[1.6fr_1fr] xl:items-start">
         <div>
           <div className="mb-2 flex items-center justify-between">
             <h3 className="flex items-center gap-2 text-sm font-semibold"><TrendingUp className="h-4 w-4" /> Last 30 days</h3>

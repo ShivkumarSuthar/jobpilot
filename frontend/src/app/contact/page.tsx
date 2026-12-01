@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ContactForm } from "@/components/ContactForm";
 import { Contact, ContactDetails, H, LegalPage, List } from "@/components/LegalPage";
 import { buildRouteMetadata } from "@/lib/seo";
 
@@ -16,13 +17,15 @@ const a = "font-semibold underline";
    self-help links point at real pages; keep them in step when pages move. */
 export default function ContactPage() {
   return (
-    <LegalPage title="Contact us" updated="30 November 2026">
+    <LegalPage title="Contact us" updated="1 December 2026">
       <p>
         Questions about your account, coins and payments, refunds, the Chrome extension, privacy or deleting your data:
         write to us at <Contact />. We read every message.
       </p>
 
       <ContactDetails />
+
+      <ContactForm />
 
       <H>You may not need to write</H>
       <List>

@@ -1,11 +1,12 @@
 "use client";
 
+import { Accordion } from "./Accordion";
 import { Download, ShieldCheck, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { inputCls } from "./AuthForm";
-import { Button, buttonClass, Card, ErrorBox, SectionTitle } from "./ui";
+import { Button, buttonClass, ErrorBox } from "./ui";
 
 /* "Your data": download everything stored about me, or delete the account for good. */
 export function AccountDataCard() {
@@ -28,9 +29,8 @@ export function AccountDataCard() {
   }
 
   return (
-    <Card>
-      <SectionTitle icon={<ShieldCheck className="h-4 w-4" />}>Your data</SectionTitle>
-      <p className="-mt-2 mb-4 text-sm text-muted">
+    <Accordion id="data" icon={<ShieldCheck />} title="Your data" desc="Download a copy or delete your account">
+      <p className="mb-4 text-sm text-muted">
         See what we store and why in the{" "}
         <Link href="/privacy" className="font-medium text-foreground underline">
           Privacy Policy
@@ -85,6 +85,6 @@ export function AccountDataCard() {
           </div>
         </div>
       )}
-    </Card>
+    </Accordion>
   );
 }

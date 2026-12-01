@@ -24,9 +24,9 @@ ${SITE.name} is a job search assistant for people in India (tech and office role
 - It never applies or sends messages on the user's behalf.
 
 ## Pricing
-- Free to sign up, with 100 free coins (valid 30 days). Job search, the tracker and follow-ups are always free.
+- Free to sign up, with 100 free coins (about 14 full applications). Job search, the tracker and follow-ups are always free.
 - AI actions cost coins, for example: match score 1, recruiter email 1, cover letter 2, tailored resume 3, interview prep 3, mock interview 8.
-- Coin packs, paid once by UPI, card or netbanking (no subscription, nothing renews): Rs 99 for 450 coins, Rs 199 for 1,000 coins, Rs 499 for 2,700 coins. Bought coins are valid for 1 year.
+- Coin packs, paid once by UPI, card or netbanking (no subscription, nothing renews): Rs 99 for 450 coins, Rs 199 for 1,000 coins, Rs 499 for 2,700 coins. How long coins stay valid is shown on the pricing page.
 
 ## Pages
 - [Home](${SITE_URL}/): what it does, pricing and FAQ

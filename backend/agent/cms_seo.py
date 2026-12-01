@@ -1383,6 +1383,8 @@ def get_sitemap_entries(conn) -> list[dict[str, Any]]:
     ).fetchall()
     for r in post_rows:
         p = dict(r)
+        if not cms_blog.is_live(p):  # scheduled for later: not in the sitemap until it goes live
+            continue
         eff = cms_blog.resolve_post_seo(p, global_seo)
         url = eff["canonical_url"]
         if url in seen_urls or (url.startswith("http") and not url.startswith(base)):

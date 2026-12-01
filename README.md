@@ -166,7 +166,8 @@ rates, packs and expiry under **Admin → Coins & Payments** without a deploy.
   - **Coins & Payments:** rates, packs, expiry, payments, and marking a payment refunded.
   - **AI & Job sources:** platform keys (Claude or Gemini, Adzuna, Jooble, JSearch, Serper), the AI models for
     scoring and writing, limits, source health and quotas. AI keys are checked with a free call before saving.
-  - **Email & site:** SMTP, the site address, operator details for the legal pages, and job-alert forwarding.
+  - **Email & site:** the Resend and Brevo senders and keys, the support reply-to, the site address, operator
+    details for the legal pages, and job-alert forwarding.
   - **Announce:** an in-app banner and/or an email to all, free or paying users.
   - **Ops & Health:** errors users hit (also emailed to the admin), job reports, jobs the admin posts for users,
     and **Run now** for the daily search.
@@ -190,8 +191,34 @@ user and emails each one their good new matches. This run is free: it never runs
 - **Forgot password** emails a one-time link, valid 1 hour. Resetting logs the account out on every other device.
 - New users get a **confirmation link**, valid 48 hours. Until they confirm, they get no welcome coins and can't
   use AI, so throwaway sign-ups can't spend your credit. Accounts in `ADMIN_EMAILS` are confirmed automatically.
-- Set up email under **Admin → Email & site** and press **Send me a test email**. Without SMTP, emails are
-  printed in the server log and verification is not enforced.
+- Email goes out on **two channels that never stand in for each other** (`agent/mailer.py`):
+
+  | Channel | Provider | Sender | Emails |
+  |---|---|---|---|
+  | Account | Resend | `no-reply@…` (no Reply-To) | Sign-up confirmation, password reset, error alerts to admins |
+  | General | Brevo | `hello@…`, Reply-To the support inbox | Daily job emails, coin-expiry reminders, announcements, Contact-page messages |
+
+  If Resend fails, the email is not sent through Brevo (and the other way round); the failure is logged. Email
+  verification is enforced only when the account channel (Resend) works, so a Brevo key alone never locks users
+  out. An SMTP host, if set, is used only by a channel that has no API key (older setups).
+- **Daily limits and the queue** (table `email_queue`): general emails wait in a queue and go out within the Brevo
+  limit set under Email & site (free plan: 300 a day; the providers' day starts at midnight UTC). Contact messages
+  and coin reminders go first, announcements last; what doesn't fit goes the next day, unless it expires first
+  (a daily job email after 20 hours, an announcement after 7 days). Account emails are sent at once and only
+  counted against the Resend limit (free: 100), with a warning at 80%. A provider error that means the email
+  wasn't taken (no connection, 5xx, 429) is retried up to 3 times; nothing is ever sent twice. Account emails are
+  recorded without their body (it holds a one-time link), and every body is cleared once an email is done.
+- **Admin → Email & site** shows, per provider, today's sent / limit, waiting, failed and expired emails and the
+  latest failures; Ops & Health shows the same in short.
+- Every email has a plain-text and an **HTML version** (one layout, readable on phones, a button for the main
+  link). Job emails and announcements carry a **one-click unsubscribe** (List-Unsubscribe headers) and a link to
+  `/unsubscribe`; it turns off Settings → Daily search → email.
+- The **Contact page form** sends the message to the support inbox through Brevo, with Reply-To set to the visitor
+  (3 messages per visitor per hour, 100 a day in all, a hidden field against bots). It shows only when Brevo is
+  set up.
+- Set it up under **Admin → Email & site** and press each channel's **Send me a test email**. With no provider,
+  emails are printed in the server log on a local machine (never on a public https site) and verification is not
+  enforced. DNS for both providers: [DEPLOY.md](DEPLOY.md#email-resend-and-brevo).
 
 ## Job sources
 
@@ -389,7 +416,7 @@ backend/
     alerts.py, jobpage.py, curated.py   job-alert emails, add a job from a link, admin-posted jobs
     followup.py, funnel.py   follow-up reminders, results funnel (incl. what was sent through the extension)
     runs.py, scheduler.py    one run at a time per user (status kept in run_state), daily automatic search
-    mailer.py            SMTP email (logged when SMTP is not set)
+    mailer.py            email: Resend (account emails) and Brevo (general), logged locally when not set
     errors.py            errors users hit, for the admin
     db.py, pg.py         schema and user-scoped queries; the Postgres connection pool and SQL translation
     backup.py, admin_cli.py   database backups, admin from the command line
@@ -431,7 +458,8 @@ Checklist before real users sign up:
 2. **A fixed `APP_SECRET`**, for example from
    `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Keep a copy somewhere safe: without it, saved
    keys can't be decrypted and everyone is logged out.
-3. **Admin → Email & site:** the site address `https://your-domain`, SMTP settings, and a test email.
+3. **Admin → Email & site:** the site address `https://your-domain`, the Resend and Brevo keys and senders, and a
+   test email on each channel.
 4. **One backend process** (the Dockerfile runs uvicorn with `--workers 1`). Run progress lives in that process
    and is also saved in the database (`run_state`, `agent/runs.py`): the last run still shows after a restart, and
    a search that died with the server (redeploy, a free host going to sleep) shows as stopped with a "run it again"

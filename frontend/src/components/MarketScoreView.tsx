@@ -143,7 +143,7 @@ export function MarketScoreView({ s, extra }: { s: MarketScore; extra?: ReactNod
         <Card>
           <SectionTitle icon={<MapPin className="h-4 w-4" />}>City by city</SectionTitle>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[420px] text-sm">
+            <table className="rtable w-full min-w-[420px] text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-xs text-muted">
                   <th className="py-2 pr-3 font-medium">Skill</th>
@@ -157,9 +157,9 @@ export function MarketScoreView({ s, extra }: { s: MarketScore; extra?: ReactNod
               <tbody>
                 {Object.keys(m.by_city[0].pct).map((skill) => (
                   <tr key={skill} className="border-b border-border last:border-0">
-                    <td className="py-2 pr-3">{skill}</td>
+                    <td className="rt-main py-2 pr-3 font-medium">{skill}</td>
                     {m.by_city.map((c) => (
-                      <td key={c.city} className="px-3 py-2 tabular-nums">
+                      <td key={c.city} data-label={`${c.city} (${c.n})`} className="px-3 py-2 tabular-nums">
                         {c.pct[skill]}%
                       </td>
                     ))}

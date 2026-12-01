@@ -1,10 +1,9 @@
 "use client";
 
+import { duration } from "@/lib/coinValidity";
 import { Contact, H, List, useLegalInfo } from "./LegalPage";
 
 type Billing = NonNullable<ReturnType<typeof useLegalInfo>["billing"]>;
-
-const days = (n: number) => (n % 365 === 0 ? `${n / 365} year${n === 365 ? "" : "s"}` : `${n} days`);
 
 /** Coin packs as charged, and what each AI action costs. */
 export function CoinPrices({ b }: { b: Billing }) {
@@ -24,7 +23,8 @@ export function CoinPrices({ b }: { b: Billing }) {
       </li>
       {b.signup_coins > 0 && (
         <li>
-          New accounts get {b.signup_coins} free coins once the email is confirmed, valid for {days(b.signup_days)}.
+          New accounts get {b.signup_coins} free coins once, when the email is confirmed
+          {b.signup_days > 0 ? `, valid for ${duration(b.signup_days)}` : "; they don't expire"}.
         </li>
       )}
     </List>
@@ -54,9 +54,12 @@ export function PaidPlanTerms() {
           <b>No auto-renewal:</b> nothing is charged again. You buy more coins only if you choose to.
         </li>
         <li>
-          <b>Expiry:</b> bought coins are valid for {days(b.purchase_days)} from purchase; free coins for{" "}
-          {days(b.signup_days)}. The coins that expire first are used first. Coins have no cash value, can&apos;t be
-          transferred and are not refunded when they expire.
+          <b>Expiry:</b>{" "}
+          {b.purchase_days > 0 ? `bought coins are valid for ${duration(b.purchase_days)} from purchase` : "bought coins don't expire"};{" "}
+          {b.signup_days > 0 ? `free coins are valid for ${duration(b.signup_days)}` : "free coins don't expire"}. Each
+          batch keeps its own expiry: buying more doesn&apos;t change the expiry of coins you already have, and the coins
+          that expire first are used first. Coin prices of AI actions may change, and coins you hold are then spent at
+          the new prices. Coins have no cash value, can&apos;t be transferred and are not refunded when they expire.
         </li>
         <li>
           <b>Failed AI actions:</b> if an AI action fails, its coins are returned automatically.

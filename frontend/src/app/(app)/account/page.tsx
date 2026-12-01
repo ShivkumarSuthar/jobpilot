@@ -1,5 +1,6 @@
 "use client";
 
+import { Accordion } from "@/components/Accordion";
 import {
   BadgeCheck,
   CreditCard,
@@ -11,16 +12,9 @@ import { useEffect, useState } from "react";
 import { AccountDataCard } from "@/components/AccountDataCard";
 import { inputCls } from "@/components/AuthForm";
 import { CoinsSection, fmtDay, useCheckout } from "@/components/Coins";
-import { primeUserCache, resetUserCache } from "@/components/Nav";
+import { LegalLinks, primeUserCache, resetUserCache } from "@/components/Nav";
 import { useToast } from "@/components/Toast";
-import {
-  Button,
-  Card,
-  ErrorBox,
-  PageHeader,
-  SectionTitle,
-  Skeleton,
-} from "@/components/ui";
+import { Button, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
@@ -50,33 +44,32 @@ export default function AccountPage() {
         subtitle="Your profile, coins, payments and data."
       />
       <ErrorBox message={error} />
-      {user ? (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <SafeSection name="Profile">
-            <ProfileCard user={user} onSaved={updated} />
-          </SafeSection>
-          <SafeSection name="Password">
-            <PasswordCard onSaved={updated} />
-          </SafeSection>
-        </div>
-      ) : (
-        <Skeleton className="h-48 !rounded-2xl" />
-      )}
       <div id="coins" className="scroll-mt-24">
         <SafeSection name="Coins">
           <CoinsSection />
         </SafeSection>
       </div>
-      <div id="payments" className="scroll-mt-24">
+      <div className="space-y-3">
+        {user ? (
+          <>
+            <SafeSection name="Profile">
+              <ProfileCard user={user} onSaved={updated} />
+            </SafeSection>
+            <SafeSection name="Password">
+              <PasswordCard onSaved={updated} />
+            </SafeSection>
+          </>
+        ) : (
+          <Skeleton className="h-32 !rounded-2xl" />
+        )}
         <SafeSection name="Payments">
           <Payments />
         </SafeSection>
-      </div>
-      <div id="data" className="scroll-mt-24">
         <SafeSection name="Your data">
           <AccountDataCard />
         </SafeSection>
       </div>
+      <LegalLinks className="justify-center gap-x-5 pt-2 text-xs" />
     </div>
   );
 }
@@ -107,10 +100,7 @@ function ProfileCard({
   }
 
   return (
-    <Card>
-      <SectionTitle icon={<UserRound className="h-4 w-4" />}>
-        Profile
-      </SectionTitle>
+    <Accordion id="profile" defaultOpen icon={<UserRound />} title="Profile" desc="Your name and email">
       <div className="space-y-4">
         <label className="block text-sm">
           <span className="font-medium">Name</span>
@@ -152,7 +142,7 @@ function ProfileCard({
           Save name
         </Button>
       </div>
-    </Card>
+    </Accordion>
   );
 }
 
@@ -185,10 +175,7 @@ function PasswordCard({ onSaved }: { onSaved: (u: User) => void }) {
   }
 
   return (
-    <Card>
-      <SectionTitle icon={<KeyRound className="h-4 w-4" />}>
-        Password
-      </SectionTitle>
+    <Accordion id="password" icon={<KeyRound />} title="Password" desc="Change your password">
       <div className="space-y-3">
         <input
           className={inputCls}
@@ -227,7 +214,7 @@ function PasswordCard({ onSaved }: { onSaved: (u: User) => void }) {
           Changing it logs you out on every other device.
         </p>
       </div>
-    </Card>
+    </Accordion>
   );
 }
 
@@ -241,15 +228,12 @@ function Payments() {
   const { b } = useCheckout();
   if (!b || b.coins.admin) return null;
   return (
-    <Card>
-      <SectionTitle icon={<CreditCard className="h-4 w-4" />}>
-        Payments
-      </SectionTitle>
+    <Accordion id="payments" icon={<CreditCard />} title="Payments" desc={`${b.payments.length} payment${b.payments.length === 1 ? "" : "s"}`}>
       {b.payments.length === 0 ? (
         <p className="text-sm text-muted">No payments yet.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[480px] text-sm">
+          <table className="rtable w-full min-w-[480px] text-sm">
             <thead>
               <tr className="text-left text-xs text-muted">
                 <th className="py-1.5 font-medium">Date</th>
@@ -262,15 +246,15 @@ function Payments() {
             <tbody>
               {b.payments.map((p) => (
                 <tr key={p.order_id} className="border-t border-border">
-                  <td className="py-2">{fmtDay(p.paid_at || p.created_at)}</td>
-                  <td className="py-2 tabular-nums">
+                  <td data-label="Date" className="py-2">{fmtDay(p.paid_at || p.created_at)}</td>
+                  <td data-label="Coins" className="py-2 tabular-nums">
                     {p.coins ? p.coins.toLocaleString("en-IN") : "-"}
                   </td>
-                  <td className="py-2 tabular-nums">
+                  <td data-label="Amount" className="py-2 tabular-nums">
                     ₹{Math.round(p.amount_paise / 100).toLocaleString("en-IN")}
                   </td>
-                  <td className="py-2">{STATUS[p.status] ?? p.status}</td>
-                  <td className="py-2 text-right font-mono text-xs text-muted">
+                  <td data-label="Status" className="py-2">{STATUS[p.status] ?? p.status}</td>
+                  <td data-label="Order" className="py-2 text-right font-mono text-xs break-all text-muted">
                     {p.order_id}
                   </td>
                 </tr>
@@ -283,6 +267,6 @@ function Payments() {
           </p>
         </div>
       )}
-    </Card>
+    </Accordion>
   );
 }

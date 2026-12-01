@@ -6,7 +6,7 @@ import { KeyRow } from "@/components/ApiKeysCard";
 import { useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { PlatformKeyName, PlatformKeyStatus, PlatformSettings } from "@/lib/types";
+import type { EmailChannel, EmailChannelStatus, EmailStatus, EmailTransport, PlatformKeyName, PlatformKeyStatus, PlatformSettings } from "@/lib/types";
 
 const CLAUDE_MODELS = [
   { id: "claude-haiku-5-5", label: "Haiku 5.5 — cheapest ($0.10 / $0.50 per 1M)" },
@@ -26,6 +26,7 @@ const KEY_GROUP: Record<string, KeyGroup> = {
   razorpay_key_id: "payments",
   razorpay_webhook_secret: "payments",
   smtp_password: "email",
+  resend_api_key: "email",
   brevo_api_key: "email",
   inbound_email_secret: "email",
 };
@@ -106,18 +107,25 @@ const KEY_ROWS: {
     tag: { label: "Payments", tone: "neutral" },
   },
   {
-    title: "SMTP password",
-    help: "The password or API key of your email service (Resend: the API key; Gmail: an app password). Host, port and user are under Email settings above.",
-    link: { href: "https://resend.com/docs/send-with-smtp", label: "Resend SMTP" },
-    fields: [{ name: "smtp_password", placeholder: "SMTP password / API key", secret: true }],
-    tag: { label: "Email", tone: "neutral" },
+    title: "Resend API key (account emails)",
+    help: "Sends sign-up confirmations, password resets and error alerts, from the no-reply sender above. Verify your domain in Resend first. Account emails are never sent through Brevo.",
+    link: { href: "https://resend.com/api-keys", label: "Resend API keys" },
+    fields: [{ name: "resend_api_key", placeholder: "re_...", secret: true }],
+    tag: { label: "Email", tone: "good" },
   },
   {
-    title: "Brevo API key (HTTPS)",
-    help: "Recommended if your host blocks SMTP ports (like Render free tier). Uses Brevo's HTTPS API directly — just set a verified From address above and leave SMTP fields blank if you like.",
+    title: "Brevo API key (job emails & news)",
+    help: "Sends daily job emails, coin reminders and announcements, from the general sender above, with replies going to your support inbox. Never used for account emails.",
     link: { href: "https://app.brevo.com/settings/keys/api", label: "Brevo API keys" },
     fields: [{ name: "brevo_api_key", placeholder: "xkeysib-...", secret: true }],
     tag: { label: "Email", tone: "good" },
+  },
+  {
+    title: "SMTP password (older setups)",
+    help: "Only used by a channel that has no API key above, with the SMTP host under Email settings. Leave empty when both API keys are set.",
+    link: { href: "https://resend.com/docs/send-with-smtp", label: "SMTP help" },
+    fields: [{ name: "smtp_password", placeholder: "SMTP password", secret: true }],
+    tag: { label: "Optional", tone: "neutral" },
   },
   {
     title: "Job-alert forwarding secret",
@@ -226,14 +234,14 @@ export function PlatformKeys({ group }: { group: KeyGroup }) {
 
 const INPUT = "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-accent";
 
+/* Label on its own line and the hint under it (side by side, a narrow column broke the label word by word).
+   The field sits at the bottom, so the inputs of one row line up whatever the label and hint lengths. */
 function Labeled({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <label className="block">
-      <span className="mb-1.5 flex items-baseline gap-2 text-sm font-medium">
-        {label}
-        {hint && <span className="text-xs font-normal text-muted">{hint}</span>}
-      </span>
-      {children}
+    <label className="flex h-full flex-col">
+      <span className="text-sm font-medium">{label}</span>
+      {hint && <span className="mt-0.5 text-xs text-muted">{hint}</span>}
+      <span className="mt-auto block pt-1.5">{children}</span>
     </label>
   );
 }
@@ -241,12 +249,12 @@ function Labeled({ label, hint, children }: { label: string; hint?: string; chil
 export type SettingsSection = "ai" | "sources" | "payments" | "site" | "automation" | "email";
 export const ADMIN_SETTINGS_EVENT = "applyalter:admin-settings";
 const SECTION_TITLES: Record<SettingsSection, string> = {
-  email: "Email settings (SMTP) and site address",
+  email: "Email senders and site address",
   ai: "AI settings",
   sources: "Job source limits",
   payments: "Selling coins",
   site: "Site, sign-ups and contact details",
-  automation: "Daily automatic search",
+  automation: "Daily search settings",
 };
 
 export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSection; onSaved?: () => void }) {
@@ -431,45 +439,191 @@ function EmailFields({
   s: PlatformSettings;
   set: <K extends keyof PlatformSettings>(k: K, v: PlatformSettings[K]) => void;
 }) {
-  const [testing, setTesting] = useState(false);
+  const [testing, setTesting] = useState<EmailChannel | null>(null);
+  const [status, setStatus] = useState<EmailStatus | null>(null);
   const toast = useToast();
-  async function test() {
-    setTesting(true);
+
+  const refresh = () => api.admin.emailStatus().then(setStatus).catch(() => {});
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function test(channel: EmailChannel) {
+    setTesting(channel);
     try {
-      const r = await api.admin.testEmail();
-      toast(`Test email sent to ${r.to}`);
+      const r = await api.admin.testEmail(channel);
+      toast(`Test email sent to ${r.to} via ${TRANSPORT_LABEL[r.transport ?? "none"]}`);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Test failed", "error");
     } finally {
-      setTesting(false);
+      setTesting(null);
+      refresh();
     }
   }
+
+  const channelNote = (channel: EmailChannel) => {
+    const t = status?.[channel].transport;
+    return t ? `Sends via ${TRANSPORT_LABEL[t]}` : "Not set up: add its API key below";
+  };
+  const today = (channel: EmailChannel) => (status ? status[channel] : null);
+
   return (
     <>
       <Labeled label="Site address" hint="Used in email links. https:// also makes login cookies secure.">
         <input className={INPUT} value={s.app_url} placeholder="https://applyalter.in" onChange={(e) => set("app_url", e.target.value)} />
       </Labeled>
-      <Labeled label="SMTP host" hint="e.g. smtp.resend.com, smtp-relay.brevo.com, smtp.gmail.com">
-        <input className={INPUT} value={s.smtp_host} placeholder="smtp.resend.com" onChange={(e) => set("smtp_host", e.target.value)} />
-      </Labeled>
-      <Labeled label="SMTP port" hint="587 (STARTTLS), 465 (SSL), or 2525 if your host blocks 587 (Render free plan)">
-        <input type="number" min={1} max={65535} className={INPUT} value={s.smtp_port} onChange={(e) => set("smtp_port", Number(e.target.value))} />
-      </Labeled>
-      <Labeled label="SMTP user" hint="Resend: resend">
-        <input className={INPUT} value={s.smtp_user} placeholder="resend" onChange={(e) => set("smtp_user", e.target.value)} />
-      </Labeled>
-      <Labeled label="From address" hint="A domain you verified with your email service">
-        <input className={INPUT} value={s.smtp_from} placeholder="ApplyAlter <no-reply@applyalter.in>" onChange={(e) => set("smtp_from", e.target.value)} />
-      </Labeled>
       <Labeled label="Job-alert forwarding domain" hint="Optional: users forward alerts to alerts+…@this domain">
         <input className={INPUT} value={s.inbound_email_domain} placeholder="jobs.applyalter.in" onChange={(e) => set("inbound_email_domain", e.target.value)} />
       </Labeled>
-      <div className="flex items-end sm:col-span-2">
-        <Button size="sm" onClick={test} loading={testing}>
+
+      <EmailGroup
+        title="Account emails — Resend"
+        text="Sign-up confirmation, password reset, error alerts. Sent from a no-reply address: replies are not read."
+        note={channelNote("auth")}
+        testing={testing === "auth"}
+        onTest={() => test("auth")}
+        today={today("auth")}
+      >
+        <Labeled label="No-reply sender address" hint="On a domain verified in Resend">
+          <input type="email" className={INPUT} value={s.auth_from_email} placeholder="no-reply@applyalter.in" onChange={(e) => set("auth_from_email", e.target.value)} />
+        </Labeled>
+        <Labeled label="Sender name" hint="Empty = ApplyAlter">
+          <input className={INPUT} value={s.auth_from_name} maxLength={80} placeholder="ApplyAlter" onChange={(e) => set("auth_from_name", e.target.value)} />
+        </Labeled>
+        <Labeled label="Resend emails per day" hint="Your Resend plan's daily limit (free: 100). Counted and warned at 80%; account emails are never held back. 0 = no limit.">
+          <input type="number" min={0} className={INPUT} value={s.auth_daily_limit} onChange={(e) => set("auth_daily_limit", Number(e.target.value))} />
+        </Labeled>
+      </EmailGroup>
+
+      <EmailGroup
+        title="Job emails & news — Brevo"
+        text="Daily job emails, coin reminders, announcements. Users can reply: replies go to the support inbox."
+        note={channelNote("general")}
+        testing={testing === "general"}
+        onTest={() => test("general")}
+        today={today("general")}
+      >
+        <Labeled label="General sender address" hint="On a domain verified in Brevo">
+          <input type="email" className={INPUT} value={s.general_from_email} placeholder="hello@applyalter.in" onChange={(e) => set("general_from_email", e.target.value)} />
+        </Labeled>
+        <Labeled label="Sender name" hint="Empty = ApplyAlter">
+          <input className={INPUT} value={s.general_from_name} maxLength={80} placeholder="ApplyAlter" onChange={(e) => set("general_from_name", e.target.value)} />
+        </Labeled>
+        <Labeled label="Replies go to" hint="A real inbox (mailbox or forwarding). Empty = the general sender address.">
+          <input type="email" className={INPUT} value={s.support_reply_to} placeholder="hello@applyalter.in" onChange={(e) => set("support_reply_to", e.target.value)} />
+        </Labeled>
+        <Labeled label="Brevo emails per day" hint="Your Brevo plan's daily limit (free: 300). Emails over it wait in the queue for the next day. 0 = no limit.">
+          <input type="number" min={0} className={INPUT} value={s.general_daily_limit} onChange={(e) => set("general_daily_limit", Number(e.target.value))} />
+        </Labeled>
+      </EmailGroup>
+
+      {status && status.recent_failures.length > 0 && (
+        <details className="rounded-xl border border-border px-4 py-3 sm:col-span-2">
+          <summary className="cursor-pointer text-sm font-medium">
+            Latest emails that didn&apos;t go out ({status.recent_failures.length})
+          </summary>
+          <ul className="mt-3 space-y-2 text-xs">
+            {status.recent_failures.map((f, i) => (
+              <li key={i} className="rounded-lg bg-background px-3 py-2">
+                <span className="font-medium">
+                  {f.at.replace("T", " ")} · {f.channel === "auth" ? "Resend" : "Brevo"} · {f.kind} · {f.to}
+                  {f.status === "expired" ? " · expired" : ""}
+                </span>
+                <span className="mt-0.5 block break-words text-muted">{f.error}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      <details className="rounded-xl border border-border px-4 py-3 sm:col-span-2">
+        <summary className="cursor-pointer text-sm font-medium">SMTP (older setups, optional)</summary>
+        <p className="mt-1 text-xs text-muted">
+          Used only by a channel without its API key. Never needed when both the Resend and Brevo keys are set.
+        </p>
+        <div className="mt-4 grid gap-5 sm:grid-cols-2">
+          <Labeled label="SMTP host" hint="e.g. smtp.resend.com">
+            <input className={INPUT} value={s.smtp_host} placeholder="smtp.resend.com" onChange={(e) => set("smtp_host", e.target.value)} />
+          </Labeled>
+          <Labeled label="SMTP port" hint="587 (STARTTLS), 465 (SSL), or 2525 if your host blocks 587">
+            <input type="number" min={1} max={65535} className={INPUT} value={s.smtp_port} onChange={(e) => set("smtp_port", Number(e.target.value))} />
+          </Labeled>
+          <Labeled label="SMTP user" hint="Resend: resend">
+            <input className={INPUT} value={s.smtp_user} placeholder="resend" onChange={(e) => set("smtp_user", e.target.value)} />
+          </Labeled>
+          <Labeled label="Fallback From address" hint="Used when a channel above has no sender of its own">
+            <input className={INPUT} value={s.smtp_from} placeholder="ApplyAlter <no-reply@applyalter.in>" onChange={(e) => set("smtp_from", e.target.value)} />
+          </Labeled>
+        </div>
+      </details>
+    </>
+  );
+}
+
+/** Today's figures for one channel (the providers' day starts at midnight UTC, 5:30 AM in India). */
+function EmailToday({ today }: { today: EmailChannelStatus }) {
+  const near = today.limit > 0 && today.sent_today >= 0.8 * today.limit;
+  const cells: [string, string][] = [
+    ["Sent today", today.limit ? `${today.sent_today} / ${today.limit}` : String(today.sent_today)],
+    ["Waiting", String(today.queued)],
+    ["Failed today", String(today.failed_today)],
+    ["Expired today", String(today.expired_today)],
+  ];
+  return (
+    <div className="mt-3">
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {cells.map(([k, v]) => (
+          <div key={k} className="rounded-lg bg-background px-3 py-2">
+            <dt className="text-[11px] text-muted uppercase">{k}</dt>
+            <dd className="text-sm font-semibold tabular-nums">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {near && (
+        <p className="mt-2 text-xs font-medium">
+          Close to today&apos;s limit. The day restarts at midnight UTC (5:30 AM India time).
+        </p>
+      )}
+    </div>
+  );
+}
+
+const TRANSPORT_LABEL: Record<NonNullable<EmailTransport> | "none", string> = {
+  resend: "Resend",
+  brevo: "Brevo",
+  smtp: "SMTP",
+  none: "nothing",
+};
+
+function EmailGroup({
+  title,
+  text,
+  note,
+  testing,
+  onTest,
+  today,
+  children,
+}: {
+  title: string;
+  text: string;
+  note: string;
+  testing: boolean;
+  onTest: () => void;
+  today: EmailChannelStatus | null;
+  children: ReactNode;
+}) {
+  return (
+    <div className="rounded-xl border border-border px-4 py-4 sm:col-span-2">
+      <p className="text-sm font-semibold">{title}</p>
+      <p className="mt-0.5 text-xs text-muted">{text}</p>
+      {today && <EmailToday today={today} />}
+      <div className="mt-4 grid gap-5 sm:grid-cols-2">{children}</div>
+      <div className="mt-4 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
+        <Button size="sm" onClick={onTest} loading={testing}>
           Send me a test email
         </Button>
-        <span className="ml-3 text-xs text-muted">Save first, and add a Brevo API key or SMTP password below.</span>
+        <span className="text-xs text-muted">{note}. Save changes first.</span>
       </div>
-    </>
+    </div>
   );
 }

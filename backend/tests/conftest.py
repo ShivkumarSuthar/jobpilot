@@ -12,7 +12,9 @@ os.environ["APPLYALTER_SCHEDULER"] = "off"
 # Never the real database from backend/.env*: always the test database.
 DEFAULT_TEST_DATABASE_URL = "postgresql://applyalter:applyalter@localhost:5433/applyalter_test"
 os.environ["DATABASE_URL"] = os.environ.get("APPLYALTER_TEST_DATABASE_URL") or DEFAULT_TEST_DATABASE_URL
-for _var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "APP_URL", "ADMIN_EMAIL"):
+for _var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "APP_URL", "ADMIN_EMAIL", "RESEND_API_KEY",
+             "RESEND_FROM_EMAIL", "RESEND_FROM_NAME", "BREVO_API_KEY", "BREVO_FROM_EMAIL", "BREVO_FROM_NAME",
+             "SUPPORT_REPLY_TO"):
     os.environ.pop(_var, None)
 # Nobody is admin automatically: tests name their owner/admin accounts here, like ADMIN_EMAILS on a server.
 os.environ["ADMIN_EMAILS"] = "boss@x.com,admin@x.com,a@x.com"
@@ -29,7 +31,7 @@ if os.path.exists(_env_file):
     with open(_env_file, encoding="utf-8") as _f:
         for _line in _f:
             _name = _line.split("=", 1)[0].strip().removeprefix("export ").strip()
-            if _name.startswith(("PLATFORM_", "SMTP_")) or _name == "APP_URL":
+            if _name.startswith(("PLATFORM_", "SMTP_", "RESEND_", "BREVO_")) or _name in ("APP_URL", "SUPPORT_REPLY_TO"):
                 os.environ[_name] = ""
 
 

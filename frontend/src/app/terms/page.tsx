@@ -143,7 +143,8 @@ export default function TermsPage() {
           written).
         </li>
         <li>
-          New accounts get free coins once the email is confirmed. Free coins expire, have no cash value and can&apos;t
+          New accounts get free coins once the email is confirmed. Coins may have a validity period, shown in your
+          Account before you get or buy them; once expired they can&apos;t be used. Coins have no cash value and can&apos;t
           be transferred. If an AI action fails, its coins are returned automatically.
         </li>
         <li>

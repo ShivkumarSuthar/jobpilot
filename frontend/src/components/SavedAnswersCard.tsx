@@ -1,11 +1,12 @@
 "use client";
 
+import { Accordion } from "./Accordion";
 import { Check, MessageSquareText, Pencil, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import type { SavedAnswer } from "@/lib/types";
 import { swalConfirm, useToast } from "./Toast";
-import { Button, Card, ErrorBox, Skeleton } from "./ui";
+import { Button, ErrorBox, Skeleton } from "./ui";
 
 /* Answers the user gave to other questions on application forms ("Are you open to night shifts?"). The extension
    fills them again when the same question comes up (outlined in blue). Saved when a form is submitted, if this is
@@ -95,19 +96,12 @@ export function SavedAnswersCard() {
   if (!rows) return <Skeleton className="h-48 !rounded-2xl" />;
 
   return (
-    <Card>
-      <div className="mb-4 flex items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
-          <MessageSquareText className="h-[18px] w-[18px]" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-semibold">Saved answers</h2>
-          <p className="text-sm text-muted">
-            Answers you gave to other questions on application forms. The extension fills them again when the same
-            question comes up, outlined in blue. An answer that names a company is used for that company only.
-          </p>
-        </div>
-      </div>
+    <Accordion
+      id="saved-answers"
+      icon={<MessageSquareText />}
+      title="Saved answers"
+      desc="Answers the extension reuses on other application forms"
+    >
 
       <label className="mb-4 flex items-center gap-2.5 text-sm">
         <input type="checkbox" checked={remember} onChange={(e) => toggle(e.target.checked)} className="h-4 w-4" />
@@ -190,6 +184,6 @@ export function SavedAnswersCard() {
           </div>
         </>
       )}
-    </Card>
+    </Accordion>
   );
 }

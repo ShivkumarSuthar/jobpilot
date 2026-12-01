@@ -1,10 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { duration } from "@/lib/coinValidity";
 import { Contact, H, List, useLegalInfo } from "./LegalPage";
 import { CoinPrices } from "./PaidPlanTerms";
-
-const days = (n: number) => (n % 365 === 0 ? `${n / 365} year${n === 365 ? "" : "s"}` : `${n} days`);
 
 /* Refund, cancellation and delivery policy. Always shown (payment gateways review it before payments are switched
    on). Packs, prices, validity and the refund rule come from the backend (agent/coins.py, billing.py), so the page
@@ -14,7 +13,6 @@ export function RefundPolicy() {
   const b = useLegalInfo().billing;
   const hours = b?.refund_hours ?? 24;
   const pct = b?.refund_max_use_pct ?? 10;
-  const valid = b?.purchase_days ? days(b.purchase_days) : "the period shown at checkout";
   return (
     <>
       <p>
@@ -25,8 +23,18 @@ export function RefundPolicy() {
       </p>
       {b && <CoinPrices b={b} />}
       <p>
-        Prices include applicable taxes unless shown otherwise at checkout. Bought coins are valid for{" "}
-        <b>{valid}</b> from purchase.
+        Prices include applicable taxes unless shown otherwise at checkout.{" "}
+        {b && b.purchase_days > 0 ? (
+          <>
+            Bought coins are valid for <b>{duration(b.purchase_days)}</b> from purchase.
+          </>
+        ) : b ? (
+          <>
+            Bought coins <b>don&apos;t expire</b>.
+          </>
+        ) : (
+          "How long bought coins stay valid is shown before you pay."
+        )}
       </p>
 
       <H>Delivery</H>

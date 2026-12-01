@@ -7,7 +7,7 @@ import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui"
 import { api } from "@/lib/api";
 import type { AuditRow, CoinConfig } from "@/lib/types";
 
-/* Coin prices editor (what each AI action costs, coin packs, free coins, expiry) with real AI cost vs. income per
+/* Coin prices editor (what each AI action costs, coin packs, free coins, validity) with real AI cost vs. income per
    action, announcements, and the admin audit log. */
 
 const NUM = "focus-ring h-9 w-full rounded-lg border border-border bg-background px-2 text-sm tabular-nums";
@@ -73,7 +73,7 @@ export function CoinsEditor() {
     if (!cfg) return;
     const ok = await swalConfirm({
       title: "Reset coin settings?",
-      text: "Put every coin price, pack, free coins and expiry back to the defaults?",
+      text: "Put every coin price, pack, free coins and validity back to the defaults?",
       confirmText: "Reset",
     });
     if (!ok) return;
@@ -108,7 +108,8 @@ export function CoinsEditor() {
       </SectionTitle>
       <p className="-mt-2 mb-4 text-sm text-muted">
         Changes apply to everyone at once: new action prices from the next action, new pack prices from the next order
-        (an order already started keeps its coins). Coins already given keep their expiry. The website, Account page and
+        (an order already started keeps its coins). A new validity applies to coins given from then on; coins already
+        given keep their expiry. The website, Account page and
         legal pages all show these values.
       </p>
       <ErrorBox message={error} />
@@ -124,7 +125,7 @@ export function CoinsEditor() {
               the Popular pack.
             </p>
             <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[640px] text-sm">
+              <table className="rtable w-full min-w-[640px] text-sm">
                 <thead>
                   <tr className="text-left text-xs text-muted">
                     <th className="py-1.5 font-medium">Action</th>
@@ -144,14 +145,14 @@ export function CoinsEditor() {
                     const margin = cost !== null && income > 0 ? Math.round((100 * (income - cost)) / income) : null;
                     return (
                       <tr key={r.kind} className="border-t border-border">
-                        <td className="py-1.5 pr-3">{r.label}</td>
-                        <td className="py-1.5 pr-3">
+                        <td className="rt-main py-1.5 pr-3 font-medium">{r.label}</td>
+                        <td data-label="Coins" className="py-1.5 pr-3 [&_label]:w-24">
                           <NumField label="" value={v} def={r.default} onChange={(n) => setEdits((x) => ({ ...x, rates: { ...x.rates, [r.kind]: n } }))} />
                         </td>
-                        <td className="py-1.5 text-right tabular-nums">{e?.uses ?? 0}</td>
-                        <td className="py-1.5 text-right tabular-nums">{inr(cost)}</td>
-                        <td className="py-1.5 text-right tabular-nums">{inr(income)}</td>
-                        <td className={`py-1.5 text-right font-semibold tabular-nums ${margin !== null && margin < 30 ? "underline" : ""}`}>
+                        <td data-label="Uses" className="py-1.5 text-right tabular-nums">{e?.uses ?? 0}</td>
+                        <td data-label="Real AI cost" className="py-1.5 text-right tabular-nums">{inr(cost)}</td>
+                        <td data-label="Income" className="py-1.5 text-right tabular-nums">{inr(income)}</td>
+                        <td data-label="Margin" className={`py-1.5 text-right font-semibold tabular-nums ${margin !== null && margin < 30 ? "underline" : ""}`}>
                           {margin === null ? "-" : `${margin}%`}
                         </td>
                       </tr>
@@ -189,8 +190,8 @@ export function CoinsEditor() {
           </div>
 
           <div>
-            <h3 className="text-sm font-semibold">Free coins and expiry</h3>
-            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <h3 className="text-sm font-semibold">Free coins and validity</h3>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3 sm:items-end">
               <NumField
                 label="Free coins at signup"
                 value={edits.signup_coins ?? cfg.signup_coins}
@@ -198,19 +199,23 @@ export function CoinsEditor() {
                 onChange={(n) => setEdits((x) => ({ ...x, signup_coins: n }))}
               />
               <NumField
-                label="Free coins valid (days)"
+                label="Free coins valid (days, 0 = never)"
                 value={edits.signup_days ?? cfg.signup_days}
                 def={cfg.defaults.signup_days}
                 onChange={(n) => setEdits((x) => ({ ...x, signup_days: n }))}
               />
               <NumField
-                label="Bought coins valid (days)"
+                label="Bought coins valid (days, 0 = never)"
                 value={edits.purchase_days ?? cfg.purchase_days}
                 def={cfg.defaults.purchase_days}
                 onChange={(n) => setEdits((x) => ({ ...x, purchase_days: n }))}
               />
             </div>
-            <p className="mt-1.5 text-xs text-muted">Free coins are given once, after the email is confirmed.</p>
+            <p className="mt-1.5 text-xs text-muted">
+              Free coins are given once, after the email is confirmed (problem-report bonus coins use the free coins&apos;
+              validity; coins you give in Users never expire). Each batch keeps its own expiry, like a data pack: buying
+              more doesn&apos;t change it. 0 days = never expire.
+            </p>
           </div>
         </div>
       )}
@@ -244,7 +249,7 @@ export function AnnouncementCard() {
     try {
       const r = await api.admin.announce({ text, link, subject, days, audience, banner, email });
       toast(
-        [r.banner && "Banner is live", email && `${r.emails} emails ${r.email_configured ? "sending" : "logged (SMTP not set)"}`]
+        [r.banner && "Banner is live", email && `${r.emails} emails ${r.email_configured ? "sending" : "not sent (Brevo not set up)"}`]
           .filter(Boolean)
           .join(" · "),
       );
@@ -336,7 +341,7 @@ export function AuditCard() {
         <p className="text-sm text-muted">Nothing yet.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="rtable w-full min-w-[640px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs text-muted uppercase">
                 <th className="py-2 pr-3 font-medium">When</th>
@@ -349,11 +354,11 @@ export function AuditCard() {
             <tbody>
               {rows.map((a) => (
                 <tr key={a.id} className="border-b border-border last:border-0 align-top">
-                  <td className="py-2 pr-3 text-xs whitespace-nowrap text-muted">{new Date(a.created_at).toLocaleString()}</td>
-                  <td className="py-2 pr-3 text-xs">{a.admin_email}</td>
-                  <td className="py-2 pr-3 font-medium">{a.action.replaceAll("_", " ")}</td>
-                  <td className="py-2 pr-3 text-xs">{a.target_email ?? "—"}</td>
-                  <td className="py-2 text-xs break-all text-muted">{a.detail}</td>
+                  <td data-label="When" className="py-2 pr-3 text-xs whitespace-nowrap text-muted">{new Date(a.created_at).toLocaleString()}</td>
+                  <td data-label="Admin" className="py-2 pr-3 text-xs break-all">{a.admin_email}</td>
+                  <td data-label="Action" className="py-2 pr-3 font-medium">{a.action.replaceAll("_", " ")}</td>
+                  <td data-label="User" className="py-2 pr-3 text-xs break-all">{a.target_email ?? "—"}</td>
+                  <td data-label="Details" className="py-2 text-xs break-all text-muted">{a.detail}</td>
                 </tr>
               ))}
             </tbody>

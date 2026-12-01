@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Info, Loader2, X } from "lucide-react";
+import { CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -13,8 +13,10 @@ import { ReportProblem } from "./ReportProblem";
 type Tone = "success" | "error" | "info";
 interface Toast {
   id: number;
-  tone: "success" | "info";
+  tone: Tone;
   message: string;
+  title?: string;
+  report?: boolean;
   action?: { label: string; href: string };
 }
 
@@ -28,12 +30,23 @@ const SWAL_BTN_SECONDARY =
 let lastUpgradeAt = 0;
 let lastErrorShown: { message: string; at: number } | null = null;
 
+/* Errors are toasts, not popups. The ToastProvider registers itself here; anything raised before it mounts
+   waits in `pendingErrors`. */
+let errorSink: ((message: string, title?: string) => void) | null = null;
+const pendingErrors: { message: string; title?: string }[] = [];
+
 function openSwalError(message: string, title?: string) {
   if (typeof window === "undefined") return;
-  if (Date.now() - lastUpgradeAt < 150) return;
+  if (Date.now() - lastUpgradeAt < 150) return; // the coins popup is already explaining it
   if (lastErrorShown && lastErrorShown.message === message && Date.now() - lastErrorShown.at < 1000) return;
   lastErrorShown = { message, at: Date.now() };
+  if (errorSink) errorSink(message, title);
+  else pendingErrors.push({ message, title });
+}
 
+/** The old blocking error popup. Not used for errors any more (they are toasts); kept for a case that must stop the user. */
+export function swalErrorModal(message: string, title?: string) {
+  if (typeof window === "undefined") return;
   const showReport = isOurProblem(message);
   let footerEl: HTMLDivElement | undefined;
   let footerRoot: Root | null = null;
@@ -158,7 +171,7 @@ export async function swalPrompt({
   return res.isConfirmed && typeof res.value === "string" && res.value.trim() ? res.value.trim() : null;
 }
 
-export async function swalGrantCoins(userName: string): Promise<{ coins: number; days: number; note: string } | null> {
+export async function swalGrantCoins(userName: string): Promise<{ coins: number; note: string } | null> {
   if (typeof window === "undefined") return null;
   const res = await Swal.fire({
     title: `Give coins to ${userName}`,
@@ -166,9 +179,7 @@ export async function swalGrantCoins(userName: string): Promise<{ coins: number;
       '<div class="space-y-3 text-left text-sm">' +
       '<label class="block"><span class="mb-1 block text-xs font-medium">Coins</span>' +
       '<input id="swal-coins-amt" type="number" min="1" value="500" class="applyalter-swal-input m-0 w-full"></label>' +
-      '<label class="block"><span class="mb-1 block text-xs font-medium">Valid for (days)</span>' +
-      '<input id="swal-coins-days" type="number" min="1" value="30" class="applyalter-swal-input m-0 w-full"></label>' +
-      '<label class="block"><span class="mb-1 block text-xs font-medium">Note (shown to user, optional)</span>' +
+            '<label class="block"><span class="mb-1 block text-xs font-medium">Note (shown to user, optional)</span>' +
       '<input id="swal-coins-note" type="text" value="Coins from ApplyAlter" class="applyalter-swal-input m-0 w-full"></label>' +
       "</div>",
     showCancelButton: true,
@@ -187,16 +198,15 @@ export async function swalGrantCoins(userName: string): Promise<{ coins: number;
     },
     preConfirm: () => {
       const coins = Number((document.getElementById("swal-coins-amt") as HTMLInputElement | null)?.value);
-      const days = Number((document.getElementById("swal-coins-days") as HTMLInputElement | null)?.value);
       const note = (document.getElementById("swal-coins-note") as HTMLInputElement | null)?.value ?? "";
-      if (!(coins > 0) || !(days > 0)) {
-        Swal.showValidationMessage("Enter a positive number of coins and days.");
+      if (!(coins > 0)) {
+        Swal.showValidationMessage("Enter a positive number of coins.");
         return false;
       }
-      return { coins, days, note };
+      return { coins, note };
     },
   });
-  return res.isConfirmed && res.value ? (res.value as { coins: number; days: number; note: string }) : null;
+  return res.isConfirmed && res.value ? (res.value as { coins: number; note: string }) : null;
 }
 
 const ToastContext = createContext<(message: string, tone?: Tone) => void>(() => {});
@@ -206,8 +216,9 @@ export function useToast() {
 }
 
 const TOAST_ICONS = {
-  success: <CheckCircle2 className="h-4 w-4 shrink-0 text-accent" />,
-  info: <Info className="h-4 w-4 shrink-0 text-accent" />,
+  success: <CheckCircle2 className="mt-px h-4 w-4 shrink-0 text-accent" />,
+  info: <Info className="mt-px h-4 w-4 shrink-0 text-accent" />,
+  error: <XCircle className="mt-px h-4 w-4 shrink-0 text-red-500" />,
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -223,6 +234,25 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     },
     [dismiss],
   );
+
+  const showError = useCallback(
+    (message: string, title?: string) => {
+      const id = Date.now() + Math.random();
+      const report = isOurProblem(message);
+      // at most 3 errors on screen; a report button needs time to be clicked
+      setToasts((t) => [...t.filter((x) => x.tone !== "error").concat(t.filter((x) => x.tone === "error").slice(-2)), { id, tone: "error", message, title, report }]);
+      setTimeout(() => dismiss(id), report ? 12000 : 6000);
+    },
+    [dismiss],
+  );
+
+  useEffect(() => {
+    errorSink = showError;
+    pendingErrors.splice(0).forEach((e) => showError(e.message, e.title));
+    return () => {
+      if (errorSink === showError) errorSink = null;
+    };
+  }, [showError]);
 
   const push = useCallback(
     (message: string, tone: Tone = "success") => {
@@ -259,16 +289,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={push}>
       {children}
-      <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col items-end gap-2" aria-live="polite">
+      {/* phones: above the bottom tab bar */}
+      <div className="pointer-events-none fixed right-4 bottom-20 left-4 z-[1100] flex flex-col items-end gap-2 sm:left-auto lg:bottom-4" aria-live="polite">
         <BackgroundTasks />
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="toast-in card pointer-events-auto flex max-w-sm items-center gap-3 px-4 py-3 text-sm"
+            role={t.tone === "error" ? "alert" : "status"}
+            className={`toast-in card pointer-events-auto flex w-full max-w-sm items-start gap-3 px-4 py-3 text-sm sm:w-auto sm:min-w-72 ${
+              t.tone === "error" ? "border-red-500/40" : ""
+            }`}
             style={{ boxShadow: "var(--shadow-lg)" }}
           >
             {TOAST_ICONS[t.tone]}
-            <span className="min-w-0 flex-1">{t.message}</span>
+            <div className="min-w-0 flex-1">
+              {t.title && <p className="font-semibold">{t.title}</p>}
+              <p className={t.title ? "mt-0.5 text-muted" : ""}>{t.message}</p>
+              {t.report && <ReportProblem message={t.message} compact />}
+            </div>
             {t.action && (
               <Link
                 href={t.action.href}
@@ -278,7 +316,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 {t.action.label}
               </Link>
             )}
-            {t.action && (
+            {(t.action || t.tone === "error") && (
               <button
                 type="button"
                 onClick={() => dismiss(t.id)}

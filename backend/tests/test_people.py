@@ -78,7 +78,7 @@ def test_people_api_cache_and_limits(client, monkeypatch):  # noqa: F811
     conn.execute("UPDATE coin_lots SET remaining = 0 WHERE user_id = ?", (uid_b,))  # welcome coins used up
     conn.commit()
     assert b.post(f"/api/jobs/{ids['b@x.com']}/people").status_code == 402  # recruiter search costs coins
-    coins.grant(conn, uid_b, coins.rate(conn, "people"), "admin", 30)       # exactly one search
+    coins.grant(conn, uid_b, coins.rate(conn, "people"), "admin")       # exactly one search
     r = b.post(f"/api/jobs/{ids['b@x.com']}/people")
     assert r.status_code == 200, r.text
     res = r.json()["result"]

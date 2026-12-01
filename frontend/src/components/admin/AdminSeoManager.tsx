@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ChevronDown,
   Activity,
   AlertCircle,
   AlertTriangle,
@@ -277,18 +278,37 @@ export function AdminSeoManager() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap gap-1.5 border-b border-border pb-3">
+      {/* phones and tablets: one list to pick from (nine tabs wrapped into five ragged rows) */}
+      <label className="block lg:hidden">
+        <span className="mb-1.5 block text-xs font-medium text-muted">SEO section</span>
+        <span className="relative block">
+          <select
+            value={sub}
+            onChange={(e) => setSub(e.target.value as typeof sub)}
+            className="focus-ring h-12 w-full appearance-none rounded-xl border border-border bg-surface pr-10 pl-4 text-[15px] font-semibold"
+          >
+            {SUB_TABS.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-muted" />
+        </span>
+      </label>
+      {/* wider screens: the tabs in an even grid (3 per row, then 5) instead of a row that wraps unevenly */}
+      <div className="hidden gap-1.5 border-b border-border pb-3 lg:grid lg:grid-cols-3 xl:grid-cols-5">
         {SUB_TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setSub(t.id)}
-            className={`focus-ring inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition sm:text-sm ${
+            className={`focus-ring inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition ${
               sub === t.id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2 hover:text-foreground"
             }`}
           >
-            <t.icon className="h-4 w-4" />
-            {t.label}
+            <t.icon className="h-4 w-4 shrink-0" />
+            <span className="truncate" title={t.label}>{t.label}</span>
           </button>
         ))}
       </div>
@@ -301,14 +321,15 @@ export function AdminSeoManager() {
             <Skeleton className="h-64 !rounded-2xl" />
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 [&>*]:min-w-0">
                 <Metric label="Total public pages" value={dashboard.stats.total_public_pages} sub={`${dashboard.stats.published_pages} published · ${dashboard.stats.draft_pages} drafts`} />
                 <Metric label="Indexable / Sitemap URLs" value={dashboard.stats.sitemap_urls} sub={`${dashboard.stats.indexable_pages} indexable · ${dashboard.stats.noindex_pages} noindex`} />
                 <Metric label="Metadata issues" value={dashboard.stats.missing_seo_titles + dashboard.stats.missing_meta_descriptions + dashboard.stats.duplicate_seo_titles + dashboard.stats.duplicate_descriptions} sub={`${dashboard.stats.duplicate_seo_titles} duplicate titles · ${dashboard.stats.duplicate_descriptions} dup desc`} />
                 <Metric label="Active redirects" value={dashboard.stats.redirects_enabled} sub={`${dashboard.stats.redirects_total} total · ${dashboard.stats.redirects_hits} recorded hits`} />
               </div>
 
-              <div className="grid gap-6 lg:grid-cols-2">
+              {/* min-w-0: a long URL in a list must wrap, not push the card past the screen */}
+              <div className="grid gap-6 lg:grid-cols-2 lg:items-start [&>*]:min-w-0 [&_a]:break-all">
                 <Card>
                   <SectionTitle
                     icon={<AlertTriangle className="h-4 w-4" />}
@@ -945,8 +966,8 @@ function IssueList({ title, items }: { title: string; items: { id: number; slug:
 
 function StatusRow({ label, connected, detail }: { label: string; connected: boolean; detail: string }) {
   return (
-    <div className="flex items-start justify-between gap-3 rounded-xl border border-border bg-surface-2/30 p-3.5">
-      <div>
+    <div className="flex flex-col items-start gap-2 rounded-xl border border-border bg-surface-2/30 p-3.5 sm:flex-row sm:justify-between sm:gap-3">
+      <div className="min-w-0">
         <p className="font-medium">{label}</p>
         <p className="mt-0.5 text-xs text-muted">{detail}</p>
       </div>

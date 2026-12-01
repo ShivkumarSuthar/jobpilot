@@ -107,13 +107,24 @@ export function DailyRunCard({ overview, onRefresh }: { overview: AdminOverview;
           <p className="flex items-center gap-1.5 text-xs text-muted uppercase">
             <Mail className="h-3 w-3" /> Email
           </p>
-          {overview.email_configured ? (
-            <p className="mt-1 font-medium text-neutral-600 dark:text-neutral-400">Sending enabled</p>
-          ) : (
-            <>
-              <p className="mt-1 font-medium text-neutral-600 dark:text-neutral-400">Not set up</p>
-              <p className="text-xs text-muted">Set it up under Admin → Email &amp; site.</p>
-            </>
+          <p className="mt-1 font-medium text-neutral-600 dark:text-neutral-400">
+            Account (Resend):{" "}
+            {overview.email_configured ? `${overview.email.auth.sent_today}${overview.email.auth.limit ? ` / ${overview.email.auth.limit}` : ""} today` : "not set up"}
+          </p>
+          <p className="font-medium text-neutral-600 dark:text-neutral-400">
+            Job emails (Brevo):{" "}
+            {overview.general_email_configured ? `${overview.email.general.sent_today}${overview.email.general.limit ? ` / ${overview.email.general.limit}` : ""} today` : "not set up"}
+          </p>
+          {overview.email.general.queued > 0 && (
+            <p className="text-xs text-muted">{overview.email.general.queued} waiting for the daily limit.</p>
+          )}
+          {overview.email.auth.failed_today + overview.email.general.failed_today > 0 && (
+            <p className="text-xs text-muted">
+              {overview.email.auth.failed_today + overview.email.general.failed_today} failed today (see Email &amp; site).
+            </p>
+          )}
+          {!(overview.email_configured && overview.general_email_configured) && (
+            <p className="text-xs text-muted">Set it up under Admin → Email &amp; site.</p>
           )}
           {overview.unverified_users > 0 && (
             <p className="mt-1 text-xs text-muted">{overview.unverified_users} users haven&apos;t confirmed their email.</p>
@@ -264,7 +275,7 @@ export function PostedJobsCard() {
       {rows && rows.length > 0 && (
         <Card padded={false}>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
+            <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-xs text-muted uppercase">
                   <th className="px-6 py-3 font-medium">Job</th>
@@ -277,7 +288,7 @@ export function PostedJobsCard() {
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id} className={`border-b border-border last:border-0 ${r.removed_at ? "opacity-50" : ""}`}>
-                    <td className="px-6 py-3">
+                    <td className="rt-main px-6 py-3">
                       {r.url ? (
                         <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
                           {r.title}
@@ -290,10 +301,10 @@ export function PostedJobsCard() {
                         {r.location && ` · ${r.location}`} · {new Date(r.created_at).toLocaleDateString()}
                       </div>
                     </td>
-                    <td className="px-3 py-3 text-xs text-muted">{r.audience === "all" ? "Everyone" : "Matching users"}</td>
-                    <td className="px-3 py-3 tabular-nums">{r.delivered}</td>
-                    <td className="px-3 py-3 tabular-nums">{r.applied}</td>
-                    <td className="px-6 py-3 text-right">
+                    <td data-label="For" className="px-3 py-3 text-xs text-muted">{r.audience === "all" ? "Everyone" : "Matching users"}</td>
+                    <td data-label="In lists" className="px-3 py-3 tabular-nums">{r.delivered}</td>
+                    <td data-label="Applied" className="px-3 py-3 tabular-nums">{r.applied}</td>
+                    <td className="rt-actions px-6 py-3 text-right">
                       {r.removed_at ? (
                         <span className="text-xs text-muted">Removed</span>
                       ) : (
@@ -373,7 +384,7 @@ export function SourcesCard() {
         <p className="px-6 pb-6 text-sm text-muted">No searches in the last 7 days.</p>
       ) : data ? (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs text-muted uppercase">
                 <th className="px-6 py-3 font-medium">Source</th>
@@ -388,7 +399,7 @@ export function SourcesCard() {
                 const broken = s.errors_week > 0 && s.jobs_week === 0;
                 return (
                   <tr key={s.source} className="border-b border-border last:border-0">
-                    <td className="px-6 py-3 font-medium">
+                    <td className="rt-main px-6 py-3 font-medium">
                       {SOURCE_LABEL[s.source] ?? s.source}
                       {broken && (
                         <span className="ml-2">
@@ -396,13 +407,13 @@ export function SourcesCard() {
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-3 text-xs text-muted tabular-nums">{s.calls_today} req · {s.jobs_today} jobs</td>
-                    <td className="px-3 py-3 text-xs text-muted tabular-nums">
+                    <td data-label="Today" className="px-3 py-3 text-xs text-muted tabular-nums">{s.calls_today} req · {s.jobs_today} jobs</td>
+                    <td data-label="Last 7 days" className="px-3 py-3 text-xs text-muted tabular-nums">
                       {s.calls_week} req · {s.jobs_week.toLocaleString("en-IN")} jobs
                       {s.skipped_week > 0 && ` · ${s.skipped_week} skipped`}
                     </td>
-                    <td className={`px-3 py-3 tabular-nums ${s.errors_week ? "font-semibold" : "text-muted"}`}>{s.errors_week}</td>
-                    <td className="px-6 py-3 text-xs text-muted">{s.last_jobs_day ?? "none this week"}</td>
+                    <td data-label="Errors (7d)" className={`px-3 py-3 tabular-nums ${s.errors_week ? "font-semibold" : "text-muted"}`}>{s.errors_week}</td>
+                    <td data-label="Last jobs" className="px-6 py-3 text-xs text-muted">{s.last_jobs_day ?? "none this week"}</td>
                   </tr>
                 );
               })}
@@ -438,7 +449,7 @@ export function ReportsCard() {
         <p className="px-6 pb-6 text-sm text-muted">No reports yet.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs text-muted uppercase">
                 <th className="px-6 py-3 font-medium">Job</th>
@@ -451,7 +462,7 @@ export function ReportsCard() {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.job_key} className="border-b border-border last:border-0">
-                  <td className="px-6 py-3">
+                  <td className="rt-main px-6 py-3">
                     {r.url ? (
                       <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
                         {r.title || r.job_key}
@@ -461,10 +472,10 @@ export function ReportsCard() {
                     )}
                     <div className="text-xs text-muted">{r.company || "Unknown company"} · {r.job_key.split(":")[0]}</div>
                   </td>
-                  <td className="px-3 py-3 tabular-nums">{r.scam}</td>
-                  <td className="px-3 py-3 tabular-nums">{r.not_hiring}</td>
-                  <td className="px-3 py-3 tabular-nums">{r.closed}</td>
-                  <td className="px-6 py-3 text-xs text-muted">{new Date(r.last_at).toLocaleString()}</td>
+                  <td data-label="Scam" className="px-3 py-3 tabular-nums">{r.scam}</td>
+                  <td data-label="Not hiring" className="px-3 py-3 tabular-nums">{r.not_hiring}</td>
+                  <td data-label="Closed" className="px-3 py-3 tabular-nums">{r.closed}</td>
+                  <td data-label="Last report" className="px-6 py-3 text-xs text-muted">{new Date(r.last_at).toLocaleString()}</td>
                 </tr>
               ))}
             </tbody>

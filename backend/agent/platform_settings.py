@@ -31,7 +31,7 @@ DEFAULTS: dict = {
     "min_skill_matches": 2,           # skills a job must share with the user's list before AI looks at it
     "show_min_score": 60,             # jobs scoring below this are hidden from matches and digests
     "max_description_chars": 5000,    # job text sent to the AI is cut to this length
-    "require_email_verification": True,  # unverified users can't use platform AI (needs SMTP)
+    "require_email_verification": True,  # unverified users can't use platform AI (needs Resend)
     "auto_run_enabled": True,         # daily automatic job search for every active user
     "auto_run_hour": 6,               # India time (IST), 0-23
     "auto_run_parallel": 2,           # users searched at the same time in the daily pass (more = more RAM)
@@ -58,7 +58,15 @@ DEFAULTS: dict = {
     "smtp_host": "",
     "smtp_port": 587,                  # 587 = STARTTLS, 465 = SSL
     "smtp_user": "",
-    "smtp_from": "",                   # e.g. ApplyAlter <no-reply@yourdomain.com>
+    "smtp_from": "",                   # older single sender, used when a channel below has none of its own
+    # Two email channels (agent/mailer.py): AUTH = Resend, no-reply; GENERAL = Brevo, replies go to support.
+    "auth_from_email": "",             # e.g. no-reply@applyalter.in (verified in Resend)
+    "auth_from_name": "",              # empty = ApplyAlter
+    "general_from_email": "",          # e.g. hello@applyalter.in (verified in Brevo)
+    "general_from_name": "",           # empty = ApplyAlter
+    "support_reply_to": "",            # inbox that gets replies to general emails; empty = the general sender
+    "auth_daily_limit": 100,           # Resend emails per day (free plan: 100); counted and warned, never held back
+    "general_daily_limit": 300,        # Brevo emails per day (free plan: 300); the rest wait in the queue. 0 = none
     "app_url": "",                     # public address of the web app, used in email links
     "inbound_email_domain": "",        # job-alert forwarding: alerts+<token>@this domain
 }
@@ -69,7 +77,8 @@ LIMITS = {"default_run_limit": (0, 100), "default_kit_limit": (0, 100), "max_job
           "jsearch_monthly_limit": (0, 1_000_000), "adzuna_daily_limit": (0, 1_000_000),
           "pro_price_inr": (1, 100_000), "pro_days": (1, 365), "pro_run_limit": (0, 100), "pro_kit_limit": (0, 200),
           "pro_people_limit": (0, 500), "refund_days": (0, 30),
-          "platform_daily_budget_usd": (0, 100_000), "smtp_port": (1, 65535)}
+          "platform_daily_budget_usd": (0, 100_000), "smtp_port": (1, 65535),
+          "auth_daily_limit": (0, 10_000_000), "general_daily_limit": (0, 10_000_000)}
 # Admin-only AI cost settings, copied into every user's cfg["ai"] (see apply_ai_settings).
 AI_COST_FIELDS = ("max_jobs_to_score_per_run", "min_skill_matches", "show_min_score", "max_description_chars")
 
@@ -99,7 +108,8 @@ KEY_ENV = {
     "razorpay_key_secret": "PLATFORM_RAZORPAY_KEY_SECRET",
     "razorpay_webhook_secret": "RAZORPAY_WEBHOOK_SECRET",   # the secret typed when adding the Razorpay webhook
     "smtp_password": "SMTP_PASSWORD",                       # outgoing email
-    "brevo_api_key": "BREVO_API_KEY",                       # outgoing email via Brevo HTTPS API
+    "resend_api_key": "RESEND_API_KEY",                     # auth emails (confirm, reset) via Resend HTTPS API
+    "brevo_api_key": "BREVO_API_KEY",                       # general emails (digests, announcements) via Brevo
     "inbound_email_secret": "INBOUND_EMAIL_SECRET",         # job-alert forwarding webhook
     # "Continue with Google / GitHub / LinkedIn" (agent/oauth.py); a button shows once both of its keys are set
     "google_client_id": "GOOGLE_CLIENT_ID",
@@ -151,6 +161,14 @@ def save_settings(conn, patch: dict) -> dict:
         raise SettingsError("'operator_phone' must be a phone number")
     for k in ("smtp_host", "smtp_user", "smtp_from", "app_url", "inbound_email_domain"):
         new[k] = str(new.get(k) or "").strip()[:300]
+    for k in ("auth_from_email", "general_from_email", "support_reply_to"):
+        new[k] = str(new.get(k) or "").strip().lower()[:200]
+        if new[k] and not re.fullmatch(r"[^@\s<>\",]+@[^@\s<>\",]+\.[a-z]{2,}", new[k]):
+            raise SettingsError(f"'{k}' must be an email address")
+    for k in ("auth_from_name", "general_from_name"):
+        new[k] = " ".join(str(new.get(k) or "").split())[:80]  # no line breaks: it goes into an email header
+        if re.search(r"[<>\"@]", new[k]):
+            raise SettingsError(f"'{k}' must be a plain name, like ApplyAlter")
     new["app_url"] = new["app_url"].rstrip("/")
     if new["app_url"] and not re.fullmatch(r"https?://[^\s/]+(:\d+)?(/[^\s]*)?", new["app_url"]):
         raise SettingsError("'app_url' must look like https://yourdomain.com")

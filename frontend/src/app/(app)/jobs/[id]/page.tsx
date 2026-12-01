@@ -7,6 +7,7 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
   CircleHelp,
   CircleSlash,
   Copy,
@@ -41,7 +42,6 @@ import {
   ScoreRing,
   SectionTitle,
   Skeleton,
-  StatusBadge,
 } from "@/components/ui";
 import { api, COINS_EVENT } from "@/lib/api";
 import { useTask } from "@/lib/tasks";
@@ -221,7 +221,8 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
 
       {/* header */}
       <Card>
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+        {/* side by side only when there is room (lg); on tablets the buttons squeezed the title into a narrow strip */}
+        <div className="flex flex-col gap-5 sm:flex-row sm:flex-wrap sm:items-start xl:flex-nowrap">
           <CompanyAvatar name={job.company} size={64} />
           <div className="min-w-0 flex-1">
             <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{job.title}</h1>
@@ -240,13 +241,13 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               <TrustBadge job={job} full />
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center xl:w-auto [&>*:only-child]:col-span-2">
             {job.status !== "applied" && (
               <Button variant="secondary" size="lg" onClick={() => changeStatus("applied")}>
                 <CheckCircle2 className="h-4 w-4" /> Mark applied
               </Button>
             )}
-            <a href={job.url} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "lg")}>
+            <a href={job.url} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "lg", "px-3 sm:px-6")}>
               Apply now <ArrowUpRight className="h-4 w-4" />
             </a>
           </div>
@@ -269,15 +270,18 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
 
       <ErrorBox message={error} />
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
-        {/* the match score first on phones (on desktop it is in the sidebar) */}
-        <div className="lg:hidden">
+      {/* two columns only from xl: next to the 256px app sidebar a 320px column left the job too little room.
+          items-start: a short tab no longer stretches to the side column's height (a big empty card). */}
+      <div className="grid gap-6 xl:grid-cols-[1fr_320px] xl:items-start">
+        {/* the match score first on phones and tablets (on wide screens it is in the side column) */}
+        <div className="xl:hidden">
           <SafeSection name="Match score"><ScoreCard job={job} onScored={setJob} /></SafeSection>
         </div>
         {/* main */}
         <Card padded={false} className="overflow-hidden">
           <div className="flex items-center justify-between gap-3 border-b border-border px-3 sm:px-4">
-            <div className="-mb-px flex overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {/* phones: every tab visible in a grid (a sideways scroll hid Cover letter and Interview prep) */}
+            <div className="-mb-px grid flex-1 auto-cols-fr grid-flow-col sm:flex sm:flex-none sm:overflow-x-auto sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:hidden">
               <TabButton active={tab === "overview"} onClick={() => setTab("overview")}>
                 <FileText className="h-4 w-4" /> Overview
               </TabButton>
@@ -290,11 +294,13 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 {job.hr_email && <span className="h-1.5 w-1.5 rounded-full bg-foreground" title="Ready" />}
               </TabButton>
               <TabButton active={tab === "cover"} onClick={() => setTab("cover")}>
-                <ScrollText className="h-4 w-4" /> Cover letter
+                <ScrollText className="h-4 w-4" /> <span className="sm:hidden">Letter</span>
+                <span className="hidden sm:inline">Cover letter</span>
                 {job.cover_letter && <span className="h-1.5 w-1.5 rounded-full bg-foreground" title="Ready" />}
               </TabButton>
               <TabButton active={tab === "interview"} onClick={() => setTab("interview")}>
-                <MessagesSquare className="h-4 w-4" /> Interview prep
+                <MessagesSquare className="h-4 w-4" /> <span className="sm:hidden">Interview</span>
+                <span className="hidden sm:inline">Interview prep</span>
                 {job.interview_prep && <span className="h-1.5 w-1.5 rounded-full bg-foreground" title="Saved" />}
               </TabButton>
               {/* Older jobs may still have an all-in-one "kit" from before it was split into the documents above. */}
@@ -324,7 +330,8 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                     </p>
                     <CoinHint />
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  {/* phones: one full-width button per row instead of three ragged widths */}
+                  <div className="grid gap-2 sm:flex sm:flex-wrap">
                     {(!job.tailored_resume || !job.hr_email) && (
                       <Button
                         variant="primary"
@@ -433,21 +440,27 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
 
         {/* sidebar */}
         <aside className="space-y-6">
-          <div className="hidden lg:block">
+          <div className="hidden xl:block">
             <SafeSection name="Match score"><ScoreCard job={job} onScored={setJob} /></SafeSection>
           </div>
 
-          <Card>
-            <SectionTitle>Is this hiring real?</SectionTitle>
-            <SafeSection name="Scam check"><TrustPanel job={job} onChange={setJob} /></SafeSection>
-          </Card>
+          {/* the header already shows the trust badge (and a banner for scam/ghost): details and "report" fold away */}
+          <details className="card group px-5 py-4" open={job.trust?.level === "scam" || job.trust?.level === "ghost" || job.trust?.level === "caution"}>
+            <summary className="flex cursor-pointer list-none items-center justify-between text-[15px] font-semibold">
+              Is this hiring real?
+              <ChevronDown className="h-4 w-4 text-muted transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="mt-3">
+              <SafeSection name="Scam check"><TrustPanel job={job} onChange={setJob} /></SafeSection>
+            </div>
+          </details>
 
           <SafeSection name="Applications sent" quiet>
             <ApplicationsSent jobId={job.id} status={job.status} />
           </SafeSection>
 
           <Card>
-            <SectionTitle aside={<StatusBadge status={job.status} />}>Application status</SectionTitle>
+            <SectionTitle>Application status</SectionTitle>
             <select
               value={job.status}
               onChange={(e) => changeStatus(e.target.value as JobStatus)}
@@ -481,9 +494,10 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                       addNote();
                     }
                   }}
-                  placeholder="Add a quick note (e.g. referral, HR call)"
+                  placeholder="Add a note (referral, HR call...)"
+                  title="Add a quick note (e.g. referral, HR call)"
                   maxLength={500}
-                  className="focus-ring h-9 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-xs"
+                  className="focus-ring h-10 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-sm sm:h-8 sm:text-xs"
                 />
                 <Button size="sm" variant="secondary" loading={savingNote} disabled={!noteInput.trim()} onClick={addNote}>
                   Save
@@ -842,7 +856,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   return (
     <button
       onClick={onClick}
-      className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 whitespace-nowrap py-4 text-sm font-medium transition ${
+      className={`-mb-px flex shrink-0 flex-col items-center justify-center gap-1 border-b-2 px-1 py-2.5 text-center text-xs font-medium transition sm:flex-row sm:gap-1.5 sm:px-2.5 sm:py-4 sm:text-sm sm:whitespace-nowrap ${
         active ? "border-accent text-foreground" : "border-transparent text-muted hover:text-foreground"
       }`}
     >
@@ -889,7 +903,7 @@ function DetailSkeleton() {
           <Skeleton className="h-4 w-2/3" />
         </div>
       </div>
-      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+      <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
         <Skeleton className="h-80 !rounded-2xl" />
         <Skeleton className="h-80 !rounded-2xl" />
       </div>

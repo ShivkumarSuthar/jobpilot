@@ -6,7 +6,7 @@ import json
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
-from . import account, billing, coins, funnel, platform_settings
+from . import account, billing, coins, funnel, mailer, platform_settings
 from .deps import current_user, get_conn
 
 router = APIRouter()
@@ -33,6 +33,7 @@ def legal_info(conn=Depends(get_conn)):
         "contact_email": st.get("contact_email") or "",
         "operator_address": st.get("operator_address") or "",
         "operator_phone": st.get("operator_phone") or "",
+        "contact_form": mailer.general_configured() and bool(mailer.support_inbox()),
         "billing": {
             "enabled": billing.enabled(st, platform_settings.keys(conn)),
             "packs": [{"code": k.code, "name": k.name, "price_inr": k.price_inr, "coins": k.coins}
@@ -40,8 +41,8 @@ def legal_info(conn=Depends(get_conn)):
             "rates": cfg["rates"],
             "labels": {k: coins.LABELS[k] for k in cfg["rates"]},
             "signup_coins": cfg["signup_coins"],
-            "signup_days": cfg["signup_days"],
-            "purchase_days": cfg["purchase_days"],
+            "signup_days": cfg["signup_days"],      # 0 = never expire
+            "purchase_days": cfg["purchase_days"],  # 0 = never expire
             "refund_hours": coins.REFUND_HOURS,
             "refund_max_use_pct": int(coins.REFUND_MAX_USE * 100),
         },

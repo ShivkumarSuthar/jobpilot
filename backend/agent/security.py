@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -37,6 +38,15 @@ def _server_secret() -> bytes:
 def _derive(purpose: str) -> bytes:
     """Separate keys for signing and encryption, both derived from one server secret."""
     return hashlib.sha256(purpose.encode() + b":" + _server_secret()).digest()
+
+
+def unsubscribe_token(user_id: int) -> str:
+    """Signs one-click unsubscribe links (agent/mailer.py): only the server can make one for a user."""
+    return hmac.new(_derive("unsubscribe"), str(int(user_id)).encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def check_unsubscribe(user_id: int, token: str) -> bool:
+    return hmac.compare_digest(unsubscribe_token(user_id), (token or "")[:64])
 
 
 # ------------------------------------------------------------------ passwords

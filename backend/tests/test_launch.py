@@ -117,7 +117,7 @@ def test_setup_warnings_for_public_paid_site(env, monkeypatch):
     give_platform_ai(conn)
     platform_settings.save_settings(conn, {"billing_enabled": True, "platform_daily_budget_usd": 0})
     warnings = " ".join(admin.get("/api/admin/overview").json()["setup_warnings"])
-    for expected in ("SMTP", "daily AI budget", "webhook secret", "phone"):
+    for expected in ("Account emails (Resend)", "General emails (Brevo)", "daily AI budget", "webhook secret", "phone"):
         assert expected in warnings
 
 

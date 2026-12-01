@@ -1,0 +1,93 @@
+"use client";
+
+import { CheckCircle2, Loader2, MailX, XCircle } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { AuthShell } from "@/components/AuthForm";
+import { Button, buttonClass } from "@/components/ui";
+import { api } from "@/lib/api";
+
+export default function UnsubscribePage() {
+  return (
+    <Suspense>
+      <Unsubscribe />
+    </Suspense>
+  );
+}
+
+type State =
+  | { kind: "loading" }
+  | { kind: "ask"; email: string }
+  | { kind: "done"; email: string }
+  | { kind: "error"; text: string };
+
+/* The link in job emails and announcements. Opening it changes nothing (mail scanners open links too): the
+   person presses the button. Mail apps' own "Unsubscribe" button posts to the API directly (one click). */
+function Unsubscribe() {
+  const params = useSearchParams();
+  const u = params.get("u") ?? "";
+  const t = params.get("t") ?? "";
+  const [state, setState] = useState<State>({ kind: "loading" });
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!u || !t) {
+      setState({ kind: "error", text: "This link is incomplete. Open the full link from the email." });
+      return;
+    }
+    api
+      .unsubscribeCheck(u, t)
+      .then((r) => setState(r.subscribed ? { kind: "ask", email: r.email } : { kind: "done", email: r.email }))
+      .catch((e) => setState({ kind: "error", text: e instanceof Error ? e.message : "This link is not valid." }));
+  }, [u, t]);
+
+  async function confirm() {
+    setBusy(true);
+    try {
+      const r = await api.unsubscribe(u, t);
+      setState({ kind: "done", email: r.email });
+    } catch (e) {
+      setState({ kind: "error", text: e instanceof Error ? e.message : "Couldn't unsubscribe. Try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthShell title="Email preferences">
+      <div className="flex items-start gap-3 rounded-xl border border-border p-4 text-sm">
+        {state.kind === "loading" && <Loader2 className="h-5 w-5 shrink-0 animate-spin text-accent" />}
+        {state.kind === "ask" && <MailX className="h-5 w-5 shrink-0 text-neutral-500" />}
+        {state.kind === "done" && <CheckCircle2 className="h-5 w-5 shrink-0 text-neutral-500" />}
+        {state.kind === "error" && <XCircle className="h-5 w-5 shrink-0 text-neutral-500" />}
+        <span>
+          {state.kind === "loading" && "Checking your link..."}
+          {state.kind === "ask" && (
+            <>
+              Stop daily job emails and announcements to <b>{state.email}</b>? Account emails (password resets, email
+              confirmation) still arrive.
+            </>
+          )}
+          {state.kind === "done" && (
+            <>
+              <b>{state.email}</b> won&apos;t get job emails or announcements any more. Turn them back on any time in
+              Settings → Daily search.
+            </>
+          )}
+          {state.kind === "error" && state.text}
+        </span>
+      </div>
+      {state.kind === "ask" && (
+        <Button variant="primary" size="lg" className="mt-6 w-full" onClick={confirm} loading={busy}>
+          Unsubscribe
+        </Button>
+      )}
+      {(state.kind === "done" || state.kind === "error") && (
+        <Link href="/settings" className={buttonClass("secondary", "lg", "mt-6 w-full")}>
+          Open Settings
+        </Link>
+      )}
+    </AuthShell>
+  );
+}

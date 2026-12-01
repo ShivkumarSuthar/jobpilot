@@ -39,7 +39,9 @@ def test_unexpected_error_is_recorded_grouped_and_scrubbed(env, monkeypatch):
 
 
 def alerts():
-    return [m for m in mailer.OUTBOX if m["Subject"].startswith("[ApplyAlter")]
+    out = [m for m in mailer.OUTBOX if m["Subject"].startswith("[ApplyAlter")]
+    assert all(m.channel == mailer.AUTH for m in out)  # system alerts go on the no-reply channel
+    return out
 
 
 def test_admin_emailed_at_once_with_full_log_then_daily(env, monkeypatch):

@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { JetBrains_Mono, Space_Grotesk } from "next/font/google";
 import { AnalyticsScripts } from "@/components/AnalyticsScripts";
 import { CookieConsent } from "@/components/CookieConsent";
 import { ToastProvider } from "@/components/Toast";
@@ -7,7 +7,7 @@ import { fetchPublicBootstrap, serializeJsonLd } from "@/lib/seo";
 import { SITE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
-const plusJakarta = Plus_Jakarta_Sans({
+const spaceGrotesk = Space_Grotesk({
   variable: "--font-sans-loaded",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
@@ -79,8 +79,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export const viewport: Viewport = {
   colorScheme: "light dark",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f3f6f4" },
-    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
+    { media: "(prefers-color-scheme: light)", color: "#f4f4f5" },
+    { media: "(prefers-color-scheme: dark)", color: "#0f1015" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -112,7 +112,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
 
   return (
     <html lang={g?.default_language?.split("-")[0] || "en"}>
-      <body className={`${plusJakarta.variable} ${jetBrainsMono.variable}`}>
+      <body className={`${spaceGrotesk.variable} ${jetBrainsMono.variable}`}>
         <script
           dangerouslySetInnerHTML={{
             __html: `try{var m=localStorage.getItem("color-scheme");if(m==="light"||m==="dark"){var e=document.querySelector('meta[name="color-scheme"]');if(e)e.content=m}}catch{}`,

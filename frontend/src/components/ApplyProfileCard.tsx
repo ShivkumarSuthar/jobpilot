@@ -1,12 +1,13 @@
 "use client";
 
+import { Accordion } from "./Accordion";
 import { Check, ClipboardList, Puzzle, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import type { ApplyProfile, ApplyProfileResponse } from "@/lib/types";
 import { useToast } from "./Toast";
-import { Button, Card, ErrorBox, Skeleton } from "./ui";
+import { Button, ErrorBox, Skeleton } from "./ui";
 
 /* The Apply profile: what the ApplyAlter extension fills into job application forms (Greenhouse, Lever, Ashby,
    Recruitee and most career pages), next to the resume it attaches. Free. Personal questions (gender, category,
@@ -102,19 +103,13 @@ export function ApplyProfileCard() {
   const missing = (d.essential || []).filter((k) => p[k] === "" || p[k] === null);
 
   return (
-    <Card>
-      <div id="apply" className="mb-5 flex scroll-mt-24 items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
-          <ClipboardList className="h-[18px] w-[18px]" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-semibold">Apply profile</h2>
-          <p className="text-sm text-muted">
-            The ApplyAlter extension fills these into job application forms and attaches your resume, so you only check
-            and submit. Free. Never sent anywhere except the form you fill.
-          </p>
-        </div>
-      </div>
+    <Accordion
+      id="apply-profile"
+      defaultOpen
+      icon={<ClipboardList />}
+      title="Apply profile"
+      desc="What the browser extension fills into application forms"
+    >
 
       {!d.saved && (
         <div className="mb-5 rounded-xl border border-accent/30 bg-accent-soft/60 p-3.5 text-sm">
@@ -174,7 +169,7 @@ export function ApplyProfileCard() {
           <Puzzle className="h-4 w-4" /> Get the extension
         </Link>
       </div>
-    </Card>
+    </Accordion>
   );
 }
 

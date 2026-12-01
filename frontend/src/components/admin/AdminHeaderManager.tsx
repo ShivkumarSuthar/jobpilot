@@ -375,7 +375,8 @@ export function AdminHeaderManager() {
                   ) : (
                     <div className="divide-y divide-border rounded-xl border border-border bg-surface">
                       {groupItems.map((item, idx) => (
-                        <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
+                        // phones: link details across the full width, the controls on their own row under them
+                        <div key={item.id} className="flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className={`text-sm font-medium ${item.visible ? "" : "text-muted line-through"}`}>
@@ -402,13 +403,13 @@ export function AdminHeaderManager() {
                             </div>
                             {item.subtitle && <p className="mt-0.5 text-xs text-muted">{item.subtitle}</p>}
                           </div>
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1 sm:shrink-0">
                             <button
                               type="button"
                               onClick={() => swapOrder(groupItems, idx, -1)}
                               disabled={idx === 0}
                               title="Move up"
-                              className="focus-ring rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground disabled:opacity-30"
+                              className="focus-ring flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground disabled:opacity-30 sm:h-8 sm:w-8"
                             >
                               <ArrowUp className="h-3.5 w-3.5" />
                             </button>
@@ -417,7 +418,7 @@ export function AdminHeaderManager() {
                               onClick={() => swapOrder(groupItems, idx, 1)}
                               disabled={idx === groupItems.length - 1}
                               title="Move down"
-                              className="focus-ring rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground disabled:opacity-30"
+                              className="focus-ring flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground disabled:opacity-30 sm:h-8 sm:w-8"
                             >
                               <ArrowDown className="h-3.5 w-3.5" />
                             </button>
@@ -425,7 +426,7 @@ export function AdminHeaderManager() {
                               type="button"
                               onClick={() => toggleVisible(item)}
                               title={item.visible ? "Hide from header" : "Show in header"}
-                              className="focus-ring rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
+                              className="focus-ring flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground sm:h-8 sm:w-8"
                             >
                               {item.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                             </button>
@@ -434,7 +435,7 @@ export function AdminHeaderManager() {
                               type="button"
                               onClick={() => removeItem(item)}
                               title="Remove link"
-                              className="focus-ring rounded-lg p-1.5 text-muted hover:bg-red-500/10 hover:text-red-500"
+                              className="focus-ring flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-red-500/10 hover:text-red-500 sm:h-8 sm:w-8"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>

@@ -87,11 +87,12 @@ VERIFY_FIRST_MSG = "Confirm your email first: open the link we sent you (check s
 def gate(conn, user) -> str | None:
     """What a user must do before using the app: 'verify_email', or None = nothing (coins replaced plans, so
     there is no plan to choose).
-    Admins are never stopped. Email is only required when it can actually be sent (SMTP set up)."""
+    Admins are never stopped. Email is only required when it can actually be sent (the account channel, Resend,
+    is set up)."""
     if user["role"] == "admin":
         return None
     plat = platform_settings.settings(conn)
-    if plat["require_email_verification"] and not user["email_verified"] and mailer.is_configured():
+    if plat["require_email_verification"] and not user["email_verified"] and mailer.auth_configured():
         return "verify_email"
     return None
 
@@ -116,7 +117,7 @@ def login(conn, email: str, password: str) -> int:
     # An address added to ADMIN_EMAILS after signup becomes admin at its next login, once the email is verified
     # (so nobody can claim it by signing up with the owner's address first). Without email set up (a local
     # install), verifying is impossible and the server owner's setting is trusted.
-    verified = user["email_verified"] or not mailer.is_configured()
+    verified = user["email_verified"] or not mailer.auth_configured()
     if user["role"] != "admin" and verified and user["email"] in admin_emails():
         conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (user["id"],))
         conn.commit()
@@ -216,10 +217,10 @@ def context(conn, user_id: int) -> UserContext:
         platform=plat,
         platform_keys=platform_settings.keys(conn),
         email_verified=bool(u["email_verified"]) if u else False,
-        # Locally without SMTP nobody could ever verify, so it's skipped there. On a public site it stays on
-        # even without SMTP: unverified accounts then simply don't get the platform's AI.
+        # Locally without auth email (Resend) nobody could ever verify, so it's skipped there. On a public site it stays on
+        # even without it: unverified accounts then simply don't get the platform's AI.
         verification_required=bool(plat["require_email_verification"])
-        and (mailer.is_configured() or mailer.is_public_deployment()),
+        and (mailer.auth_configured() or mailer.is_public_deployment()),
         platform_spent_today=db.platform_cost_since(conn, db.today()),
         act_as_user=bool(u["act_as_user"]) if u else False,
     )
@@ -240,7 +241,7 @@ def request_password_reset(conn, email: str) -> None:
         return
     token = _issue_token(conn, user["id"], "reset", RESET_HOURS)
     link = f"{mailer.app_url()}/reset-password?token={token}"
-    mailer.send(user["email"], "Reset your ApplyAlter password", f"""Hi {user['name']},
+    mailer.send_auth_email(user["email"], "Reset your ApplyAlter password", f"""Hi {user['name']},
 
 Someone (hopefully you) asked to reset your ApplyAlter password. Open this link to choose a new one:
 
@@ -248,7 +249,7 @@ Someone (hopefully you) asked to reset your ApplyAlter password. Open this link 
 
 The link works once and expires in {RESET_HOURS} hour. If you didn't ask for this, ignore this email;
 your password stays the same.
-""")
+""", kind="reset", button=("Choose a new password", link))
 
 
 def reset_password(conn, token: str, new_password: str) -> int:
@@ -290,14 +291,14 @@ def send_verification(conn, user_id: int) -> None:
         return
     token = _issue_token(conn, user_id, "verify", VERIFY_HOURS)
     link = f"{mailer.app_url()}/verify-email?token={token}"
-    mailer.send(user["email"], "Confirm your email for ApplyAlter", f"""Hi {user['name']},
+    mailer.send_auth_email(user["email"], "Confirm your email for ApplyAlter", f"""Hi {user['name']},
 
 Welcome to ApplyAlter! Please confirm your email address:
 
 {link}
 
 The link expires in {VERIFY_HOURS} hours.
-""")
+""", kind="verify", button=("Confirm my email", link))
 
 
 def verify_email(conn, token: str) -> int:

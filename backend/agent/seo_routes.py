@@ -256,8 +256,14 @@ def public_list_blog_posts(
     category: str = Query("", max_length=80),
     q: str = Query("", max_length=120),
     limit: int = Query(50, ge=1, le=100),
+    page: int | None = Query(None, ge=1, le=10_000),
+    per_page: int = Query(6, ge=1, le=48),
+    sort: str = Query("latest", pattern="^(latest|oldest)$"),
     conn=Depends(get_conn),
 ):
+    if page is not None:  # /blog and the landing page: one page, topic filter, newest or oldest first
+        out = cms_blog.public_page(conn, category=category, post_type=post_type, sort=sort, page=page, per_page=per_page)
+        return {**out, "categories": out["topics"], "global": cms_seo.get_public_bootstrap(conn)["global"]}
     posts = cms_blog.list_posts(conn, public_only=True, post_type=post_type, category=category, query=q, limit=limit)
     return {
         "posts": posts,

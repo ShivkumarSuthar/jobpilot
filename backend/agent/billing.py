@@ -101,7 +101,7 @@ def _grant(conn, row) -> None:
     pack = coins.config(conn)["packs"].get(row["item"] or "")
     n = row["coins"] or (pack.coins if pack else 0)
     if n:
-        coins.grant(conn, row["user_id"], n, "purchase", coins.config(conn)["purchase_days"],
+        coins.grant(conn, row["user_id"], n, "purchase", days=coins.config(conn)["purchase_days"],
                     order_id=row["order_id"], note=f"{n} coins (₹{round(row['amount_paise'] / 100)})")
 
 

@@ -158,6 +158,37 @@ export async function fetchPublicBlogPosts(params?: {
   }
 }
 
+export interface PublicBlogPage {
+  posts: CmsPost[];
+  total: number;
+  page: number;
+  pages: number;
+  per_page: number;
+  topics: string[];
+}
+
+/** One page of live posts: optional topic, newest or oldest first. Used by /blog and the landing page. */
+export async function fetchPublicBlogPage(params: {
+  topic?: string;
+  sort?: "latest" | "oldest";
+  page?: number;
+  perPage?: number;
+}): Promise<PublicBlogPage | null> {
+  try {
+    const qs = new URLSearchParams({
+      page: String(params.page ?? 1),
+      per_page: String(params.perPage ?? 6),
+      sort: params.sort ?? "latest",
+    });
+    if (params.topic) qs.set("category", params.topic);
+    const res = await fetch(`${BACKEND_URL}/api/public/blog/posts?${qs}`, { cache: "no-store", signal: AbortSignal.timeout(2500) });
+    if (!res.ok) return null;
+    return (await res.json()) as PublicBlogPage;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchPublicBlogPost(
   slug: string,
 ): Promise<{ post: CmsPost; related: CmsPost[]; global: PublicBootstrap["global"] } | null> {

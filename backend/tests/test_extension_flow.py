@@ -106,7 +106,7 @@ def test_new_user_gets_welcome_coins_and_runs_out(env):
 def test_every_action_costs_its_coins(env):
     c = env.c
     conn = db.connect()
-    coins.grant(conn, env.uid, 1000, "purchase", 365)
+    coins.grant(conn, env.uid, 1000, "purchase")
     start = coins.balance(conn, env.uid)
     j = save(c, 1)["job"]["id"]
     for path in ("resume", "email", "cover-letter", "interview-prep"):

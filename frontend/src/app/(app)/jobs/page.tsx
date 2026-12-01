@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Briefcase, CheckCircle2, Globe, Inbox, LayoutGrid, List, Plus, Search, XCircle } from "lucide-react";
+import { Bookmark, Briefcase, CheckCircle2, Inbox, LayoutGrid, List, Plus, Search, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AddJob } from "@/components/AddJob";
@@ -70,7 +70,9 @@ export default function JobsPage() {
 
   useEffect(() => setShown(PAGE), [filter, minScore, query, hideScam, onlyRemote, onlyFresh, onlyToday, sortBy]);
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("add")) setAdding(true);
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("add")) setAdding(true);
+    if (q.get("today")) setOnlyToday(true); // "See all" from the dashboard's Today's jobs
   }, []);
 
   useEffect(() => {
@@ -159,69 +161,71 @@ export default function JobsPage() {
             <Link href="/portals#alerts" className={buttonClass("secondary", "sm")}>
               <Inbox className="h-4 w-4" /> Import alerts
             </Link>
-            <Link href="/portals" className={buttonClass("secondary", "sm")}>
-              <Globe className="h-4 w-4" /> Job portals
-            </Link>
           </div>
         }
       />
       {adding && <AddJob onClose={() => setAdding(false)} />}
 
       <div className="card flex flex-col gap-4 p-4 sm:p-5">
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search title, company or location"
-              className="focus-ring h-10 w-full rounded-xl border border-border bg-background pr-3 pl-10 text-sm"
-            />
+        {/* phones: search and the view switch on one row, score and sort side by side (equal width) below */}
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:gap-3">
+          <div className="col-span-2 flex min-w-0 flex-1 gap-2 sm:gap-3">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search jobs"
+                title="Search title, company or location"
+                aria-label="Search title, company or location"
+                className="focus-ring h-10 w-full rounded-xl border border-border bg-background pr-3 pl-10 text-sm"
+              />
+            </div>
+            <div className="flex h-10 shrink-0 items-center rounded-xl border border-border bg-background p-1">
+              <button
+                type="button"
+                onClick={() => setCompact(false)}
+                title="Card view"
+                aria-label="Card view"
+                className={`rounded-lg p-1.5 transition ${!compact ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCompact(true)}
+                title="Compact list view"
+                aria-label="Compact list view"
+                className={`rounded-lg p-1.5 transition ${compact ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
+              >
+                <List className="h-4 w-4" />
+              </button>
+            </div>
           </div>
           <select
             value={minScore}
             onChange={(e) => setMinScore(Number(e.target.value))}
-            className="focus-ring h-10 rounded-xl border border-border bg-background px-3 text-sm"
+            className="focus-ring h-10 min-w-0 rounded-xl border border-border bg-background px-2 text-sm sm:px-3"
             aria-label="Minimum AI match score"
           >
             {[0, 40, 60, 75, 85].map((n) => (
               <option key={n} value={n}>
-                {n === 0 ? "Any AI score" : `AI score ${n}+`}
+                {n === 0 ? "Any AI score" : `Score ${n}+`}
               </option>
             ))}
           </select>
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as SortBy)}
-            className="focus-ring h-10 rounded-xl border border-border bg-background px-3 text-sm"
+            className="focus-ring h-10 min-w-0 rounded-xl border border-border bg-background px-2 text-sm sm:px-3"
             aria-label="Sort jobs"
           >
-            <option value="match">Sort: Best match</option>
-            <option value="newest">Sort: Newest posted</option>
-            <option value="oldest">Sort: Oldest posted</option>
-            <option value="score">Sort: AI match score</option>
-            <option value="company">Sort: Company A–Z</option>
+            <option value="match">Best match</option>
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="score">Top AI score</option>
+            <option value="company">Company A–Z</option>
           </select>
-          <div className="flex h-10 shrink-0 items-center rounded-xl border border-border bg-background p-1">
-            <button
-              type="button"
-              onClick={() => setCompact(false)}
-              title="Card view"
-              aria-label="Card view"
-              className={`rounded-lg p-1.5 transition ${!compact ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
-            >
-              <LayoutGrid className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setCompact(true)}
-              title="Compact list view"
-              aria-label="Compact list view"
-              className={`rounded-lg p-1.5 transition ${compact ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
-            >
-              <List className="h-4 w-4" />
-            </button>
-          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -255,12 +259,12 @@ export default function JobsPage() {
           </button>
         </div>
 
-        <div className="-mx-1 flex gap-1 overflow-x-auto border-t border-border px-1 pt-3">
+        <div className="flex flex-wrap gap-1 border-t border-border pt-3">
           {TAB_ORDER.filter((s) => s === "all" || s === "new" || s === filter || (counts[s] ?? 0) > 0).map((s) => (
             <button
               key={s}
               onClick={() => setFilter(s)}
-              className={`focus-ring flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+              className={`focus-ring flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition sm:min-h-0 ${
                 filter === s ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-foreground"
               }`}
             >
@@ -296,14 +300,14 @@ export default function JobsPage() {
               </button>
             )}
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
             <Button size="sm" disabled={selectedIds.size === 0 || bulkBusy} onClick={() => applyBulk("shortlisted")}>
               <Bookmark className="h-3.5 w-3.5" /> Save
             </Button>
             <Button size="sm" disabled={selectedIds.size === 0 || bulkBusy} onClick={() => applyBulk("applied")}>
               <CheckCircle2 className="h-3.5 w-3.5" /> Mark applied
             </Button>
-            <Button size="sm" variant="ghost" disabled={selectedIds.size === 0 || bulkBusy} onClick={() => applyBulk("skipped")}>
+            <Button size="sm" variant="ghost" className="col-span-2 border border-border sm:border-0" disabled={selectedIds.size === 0 || bulkBusy} onClick={() => applyBulk("skipped")}>
               <XCircle className="h-3.5 w-3.5" /> Not interested
             </Button>
           </div>
@@ -312,13 +316,16 @@ export default function JobsPage() {
 
       <ErrorBox message={error} />
 
-      <div className={compact ? "space-y-2.5" : "space-y-4"}>
+      {/* card view: two columns from xl, where one card per row stretched each card across ~1100px */}
+      <div className={compact ? "space-y-2.5" : "grid gap-4 xl:grid-cols-2 xl:items-start"}>
         {all === null ? (
           [0, 1, 2].map((i) => <JobCardSkeleton key={i} />)
         ) : visible.length === 0 ? (
-          <EmptyState icon={<Briefcase className="h-6 w-6" />} title="No jobs match these filters">
-            {all.length === 0 ? "Run the agent from the Dashboard to find jobs." : "Try clearing a filter or lowering the minimum score."}
-          </EmptyState>
+          <div className="xl:col-span-2">
+            <EmptyState icon={<Briefcase className="h-6 w-6" />} title="No jobs match these filters">
+              {all.length === 0 ? "Run the agent from the Dashboard to find jobs." : "Try clearing a filter or lowering the minimum score."}
+            </EmptyState>
+          </div>
         ) : (
           <>
             {visible.slice(0, shown).map((j) => (
@@ -333,7 +340,7 @@ export default function JobsPage() {
               />
             ))}
             {visible.length > shown && (
-              <button onClick={() => setShown((n) => n + PAGE)} className={buttonClass("secondary", "md", "w-full")}>
+              <button onClick={() => setShown((n) => n + PAGE)} className={buttonClass("secondary", "md", "w-full xl:col-span-2")}>
                 Show {Math.min(PAGE, visible.length - shown)} more ({visible.length - shown} left)
               </button>
             )}
@@ -369,7 +376,7 @@ function FilterPill({
     <button
       type="button"
       onClick={onClick}
-      className={`focus-ring rounded-full border px-3 py-1 text-xs font-medium transition ${
+      className={`focus-ring rounded-full border px-3.5 py-2 text-sm font-medium transition sm:px-3 sm:py-1 sm:text-xs ${
         active
           ? "border-foreground bg-foreground text-background"
           : "border-border bg-background text-muted hover:border-foreground/30 hover:text-foreground"

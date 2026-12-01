@@ -112,7 +112,7 @@ def _context(req: dict | None, user_id: int | None) -> str:
 
 def _maybe_email(conn, fp: str) -> None:
     row = conn.execute("SELECT * FROM app_errors WHERE fingerprint = ?", (fp,)).fetchone()
-    if not row or not mailer.is_configured():
+    if not row or not mailer.auth_configured():
         return
     now = datetime.now()
     # every user report is mailed (api.REPORT_LIMITER and MAX_EMAILS_PER_DAY keep that bounded)
@@ -144,7 +144,7 @@ def _maybe_email(conn, fp: str) -> None:
     def send():  # in the background: the user's request must not wait for the mail server
         for to in admins:
             try:
-                mailer.send(to, subject, body)
+                mailer.send_auth_email(to, subject, body, kind="alert")  # automated, no-reply channel
             except Exception:  # noqa: BLE001
                 log.exception("Could not email an error alert")
     _spawn(send)

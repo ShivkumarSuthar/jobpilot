@@ -4,8 +4,8 @@ import { ChevronDown, FileCheck2, FilePenLine, Menu, Puzzle, Sparkles, X } from 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Portal } from "@/components/Portal";
 import { ThemeToggleButton } from "@/components/ThemeControl";
-import { buttonClass } from "@/components/ui";
 import type { CmsNavItem } from "@/lib/types";
 
 export type HeaderSection = "home" | "builder" | "score" | "legal" | "auth";
@@ -115,10 +115,12 @@ function MenuItemRow({
   item,
   pathname,
   onSelect,
+  comfortable = false,
 }: {
   item: MenuLink;
   pathname: string;
   onSelect: () => void;
+  comfortable?: boolean;
 }) {
   const active = isItemActive(pathname, item);
   return (
@@ -129,17 +131,22 @@ function MenuItemRow({
       rel={item.newTab ? "noopener noreferrer" : undefined}
       aria-current={active ? "page" : undefined}
       onClick={onSelect}
-      className={`focus-ring flex items-start gap-2.5 rounded-lg px-2.5 py-2 transition ${active ? "bg-surface-2 text-foreground" : "text-foreground/90 hover:bg-surface-2/60"
-        }`}
+      className={`focus-ring flex items-center gap-3 rounded-xl transition ${
+        comfortable ? "px-3.5 py-3" : "px-2.5 py-2"
+      } ${active ? "bg-surface-2 text-foreground" : "text-foreground/90 hover:bg-surface-2/60"}`}
     >
       {item.icon && (
-        <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${active ? "bg-background text-foreground" : "bg-surface-2 text-muted"}`}>
+        <span
+          className={`flex shrink-0 items-center justify-center rounded-lg ${
+            comfortable ? "h-9 w-9" : "h-7 w-7"
+          } ${active ? "bg-background text-foreground shadow-xs" : "bg-surface-2 text-muted"}`}
+        >
           {item.icon}
         </span>
       )}
       <span className="min-w-0">
         <span className={`block text-sm ${active ? "font-semibold" : "font-medium"}`}>{item.label}</span>
-        {item.note && <span className="block text-xs text-muted">{item.note}</span>}
+        {item.note && <span className="mt-0.5 block text-xs leading-snug text-muted">{item.note}</span>}
       </span>
     </Link>
   );
@@ -196,6 +203,20 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
     setOpenDropdown(null);
     setMenuOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     if (!openDropdown) return;
@@ -346,26 +367,28 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
           )}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-1.5 justify-self-end sm:gap-2">
-          <span className="flex sm:hidden">
-            <ThemeToggleButton />
-          </span>
-          <span className="hidden sm:flex">
+        <div className="flex shrink-0 items-center gap-2 justify-self-end">
+          <div className="hidden lg:flex lg:items-center lg:gap-2.5">
             <ThemeToggleButton variant="pill" />
-          </span>
-          <Link href="/login" className={buttonClass("ghost", "md", "max-sm:hidden px-3 sm:px-4")}>
-            Log in
-          </Link>
-          <Link href="/signup" className={buttonClass("primary", "md", "px-3 sm:px-4")}>
-            <span className="sm:hidden">Sign up</span>
-            <span className="hidden sm:inline">Sign up free</span>
-          </Link>
+            <Link
+              href="/login"
+              className="focus-ring inline-flex h-9 items-center justify-center rounded-xl px-3.5 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-foreground"
+            >
+              Log in
+            </Link>
+            <Link
+              href="/signup"
+              className="focus-ring inline-flex h-9 items-center justify-center rounded-xl bg-foreground px-4 text-sm font-semibold text-background transition hover:opacity-90"
+            >
+              Sign up free
+            </Link>
+          </div>
           <button
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
             aria-expanded={menuOpen}
             aria-label={menuOpen ? "Close menu" : "Open menu"}
-            className="focus-ring inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-foreground lg:hidden"
+            className="focus-ring inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-foreground lg:hidden"
           >
             {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -373,91 +396,66 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
       </div>
 
       {menuOpen && (
-        <div className="max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-border/80 bg-background/95 backdrop-blur-md lg:hidden">
-          <nav aria-label="Mobile navigation" className={`mx-auto flex flex-col gap-1 py-3 ${containerCls}`}>
-            {mainLinks.map((item) => {
-              const activeMain = isItemActive(pathname, item) || (item.href === "/" && current === "home");
-              return (
-                <Link
-                  key={`${item.href}-${item.label}`}
-                  href={item.href}
-                  target={item.newTab ? "_blank" : undefined}
-                  rel={item.newTab ? "noopener noreferrer" : undefined}
-                  aria-current={activeMain ? "page" : undefined}
-                  onClick={() => setMenuOpen(false)}
-                  className={`rounded-lg px-3 py-2.5 text-sm font-medium transition ${activeMain ? "bg-surface-2 text-foreground" : "text-muted hover:bg-surface-2/60 hover:text-foreground"
-                    }`}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
+        <Portal>
+          <div
+            className="fixed inset-x-0 top-16 bottom-0 z-50 lg:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile navigation"
+          >
+            {/* Backdrop below header */}
+            <div
+              className="fixed inset-x-0 top-16 bottom-0 bg-black/55 backdrop-blur-[2px] transition-opacity"
+              onClick={() => setMenuOpen(false)}
+              aria-hidden
+            />
 
-            {toolLinks.length > 0 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setMobileGroup((v) => (v === "tools" ? null : "tools"))}
-                  aria-expanded={mobileGroup === "tools"}
-                  className={`flex items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium transition ${isToolsActive || mobileGroup === "tools"
-                    ? "bg-surface-2 text-foreground"
-                    : "text-muted hover:bg-surface-2/60 hover:text-foreground"
-                    }`}
-                >
-                  <span>Tools</span>
-                  <ChevronDown
-                    className={`h-4 w-4 transition-transform ${mobileGroup === "tools" ? "rotate-180" : ""}`}
-                    aria-hidden
-                  />
-                </button>
-                {mobileGroup === "tools" && (
-                  <div className="ml-3 flex flex-col gap-0.5 border-l border-border pl-3 py-1">
-                    {toolLinks.map((item) => {
-                      const activeItem = isItemActive(pathname, item);
-                      return (
-                        <Link
-                          key={`${item.href}-${item.label}`}
-                          href={item.href}
-                          aria-current={activeItem ? "page" : undefined}
-                          onClick={() => setMenuOpen(false)}
-                          className={`rounded-lg px-2.5 py-2 text-sm transition ${activeItem
-                            ? "bg-surface-2 font-semibold text-foreground"
-                            : "text-muted hover:bg-surface-2/60 hover:text-foreground"
-                            }`}
-                        >
-                          {item.label}
-                        </Link>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            )}
+            {/* Compact full-width dropdown sheet (no empty bottom void) */}
+            <div className="relative max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-border bg-background shadow-2xl">
+              <nav aria-label="Mobile navigation" className="mx-auto max-w-2xl px-5 py-4">
+                <div className="space-y-0.5">
+                  {mainLinks.map((item) => {
+                    const activeMain = isItemActive(pathname, item) || (item.href === "/" && current === "home");
+                    return (
+                      <Link
+                        key={`${item.href}-${item.label}`}
+                        href={item.href}
+                        target={item.newTab ? "_blank" : undefined}
+                        rel={item.newTab ? "noopener noreferrer" : undefined}
+                        aria-current={activeMain ? "page" : undefined}
+                        onClick={() => setMenuOpen(false)}
+                        className={`focus-ring flex items-center rounded-lg px-3 py-2 text-[15px] transition ${
+                          activeMain
+                            ? "bg-surface-2/80 font-semibold text-foreground"
+                            : "font-medium text-muted hover:bg-surface-2/50 hover:text-foreground"
+                        }`}
+                      >
+                        {item.label}
+                      </Link>
+                    );
+                  })}
 
-            {pageGroups.length > 0 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setMobileGroup((v) => (v === "pages" ? null : "pages"))}
-                  aria-expanded={mobileGroup === "pages"}
-                  className={`flex items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium transition ${isPagesActive || mobileGroup === "pages"
-                    ? "bg-surface-2 text-foreground"
-                    : "text-muted hover:bg-surface-2/60 hover:text-foreground"
-                    }`}
-                >
-                  <span>Pages</span>
-                  <ChevronDown
-                    className={`h-4 w-4 transition-transform ${mobileGroup === "pages" ? "rotate-180" : ""}`}
-                    aria-hidden
-                  />
-                </button>
-                {mobileGroup === "pages" && (
-                  <div className="ml-3 space-y-3 border-l border-border pl-3 py-1">
-                    {pageGroups.map((group) => (
-                      <div key={group.title}>
-                        <p className="px-2 text-[11px] font-semibold tracking-wider text-muted uppercase">{group.title}</p>
-                        <div className="mt-1 flex flex-col gap-0.5">
-                          {group.items.map((item) => {
+                  {toolLinks.length > 0 && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setMobileGroup((v) => (v === "tools" ? null : "tools"))}
+                        aria-expanded={mobileGroup === "tools"}
+                        className={`focus-ring flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-left text-[15px] transition ${
+                          isToolsActive || mobileGroup === "tools"
+                            ? "bg-surface-2/80 font-semibold text-foreground"
+                            : "font-medium text-muted hover:bg-surface-2/50 hover:text-foreground"
+                        }`}
+                      >
+                        <span>Tools</span>
+                        <ChevronDown
+                          className={`h-4 w-4 transition-transform ${mobileGroup === "tools" ? "rotate-180" : ""}`}
+                          aria-hidden
+                        />
+                      </button>
+                      {mobileGroup === "tools" && (
+                        <div className="mt-1 ml-3 space-y-0.5 border-l border-border pl-3 py-1">
+                          {toolLinks.map((item) => {
                             const activeItem = isItemActive(pathname, item);
                             return (
                               <Link
@@ -465,41 +463,102 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
                                 href={item.href}
                                 aria-current={activeItem ? "page" : undefined}
                                 onClick={() => setMenuOpen(false)}
-                                className={`rounded-lg px-2.5 py-2 text-sm transition ${activeItem
-                                  ? "bg-surface-2 font-semibold text-foreground"
-                                  : "text-muted hover:bg-surface-2/60 hover:text-foreground"
-                                  }`}
+                                className={`focus-ring flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition ${
+                                  activeItem
+                                    ? "bg-surface-2 font-semibold text-foreground"
+                                    : "text-muted hover:bg-surface-2/50 hover:text-foreground"
+                                }`}
                               >
-                                {item.label}
+                                {item.icon && <span className="[&_svg]:h-4 [&_svg]:w-4">{item.icon}</span>}
+                                <span>{item.label}</span>
                               </Link>
                             );
                           })}
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
+                      )}
+                    </div>
+                  )}
 
-            <div className="mt-2 flex items-center gap-2 border-t border-border/70 pt-3 sm:hidden">
-              <Link
-                href="/login"
-                onClick={() => setMenuOpen(false)}
-                className={buttonClass("secondary", "md", "flex-1 justify-center")}
-              >
-                Log in
-              </Link>
-              <Link
-                href="/signup"
-                onClick={() => setMenuOpen(false)}
-                className={buttonClass("primary", "md", "flex-1 justify-center")}
-              >
-                Sign up free
-              </Link>
+                  {pageGroups.length > 0 && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setMobileGroup((v) => (v === "pages" ? null : "pages"))}
+                        aria-expanded={mobileGroup === "pages"}
+                        className={`focus-ring flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-left text-[15px] transition ${
+                          isPagesActive || mobileGroup === "pages"
+                            ? "bg-surface-2/80 font-semibold text-foreground"
+                            : "font-medium text-muted hover:bg-surface-2/50 hover:text-foreground"
+                        }`}
+                      >
+                        <span>Pages</span>
+                        <ChevronDown
+                          className={`h-4 w-4 transition-transform ${mobileGroup === "pages" ? "rotate-180" : ""}`}
+                          aria-hidden
+                        />
+                      </button>
+                      {mobileGroup === "pages" && (
+                        <div className="mt-1 ml-3 space-y-2.5 border-l border-border pl-3 py-1.5">
+                          {pageGroups.map((group) => (
+                            <div key={group.title}>
+                              <p className="px-2 text-[11px] font-semibold tracking-wider text-muted/80 uppercase">
+                                {group.title}
+                              </p>
+                              <div className="mt-1 space-y-0.5">
+                                {group.items.map((item) => {
+                                  const activeItem = isItemActive(pathname, item);
+                                  return (
+                                    <Link
+                                      key={`${item.href}-${item.label}`}
+                                      href={item.href}
+                                      aria-current={activeItem ? "page" : undefined}
+                                      onClick={() => setMenuOpen(false)}
+                                      className={`focus-ring block rounded-lg px-2 py-1.5 text-sm transition ${
+                                        activeItem
+                                          ? "bg-surface-2 font-semibold text-foreground"
+                                          : "text-muted hover:bg-surface-2/50 hover:text-foreground"
+                                      }`}
+                                    >
+                                      {item.label}
+                                    </Link>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Theme & Account CTA directly below links */}
+                <div className="mt-4 space-y-3 border-t border-border/70 pt-4">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-xs font-medium text-muted">Appearance</span>
+                    <ThemeToggleButton variant="pill" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Link
+                      href="/login"
+                      onClick={() => setMenuOpen(false)}
+                      className="focus-ring inline-flex h-10 items-center justify-center rounded-xl border border-border bg-surface text-sm font-medium text-foreground transition hover:bg-surface-2"
+                    >
+                      Log in
+                    </Link>
+                    <Link
+                      href="/signup"
+                      onClick={() => setMenuOpen(false)}
+                      className="focus-ring inline-flex h-10 items-center justify-center rounded-xl bg-foreground text-sm font-semibold text-background transition hover:opacity-90"
+                    >
+                      Sign up free
+                    </Link>
+                  </div>
+                </div>
+              </nav>
             </div>
-          </nav>
-        </div>
+          </div>
+        </Portal>
       )}
     </header>
   );

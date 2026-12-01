@@ -155,7 +155,7 @@ export function CatalogCard() {
         </div>
       )}
       <div className="max-h-[32rem] overflow-y-auto rounded-xl border border-border">
-        <table className="w-full min-w-[640px] text-sm">
+        <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
           <thead className="sticky top-0 bg-surface">
             <tr className="text-left text-xs text-muted">
               <th className="px-3 py-2 font-medium">Company</th>
@@ -168,25 +168,25 @@ export function CatalogCard() {
           <tbody>
             {shown.map((c) => (
               <tr key={c.id} className={`border-t border-border ${c.active ? "" : "opacity-50"}`}>
-                <td className="px-3 py-2">
+                <td className="rt-main px-3 py-2">
                   <a href={c.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium hover:underline">
                     {c.name} <ExternalLink className="h-3 w-3 text-muted" />
                   </a>
                   {c.last_error && <p className="text-xs text-muted">Last read failed: {c.last_error}</p>}
                 </td>
-                <td className="px-3 py-2">
+                <td data-label="System" className="px-3 py-2">
                   <Chip>{SYSTEM_NAMES[c.system] ?? c.system}</Chip>
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">
+                <td data-label="India / all" className="px-3 py-2 text-right tabular-nums">
                   {c.last_jobs === null ? "-" : `${c.last_india_jobs ?? 0} / ${c.last_jobs}`}
                 </td>
-                <td className="px-3 py-2 text-xs text-muted">{when(c.last_fetched_at)}</td>
-                <td className="px-3 py-2 text-right whitespace-nowrap">
+                <td data-label="Last read" className="px-3 py-2 text-xs text-muted">{when(c.last_fetched_at)}</td>
+                <td className="rt-actions px-3 py-2 text-right whitespace-nowrap">
                   <button
                     type="button"
                     onClick={() => toggle(c)}
                     disabled={busy === c.id}
-                    className="focus-ring rounded-lg px-2 py-1 text-xs font-medium text-muted hover:text-foreground disabled:opacity-50"
+                    className="focus-ring min-h-10 rounded-lg px-3 py-1 text-sm font-medium text-muted hover:text-foreground disabled:opacity-50 sm:min-h-0 sm:px-2 sm:text-xs"
                   >
                     {c.active ? "Pause" : "Resume"}
                   </button>
@@ -195,7 +195,7 @@ export function CatalogCard() {
                     onClick={() => remove(c)}
                     disabled={busy === c.id}
                     aria-label={`Remove ${c.name}`}
-                    className="focus-ring rounded-lg p-1.5 text-muted hover:text-foreground disabled:opacity-50"
+                    className="focus-ring flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:text-foreground disabled:opacity-50 sm:inline-flex sm:h-auto sm:w-auto sm:p-1.5"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -204,7 +204,7 @@ export function CatalogCard() {
             ))}
             {shown.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-3 py-4 text-sm text-muted">
+                <td colSpan={5} className="rt-empty px-3 py-4 text-sm text-muted">
                   No company matches.
                 </td>
               </tr>

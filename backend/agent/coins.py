@@ -2,10 +2,14 @@
 
   Every AI action costs a few coins (RATES). The defaults are set for Claude Haiku 5.5 at roughly 2-3x the AI cost
   after GST and Razorpay's fee; the admin can change them (Admin -> Coins) without a deploy.
-  Coins come in lots, each with its own expiry:
-    signup    SIGNUP_COINS free coins, once, when the account may use AI (email confirmed), valid SIGNUP_DAYS
-    purchase  a coin pack bought through Razorpay (PACKS), valid PURCHASE_DAYS
-    admin     coins an admin gives (support, beta testers), valid for the days the admin picks
+  Coins come in lots, each with its own expiry (like a mobile data pack: a top-up doesn't change the others):
+    signup    SIGNUP_COINS free coins (100, about 14 full job applications), once, when the account may use AI
+              (email confirmed); valid signup_days
+    purchase  a coin pack bought through Razorpay (PACKS); valid purchase_days
+    reward    REPORT_REWARD coins for reporting a problem the server really had; free coins, so valid signup_days
+    admin     coins an admin gives (support, beta testers); never expire
+  The admin sets signup_days and purchase_days (Admin -> Coins); 0 = never expire (the default). A lot that never
+  expires has expires_at = NEVER. A changed setting applies to coins given from then on.
   Spending takes from the lot that expires first. A failed AI call gives its coins back (refund()).
   Searches, saved results, the tracker and everything without AI cost nothing. Admins pay like users (so the
   numbers are real); an admin who runs out gives themself coins in Admin -> Users.
@@ -54,7 +58,6 @@ LABELS: dict[str, str] = {
 }
 
 REPORT_REWARD = 10       # bonus coins for reporting a problem the server really had (see api.report_problem)
-REPORT_REWARD_DAYS = 30  # they expire like welcome coins
 REPORT_WINDOW_MIN = 30   # the problem must have been recorded for this user within this many minutes
 
 
@@ -71,7 +74,8 @@ def give_report_reward(conn, uid: int, now: datetime | None = None) -> int:
         if not conn.execute("SELECT 1 FROM app_errors WHERE last_user = ? AND last_at >= ? "
                             "AND source NOT IN ('browser', 'report') LIMIT 1", (uid, since)).fetchone():
             return 0
-        grant(conn, uid, REPORT_REWARD, "reward", REPORT_REWARD_DAYS, note=LABELS["reward"], now=now)  # same lock
+        grant(conn, uid, REPORT_REWARD, "reward", days=config(conn)["signup_days"], note=LABELS["reward"],
+              now=now)  # same lock
     return REPORT_REWARD
 
 
@@ -88,20 +92,21 @@ DEFAULT_PACKS: dict[str, Pack] = {
     "c199": Pack("c199", "Popular", 199, 1000),
     "c499": Pack("c499", "Pro", 499, 2700),
 }
-DEFAULT_SIGNUP_COINS = 100
-DEFAULT_SIGNUP_DAYS = 30
-DEFAULT_PURCHASE_DAYS = 365
+DEFAULT_SIGNUP_COINS = 100  # about 14 full job applications at the default rates (7 coins each)
+DEFAULT_SIGNUP_DAYS = 0     # free coins' validity in days; 0 = never expire
+DEFAULT_PURCHASE_DAYS = 0   # bought coins' validity in days; 0 = never expire
+NEVER = "9999-12-31T23:59:59"  # coin_lots.expires_at of a lot that never expires
+EXPIRING_SOON_DAYS = 7
 
 REFUND_HOURS = 24
 REFUND_MAX_USE = 0.10
 MAX_MOCK_TURNS = 15           # answers in one mock interview (the AI calls a mock's coins cover)
 GST_RATE = 0.18               # used only for the admin's margin figures (prices include GST when charged)
 RAZORPAY_FEE = 0.0236         # 2% + 18% GST on the fee
-EXPIRING_SOON_DAYS = 7
 
 CONFIG_KEY = "coins_config"
 LIMITS = {"rate": (0, 1000), "price_inr": (1, 100_000), "coins": (1, 1_000_000), "signup_coins": (0, 10_000),
-          "signup_days": (1, 3650), "purchase_days": (1, 3650)}
+          "signup_days": (0, 3650), "purchase_days": (0, 3650)}
 
 _user_locks: dict[int, threading.RLock] = {}
 _locks_lock = threading.Lock()
@@ -129,6 +134,11 @@ def _now(now: datetime | None = None) -> datetime:
     return now or datetime.now()
 
 
+def expiry(days: int, now: datetime | None = None) -> str:
+    """expires_at for a lot valid `days` from now; 0 (or less) = never expires."""
+    return NEVER if days <= 0 else _iso(_now(now) + timedelta(days=days))
+
+
 def _lock(uid: int) -> threading.RLock:
     """One lock per user (re-entrant): the app runs one process, so this serialises a user's coin changes."""
     with _locks_lock:
@@ -137,7 +147,7 @@ def _lock(uid: int) -> threading.RLock:
 
 # ------------------------------------------------------------------ settings
 def config(conn) -> dict:
-    """Rates, packs and the free/expiry rules as they are now (defaults + the admin's changes)."""
+    """Rates, packs, the free coins and validity as they are now (defaults + the admin's changes)."""
     raw = db.get_setting(conn, CONFIG_KEY) or {}
     rates = dict(DEFAULT_RATES)
     rates.update({k: int(v) for k, v in (raw.get("rates") or {}).items() if k in DEFAULT_RATES})
@@ -159,8 +169,9 @@ def rate(conn, kind: str) -> int:
 
 
 def save_config(conn, patch: dict) -> dict:
-    """Change rates, packs or the free/expiry rules, e.g. {"rates": {"resume": 4}, "packs": {"c199": {"coins":
-    1200}}, "signup_coins": 50}. A value equal to the default is dropped. Coins already given keep their expiry."""
+    """Change rates, packs, the free coins or validity, e.g. {"rates": {"resume": 4}, "packs": {"c199": {"coins":
+    1200}}, "signup_coins": 50, "purchase_days": 365}. A value equal to the default is dropped. Days: 0 = never
+    expire. Coins already given keep their expiry."""
     cur = db.get_setting(conn, CONFIG_KEY) or {}
     out = {"rates": dict(cur.get("rates") or {}), "packs": {k: dict(v) for k, v in (cur.get("packs") or {}).items()}}
     for k in ("signup_coins", "signup_days", "purchase_days"):
@@ -229,10 +240,15 @@ def spent_today(conn, uid: int, now: datetime | None = None) -> int:
 
 
 def lots(conn, uid: int, now: datetime | None = None) -> list[dict]:
-    """Coins the user still has, by expiry (soonest first)."""
-    return [dict(r) for r in conn.execute(
+    """Coins the user still has, by expiry (soonest first, the order they are spent in; NEVER sorts last).
+    expires_at is null for a lot that never expires."""
+    rows = [dict(r) for r in conn.execute(
         "SELECT id, source, coins, remaining, expires_at, created_at FROM coin_lots WHERE user_id = ? "
         "AND remaining > 0 AND expires_at > ? ORDER BY expires_at, id", (uid, _iso(_now(now))))]
+    for r in rows:
+        if r["expires_at"] == NEVER:
+            r["expires_at"] = None
+    return rows
 
 
 def has_purchased(conn, uid: int) -> bool:
@@ -263,9 +279,9 @@ def summary(conn, uid: int, is_admin: bool = False, now: datetime | None = None)
 
 
 # ------------------------------------------------------------------ adding coins
-def grant(conn, uid: int, coins: int, source: str, days: int, *, order_id: str | None = None, note: str = "",
+def grant(conn, uid: int, coins: int, source: str, *, days: int = 0, order_id: str | None = None, note: str = "",
           now: datetime | None = None) -> int:
-    """Add a lot of `coins` that expires in `days`. Returns the lot id."""
+    """Add a lot of `coins` valid `days` (0 = never expires). Returns the lot id."""
     if coins <= 0:
         raise CoinError("Coins must be more than 0.")
     now = _now(now)
@@ -273,7 +289,7 @@ def grant(conn, uid: int, coins: int, source: str, days: int, *, order_id: str |
         cur = conn.execute(
             "INSERT INTO coin_lots (user_id, source, coins, remaining, expires_at, order_id, note, created_at) "
             "VALUES (?,?,?,?,?,?,?,?)",
-            (uid, source, coins, coins, _iso(now + timedelta(days=days)), order_id, note[:200] or None, _iso(now)))
+            (uid, source, coins, coins, expiry(days, now), order_id, note[:200] or None, _iso(now)))
         lot_id = cur.lastrowid
         conn.execute("INSERT INTO coin_ledger (user_id, delta, kind, note, created_at) VALUES (?,?,?,?,?)",
                      (uid, coins, source, note[:200] or None, _iso(now)))
@@ -293,7 +309,7 @@ def ensure_signup(conn, uid: int, now: datetime | None = None) -> bool:
         if conn.execute("SELECT 1 FROM coin_lots WHERE user_id = ? AND source = 'signup' LIMIT 1",
                         (uid,)).fetchone():
             return False
-        grant(conn, uid, cfg["signup_coins"], "signup", cfg["signup_days"], note="Welcome coins", now=now)
+        grant(conn, uid, cfg["signup_coins"], "signup", days=cfg["signup_days"], note="Welcome coins", now=now)
     return True
 
 
@@ -398,7 +414,8 @@ REMIND_FROM_HOUR = 9  # no emails at night
 
 
 def due_expiry_reminders(conn, now: datetime | None = None) -> list[tuple[int, int, str]]:
-    """Users whose unused coins expire within REMIND_BEFORE: [(user_id, coins, expires_at)], each lot once."""
+    """Users whose unused coins expire within REMIND_BEFORE: [(user_id, coins, expires_at)], each lot once.
+    Lots that never expire (NEVER) are never due."""
     now = _now(now)
     if now.hour < REMIND_FROM_HOUR:
         return []

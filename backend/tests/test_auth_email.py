@@ -201,6 +201,7 @@ def test_digest_email_lists_new_matches(env, smtp):
     db.insert_job(conn, uid, Job("t", "10", "Painter", "Brush Co", "Pune", "u", "walls"), [])  # no skill match
     mailer.OUTBOX.clear()
     scheduler._digest(conn, account.context(conn, uid), since)
+    assert mailer.OUTBOX[-1].channel == mailer.GENERAL
     body = mailer.OUTBOX[-1].get_content()
     assert "React Developer at Acme" in body and "react, node.js" in body and "Painter" not in body
 
@@ -263,46 +264,311 @@ def test_daily_pass_runs_users_in_parallel(env, monkeypatch):
     assert peak[0] == scheduler.PARALLEL_USERS and took < 3.5  # one by one would take 6 s
 
 
-# ------------------------------------------------------------------ Brevo HTTPS email API
-def test_brevo_api_delivery(tmp_path, monkeypatch):
+# ------------------------------------------------------------------ two channels: Resend (auth) and Brevo (general)
+@pytest.fixture()
+def providers(tmp_path, monkeypatch):
+    """Both API providers set up from the environment, every HTTPS call recorded instead of sent."""
     import requests
     from types import SimpleNamespace
-    from agent import platform_settings
 
     monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
     monkeypatch.setattr(security, "DATA_DIR", tmp_path)
     monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)
     monkeypatch.delenv("SMTP_HOST", raising=False)
+    monkeypatch.setenv("RESEND_API_KEY", "re_test_123")
+    monkeypatch.setenv("RESEND_FROM_EMAIL", "no-reply@applyalter.in")
     monkeypatch.setenv("BREVO_API_KEY", "xkeysib-test-123")
-    monkeypatch.setenv("SMTP_FROM", "ApplyAlter <noreply@applyalter.in>")
+    monkeypatch.setenv("BREVO_FROM_EMAIL", "hello@applyalter.in")
+    monkeypatch.setattr(mailer.time, "sleep", lambda s: None)
+    monkeypatch.setattr(mailer, "_flush_soon", lambda: None)  # tests flush the queue themselves
     mailer.reset_cache()
-
-    assert mailer.is_configured() is True
-    calls = []
+    calls, answers = [], []
 
     def fake_post(url, json=None, headers=None, timeout=None):
-        calls.append({"url": url, "json": json, "headers": headers, "timeout": timeout})
-        return SimpleNamespace(status_code=201, text='{"messageId":"<1>"}', json=lambda: {"messageId": "<1>"})
+        calls.append({"url": url, "json": json, "headers": headers})
+        status, body = answers.pop(0) if answers else (200, {"id": "abc", "messageId": "<1>"})
+        return SimpleNamespace(status_code=status, text=str(body), json=lambda: body)
 
     monkeypatch.setattr(requests, "post", fake_post)
-    assert mailer.send_test("user@example.com") is None
-    assert len(calls) == 1
-    assert calls[0]["url"] == "https://api.brevo.com/v3/smtp/email"
-    assert calls[0]["headers"]["api-key"] == "xkeysib-test-123"
-    assert calls[0]["json"]["sender"] == {"email": "noreply@applyalter.in", "name": "ApplyAlter"}
-    assert calls[0]["json"]["to"] == [{"email": "user@example.com"}]
-    assert calls[0]["json"]["subject"] == "ApplyAlter test email"
-
-    # Admin key storage and HTTP error propagation
-    monkeypatch.delenv("BREVO_API_KEY", raising=False)
-    conn = db.connect()
-    platform_settings.set_key(conn, "brevo_api_key", "xkeysib-admin-456")
-    monkeypatch.setattr(
-        requests,
-        "post",
-        lambda *a, **k: SimpleNamespace(status_code=401, text='{"message":"Key not found"}',
-                                        json=lambda: {"message": "Key not found"}),
-    )
-    err = mailer.send_test("user@example.com")
-    assert err == "Brevo API (401): Key not found"
+    yield SimpleNamespace(calls=calls, answers=answers)
     mailer.reset_cache()
+
+
+def test_auth_email_goes_through_resend_only(providers):
+    assert mailer.send_test("user@example.com", mailer.AUTH) is None
+    assert len(providers.calls) == 1
+    call = providers.calls[0]
+    assert call["url"] == mailer.RESEND_URL
+    assert call["headers"]["Authorization"] == "Bearer re_test_123" and call["headers"]["Idempotency-Key"]
+    assert call["json"]["from"] == "ApplyAlter <no-reply@applyalter.in>"
+    assert call["json"]["to"] == ["user@example.com"]
+    assert "reply_to" not in call["json"]  # nobody reads the no-reply address
+
+
+def test_general_email_goes_through_brevo_only_with_reply_to(providers, monkeypatch):
+    monkeypatch.setenv("SUPPORT_REPLY_TO", "support@applyalter.in")
+    mailer.reset_cache()
+    assert mailer.send_test("user@example.com", mailer.GENERAL) is None
+    assert len(providers.calls) == 1
+    call = providers.calls[0]
+    assert call["url"] == mailer.BREVO_URL and call["headers"]["api-key"] == "xkeysib-test-123"
+    assert call["json"]["sender"] == {"email": "hello@applyalter.in", "name": "ApplyAlter"}
+    assert call["json"]["to"] == [{"email": "user@example.com"}]
+    assert call["json"]["replyTo"] == {"email": "support@applyalter.in"}
+    # without a support inbox, replies go to the general sender itself
+    monkeypatch.delenv("SUPPORT_REPLY_TO")
+    mailer.reset_cache()
+    mailer.send_test("user@example.com", mailer.GENERAL)
+    assert providers.calls[1]["json"]["replyTo"] == {"email": "hello@applyalter.in"}
+
+
+def test_resend_retries_once_with_the_same_idempotency_key(providers):
+    providers.answers[:] = [(500, {"message": "boom"}), (200, {"id": "x"})]
+    assert mailer.send_test("user@example.com", mailer.AUTH) is None
+    assert len(providers.calls) == 2
+    assert providers.calls[0]["headers"]["Idempotency-Key"] == providers.calls[1]["headers"]["Idempotency-Key"]
+    # a bad request is not retried, and nothing falls over to Brevo
+    providers.calls.clear()
+    providers.answers[:] = [(422, {"message": "Invalid `from` field"})]
+    assert mailer.send_test("user@example.com", mailer.AUTH) == "Resend API (422): Invalid `from` field"
+    assert [c["url"] for c in providers.calls] == [mailer.RESEND_URL]
+
+
+def test_brevo_failure_is_not_retried_or_sent_through_resend(providers):
+    providers.answers[:] = [(500, {"message": "down"})]
+    assert mailer.send_test("user@example.com", mailer.GENERAL) == "Brevo API (500): down"
+    assert [c["url"] for c in providers.calls] == [mailer.BREVO_URL]
+
+
+def test_brevo_key_alone_never_sends_auth_email(providers, monkeypatch):
+    """Without Resend, confirmation and reset emails are not sent at all (not through Brevo), and the app says so."""
+    monkeypatch.delenv("RESEND_API_KEY")
+    mailer.reset_cache()
+    assert not mailer.auth_configured() and mailer.general_configured()
+    assert mailer.send_test("user@example.com", mailer.AUTH).startswith("No Resend API key")
+    mailer.send_auth_email("user@example.com", "Reset", "link", kind="reset", wait=True)
+    assert providers.calls == []
+    r = TestClient(api.app).post("/api/auth/forgot", json={"email": "user@example.com"})
+    assert r.status_code == 503
+
+
+def test_resend_key_alone_never_sends_general_email(providers, monkeypatch):
+    monkeypatch.delenv("BREVO_API_KEY")
+    mailer.reset_cache()
+    assert mailer.auth_configured() and not mailer.general_configured()
+    mailer.send_general_email("user@example.com", "News", "hello", kind="announcement", wait=True)
+    assert providers.calls == []
+
+
+def test_admin_keys_and_settings_for_both_providers(providers, monkeypatch):
+    for var in ("RESEND_API_KEY", "RESEND_FROM_EMAIL", "BREVO_API_KEY", "BREVO_FROM_EMAIL"):
+        monkeypatch.delenv(var)
+    mailer.reset_cache()
+    admin = signup("boss@x.com")
+    assert admin.put("/api/admin/keys", json={"resend_api_key": "xkeysib-wrong"}).status_code == 400
+    assert admin.put("/api/admin/keys", json={"brevo_api_key": "re_wrong"}).status_code == 400
+    assert admin.put("/api/admin/keys", json={"resend_api_key": "re_admin", "brevo_api_key": "xkeysib-admin"}
+                     ).status_code == 200
+    assert admin.put("/api/admin/settings", json={"auth_from_email": "not an email"}).status_code == 400
+    assert admin.put("/api/admin/settings", json={"general_from_name": "Evil <x@y.z>"}).status_code == 400
+    r = admin.put("/api/admin/settings", json={"auth_from_email": "No-Reply@ApplyAlter.in", "auth_from_name": "ApplyAlter",
+                                               "general_from_email": "hello@applyalter.in",
+                                               "general_from_name": "ApplyAlter Team",
+                                               "support_reply_to": "support@applyalter.in"})
+    assert r.status_code == 200 and r.json()["auth_from_email"] == "no-reply@applyalter.in"
+    st = admin.get("/api/admin/email/status").json()
+    assert st["auth"]["transport"] == "resend" and st["auth"]["from"] == "ApplyAlter <no-reply@applyalter.in>"
+    assert st["general"]["transport"] == "brevo" and st["general"]["from"] == "ApplyAlter Team <hello@applyalter.in>"
+    assert st["general"]["reply_to"] == "support@applyalter.in"
+    r = admin.post("/api/admin/email/test", json={"channel": "general"})
+    assert r.status_code == 200 and r.json()["transport"] == "brevo"
+    assert providers.calls[-1]["url"] == mailer.BREVO_URL and providers.calls[-1]["headers"]["api-key"] == "xkeysib-admin"
+    r = admin.post("/api/admin/email/test", json={"channel": "auth"})
+    assert r.status_code == 200 and providers.calls[-1]["headers"]["Authorization"] == "Bearer re_admin"
+    assert "re_admin" not in str(admin.get("/api/admin/keys").json())
+
+
+def test_each_email_uses_its_channel(env, smtp):
+    """Confirmation and reset are auth emails; the daily digest is a general one."""
+    signup("boss@x.com")
+    signup("u@x.com")
+    assert mailer.OUTBOX[-1].channel == mailer.AUTH and "Confirm your email" in mailer.OUTBOX[-1]["Subject"]
+    assert "Reply-To" not in mailer.OUTBOX[-1]
+    TestClient(api.app).post("/api/auth/forgot", json={"email": "u@x.com"})
+    assert mailer.OUTBOX[-1].channel == mailer.AUTH and "Reset" in mailer.OUTBOX[-1]["Subject"]
+    mailer.send_general_email("u@x.com", "Hello", "body", kind="announcement")
+    assert mailer.OUTBOX[-1].channel == mailer.GENERAL
+
+
+def test_header_injection_is_refused(env, smtp):
+    with pytest.raises(ValueError):
+        mailer.send_general_email("u@x.com", "Hi\r\nBcc: everyone@x.com", "body", kind="announcement")
+
+
+def test_one_time_links_never_reach_a_production_log(env, monkeypatch, caplog):
+    monkeypatch.setenv("APP_URL", "https://applyalter.in")
+    mailer.reset_cache()
+    with caplog.at_level("WARNING", logger="agent.mailer"):
+        mailer.send_auth_email("u@x.com", "Reset your ApplyAlter password", "https://applyalter.in/reset?token=SECRET",
+                               kind="reset")
+    assert "SECRET" not in caplog.text and "u@x.com" not in caplog.text and "not-configured" in caplog.text
+    mailer.reset_cache()
+
+
+# ------------------------------------------------------------------ queue, daily limits, HTML, unsubscribe, contact
+def _rows(**where):
+    conn = db.connect()
+    try:
+        sql = "SELECT * FROM email_queue" + (" WHERE " + " AND ".join(f"{k} = ?" for k in where) if where else "")
+        return [dict(r) for r in conn.execute(sql + " ORDER BY id", tuple(where.values())).fetchall()]
+    finally:
+        conn.close()
+
+
+def test_general_emails_wait_for_the_daily_limit(providers, monkeypatch):
+    conn = db.connect()
+    platform_settings.save_settings(conn, {"general_daily_limit": 2})
+    conn.close()
+    for i in range(3):
+        mailer.send_general_email(f"u{i}@x.com", f"News {i}", "hello", kind="announcement")
+    mailer.flush_queue()
+    assert [c["url"] for c in providers.calls] == [mailer.BREVO_URL] * 2
+    assert [r["status"] for r in _rows()] == ["sent", "sent", "queued"]
+    st = mailer.status()["general"]
+    assert st["sent_today"] == 2 and st["queued"] == 1 and st["limit"] == 2
+    # sent bodies are cleared; the waiting one keeps its body for tomorrow
+    assert [bool(r["body_text"]) for r in _rows()] == [False, False, True]
+    # the next provider day (midnight UTC) it goes out
+    mailer.flush_queue(now=datetime.now() + timedelta(days=1))
+    assert len(providers.calls) == 3 and _rows()[-1]["status"] == "sent"
+
+
+def test_urgent_emails_go_first_and_stale_ones_expire(providers):
+    conn = db.connect()
+    platform_settings.save_settings(conn, {"general_daily_limit": 1})
+    conn.close()
+    mailer.send_general_email("a@x.com", "News", "hello", kind="announcement")
+    mailer.send_general_email("b@x.com", "Your matches", "jobs", kind="digest")
+    mailer.flush_queue()
+    assert [c["json"]["to"][0]["email"] for c in providers.calls] == ["b@x.com"]  # the digest before the news
+    providers.calls.clear()
+    conn = db.connect()
+    conn.execute("DELETE FROM email_queue")
+    conn.commit()
+    conn.close()
+    mailer.send_general_email("old@x.com", "Your matches", "jobs", kind="digest")
+    mailer.send_general_email("new@x.com", "Contact", "hi", kind="contact")
+    mailer.flush_queue(now=datetime.now() + timedelta(days=1))   # limit 1: contact first; the digest is stale
+    assert [c["json"]["to"][0]["email"] for c in providers.calls] == ["new@x.com"]
+    assert {r["to_email"]: r["status"] for r in _rows()} == {"old@x.com": "expired", "new@x.com": "sent"}
+
+
+def test_queue_retries_only_when_the_provider_did_not_take_it(providers):
+    providers.answers[:] = [(500, {"message": "down"})]
+    mailer.send_general_email("a@x.com", "News", "hello", kind="announcement", wait=True)
+    row = _rows()[0]
+    assert row["status"] == "queued" and row["attempts"] == 1 and "500" in row["last_error"]
+    mailer.flush_queue(now=datetime.now() + timedelta(minutes=6))
+    assert _rows()[0]["status"] == "sent" and len(providers.calls) == 2
+    providers.answers[:] = [(400, {"message": "invalid email"})]
+    mailer.send_general_email("bad@x.com", "News", "hello", kind="announcement", wait=True)
+    assert _rows()[-1]["status"] == "failed" and len(providers.calls) == 3
+    # a send cut off by a restart is never repeated
+    conn = db.connect()
+    conn.execute("""INSERT INTO email_queue (channel, kind, to_email, subject, body_text, status, created_at, send_after,
+                        claimed_at) VALUES ('general', 'announcement', 'cut@x.com', 's', 'b', 'sending', ?, ?, ?)""",
+                 ((datetime.now() - timedelta(hours=1)).isoformat(),) * 3)
+    conn.commit()
+    conn.close()
+    mailer.flush_queue()
+    assert _rows(to_email="cut@x.com")[0]["status"] == "failed" and len(providers.calls) == 3
+
+
+def test_auth_emails_are_counted_but_their_body_is_never_stored(providers):
+    mailer.send_auth_email("u@x.com", "Reset your ApplyAlter password", "https://x/reset?token=SECRET",
+                           kind="reset", wait=True)
+    row = _rows()[0]
+    assert row["channel"] == "auth" and row["status"] == "sent" and row["transport"] == "resend"
+    assert row["body_text"] == "" and row["body_html"] is None and "SECRET" not in str(row)
+    assert mailer.status()["auth"]["sent_today"] == 1
+
+
+def test_html_version_and_one_click_unsubscribe(providers, monkeypatch):
+    monkeypatch.setenv("APP_URL", "https://applyalter.in")
+    mailer.reset_cache()
+    mailer.send_general_email("u@x.com", "Your matches", "Hi <Asha> & co\n\nhttps://applyalter.in/jobs",
+                              kind="digest", button=("See my matches", "https://applyalter.in/jobs"),
+                              unsubscribe_user=42, wait=True)
+    payload = providers.calls[-1]["json"]
+    page = f"https://applyalter.in/unsubscribe?u=42&t={security.unsubscribe_token(42)}"
+    assert payload["headers"] == {
+        "List-Unsubscribe": f"<https://applyalter.in/api/email/unsubscribe?u=42&t={security.unsubscribe_token(42)}>",
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}
+    assert page in payload["textContent"]
+    page_in_html = page.replace("&", "&amp;")
+    assert "&lt;Asha&gt; &amp; co" in payload["htmlContent"] and "<Asha>" not in payload["htmlContent"]
+    assert "See my matches" in payload["htmlContent"] and page_in_html in payload["htmlContent"]
+    # account emails: HTML too, but no unsubscribe and nothing to reply to
+    mailer.send_auth_email("u@x.com", "Confirm", "Confirm:\n\nhttps://applyalter.in/verify-email?token=t",
+                           kind="verify", button=("Confirm my email", "https://applyalter.in/verify-email?token=t"),
+                           wait=True)
+    auth = providers.calls[-1]["json"]
+    assert "Confirm my email" in auth["html"] and "headers" not in auth and "Unsubscribe" not in auth["html"]
+
+
+def test_unsubscribe_link_turns_job_emails_off(env, smtp):
+    c = signup("boss@x.com")
+    uid = db.user_by_email(db.connect(), "boss@x.com")["id"]
+    anon = TestClient(api.app)
+    assert anon.post(f"/api/email/unsubscribe?u={uid}&t=wrong").status_code == 400
+    assert anon.post(f"/api/email/unsubscribe?u={uid + 1}&t={security.unsubscribe_token(uid)}").status_code == 400
+    good = f"u={uid}&t={security.unsubscribe_token(uid)}"
+    assert anon.get(f"/api/email/unsubscribe?{good}").json()["subscribed"] is True
+    r = anon.post(f"/api/email/unsubscribe?{good}", content=b"List-Unsubscribe=One-Click",
+                  headers={"content-type": "application/x-www-form-urlencoded"})
+    assert r.status_code == 200 and r.json()["subscribed"] is False and "boss@x.com" not in r.text
+    assert c.get("/api/config").json()["schedule"]["email_digest"] is False
+    assert anon.get(f"/api/email/unsubscribe?{good}").json()["subscribed"] is False
+
+
+def test_contact_form(providers, monkeypatch):
+    monkeypatch.setenv("SUPPORT_REPLY_TO", "support@applyalter.in")
+    mailer.reset_cache()
+    api.CONTACT_LIMITER.fails.clear()
+    c = TestClient(api.app)
+    good = {"name": "Asha", "email": "asha@example.com", "topic": "coins", "message": "My coins didn't arrive."}
+    assert c.get("/api/public/legal").json()["contact_form"] is True
+    assert c.post("/api/contact", json={**good, "email": "nope"}).status_code == 400
+    assert c.post("/api/contact", json={**good, "message": "short"}).status_code == 422
+    assert c.post("/api/contact", json={**good, "website": "spam.example"}).json() == {"ok": True}  # honeypot
+    assert providers.calls == []
+    assert c.post("/api/contact", json=good).status_code == 200
+    mailer.flush_queue()
+    call = providers.calls[-1]["json"]
+    assert call["to"] == [{"email": "support@applyalter.in"}] and call["replyTo"] == {"email": "asha@example.com"}
+    assert call["subject"] == "[Contact] Coins and payments - Asha" and "My coins didn't arrive." in call["textContent"]
+    assert c.post("/api/contact", json=good).status_code == 200
+    assert c.post("/api/contact", json=good).status_code == 200
+    assert c.post("/api/contact", json=good).status_code == 429  # 3 per visitor per hour
+    monkeypatch.delenv("BREVO_API_KEY")
+    mailer.reset_cache()
+    api.CONTACT_LIMITER.fails.clear()
+    assert c.get("/api/public/legal").json()["contact_form"] is False
+    assert c.post("/api/contact", json=good).status_code == 503  # never through Resend
+
+
+def test_admin_sees_todays_email_figures(providers):
+    admin = signup("boss@x.com")
+    conn = db.connect()
+    platform_settings.save_settings(conn, {"general_daily_limit": 2, "app_url": "https://applyalter.in"})
+    conn.close()
+    mailer.reset_cache()
+    for i in range(2):
+        mailer.send_general_email(f"u{i}@x.com", "News", "hello", kind="announcement", wait=True)
+    providers.answers[:] = [(400, {"message": "invalid email"})]
+    mailer.send_auth_email("bad@x.com", "Reset", "x", kind="reset", wait=True)
+    st = admin.get("/api/admin/email/status").json()
+    assert st["general"]["sent_today"] == 2 and st["general"]["limit"] == 2
+    assert st["auth"]["failed_today"] == 1 and st["recent_failures"][0]["to"] == "b***@x.com"
+    warnings = " ".join(admin.get("/api/admin/overview").json()["setup_warnings"])
+    assert "Brevo has sent 2 of its 2 emails today" in warnings

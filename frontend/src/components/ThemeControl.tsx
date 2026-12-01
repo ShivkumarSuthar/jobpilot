@@ -69,7 +69,7 @@ export function ThemeToggleButton({
 }
 
 /**
- * Full 3-state theme selector (System / Light / Dark) for Settings -> Advanced.
+ * Full 3-state theme selector (System / Light / Dark) (not currently shown; the sidebar and phone menu have a light/dark switch).
  */
 export function ThemePreferenceCard() {
   const { preference, systemTheme, setPreference } = useTheme();

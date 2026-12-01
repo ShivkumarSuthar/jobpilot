@@ -152,6 +152,19 @@ CREATE TABLE IF NOT EXISTS admin_audit (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_time ON admin_audit(created_at);
 
+-- Money the business spends outside the app (domain, email, marketing, tools...), entered by an admin.
+-- Subtracted from profit on the Admin Revenue page.
+CREATE TABLE IF NOT EXISTS expenses (
+    id           SERIAL PRIMARY KEY,
+    spent_on     TEXT NOT NULL,          -- YYYY-MM-DD
+    category     TEXT NOT NULL,
+    note         TEXT NOT NULL DEFAULT '',
+    amount_paise INTEGER NOT NULL,
+    created_by   INTEGER,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_expenses_day ON expenses(spent_on);
+
 -- Add-on packs bought for one pass (extra AI scores, applications...).
 CREATE TABLE IF NOT EXISTS pass_packs (
     id           SERIAL PRIMARY KEY,
@@ -164,11 +177,12 @@ CREATE TABLE IF NOT EXISTS pass_packs (
 );
 
 -- Coins (agent/coins.py). A lot is one batch of coins with its own expiry: the signup gift, a purchase, an
--- admin gift. Spending takes from the lot that expires first.
+-- admin gift, a reward. expires_at = coins.NEVER when it never expires. Spending takes from the lot that expires
+-- first.
 CREATE TABLE IF NOT EXISTS coin_lots (
     id           SERIAL PRIMARY KEY,
     user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    source       TEXT NOT NULL,          -- signup / purchase / admin
+    source       TEXT NOT NULL,          -- signup / purchase / admin / reward
     coins        INTEGER NOT NULL,
     remaining    INTEGER NOT NULL,
     expires_at   TEXT NOT NULL,
@@ -219,6 +233,34 @@ CREATE TABLE IF NOT EXISTS app_errors (
     last_user   INTEGER,
     emailed_at  TEXT
 );
+
+-- Every email the app sends (agent/mailer.py): the queue for general (Brevo) emails, which go out within the
+-- provider's daily limit, and the record behind the admin's "sent today" figures. Account (Resend) emails are sent
+-- at once and only recorded: their body (a one-time link) is never stored. Bodies are cleared once an email is done.
+CREATE TABLE IF NOT EXISTS email_queue (
+    id          SERIAL PRIMARY KEY,
+    channel     TEXT NOT NULL,                  -- 'auth' (Resend) / 'general' (Brevo)
+    kind        TEXT NOT NULL,                  -- 'verify', 'reset', 'alert', 'digest', 'announcement', 'contact', ...
+    to_email    TEXT NOT NULL,
+    subject     TEXT NOT NULL,
+    body_text   TEXT NOT NULL DEFAULT '',
+    body_html   TEXT,
+    reply_to    TEXT,
+    unsubscribe TEXT,                           -- one-click unsubscribe URL (List-Unsubscribe header)
+    priority    INTEGER NOT NULL DEFAULT 5,     -- lower goes first when the daily limit is short
+    status      TEXT NOT NULL DEFAULT 'queued', -- queued / sending / sent / failed / expired
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    transport   TEXT,                           -- 'resend' / 'brevo' / 'smtp'
+    provider_id TEXT,
+    last_error  TEXT,
+    created_at  TEXT NOT NULL,
+    send_after  TEXT NOT NULL,
+    expires_at  TEXT,
+    claimed_at  TEXT,
+    sent_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS email_queue_due ON email_queue (status, priority, id);
+CREATE INDEX IF NOT EXISTS email_queue_created ON email_queue (created_at);
 
 -- Jobs the admin posts for users (found on LinkedIn, Naukri, groups... anywhere ApplyAlter doesn't fetch).
 CREATE TABLE IF NOT EXISTS curated_jobs (

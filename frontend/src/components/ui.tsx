@@ -40,8 +40,8 @@ export function PageHeader({
 
 export function SectionTitle({ icon, children, aside }: { icon?: ReactNode; children: ReactNode; aside?: ReactNode }) {
   return (
-    <div className="mb-4 flex items-center justify-between gap-3">
-      <h2 className="flex items-center gap-2 text-[15px] font-semibold">
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <h2 className="flex min-w-0 items-center gap-2 text-[15px] font-semibold">
         {icon && <span className="text-accent">{icon}</span>}
         {children}
       </h2>
@@ -54,18 +54,19 @@ export function SectionTitle({ icon, children, aside }: { icon?: ReactNode; chil
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "soft";
 type Size = "sm" | "md" | "lg";
 
-// Pressable buttons ("btn-press" in globals.css): thick outline + solid shadow underneath;
-// hover sinks the button a little, click presses it fully down. Ghost buttons stay flat (text links).
+// Buttons ("btn-press" in globals.css): flat. Primary = solid ink, secondary = thin outline, soft = grey fill,
+// ghost = text only.
 const VARIANTS: Record<Variant, string> = {
   primary: "btn-press btn-press-fill font-bold",
   secondary: "btn-press font-semibold",
-  soft: "btn-press btn-press-fill font-semibold",
+  soft: "btn-press btn-soft font-semibold",
   ghost: "font-medium text-muted hover:bg-surface-2 hover:text-foreground active:translate-y-px",
   danger: "btn-press font-semibold",
 };
 
 const SIZES: Record<Size, string> = {
-  sm: "h-8 px-3 text-xs rounded-lg btn-press-sm",
+  // 40px tall on phones (a finger needs it), the compact 32px from sm up
+  sm: "h-10 px-3 text-sm sm:h-8 sm:text-xs rounded-lg btn-press-sm",
   md: "h-10 px-4 text-sm rounded-xl",
   lg: "h-12 px-6 text-[15px] rounded-xl",
 };

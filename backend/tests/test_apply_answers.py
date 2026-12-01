@@ -43,7 +43,7 @@ def set_coins(n: int) -> None:
     conn.execute("UPDATE coin_lots SET remaining = 0 WHERE user_id = ?", (uid(),))
     conn.commit()
     if n:
-        coins.grant(conn, uid(), n, "admin", 30)
+        coins.grant(conn, uid(), n, "admin")
 
 
 # ------------------------------------------------------------------ saved answers

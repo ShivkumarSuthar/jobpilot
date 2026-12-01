@@ -66,7 +66,9 @@ def overview(_: int = Depends(require_admin), conn=Depends(get_conn)):
         "usd_to_inr": USD_TO_INR,
         "pooled_jobs": one("SELECT COUNT(*) FROM job_pool"),
         "unverified_users": one("SELECT COUNT(*) FROM users WHERE email_verified = 0"),
-        "email_configured": mailer.is_configured(),
+        "email_configured": mailer.auth_configured(),
+        "general_email_configured": mailer.general_configured(),
+        "email": mailer.status(),
         "auto_run": scheduler.status(conn),
         "setup_warnings": setup_warnings(conn),
     }
@@ -83,14 +85,25 @@ def setup_warnings(conn) -> list[str]:
     public = mailer.is_public_deployment()
     out = []
     has_platform_ai = bool(keys.get("anthropic_key") or keys.get("gemini_key"))
-    if public and not mailer.is_configured():
-        out.append("Email (SMTP) is not set up. New users can't verify their email, so they get no included AI, "
-                   "and nobody can reset a password. Set it up under Email & site.")
+    if public and not mailer.auth_configured():
+        out.append("Account emails (Resend) are not set up. New users can't confirm their email, so they get no AI, "
+                   "and nobody can reset a password. Add the Resend API key and the no-reply sender under Email & site.")
+    if public and not mailer.general_configured():
+        out.append("General emails (Brevo) are not set up: daily job emails, coin reminders and announcements are "
+                   "not sent. Add the Brevo API key and the general sender under Email & site.")
     if not public and has_platform_ai and s["billing_enabled"]:
         out.append("The site address under Email & site is not an https:// address: email links point to "
                    f"{mailer.app_url()} and login cookies aren't marked secure.")
     if public and not s["require_email_verification"] and has_platform_ai:
         out.append("Email verification is off: anyone can sign up many accounts and spend your platform AI key.")
+    mail = mailer.status()
+    for ch, provider in (("auth", "Resend"), ("general", "Brevo")):
+        lim, used = mail[ch]["limit"], mail[ch]["sent_today"]
+        if lim and used >= 0.8 * lim:
+            out.append(f"{provider} has sent {used} of its {lim} emails today. "
+                       + ("Account emails over the limit are refused by Resend: raise the plan, then the limit "
+                          "under Email & site." if ch == "auth" else
+                          "The rest wait in the queue until tomorrow; raise the Brevo plan and the limit to send more."))
     if has_platform_ai and not int(s.get("platform_daily_budget_usd") or 0):
         out.append("No daily AI budget for the whole site. Set one under Platform settings, and a spend limit "
                    "in your AI provider's console.")
@@ -265,7 +278,7 @@ def resend_verification(user_id: int, admin_id: int = Depends(require_admin), co
         raise HTTPException(400, "This email is already confirmed.")
     account.send_verification(conn, user_id)
     audit(conn, admin_id, "resend_verification", user_id)
-    return {"ok": True, "email_configured": mailer.is_configured()}
+    return {"ok": True, "email_configured": mailer.auth_configured()}
 
 
 @router.post("/users/{user_id}/reset-password")
@@ -278,7 +291,7 @@ def send_reset(user_id: int, admin_id: int = Depends(require_admin), conn=Depend
         raise HTTPException(400, "Enable the account first.")
     account.request_password_reset(conn, u["email"])
     audit(conn, admin_id, "send_password_reset", user_id)
-    return {"ok": True, "email_configured": mailer.is_configured()}
+    return {"ok": True, "email_configured": mailer.auth_configured()}
 
 
 class DeleteUser(BaseModel):
@@ -349,6 +362,7 @@ class PlatformKeys(BaseModel):
     razorpay_key_secret: str | None = Field(default=None, max_length=200)
     razorpay_webhook_secret: str | None = Field(default=None, max_length=200)
     smtp_password: str | None = Field(default=None, max_length=300)
+    resend_api_key: str | None = Field(default=None, max_length=300)
     brevo_api_key: str | None = Field(default=None, max_length=300)
     inbound_email_secret: str | None = Field(default=None, max_length=200)
     google_client_id: str | None = Field(default=None, max_length=300)
@@ -377,6 +391,10 @@ def put_platform_keys(body: PlatformKeys, admin_id: int = Depends(require_admin)
     if "adzuna_app_id" in sent or "adzuna_app_key" in sent:
         if bool(sent.get("adzuna_app_id", "").strip()) != bool(sent.get("adzuna_app_key", "").strip()):
             raise HTTPException(400, "Enter both the Adzuna App ID and App Key.")
+    if sent.get("resend_api_key", "").strip() and not sent["resend_api_key"].strip().startswith("re_"):
+        raise HTTPException(400, "A Resend API key starts with re_.")
+    if sent.get("brevo_api_key", "").strip() and not sent["brevo_api_key"].strip().startswith("xkeysib-"):
+        raise HTTPException(400, "A Brevo API key starts with xkeysib- (an SMTP key, xsmtpsib-, goes under SMTP).")
     if "google_service_account_json" in sent and sent["google_service_account_json"].strip():
         try:
             sa = json.loads(sent["google_service_account_json"])
@@ -399,15 +417,27 @@ def put_platform_keys(body: PlatformKeys, admin_id: int = Depends(require_admin)
     return platform_settings.key_status(conn)
 
 
+class EmailTest(BaseModel):
+    channel: Literal["auth", "general"] = "auth"
+
+
+@router.get("/email/status")
+def email_status(_: int = Depends(require_admin)):
+    """Which provider each email channel uses now and who it sends from (no secrets)."""
+    return mailer.status()
+
+
 @router.post("/email/test")
-def test_email(admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
-    """Send a test email to the admin now, with the saved SMTP settings, and say what the mail server answered."""
+def test_email(body: EmailTest | None = None, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Send a test email to the admin now on one channel (auth = Resend, general = Brevo), and say what the
+    provider answered."""
+    channel = body.channel if body else "auth"
     me = db.user_by_id(conn, admin_id)
-    err = mailer.send_test(me["email"])
-    audit(conn, admin_id, "email_test", None, "ok" if not err else err[:200])
+    err = mailer.send_test(me["email"], channel)
+    audit(conn, admin_id, "email_test", None, f"{channel}: " + ("ok" if not err else err[:200]))
     if err:
-        raise HTTPException(400, f"The email didn't go out: {err}")
-    return {"ok": True, "to": me["email"]}
+        raise HTTPException(400, f"The {channel} email didn't go out: {err}")
+    return {"ok": True, "to": me["email"], "channel": channel, **mailer.status()[channel]}
 
 
 # ------------------------------------------------------------------ fake-hiring reports
@@ -622,7 +652,6 @@ def act_as_user(body: ActAsUser, admin_id: int = Depends(require_admin), conn=De
 
 class GrantCoins(BaseModel):
     coins: int = Field(ge=1, le=100_000)
-    days: int = Field(default=30, ge=1, le=3650)
     note: str = Field(default="", max_length=200)
 
 
@@ -631,8 +660,8 @@ def grant_coins(user_id: int, body: GrantCoins, admin_id: int = Depends(require_
     """Give coins without payment (beta testers, support goodwill, a store reviewer's account)."""
     if not db.user_by_id(conn, user_id):
         raise HTTPException(404, "User not found")
-    coins.grant(conn, user_id, body.coins, "admin", body.days, note=body.note.strip() or "Coins from ApplyAlter")
-    audit(conn, admin_id, "grant_coins", user_id, f"{body.coins} coins for {body.days} days {body.note.strip()}"[:200])
+    coins.grant(conn, user_id, body.coins, "admin", note=body.note.strip() or "Coins from ApplyAlter")
+    audit(conn, admin_id, "grant_coins", user_id, f"{body.coins} coins {body.note.strip()}".strip()[:200])
     return {"ok": True, "balance": coins.balance(conn, user_id)}
 
 
@@ -655,6 +684,7 @@ def revenue(days: int = 30, _: int = Depends(require_admin), conn=Depends(get_co
     fees = round((paid_month + refunded_month) * RAZORPAY_FEE, 2)  # Razorpay keeps its fee on refunds too
     ai_usd = one("SELECT SUM(cost_usd) FROM usage WHERE billing = 'platform' AND created_at >= ?", month)
     ai_inr = round(ai_usd * USD_TO_INR, 2)
+    other_inr = one("SELECT SUM(amount_paise) FROM expenses WHERE spent_on >= ?", month) / 100
     by_item = [dict(r) for r in conn.execute(
         "SELECT COALESCE(item, 'month') AS item, COUNT(*) AS sold, SUM(amount_paise) / 100.0 AS revenue "
         "FROM payments WHERE status IN ('paid', 'partially_refunded') AND paid_at >= ? "
@@ -689,7 +719,8 @@ def revenue(days: int = 30, _: int = Depends(require_admin), conn=Depends(get_co
                        "ai_cost": round((cost.get(d, 0) or 0) * USD_TO_INR, 2), "signups": signups.get(d, 0)})
     return {
         "month": {"sales": round(paid_month, 2), "refunds": round(refunded_month, 2), "razorpay_fees": fees,
-                  "ai_cost": ai_inr, "profit": round(paid_month - fees - ai_inr, 2), "payers": payers_month,
+                  "ai_cost": ai_inr, "expenses": round(other_inr, 2),
+                  "profit": round(paid_month - fees - ai_inr - other_inr, 2), "payers": payers_month,
                   "new_payers": new_payers_month,
                   "arpu": round(paid_month / payers_month, 2) if payers_month else 0},
         "by_item": by_item,
@@ -701,8 +732,75 @@ def revenue(days: int = 30, _: int = Depends(require_admin), conn=Depends(get_co
         "renewal_pct": round(100 * renewing / paying_ever, 1) if paying_ever else 0,
         "usd_to_inr": USD_TO_INR,
         "series": series,
-        "note": "Sales include GST if your prices do. Server, domain and API subscriptions aren't counted.",
+        "note": "Sales include GST if your prices do. Other costs (domain, email, marketing...) count once you add "
+                "them under Expenses.",
     }
+
+
+# ------------------------------------------------------------------ expenses
+# Costs outside the app (domain, email, marketing, tools...), entered by hand; Revenue subtracts them from profit.
+# The category is free text (the admin types it; the page suggests ones used before).
+
+
+class ExpenseAdd(BaseModel):
+    spent_on: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    category: str = Field(min_length=1, max_length=60)
+    note: str = Field(default="", max_length=200)
+    amount: float = Field(gt=0, le=10_000_000)  # rupees
+
+
+@router.get("/expenses")
+def expenses_list(month: str | None = None, _: int = Depends(require_admin), conn=Depends(get_conn)):
+    """One month's expenses (YYYY-MM, default this month), newest first, with the total and the total per category."""
+    month = month or datetime.now().strftime("%Y-%m")
+    try:
+        datetime.strptime(month, "%Y-%m")
+    except ValueError as e:
+        raise HTTPException(400, "month must look like 2026-12") from e
+    rows = conn.execute(
+        "SELECT id, spent_on, category, note, amount_paise, created_at FROM expenses WHERE spent_on LIKE ? "
+        "ORDER BY spent_on DESC, id DESC", (f"{month}-%",)).fetchall()
+    items = [{"id": r["id"], "spent_on": r["spent_on"], "category": r["category"], "note": r["note"],
+              "amount": r["amount_paise"] / 100, "created_at": r["created_at"]} for r in rows]
+    by_category: dict[str, float] = {}
+    for e in items:
+        by_category[e["category"]] = round(by_category.get(e["category"], 0) + e["amount"], 2)
+    used = [r[0] for r in conn.execute(
+        "SELECT category FROM expenses GROUP BY category ORDER BY COUNT(*) DESC, category LIMIT 30").fetchall()]
+    return {"month": month, "expenses": items, "total": round(sum(e["amount"] for e in items), 2),
+            "by_category": by_category, "categories": used}
+
+
+@router.post("/expenses")
+def expenses_add(body: ExpenseAdd, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    try:
+        datetime.strptime(body.spent_on, "%Y-%m-%d")
+    except ValueError as e:
+        raise HTTPException(400, "Not a real date") from e
+    paise = round(body.amount * 100)
+    category = " ".join(body.category.split())
+    if not category:
+        raise HTTPException(422, "Enter a category")
+    row = conn.execute(
+        "INSERT INTO expenses (spent_on, category, note, amount_paise, created_by, created_at) "
+        "VALUES (?,?,?,?,?,?) RETURNING id",
+        (body.spent_on, category, body.note.strip(), paise, admin_id, _now()),
+    ).fetchone()
+    conn.commit()
+    audit(conn, admin_id, "expense_add", None, f"{body.spent_on} {category} Rs {paise / 100:g} {body.note.strip()}"[:200])
+    return {"id": row["id"], "spent_on": body.spent_on, "category": category, "note": body.note.strip(),
+            "amount": paise / 100}
+
+
+@router.delete("/expenses/{expense_id}")
+def expenses_delete(expense_id: int, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    row = conn.execute("SELECT spent_on, category, amount_paise FROM expenses WHERE id = ?", (expense_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Expense not found")
+    conn.execute("DELETE FROM expenses WHERE id = ?", (expense_id,))
+    conn.commit()
+    audit(conn, admin_id, "expense_delete", None, f"{row['spent_on']} {row['category']} Rs {row['amount_paise'] / 100:g}")
+    return {"ok": True}
 
 
 # ------------------------------------------------------------------ coin prices
@@ -724,7 +822,7 @@ def _coin_config(conn) -> dict:
 
 @router.get("/coins")
 def get_coin_config(_: int = Depends(require_admin), conn=Depends(get_conn)):
-    """Coin price of every AI action, the packs, free coins, expiry, and real AI cost vs. price per action."""
+    """Coin price of every AI action, the packs, free coins, validity, and real AI cost vs. price per action."""
     return _coin_config(conn)
 
 
@@ -759,18 +857,18 @@ class Announcement(BaseModel):
     audience: Literal["all", "free", "paid"] = "all"
 
 
-def _recipients(conn, audience: str) -> list[tuple[str, str]]:
+def _recipients(conn, audience: str) -> list[tuple[int, str, str]]:
     """Verified, active users who keep emails on (Settings -> Daily search -> email), in the audience."""
     extra = {"free": f"AND NOT {_PAID}", "paid": f"AND {_PAID}"}.get(audience, "")
     out = []
-    for r in conn.execute(f"""SELECT u.email, u.name, s.config_json FROM users u JOIN user_settings s ON s.user_id = u.id
+    for r in conn.execute(f"""SELECT u.id, u.email, u.name, s.config_json FROM users u JOIN user_settings s ON s.user_id = u.id
                               WHERE u.disabled = 0 AND u.email_verified = 1 {extra}"""):
         try:
             on = json.loads(r["config_json"] or "{}").get("schedule", {}).get("email_digest", True)
         except ValueError:
             on = True
         if on:
-            out.append((r["email"], r["name"]))
+            out.append((r["id"], r["email"], r["name"]))
     return out
 
 
@@ -791,21 +889,23 @@ def announce(body: Announcement, admin_id: int = Depends(require_admin), conn=De
                                             "audience": body.audience, "created_at": _now()})
     to = _recipients(conn, body.audience) if body.email else []
     if to:
-        subject = body.subject.strip() or body.text.strip()[:80]
+        subject = " ".join((body.subject.strip() or body.text.strip()[:80]).split())  # one line: it's a header
         full = link if link.startswith("http") else (mailer.app_url() + link if link else "")
 
         def send_all():
-            for email, name in to:
+            for uid, email, name in to:
                 try:
-                    mailer.send(email, subject, f"Hi {name},\n\n{body.text.strip()}\n\n{full}\n\n"
-                                                "You get this because emails are on in Settings -> Daily search.\n")
+                    mailer.send_general_email(email, subject, f"Hi {name},\n\n{body.text.strip()}\n\n{full}\n\n"
+                                                "You get this because emails are on in Settings -> Daily search.\n",
+                                              kind="announcement", unsubscribe_user=uid,
+                                              button=("Open ApplyAlter", full) if full else None)
                 except Exception as e:  # noqa: BLE001
                     errors.record("admin", "announcement email", e)
 
         threading.Thread(target=send_all, daemon=True, name="announce").start()
     audit(conn, admin_id, "announce", None,
           f"{body.audience} banner={body.banner} email={len(to)}: {body.text.strip()[:200]}")
-    return {"ok": True, "banner": body.banner, "emails": len(to), "email_configured": mailer.is_configured()}
+    return {"ok": True, "banner": body.banner, "emails": len(to), "email_configured": mailer.general_configured()}
 
 
 @router.delete("/announce")

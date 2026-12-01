@@ -41,6 +41,27 @@ def _now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def _publish_time(raw: Any) -> str | None:
+    """A publish time from the admin form -> UTC "YYYY-MM-DDTHH:MM:SSZ" (the same form as _now(), so the two
+    compare as text). The admin page sends an exact ISO time with its zone; a time without one is taken as UTC."""
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as e:
+        raise ValueError("Publish date must be a date and time, like 2026-12-05T09:30:00Z.") from e
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def is_live(row: dict[str, Any]) -> bool:
+    """Visible to the public: published, and its publish time has come (a future time = scheduled, goes live
+    by itself at that time, no job needed)."""
+    return row.get("status") == "published" and (row.get("published_at") or "") <= _now()
+
+
 def _strip_html(html: str) -> str:
     text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html or "", flags=re.IGNORECASE | re.DOTALL)
     text = re.sub(r"<[^>]+>", " ", text)
@@ -343,7 +364,7 @@ def list_posts(conn, *, public_only: bool = False, post_type: str = "", category
 
     out: list[dict[str, Any]] = []
     for r in all_rows:
-        if public_only and r["status"] != "published":
+        if public_only and not is_live(r):
             continue
         if pt in POST_TYPES and r["post_type"] != pt:
             continue
@@ -357,6 +378,19 @@ def list_posts(conn, *, public_only: bool = False, post_type: str = "", category
         if len(out) >= limit:
             break
     return out
+
+
+def public_page(conn, *, category: str = "", post_type: str = "", sort: str = "latest", page: int = 1,
+                per_page: int = 6) -> dict[str, Any]:
+    """One page of live posts for /blog and the landing page: newest (or oldest) first, optional topic."""
+    posts = list_posts(conn, public_only=True, post_type=post_type, category=category, limit=100_000)
+    posts.sort(key=lambda p: p.get("published_at") or "", reverse=sort != "oldest")
+    total = len(posts)
+    pages = max(1, -(-total // per_page))
+    page = min(max(1, page), pages)
+    topics = sorted({p["category"] for p in list_posts(conn, public_only=True, post_type=post_type, limit=100_000)})
+    return {"posts": posts[(page - 1) * per_page: page * per_page], "total": total, "page": page, "pages": pages,
+            "per_page": per_page, "topics": topics}
 
 
 def get_post(conn, post_id: int) -> dict[str, Any]:
@@ -373,7 +407,7 @@ def get_public_post_by_slug(conn, slug: str) -> dict[str, Any] | None:
     cms_seo.ensure_seed(conn)
     norm = sanitize_post_slug(slug)
     row = conn.execute("SELECT * FROM cms_posts WHERE slug = ? AND status = 'published'", (norm,)).fetchone()
-    if not row:
+    if not row or not is_live(dict(row)):
         return None
     global_seo = cms_seo.get_global_seo(conn)
     return _serialize_post(row, global_seo, [dict(row)])
@@ -431,7 +465,7 @@ def create_post(conn, body: dict[str, Any]) -> dict[str, Any]:
     if conn.execute("SELECT 1 FROM cms_posts WHERE slug = ?", (f["slug"],)).fetchone():
         raise ValueError(f"A post with slug '{f['slug']}' already exists.")
     now = _now()
-    published_at = now if f["status"] == "published" else None
+    published_at = _publish_time(body.get("published_at")) or (now if f["status"] == "published" else None)
     cur = conn.execute(
         """INSERT INTO cms_posts (
                slug, post_type, category, tags_json, title, excerpt, content_html,
@@ -466,7 +500,7 @@ def update_post(conn, post_id: int, body: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"Another post already uses slug '{f['slug']}'.")
 
     now = _now()
-    published_at = existing_d.get("published_at")
+    published_at = _publish_time(body.get("published_at")) or existing_d.get("published_at")
     if f["status"] == "published" and not published_at:
         published_at = now
 

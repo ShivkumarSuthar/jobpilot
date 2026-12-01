@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Download, Filter, Flag, ListOrdered, Pencil, Search } from "lucide-react";
+import { Download, Filter, Flag, ListOrdered, Pencil, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { todayKey } from "@/lib/freshness";
@@ -43,7 +43,6 @@ export function RunPanel({
   void aiReady;
   const [state, setState] = useState<RunState | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showLog, setShowLog] = useState(false);
   const [editingSearch, setEditingSearch] = useState(false);
   const [kwInput, setKwInput] = useState("");
   const [cityInput, setCityInput] = useState("");
@@ -131,7 +130,6 @@ export function RunPanel({
   const running = !!state?.running;
   const step = running ? Math.max(0, currentStep(state)) : -1;
   const r = state?.result;
-  const [expanded, setExpanded] = useState(false);
   const problem = error || state?.error || (r && r.errors.length > 0 ? (r.errors.length === 1 ? r.errors[0] : `${r.errors.length} job boards had problems. First: ${r.errors[0]}`) : null);
   const kw = config?.search.keywords ?? [];
   const cities = config?.search.locations ?? [];
@@ -230,54 +228,6 @@ export function RunPanel({
         </div>
       )}
 
-      {!running && (r || (state && state.log.length > 0)) && (
-        <div className="mt-3 border-t border-border pt-3">
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-foreground"
-          >
-            <ChevronDown className={`h-3.5 w-3.5 transition ${expanded ? "rotate-180" : ""}`} />
-            {expanded ? "Hide details" : "Details of the last search"}
-          </button>
-          {expanded && (
-            <div className="mt-3 space-y-3">
-              {r && (
-                <div className="grid grid-cols-2 gap-2">
-                  <Metric label="Found" value={r.fetched} />
-                  <Metric label="Fit your filters" value={r.passed_filter} />
-                  <Metric label="New for you" value={r.new_jobs} />
-                  <Metric label="Good matches" value={r.top_matches} />
-                </div>
-              )}
-              {state && state.log.length > 0 && (
-                <div>
-                  <button
-                    onClick={() => setShowLog((v) => !v)}
-                    className="text-xs font-medium text-muted underline hover:text-foreground"
-                  >
-                    {showLog ? "Hide" : "Show"} activity log
-                  </button>
-                  {showLog && (
-                    <pre className="mt-2 max-h-48 overflow-auto rounded-xl bg-surface-2 p-3 font-mono text-[11px] leading-relaxed text-muted">
-                      {state.log.join("\n")}
-                    </pre>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
     </section>
-  );
-}
-
-function Metric({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="rounded-xl bg-surface-2 px-3 py-2">
-      <div className="text-[11px] text-muted">{label}</div>
-      <div className="mt-0.5 text-base font-semibold tabular-nums">{value}</div>
-    </div>
   );
 }

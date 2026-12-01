@@ -218,7 +218,7 @@ export default function PortalsPage() {
 
         {/* table */}
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
             <thead>
               <tr className="text-left text-xs text-muted">
                 <th className="w-10 px-4 py-2.5 font-medium sm:px-5" aria-label="Checked today" />
@@ -231,7 +231,7 @@ export default function PortalsPage() {
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-5 py-8 text-center text-sm text-muted">
+                  <td colSpan={5} className="rt-empty px-5 py-8 text-center text-sm text-muted">
                     No portals match these filters.
                   </td>
                 </tr>
@@ -249,26 +249,26 @@ export default function PortalsPage() {
                       : p.note;
                   return (
                     <tr key={p.id} className="border-t border-border align-top">
-                      <td className="px-4 py-3 sm:px-5">
+                      <td data-label="Checked today" className="px-4 py-3 sm:px-5">
                         {cv !== "in" && (
                           <input
                             type="checkbox"
                             checked={done_}
                             onChange={(e) => mark(p.id, e.target.checked)}
-                            className="mt-0.5 h-4 w-4 accent-current"
+                            className="mt-0.5 h-5 w-5 accent-current sm:h-4 sm:w-4"
                             aria-label={`Checked ${p.name} today`}
                           />
                         )}
                       </td>
-                      <td className="py-3 pr-3">
+                      <td className="rt-main py-3 pr-3">
                         <span className={`font-semibold ${done_ ? "text-muted line-through" : ""}`}>{p.name}</span>
                         <span className="mt-0.5 block max-w-md text-xs text-muted">{why}</span>
                       </td>
-                      <td className="py-3 pr-3 text-xs text-muted">{group.title}</td>
-                      <td className="py-3 pr-3">
+                      <td data-label="Type" className="py-3 pr-3 text-xs text-muted">{group.title}</td>
+                      <td data-label="In ApplyAlter" className="py-3 pr-3">
                         <Chip tone={COVERAGE[cv].tone}>{COVERAGE[cv].label}</Chip>
                       </td>
-                      <td className="px-4 py-3 text-right sm:px-5">
+                      <td className="rt-actions px-4 py-3 text-right sm:px-5">
                         <a
                           href={href}
                           target="_blank"

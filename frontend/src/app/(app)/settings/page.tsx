@@ -1,26 +1,25 @@
 "use client";
 
-import { AlarmClock, Check, ClipboardList, CloudUpload, Coins, FileText, Radar, Search, Sliders, User, X } from "lucide-react";
+import { AlarmClock, Check, ClipboardList, CloudUpload, FileText, Radar, Search, User, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ApplyProfileCard } from "@/components/ApplyProfileCard";
 import { SavedAnswersCard } from "@/components/SavedAnswersCard";
 import { ResumeCheck } from "@/components/ResumeCheck";
 import { SourcesPanel } from "@/components/SourcesPanel";
-import { ThemePreferenceCard } from "@/components/ThemeControl";
 import { useToast } from "@/components/Toast";
-import { Button, Card, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
+import { Accordion } from "@/components/Accordion";
+import { Button, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { AppConfig } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
 
-type SettingsTab = "profile" | "apply" | "search" | "advanced";
+type SettingsTab = "profile" | "apply" | "search";
 
 const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
   { id: "profile", label: "Profile & Resume", icon: <User className="h-4 w-4" /> },
   { id: "apply", label: "Apply profile", icon: <ClipboardList className="h-4 w-4" /> },
   { id: "search", label: "Job Search", icon: <Search className="h-4 w-4" /> },
-  { id: "advanced", label: "Advanced", icon: <Sliders className="h-4 w-4" /> },
 ];
 
 export default function SettingsPage() {
@@ -39,8 +38,7 @@ export default function SettingsPage() {
   useEffect(() => {
     const syncHash = () => {
       const h = window.location.hash;
-      if (h === "#advanced") setTab("advanced");
-      else if (h === "#apply") setTab("apply");
+      if (h === "#apply") setTab("apply");
       else if (h === "#sources") setTab("search");
       else if (h === "#billing") window.location.replace("/account#coins"); // coins and payments moved to Account
       else if (h === "#search") setTab("search");
@@ -101,7 +99,8 @@ export default function SettingsPage() {
       <PageHeader title="Settings" subtitle="Manage your resume and job preferences." />
       <ErrorBox message={error} />
 
-      <div className="-mx-1 flex gap-1.5 overflow-x-auto border-b border-border px-1 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {/* every tab visible: two by two on phones, one row from sm up */}
+      <div className="grid grid-cols-2 gap-1.5 border-b border-border pb-3 sm:flex sm:flex-wrap">
         {TABS.map((t) => {
           const active = tab === t.id;
           return (
@@ -109,7 +108,7 @@ export default function SettingsPage() {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`focus-ring flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition ${
+              className={`focus-ring flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2 text-center text-sm font-medium transition sm:min-h-0 sm:justify-start sm:px-3.5 ${
                 active ? "bg-foreground text-background" : "text-muted hover:bg-surface-2 hover:text-foreground"
               }`}
             >
@@ -159,7 +158,7 @@ export default function SettingsPage() {
           </SafeSection>
           <ResumeCheck refreshKey={resumeVersion} onResumeUpdated={() => setResumeVersion((n) => n + 1)} />
 
-          <Section icon={<User />} title="Profile" desc="Used by the AI to judge fit and write in your voice.">
+          <Section defaultOpen icon={<User />} title="Profile" desc="Used by the AI to judge fit and write in your voice.">
             <Grid>
               <Field label="Full name">
                 <TextInput value={cfg.profile.name} onChange={(v) => update("profile", "name", v)} />
@@ -233,7 +232,7 @@ export default function SettingsPage() {
               </button>
             </div>
           )}
-          <Section icon={<Search />} title="What to search" desc="Type and press Enter to add. Click × to remove.">
+          <Section defaultOpen icon={<Search />} title="What to search" desc="Roles, cities and filters for your daily search">
             <div className="space-y-5">
               <Field label="Search keywords">
                 <TagInput value={cfg.search.keywords} onChange={(v) => update("search", "keywords", v)} placeholder="e.g. frontend developer" />
@@ -273,7 +272,7 @@ export default function SettingsPage() {
             </div>
           </Section>
 
-          <Section icon={<AlarmClock />} title="Daily search" desc="Your agent searches automatically every morning.">
+          <Section defaultOpen icon={<AlarmClock />} title="Daily search" desc="Your agent searches automatically every morning.">
             <div className="space-y-4">
               <Switch
                 label="Search for new jobs every morning"
@@ -289,8 +288,9 @@ export default function SettingsPage() {
             </div>
           </Section>
 
-          <div id="sources" className="scroll-mt-24">
+          <div>
             <Section
+              id="sources"
               icon={<Radar />}
               title="Where your jobs come from"
               desc="Every site ApplyAlter searches for you, with a link to each, and the sites it can't search. Open a group to see more."
@@ -320,27 +320,9 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {tab === "advanced" && (
-        <div id="advanced" className="space-y-6">
-          <SafeSection name="Theme"><ThemePreferenceCard /></SafeSection>
-          <Card>
-            <p className="text-sm">
-              Your coins, payments, password, data download and account deletion are on the{" "}
-              <Link href="/account" className="font-medium underline">
-                Account
-              </Link>{" "}
-              page.
-            </p>
-            <Link href="/account#coins" className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium underline">
-              <Coins className="h-4 w-4" /> Coins and payments
-            </Link>
-          </Card>
-        </div>
-      )}
-
       {/* sticky save bar */}
       <div
-        className={`sticky bottom-20 z-10 transition-all lg:bottom-6 ${dirty ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0"}`}
+        className={`fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 transition-all lg:right-8 lg:bottom-6 lg:left-[calc(16rem+2rem)] ${dirty ? "translate-y-0 opacity-100" : "pointer-events-none invisible translate-y-4 opacity-0"}`}
       >
         <div className="card mx-auto flex max-w-xl items-center justify-between gap-4 px-5 py-3" style={{ boxShadow: "var(--shadow-lg)" }}>
           <span className="text-sm text-muted">You have unsaved changes</span>
@@ -420,7 +402,12 @@ function ResumeCard({
   }
 
   return (
-    <Section icon={<FileText />} title="Resume" desc="Upload a file (PDF, TXT, MD) or edit your master resume text directly.">
+    <Section
+      icon={<FileText />}
+      title="Resume"
+      desc={!status ? "Upload a PDF, TXT or MD file, or paste the text" : status.found ? `Saved${status.name ? `: ${status.name}` : ""}` : "No resume yet: upload one to get matched"}
+      defaultOpen={!!status && !status.found}
+    >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         {status && (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-neutral-500/10 px-3 py-1 text-xs font-medium text-neutral-700 dark:text-neutral-300">
@@ -500,20 +487,26 @@ function ResumeCard({
   );
 }
 
-function Section({ icon, title, desc, children }: { icon: ReactNode; title: string; desc?: string; children: ReactNode }) {
+/** Every settings block is an accordion row: the page is a short list of headings, open the one you need. */
+function Section({
+  icon,
+  title,
+  desc,
+  id,
+  defaultOpen = false,
+  children,
+}: {
+  icon: ReactNode;
+  title: string;
+  desc?: string;
+  id?: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <Card>
-      <div className="mb-5 flex items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent [&_svg]:h-[18px] [&_svg]:w-[18px]">
-          {icon}
-        </span>
-        <div>
-          <h2 className="text-[15px] font-semibold">{title}</h2>
-          {desc && <p className="text-sm text-muted">{desc}</p>}
-        </div>
-      </div>
+    <Accordion id={id} icon={icon} title={title} desc={desc} defaultOpen={defaultOpen}>
       {children}
-    </Card>
+    </Accordion>
   );
 }
 

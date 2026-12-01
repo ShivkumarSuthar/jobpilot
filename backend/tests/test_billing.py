@@ -95,9 +95,9 @@ def test_pay_verify_adds_coins_once(env):
             "razorpay_signature": sig(o["order_id"], "pay_1")}
     b = user.post("/api/billing/verify", json=good).json()
     assert b["coins"]["balance"] == coins.DEFAULT_SIGNUP_COINS + 1000
-    lot = next(l for l in b["lots"] if l["source"] == "purchase")
-    left = datetime.fromisoformat(lot["expires_at"]) - datetime.now()
-    assert timedelta(days=364) < left <= timedelta(days=365)               # bought coins last a year
+    assert any(l["source"] == "purchase" for l in b["lots"])
+    expiry = db.connect().execute("SELECT expires_at FROM coin_lots WHERE source = 'purchase'").fetchone()[0]
+    assert expiry == coins.NEVER                                           # default: bought coins never expire
     user.post("/api/billing/verify", json=good)  # double click / webhook: still one batch
     assert db.connect().execute("SELECT COUNT(*) FROM coin_lots WHERE source = 'purchase'").fetchone()[0] == 1
     assert b["payments"][0]["coins"] == 1000 and b["payments"][0]["status"] == "paid"
@@ -147,21 +147,21 @@ def test_webhook_adds_coins_once(env):
     assert pays["payments"][0]["email"] == "u@x.com" and pays["payments"][0]["coins"] == 2700
 
 
-def test_two_packs_add_up_and_spend_oldest_expiry_first(env):
+def test_two_packs_add_up_and_spend_oldest_first(env):
     admin, user, _ = env
     turn_on(admin)
     pay(user, "c99", "p1")
     pay(user, "c199", "p2")
     conn = db.connect()
     assert coins.balance(conn, uid()) == coins.DEFAULT_SIGNUP_COINS + 1450
-    coins.spend(conn, uid(), "resume")                                    # welcome coins expire first
+    coins.spend(conn, uid(), "resume")                                    # the oldest lot (welcome) first
     lots = {l["source"]: l["remaining"] for l in coins.lots(conn, uid())}
     assert lots["signup"] == coins.DEFAULT_SIGNUP_COINS - 3
 
 
 def test_admin_gives_coins(env):
     admin, user, _ = env
-    r = admin.post(f"/api/admin/users/{uid()}/coins", json={"coins": 500, "days": 30, "note": "Store reviewer"})
+    r = admin.post(f"/api/admin/users/{uid()}/coins", json={"coins": 500, "note": "Store reviewer"})
     assert r.status_code == 200 and r.json()["balance"] == coins.DEFAULT_SIGNUP_COINS + 500
     assert user.post(f"/api/admin/users/{uid()}/coins", json={"coins": 5}).status_code == 403
     d = admin.get(f"/api/admin/users/{uid()}").json()
@@ -250,9 +250,70 @@ def test_refund_for_unknown_order_is_ignored(env):
 def test_refund_rule(env):
     conn = db.connect()
     now = datetime.now()
-    coins.grant(conn, uid(), 1000, "purchase", 365, order_id="order_r", now=now)
+    coins.grant(conn, uid(), 1000, "purchase", order_id="order_r", now=now)
     assert coins.refundable(conn, "order_r", now + timedelta(hours=2))
     assert not coins.refundable(conn, "order_r", now + timedelta(hours=25))   # after 24 hours
     conn.execute("UPDATE coin_lots SET remaining = 890 WHERE order_id = 'order_r'")  # 11% used
     conn.commit()
     assert not coins.refundable(conn, "order_r", now + timedelta(hours=2))
+
+
+def test_validity_set_by_admin_each_lot_its_own(env):
+    """Validity like a mobile data pack: the admin sets free and bought coins' days (0 = never expire, the
+    default); each lot keeps its own expiry, a top-up doesn't change the others, and the soonest is spent first."""
+    admin, user, _ = env
+    conn = db.connect()
+    u = uid()
+    user.get("/api/billing")                                              # welcome coins, never expire by default
+    signup = conn.execute("SELECT expires_at FROM coin_lots WHERE user_id = ? AND source = 'signup'", (u,)).fetchone()
+    assert signup[0] == coins.NEVER
+    r = admin.put("/api/admin/coins", json={"signup_days": 30, "purchase_days": 365})
+    assert r.status_code == 200 and (r.json()["signup_days"], r.json()["purchase_days"]) == (30, 365)
+    assert admin.put("/api/admin/coins", json={"purchase_days": -1}).status_code == 400
+    assert admin.put("/api/admin/coins", json={"purchase_days": 3651}).status_code == 400
+    now = datetime(2026, 12, 1, 10, 0)
+    free = coins.grant(conn, u, 50, "signup", days=coins.config(conn)["signup_days"], now=now)
+    paid = coins.grant(conn, u, 1000, "purchase", days=coins.config(conn)["purchase_days"], now=now + timedelta(days=10))
+    gift = coins.grant(conn, u, 20, "admin", now=now)                       # admin coins never expire
+    exp = dict(conn.execute("SELECT id, expires_at FROM coin_lots WHERE id IN (?, ?, ?)", (free, paid, gift)).fetchall())
+    assert exp[free] == "2026-12-31T10:00:00"                               # the pack didn't change it
+    assert exp[paid] == "2027-12-11T10:00:00" and exp[gift] == coins.NEVER
+    coins.spend(conn, u, "resume", now=now + timedelta(days=11))              # soonest expiry first: the free lot
+    left = {r["id"]: r["remaining"] for r in conn.execute("SELECT id, remaining FROM coin_lots WHERE user_id = ?", (u,))}
+    assert left[free] == 47 and left[paid] == 1000
+    lots = coins.lots(conn, u, now + timedelta(days=11))
+    assert [l["id"] for l in lots][:2] == [free, paid] and lots[-1]["expires_at"] is None   # NEVER sorts last
+    later = now + timedelta(days=31)                                         # the free lot is gone, the rest stay
+    assert coins.balance(conn, u, later) == coins.balance(conn, u, now + timedelta(days=11)) - 47
+    assert coins.summary(conn, u, now=now + timedelta(days=27))["expiring_soon"] == 47
+    assert admin.put("/api/admin/coins", json={"signup_days": 0, "purchase_days": 0}).json()["purchase_days"] == 0
+    assert set(db.get_setting(conn, coins.CONFIG_KEY)) == {"rates", "packs"}  # back to the defaults
+
+
+def test_bought_coins_follow_purchase_days(env):
+    admin, user, _ = env
+    turn_on(admin)
+    admin.put("/api/admin/coins", json={"purchase_days": 90})
+    pay(user, "c99", "p9")
+    exp = db.connect().execute("SELECT expires_at FROM coin_lots WHERE source = 'purchase'").fetchone()[0]
+    left = datetime.fromisoformat(exp) - datetime.now()
+    assert timedelta(days=89) < left <= timedelta(days=90)
+
+
+def test_expiry_reminders_skip_coins_that_never_expire(env):
+    conn = db.connect()
+    u = uid()
+    now = datetime(2026, 12, 1, 10, 0)
+    coins.grant(conn, u, 30, "purchase", days=2, now=now)
+    coins.grant(conn, u, 40, "admin", now=now)
+    assert coins.due_expiry_reminders(conn, now) == [(u, 30, "2026-12-03T10:00:00")]
+    assert coins.due_expiry_reminders(conn, now) == []                       # once per lot
+
+
+def test_free_coins_default_and_coming_soon(env):
+    """New accounts get 100 free coins (about 14 full applications); with payments off the packs still show."""
+    admin, user, _ = env
+    b = user.get("/api/billing").json()
+    assert coins.DEFAULT_SIGNUP_COINS == 100 and b["signup_coins"] == 100 and b["coins"]["balance"] == 100
+    assert b["enabled"] is False and len(b["packs"]) == 3
+    assert (b["signup_days"], b["purchase_days"]) == (0, 0) and b["coins"]["expiring_soon"] == 0

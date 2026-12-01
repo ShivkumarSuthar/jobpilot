@@ -1,8 +1,10 @@
 "use client";
 
 import { Ban, Check, ChevronLeft, ChevronRight, Search, ShieldCheck, Users, X } from "lucide-react";
+import { Portal } from "@/components/Portal";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { swalGrantCoins, swalPrompt, useToast } from "@/components/Toast";
+import { neverExpires } from "@/lib/coinValidity";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { AdminUser, AdminUserDetail, AdminUsersPage } from "@/lib/types";
@@ -81,9 +83,9 @@ export function UsersTable() {
         <p className="px-6 pb-6 text-sm text-muted">No users match.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-sm">
+          <table className="rtable rtable-wide rtable-inset w-full min-w-[760px] text-sm">
             <thead>
-              <tr className="border-y border-border text-left text-xs text-muted uppercase">
+              <tr className="border-y border-border text-left text-xs whitespace-nowrap text-muted uppercase">
                 <th className="px-6 py-3 font-medium">User</th>
                 <th className="px-3 py-3 font-medium">Coins</th>
                 <th className="px-3 py-3 font-medium">Today</th>
@@ -99,7 +101,7 @@ export function UsersTable() {
                   onClick={() => setOpen(u.id)}
                   className={`cursor-pointer border-b border-border last:border-0 hover:bg-surface-2/60 ${u.disabled ? "opacity-60" : ""}`}
                 >
-                  <td className="px-6 py-3">
+                  <td className="rt-main px-6 py-3">
                     <div className="flex flex-wrap items-center gap-2 font-medium">
                       {u.name}
                       {u.role === "admin" && <Chip tone="accent"><ShieldCheck className="h-3 w-3" /> Admin</Chip>}
@@ -108,14 +110,14 @@ export function UsersTable() {
                     </div>
                     <div className="text-xs text-muted">{u.email}</div>
                   </td>
-                  <td className="px-3 py-3 text-xs">
+                  <td data-label="Coins" className="px-3 py-3 text-xs">
                     <b className="tabular-nums">{u.role === "admin" ? "-" : u.coins.toLocaleString("en-IN")}</b>
                     <span className="block text-muted">{u.paid ? "bought" : "free only"} · {u.coins_spent_month} spent this month</span>
                   </td>
-                  <td className="px-3 py-3 text-xs text-muted tabular-nums">{u.scores_today} scores · {u.docs_today} docs</td>
-                  <td className="px-3 py-3 tabular-nums">{money(u.platform_cost_month)}</td>
-                  <td className="px-3 py-3 tabular-nums">₹{(u.paid_total_paise / 100).toLocaleString("en-IN")}</td>
-                  <td className="px-6 py-3 text-xs text-muted">{day(u.created_at)}</td>
+                  <td data-label="Today" className="px-3 py-3 text-xs text-muted tabular-nums">{u.scores_today} scores · {u.docs_today} docs</td>
+                  <td data-label="AI cost (month)" className="px-3 py-3 whitespace-nowrap tabular-nums">{money(u.platform_cost_month)}</td>
+                  <td data-label="Paid in total" className="px-3 py-3 whitespace-nowrap tabular-nums">₹{(u.paid_total_paise / 100).toLocaleString("en-IN")}</td>
+                  <td data-label="Joined" className="px-6 py-3 text-xs whitespace-nowrap text-muted">{day(u.created_at)}</td>
                 </tr>
               ))}
             </tbody>
@@ -194,6 +196,7 @@ function UserDrawer({ id, onClose, onChanged }: { id: number; onClose: () => voi
   const u = d?.user;
   const now = new Date().toISOString();
   return (
+    <Portal>
     <div className="fixed inset-0 z-50 flex justify-end bg-black/45" onClick={onClose} role="dialog" aria-modal="true" aria-label="User details">
       <div className="h-full w-full max-w-xl overflow-y-auto bg-surface p-6 shadow-[var(--shadow-lg)]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-4">
@@ -231,7 +234,11 @@ function UserDrawer({ id, onClose, onChanged }: { id: number; onClose: () => voi
                         <b className="tabular-nums">{l.remaining}</b> of {l.coins} · {l.source}
                         {l.note ? ` · ${l.note}` : ""}
                       </span>
-                      <span className={l.expires_at > now ? "text-muted" : "text-muted line-through"}>until {day(l.expires_at)}</span>
+                      {l.expires_at && !neverExpires(l.expires_at) ? (
+                        <span className={l.expires_at > now ? "text-muted" : "text-muted line-through"}>until {day(l.expires_at)}</span>
+                      ) : (
+                        <span className="text-muted">never expires</span>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -242,7 +249,7 @@ function UserDrawer({ id, onClose, onChanged }: { id: number; onClose: () => voi
                 onClick={async () => {
                   const res = await swalGrantCoins(u.name);
                   if (!res) return;
-                  act("grant", () => api.admin.grantCoins(u.id, res.coins, res.days, res.note), `${res.coins} coins given`);
+                  act("grant", () => api.admin.grantCoins(u.id, res.coins, res.note), `${res.coins} coins given`);
                 }}
               >
                 Give coins
@@ -363,6 +370,7 @@ function UserDrawer({ id, onClose, onChanged }: { id: number; onClose: () => voi
         )}
       </div>
     </div>
+    </Portal>
   );
 }
 

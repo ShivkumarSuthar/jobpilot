@@ -11,13 +11,14 @@ import {
   KanbanSquare,
   LayoutDashboard,
   LogOut,
+  Menu,
   Megaphone,
   Search,
   Settings,
   UserRound,
   ShieldCheck,
   Sparkles,
-  Wrench,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -138,106 +139,42 @@ export function ModeSwitch({ compact = false }: { compact?: boolean }) {
   );
 }
 
-function Logo() {
+/** Desktop sidebar brand: mark + wordmark on one line, nothing else. */
+function SidebarBrand() {
   return (
-    <Link href="/" className="focus-ring flex items-center gap-2.5 rounded-lg transition hover:opacity-85" aria-label="ApplyAlter home">
-      <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-md shadow-neutral-500/30">
-        <Sparkles className="h-[18px] w-[18px]" />
+    <Link href="/" className="focus-ring flex min-w-0 items-center gap-2 rounded-md transition hover:opacity-80" aria-label="ApplyAlter home">
+      <span className="gradient-accent flex h-7 w-7 shrink-0 items-center justify-center rounded-lg">
+        <Sparkles className="h-3.5 w-3.5" />
       </span>
-      <span className="leading-tight">
-        <span className="block text-[15px] font-semibold tracking-tight">ApplyAlter</span>
-        <span className="hidden text-[11px] text-muted sm:block">AI job hunting agent</span>
-      </span>
+      <span className="truncate text-[15px] font-semibold tracking-tight">ApplyAlter</span>
     </Link>
   );
 }
 
-function SetupPill() {
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [offline, setOffline] = useState(false);
+/** One line in the sidebar / phone menu: coin balance, linking to Account. (Setup reminders live on the dashboard.) */
+function CoinsLine() {
+  const [c, setC] = useState<Stats["coins"] | null>(null);
   const pathname = usePathname();
 
   useEffect(() => {
-    const load = () =>
-      api
-        .stats()
-        .then((s) => (setStats(s), setOffline(false)))
-        .catch(() => setOffline(true));
+    const load = () => api.stats().then((s) => setC(s.coins)).catch(() => {});
     load();
     window.addEventListener(COINS_EVENT, load); // an AI action or a purchase changed the balance
     return () => window.removeEventListener(COINS_EVENT, load);
   }, [pathname]);
 
-  if (offline) {
-    return (
-      <div className="rounded-xl border border-border bg-surface-2/60 px-3 py-2 text-xs text-muted">
-        Can&apos;t reach ApplyAlter. Retrying...
-      </div>
-    );
-  }
-  if (!stats) return null;
-
-  const checks = [stats.resume_found, stats.search_reviewed]; // same two steps as the dashboard's Quick setup
-  const done = checks.filter(Boolean).length;
-  const setupIncomplete = done < checks.length;
-  const c = stats.coins;
-  const total = c ? Math.max(c.total ?? 0, c.balance) : 0;
-  const used = c ? total - c.balance : 0;
-
+  if (!c || c.admin) return null;
+  const low = c.balance < (c.rates.resume ?? 3) * 3;
   return (
-    <div className="space-y-2">
-      {setupIncomplete && (
-        <Link
-          href="/dashboard"
-          className="flex items-center justify-between rounded-xl border border-border bg-surface-2/60 px-3 py-2.5 text-xs transition hover:border-foreground/40"
-        >
-          <span className="font-medium">Finish setup</span>
-          <span className="rounded-md bg-surface px-1.5 py-0.5 font-medium tabular-nums text-muted">
-            {done}/{checks.length}
-          </span>
-        </Link>
-      )}
-      {c && !c.admin && (
-        <Link
-          href="/account#coins"
-          className="block rounded-xl border border-border bg-surface-2/50 px-3 py-2.5 text-xs transition hover:border-foreground/40"
-        >
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 font-medium">
-              <Coins className="h-3.5 w-3.5" /> Coins
-            </span>
-            <span className="tabular-nums">
-              <span className="text-sm font-semibold">{c.balance.toLocaleString("en-IN")}</span>
-              {total > 0 && <span className="text-muted"> / {total.toLocaleString("en-IN")}</span>}
-            </span>
-          </div>
-          {total > 0 && (
-            <div
-              className="mt-2 h-1 overflow-hidden rounded-full bg-surface"
-              role="progressbar"
-              aria-label="Coins left"
-              aria-valuemin={0}
-              aria-valuemax={total}
-              aria-valuenow={c.balance}
-            >
-              <div className="h-full rounded-full bg-foreground transition-all" style={{ width: `${(c.balance / total) * 100}%` }} />
-            </div>
-          )}
-          <div className="mt-1.5 flex items-center justify-between text-muted">
-            {c.expiring_soon > 0 ? (
-              <span>{c.expiring_soon} expire soon</span>
-            ) : c.balance < (c.rates.resume ?? 3) * 3 ? (
-              <span>Running low</span>
-            ) : used > 0 ? (
-              <span className="tabular-nums">{used.toLocaleString("en-IN")} used</span>
-            ) : (
-              <span>AI actions use coins</span>
-            )}
-            <span className="font-medium text-foreground">{c.balance < (c.rates.resume ?? 3) * 3 ? "Buy" : "Details"}</span>
-          </div>
-        </Link>
-      )}
-    </div>
+    <Link
+      href={low ? "/account#buy" : "/account#coins"}
+      className="focus-ring flex h-9 items-center gap-2 rounded-lg px-2.5 text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-foreground"
+    >
+      <Coins className="h-4 w-4 shrink-0" />
+      <span className="font-semibold text-foreground tabular-nums">{c.balance.toLocaleString("en-IN")}</span>
+      coins
+      {low && <span className="ml-auto text-xs font-semibold text-foreground underline">Buy</span>}
+    </Link>
   );
 }
 
@@ -290,26 +227,81 @@ function useLogout() {
   };
 }
 
+/** Account row at the bottom of the sidebar: opens a menu (account, theme, log out) above it. */
 function UserMenu() {
   const user = useUser();
   const logout = useLogout();
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
   const initials = (user?.name || "?").split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
+
+  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
   return (
-    <div className="flex items-center gap-3 rounded-xl px-1 py-1">
-      <span className="gradient-accent flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white">
-        {initials}
-      </span>
-      <span className="min-w-0 flex-1 leading-tight">
-        <span className="block truncate text-sm font-medium">{user?.name ?? "\u00a0"}</span>
-        <span className="block truncate text-xs text-muted">{user?.email ?? "\u00a0"}</span>
-      </span>
+    <div className="relative" ref={ref}>
+      {open && (
+        <div
+          role="menu"
+          className="card absolute right-0 bottom-full left-0 mb-2 p-1.5"
+          style={{ boxShadow: "var(--shadow-lg)" }}
+        >
+          <div className="px-2.5 pt-1.5 pb-2">
+            <p className="truncate text-sm font-medium">{user?.name}</p>
+            <p className="truncate text-xs text-muted">{user?.email}</p>
+          </div>
+          <div className="border-t border-border pt-1">
+            <Link
+              href="/account"
+              role="menuitem"
+              className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium text-muted hover:bg-surface-2 hover:text-foreground"
+            >
+              <UserRound className="h-4 w-4" /> Account
+            </Link>
+            <div className="flex h-9 items-center justify-between rounded-md pr-1 pl-2.5 text-[13px] font-medium text-muted">
+              Theme
+              <ThemeToggleButton variant="pill" />
+            </div>
+          </div>
+          <LegalLinks className="mt-1 border-t border-border px-2.5 pt-2 pb-1" />
+          <div className="mt-1 border-t border-border pt-1">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => (setOpen(false), logout())}
+              className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium text-muted hover:bg-surface-2 hover:text-foreground"
+            >
+              <LogOut className="h-4 w-4" /> Log out
+            </button>
+          </div>
+        </div>
+      )}
       <button
-        onClick={logout}
-        title="Log out"
-        aria-label="Log out"
-        className="focus-ring rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-foreground"
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className={`focus-ring flex w-full items-center gap-2.5 rounded-lg p-1.5 text-left transition-colors hover:bg-surface/60 ${open ? "bg-surface/60" : ""}`}
       >
-        <LogOut className="h-4 w-4" />
+        <span className="gradient-accent flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold">
+          {initials}
+        </span>
+        <span className="min-w-0 flex-1 leading-tight">
+          <span className="block truncate text-[13px] font-medium">{user?.name ?? "\u00a0"}</span>
+          <span className="block truncate text-[11px] text-muted">{user?.email ?? "\u00a0"}</span>
+        </span>
+        <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition-transform ${open ? "" : "rotate-180"}`} />
       </button>
     </div>
   );
@@ -327,108 +319,74 @@ export function Sidebar() {
     if (onToolPage) setToolsOpen(true);
   }, [onToolPage]);
 
+  const item = (active: boolean) =>
+    `focus-ring flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition-colors ${
+      active
+        ? "bg-brand font-semibold text-ink ring-1 ring-ink"
+        : "font-medium text-muted hover:bg-surface-2 hover:text-foreground"
+    }`;
+
   return (
-    <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col border-r border-border bg-[var(--sidebar)] px-4 py-5 lg:flex">
-      <div className="flex items-center justify-between gap-2">
-        <Logo />
-        <ThemeToggleButton variant="pill" />
+    <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col border-r border-border bg-[var(--sidebar)] lg:flex">
+      {/* Header: brand row + search, pinned; only the links below scroll */}
+      <div className="shrink-0 px-3 pt-3">
+        <div className="flex h-11 items-center px-1.5">
+          <SidebarBrand />
+        </div>
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event("applyalter:command"))}
+          className="focus-ring mt-2 flex h-9 w-full items-center gap-2 rounded-lg border border-border bg-surface/70 pr-1.5 pl-2.5 text-[13px] text-muted transition hover:bg-surface hover:text-foreground"
+        >
+          <Search className="h-4 w-4 shrink-0" />
+          <span className="flex-1 text-left">Search...</span>
+          <kbd className="rounded border border-border bg-[var(--sidebar)] px-1.5 py-px font-sans text-[10px] font-medium">Ctrl K</kbd>
+        </button>
       </div>
-      <button
-        type="button"
-        onClick={() => window.dispatchEvent(new Event("applyalter:command"))}
-        className="focus-ring mt-5 flex w-full items-center justify-between rounded-xl border border-border bg-surface/75 px-3 py-2 text-xs text-muted transition hover:border-foreground/30 hover:text-foreground"
-      >
-        <span className="flex items-center gap-2">
-          <Search className="h-3.5 w-3.5" /> Quick jump...
-        </span>
-        <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium">Ctrl K</kbd>
-      </button>
-      <nav className="mt-4 flex flex-col gap-1">
-        {links.map(({ href, label, icon: Icon }) => {
-          const active = isActive(href);
-          return (
-            <Link
-              key={href}
-              href={href}
-              onClick={onNavClick(href)}
-              className={`focus-ring group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-                active ? "bg-accent text-[var(--accent-fg)] shadow-sm" : "text-muted hover:bg-surface/60 hover:text-foreground"
-              }`}
-            >
-              <Icon className="h-[18px] w-[18px]" />
+
+      {/* the links scroll on a short screen, so the account block at the bottom is never cut off */}
+      <nav className="mt-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3">
+        <p className="mb-1 px-2.5 text-[11px] font-medium text-muted/80">{adminMode ? "Admin" : "Workspace"}</p>
+        <div className="flex flex-col gap-0.5">
+          {links.map(({ href, label, icon: Icon }) => (
+            <Link key={href} href={href} onClick={onNavClick(href)} className={item(isActive(href))}>
+              <Icon className="h-4 w-4 shrink-0" />
               {label}
             </Link>
-          );
-        })}
+          ))}
+        </div>
 
-        {!adminMode && <div className="mt-3 border-t border-border pt-3">
-          <button
-            type="button"
-            onClick={() => setToolsOpen((v) => !v)}
-            aria-expanded={toolsOpen}
-            className={`focus-ring flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold tracking-wide uppercase transition-colors ${
-              onToolPage ? "text-foreground" : "text-muted hover:bg-surface/60 hover:text-foreground"
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <Wrench className="h-3.5 w-3.5" />
+        {!adminMode && (
+          <>
+            <button
+              type="button"
+              onClick={() => setToolsOpen((v) => !v)}
+              aria-expanded={toolsOpen}
+              className="focus-ring group mt-5 mb-1 flex items-center gap-1 rounded px-2.5 text-[11px] font-medium text-muted/80 hover:text-foreground"
+            >
               Tools
-            </span>
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${toolsOpen ? "rotate-180" : ""}`} />
-          </button>
-          {toolsOpen && (
-            <div className="mt-1 flex flex-col gap-0.5 pl-1">
-              {TOOL_LINKS.map(({ href, label, icon: Icon }) => {
-                const active = isActive(href);
-                return (
-                  <Link
-                    key={href}
-                    href={href}
-                    className={`focus-ring flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
-                      active ? "bg-accent text-[var(--accent-fg)] shadow-sm" : "text-muted hover:bg-surface/60 hover:text-foreground"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
+              <ChevronDown className={`h-3 w-3 transition-transform ${toolsOpen ? "" : "-rotate-90"}`} />
+            </button>
+            {toolsOpen && (
+              <div className="flex flex-col gap-0.5">
+                {TOOL_LINKS.map(({ href, label, icon: Icon }) => (
+                  <Link key={href} href={href} className={item(isActive(href))}>
+                    <Icon className="h-4 w-4 shrink-0" />
                     {label}
                   </Link>
-                );
-              })}
-            </div>
-          )}
-        </div>}
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </nav>
-      <div className="mt-auto space-y-3">
-        {!adminMode && <SetupPill />}
+
+      <div className="shrink-0 space-y-2 border-t border-border p-3">
+        {!adminMode && <CoinsLine />}
         <ModeSwitch />
-        <div className="border-t border-border pt-3">
-          <UserMenu />
-        </div>
+        <UserMenu />
       </div>
     </aside>
-  );
-}
-
-/* Phones have no sidebar: the coin balance sits in the top bar, linking to the Account page. */
-function MobileCoinChip() {
-  const [c, setC] = useState<Stats["coins"] | null>(null);
-  const pathname = usePathname();
-  useEffect(() => {
-    const load = () => api.stats().then((s) => setC(s.coins)).catch(() => {});
-    load();
-    window.addEventListener(COINS_EVENT, load);
-    return () => window.removeEventListener(COINS_EVENT, load);
-  }, [pathname]);
-  if (!c || c.admin) return null;
-  return (
-    <Link
-      href="/account#coins"
-      className="focus-ring flex shrink-0 items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs font-medium whitespace-nowrap"
-      aria-label={`${c.balance} coins`}
-      title={`${c.balance} coins`}
-    >
-      <Coins className="h-3.5 w-3.5" aria-hidden />
-      <span className="tabular-nums">{c.balance.toLocaleString("en-IN")}</span>
-    </Link>
   );
 }
 
@@ -438,69 +396,124 @@ export function MobileNav() {
   const allLinks = usePrimaryLinks();
   const adminMode = useAdminMode();
   const links = adminMode ? allLinks.filter((l) => ADMIN_MOBILE.includes(l.href)) : allLinks;
-  const menuLinks = adminMode ? allLinks.filter((l) => !ADMIN_MOBILE.includes(l.href)) : TOOL_LINKS;
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const close = () => setMenuOpen(false);
 
   useEffect(() => {
     setMenuOpen(false);
   }, [pathname]);
 
+  // While the drawer is open: Esc closes it and the page behind doesn't scroll.
   useEffect(() => {
     if (!menuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      document.removeEventListener("keydown", onKey);
     };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
   }, [menuOpen]);
+
+  // active: a quiet filled row (not a glaring pill); hover only where a mouse exists, so a tap never leaves a
+  // second row looking selected
+  const row = (active: boolean) =>
+    `focus-ring flex h-11 items-center gap-3 rounded-xl px-3 text-[15px] transition-colors ${
+      active
+        ? "bg-accent-soft font-semibold text-foreground"
+        : "font-medium text-foreground/70 active:bg-surface-2 [@media(hover:hover)]:hover:bg-surface-2 [@media(hover:hover)]:hover:text-foreground"
+    }`;
 
   return (
     <>
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-surface/85 px-4 py-3 backdrop-blur lg:hidden">
-        <Logo />
-        <div className="flex items-center gap-1" ref={menuRef}>
-          <MobileCoinChip />
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setMenuOpen((v) => !v)}
-              aria-expanded={menuOpen}
-              className="focus-ring flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted hover:bg-surface-2 hover:text-foreground"
-            >
-              <Wrench className="h-4 w-4" />
-              {adminMode ? "More" : "Tools"}
-            </button>
-            {menuOpen && (
-              <div
-                className="card absolute top-full right-0 mt-2 w-48 p-1.5"
-                style={{ boxShadow: "var(--shadow-lg)" }}
-              >
-                {menuLinks.map(({ href, label, icon: Icon }) => (
-                  <Link
-                    key={href}
-                    href={href}
-                    onClick={onNavClick(href, () => setMenuOpen(false))}
-                    className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium ${
-                      isActive(href) ? "bg-accent text-[var(--accent-fg)]" : "text-muted hover:bg-surface-2 hover:text-foreground"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {label}
-                  </Link>
-                ))}
-                <div className="mt-1 border-t border-border pt-1.5">
-                  <ModeSwitch compact />
-                </div>
-              </div>
-            )}
-          </div>
-          <ThemeToggleButton compact />
-          <MobileLogout />
+      {/* Phones: logo on the left, menu on the right. Coins are inside the menu. */}
+      <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-border bg-surface/85 pr-2 pl-4 backdrop-blur lg:hidden">
+        <div className="min-w-0">
+          <SidebarBrand />
         </div>
+        <button
+          type="button"
+          onClick={() => setMenuOpen(true)}
+          aria-label="Open menu"
+          aria-expanded={menuOpen}
+          aria-controls="mobile-drawer"
+          className="focus-ring flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-foreground hover:bg-surface-2"
+        >
+          <Menu className="h-5 w-5" />
+        </button>
       </header>
+
+      {/* Drawer lives outside the header: the header's backdrop-blur would trap a fixed child inside it. */}
+      <div className={`fixed inset-0 z-50 lg:hidden ${menuOpen ? "" : "pointer-events-none"}`} aria-hidden={!menuOpen}>
+        <div
+          onClick={close}
+          className={`absolute inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity duration-200 ${menuOpen ? "opacity-100" : "opacity-0"}`}
+        />
+        <aside
+          id="mobile-drawer"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu"
+          inert={!menuOpen}
+          className={`absolute inset-y-0 right-0 flex w-[min(20rem,86vw)] flex-col border-l border-border bg-[var(--sidebar)] shadow-2xl transition-transform duration-200 ease-out ${
+            menuOpen ? "translate-x-0" : "translate-x-full"
+          }`}
+        >
+          {/* who is signed in + coins at the top (the logo is already in the top bar) */}
+          <div className="shrink-0 space-y-4 border-b border-border px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4">
+            <div className="flex items-center gap-3">
+              <DrawerProfile />
+              <button
+                type="button"
+                onClick={close}
+                aria-label="Close menu"
+                className="focus-ring -mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted hover:text-foreground"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {!adminMode && <DrawerCoins />}
+          </div>
+
+          <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-4">
+            <div className="flex flex-col gap-1">
+              {allLinks.map(({ href, label, icon: Icon }) => (
+                <Link key={href} href={href} onClick={onNavClick(href, close)} className={row(isActive(href))}>
+                  <Icon className="h-[18px] w-[18px] shrink-0" />
+                  {label}
+                </Link>
+              ))}
+            </div>
+            {!adminMode && (
+              <>
+                <p className="mt-5 mb-2 border-t border-border px-3 pt-5 text-xs font-medium text-muted">Tools</p>
+                <div className="flex flex-col gap-1">
+                  {TOOL_LINKS.map(({ href, label, icon: Icon }) => (
+                    <Link key={href} href={href} onClick={close} className={row(isActive(href))}>
+                      <Icon className="h-[18px] w-[18px] shrink-0" />
+                      {label}
+                    </Link>
+                  ))}
+                </div>
+              </>
+            )}
+          </nav>
+
+          <div className="shrink-0 space-y-1 border-t border-border px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <ModeSwitch />
+            <div className="flex h-11 items-center justify-between px-3 text-[15px] font-medium text-foreground/70">
+              Theme
+              <ThemeToggleButton variant="pill" />
+            </div>
+            <DrawerLogout />
+          </div>
+        </aside>
+      </div>
       <nav
-        className="fixed inset-x-0 bottom-0 z-20 grid border-t border-border bg-surface/95 backdrop-blur lg:hidden"
+        data-mobile-tabbar
+        aria-label="Main"
+        className="fixed inset-x-0 bottom-0 z-20 grid border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
         style={{ gridTemplateColumns: `repeat(${links.length}, minmax(0, 1fr))` }}
       >
         {links.map(({ href, label, icon: Icon }) => (
@@ -508,12 +521,14 @@ export function MobileNav() {
             key={href}
             href={href}
             onClick={onNavClick(href)}
-            className={`flex min-w-0 flex-col items-center gap-1 py-2.5 text-[10.5px] font-medium ${
-              isActive(href) ? "text-accent" : "text-muted"
+            aria-current={isActive(href) ? "page" : undefined}
+            className={`flex min-w-0 flex-col items-center gap-1 px-1 py-2.5 text-[11px] transition-colors ${
+              isActive(href) ? "font-bold text-foreground" : "font-medium text-muted/55"
             }`}
           >
-            <Icon className="h-5 w-5" />
-            {label}
+            <Icon className="h-5 w-5" strokeWidth={isActive(href) ? 2.5 : 1.75} />
+            {/* one line under the icon: "Coins & Payments" -> "Coins" */}
+            <span className="w-full truncate text-center">{label.split(" & ")[0]}</span>
           </Link>
         ))}
       </nav>
@@ -521,11 +536,75 @@ export function MobileNav() {
   );
 }
 
-function MobileLogout() {
+/** Contact and legal pages, small, inside the account menu (the app has no footer). */
+export function LegalLinks({ className = "" }: { className?: string }) {
+  return (
+    <p className={`flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted ${className}`}>
+      {[
+        ["/contact", "Contact"],
+        ["/terms", "Terms"],
+        ["/privacy", "Privacy"],
+        ["/refund-policy", "Refunds"],
+      ].map(([href, label]) => (
+        <Link key={href} href={href} className="hover:text-foreground hover:underline">
+          {label}
+        </Link>
+      ))}
+    </p>
+  );
+}
+
+/** Top of the phone drawer: who is signed in. */
+function DrawerProfile() {
+  const user = useUser();
+  const initials = (user?.name || "?").split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      <span className="gradient-accent flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-semibold">
+        {initials}
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-base leading-snug font-semibold">{user?.name ?? " "}</span>
+        <span className="mt-0.5 block truncate text-[13px] text-muted">{user?.email ?? " "}</span>
+      </span>
+    </div>
+  );
+}
+
+function DrawerLogout() {
   const logout = useLogout();
   return (
-    <button onClick={logout} aria-label="Log out" className="focus-ring rounded-lg p-2 text-muted hover:bg-surface-2">
-      <LogOut className="h-5 w-5" />
+    <button
+      type="button"
+      onClick={logout}
+      className="focus-ring flex h-11 w-full items-center gap-3 rounded-xl px-3 text-[15px] font-medium text-foreground/70 active:bg-surface-2"
+    >
+      <LogOut className="h-[18px] w-[18px]" /> Log out
     </button>
+  );
+}
+
+/** Coins in the phone menu: a full-width row, balance on the left and Buy / Details on the right. */
+function DrawerCoins() {
+  const [c, setC] = useState<Stats["coins"] | null>(null);
+  useEffect(() => {
+    const load = () => api.stats().then((s) => setC(s.coins)).catch(() => {});
+    load();
+    window.addEventListener(COINS_EVENT, load);
+    return () => window.removeEventListener(COINS_EVENT, load);
+  }, []);
+  if (!c || c.admin) return null;
+  const low = c.balance < (c.rates.resume ?? 3) * 3;
+  return (
+    <Link
+      href={low ? "/account#buy" : "/account#coins"}
+      className="focus-ring flex h-12 items-center gap-3 rounded-xl bg-surface-2 px-4 text-sm"
+    >
+      <Coins className="h-[18px] w-[18px] shrink-0 text-muted" />
+      <span className="flex-1">
+        <b className="font-semibold tabular-nums">{c.balance.toLocaleString("en-IN")}</b> <span className="text-muted">coins</span>
+      </span>
+      <span className="font-semibold">{low ? "Buy" : "Details"}</span>
+    </Link>
   );
 }

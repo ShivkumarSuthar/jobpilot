@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { PromptBlock } from "@/components/InterviewPrep";
 import { LiveProgress } from "@/components/LiveProgress";
 import { useToast } from "@/components/Toast";
-import { Button, Card, ErrorBox, PageHeader, SectionTitle, Skeleton } from "@/components/ui";
+import { Button, buttonClass, Card, ErrorBox, PageHeader, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useTask } from "@/lib/tasks";
 import type { SocialPosts } from "@/lib/types";
@@ -166,11 +166,18 @@ export default function SharePage() {
       )}
       {error && (
         <Card>
-          <ErrorBox message={error} />
-          {error.includes("resume") && (
-            <Link href="/settings" className="mt-3 inline-block text-sm font-medium underline">
-              Upload it in Settings
-            </Link>
+          {/* No resume yet is a normal first step, not a failure: say what to do, without an error popup. */}
+          {error.includes("resume") ? (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm">
+                <b>Add your resume first.</b> The post is written from it.
+              </p>
+              <Link href="/settings" className={buttonClass("primary", "md", "w-full sm:w-auto")}>
+                Upload resume
+              </Link>
+            </div>
+          ) : (
+            <ErrorBox message={error} />
           )}
         </Card>
       )}

@@ -10,6 +10,8 @@ type Info = {
   contact_email: string;
   operator_address?: string;
   operator_phone?: string;
+  /** The server can send Contact-page messages (Brevo set up). */
+  contact_form?: boolean;
   billing?: {
     enabled: boolean;
     packs: { code: string; name: string; price_inr: number; coins: number }[];

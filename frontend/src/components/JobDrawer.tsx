@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { Portal } from "./Portal";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useTask } from "@/lib/tasks";
@@ -129,6 +130,7 @@ export function JobDrawer({
   const isShortlisted = job?.status === "shortlisted";
 
   return (
+    <Portal>
     <div
       className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[1px]"
       onMouseDown={(e) => {
@@ -162,7 +164,7 @@ export function JobDrawer({
             >
               <ArrowRight className="h-4 w-4" />
             </button>
-            <span className="ml-2 hidden text-xs text-muted sm:inline">Use ← / → keys to review</span>
+            <span className="ml-2 hidden text-xs text-muted [@media(hover:hover)_and_(pointer:fine)]:sm:inline">Use ← / → keys to review</span>
           </div>
           <div className="flex items-center gap-2">
             <Link href={`/jobs/${jobId}`} className={buttonClass("secondary", "sm")}>
@@ -271,9 +273,10 @@ export function JobDrawer({
         </div>
 
         {/* Sticky footer actions */}
+        {/* phones: the main action across the full width, the others as equal halves under it */}
         {job && (
-          <footer className="flex flex-wrap items-center gap-2 border-t border-border bg-surface px-5 py-3.5">
-            <Link href={`/jobs/${job.id}`} className={buttonClass("primary", "sm")}>
+          <footer className="grid grid-cols-2 gap-2 border-t border-border bg-surface px-5 py-3.5 sm:flex sm:flex-wrap sm:items-center">
+            <Link href={`/jobs/${job.id}`} className={buttonClass("primary", "sm", "col-span-2")}>
               Prepare application <ArrowRight className="h-3.5 w-3.5" />
             </Link>
             <Button
@@ -300,7 +303,7 @@ export function JobDrawer({
                 href={job.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={buttonClass("ghost", "sm", "ml-auto")}
+                className={buttonClass("ghost", "sm", "border border-border sm:ml-auto sm:border-0")}
               >
                 Apply link <ArrowUpRight className="h-3.5 w-3.5" />
               </a>
@@ -309,5 +312,6 @@ export function JobDrawer({
         )}
       </aside>
     </div>
+    </Portal>
   );
 }

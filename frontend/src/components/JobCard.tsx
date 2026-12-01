@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Bookmark, Check, Clock, Eye, MapPin, ThumbsDown, Wallet, X } from "lucide-react";
+import { ArrowUpRight, Bookmark, Clock, Eye, MapPin, ThumbsDown, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
@@ -9,7 +9,7 @@ import type { Job, JobStatus } from "@/lib/types";
 import { useToast } from "./Toast";
 import { TrustBadge } from "./Trust";
 import { agoLabel, FRESH_HOURS, isNewToday, postedHoursAgo } from "@/lib/freshness";
-import { buttonClass, Chip, CompanyAvatar, ScoreRing, StatusBadge } from "./ui";
+import { buttonClass, CompanyAvatar, ScoreRing, StatusBadge } from "./ui";
 
 /* A small square icon button with a tooltip (Quick view, Save, Not interested). */
 function IconBtn({ label, onClick, active, busy, children }: { label: string; onClick: () => void; active?: boolean; busy?: boolean; children: React.ReactNode }) {
@@ -21,7 +21,7 @@ function IconBtn({ label, onClick, active, busy, children }: { label: string; on
       title={label}
       aria-label={label}
       aria-pressed={active}
-      className={`focus-ring flex h-8 w-8 items-center justify-center rounded-lg border transition disabled:opacity-50 ${
+      className={`focus-ring flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition disabled:opacity-50 sm:h-9 sm:w-9 ${
         active ? "border-foreground bg-foreground text-background" : "border-border text-muted hover:border-foreground/40 hover:text-foreground"
       }`}
     >
@@ -114,55 +114,79 @@ export function JobCard({
   const isShortlisted = job.status === "shortlisted";
 
   if (compact) {
+    /* One row on wider screens; on a phone the job's details get the full width and the actions sit on their own
+       row underneath (side by side they squeezed the title down to a word or two). */
     return (
       <article
-        className={`card fade-up flex flex-wrap items-center gap-3 px-4 py-3 transition hover:border-accent/40 ${selected ? "border-accent ring-1 ring-accent/30" : ""
-          }`}
+        className={`card fade-up px-4 py-3 transition hover:border-accent/40 ${selected ? "border-accent ring-1 ring-accent/30" : ""}`}
       >
-        {onSelect && (
-          <input
-            type="checkbox"
-            checked={!!selected}
-            onChange={(e) => onSelect(e.target.checked)}
-            aria-label={`Select ${job.title}`}
-            className="h-4 w-4 shrink-0 cursor-pointer accent-current"
-          />
-        )}
-        <CompanyAvatar name={job.company} size={36} />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <Link href={`/jobs/${job.id}`} className="truncate text-sm font-semibold hover:text-accent" title={job.title}>
-              {job.title}
-            </Link>
-            <NewToday job={job} />
-            {job.status !== "new" && <StatusBadge status={job.status} />}
-            <TrustBadge job={job} />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
+            {onSelect && (
+              <input
+                type="checkbox"
+                checked={!!selected}
+                onChange={(e) => onSelect(e.target.checked)}
+                aria-label={`Select ${job.title}`}
+                className="mt-1 h-5 w-5 shrink-0 cursor-pointer accent-current sm:mt-0 sm:h-4 sm:w-4"
+              />
+            )}
+            <CompanyAvatar name={job.company} size={36} />
+            <div className="min-w-0 flex-1">
+              <Link
+                href={`/jobs/${job.id}`}
+                className="line-clamp-2 text-sm font-semibold hover:text-accent sm:line-clamp-1"
+                title={job.title}
+              >
+                {job.title}
+              </Link>
+              <p className="mt-0.5 truncate text-xs font-medium text-foreground/80">{job.company}</p>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                <span>{job.location || "Location n/a"}</span>
+                {job.salary && <span>{job.salary}</span>}
+                <PostedAgo job={job} />
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
+                <NewToday job={job} />
+                {job.status !== "new" && <StatusBadge status={job.status} />}
+                <TrustBadge job={job} />
+              </div>
+            </div>
+            {/* phones: the score ring stays next to the title (an unscored job offers "Get AI score" in the actions row) */}
+            {job.score !== null && (
+              <div className="shrink-0 sm:hidden">
+                <ScoreRing score={job.score} size={40} />
+              </div>
+            )}
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted">
-            <span className="font-medium text-foreground/80">{job.company}</span>
-            <span>{job.location || "Location n/a"}</span>
-            {job.salary && <span>{job.salary}</span>}
-            <PostedAgo job={job} />
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5">
-          {job.score === null ? <GetScore job={job} onChange={onChange} small /> : <ScoreRing score={job.score} size={40} />}
-          <IconBtn
-            label={isShortlisted ? "Saved (click to remove)" : "Save for later"}
-            active={isShortlisted}
-            busy={busy !== null}
-            onClick={() => mark(isShortlisted ? "new" : "shortlisted")}
-          >
-            <Bookmark className={`h-4 w-4 ${isShortlisted ? "fill-current" : ""}`} />
-          </IconBtn>
-          {onPreview && (
-            <IconBtn label="Quick view" onClick={() => onPreview(job)}>
-              <Eye className="h-4 w-4" />
+          {/* every control in this row is the same height (40px on phones, 36px from sm up); the score sits apart
+              from the buttons, behind a divider */}
+          <div className="flex items-center gap-2 border-t border-border pt-3 sm:shrink-0 sm:border-0 sm:pt-0">
+            {job.score === null && (
+              <div className="sm:hidden">
+                <GetScore job={job} onChange={onChange} small />
+              </div>
+            )}
+            <div className="hidden items-center sm:flex sm:border-r sm:border-border sm:pr-3 sm:mr-1">
+              {job.score === null ? <GetScore job={job} onChange={onChange} small /> : <ScoreRing score={job.score} size={36} />}
+            </div>
+            <IconBtn
+              label={isShortlisted ? "Saved (click to remove)" : "Save for later"}
+              active={isShortlisted}
+              busy={busy !== null}
+              onClick={() => mark(isShortlisted ? "new" : "shortlisted")}
+            >
+              <Bookmark className={`h-4 w-4 ${isShortlisted ? "fill-current" : ""}`} />
             </IconBtn>
-          )}
-          <Link href={`/jobs/${job.id}`} className={buttonClass("primary", "sm")}>
-            Open
-          </Link>
+            {onPreview && (
+              <IconBtn label="Quick view" onClick={() => onPreview(job)}>
+                <Eye className="h-4 w-4" />
+              </IconBtn>
+            )}
+            <Link href={`/jobs/${job.id}`} className={buttonClass("primary", "sm", "ml-auto flex-1 sm:ml-0 sm:h-9 sm:flex-none sm:px-4")}>
+              Open job
+            </Link>
+          </div>
         </div>
       </article>
     );
@@ -170,7 +194,7 @@ export function JobCard({
 
   return (
     <article
-      className={`card fade-up group p-5 transition-all hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-[var(--shadow-lg)] ${selected ? "border-accent ring-1 ring-accent/30" : ""
+      className={`card fade-up group p-4 transition-all sm:p-5 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-[var(--shadow-lg)] ${selected ? "border-accent ring-1 ring-accent/30" : ""
         }`}
     >
       <div className="flex gap-4">
@@ -183,11 +207,17 @@ export function JobCard({
             className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-current"
           />
         )}
-        <CompanyAvatar name={job.company} size={48} />
+        <span className="hidden sm:block">
+          <CompanyAvatar name={job.company} size={48} />
+        </span>
 
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="sm:hidden">
+                <CompanyAvatar name={job.company} size={36} />
+              </span>
+              <div className="min-w-0">
               <Link
                 href={`/jobs/${job.id}`}
                 className="line-clamp-2 text-[15px] font-semibold tracking-tight hover:text-accent sm:line-clamp-1"
@@ -199,8 +229,15 @@ export function JobCard({
                 {job.company}
                 <NewToday job={job} />
               </p>
+              </div>
             </div>
-            {job.score === null ? <GetScore job={job} onChange={onChange} /> : <ScoreRing score={job.score} />}
+            {job.score === null ? (
+              <div className="hidden sm:block">
+                <GetScore job={job} onChange={onChange} />
+              </div>
+            ) : (
+              <ScoreRing score={job.score} />
+            )}
           </div>
 
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
@@ -220,32 +257,16 @@ export function JobCard({
             <TrustBadge job={job} />
           </div>
 
-          {job.reason && <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-foreground/85">{job.reason}</p>}
+          {/* the AI's reason and the skill-by-skill match are on the job page; the list stays scannable */}
 
-          {(job.matching.length > 0 || job.missing.length > 0) && (
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {job.matching.slice(0, 5).map((s) => (
-                <Chip key={`m-${s}`} tone="good">
-                  <Check className="h-3 w-3" /> {s}
-                </Chip>
-              ))}
-              {job.missing.slice(0, 3).map((s) => (
-                <Chip key={`x-${s}`} tone="bad">
-                  <X className="h-3 w-3" /> {s}
-                </Chip>
-              ))}
-            </div>
-          )}
-          {job.score === null && job.skill_matches.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {job.skill_matches.slice(0, 6).map((s) => (
-                <Chip key={s}>{s}</Chip>
-              ))}
+          {job.score === null && (
+            <div className="mt-3 sm:hidden">
+              <GetScore job={job} onChange={onChange} />
             </div>
           )}
 
-          <div className="mt-4 flex items-center gap-2 border-t border-border pt-4">
-            <Link href={`/jobs/${job.id}`} className={buttonClass("primary", "sm")}>
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+            <Link href={`/jobs/${job.id}`} className={buttonClass("primary", "sm", "flex-1 sm:h-9 sm:flex-none sm:px-4")}>
               Open job
             </Link>
             {onPreview && (
@@ -267,7 +288,7 @@ export function JobCard({
               </IconBtn>
             )}
             {job.url && (
-              <a href={job.url} target="_blank" rel="noopener noreferrer" className={buttonClass("ghost", "sm", "ml-auto")}>
+              <a href={job.url} target="_blank" rel="noopener noreferrer" className={buttonClass("ghost", "sm", "w-full border border-border sm:ml-auto sm:h-9 sm:w-auto sm:border-0")}>
                 Apply <ArrowUpRight className="h-3.5 w-3.5" />
               </a>
             )}

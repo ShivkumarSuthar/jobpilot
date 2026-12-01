@@ -353,11 +353,12 @@ export function AdminPagesManager() {
     return (
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Button size="sm" variant="ghost" onClick={() => { setDraft(null); setError(null); }}>
+          {/* phones: back link above the title, so the title gets the full width */}
+          <div className="flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-3">
+            <Button size="sm" variant="ghost" className="-ml-3 sm:ml-0" onClick={() => { setDraft(null); setError(null); }}>
               <ArrowLeft className="h-4 w-4" /> All Pages
             </Button>
-            <div>
+            <div className="min-w-0">
               <h2 className="text-lg font-semibold">{draft.id ? draft.title || "Edit Page" : "Create New Page"}</h2>
               <p className="text-xs text-muted">
                 <code>{draft.slug || "/new-page"}</code> · {draft.status === "published" ? "Published" : "Draft"}
@@ -408,7 +409,8 @@ export function AdminPagesManager() {
           </div>
         )}
 
-        <div className="flex gap-2 border-b border-border pb-2">
+        {/* three equal tabs on phones (the row ran off a 320px screen), a plain row from sm up */}
+        <div className="grid grid-cols-3 gap-1.5 border-b border-border pb-2 sm:flex sm:gap-2">
           {[
             { id: "content" as const, label: "Page Content", icon: FileText },
             { id: "seo" as const, label: "SEO Settings", icon: SearchCheck },
@@ -418,11 +420,11 @@ export function AdminPagesManager() {
               key={t.id}
               type="button"
               onClick={() => setEditorTab(t.id)}
-              className={`focus-ring inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition ${
+              className={`focus-ring inline-flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-center text-xs font-medium transition sm:min-h-0 sm:flex-row sm:gap-2 sm:px-3.5 sm:text-sm ${
                 editorTab === t.id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2 hover:text-foreground"
               }`}
             >
-              <t.icon className="h-4 w-4" />
+              <t.icon className="h-4 w-4 shrink-0" />
               {t.label}
               {t.id === "preview" && audit && audit.counts.critical + audit.counts.warning > 0 && (
                 <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold">
@@ -868,7 +870,8 @@ export function AdminPagesManager() {
               const crit = p.audit?.counts.critical ?? 0;
               const warn = p.audit?.counts.warning ?? 0;
               return (
-                <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                // phones: page details across the full width, the actions on their own row under them
+                <div key={p.id} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-medium">{p.title}</span>
@@ -907,7 +910,7 @@ export function AdminPagesManager() {
                       SEO: {p.effective_seo.title}
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
                     <Button size="sm" variant="ghost" onClick={() => quickTogglePublish(p)}>
                       {p.status === "published" ? "Unpublish" : "Publish"}
                     </Button>
@@ -922,7 +925,8 @@ export function AdminPagesManager() {
                         type="button"
                         onClick={() => removePage(p)}
                         title="Delete custom page"
-                        className="focus-ring rounded-lg p-1.5 text-muted hover:bg-red-500/10 hover:text-red-500"
+                        aria-label="Delete custom page"
+                        className="focus-ring flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-red-500/10 hover:text-red-500 sm:h-8 sm:w-8"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>

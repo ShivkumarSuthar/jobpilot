@@ -167,6 +167,7 @@ export interface CoinSummary {
   /** Coins in batches that haven't expired, spent or not ("balance of total left"). */
   total?: number;
   admin: boolean;
+  /** Coins expiring within 7 days, and the soonest such date. */
   expiring_soon: number;
   expiring_at: string | null;
   rates: Record<CoinKind, number>;
@@ -180,13 +181,14 @@ export interface CoinPack {
   coins: number;
 }
 
-/** One batch of coins with its own expiry. */
+/** One batch of coins with its own expiry (like a data pack: a top-up doesn't change the others). */
 export interface CoinLot {
   id: number;
   source: "signup" | "purchase" | "admin" | "reward";
   coins: number;
   remaining: number;
-  expires_at: string;
+  /** null (user view) or 9999-... (admin view) when the batch never expires. */
+  expires_at: string | null;
   created_at: string;
   order_id?: string | null;
   note?: string | null;
@@ -317,12 +319,39 @@ export interface AppConfig {
 }
 
 /* ------------------------------------------------------------------ admin */
+/** auth = Resend, no-reply (confirm, reset, alerts); general = Brevo, replies go to support. */
+export type EmailChannel = "auth" | "general";
+export type EmailTransport = "resend" | "brevo" | "smtp" | null;
+export interface EmailChannelStatus {
+  transport: EmailTransport;
+  from: string;
+  /** Emails per provider day (midnight UTC); 0 = no limit. */
+  limit: number;
+  sent_today: number;
+  failed_today: number;
+  expired_today: number;
+  queued: number;
+}
+export interface EmailStatus {
+  auth: EmailChannelStatus;
+  general: EmailChannelStatus & { reply_to: string };
+  day_started_at: string;
+  recent_failures: { at: string; channel: EmailChannel; kind: string; to: string; error: string; status: string }[];
+}
+
 export interface PlatformSettings {
   signup_open: boolean;
   smtp_host: string;
   smtp_port: number;
   smtp_user: string;
   smtp_from: string;
+  auth_from_email: string;
+  auth_from_name: string;
+  general_from_email: string;
+  general_from_name: string;
+  support_reply_to: string;
+  auth_daily_limit: number;
+  general_daily_limit: number;
   app_url: string;
   inbound_email_domain: string;
   default_run_limit: number;
@@ -370,6 +399,7 @@ export type PlatformKeyName =
   | "razorpay_key_secret"
   | "razorpay_webhook_secret"
   | "smtp_password"
+  | "resend_api_key"
   | "brevo_api_key"
   | "inbound_email_secret"
   | "google_client_id"
@@ -419,7 +449,11 @@ export interface AdminOverview {
   usd_to_inr: number;
   pooled_jobs: number;
   unverified_users: number;
+  /** Account emails (confirm, reset) can be sent: Resend. */
   email_configured: boolean;
+  /** Job emails, reminders, announcements can be sent: Brevo. */
+  general_email_configured: boolean;
+  email: EmailStatus;
   setup_warnings: string[];
   auto_run: {
     enabled: boolean;
@@ -465,12 +499,30 @@ export interface AdminUserDetail {
   audit: AuditRow[];
 }
 
+export interface Expense {
+  id: number;
+  spent_on: string; // YYYY-MM-DD
+  category: string; // free text, e.g. "Domain", "Instagram ads"
+  note: string;
+  amount: number; // rupees
+  created_at?: string;
+}
+
+export interface ExpenseMonth {
+  month: string; // YYYY-MM
+  expenses: Expense[];
+  total: number;
+  by_category: Record<string, number>;
+  categories: string[]; // used before, most used first: suggestions for the input
+}
+
 export interface AdminRevenue {
   month: {
     sales: number;
     refunds: number;
     razorpay_fees: number;
     ai_cost: number;
+    expenses: number; // costs added by hand under Expenses (domain, email, marketing...)
     profit: number;
     payers: number;
     new_payers: number;
@@ -504,6 +556,7 @@ export interface CoinConfig {
   rates: { kind: CoinKind; label: string; coins: number; default: number }[];
   packs: (CoinPack & { default_price_inr: number; default_coins: number })[];
   signup_coins: number;
+  /** Validity in days; 0 = never expire. */
   signup_days: number;
   purchase_days: number;
   defaults: { signup_coins: number; signup_days: number; purchase_days: number };
@@ -657,6 +710,7 @@ export interface BillingStatus {
   payments: { order_id: string; item: string | null; coins: number | null; amount_paise: number; status: string; created_at: string; paid_at: string | null }[];
   packs: CoinPack[];
   signup_coins: number;
+  /** Validity in days; 0 = never expire. */
   signup_days: number;
   purchase_days: number;
   refund_hours: number;

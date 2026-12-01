@@ -72,7 +72,7 @@ def test_find_warm_filters_and_caches(client, monkeypatch):
 
     monkeypatch.setattr(people, "_serper", fake_serper)
     from agent import coins
-    coins.grant(conn, uid, 500, "admin", 30)  # people search costs coins
+    coins.grant(conn, uid, 500, "admin")  # people search costs coins
     r = client.post(f"/api/jobs/{jid}/warm").json()
     g = {x["term"]: x for x in r["groups"]}
     assert [p["name"] for p in g["IIT Delhi"]["people"]] == ["Priya Sharma"]

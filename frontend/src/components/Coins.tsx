@@ -1,9 +1,11 @@
 "use client";
 
-import { Coins as CoinsIcon, Sparkles } from "lucide-react";
+import { Accordion } from "./Accordion";
+import { Coins as CoinsIcon, History, ListChecks, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, COINS_EVENT } from "@/lib/api";
+import { duration, validity } from "@/lib/coinValidity";
 import type { BillingStatus, CoinKind, CoinMove, CoinPack, CoinSummary } from "@/lib/types";
 import { swalError, useToast } from "./Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "./ui";
@@ -104,7 +106,7 @@ If money was taken, your coins are added automatically within a few minutes. Oth
 export function SoonNote() {
   return (
     <div className="mb-2 rounded-xl border border-foreground px-4 py-3 text-sm">
-      <b>Buying coins opens soon.</b> Until then you can use your free coins. Need more right now?{" "}
+      <b>Buying coins is coming soon.</b> Until then you can use your free coins. Need more right now?{" "}
       <Link href="/contact" className="font-medium underline">
         Contact us
       </Link>
@@ -145,7 +147,7 @@ function PackTile({ p, rates, enabled, busy, onBuy }: { p: CoinPack; rates: Reco
       </p>
       <div className="mt-5 flex-1" />
       <Button variant={popular ? "primary" : "secondary"} className="w-full" loading={busy} disabled={!enabled} onClick={onBuy}>
-        {enabled ? `Buy ${p.coins.toLocaleString("en-IN")} coins` : "Opens soon"}
+        {enabled ? `Buy ${p.coins.toLocaleString("en-IN")} coins` : "Coming soon"}
       </Button>
     </div>
   );
@@ -153,7 +155,6 @@ function PackTile({ p, rates, enabled, busy, onBuy }: { p: CoinPack; rates: Reco
 
 /** The free start every account gets: welcome coins, and everything without AI free for good. */
 function FreeTile({ b }: { b: BillingStatus }) {
-  const days = b.signup_days % 365 === 0 ? `${b.signup_days / 365} year` : `${b.signup_days} days`;
   const got = b.lots.some((l) => l.source === "signup") || b.history.some((h) => h.kind === "signup");
   return (
     <div className="relative flex flex-col rounded-2xl border border-dashed border-border bg-surface p-5">
@@ -169,7 +170,7 @@ function FreeTile({ b }: { b: BillingStatus }) {
       <ul className="mt-2 space-y-1 text-xs text-muted">
         {b.signup_coins > 0 && (
           <li>
-            Once, after you confirm your email · valid {days} · about {applicationsFor(b.signup_coins, b.coins.rates)} full applications
+            Once, after you confirm your email · {validity(b.signup_days)} · about {applicationsFor(b.signup_coins, b.coins.rates)} full applications
           </li>
         )}
         <li>Job search, tracker, follow-ups and the extension are always free</li>
@@ -215,7 +216,7 @@ export function RatesList({ c }: { c: Pick<CoinSummary, "rates" | "labels"> }) {
   );
 }
 
-/** The balance, what expires soon, and the batches of coins by expiry. */
+/** The balance, what expires soon, and the batches of coins by expiry (soonest first, the order they are spent in). */
 export function BalanceCard({ b }: { b: BillingStatus }) {
   const c = b.coins;
   if (c.admin) return <p className="text-sm text-muted">You&apos;re an admin: AI actions don&apos;t cost you coins.</p>;
@@ -242,7 +243,7 @@ export function BalanceCard({ b }: { b: BillingStatus }) {
       </div>
       {b.lots.length > 0 && (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[420px] text-sm">
+          <table className="rtable w-full min-w-[420px] text-sm">
             <thead>
               <tr className="text-left text-xs text-muted">
                 <th className="py-1.5 font-medium">Coins</th>
@@ -253,16 +254,16 @@ export function BalanceCard({ b }: { b: BillingStatus }) {
             <tbody>
               {b.lots.map((l) => (
                 <tr key={l.id} className="border-t border-border">
-                  <td className="py-1.5 tabular-nums">
+                  <td className="rt-main py-1.5 tabular-nums">
                     {l.remaining.toLocaleString("en-IN")} <span className="text-muted">of {l.coins.toLocaleString("en-IN")}</span>
                   </td>
-                  <td className="py-1.5">{{ signup: "Welcome coins", purchase: "Bought", admin: "From ApplyAlter", reward: "Problem report bonus" }[l.source]}</td>
-                  <td className="py-1.5 text-right">{fmtDay(l.expires_at)}</td>
+                  <td data-label="From" className="py-1.5">{{ signup: "Welcome coins", purchase: "Bought", admin: "From ApplyAlter", reward: "Problem report bonus" }[l.source]}</td>
+                  <td data-label="Valid until" className="py-1.5 text-right">{l.expires_at ? fmtDay(l.expires_at) : "Never expires"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="mt-1.5 text-xs text-muted">Coins that expire first are used first.</p>
+          <p className="mt-1.5 text-xs text-muted">Each batch keeps its own expiry. Coins that expire first are used first.</p>
         </div>
       )}
     </div>
@@ -274,12 +275,12 @@ export function CoinHistory({ rows }: { rows: CoinMove[] }) {
   if (!rows.length) return <p className="text-sm text-muted">Nothing yet.</p>;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[480px] text-sm">
+      <table className="rtable w-full min-w-[480px] text-sm">
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className="border-t border-border first:border-t-0">
-              <td className="py-2 pr-3 text-xs text-muted whitespace-nowrap">{fmtWhen(r.created_at)}</td>
-              <td className="py-2 pr-3">
+              <td data-label="When" className="py-2 pr-3 text-xs text-muted whitespace-nowrap">{fmtWhen(r.created_at)}</td>
+              <td className="rt-main py-2 pr-3">
                 <span className={r.refunded ? "line-through text-muted" : ""}>{r.label}</span>
                 {r.job_id && r.job_title && (
                   <Link href={`/jobs/${r.job_id}`} className="ml-1.5 text-xs text-muted underline">
@@ -289,7 +290,7 @@ export function CoinHistory({ rows }: { rows: CoinMove[] }) {
                 )}
                 {r.refunded && <span className="ml-1.5 text-xs text-muted">(returned)</span>}
               </td>
-              <td className={`py-2 text-right font-semibold tabular-nums ${r.delta > 0 ? "" : "text-muted"}`}>
+              <td data-label="Coins" className={`py-2 text-right font-semibold tabular-nums ${r.delta > 0 ? "" : "text-muted"}`}>
                 {r.delta > 0 ? `+${r.delta}` : r.delta}
               </td>
             </tr>
@@ -311,42 +312,48 @@ export function CoinsSection() {
         <BalanceCard b={b} />
       </Card>
 
-      {!b.coins.admin && (
-        <div id="buy">
-          <h2 className="text-[15px] font-semibold">Buy coins</h2>
-          <p className="mt-1 text-sm text-muted">
-            One payment by UPI, card or netbanking. Nothing renews. Bought coins stay valid for {Math.round(b.purchase_days / 30) >= 12 ? `${Math.round(b.purchase_days / 365)} year${b.purchase_days >= 730 ? "s" : ""}` : `${b.purchase_days} days`}.
-          </p>
-          {!b.enabled && (
-            <div className="mt-3">
-              <SoonNote />
-            </div>
-          )}
-          <PackGrid b={b} busy={busy} buy={buy} />
-          <p className="mt-4 text-xs text-muted">
-            Refund within {b.refund_hours} hours if you used less than {b.refund_max_use_pct}% of the coins you bought.{" "}
-            <Link href="/refund-policy" className="underline">
-              Refund policy
-            </Link>{" "}
-            ·{" "}
-            <Link href="/terms" className="underline">
-              Terms
-            </Link>
-          </p>
-          <ErrorBox message={error} />
-        </div>
-      )}
+      <div className="space-y-3">
+        {!b.coins.admin && (
+          <Accordion
+            id="buy"
+            defaultOpen={b.coins.balance < (b.coins.rates.resume ?? 3) * 3}
+            icon={<CoinsIcon />}
+            title="Buy coins"
+            desc="One payment by UPI, card or netbanking. Nothing renews."
+          >
+            <p className="text-sm text-muted">
+              {b.purchase_days > 0
+                ? `Bought coins stay valid for ${duration(b.purchase_days)}; buying more doesn't change the expiry of coins you already have.`
+                : "Bought coins never expire: use them whenever you like."}
+            </p>
+            {!b.enabled && (
+              <div className="mt-3">
+                <SoonNote />
+              </div>
+            )}
+            <PackGrid b={b} busy={busy} buy={buy} />
+            <p className="mt-4 text-xs text-muted">
+              Refund within {b.refund_hours} hours if you used less than {b.refund_max_use_pct}% of the coins you bought.{" "}
+              <Link href="/refund-policy" className="underline">
+                Refund policy
+              </Link>{" "}
+              ·{" "}
+              <Link href="/terms" className="underline">
+                Terms
+              </Link>
+            </p>
+            <ErrorBox message={error} />
+          </Accordion>
+        )}
 
-      <Card>
-        <SectionTitle>What each AI action costs</SectionTitle>
-        <RatesList c={b.coins} />
-        <p className="mt-3 text-xs text-muted">If an AI action fails, its coins come back automatically.</p>
-      </Card>
+        <Accordion id="rates" icon={<ListChecks />} title="What each AI action costs" desc="If an AI action fails, its coins come back">
+          <RatesList c={b.coins} />
+        </Accordion>
 
-      <Card>
-        <SectionTitle>Coin history</SectionTitle>
-        <CoinHistory rows={b.history} />
-      </Card>
+        <Accordion id="history" icon={<History />} title="Coin history" desc="Every coin added or used">
+          <CoinHistory rows={b.history} />
+        </Accordion>
+      </div>
     </div>
   );
 }

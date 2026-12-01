@@ -1,5 +1,6 @@
 "use client";
 
+import { Portal } from "./Portal";
 import {
   ArrowDown,
   ArrowLeft,
@@ -546,7 +547,9 @@ export function ResumeBuilder({
   }
 
   return (
-    <div className="space-y-5">
+    // @container: the three-pane layout (steps | form | A4 preview) depends on the room the builder really has,
+    // not the screen: next to the app sidebar a 1024-1340px screen left the form ~200-380px wide.
+    <div className="@container space-y-5">
       <ErrorBox message={error} />
 
       {restoredFromGuest && (
@@ -628,7 +631,8 @@ export function ResumeBuilder({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              {/* phones: the main actions as an even 2-column block, the last (Save) across the full width */}
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center [&>button:last-child]:col-span-2">
                 {health && (
                   <button
                     type="button"
@@ -689,7 +693,7 @@ export function ResumeBuilder({
             />
 
             {/* Mobile step bar + Edit / Preview switch */}
-            <div className="space-y-3 lg:hidden">
+            <div className="space-y-3 @5xl:hidden">
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 {BUILDER_STEPS.map((st, idx) => {
                   const active = st.id === openSection;
@@ -733,9 +737,9 @@ export function ResumeBuilder({
             </div>
 
             {/* 3-Column Guided Wizard: Stepper Rail (Left) + Active Step Form (Center) + Scaled A4 Preview (Right) */}
-            <div className="grid items-stretch gap-4 lg:h-[clamp(520px,calc(100vh-13rem),760px)] lg:grid-cols-[172px_minmax(0,1fr)_300px] xl:gap-5 xl:grid-cols-[188px_minmax(0,1fr)_350px] 2xl:grid-cols-[205px_minmax(0,1fr)_390px]">
+            <div className="grid items-start gap-4 @5xl:grid-cols-[172px_minmax(0,1fr)_300px] @6xl:gap-5 @6xl:grid-cols-[188px_minmax(0,1fr)_350px] @7xl:grid-cols-[205px_minmax(0,1fr)_390px]">
               {/* Left Stepper Rail */}
-              <aside className="hidden rounded-2xl border border-border bg-surface p-4 lg:flex lg:h-full lg:flex-col lg:overflow-y-auto">
+              <aside className="hidden rounded-2xl border border-border bg-surface p-4 @5xl:sticky @5xl:top-6 @5xl:flex @5xl:flex-col">
                 <p className="mb-3 text-[11px] font-semibold tracking-wider text-muted uppercase">
                   Step {stepIdx + 1} of {BUILDER_STEPS.length}
                 </p>
@@ -795,7 +799,7 @@ export function ResumeBuilder({
               </aside>
 
               {/* Center Active Step Form */}
-              <div className={`min-w-0 flex-col gap-3.5 lg:flex lg:h-full lg:overflow-hidden ${mobilePane === "preview" ? "hidden lg:flex" : "flex"}`}>
+              <div className={`min-w-0 flex-col gap-3.5 @5xl:flex ${mobilePane === "preview" ? "hidden @5xl:flex" : "flex"}`}>
                 <div className="shrink-0">
                   <p className="text-xs font-semibold tracking-wide text-accent uppercase">
                     Step {stepIdx + 1} · {activeStep.label}
@@ -804,7 +808,7 @@ export function ResumeBuilder({
                   <p className="mt-0.5 text-sm text-muted">{activeStep.subtitle}</p>
                 </div>
 
-                <Card className="space-y-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+                <Card className="space-y-4">
                   {openSection === "contact" && (
                     <div className="space-y-4">
                       <div className="grid gap-3 sm:grid-cols-2">
@@ -1317,6 +1321,7 @@ export function ResumeBuilder({
                   <Button
                     variant="secondary"
                     size="md"
+                    className="shrink-0"
                     disabled={stepIdx === 0}
                     onClick={() => setOpenSection(BUILDER_STEPS[Math.max(0, stepIdx - 1)].id)}
                   >
@@ -1326,26 +1331,32 @@ export function ResumeBuilder({
                     <Button
                       variant="primary"
                       size="md"
+                      className="min-w-0"
+                      title={`Continue to ${BUILDER_STEPS[stepIdx + 1].label}`}
                       onClick={() => setOpenSection(BUILDER_STEPS[Math.min(BUILDER_STEPS.length - 1, stepIdx + 1)].id)}
                     >
-                      Continue to {BUILDER_STEPS[stepIdx + 1].label} <ArrowRight className="h-4 w-4" />
+                      {/* a long step name must shorten, not push the button off a narrow column */}
+                      <span className="truncate">
+                        <span className="hidden sm:inline">Continue to </span>
+                        <span className="sm:hidden">Next: </span>
+                        {BUILDER_STEPS[stepIdx + 1].label}
+                      </span>
+                      <ArrowRight className="h-4 w-4 shrink-0" />
                     </Button>
                   ) : (
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="secondary" size="md" loading={downloading} onClick={downloadPdf}>
-                        {!downloading && <Download className="h-4 w-4" />} Download PDF
-                      </Button>
-                      <Button variant="primary" size="md" loading={saving} onClick={save}>
-                        {!saving && <Save className="h-4 w-4" />} {isPublic ? "Save & Export" : dirty ? "Save Resume" : "Saved"}
-                      </Button>
-                    </div>
+                    // last step: one action (Save and Download also sit in the toolbar above)
+                    <Button variant="primary" size="md" loading={downloading} onClick={downloadPdf}>
+                      {!downloading && <Download className="h-4 w-4" />} Download PDF
+                    </Button>
                   )}
                 </div>
               </div>
 
               {/* Right Column: Scaled Full-Page A4 Live Preview + Change Template */}
-              <div className={`min-h-0 lg:h-full ${mobilePane === "edit" ? "hidden lg:block" : ""}`}>
-                <div className="flex h-full flex-col rounded-2xl border border-border bg-surface-2/70 p-3">
+              {/* min-w-0: the 794px A4 sheet inside is scaled down, but its unscaled width must not stretch this grid
+                  column past a phone or tablet screen */}
+              <div className={`min-h-0 min-w-0 @5xl:sticky @5xl:top-6 @5xl:h-[min(calc(100vh-3rem),900px)] ${mobilePane === "edit" ? "hidden @5xl:block" : ""}`}>
+                <div className="flex h-full min-w-0 flex-col rounded-2xl border border-border bg-surface-2/70 p-3">
                   <div className="mb-2 flex shrink-0 items-center justify-between gap-2 text-[11px] text-muted">
                     <span className="font-medium text-foreground/85">
                       {previewHasContent ? "Live A4 preview" : "Sample A4 preview"}
@@ -1396,6 +1407,7 @@ export function ResumeBuilder({
 
             {/* Full-Size A4 Preview Zoom Modal */}
             {zoomOpen && (
+              <Portal>
               <div
                 className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
                 role="dialog"
@@ -1447,6 +1459,7 @@ export function ResumeBuilder({
                   </div>
                 </div>
               </div>
+              </Portal>
             )}
           </>
         );
@@ -1454,6 +1467,7 @@ export function ResumeBuilder({
 
       {/* Industry-standard Login/Signup Gate Modal for Public Visitors */}
       {gateReason && (
+      <Portal>
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
           role="dialog"
@@ -1504,6 +1518,7 @@ export function ResumeBuilder({
             </div>
           </div>
         </div>
+      </Portal>
       )}
     </div>
   );
@@ -1564,7 +1579,7 @@ function ScaledA4Preview({
   const pageCount = Math.max(1, Math.ceil((fullHeight - 24) / a4H));
 
   return (
-    <div className="h-full max-h-[70vh] overflow-y-auto rounded-sm shadow-md ring-1 ring-black/10 lg:max-h-full">
+    <div className="h-full max-h-[70vh] min-w-0 overflow-x-hidden overflow-y-auto rounded-sm shadow-md ring-1 ring-black/10 lg:max-h-full">
       <div ref={boxRef} style={{ height: scaledHeight }} className="relative w-full overflow-hidden bg-white">
         <div
           ref={sheetRef}

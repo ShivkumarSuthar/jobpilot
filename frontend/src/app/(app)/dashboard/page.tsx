@@ -1,28 +1,21 @@
 "use client";
 
-import {
-  ArrowRight,
-  Briefcase,
-  Sparkles,
-  TrendingUp,
-} from "lucide-react";
+import { ArrowRight, Briefcase, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { JobCard } from "@/components/JobCard";
 import { JobDrawer } from "@/components/JobDrawer";
 import { QuickSetup } from "@/components/QuickSetup";
-import { ResultsCard } from "@/components/ResultsCard";
 import { RunPanel } from "@/components/RunPanel";
-import { EmptyState, ErrorBox, JobCardSkeleton, SectionTitle, Skeleton } from "@/components/ui";
+import { ErrorBox, JobCardSkeleton, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import { isFresh, isNewToday } from "@/lib/freshness";
 import type { AppConfig, Job, Stats } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
 
 const DEFAULT_MIN_SCORE = 60;
-const SHOW_MATCHES = 6;
+const SHOW_MATCHES = 5;
 const SHOW_TODAY = 8;
-const BIG_CARDS = 3; // the best few of today's jobs as full cards; the rest as one-line rows
 const DEFAULT_WEEKLY_GOAL = 10; // applications a week for an active search; each user can change it
 
 function greeting() {
@@ -36,11 +29,12 @@ export default function DashboardPage() {
   // Jobs to look at first: AI-scored at or above the threshold, then not-yet-scored jobs by how many of the
   // user's skills they ask for (AI scores are checked one job at a time, so most jobs have none).
   const [matches, setMatches] = useState<Job[] | null>(null);
+  // everything today's search brought in (not only the ones above the score bar), best first
+  const [todayJobs, setTodayJobs] = useState<Job[] | null>(null);
   const [minScore, setMinScore] = useState(DEFAULT_MIN_SCORE);
   const [name, setName] = useState("");
-  const [scamHidden, setScamHidden] = useState(0); // scam-risk jobs kept off the dashboard (still listed under Jobs)
   const [error, setError] = useState<string | null>(null);
-  const [changes, setChanges] = useState(0); // bumps the results card after a status change
+  const [changes, setChanges] = useState(0); // re-checks follow-ups after a status change
   const [followUps, setFollowUps] = useState(0);
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [appliedThisWeek, setAppliedThisWeek] = useState(0);
@@ -64,7 +58,11 @@ export default function DashboardPage() {
         (a, b) => b.skill_matches.length - a.skill_matches.length || Number(isFresh(b)) - Number(isFresh(a)) || b.id - a.id,
       );
       setMatches([...good, ...unchecked]);
-      setScamHidden(all.filter((j) => (j.status === "new" || j.status === "shortlisted") && scam(j)).length);
+      const fromToday = all.filter((j) => isNewToday(j) && j.status !== "skipped" && !scam(j));
+      fromToday.sort(
+        (a, b) => (b.score ?? -1) - (a.score ?? -1) || b.skill_matches.length - a.skill_matches.length || b.id - a.id,
+      );
+      setTodayJobs(fromToday);
       const monday = new Date();
       monday.setHours(0, 0, 0, 0);
       monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
@@ -73,6 +71,7 @@ export default function DashboardPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load");
       setMatches([]);
+      setTodayJobs([]);
     }
   }, []);
 
@@ -91,44 +90,29 @@ export default function DashboardPage() {
     const keep = (list: Job[]) =>
       list.flatMap((x) => (x.id !== u.id ? [x] : ["new", "shortlisted"].includes(u.status) ? [u] : []));
     setMatches((m) => keep(m ?? []));
+    setTodayJobs((t) => (t ?? []).flatMap((x) => (x.id !== u.id ? [x] : u.status === "skipped" ? [] : [u])));
     api.stats().then(setStats).catch(() => { });
     setChanges((n) => n + 1);
   }
 
-  const c = stats?.counts ?? {};
-  const freshCount = (matches ?? []).filter(isFresh).length;
   const needsOnboarding = !!stats && (!stats.resume_found || !stats.search_reviewed);
-  const hasApplications = (c.applied ?? 0) + (c.interview ?? 0) + (c.offer ?? 0) + (c.rejected ?? 0) > 0;
   const showInsights = !!stats && (stats.total_jobs > 0 || !needsOnboarding);
-  // Found by today's search first (its own section), then the best of the rest.
-  const today = useMemo(() => (matches ?? []).filter(isNewToday), [matches]);
-  const shownToday = useMemo(() => today.slice(0, SHOW_TODAY), [today]);
-  const shownMatches = useMemo(() => (matches ?? []).filter((j) => !isNewToday(j)).slice(0, SHOW_MATCHES), [matches]);
-  const previewList = useMemo(() => [...shownToday, ...shownMatches], [shownToday, shownMatches]);
-  const previewIdx = useMemo(() => (previewId === null ? -1 : previewList.findIndex((j) => j.id === previewId)), [previewId, previewList]);
+  const today = useMemo(() => (matches ?? []).filter(isNewToday), [matches]); // for Next steps
+  const todayShown = useMemo(() => (todayJobs ?? []).slice(0, SHOW_TODAY), [todayJobs]);
+  // Top matches: the best of the earlier days (today's jobs have their own section above)
+  const shown = useMemo(() => (matches ?? []).filter((j) => !isNewToday(j)).slice(0, SHOW_MATCHES), [matches]);
+  const previewList = useMemo(() => [...todayShown, ...shown], [todayShown, shown]);
+  const previewIdx = useMemo(
+    () => (previewId === null ? -1 : previewList.findIndex((j) => j.id === previewId)),
+    [previewId, previewList],
+  );
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-sm font-medium text-accent">
-          {greeting()}
-          {name ? `, ${name}` : ""} 👋
-        </p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
-          Let&apos;s find your <span className="text-gradient">next role</span>
-        </h1>
-        {stats && !needsOnboarding && (
-          <p className="mt-1.5 text-sm text-muted">
-            {[
-              today.length ? `${today.length} new ${today.length === 1 ? "job" : "jobs"} today` : "No new jobs yet today",
-              followUps ? `${followUps} follow-up${followUps > 1 ? "s" : ""} due` : "",
-              (c.interview ?? 0) ? `${c.interview} interview${(c.interview ?? 0) > 1 ? "s" : ""} in progress` : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        )}
-      </div>
+      <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+        {greeting()}
+        {name ? `, ${name}` : ""}
+      </h1>
 
       <ErrorBox message={error} />
 
@@ -156,9 +140,6 @@ export default function DashboardPage() {
                   const fresh = await api.config();
                   setConfig(await api.saveConfig({ ...fresh, profile: { ...fresh.profile, weekly_goal: n } }));
                 }}
-                toReview={(c.new ?? 0) + (c.shortlisted ?? 0)}
-                interviews={c.interview ?? 0}
-                offers={c.offer ?? 0}
               />
             </div>
           )}
@@ -167,114 +148,73 @@ export default function DashboardPage() {
             <RunPanel onFinished={load} aiReady={!!stats?.ai_key_set} config={config} onConfigSaved={load} />
           </SafeSection>
 
-
-          <div>
-            <section className="min-w-0 space-y-8">
-              {showInsights && shownToday.length > 0 && (
-                <div>
-                  <SectionTitle
-                    icon={<Sparkles className="h-4 w-4" />}
-                    aside={
-                      today.length > SHOW_TODAY ? (
-                        <Link href="/jobs" className="inline-flex items-center gap-1 text-sm font-medium hover:underline">
-                          All {today.length} <ArrowRight className="h-3.5 w-3.5" />
-                        </Link>
-                      ) : undefined
-                    }
-                  >
-                    New today
-                    <span className="hidden text-xs font-normal text-muted sm:inline">found by today&apos;s search, best first</span>
-                  </SectionTitle>
-                  <div className="space-y-4">
-                    {shownToday.map((j, i) => (
-                      <JobCard key={j.id} job={j} compact={i >= BIG_CARDS} onPreview={(item) => setPreviewId(item.id)} onChange={onJobChange} />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {showInsights && (
-                <div>
-                  <SectionTitle
-                    icon={<Briefcase className="h-4 w-4" />}
-                    aside={
-                      <Link href="/jobs" className="inline-flex items-center gap-1 text-sm font-medium hover:underline">
-                        All jobs <ArrowRight className="h-3.5 w-3.5" />
-                      </Link>
-                    }
-                  >
-                    {shownToday.length ? "More good matches" : "Best matches for you"}
-                    <span className="hidden text-xs font-normal text-muted sm:inline">AI score {minScore}+, then most skills matched</span>
-                  </SectionTitle>
-                  {(freshCount > 0 || scamHidden > 0) && (
-                    <p className="-mt-2 mb-4 text-xs text-muted">
-                      {freshCount > 0 && <>Jobs posted in the last 2 days come first: early applications get noticed more. </>}
-                      {scamHidden > 0 && (
-                        <>
-                          {scamHidden} {scamHidden === 1 ? "job" : "jobs"} with scam signs hidden here (
-                          <Link href="/jobs" className="font-medium text-foreground underline">
-                            see under Jobs
-                          </Link>
-                          ).
-                        </>
-                      )}
-                    </p>
-                  )}
-                  <div className="space-y-2.5">
-                    {matches === null ? (
-                      <>
-                        <JobCardSkeleton />
-                        <JobCardSkeleton />
-                      </>
-                    ) : shownMatches.length === 0 ? (
-                      <EmptyState icon={<Briefcase className="h-6 w-6" />} title={shownToday.length ? "That's everything for now" : "No matches yet"}>
-                        {(stats?.total_jobs ?? 0) === 0 ? (
-                          <>Press <b>Find jobs now</b> to search job boards for your roles. It&apos;s free.</>
-                        ) : shownToday.length ? (
-                          <>Today&apos;s jobs are above. A new search runs every morning.</>
-                        ) : (
-                          <>
-                            Nothing new to review. A new search runs every morning; for more jobs, add roles or cities in{" "}
-                            <b>Job search</b>.
-                          </>
-                        )}
-                      </EmptyState>
-                    ) : (
-                      shownMatches.map((j) => (
-                        <JobCard key={j.id} job={j} compact onPreview={(item) => setPreviewId(item.id)} onChange={onJobChange} />
-                      ))
-                    )}
-                  </div>
-                  {matches && matches.some((j) => j.score === null) && (
-                    <p className="mt-3 text-xs text-muted">
-                      Jobs without a score are ranked by the skills they ask for. Press <b>Get AI score</b> to check one against your resume.
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {showInsights && hasApplications && <SafeSection name="Results"><ResultsCard refreshKey={changes} /></SafeSection>}
-            </section>
-
-            {stats && stats.top_missing_skills.length > 0 && (
-              <div className="mt-8">
-                <SectionTitle icon={<TrendingUp className="h-4 w-4" />}>
-                  Skills these jobs ask for
-                  <span className="hidden text-xs font-normal text-muted sm:inline">missing from your resume</span>
-                </SectionTitle>
-                <div className="flex flex-wrap gap-2">
-                  {stats.top_missing_skills.map((sk) => (
-                    <span key={sk.skill} className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-sm">
-                      {sk.skill}
-                      <span className="text-xs text-muted tabular-nums">
-                        {sk.count} {sk.count === 1 ? "job" : "jobs"}
-                      </span>
-                    </span>
+          {showInsights && (
+            <section>
+              <SectionTitle
+                icon={<Sparkles className="h-4 w-4" />}
+                aside={
+                  (todayJobs?.length ?? 0) > SHOW_TODAY ? (
+                    <Link href="/jobs?today=1" className="inline-flex items-center gap-1 text-sm font-medium hover:underline">
+                      See all {todayJobs?.length} <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  ) : undefined
+                }
+              >
+                Today&apos;s jobs
+                {todayJobs && todayJobs.length > 0 && (
+                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold tabular-nums">{todayJobs.length} new</span>
+                )}
+              </SectionTitle>
+              {todayJobs === null ? (
+                <JobCardSkeleton />
+              ) : todayJobs.length === 0 ? (
+                <p className="card px-5 py-4 text-sm text-muted">
+                  No new jobs yet today. Your search runs every morning, or press <b className="text-foreground">Find jobs now</b> above.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {todayShown.map((j) => (
+                    <JobCard key={j.id} job={j} compact onPreview={(item) => setPreviewId(item.id)} onChange={onJobChange} />
                   ))}
                 </div>
+              )}
+            </section>
+          )}
+
+          {showInsights && (
+            <section>
+              <SectionTitle
+                icon={<Briefcase className="h-4 w-4" />}
+                aside={
+                  <Link href="/jobs" className="inline-flex items-center gap-1 text-sm font-medium hover:underline">
+                    All jobs <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                }
+              >
+                Top matches
+              </SectionTitle>
+              <div className="space-y-2.5">
+                {matches === null ? (
+                  <>
+                    <JobCardSkeleton />
+                    <JobCardSkeleton />
+                  </>
+                ) : shown.length === 0 ? (
+                  <p className="card px-5 py-4 text-sm text-muted">
+                    {(stats?.total_jobs ?? 0) === 0 ? (
+                      <>Press <b className="text-foreground">Find jobs now</b> to search job boards for your roles. It&apos;s free.</>
+                    ) : (
+                      <>Nothing else waiting for review. Today&apos;s jobs are above.</>
+                    )}
+                  </p>
+                ) : (
+                  shown.map((j) => (
+                    <JobCard key={j.id} job={j} compact onPreview={(item) => setPreviewId(item.id)} onChange={onJobChange} />
+                  ))
+                )}
               </div>
-            )}
-          </div>
+            </section>
+          )}
         </>
       )}
 
@@ -296,12 +236,11 @@ export default function DashboardPage() {
 function DashboardSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-label="Loading">
-      <Skeleton className="h-24 !rounded-2xl" />
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-[96px] !rounded-2xl" />
-        ))}
+      <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
+        <Skeleton className="h-40 !rounded-2xl" />
+        <Skeleton className="h-40 !rounded-2xl" />
       </div>
+      <Skeleton className="h-20 !rounded-2xl" />
       <div className="space-y-4">
         <JobCardSkeleton />
         <JobCardSkeleton />
@@ -404,22 +343,8 @@ function NextSteps({
   );
 }
 
-/* This week's applications against the user's weekly goal (changeable here), and the pipeline in one line. */
-function WeekCard({
-  applied,
-  goal,
-  onGoal,
-  toReview,
-  interviews,
-  offers,
-}: {
-  applied: number;
-  goal: number;
-  onGoal: (n: number) => Promise<void>;
-  toReview: number;
-  interviews: number;
-  offers: number;
-}) {
+/* This week's applications against the user's weekly goal (changeable here). */
+function WeekCard({ applied, goal, onGoal }: { applied: number; goal: number; onGoal: (n: number) => Promise<void> }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(String(goal));
   const [saving, setSaving] = useState(false);
@@ -475,18 +400,6 @@ function WeekCard({
       <p className="mt-2 text-xs text-muted">
         {applied >= goal ? "Goal reached. Keep the follow-ups going." : `${goal - applied} more to reach your goal.`}
       </p>
-      <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-border pt-3 text-center">
-        {[
-          ["To review", toReview],
-          ["Interviews", interviews],
-          ["Offers", offers],
-        ].map(([label, n]) => (
-          <div key={label as string}>
-            <dt className="text-[11px] text-muted">{label}</dt>
-            <dd className="text-lg font-semibold tabular-nums">{n}</dd>
-          </div>
-        ))}
-      </dl>
     </div>
   );
 }

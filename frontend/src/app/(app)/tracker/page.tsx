@@ -20,7 +20,8 @@ import { AddJob } from "@/components/AddJob";
 import { FollowUps } from "@/components/FollowUps";
 import { interviewTabHref } from "@/components/InterviewPrep";
 import { useToast } from "@/components/Toast";
-import { Button, buttonClass, CompanyAvatar, ErrorBox, PageHeader, ScoreRing, Skeleton, StatusBadge } from "@/components/ui";
+import { ResultsCard } from "@/components/ResultsCard";
+import { Button, buttonClass, CompanyAvatar, ErrorBox, PageHeader, ScoreRing, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { Job, JobStatus } from "@/lib/types";
 
@@ -48,6 +49,8 @@ export default function TrackerPage() {
   const [over, setOver] = useState<JobStatus | null>(null);
   const [due, setDue] = useState<Set<number>>(new Set());
   const [view, setView] = useState<"board" | "list">("board");
+  // phones show one board column at a time (four stacked columns made a very long page)
+  const [stage, setStage] = useState<JobStatus>("shortlisted");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -123,20 +126,20 @@ export default function TrackerPage() {
       <FollowUps refreshKey={refresh} onSent={() => setRefresh((n) => n + 1)} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+        <div className="relative min-w-0 flex-1 basis-full sm:max-w-xs sm:basis-auto">
           <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter company or role..."
-            className="focus-ring h-9 w-full rounded-xl border border-border bg-surface pr-3 pl-9 text-sm"
+            className="focus-ring h-10 w-full rounded-xl border border-border bg-surface pr-3 pl-9 text-sm sm:h-9"
           />
         </div>
         <div className="flex items-center rounded-xl border border-border bg-surface p-1 text-xs font-medium">
           <button
             type="button"
             onClick={() => setView("board")}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 transition ${
+            className={`flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
               view === "board" ? "bg-foreground text-background" : "text-muted hover:text-foreground"
             }`}
           >
@@ -145,7 +148,7 @@ export default function TrackerPage() {
           <button
             type="button"
             onClick={() => setView("list")}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 transition ${
+            className={`flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
               view === "list" ? "bg-foreground text-background" : "text-muted hover:text-foreground"
             }`}
           >
@@ -164,6 +167,23 @@ export default function TrackerPage() {
 
       {view === "board" ? (
         <>
+        <div className="grid grid-cols-4 gap-1 rounded-xl border border-border bg-surface p-1 sm:hidden" role="tablist" aria-label="Stage">
+          {BOARD.map((col) => (
+            <button
+              key={col.status}
+              type="button"
+              role="tab"
+              aria-selected={stage === col.status}
+              onClick={() => setStage(col.status)}
+              className={`focus-ring flex min-h-11 flex-col items-center justify-center rounded-lg px-1 text-xs font-medium transition ${
+                stage === col.status ? "bg-foreground text-background" : "text-muted"
+              }`}
+            >
+              {col.label}
+              <span className="tabular-nums">{jobs ? filtered.filter((j) => j.status === col.status).length : "–"}</span>
+            </button>
+          ))}
+        </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {BOARD.map((col) => {
             const items = filtered.filter((j) => j.status === col.status);
@@ -177,7 +197,7 @@ export default function TrackerPage() {
                   setDragId(null);
                   setOver(null);
                 }}
-                className={`flex min-w-0 flex-col rounded-2xl border bg-surface-2/60 transition ${
+                className={`min-w-0 flex-col rounded-2xl border bg-surface-2/60 transition sm:flex ${stage === col.status ? "flex" : "hidden"} ${
                   over === col.status ? "border-accent bg-accent-soft/60" : "border-border"
                 }`}
               >
@@ -207,7 +227,7 @@ export default function TrackerPage() {
                         <div className="flex items-start gap-3">
                           <CompanyAvatar name={job.company} size={32} />
                           <div className="min-w-0 flex-1">
-                            <Link href={`/jobs/${job.id}`} className="line-clamp-2 text-sm leading-snug font-medium hover:text-accent">
+                            <Link href={`/jobs/${job.id}`} className="line-clamp-2 text-sm leading-snug font-medium hover:text-accent" title={`${job.title} · ${job.company}`}>
                               {job.title}
                             </Link>
                             <p className="mt-0.5 truncate text-xs text-muted">{job.company}</p>
@@ -328,36 +348,37 @@ export default function TrackerPage() {
             listItems.map((job) => {
               const days = daysSince(job.status_at);
               return (
-                <div key={job.id} className="flex flex-wrap items-center gap-3 px-4 py-3.5 sm:px-5">
-                  <CompanyAvatar name={job.company} size={36} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Link href={`/jobs/${job.id}`} className="truncate text-sm font-semibold hover:text-accent">
+                // phones: the job's details on top across the full width, its actions on their own row below
+                // (side by side, the buttons were drawn over the text). The stage select shows the status.
+                <div key={job.id} className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:px-5">
+                  <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
+                    <CompanyAvatar name={job.company} size={36} />
+                    <div className="min-w-0 flex-1">
+                      <Link href={`/jobs/${job.id}`} className="line-clamp-2 text-sm font-semibold hover:text-accent sm:line-clamp-1" title={job.title}>
                         {job.title}
                       </Link>
-                      <StatusBadge status={job.status} />
+                      <p className="mt-0.5 text-xs text-muted">
+                        {job.company}
+                        {job.location ? ` · ${job.location}` : ""}
+                        {days !== null ? ` · ${days === 0 ? "today" : `${days}d ago`}` : ""}
+                      </p>
                     </div>
-                    <p className="mt-0.5 text-xs text-muted">
-                      {job.company}
-                      {job.location ? ` · ${job.location}` : ""}
-                      {days !== null ? ` · ${days === 0 ? "today" : `${days}d ago`}` : ""}
-                    </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2 sm:shrink-0">
                     {job.status === "applied" && (
-                      <Button size="sm" variant={job.replied_at ? "primary" : "soft"} onClick={() => toggleReplied(job)}>
+                      <Button size="sm" variant={job.replied_at ? "primary" : "soft"} className="flex-1 sm:flex-none" onClick={() => toggleReplied(job)}>
                         <MailCheck className="h-3.5 w-3.5" /> {job.replied_at ? "Replied" : "Got a reply?"}
                       </Button>
                     )}
                     {job.status === "interview" && (
-                      <Link href={interviewTabHref(job.id)} className={buttonClass("soft", "sm")}>
+                      <Link href={interviewTabHref(job.id)} className={buttonClass("soft", "sm", "flex-1 sm:flex-none")}>
                         <MessagesSquare className="h-3.5 w-3.5" /> Prep
                       </Link>
                     )}
                     <select
                       value={job.status}
                       onChange={(e) => move(job.id, e.target.value as JobStatus)}
-                      className="focus-ring h-8 rounded-lg border border-border bg-background px-2 text-xs"
+                      className="focus-ring h-10 flex-1 rounded-lg border border-border bg-background px-2 text-sm sm:h-8 sm:w-32 sm:flex-none sm:text-xs"
                       aria-label="Move to stage"
                     >
                       {COLUMNS.map((c) => (
@@ -374,6 +395,9 @@ export default function TrackerPage() {
           )}
         </div>
       )}
+
+      {/* reply / interview rates: moved here from the dashboard, next to the applications they describe */}
+      <ResultsCard refreshKey={refresh} />
     </div>
   );
 }

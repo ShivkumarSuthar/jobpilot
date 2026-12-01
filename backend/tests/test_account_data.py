@@ -51,7 +51,7 @@ def test_legal_info_is_public_and_validated(client):  # noqa: F811
     assert b["enabled"] is False and (b["refund_hours"], b["refund_max_use_pct"]) == (24, 10)
     assert [(p["code"], p["price_inr"], p["coins"]) for p in b["packs"]] == [
         ("c99", 99, 450), ("c199", 199, 1000), ("c499", 499, 2700)]
-    assert b["rates"]["score"] == 1 and b["signup_coins"] == 100 and b["purchase_days"] == 365
+    assert b["rates"]["score"] == 1 and b["signup_coins"] == 100 and b["purchase_days"] == 0
     conn = db.connect()
     platform_settings.save_settings(conn, {"operator_name": "Asha Labs", "contact_email": "privacy@asha.in"})
     assert client.get("/api/public/legal").json()["contact_email"] == "privacy@asha.in"

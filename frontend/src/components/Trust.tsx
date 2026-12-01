@@ -143,7 +143,7 @@ export function TrustPanel({ job, onChange }: { job: Job; onChange: (job: Job) =
         ) : (
           <>
             <p className="mb-2 text-xs font-medium text-muted">Something wrong with this job? Report it:</p>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid gap-2 sm:flex sm:flex-wrap">
               {REPORTS.map((r) => (
                 <Button key={r.reason} size="sm" loading={busy === r.reason} disabled={!!busy} onClick={() => report(r.reason)}>
                   {r.label}
