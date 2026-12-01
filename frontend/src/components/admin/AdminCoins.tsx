@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Coins, History, Megaphone, RotateCcw, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Coins, History, Megaphone, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
@@ -117,9 +117,27 @@ export function CoinsEditor() {
         <Skeleton className="h-64 !rounded-xl" />
       ) : (
         <div className="space-y-6">
-          <div>
-            <h3 className="text-sm font-semibold">What each AI action costs</h3>
-            <p className="mt-0.5 text-xs text-muted">
+          {/* folded: open when you need to change a price; a thin margin still shows on the closed row */}
+          <details className="group rounded-xl border border-border px-4 py-3">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold">What each AI action costs</span>
+                <span className="block text-xs text-muted">
+                  {(() => {
+                    const low = cfg.rates.filter((r) => {
+                      const cost = econ[r.kind]?.avg_cost_inr ?? null;
+                      const income = (edits.rates[r.kind] ?? r.coins) * cfg.economics.net_per_coin_inr;
+                      return cost !== null && income > 0 && (100 * (income - cost)) / income < 30;
+                    }).length;
+                    return low
+                      ? `${low} action${low === 1 ? "" : "s"} under 30% margin: open to fix`
+                      : `${cfg.rates.length} actions · coins, real AI cost and margin`;
+                  })()}
+                </span>
+              </span>
+              <ChevronDown className="h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-180" />
+            </summary>
+            <p className="mt-3 text-xs text-muted">
               Real cost is the average of the last {cfg.economics.days} days of AI calls (at ₹{cfg.economics.usd_to_inr}/$).
               Income is what the coins bring after GST and Razorpay: ₹{cfg.economics.net_per_coin_inr.toFixed(3)} a coin on
               the Popular pack.
@@ -164,7 +182,7 @@ export function CoinsEditor() {
             <p className="mt-1.5 text-xs text-muted">
               A margin under 30% is underlined: raise that action&apos;s coins, or switch its AI model to Haiku under AI settings.
             </p>
-          </div>
+          </details>
 
           <div>
             <h3 className="text-sm font-semibold">Coin packs</h3>
