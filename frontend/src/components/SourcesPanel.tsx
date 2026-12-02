@@ -17,7 +17,7 @@ type BoardKey = `${BoardInfo["id"]}_companies`;
 type State = "on" | "off" | "no_key" | "paused";
 
 const STATE: Record<State, { label: string; cls: string; icon?: ReactNode }> = {
-  on: { label: "Searching", cls: "bg-foreground text-background" },
+  on: { label: "Searching", cls: "bg-success-soft text-success" },
   off: { label: "Off", cls: "bg-surface-2 text-muted" },
   no_key: { label: "Not on this site yet", cls: "border border-dashed border-border text-muted", icon: <Lock className="h-3 w-3" /> },
   paused: { label: "Paused: remote jobs off", cls: "border border-dashed border-border text-muted" },

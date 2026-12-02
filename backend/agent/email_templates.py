@@ -128,6 +128,14 @@ def _render_block(block: dict) -> str:
             f'<tr><td style="padding:14px 16px;background:{bg};border:1px solid {bdr};border-radius:12px;">'
             f"{head}{body}</td></tr></table>"
         )
+    if kind == "code":
+        # a one-time code: big, spaced digits the reader types back in
+        return (
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 20px;">'
+            f'<tr><td align="center" style="padding:18px 16px;background:{SUB};border:1px solid {BORDER};border-radius:12px;'
+            f'font:700 32px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:10px;color:{INK};">'
+            f'{html.escape(str(block.get("text", "")))}</td></tr></table>'
+        )
     if kind == "quote":
         return (
             f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 16px;">'

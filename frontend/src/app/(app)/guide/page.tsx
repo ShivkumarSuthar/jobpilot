@@ -200,7 +200,7 @@ export default function GuidePage() {
                   aria-pressed={on}
                   aria-label={on ? `Mark "${s.title}" not done` : `Mark "${s.title}" done`}
                   className={`focus-ring mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-semibold transition ${
-                    on ? "border-foreground bg-foreground text-background" : "border-border hover:border-foreground"
+                    on ? "border-success/40 bg-success-soft text-success" : "border-border hover:border-foreground"
                   }`}
                 >
                   {on ? <Check className="h-4 w-4" /> : i + 1}

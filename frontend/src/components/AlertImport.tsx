@@ -1,12 +1,12 @@
 "use client";
 
-import { Copy, Inbox, Upload } from "lucide-react";
+import { Check, ClipboardPaste, Copy, Upload } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { AlertSettings, AlertImportResult } from "@/lib/types";
 import { useToast } from "./Toast";
-import { Button, Card, ErrorBox, SectionTitle } from "./ui";
+import { Button, ErrorBox } from "./ui";
 
 /* Jobs from the alert emails Naukri, LinkedIn, Indeed... already send you. Paste one (the browser copies it
    with its links), upload the .eml, or forward alerts automatically to a private address. */
@@ -47,85 +47,89 @@ export function AlertImport() {
   }
 
   return (
-    <Card>
-      <div id="alerts" className="scroll-mt-24" />
-      <SectionTitle icon={<Inbox className="h-4 w-4" />}>Import job-alert emails</SectionTitle>
-      <p className="-mt-2 mb-4 text-sm text-muted">
-        Naukri, LinkedIn, Indeed and others email you job alerts. Bring those jobs here to score them, tailor your
-        resume and find who to contact. Set up alerts on each site first (Naukri: Job Alerts; LinkedIn: Jobs → Set
-        alert).
+    <div className="space-y-5">
+      <p className="text-[13px] text-muted">
+        Naukri, LinkedIn and Indeed email you job alerts. Paste one here and its jobs are added to your list, ready to
+        score and tailor.
       </p>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div>
-          <p className="mb-1.5 text-sm font-semibold">Paste an alert email</p>
-          <div
-            contentEditable
-            suppressContentEditableWarning
-            onPaste={onPaste}
-            onKeyDown={(e) => {
-              if (!(e.ctrlKey || e.metaKey)) e.preventDefault(); // paste only
-            }}
-            role="textbox"
-            aria-label="Paste the alert email here"
-            className="focus-ring flex min-h-28 items-center justify-center rounded-xl border-2 border-dashed border-border p-4 text-center text-sm text-muted"
-          >
-            {pasted
-              ? `Email pasted (${pasted.html ? "with links" : "text only"}). Click Import.`
-              : "Open the alert email, select all (Ctrl+A), copy (Ctrl+C), click here and paste (Ctrl+V)."}
-          </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              loading={busy}
-              disabled={!pasted}
-              onClick={() => pasted && run(() => api.importAlert(pasted.html, pasted.text))}
-            >
+      <div>
+        <div
+          contentEditable
+          suppressContentEditableWarning
+          onPaste={onPaste}
+          onKeyDown={(e) => {
+            if (!(e.ctrlKey || e.metaKey)) e.preventDefault(); // paste only
+          }}
+          role="textbox"
+          aria-label="Paste the alert email here"
+          className={`focus-ring flex min-h-24 cursor-text flex-col items-center justify-center gap-1 rounded-xl border border-dashed p-4 text-center transition ${
+            pasted ? "border-success/50 bg-success-soft/50" : "border-border-strong hover:bg-surface-2/50"
+          }`}
+        >
+          {pasted ? (
+            <span className="flex items-center gap-1.5 text-sm font-medium text-success">
+              <Check className="h-4 w-4" /> Email pasted{pasted.html ? " with its links" : ""}
+            </span>
+          ) : (
+            <>
+              <span className="flex items-center gap-1.5 text-sm font-medium">
+                <ClipboardPaste className="h-4 w-4 text-muted" /> Click here and paste
+              </span>
+              <span className="text-xs text-muted">Open the alert email · Ctrl+A · Ctrl+C · then Ctrl+V here</span>
+            </>
+          )}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          {pasted && (
+            <Button variant="primary" size="sm" loading={busy} onClick={() => run(() => api.importAlert(pasted.html, pasted.text))}>
               Import jobs
             </Button>
-            <Button variant="secondary" size="sm" disabled={busy} onClick={() => fileRef.current?.click()}>
-              <Upload className="h-3.5 w-3.5" /> Upload .eml
-            </Button>
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".eml,message/rfc822"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (f) run(() => api.uploadAlert(f));
-              }}
-            />
-          </div>
-          <p className="mt-1.5 text-xs text-muted">.eml: in Gmail open the email → ⋮ → Download message.</p>
-          <ErrorBox message={error} />
-          {result && (
-            <p className="mt-3 rounded-xl bg-surface-2 p-3 text-sm">
-              <b>{result.added} new job{result.added === 1 ? "" : "s"} added</b> from {result.found} found
-              {result.duplicates > 0 && ` (${result.duplicates} already in your list)`}.
-              {result.with_details > 0 && ` ${result.with_details} with full details from LinkedIn.`}{" "}
-              <Link href="/jobs" className="font-medium underline">
-                See them in Jobs
-              </Link>
-              . They get a match score on your next search, or open one and click Score this job.
-            </p>
           )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => fileRef.current?.click()}
+            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted hover:text-foreground disabled:opacity-50"
+            title="In Gmail: open the email → ⋮ → Download message"
+          >
+            <Upload className="h-3.5 w-3.5" /> {pasted ? "Or upload" : "Upload"} a .eml file instead
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".eml,message/rfc822"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) run(() => api.uploadAlert(f));
+            }}
+          />
         </div>
-
-        <div>
-          <p className="mb-1.5 text-sm font-semibold">Or forward alerts automatically</p>
-          {settings?.address ? (
-            <ForwardingSetup address={settings.address} recent={settings.recent} onCopy={() => toast("Address copied")} />
-          ) : (
-            <p className="text-sm text-muted">
-              Automatic forwarding isn&apos;t switched on for this site yet. Paste or upload alert emails meanwhile.
-            </p>
-          )}
-        </div>
+        <ErrorBox message={error} />
+        {result && (
+          <p className="mt-3 rounded-xl bg-success-soft/60 p-3 text-sm">
+            <b>
+              {result.added} new job{result.added === 1 ? "" : "s"} added
+            </b>{" "}
+            from {result.found} found
+            {result.duplicates > 0 && ` (${result.duplicates} already in your list)`}.{" "}
+            <Link href="/jobs" className="font-medium underline">
+              See them in Jobs
+            </Link>
+          </p>
+        )}
       </div>
-    </Card>
+
+      {/* automatic forwarding: only when the site has it switched on (otherwise there is nothing to do here) */}
+      {settings?.address && (
+        <div className="border-t border-border pt-5">
+          <p className="mb-2 text-sm font-semibold">Or forward alerts automatically</p>
+          <ForwardingSetup address={settings.address} recent={settings.recent} onCopy={() => toast("Address copied")} />
+        </div>
+      )}
+    </div>
   );
 }
 

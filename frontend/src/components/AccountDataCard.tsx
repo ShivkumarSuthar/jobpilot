@@ -30,29 +30,38 @@ export function AccountDataCard() {
 
   return (
     <Accordion id="data" icon={<ShieldCheck />} title="Your data" desc="Download a copy or delete your account">
-      <p className="mb-4 text-sm text-muted">
-        See what we store and why in the{" "}
-        <Link href="/privacy" className="font-medium text-foreground underline">
-          Privacy Policy
-        </Link>
-        .
-      </p>
-
-      <div className="flex flex-wrap gap-2">
-        {/* A plain link: the browser downloads the JSON file with the session cookie. */}
-        <a href="/api/account/export" download className={buttonClass("secondary")}>
-          <Download className="h-4 w-4" /> Download my data
-        </a>
+      <div className="-my-2 divide-y divide-border">
+        <div className="flex items-center gap-4 py-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">Download your data</p>
+            <p className="mt-0.5 text-[13px] text-muted">
+              Everything we store, as one file.{" "}
+              <Link href="/privacy" className="underline hover:text-foreground">
+                Privacy Policy
+              </Link>
+            </p>
+          </div>
+          {/* A plain link: the browser downloads the JSON file with the session cookie. */}
+          <a href="/api/account/export" download className={buttonClass("secondary", "sm", "shrink-0")}>
+            <Download className="h-3.5 w-3.5" /> Download
+          </a>
+        </div>
         {!open && (
-          <Button variant="ghost" onClick={() => setOpen(true)}>
-            <Trash2 className="h-4 w-4" /> Delete my account
-          </Button>
+          <div className="flex items-center gap-4 py-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-danger">Delete account</p>
+              <p className="mt-0.5 text-[13px] text-muted">Permanently removes your account and data.</p>
+            </div>
+            <Button variant="danger" size="sm" className="shrink-0" onClick={() => setOpen(true)}>
+              Delete
+            </Button>
+          </div>
         )}
       </div>
 
       {open && (
-        <div className="mt-5 space-y-3 rounded-xl border-2 border-foreground p-4">
-          <p className="text-sm font-semibold">Delete your account permanently</p>
+        <div className="mt-4 space-y-3 rounded-xl border border-danger/30 bg-danger-soft/40 p-4">
+          <p className="text-sm font-semibold text-danger">Delete your account permanently</p>
           <p className="text-sm text-muted">
             This deletes your profile, resume, saved jobs, generated resumes and letters and usage history.
             It can&apos;t be undone. Download your data first if you want a copy. (Copies in server backups are

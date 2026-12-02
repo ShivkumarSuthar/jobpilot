@@ -9,7 +9,7 @@ import { ResumeBuilder } from "@/components/ResumeBuilder";
 import { ResumeCheck } from "@/components/ResumeCheck";
 import { SafeSection } from "@/components/SafeSection";
 import { useToast } from "@/components/Toast";
-import { Button, buttonClass, Card, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
+import { Button, buttonClass, Card, ErrorBox, PageHeader, Skeleton, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { MarketScore } from "@/lib/types";
 
@@ -70,37 +70,22 @@ export default function ScorePage() {
         }
       />
 
-      <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
-        <button
-          type="button"
-          onClick={() => switchTab("builder")}
-          className={`focus-ring inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition ${
-            tab === "builder" ? "bg-foreground text-background" : "text-muted hover:bg-surface-2 hover:text-foreground"
-          }`}
-        >
-          <FilePenLine className="h-4 w-4" />
-          Resume Builder
-        </button>
-        <button
-          type="button"
-          onClick={() => switchTab("score")}
-          className={`focus-ring inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition ${
-            tab === "score" ? "bg-foreground text-background" : "text-muted hover:bg-surface-2 hover:text-foreground"
-          }`}
-        >
-          <Gauge className="h-4 w-4" />
-          Resume Score
-          {s && (
-            <span
-              className={`rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${
-                tab === "score" ? "bg-background/20 text-background" : "bg-surface-2 text-foreground"
-              }`}
-            >
-              {s.total}/100
-            </span>
-          )}
-        </button>
-      </div>
+      <Tabs
+        label="Resume tools"
+        value={tab}
+        onChange={switchTab}
+        tabs={[
+          { id: "builder", label: "Resume Builder", icon: <FilePenLine className="h-4 w-4" /> },
+          {
+            id: "score",
+            label: "Resume Score",
+            icon: <Gauge className="h-4 w-4" />,
+            badge: s ? (
+              <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-semibold text-foreground tabular-nums">{s.total}/100</span>
+            ) : undefined,
+          },
+        ]}
+      />
 
       {tab === "builder" ? (
         <SafeSection name="Resume Builder">

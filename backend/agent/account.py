@@ -303,6 +303,63 @@ def change_password(conn, user_id: int, current: str, new: str) -> None:
     db.update_user(conn, user_id, password_hash=security.hash_password(new), session_epoch=user["session_epoch"] + 1)
 
 
+PASSWORD_CODE_MINUTES = 10
+
+
+def _password_code_hash(user_id: int, code: str) -> str:
+    # The user id is part of the hash: a 6-digit code alone would collide between users in auth_tokens.
+    return security.hash_one_time_token(f"pwcode:{user_id}:{code.strip()}")
+
+
+def send_password_code(conn, user_id: int) -> str:
+    """Email a 6-digit code that lets a signed-in user set a new password without the current one (forgot it, or
+    signed up with Google and never had one). Returns the address it went to. A new code replaces the old one."""
+    user = db.user_by_id(conn, user_id)
+    if not user or user["disabled"]:
+        raise AccountError("This account can't change its password.")
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    hashed = _password_code_hash(user_id, code)
+    # the same digits may have been sent to this user before: that used row would block the new one
+    conn.execute("DELETE FROM auth_tokens WHERE token_hash = ?", (hashed,))
+    expires = (datetime.now() + timedelta(minutes=PASSWORD_CODE_MINUTES)).isoformat(timespec="seconds")
+    db.save_auth_token(conn, hashed, user_id, "pwcode", expires)
+    template = {
+        "headline": "Your code to change your password",
+        "blocks": [
+            {"type": "p", "text": f"Hi {user['name']}, enter this code in ApplyAlter to set a new password:"},
+            {"type": "code", "text": code},
+            {
+                "type": "muted",
+                "text": f"It works once and expires in {PASSWORD_CODE_MINUTES} minutes. Didn't ask for this? "
+                        "Ignore this email; your password stays the same.",
+            },
+        ],
+    }
+    mailer.send_auth_email(user["email"], f"{code} is your ApplyAlter code", f"""Hi {user['name']},
+
+Your code to change your ApplyAlter password: {code}
+
+It works once and expires in {PASSWORD_CODE_MINUTES} minutes. If you didn't ask for this, ignore this email;
+your password stays the same.
+""", kind="password_code", template=template)
+    return user["email"]
+
+
+def change_password_with_code(conn, user_id: int, code: str, new: str) -> None:
+    """Set a new password with the emailed code instead of the current password. Other devices are logged out."""
+    if len(new) < MIN_PASSWORD:
+        raise AccountError(f"The new password must be at least {MIN_PASSWORD} characters.")
+    if not re.fullmatch(r"\d{6}", code.strip()):
+        raise AccountError("The code is wrong or has expired. Ask for a new one.")
+    uid = db.use_auth_token(conn, _password_code_hash(user_id, code), "pwcode")
+    if uid != user_id:
+        raise AccountError("The code is wrong or has expired. Ask for a new one.")
+    user = db.user_by_id(conn, user_id)
+    # the code arrived by email, so the address is proven too
+    db.update_user(conn, user_id, password_hash=security.hash_password(new),
+                   session_epoch=user["session_epoch"] + 1, email_verified=1)
+
+
 def send_verification(conn, user_id: int) -> None:
     user = db.user_by_id(conn, user_id)
     if not user or user["email_verified"]:

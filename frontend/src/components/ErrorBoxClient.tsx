@@ -1,8 +1,10 @@
 "use client";
 
 import { AlertCircle, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { SwalOnError } from "./SwalOnError";
+
+const AUTO_HIDE_MS = 8000;
 
 export function ErrorBoxClient({
   message,
@@ -18,15 +20,22 @@ export function ErrorBoxClient({
   reportNode: ReactNode;
 }) {
   const [dismissedMsg, setDismissedMsg] = useState<string | null>(null);
+  // A toast already announced this error (popup): the box beside the form goes away on its own after a while.
+  // Without a toast (a form's own error) it stays until fixed or closed, or the reader would never see why.
+  useEffect(() => {
+    if (!popup) return;
+    const t = setTimeout(() => setDismissedMsg(message), AUTO_HIDE_MS);
+    return () => clearTimeout(t);
+  }, [message, popup]);
   if (dismissedMsg === message) return null;
 
   return (
     <div
       role="alert"
-      className="flex items-start gap-3 rounded-xl border border-foreground/25 bg-surface-2/80 px-4 py-3 text-sm text-foreground"
+      className="fade-up flex items-start gap-3 rounded-xl border border-danger/25 bg-danger-soft/60 px-4 py-3 text-sm text-foreground"
     >
       {popup && <SwalOnError message={message} />}
-      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
       <div className="min-w-0 flex-1">
         <span className="break-words">{message}</span>
         {adminDebug && (

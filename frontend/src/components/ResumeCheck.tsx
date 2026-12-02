@@ -161,7 +161,7 @@ export function ResumeCheck({
               <li key={i.id} className="flex items-start gap-2.5 text-sm">
                 <span
                   className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
-                    i.ok ? "bg-foreground text-background" : "border border-dashed border-foreground"
+                    i.ok ? "bg-success-soft text-success" : "bg-danger-soft text-danger"
                   }`}
                 >
                   {i.ok ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}

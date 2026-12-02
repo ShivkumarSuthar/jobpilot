@@ -27,7 +27,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from . import account, apply, coins, db, pdf
-from .deps import current_user, get_conn
+from .deps import admin_cost_fields, current_user, get_conn
 from .llm import LLMError
 from .providers import make_ai
 from .writer import write_form_answers
@@ -294,7 +294,7 @@ def ai_answers(job_id: int, body: AIQuestions, uid: int = Depends(current_user),
         except coins.NotEnoughCoins:
             pass  # spent elsewhere in the meantime: the answers are written already, so they're given
     return {"answers": written, "left_to_you": left, "coins": rate * len(written) if not ctx.coin_free else 0,
-            "cost_summary": ai.llm.cost.summary()}
+            **admin_cost_fields(conn, uid, ai.llm)}
 
 
 class RememberItem(BaseModel):

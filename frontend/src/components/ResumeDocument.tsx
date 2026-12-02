@@ -147,7 +147,7 @@ export function ResumeDocument({ resume: r, onChange, template = "classic" }: Pr
 
   return (
     <div
-      className={`resume-doc mx-auto w-full max-w-[210mm] bg-white text-neutral-900 ${
+      className={`resume-doc mx-auto w-full max-w-[210mm] bg-white text-left text-neutral-900 ${
         compact ? "px-7 py-6 text-[12px] leading-[1.35] sm:px-9" : "px-8 py-9 text-[12.5px] leading-[1.48] sm:px-12 sm:py-10"
       }`}
     >
@@ -526,7 +526,7 @@ export function ScaledA4Preview({
   }, []);
 
   const a4H = 1123;
-  const scale = Math.min(1, Math.max(0.25, boxWidth / 794));
+  const scale = Math.min(1, Math.max(0.05, boxWidth / 794)); // a thumbnail is ~12%: never crop a small box
   const fullHeight = Math.max(a4H, sheetHeight);
   const scaledHeight = Math.round(fullHeight * scale);
   const pageCount = Math.max(1, Math.ceil((fullHeight - 24) / a4H));

@@ -4,7 +4,10 @@ import { Accordion } from "@/components/Accordion";
 import {
   BadgeCheck,
   CreditCard,
+  Eye,
+  EyeOff,
   KeyRound,
+  Mail,
   MailWarning,
   UserRound,
 } from "lucide-react";
@@ -164,26 +167,57 @@ function ProfileCard({
   );
 }
 
+/* Change the password with the current one, or, when it's forgotten (or the account came from Google and never
+   had one), with a 6-digit code sent to the account's email. */
 function PasswordCard({ onSaved }: { onSaved: (u: User) => void }) {
+  const [mode, setMode] = useState<"current" | "code">("current");
   const [current, setCurrent] = useState("");
+  const [code, setCode] = useState("");
   const [next, setNext] = useState("");
-  const [again, setAgain] = useState("");
+  const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [wait, setWait] = useState(0); // seconds until "Resend" works
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
-  async function save() {
-    if (next !== again) {
-      setError("The new passwords don't match.");
-      return;
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  function switchTo(m: "current" | "code") {
+    setMode(m);
+    setError(null);
+  }
+
+  async function sendCode() {
+    setSending(true);
+    setError(null);
+    try {
+      const r = await api.sendPasswordCode();
+      setSentTo(r.email);
+      setWait(30);
+      toast(`Code sent to ${r.email}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't send the code");
+    } finally {
+      setSending(false);
     }
+  }
+
+  async function save() {
     setBusy(true);
     setError(null);
     try {
-      onSaved(await api.changePassword(current, next));
+      onSaved(mode === "code" ? await api.changePasswordWithCode(code, next) : await api.changePassword(current, next));
       setCurrent("");
+      setCode("");
       setNext("");
-      setAgain("");
+      setSentTo(null);
+      setMode("current");
       toast("Password changed. Other devices were logged out.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't change the password");
@@ -192,46 +226,129 @@ function PasswordCard({ onSaved }: { onSaved: (u: User) => void }) {
     }
   }
 
+  const ready = next.length >= 8 && (mode === "current" ? !!current : /^\d{6}$/.test(code));
+  const label = "mb-1.5 block text-[13px] font-medium";
+
   return (
     <Accordion id="password" icon={<KeyRound />} title="Password" desc="Change your password">
-      <div className="space-y-3">
-        <input
-          className={inputCls}
-          type="password"
-          autoComplete="current-password"
-          placeholder="Current password"
-          value={current}
-          onChange={(e) => setCurrent(e.target.value)}
-        />
-        <input
-          className={inputCls}
-          type="password"
-          autoComplete="new-password"
-          placeholder="New password (at least 8 characters)"
-          value={next}
-          onChange={(e) => setNext(e.target.value)}
-        />
-        <input
-          className={inputCls}
-          type="password"
-          autoComplete="new-password"
-          placeholder="New password again"
-          value={again}
-          onChange={(e) => setAgain(e.target.value)}
-        />
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ready && !busy) save();
+        }}
+      >
+        {mode === "current" ? (
+          <div>
+            <div className="mb-1.5 flex items-center justify-between gap-3">
+              <label htmlFor="pw-current" className="text-[13px] font-medium">
+                Current password
+              </label>
+              <button type="button" onClick={() => switchTo("code")} className="text-[13px] font-medium text-muted underline hover:text-foreground">
+                Forgot it?
+              </button>
+            </div>
+            <input
+              id="pw-current"
+              className={inputCls}
+              type="password"
+              autoComplete="current-password"
+              value={current}
+              onChange={(e) => setCurrent(e.target.value)}
+            />
+          </div>
+        ) : !sentTo ? (
+          <div className="rounded-xl bg-surface-2 p-4">
+            <p className="text-sm font-medium">Verify with an email code instead</p>
+            <p className="mt-1 text-[13px] text-muted">
+              We&apos;ll email a 6-digit code to your account&apos;s address. Use it to set a new password, no current password
+              needed.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <Button type="button" variant="primary" size="sm" loading={sending} onClick={sendCode}>
+                <Mail className="h-3.5 w-3.5" /> Send code
+              </Button>
+              <button type="button" onClick={() => switchTo("current")} className="text-[13px] font-medium text-muted hover:text-foreground">
+                I know my password
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <div className="mb-1.5 flex items-center justify-between gap-3">
+              <label htmlFor="pw-code" className="text-[13px] font-medium">
+                Code from your email
+              </label>
+              <button
+                type="button"
+                onClick={sendCode}
+                disabled={wait > 0 || sending}
+                className="text-[13px] font-medium text-muted underline hover:text-foreground disabled:no-underline disabled:opacity-60"
+              >
+                {wait > 0 ? `Resend in ${wait}s` : "Resend code"}
+              </button>
+            </div>
+            <input
+              id="pw-code"
+              className={`${inputCls} text-center font-mono text-lg tracking-[0.5em]`}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              placeholder="••••••"
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              autoFocus
+            />
+            <p className="mt-1.5 text-xs text-muted">
+              Sent to <b className="font-medium text-foreground">{sentTo}</b>. It expires in 10 minutes; check spam if it isn&apos;t there.
+            </p>
+          </div>
+        )}
+
+        {(mode === "current" || sentTo) && (
+          <div>
+            <label htmlFor="pw-new" className={label}>
+              New password
+            </label>
+            <div className="relative">
+              <input
+                id="pw-new"
+                className={`${inputCls} pr-11`}
+                type={show ? "text" : "password"}
+                autoComplete="new-password"
+                value={next}
+                onChange={(e) => setNext(e.target.value)}
+              />
+              <button
+                type="button"
+                onClick={() => setShow((v) => !v)}
+                aria-label={show ? "Hide password" : "Show password"}
+                className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:text-foreground"
+              >
+                {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            <p className={`mt-1.5 text-xs ${next && next.length < 8 ? "text-warning" : "text-muted"}`}>
+              At least 8 characters. Changing it logs you out on your other devices.
+            </p>
+          </div>
+        )}
+
         <ErrorBox message={error} />
-        <Button
-          variant="primary"
-          onClick={save}
-          loading={busy}
-          disabled={!current || !next || !again}
-        >
-          Change password
-        </Button>
-        <p className="text-xs text-muted">
-          Changing it logs you out on every other device.
-        </p>
-      </div>
+
+        {(mode === "current" || sentTo) && (
+          <div className="flex items-center gap-3">
+            <Button type="submit" variant="primary" loading={busy} disabled={!ready}>
+              Change password
+            </Button>
+            {mode === "code" && (
+              <button type="button" onClick={() => (switchTo("current"), setSentTo(null), setCode(""))} className="text-[13px] font-medium text-muted hover:text-foreground">
+                Cancel
+              </button>
+            )}
+          </div>
+        )}
+      </form>
     </Accordion>
   );
 }

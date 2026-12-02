@@ -17,7 +17,6 @@ import {
   Settings,
   UserRound,
   ShieldCheck,
-  Sparkles,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -143,8 +142,8 @@ export function ModeSwitch({ compact = false }: { compact?: boolean }) {
 function SidebarBrand() {
   return (
     <Link href="/" className="focus-ring flex min-w-0 items-center gap-2 rounded-md transition hover:opacity-80" aria-label="ApplyAlter home">
-      <span className="gradient-accent flex h-7 w-7 shrink-0 items-center justify-center rounded-lg">
-        <Sparkles className="h-3.5 w-3.5" />
+      <span className="gradient-accent flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[15px] leading-none font-bold">
+        A
       </span>
       <span className="truncate text-[15px] font-semibold tracking-tight">ApplyAlter</span>
     </Link>
@@ -187,6 +186,11 @@ const USER_UPDATED_EVENT = "applyalter:user-updated";
 export function resetUserCache() {
   mePromise = null;
   if (typeof window !== "undefined") window.dispatchEvent(new Event(USER_UPDATED_EVENT));
+}
+
+/** The signed-in user from the shared per-page-load request (no new request when it's already loaded). */
+export function cachedUser(): Promise<User> {
+  return (mePromise ??= api.me());
 }
 
 /** The access gate already loaded the user: share it instead of asking again. */
@@ -330,8 +334,8 @@ export function Sidebar() {
   const item = (active: boolean) =>
     `focus-ring flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] transition-colors ${
       active
-        ? "bg-brand font-semibold text-ink ring-1 ring-ink"
-        : "font-medium text-muted hover:bg-surface-2 hover:text-foreground"
+        ? "bg-surface-2 font-semibold text-foreground [&>svg]:text-foreground"
+        : "font-medium text-muted hover:bg-surface-2/70 hover:text-foreground"
     }`;
 
   return (

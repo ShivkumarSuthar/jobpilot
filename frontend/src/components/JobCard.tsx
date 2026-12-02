@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Bookmark, Clock, Eye, MapPin, ThumbsDown, Wallet } from "lucide-react";
+import { ArrowUpRight, Bookmark, ChevronRight, Clock, Eye, MapPin, ThumbsDown, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
@@ -13,7 +13,22 @@ import { agoLabel, FRESH_HOURS, isNewToday, postedHoursAgo } from "@/lib/freshne
 import { buttonClass, CompanyAvatar, ScoreRing, StatusBadge } from "./ui";
 
 /* A small square icon button with a tooltip (Quick view, Save, Not interested). */
-function IconBtn({ label, onClick, active, busy, children }: { label: string; onClick: () => void; active?: boolean; busy?: boolean; children: React.ReactNode }) {
+function IconBtn({
+  label,
+  onClick,
+  active,
+  busy,
+  quiet,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  active?: boolean;
+  busy?: boolean;
+  /** borderless (rows in a list); the bordered look is for cards */
+  quiet?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <button
       type="button"
@@ -22,8 +37,12 @@ function IconBtn({ label, onClick, active, busy, children }: { label: string; on
       title={label}
       aria-label={label}
       aria-pressed={active}
-      className={`focus-ring flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition disabled:opacity-50 sm:h-9 sm:w-9 ${
-        active ? "border-foreground bg-foreground text-background" : "border-border text-muted hover:border-foreground/40 hover:text-foreground"
+      className={`focus-ring flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition disabled:opacity-50 sm:h-9 sm:w-9 ${
+        quiet
+          ? active
+            ? "text-foreground hover:bg-surface-2"
+            : "text-muted hover:bg-surface-2 hover:text-foreground"
+          : `border ${active ? "border-foreground bg-foreground text-background" : "border-border text-muted hover:border-foreground/40 hover:text-foreground"}`
       }`}
     >
       {children}
@@ -73,7 +92,7 @@ function GetScore({ job, onChange, small = false }: { job: Job; onChange?: (job:
 /** "New today": found by today's search. */
 function NewToday({ job }: { job: Job }) {
   if (!isNewToday(job)) return null;
-  return <span className="rounded-md bg-foreground px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-background uppercase">New today</span>;
+  return <span className="rounded-md bg-foreground px-1.5 py-px text-[10px] leading-4 font-semibold tracking-wide text-background uppercase">New</span>;
 }
 
 export function JobCard({
@@ -117,13 +136,13 @@ export function JobCard({
   const isShortlisted = job.status === "shortlisted";
 
   if (compact) {
-    /* One row on wider screens; on a phone the job's details get the full width and the actions sit on their own
-       row underneath (side by side they squeezed the title down to a word or two). */
+    /* A row in a list (the parent draws the frame: <JobList>). The whole row opens the job; the small controls
+       on the right sit above that link. Phones: details on top, the controls on a line underneath. */
     return (
       <article
-        className={`card fade-up px-4 py-3 transition hover:border-accent/40 ${selected ? "border-accent ring-1 ring-accent/30" : ""}`}
+        className={`group relative px-4 py-3.5 transition-colors hover:bg-surface-2/60 sm:px-5 ${selected ? "bg-accent-soft/60" : ""}`}
       >
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-4">
           <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
             {onSelect && (
               <input
@@ -131,64 +150,81 @@ export function JobCard({
                 checked={!!selected}
                 onChange={(e) => onSelect(e.target.checked)}
                 aria-label={`Select ${job.title}`}
-                className="mt-1 h-5 w-5 shrink-0 cursor-pointer accent-current sm:mt-0 sm:h-4 sm:w-4"
+                className="relative z-10 mt-1 h-5 w-5 shrink-0 cursor-pointer accent-current sm:mt-0 sm:h-4 sm:w-4"
               />
             )}
-            <CompanyAvatar name={job.company} size={36} />
+            <CompanyAvatar name={job.company} size={40} />
             <div className="min-w-0 flex-1">
-              <Link
-                href={`/jobs/${job.id}`}
-                className="line-clamp-2 text-sm font-semibold hover:text-accent sm:line-clamp-1"
-                title={job.title}
-              >
-                {job.title}
-              </Link>
-              <p className="mt-0.5 truncate text-xs font-medium text-foreground/80">{job.company}</p>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                <span>{job.location || "Location n/a"}</span>
-                {job.salary && <span>{job.salary}</span>}
-                <PostedAgo job={job} />
+              <div className="flex min-w-0 items-center gap-2">
+                <Link
+                  href={`/jobs/${job.id}`}
+                  className="line-clamp-2 text-[14.5px] font-semibold tracking-tight after:absolute after:inset-0 after:content-[''] sm:line-clamp-1"
+                  title={job.title}
+                >
+                  {job.title}
+                </Link>
+                <span className="hidden shrink-0 sm:inline-flex">
+                  <NewToday job={job} />
+                </span>
               </div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
-                <NewToday job={job} />
+              <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] text-muted">
+                <span className="truncate font-medium text-foreground/80">{job.company}</span>
+                <Dot />
+                <span className="truncate">{job.location || "Location n/a"}</span>
+                {job.salary && (
+                  <>
+                    <Dot />
+                    <span>{job.salary}</span>
+                  </>
+                )}
+                <PostedAgo job={job} dot />
+              </div>
+              <div className="relative z-10 mt-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
+                {isNewToday(job) && (
+                  <span className="sm:hidden">
+                    <NewToday job={job} />
+                  </span>
+                )}
                 {job.status !== "new" && <StatusBadge status={job.status} />}
                 <TrustBadge job={job} />
               </div>
             </div>
-            {/* phones: the score ring stays next to the title (an unscored job offers "Get AI score" in the actions row) */}
             {job.score !== null && (
               <div className="shrink-0 sm:hidden">
                 <ScoreRing score={job.score} size={40} />
               </div>
             )}
           </div>
-          {/* every control in this row is the same height (40px on phones, 36px from sm up); the score sits apart
-              from the buttons, behind a divider */}
-          <div className="flex items-center gap-2 border-t border-border pt-3 sm:shrink-0 sm:border-0 sm:pt-0">
-            {job.score === null && (
-              <div className="sm:hidden">
-                <GetScore job={job} onChange={onChange} small />
-              </div>
+          <div className="relative z-10 flex items-center gap-1.5 pl-[52px] sm:shrink-0 sm:pl-0">
+            {job.score === null ? (
+              <GetScore job={job} onChange={onChange} small />
+            ) : (
+              <span className="hidden sm:block">
+                <ScoreRing score={job.score} size={40} />
+              </span>
             )}
-            <div className="hidden items-center sm:flex sm:border-r sm:border-border sm:pr-3 sm:mr-1">
-              {job.score === null ? <GetScore job={job} onChange={onChange} small /> : <ScoreRing score={job.score} size={36} />}
-            </div>
-            <IconBtn
-              label={isShortlisted ? "Saved (click to remove)" : "Save for later"}
-              active={isShortlisted}
-              busy={busy !== null}
-              onClick={() => mark(isShortlisted ? "new" : "shortlisted")}
-            >
-              <Bookmark className={`h-4 w-4 ${isShortlisted ? "fill-current" : ""}`} />
-            </IconBtn>
-            {onPreview && (
-              <IconBtn label="Quick view" onClick={() => onPreview(job)}>
-                <Eye className="h-4 w-4" />
+            <span className="ml-auto flex items-center gap-1 sm:ml-2">
+              <IconBtn
+                label={isShortlisted ? "Saved (click to remove)" : "Save for later"}
+                active={isShortlisted}
+                busy={busy !== null}
+                quiet
+                onClick={() => mark(isShortlisted ? "new" : "shortlisted")}
+              >
+                <Bookmark className={`h-4 w-4 ${isShortlisted ? "fill-current" : ""}`} />
               </IconBtn>
-            )}
-            <Link href={`/jobs/${job.id}`} className={buttonClass("primary", "sm", "ml-auto flex-1 sm:ml-0 sm:h-9 sm:flex-none sm:px-4")}>
-              Open job
-            </Link>
+              {onPreview && (
+                <span className="hidden md:inline-flex">
+                  <IconBtn label="Quick view" quiet onClick={() => onPreview(job)}>
+                    <Eye className="h-4 w-4" />
+                  </IconBtn>
+                </span>
+              )}
+              <ChevronRight
+                className="ml-1 hidden h-4 w-4 text-muted/60 transition group-hover:translate-x-0.5 group-hover:text-foreground sm:block"
+                aria-hidden
+              />
+            </span>
           </div>
         </div>
       </article>
@@ -197,8 +233,7 @@ export function JobCard({
 
   return (
     <article
-      className={`card fade-up group p-4 transition-all sm:p-5 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-[var(--shadow-lg)] ${selected ? "border-accent ring-1 ring-accent/30" : ""
-        }`}
+      className={`card fade-up group p-4 transition-colors sm:p-5 hover:border-border-strong ${selected ? "border-accent ring-1 ring-accent/30" : ""}`}
     >
       <div className="flex gap-4">
         {onSelect && (
@@ -273,9 +308,11 @@ export function JobCard({
               Open job
             </Link>
             {onPreview && (
-              <IconBtn label="Quick view" onClick={() => onPreview(job)}>
-                <Eye className="h-4 w-4" />
-              </IconBtn>
+              <span className="hidden md:inline-flex">
+                <IconBtn label="Quick view" onClick={() => onPreview(job)}>
+                  <Eye className="h-4 w-4" />
+                </IconBtn>
+              </span>
             )}
             <IconBtn
               label={isShortlisted ? "Saved (click to remove)" : "Save for later"}
@@ -302,14 +339,34 @@ export function JobCard({
   );
 }
 
-function PostedAgo({ job }: { job: Job }) {
+function PostedAgo({ job, dot = false }: { job: Job; dot?: boolean }) {
   const h = postedHoursAgo(job);
   if (h === null) return null;
   const fresh = h <= FRESH_HOURS;
+  if (dot)
+    return (
+      <>
+        <Dot />
+        <span className={fresh ? "font-medium text-success" : ""}>{agoLabel(h)}</span>
+      </>
+    );
   return (
     <span className={`inline-flex items-center gap-1 ${fresh ? "font-semibold text-foreground" : ""}`}>
       <Clock className="h-3.5 w-3.5" />
       {agoLabel(h)}
     </span>
   );
+}
+
+function Dot() {
+  return (
+    <span className="text-muted/50" aria-hidden>
+      ·
+    </span>
+  );
+}
+
+/** The frame around compact job rows: one card, rows split by hairlines. */
+export function JobList({ children }: { children: React.ReactNode }) {
+  return <div className="card divide-y divide-border overflow-hidden">{children}</div>;
 }

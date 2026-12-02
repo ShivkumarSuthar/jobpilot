@@ -13,6 +13,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
   FilePenLine,
   FileText,
   Mail,
@@ -44,12 +45,15 @@ import {
   ScoreRing,
   SectionTitle,
   Skeleton,
+  STATUS_LABEL,
 } from "@/components/ui";
 import { api, COINS_EVENT } from "@/lib/api";
 import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
 import { STATUSES, type ApplicationRecord, type CoinKind, type HrEmail, type Job, type JobStatus, type CoinSummary, type LiveCheck, type TailoredResume } from "@/lib/types";
 import { LiveProgress } from "@/components/LiveProgress";
+import { Portal } from "@/components/Portal";
+import { ExpandableText } from "@/components/ExpandableText";
 import { useUser } from "@/components/Nav";
 import { SafeSection } from "@/components/SafeSection";
 
@@ -66,6 +70,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   const [bundleStage, setBundleStage] = useState<"resume" | "email">("resume");
   const [noteInput, setNoteInput] = useState("");
   const [savingNote, setSavingNote] = useState(false);
+  const [applyClicked, setApplyClicked] = useState(false);
   const toast = useToast();
   const user = useUser();
   const interviewPrepEnabled = Boolean(user?.interview_prep_enabled);
@@ -270,14 +275,29 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
 
       {/* header */}
       <Card>
-        {/* side by side only when there is room (lg); on tablets the buttons squeezed the title into a narrow strip */}
-        <div className="flex flex-col gap-5 sm:flex-row sm:flex-wrap sm:items-start xl:flex-nowrap">
-          <CompanyAvatar name={job.company} size={64} />
-          <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{job.title}</h1>
-            <p className="mt-1 text-[15px] text-muted">{job.company}</p>
-            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted">
-              <Meta icon={<MapPin />}>{job.location || "Location n/a"}</Meta>
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between xl:gap-6">
+          <div className="min-w-0 flex-1 space-y-3">
+            <div className="flex items-start gap-3.5 sm:gap-4">
+              <span className="shrink-0 sm:hidden">
+                <CompanyAvatar name={job.company} size={46} />
+              </span>
+              <span className="hidden shrink-0 sm:block">
+                <CompanyAvatar name={job.company} size={56} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h1 className="text-lg leading-snug font-semibold tracking-tight sm:text-2xl">{job.title}</h1>
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted sm:text-[15px]">
+                  <span className="font-medium text-foreground/85">{job.company}</span>
+                  <span aria-hidden className="text-muted/50">·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5 shrink-0" />
+                    {job.location || "Location n/a"}
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted sm:text-sm">
               {job.salary && <Meta icon={<Wallet />}>{job.salary}</Meta>}
               {posted && !isNaN(posted.getTime()) && <Meta icon={<Calendar />}>Posted {posted.toLocaleDateString()}</Meta>}
               <Meta icon={<Globe />}>{job.source === "manual"
@@ -290,22 +310,38 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               <TrustBadge job={job} full />
             </div>
           </div>
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center xl:w-auto [&>*:only-child]:col-span-2">
-            {job.status !== "applied" && (
-              <Button variant="secondary" size="lg" onClick={() => changeStatus("applied")}>
-                <CheckCircle2 className="h-4 w-4" /> Mark applied
-              </Button>
-            )}
-            <a href={job.url} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "lg", "px-3 sm:px-6")}>
-              Apply now <ArrowUpRight className="h-4 w-4" />
+
+          <div className="flex w-full shrink-0 items-center gap-2 xl:w-auto">
+            <StatusSelect status={job.status} onChange={changeStatus} />
+            <a
+              href={job.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setApplyClicked(true)}
+              className={buttonClass("primary", "md", "flex-1 sm:flex-none")}
+            >
+              Apply on site <ArrowUpRight className="h-4 w-4" />
             </a>
           </div>
         </div>
+        {applyClicked && !["applied", "interview", "offer", "rejected"].includes(job.status) && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-info-soft px-4 py-2.5 text-sm">
+            <span className="text-info">Did you send the application?</span>
+            <span className="flex items-center gap-3">
+              <button type="button" onClick={() => setApplyClicked(false)} className="text-[13px] font-medium text-muted hover:text-foreground">
+                Not yet
+              </button>
+              <Button size="sm" variant="primary" onClick={() => (changeStatus("applied"), setApplyClicked(false))}>
+                <CheckCircle2 className="h-3.5 w-3.5" /> Mark as applied
+              </Button>
+            </span>
+          </div>
+        )}
         <SafeSection name="Still open check"><StillOpen job={job} /></SafeSection>
         {(job.trust?.level === "scam" || job.trust?.level === "ghost") && (
           <div
             className={`mt-5 flex items-start gap-3 rounded-xl px-4 py-3 text-sm ${
-              job.trust.level === "scam" ? "bg-foreground text-background" : "border-2 border-dashed border-foreground"
+              job.trust.level === "scam" ? "bg-danger-soft text-danger ring-1 ring-danger/25" : "bg-warning-soft text-warning ring-1 ring-warning/25"
             }`}
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -336,22 +372,22 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               </TabButton>
               <TabButton active={tab === "resume"} onClick={() => setTab("resume")}>
                 <FilePenLine className="h-4 w-4" /> Resume
-                {job.tailored_resume && <span className="h-1.5 w-1.5 rounded-full bg-foreground" title="Ready" />}
+                {job.tailored_resume && <span className="h-1.5 w-1.5 rounded-full bg-success" title="Ready" />}
               </TabButton>
               <TabButton active={tab === "email"} onClick={() => setTab("email")}>
                 <Mail className="h-4 w-4" /> Outreach
-                {job.hr_email && <span className="h-1.5 w-1.5 rounded-full bg-foreground" title="Ready" />}
+                {job.hr_email && <span className="h-1.5 w-1.5 rounded-full bg-success" title="Ready" />}
               </TabButton>
               <TabButton active={tab === "cover"} onClick={() => setTab("cover")}>
                 <ScrollText className="h-4 w-4" /> <span className="sm:hidden">Letter</span>
                 <span className="hidden sm:inline">Cover letter</span>
-                {job.cover_letter && <span className="h-1.5 w-1.5 rounded-full bg-foreground" title="Ready" />}
+                {job.cover_letter && <span className="h-1.5 w-1.5 rounded-full bg-success" title="Ready" />}
               </TabButton>
               <TabButton active={tab === "interview"} onClick={() => setTab("interview")}>
                 <MessagesSquare className="h-4 w-4" /> <span className="sm:hidden">Interview</span>
                 <span className="hidden sm:inline">Interview prep</span>
                 {interviewPrepEnabled ? (
-                  job.interview_prep && <span className="h-1.5 w-1.5 rounded-full bg-foreground" title="Saved" />
+                  job.interview_prep && <span className="h-1.5 w-1.5 rounded-full bg-success" title="Saved" />
                 ) : (
                   <span className="hidden rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted sm:inline">Soon</span>
                 )}
@@ -377,38 +413,33 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               <div className="space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-2/50 p-4">
                   <div>
-                    <p className="text-sm font-semibold">Next step: tailor &amp; reach out</p>
+                    <p className="text-sm font-semibold">Next: tailor your resume and reach out</p>
                     <p className="text-xs text-muted">
                       Rewrite your resume for this role&apos;s keywords, or find recruiters &amp; alumni to message.
                     </p>
                     <CoinHint />
                   </div>
-                  {/* phones: one full-width button per row instead of three ragged widths */}
-                  <div className="grid gap-2 sm:flex sm:flex-wrap">
-                    {(!job.tailored_resume || !job.hr_email) && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        loading={bundling}
-                        disabled={!!creating}
-                        onClick={prepareBundle}
-                      >
-                        <Sparkles className="h-3.5 w-3.5" /> Prepare Resume + Mail
+                  {/* one main action; the alternatives as quiet links */}
+                  <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
+                    {!job.tailored_resume || !job.hr_email ? (
+                      <Button variant="primary" size="sm" loading={bundling} disabled={!!creating} onClick={prepareBundle} className="w-full sm:w-auto">
+                        Prepare resume + email
+                      </Button>
+                    ) : (
+                      <Button variant="primary" size="sm" onClick={() => setTab("resume")} className="w-full sm:w-auto">
+                        <FilePenLine className="h-3.5 w-3.5" /> View tailored resume
                       </Button>
                     )}
-                    <Button
-                      variant={job.tailored_resume && job.hr_email ? "primary" : "secondary"}
-                      size="sm"
-                      loading={creating === "resume"}
-                      disabled={bundling}
-                      onClick={() => (job.tailored_resume ? setTab("resume") : createDoc("resume"))}
-                    >
-                      <FilePenLine className="h-3.5 w-3.5" />
-                      {job.tailored_resume ? "View tailored resume" : "Tailor resume"}
-                    </Button>
-                    <Button variant="secondary" size="sm" onClick={() => setTab("email")}>
-                      <Mail className="h-3.5 w-3.5" /> Outreach &amp; referrals
-                    </Button>
+                    <span className="flex justify-center gap-4 text-[13px] font-medium text-muted sm:justify-end">
+                      {!job.tailored_resume && (
+                        <button type="button" disabled={bundling || !!creating} onClick={() => createDoc("resume")} className="hover:text-foreground disabled:opacity-50">
+                          Only the resume
+                        </button>
+                      )}
+                      <button type="button" onClick={() => setTab("email")} className="hover:text-foreground">
+                        Find who to contact
+                      </button>
+                    </span>
                   </div>
                 </div>
                 <LiveProgress
@@ -425,9 +456,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 />
                 <div>
                   <p className="mb-2.5 text-xs font-semibold tracking-wide text-muted uppercase">Job description</p>
-                  <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/85">
-                    {job.description || "No description available."}
-                  </p>
+                  <ExpandableText text={job.description} />
                 </div>
               </div>
             ) : tab === "resume" ? (
@@ -514,25 +543,18 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
           </SafeSection>
 
           <Card>
-            <SectionTitle>Application status</SectionTitle>
-            <select
-              value={job.status}
-              onChange={(e) => changeStatus(e.target.value as JobStatus)}
-              aria-label="Application status"
-              className="focus-ring h-10 w-full rounded-xl border border-border bg-background px-3 text-sm capitalize"
+            <SectionTitle
+              aside={
+                job.status_at && (
+                  <span className="text-xs text-muted">
+                    {STATUS_LABEL[job.status]} since {new Date(job.status_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                  </span>
+                )
+              }
             >
-              {STATUSES.map((s) => (
-                <option key={s} value={s} className="capitalize">
-                  {s}
-                </option>
-              ))}
-            </select>
-            {job.status_at && (
-              <p className="mt-2.5 text-xs text-muted">Updated {new Date(job.status_at).toLocaleString()}</p>
-            )}
-
-            <div className="mt-4 border-t border-border pt-4">
-              <p className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Notes</p>
+              Notes
+            </SectionTitle>
+            <div>
               {job.notes?.trim() && (
                 <div className="mb-3 max-h-32 space-y-1 overflow-y-auto rounded-xl bg-surface-2/80 p-2.5 text-xs leading-relaxed whitespace-pre-line text-foreground/85">
                   {job.notes.trim()}
@@ -772,8 +794,10 @@ function JobResumePanel({
 }) {
   const [draft, setDraft] = useState<TailoredResume | null>(resume);
   const [template, setTemplate] = useState<ResumeTemplate>("classic");
+  const [fullPreview, setFullPreview] = useState(false);
   const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [inlineEdit, setInlineEdit] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => setDraft(resume), [resume]);
@@ -820,7 +844,7 @@ function JobResumePanel({
   if (!draft) {
     return (
       <div className="flex flex-col items-center py-10 text-center">
-        <div className="gradient-accent mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-neutral-500/30">
+        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-2 text-foreground">
           <FilePenLine className="h-6 w-6" />
         </div>
         <h3 className="text-[15px] font-semibold">A complete resume made for this job</h3>
@@ -828,8 +852,8 @@ function JobResumePanel({
           AI rewrites your whole resume around this job&apos;s skills: summary, skills order, and every bullet point.
           It only uses facts from your resume. You can edit anything, then download a PDF.
         </p>
-        <Button variant="primary" size="lg" className="mt-6" onClick={onCreate}>
-          <FilePenLine className="h-4 w-4" /> Create Job Resume
+        <Button variant="primary" className="mt-6" onClick={onCreate}>
+          <FilePenLine className="h-4 w-4" /> Create resume for this job
         </Button>
       </div>
     );
@@ -840,25 +864,20 @@ function JobResumePanel({
   const pdfUrl = `/print/resume/${jobId}?template=${template}`;
   const tplLabel = RESUME_TEMPLATES.find((t) => t.id === template)?.name ?? "Classic ATS";
 
+  const saveNote =
+    saving === "saving" ? "Saving..." : saving === "saved" ? "All changes saved" : saving === "error" ? "Couldn't save. Try again." : "Click any text to edit it";
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-muted">
-          {inlineEdit ? (
-            <>
-              Click any text to edit it.{" "}
-              {saving === "saving" ? "Saving..." : saving === "saved" ? "All changes saved." : saving === "error" ? "Could not save, try again." : ""}
-            </>
-          ) : (
-            "Compact A4 preview below. Open in a new tab to inspect properly or edit & add details."
-          )}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
+      {/* one toolbar: the template, make it again, and the one main action */}
+      <div className="flex items-center gap-2">
+        <label className="flex min-w-0 items-center gap-2 text-[13px] text-muted">
+          <span className="hidden sm:inline">Template</span>
           <select
             value={template}
             onChange={(e) => setTemplate(e.target.value as ResumeTemplate)}
             aria-label="Resume template"
-            className="focus-ring h-8 rounded-lg border border-border bg-background px-2.5 text-xs font-medium"
+            className="focus-ring h-10 min-w-0 rounded-lg border border-border bg-surface px-2.5 text-sm font-medium text-foreground sm:h-8"
           >
             {RESUME_TEMPLATES.map((t) => (
               <option key={t.id} value={t.id}>
@@ -866,133 +885,228 @@ function JobResumePanel({
               </option>
             ))}
           </select>
-          <Button size="sm" variant="ghost" onClick={onCreate}>
-            <RefreshCw className="h-3.5 w-3.5" /> Create again
+        </label>
+        <span className="ml-auto flex items-center gap-2">
+          <Button size="sm" variant="ghost" onClick={onCreate} title="Create it again (uses coins)" aria-label="Create again" className="w-10 !px-0 sm:w-auto sm:!px-3">
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Create again</span>
           </Button>
-          <a href={previewEditUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "sm")}>
-            <ExternalLink className="h-3.5 w-3.5" /> Preview in new tab
-          </a>
           <a href={pdfUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "sm")}>
             <Download className="h-3.5 w-3.5" /> Download PDF
           </a>
-        </div>
+        </span>
       </div>
-
-      {(n.keywords_used.length > 0 || n.not_claimed.length > 0 || n.changes) && (
-        <div className="grid gap-3 rounded-xl bg-surface-2 p-4 text-sm sm:grid-cols-2">
-          {n.changes && <p className="text-muted sm:col-span-2">{n.changes}</p>}
-          {n.keywords_used.length > 0 && (
-            <div>
-              <p className="mb-1.5 text-xs font-semibold text-muted uppercase">Job keywords used</p>
-              <div className="flex flex-wrap gap-1.5">
-                {n.keywords_used.map((k) => <Chip key={k} tone="good">{k}</Chip>)}
-              </div>
-            </div>
-          )}
-          {n.not_claimed.length > 0 && (
-            <div>
-              <p className="mb-1.5 text-xs font-semibold text-muted uppercase">Job asks, your resume doesn&apos;t show</p>
-              <div className="flex flex-wrap gap-1.5">
-                {n.not_claimed.map((k) => <Chip key={k} tone="bad">{k}</Chip>)}
-              </div>
-              <p className="mt-1.5 text-xs text-muted">Not added, so your resume stays honest. Add them only if they are true.</p>
-            </div>
-          )}
-        </div>
-      )}
 
       {inlineEdit ? (
         <div className="space-y-3">
-          <div className="space-y-2.5 rounded-xl border border-border bg-surface-2 p-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-muted">Editing inline — click any text on the sheet or hover an item to remove/add lines.</span>
-              <div className="flex items-center gap-2">
-                <a href={previewEditUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "sm")}>
-                  <ExternalLink className="h-3.5 w-3.5" /> Open full view
-                </a>
-                <Button size="sm" variant="ghost" onClick={() => setInlineEdit(false)}>
-                  Compact box view
-                </Button>
-              </div>
-            </div>
-            <ResumeAddControls resume={draft} onChange={change} compact />
+          <div className="sticky top-14 z-10 flex items-center gap-3 rounded-xl border border-border bg-surface/95 px-3 py-2 backdrop-blur lg:top-2">
+            <span className={`min-w-0 flex-1 truncate text-[13px] ${saving === "error" ? "text-danger" : "text-muted"}`}>{saveNote}</span>
+            <a href={previewEditUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("ghost", "sm", "w-10 !px-0 sm:w-auto sm:!px-3")} title="Open in new tab">
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">New tab</span>
+            </a>
+            <Button size="sm" variant="primary" onClick={() => setInlineEdit(false)}>
+              <Check className="h-3.5 w-3.5" /> Done
+            </Button>
           </div>
-          <div className="overflow-x-auto rounded-xl border border-border bg-neutral-100 p-3 sm:p-6">
+          <ResumeAddControls resume={draft} onChange={change} compact />
+          <div className="overflow-x-auto rounded-xl border border-border bg-neutral-100 p-3 sm:p-6 dark:bg-neutral-800">
             <div className="shadow-md">
               <ResumeDocument resume={draft} onChange={change} template={template} />
             </div>
           </div>
         </div>
       ) : (
-        <div className="grid items-start gap-4 rounded-2xl border border-border bg-surface-2/60 p-3.5 md:grid-cols-[290px_1fr]">
-          <div className="rounded-xl border border-border bg-surface p-2.5">
-            <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted">
-              <span className="truncate font-medium text-foreground">{tplLabel}</span>
-              <a
-                href={previewEditUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="focus-ring inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-foreground transition hover:border-foreground/50"
-                title="Open full A4 preview & editor in new tab"
-              >
-                <ExternalLink className="h-3 w-3" /> New tab
-              </a>
-            </div>
-            <div className="relative h-[360px] overflow-hidden rounded-lg">
-              <ScaledA4Preview resume={draft} template={template} className="h-full max-h-full" />
-              <a
-                href={previewEditUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Open full preview & edit in new tab"
-                aria-label="Open full preview and edit in new tab"
-                className="focus-ring absolute right-2.5 bottom-2.5 flex h-9 w-9 items-center justify-center rounded-full border border-border bg-surface text-foreground shadow-lg transition hover:scale-105 hover:bg-surface-2"
-              >
-                <ExternalLink className="h-4 w-4" />
-              </a>
-            </div>
-          </div>
+        /* just the page: a thumbnail of page one with an eye badge in the corner; tap it to read it
+           (Edit and New tab are in the preview) */
+        <button
+          type="button"
+          onClick={() => setFullPreview(true)}
+          title={`Preview · ${tplLabel}`}
+          aria-label={`Preview the resume (${tplLabel})`}
+          className="focus-ring group relative mx-auto block w-full max-w-[360px] overflow-hidden rounded-lg bg-white text-left shadow-[var(--shadow-lg)] ring-1 ring-border transition hover:-translate-y-0.5 sm:mx-0 sm:w-[180px]"
+        >
+          <ScaledA4Preview resume={draft} template={template} className="pointer-events-none w-full !overflow-hidden !rounded-none !shadow-none !ring-0" />
+          <span className="absolute top-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-white shadow-md transition group-hover:bg-black/85">
+            <Eye className="h-4 w-4" />
+          </span>
+        </button>
+      )}
 
-          <div className="flex h-full flex-col justify-between gap-4 rounded-xl border border-border bg-surface p-4">
-            <div className="space-y-2.5">
-              <div>
-                <p className="text-sm font-semibold text-foreground">{draft.name || "Tailored Resume"}</p>
-                {draft.headline && <p className="mt-0.5 text-xs text-muted">{draft.headline}</p>}
-              </div>
-              <p className="text-xs leading-relaxed text-muted">
-                Open full A4 preview in a new tab to check every line clearly, edit text directly on the page, or add new skills, experience, projects, or sections before downloading PDF.
-              </p>
-              <div className="flex flex-wrap gap-1.5 pt-1 text-[11px] text-muted">
-                <span className="rounded-md border border-border bg-surface-2 px-2 py-0.5">
-                  {draft.experience.length} experience
-                </span>
-                <span className="rounded-md border border-border bg-surface-2 px-2 py-0.5">
-                  {draft.projects.length} projects
-                </span>
-                <span className="rounded-md border border-border bg-surface-2 px-2 py-0.5">
-                  {draft.skills.length} skill groups
-                </span>
-                {draft.education.length > 0 && (
-                  <span className="rounded-md border border-border bg-surface-2 px-2 py-0.5">
-                    {draft.education.length} education
+      {fullPreview && (
+        <ResumePreviewDialog
+          onClose={() => setFullPreview(false)}
+          onEdit={() => (setFullPreview(false), setInlineEdit(true))}
+          title={`${draft.name || "Resume"} · ${tplLabel}`}
+          newTabHref={previewEditUrl}
+        >
+          <ScaledA4Preview resume={draft} template={template} className="h-full max-h-full" />
+        </ResumePreviewDialog>
+      )}
+
+      {!inlineEdit && (n.keywords_used.length > 0 || n.not_claimed.length > 0 || n.changes) && (
+        <div className="overflow-hidden rounded-xl border border-border bg-surface-2/70 text-sm">
+          <button
+            type="button"
+            onClick={() => setNotesOpen((v) => !v)}
+            aria-expanded={notesOpen}
+            className="focus-ring flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface-2"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-foreground">What changed &amp; keywords</span>
+                {n.keywords_used.length > 0 && (
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                    {n.keywords_used.length} used
+                  </span>
+                )}
+                {n.not_claimed.length > 0 && (
+                  <span className="rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:text-red-300">
+                    {n.not_claimed.length} missing
                   </span>
                 )}
               </div>
+              {!notesOpen && n.changes && (
+                <p className="mt-1 truncate text-xs text-muted">{n.changes}</p>
+              )}
             </div>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-muted transition-transform ${notesOpen ? "rotate-180" : ""}`}
+              aria-hidden
+            />
+          </button>
 
-            <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-              <a href={previewEditUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "sm")}>
-                <ExternalLink className="h-3.5 w-3.5" /> Full preview &amp; add/edit
-              </a>
-              <Button size="sm" variant="secondary" onClick={() => setInlineEdit(true)}>
-                <Pencil className="h-3.5 w-3.5" /> Edit inline here
-              </Button>
+          {notesOpen && (
+            <div className="space-y-4 border-t border-border p-4">
+              {n.changes && <p className="leading-relaxed text-muted">{n.changes}</p>}
+              {n.keywords_used.length > 0 && (
+                <div>
+                  <p className="mb-1.5 text-xs font-medium text-muted">Job keywords used</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {n.keywords_used.map((k) => (
+                      <Chip key={k} tone="good">
+                        {k}
+                      </Chip>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {n.not_claimed.length > 0 && (
+                <div>
+                  <p className="mb-1.5 text-xs font-medium text-muted">The job asks, your resume doesn&apos;t show</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {n.not_claimed.map((k) => (
+                      <Chip key={k} tone="bad">
+                        {k}
+                      </Chip>
+                    ))}
+                  </div>
+                  <p className="mt-1.5 text-xs text-muted">Not added, so your resume stays honest. Add them only if they&apos;re true.</p>
+                </div>
+              )}
             </div>
-          </div>
+          )}
         </div>
       )}
       {costNote && <p className="text-xs text-muted">{costNote}</p>}
     </div>
+  );
+}
+
+/** The tailored resume at reading size, over the page (Esc or the backdrop closes it). */
+function ResumePreviewDialog({
+  title,
+  newTabHref,
+  onClose,
+  onEdit,
+  children,
+}: {
+  title: string;
+  newTabHref: string;
+  onClose: () => void;
+  onEdit?: () => void;
+  children: React.ReactNode;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+  return (
+    <Portal>
+      <div
+        className="fixed inset-0 z-[60] flex items-center justify-center p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${title} preview`}
+      >
+        <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px]" onClick={onClose} />
+        <div className="relative flex h-full w-full max-w-[860px] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-[var(--shadow-lg)] sm:h-[92vh]">
+          <header className="flex shrink-0 items-center gap-1.5 border-b border-border py-2.5 pr-2 pl-4">
+            <p className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</p>
+            {onEdit && (
+              <Button size="sm" variant="secondary" onClick={onEdit}>
+                <Pencil className="h-3.5 w-3.5" /> Edit
+              </Button>
+            )}
+            <a
+              href={newTabHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonClass("ghost", "sm", "w-10 !px-0 sm:w-auto sm:!px-3")}
+              title="Open in new tab"
+              aria-label="Open in new tab"
+            >
+              <ExternalLink className="h-4 w-4" />
+              <span className="hidden sm:inline">New tab</span>
+            </a>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close preview"
+              className="focus-ring flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </header>
+          <div className="min-h-0 flex-1 bg-neutral-200 p-2 sm:p-6 dark:bg-neutral-800">{children}</div>
+        </div>
+      </div>
+    </Portal>
+  );
+}
+
+/** The application's stage as a select that looks like the status badge (its colour shows where it stands). */
+function StatusSelect({ status, onChange }: { status: JobStatus; onChange: (s: JobStatus) => void }) {
+  const tone: Partial<Record<JobStatus, string>> = {
+    applied: "bg-info-soft text-info border-info/25",
+    interview: "bg-warning-soft text-warning border-warning/25",
+    offer: "bg-success-soft text-success border-success/25",
+    rejected: "bg-danger-soft text-danger border-danger/25",
+  };
+  return (
+    <span className="relative inline-flex">
+      <select
+        value={status}
+        onChange={(e) => onChange(e.target.value as JobStatus)}
+        aria-label="Application status"
+        className={`focus-ring h-10 cursor-pointer appearance-none rounded-lg border pr-8 pl-3 text-sm font-medium ${
+          tone[status] ?? "border-border bg-surface text-foreground"
+        }`}
+      >
+        {STATUSES.map((s) => (
+          <option key={s} value={s} className="bg-surface text-foreground">
+            {STATUS_LABEL[s]}
+          </option>
+        ))}
+      </select>
+      <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 opacity-70" />
+    </span>
   );
 }
 
@@ -1195,7 +1309,7 @@ function StillOpen({ job }: { job: Job }) {
 
   if (live.state === "closed") {
     return (
-      <div className="mt-5 flex items-start gap-3 rounded-xl border-2 border-foreground px-4 py-3 text-sm">
+      <div className="mt-5 flex items-start gap-3 rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning ring-1 ring-warning/25">
         <CircleSlash className="mt-0.5 h-4 w-4 shrink-0" />
         <div>
           <b>This job looks closed.</b> {live.reason} Open the link to confirm before spending time on it. {again}
@@ -1206,7 +1320,7 @@ function StillOpen({ job }: { job: Job }) {
   return (
     <p className="mt-4 flex flex-wrap items-center gap-x-2 text-xs text-muted">
       {live.state === "open" ? (
-        <CheckCircle2 className="h-3.5 w-3.5 text-foreground" />
+        <CheckCircle2 className="h-3.5 w-3.5 text-success" />
       ) : (
         <CircleHelp className="h-3.5 w-3.5" />
       )}

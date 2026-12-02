@@ -1,15 +1,16 @@
 "use client";
 
-import { AlarmClock, Check, ClipboardList, CloudUpload, ExternalLink, FileText, Radar, RotateCcw, Search, User, X } from "lucide-react";
+import { AlarmClock, Check, ClipboardList, CloudUpload, FileText, Pencil, Radar, RotateCcw, Search, User, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ApplyProfileCard } from "@/components/ApplyProfileCard";
+import { FilePreview } from "@/components/FilePreview";
 import { SavedAnswersCard } from "@/components/SavedAnswersCard";
 import { ResumeCheck } from "@/components/ResumeCheck";
 import { SourcesPanel } from "@/components/SourcesPanel";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Accordion } from "@/components/Accordion";
-import { Button, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
+import { Button, ErrorBox, PageHeader, Skeleton, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { AppConfig } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
@@ -124,25 +125,7 @@ export default function SettingsPage() {
       <PageHeader title="Settings" subtitle="Manage your resume and job preferences." />
       <ErrorBox message={error} />
 
-      {/* every tab visible: two by two on phones, one row from sm up */}
-      <div className="grid grid-cols-2 gap-1.5 border-b border-border pb-3 sm:flex sm:flex-wrap">
-        {TABS.map((t) => {
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`focus-ring flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2 text-center text-sm font-medium transition sm:min-h-0 sm:justify-start sm:px-3.5 ${
-                active ? "bg-foreground text-background" : "text-muted hover:bg-surface-2 hover:text-foreground"
-              }`}
-            >
-              {t.icon}
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      <Tabs label="Settings sections" tabs={TABS} value={tab} onChange={setTab} />
 
       {!cfg.meta?.search_reviewed && (
         <div className="rounded-2xl border border-accent/30 bg-accent-soft/60 p-4 text-sm">
@@ -439,6 +422,7 @@ function ResumeCard({
   }
 
   const viewHref = `/api/resume/view?v=${viewRev}`;
+  const [preview, setPreview] = useState(false);
 
   return (
     <Section
@@ -447,47 +431,47 @@ function ResumeCard({
       desc={!status ? "Upload a PDF, TXT or MD file, or paste the text" : status.found ? `Saved${status.name ? `: ${status.name}` : ""}` : "No resume yet: upload one to get matched"}
       defaultOpen={!!status && !status.found}
     >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        {status &&
-          (status.found ? (
-            <a
-              href={viewHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Open uploaded resume in a new tab"
-              className="focus-ring inline-flex max-w-full items-center gap-1.5 rounded-full bg-neutral-500/10 px-3 py-1 text-xs font-medium text-neutral-700 transition hover:bg-neutral-500/20 hover:underline dark:text-neutral-300"
-            >
-              <Check className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">Loaded: {status.name ?? "resume"}</span>
-              <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
-            </a>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-neutral-500/10 px-3 py-1 text-xs font-medium text-neutral-700 dark:text-neutral-300">
-              <X className="h-3.5 w-3.5" />
-              No resume yet
+      {status?.found && info && !editingText ? (
+        /* The saved file as one card: click it to preview here; drop a new file on it to replace it. */
+        <div
+          onDragOver={(e) => (e.preventDefault(), setDrag(true))}
+          onDragLeave={() => setDrag(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDrag(false);
+            const f = e.dataTransfer.files?.[0];
+            if (f) upload(f);
+          }}
+          className={`flex flex-col gap-3 rounded-2xl border p-3 transition sm:flex-row sm:items-center ${
+            drag ? "border-foreground bg-accent-soft" : "border-border"
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => setPreview(true)}
+            className="focus-ring group flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 text-left"
+            title="Preview resume"
+          >
+            <span className="flex h-12 w-10 shrink-0 flex-col items-center justify-end rounded-md border border-border bg-surface pb-1 shadow-[var(--shadow)]">
+              <span className="rounded-sm bg-danger px-1 text-[9px] leading-3.5 font-bold text-white uppercase">{fileExt(info.name)}</span>
             </span>
-          ))}
-        <div className="flex flex-wrap gap-2">
-          {status?.found && (
-            <a
-              href={viewHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-medium hover:bg-surface-2"
-            >
-              <ExternalLink className="h-3.5 w-3.5" /> View resume
-            </a>
-          )}
-          <Link href="/score?tab=builder" className="focus-ring inline-flex h-8 items-center rounded-lg border border-border px-3 text-xs font-medium hover:bg-surface-2">
-            Open Resume Builder
-          </Link>
-          <Button size="sm" variant="secondary" onClick={() => setEditingText((v) => !v)}>
-            {editingText ? "Back to file upload" : status?.found ? "Edit resume text" : "Paste resume text"}
-          </Button>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold group-hover:underline">{uploading ? "Uploading..." : info.name}</span>
+              <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
+                <Check className="h-3.5 w-3.5 text-success" /> Read {info.chars.toLocaleString()} characters · Click to preview
+              </span>
+            </span>
+          </button>
+          <div className="flex shrink-0 items-center gap-2 border-t border-border pt-3 sm:border-0 sm:pt-0">
+            <Button size="sm" variant="secondary" className="flex-1 sm:flex-none" loading={uploading} onClick={() => inputRef.current?.click()}>
+              <CloudUpload className="h-3.5 w-3.5" /> Replace
+            </Button>
+            <Button size="sm" variant="ghost" className="flex-1 sm:flex-none" onClick={() => setEditingText(true)}>
+              <Pencil className="h-3.5 w-3.5" /> Edit text
+            </Button>
+          </div>
         </div>
-      </div>
-
-      {editingText ? (
+      ) : editingText ? (
         <div className="space-y-3">
           <textarea
             value={resumeText}
@@ -527,33 +511,39 @@ function ResumeCard({
             <CloudUpload className={`h-6 w-6 ${uploading ? "animate-bounce" : ""}`} />
           </div>
           <p className="text-sm font-medium">{uploading ? "Uploading..." : "Drop your resume here, or click to browse"}</p>
-          <p className="mt-1 text-xs text-muted">Uploading a new file replaces the current one.</p>
-          <input
-            ref={inputRef}
-            type="file"
-            accept=".pdf,.txt,.md"
-            className="hidden"
-            onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
-          />
+          <p className="mt-1 text-xs text-muted">PDF, TXT or MD</p>
+          <button
+            type="button"
+            onClick={(e) => (e.stopPropagation(), setEditingText(true))}
+            className="mt-3 text-xs font-medium text-muted underline hover:text-foreground"
+          >
+            or paste the text instead
+          </button>
         </div>
       )}
-      {info && !editingText && (
-        <div className="mt-4 rounded-xl bg-surface-2 p-4">
-          <p className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-muted">
-            <a
-              href={viewHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="focus-ring inline-flex items-center gap-1 text-foreground underline hover:opacity-80"
-              title="Open resume in a new tab"
-            >
-              {info.name} <ExternalLink className="h-3 w-3" />
-            </a>
-            <span>· {info.chars.toLocaleString()} characters read</span>
-          </p>
-          <p className="mt-2 line-clamp-4 text-xs leading-relaxed whitespace-pre-line">{info.preview}</p>
-        </div>
+
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".pdf,.txt,.md"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = ""; // picking the same file again still uploads
+          if (f) upload(f);
+        }}
+      />
+
+      {!editingText && (
+        <p className="mt-3 text-xs text-muted">
+          Want a cleaner resume?{" "}
+          <Link href="/score?tab=builder" className="font-medium text-foreground underline">
+            Open the Resume Builder
+          </Link>
+        </p>
       )}
+
+      {preview && info && <FilePreview src={viewHref} name={info.name} onClose={() => setPreview(false)} />}
     </Section>
   );
 }
@@ -714,4 +704,10 @@ function SuggestColleges({ current, onAdd }: { current: string[]; onAdd: (names:
       ))}
     </p>
   );
+}
+
+/** "resume.pdf" -> "PDF" for the little file icon. */
+function fileExt(name: string) {
+  const m = /\.([a-z0-9]{1,4})$/i.exec(name);
+  return m ? m[1] : "file";
 }

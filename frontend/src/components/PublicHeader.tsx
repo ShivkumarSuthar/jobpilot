@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, FileCheck2, FilePenLine, Menu, Puzzle, Sparkles, X } from "lucide-react";
+import { ChevronDown, FileCheck2, FilePenLine, Menu, Puzzle, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
@@ -260,8 +260,8 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
           className="focus-ring flex shrink-0 items-center gap-2 justify-self-start rounded-lg transition hover:opacity-85 sm:gap-2.5"
           aria-label={`${brandName} home`}
         >
-          <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-white">
-            <Sparkles className="h-[18px] w-[18px]" aria-hidden />
+          <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-lg leading-none font-bold" aria-hidden>
+            {(brandName || "A").trim().charAt(0).toUpperCase()}
           </span>
           <span className="text-base font-semibold tracking-tight sm:text-lg">{brandName}</span>
         </Link>

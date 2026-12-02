@@ -1,0 +1,89 @@
+"use client";
+
+import { ExternalLink, Loader2, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Portal } from "./Portal";
+
+/* A file (the user's resume) shown in a window over the page instead of a new tab. The file is fetched and shown
+   from a blob: URL, because the site sends X-Frame-Options: DENY and a framed /api URL would be refused.
+   Phone browsers often can't draw a PDF inside a page, so "Open in new tab" is always there. */
+export function FilePreview({ src, name, onClose }: { src: string; name: string; onClose: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    let made: string | null = null;
+    fetch(src, { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+      .then((b) => {
+        if (!alive) return;
+        made = URL.createObjectURL(b);
+        setUrl(made);
+      })
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [src]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+
+  return (
+    <Portal>
+      <div className="fixed inset-0 z-[60] flex items-center justify-center p-0 sm:p-6" role="dialog" aria-modal="true" aria-label={name}>
+        <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px]" onClick={onClose} />
+        <div className="relative flex h-full w-full max-w-4xl flex-col overflow-hidden bg-surface shadow-[var(--shadow-lg)] sm:h-[90vh] sm:rounded-2xl sm:border sm:border-border">
+          <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+            <p className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</p>
+            <a
+              href={src}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-muted hover:bg-surface-2 hover:text-foreground"
+            >
+              <ExternalLink className="h-4 w-4" />
+              <span className="hidden sm:inline">Open in new tab</span>
+            </a>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close preview"
+              className="focus-ring flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </header>
+          <div className="relative min-h-0 flex-1 bg-surface-2">
+            {url ? (
+              <iframe src={url} title={name} className="h-full w-full border-0 bg-white" />
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted">
+                {failed ? (
+                  <>
+                    Couldn&apos;t show the file here.
+                    <a href={src} target="_blank" rel="noopener noreferrer" className="font-medium text-foreground underline">
+                      Open it in a new tab
+                    </a>
+                  </>
+                ) : (
+                  <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading" />
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </Portal>
+  );
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { ExpandableText } from "./ExpandableText";
 import {
   ArrowLeft,
   ArrowRight,
@@ -7,12 +8,17 @@ import {
   Bookmark,
   Check,
   CheckCircle2,
+  FilePenLine,
+  Mail,
   MapPin,
+  MessagesSquare,
+  ScrollText,
   Sparkles,
   Wallet,
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { useUser } from "./Nav";
 import { Portal } from "./Portal";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
@@ -30,6 +36,8 @@ import { Button, buttonClass, Chip, CompanyAvatar, ScoreRing, Skeleton, StatusBa
  */
 export function JobDrawer({
   jobId,
+  position,
+  total,
   hasPrev,
   hasNext,
   onPrev,
@@ -38,6 +46,8 @@ export function JobDrawer({
   onChange,
 }: {
   jobId: number | null;
+  position?: number;
+  total?: number;
   hasPrev: boolean;
   hasNext: boolean;
   onPrev: () => void;
@@ -61,6 +71,8 @@ export function JobDrawer({
   });
   const scoring = scoreTask.running;
   const toast = useToast();
+  const user = useUser();
+  const interviewPrepEnabled = Boolean(user?.interview_prep_enabled);
 
   useEffect(() => {
     if (jobId === null) return;
@@ -167,21 +179,23 @@ export function JobDrawer({
             >
               <ArrowRight className="h-4 w-4" />
             </button>
-            <span className="ml-2 hidden text-xs text-muted [@media(hover:hover)_and_(pointer:fine)]:sm:inline">Use ← / → keys to review</span>
+            {typeof position === "number" && typeof total === "number" && total > 0 && (
+              <span className="ml-2 text-xs font-medium tabular-nums text-muted">
+                Job {position} of {total}
+              </span>
+            )}
+            <span className="ml-1 hidden text-xs text-muted/80 [@media(hover:hover)_and_(pointer:fine)]:sm:inline">
+              · Use ← / → keys
+            </span>
           </div>
-          <div className="flex items-center gap-2">
-            <Link href={`/jobs/${jobId}`} className={buttonClass("secondary", "sm")}>
-              Full workspace <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close preview"
-              className="focus-ring rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close preview"
+            className="focus-ring rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </header>
 
         {/* Scrollable body */}
@@ -262,12 +276,94 @@ export function JobDrawer({
                 )}
               </div>
 
+              {/* Direct AI tools (saves hunting for the bottom button) */}
+              <div>
+                <p className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">AI tools for this job</p>
+                <div className={`grid gap-2 ${interviewPrepEnabled ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-3"}`}>
+                  <Link
+                    href={`/jobs/${job.id}?tab=resume`}
+                    onClick={onClose}
+                    className="focus-ring flex items-center gap-2.5 rounded-xl border border-border bg-background p-3 text-left transition hover:border-foreground/40 hover:bg-surface-2/60"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-foreground">
+                      <FilePenLine className="h-4 w-4" aria-hidden />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        Tailor resume
+                        {job.tailored_resume && <span className="h-1.5 w-1.5 rounded-full bg-success" title="Ready" />}
+                      </span>
+                      <span className="block truncate text-[11px] text-muted">
+                        {job.tailored_resume ? "Ready · Edit / PDF" : "Rewrite for role"}
+                      </span>
+                    </span>
+                  </Link>
+
+                  <Link
+                    href={`/jobs/${job.id}?tab=email`}
+                    onClick={onClose}
+                    className="focus-ring flex items-center gap-2.5 rounded-xl border border-border bg-background p-3 text-left transition hover:border-foreground/40 hover:bg-surface-2/60"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-foreground">
+                      <Mail className="h-4 w-4" aria-hidden />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        Recruiters &amp; mail
+                        {job.hr_email && <span className="h-1.5 w-1.5 rounded-full bg-success" title="Ready" />}
+                      </span>
+                      <span className="block truncate text-[11px] text-muted">
+                        {job.hr_email ? "Draft ready · Contacts" : "Find & message"}
+                      </span>
+                    </span>
+                  </Link>
+
+                  <Link
+                    href={`/jobs/${job.id}?tab=cover`}
+                    onClick={onClose}
+                    className="focus-ring flex items-center gap-2.5 rounded-xl border border-border bg-background p-3 text-left transition hover:border-foreground/40 hover:bg-surface-2/60"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-foreground">
+                      <ScrollText className="h-4 w-4" aria-hidden />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        Cover letter
+                        {job.cover_letter && <span className="h-1.5 w-1.5 rounded-full bg-success" title="Ready" />}
+                      </span>
+                      <span className="block truncate text-[11px] text-muted">
+                        {job.cover_letter ? "Ready · Copy / PDF" : "Draft tailored letter"}
+                      </span>
+                    </span>
+                  </Link>
+
+                  {interviewPrepEnabled && (
+                    <Link
+                      href={`/jobs/${job.id}?tab=interview`}
+                      onClick={onClose}
+                      className="focus-ring flex items-center gap-2.5 rounded-xl border border-border bg-background p-3 text-left transition hover:border-foreground/40 hover:bg-surface-2/60"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-foreground">
+                        <MessagesSquare className="h-4 w-4" aria-hidden />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                          Interview prep
+                          {job.interview_prep && <span className="h-1.5 w-1.5 rounded-full bg-success" title="Ready" />}
+                        </span>
+                        <span className="block truncate text-[11px] text-muted">
+                          {job.interview_prep ? "Saved · Review" : "Questions & STAR"}
+                        </span>
+                      </span>
+                    </Link>
+                  )}
+                </div>
+              </div>
+
               {/* Description */}
               <div>
                 <h3 className="mb-2.5 text-xs font-semibold tracking-wide text-muted uppercase">Job description</h3>
-                <div className="text-sm leading-relaxed whitespace-pre-line text-foreground/85">
-                  {job.description || "No description provided."}
-                </div>
+                <ExpandableText text={job.description} empty="No description provided." collapsedHeight={240} />
               </div>
             </>
           ) : (
@@ -279,8 +375,8 @@ export function JobDrawer({
         {/* phones: the main action across the full width, the others as equal halves under it */}
         {job && (
           <footer className="grid grid-cols-2 gap-2 border-t border-border bg-surface px-5 py-3.5 sm:flex sm:flex-wrap sm:items-center">
-            <Link href={`/jobs/${job.id}`} className={buttonClass("primary", "sm", "col-span-2")}>
-              Prepare application <ArrowRight className="h-3.5 w-3.5" />
+            <Link href={`/jobs/${job.id}?tab=resume`} onClick={onClose} className={buttonClass("primary", "sm", "col-span-2")}>
+              Tailor resume &amp; outreach <ArrowRight className="h-3.5 w-3.5" />
             </Link>
             <Button
               size="sm"

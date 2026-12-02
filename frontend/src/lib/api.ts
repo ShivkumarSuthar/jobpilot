@@ -73,6 +73,11 @@ import type {
 
 /** Fired (with the message as detail) when the backend says there are not enough coins (HTTP 402). */
 export const UPGRADE_EVENT = "applyalter:upgrade";
+/** The user chose to buy coins: opens the same coin-pack popup as UPGRADE_EVENT, without the "not enough" note. */
+export const BUY_COINS_EVENT = "applyalter:buy-coins";
+export function openBuyCoins() {
+  window.dispatchEvent(new Event(BUY_COINS_EVENT));
+}
 /* One browser, one account. The backend tags every signed-in answer with its account (X-Account). Each tab
    remembers its account; when an answer comes from another one (someone logged in as somebody else in another
    tab), or another tab logs in or out, this tab drops the old account at once instead of mixing two people's
@@ -390,6 +395,10 @@ export const api = {
   updateProfile: (name: string) => request<User>("/account/profile", json("PATCH", { name })),
   changePassword: (current_password: string, new_password: string) =>
     request<User>("/account/password", json("POST", { current_password, new_password })),
+  /** Emails a 6-digit code for changing the password without the current one. */
+  sendPasswordCode: () => request<{ ok: boolean; email: string; minutes: number }>("/account/password/code", json("POST", {})),
+  changePasswordWithCode: (code: string, new_password: string) =>
+    request<User>("/account/password", json("POST", { code, new_password })),
   legalInfo: () =>
     request<{
       operator_name: string;

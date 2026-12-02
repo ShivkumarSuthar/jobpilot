@@ -7,41 +7,41 @@ import type { Job, ReportReason, TrustLevel } from "@/lib/types";
 import { useToast } from "./Toast";
 import { Button } from "./ui";
 
-/* Fake-hiring check. Black and white only: severity is shown by fill / border style and the icon. */
+/* Fake-hiring check. Severity is shown by colour (red scam, amber worth checking, green verified) and the icon. */
 export const TRUST: Record<TrustLevel, { label: string; short: string; icon: typeof ShieldCheck; cls: string; hint: string }> = {
   scam: {
     label: "Scam risk",
     short: "Scam risk",
     icon: OctagonAlert,
-    cls: "bg-foreground text-background font-semibold",
+    cls: "bg-danger-soft text-danger ring-1 ring-inset ring-danger/25 font-semibold",
     hint: "This post shows clear signs of a job scam. Never pay money or share ID, bank details or OTPs to get a job.",
   },
   ghost: {
     label: "Possible ghost job",
     short: "Ghost job?",
     icon: Ghost,
-    cls: "border-2 border-dashed border-foreground text-foreground font-semibold",
+    cls: "bg-warning-soft text-warning ring-1 ring-inset ring-warning/25 font-semibold",
     hint: "The company may not be actively hiring for this role. Applying is fine, but don't count on a reply.",
   },
   caution: {
     label: "Check before applying",
     short: "Check first",
     icon: AlertTriangle,
-    cls: "border border-foreground text-foreground font-medium",
+    cls: "bg-warning-soft text-warning font-medium",
     hint: "Something about this post is worth checking before you apply.",
   },
   unverified: {
     label: "Unverified employer",
     short: "Unverified",
     icon: ShieldQuestion,
-    cls: "border border-border text-muted",
+    cls: "bg-surface-2 text-muted",
     hint: "From a job board or aggregator. No red flags found, but the employer is not verified.",
   },
   verified: {
     label: "Verified employer",
     short: "Verified employer",
     icon: ShieldCheck,
-    cls: "bg-surface-2 text-foreground ring-1 ring-inset ring-border font-medium",
+    cls: "bg-success-soft text-success font-medium",
     hint: "Posted on the company's own hiring system, where only the company can post. No red flags found.",
   },
 };

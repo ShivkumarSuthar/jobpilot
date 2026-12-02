@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, Filter, Flag, ListOrdered, Pencil, Search } from "lucide-react";
+import { Download, Filter, Flag, Globe, ListOrdered, MapPin, Pencil, Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { todayKey } from "@/lib/freshness";
@@ -133,47 +133,89 @@ export function RunPanel({
   const kw = config?.search.keywords ?? [];
   const cities = config?.search.locations ?? [];
   const lastRun = state?.finished_at || state?.started_at;
-  const when = lastRun
-    ? `${lastRun.slice(0, 10) === todayKey() ? "Today" : new Date(lastRun).toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${lastRun.slice(11, 16)}`
-    : null;
+
+  // what is searched, as chips (click one to edit); at most a few, then "+N"
+  const chips: string[] = [...kw.slice(0, 3), ...(kw.length > 3 ? [`+${kw.length - 3}`] : [])];
+  const places: string[] = [
+    ...(cities.length ? cities.slice(0, 2) : ["Anywhere"]),
+    ...(cities.length > 2 ? [`+${cities.length - 2}`] : []),
+    ...(config?.search.remote_ok ? ["Remote"] : []),
+  ];
 
   return (
     <section className="card p-4 sm:p-5">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground text-background">
-            <Search className="h-4 w-4" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-[15px] font-semibold">
-              Job search <span className="text-xs font-normal text-muted">· every morning · free</span>
-            </p>
-            {!editingSearch && (
-              <p className="truncate text-sm text-muted">
-                <span className="text-foreground">{kw.length ? kw.slice(0, 3).join(", ") : "No roles yet"}</span>
-                {" · "}
-                {[cities.slice(0, 3).join(", ") || "Anywhere", config?.search.remote_ok ? "Remote" : ""].filter(Boolean).join(", ")}
-                {when && !running ? ` · last ${when}${state?.trigger === "auto" ? " (daily)" : ""}${r ? `: ${r.new_jobs} new` : ""}` : ""}
-              </p>
-            )}
-          </div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-semibold tracking-tight">Daily search</h2>
+          <p className="text-xs text-muted">Runs every morning · free</p>
         </div>
-        {!editingSearch && (
-          <div className="flex w-full items-center gap-2 sm:w-auto">
-            {config && (
-              <Button size="sm" variant="ghost" onClick={openSearchEditor}>
-                <Pencil className="h-3.5 w-3.5" /> Edit
-              </Button>
-            )}
-            <Button variant="primary" className="flex-1 sm:flex-none" onClick={kw.length ? start : openSearchEditor} loading={running}>
-              {running ? "Searching..." : kw.length ? "Find jobs now" : "Add roles"}
+        {!editingSearch &&
+          (kw.length ? (
+            <Button size="sm" variant="secondary" onClick={start} loading={running} className="shrink-0">
+              {!running && <RefreshCw className="h-3.5 w-3.5" />}
+              {running ? "Searching..." : "Run now"}
             </Button>
-          </div>
-        )}
+          ) : (
+            <Button size="sm" variant="primary" onClick={openSearchEditor} className="shrink-0">
+              <Plus className="h-3.5 w-3.5" /> Add roles
+            </Button>
+          ))}
       </div>
 
+      {!editingSearch && (
+        <>
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            {kw.length === 0 ? (
+              <span className="text-sm text-muted">Tell us the roles you want and we&apos;ll search job boards for them every morning.</span>
+            ) : (
+              <>
+                {chips.map((c) => (
+                  <SearchChip key={`k${c}`} onClick={openSearchEditor} strong>
+                    {c}
+                  </SearchChip>
+                ))}
+                <span className="mx-0.5 h-4 w-px bg-border" aria-hidden />
+                {places.map((c) => (
+                  <SearchChip key={`p${c}`} onClick={openSearchEditor}>
+                    {c === "Remote" ? <Globe className="h-3 w-3" /> : <MapPin className="h-3 w-3" />}
+                    {c}
+                  </SearchChip>
+                ))}
+                {config && (
+                  <button
+                    type="button"
+                    onClick={openSearchEditor}
+                    className="focus-ring ml-1 inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-muted hover:text-foreground"
+                  >
+                    <Pencil className="h-3 w-3" /> Edit
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+
+          {!running && kw.length > 0 && (
+            <p className="mt-3 text-xs text-muted">
+              {lastRun ? (
+                <>
+                  Last run {runWhen(lastRun)}
+                  {r && (
+                    <>
+                      {" · "}
+                      <b className="font-semibold text-foreground">{r.new_jobs} new</b>
+                    </>
+                  )}
+                </>
+              ) : (
+                "Hasn't run yet"
+              )}
+            </p>
+          )}
+        </>
+      )}
+
       {editingSearch ? (
-        <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+        <div className="mt-4 grid gap-3">
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-muted">Roles (comma separated)</span>
             <input
@@ -192,11 +234,11 @@ export function RunPanel({
               className="focus-ring h-9 w-full rounded-xl border border-border bg-surface px-3 text-sm"
             />
           </label>
-          <label className="flex cursor-pointer items-center gap-2 text-sm sm:col-span-3">
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
             <input type="checkbox" checked={remoteInput} onChange={(e) => setRemoteInput(e.target.checked)} className="accent-current" />
             Include remote jobs
           </label>
-          <div className="flex gap-2 sm:col-start-3 sm:row-start-1">
+          <div className="flex gap-2">
             <Button size="sm" variant="primary" loading={savingSearch} onClick={saveQuickSearch}>
               Save
             </Button>
@@ -208,7 +250,7 @@ export function RunPanel({
       ) : null}
 
       {running && (
-        <div className="mt-4" aria-live="polite">
+        <div className="mt-3" aria-live="polite">
           <div className="mb-1.5 flex justify-between text-xs">
             <span className="font-medium">
               Step {step + 1} of {STEPS.length}: {STEPS[step].label}
@@ -229,4 +271,30 @@ export function RunPanel({
 
     </section>
   );
+}
+
+function SearchChip({ children, onClick, strong = false }: { children: React.ReactNode; onClick: () => void; strong?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title="Edit your search"
+      className={`focus-ring inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[13px] transition hover:border-foreground/40 ${
+        strong ? "border-border bg-surface-2 font-medium text-foreground" : "border-border text-muted"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** "today, 2:59 pm" / "yesterday, 9:10 am" / "2 Dec, 2:59 pm" */
+function runWhen(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  const day = iso.slice(0, 10);
+  if (day === todayKey()) return `today, ${time}`;
+  if (day === todayKey(new Date(Date.now() - 86_400_000))) return `yesterday, ${time}`;
+  return `${d.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}, ${time}`;
 }

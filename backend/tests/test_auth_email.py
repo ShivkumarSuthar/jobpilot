@@ -572,3 +572,45 @@ def test_admin_sees_todays_email_figures(providers):
     assert st["auth"]["failed_today"] == 1 and st["recent_failures"][0]["to"] == "b***@x.com"
     warnings = " ".join(admin.get("/api/admin/overview").json()["setup_warnings"])
     assert "Brevo has sent 2 of its 2 emails today" in warnings
+
+
+# ------------------------------------------------------------------ password change with an emailed code
+def emailed_code() -> str:
+    return re.match(r"(\d{6}) is your ApplyAlter code", mailer.OUTBOX[-1]["Subject"]).group(1)
+
+
+def test_change_password_with_emailed_code(env, smtp):
+    old_device = signup("boss@x.com")
+    me = signup("boss2@x.com")
+    other = TestClient(api.app)
+    assert other.post("/api/auth/login", json={"email": "boss2@x.com", "password": "password123"}).status_code == 200
+    mailer.OUTBOX.clear()
+    r = me.post("/api/account/password/code")
+    assert r.status_code == 200 and r.json()["email"] == "boss2@x.com"
+    assert mailer.OUTBOX[-1]["To"] == "boss2@x.com"
+    code = emailed_code()
+    wrong = "000000" if code != "000000" else "111111"
+    assert me.post("/api/account/password", json={"code": wrong, "new_password": "brand-new-pass"}).status_code == 400
+    assert me.post("/api/account/password", json={"code": code, "new_password": "short"}).status_code == 400
+    ok = me.post("/api/account/password", json={"code": code, "new_password": "brand-new-pass"})
+    assert ok.status_code == 200
+    assert me.get("/api/auth/me").status_code == 200       # this device stays logged in
+    assert other.get("/api/auth/me").status_code == 401    # other sessions of this account are logged out
+    assert old_device.get("/api/auth/me").status_code == 200  # a different account is untouched
+    # one use only
+    assert me.post("/api/account/password", json={"code": code, "new_password": "another-pass1"}).status_code == 400
+    login = TestClient(api.app).post("/api/auth/login", json={"email": "boss2@x.com", "password": "brand-new-pass"})
+    assert login.status_code == 200
+
+
+def test_password_code_is_per_user_and_guesses_are_limited(env, smtp):
+    a = signup("a@x.com")
+    b = signup("b@x.com")
+    a.post("/api/account/password/code")
+    code_a = emailed_code()
+    # A's code does not work for B
+    assert b.post("/api/account/password", json={"code": code_a, "new_password": "brand-new-pass"}).status_code == 400
+    for _ in range(5):
+        a.post("/api/account/password", json={"code": "999999" if code_a != "999999" else "888888", "new_password": "brand-new-pass"})
+    # locked after 5 wrong codes, even the right one waits
+    assert a.post("/api/account/password", json={"code": code_a, "new_password": "brand-new-pass"}).status_code == 429

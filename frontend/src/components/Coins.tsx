@@ -1,14 +1,14 @@
 "use client";
 
 import { Accordion } from "./Accordion";
-import { Coins as CoinsIcon, History, ListChecks, Sparkles } from "lucide-react";
+import { Check, Coins as CoinsIcon, History, ListChecks, Plus } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { api, COINS_EVENT } from "@/lib/api";
-import { duration, validity } from "@/lib/coinValidity";
+import { api, COINS_EVENT, openBuyCoins } from "@/lib/api";
+import { validity } from "@/lib/coinValidity";
 import type { BillingStatus, CoinKind, CoinMove, CoinPack, CoinSummary } from "@/lib/types";
 import { swalError, useToast } from "./Toast";
-import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "./ui";
+import { Button, buttonClass, Card, Skeleton } from "./ui";
 
 /* Coins (backend agent/coins.py): the balance, coin packs bought once through Razorpay Checkout (UPI, card,
    netbanking; nothing renews), what each AI action costs, and where the coins went. */
@@ -132,7 +132,7 @@ function PackTile({ p, rates, enabled, busy, onBuy }: { p: CoinPack; rates: Reco
     >
       {popular && (
         <span className="absolute -top-3 left-5 inline-flex items-center gap-1 rounded-full bg-foreground px-3 py-1 text-[11px] font-semibold text-background">
-          <Sparkles className="h-3 w-3" /> Most popular
+          Most popular
         </span>
       )}
       <h3 className="text-base font-semibold">{p.name}</h3>
@@ -175,19 +175,30 @@ function FreeTile({ b }: { b: BillingStatus }) {
         )}
         <li>Job search, tracker, follow-ups and the extension are always free</li>
       </ul>
-      <div className="mt-5 flex-1" />
-      <Button variant="secondary" className="w-full" disabled>
-        {got ? "Welcome coins added" : "Included with your account"}
-      </Button>
+      <div className="mt-4 flex-1" />
+      <p className="flex items-center gap-1.5 text-[13px] font-medium text-success">
+        <Check className="h-4 w-4" /> {got ? "Added to your account" : "Included with your account"}
+      </p>
     </div>
   );
 }
 
 /** The free start and every coin pack side by side. */
-export function PackGrid({ b, busy, buy }: { b: BillingStatus; busy: string | null; buy: (item: string) => void }) {
+export function PackGrid({
+  b,
+  busy,
+  buy,
+  showFree = true,
+}: {
+  b: BillingStatus;
+  busy: string | null;
+  buy: (item: string) => void;
+  showFree?: boolean;
+}) {
+  const tiles = b.packs.length + (showFree ? 1 : 0);
   return (
-    <div className={`grid gap-4 pt-3 sm:grid-cols-2 ${b.packs.length === 3 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
-      <FreeTile b={b} />
+    <div className={`grid gap-4 pt-3 sm:grid-cols-2 ${tiles >= 4 ? "lg:grid-cols-4" : tiles === 3 ? "lg:grid-cols-3" : ""}`}>
+      {showFree && <FreeTile b={b} />}
       {b.packs.map((p) => (
         <PackTile key={p.code} p={p} rates={b.coins.rates} enabled={b.enabled} busy={busy === p.code} onBuy={() => buy(p.code)} />
       ))}
@@ -223,58 +234,85 @@ export function RatesList({ c, interviewPrepEnabled = false }: { c: Pick<CoinSum
   );
 }
 
-/** The balance, what expires soon, and the batches of coins by expiry (soonest first, the order they are spent in). */
+/** "How long will my coins last?" answered like a phone data balance: the balance and what it buys, then three
+    facts with one question each: how much was used in the last 30 days, how long the rest lasts at that pace,
+    and when the next coins expire. (No chart: a split bar read as a progress bar.) */
 export function BalanceCard({ b }: { b: BillingStatus }) {
   const c = b.coins;
   if (c.admin) return <p className="text-sm text-muted">You&apos;re an admin: AI actions don&apos;t cost you coins.</p>;
+
+  const since = Date.now() - 30 * 86_400_000;
+  const used30 = b.history
+    .filter((h) => h.delta < 0 && !h.refunded && Date.parse(h.created_at) >= since)
+    .reduce((n, h) => n - h.delta, 0);
+  const lasts = used30 > 0 ? lastsFor(c.balance / (used30 / 30)) : null;
+
+  const next = b.lots
+    .filter((l) => l.remaining > 0 && l.expires_at && !l.expires_at.startsWith("9999"))
+    .sort((x, y) => x.expires_at!.localeCompare(y.expires_at!))[0];
+  const nextSoon = !!next && Date.parse(next.expires_at!) - Date.now() < 30 * 86_400_000;
+  const low = c.balance < (c.rates.resume ?? 3) * 3;
+  const perApp = c.rates.score + c.rates.resume + c.rates.cover_letter + c.rates.email;
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
-        <div>
-          <p className="text-xs text-muted">Balance</p>
-          <p className="flex items-center gap-2 text-4xl font-semibold tracking-tight tabular-nums">
-            <CoinsIcon className="h-8 w-8" /> {c.balance.toLocaleString("en-IN")}
-          </p>
-        </div>
-        <p className="pb-1 text-sm text-muted">
-          About {applicationsFor(c.balance, c.rates)} full applications
-          {c.expiring_soon > 0 && c.expiring_at && (
-            <>
-              {" · "}
-              <b className="text-foreground">
-                {c.expiring_soon} expire on {fmtDay(c.expiring_at)}
-              </b>
-            </>
-          )}
-        </p>
+    <div>
+      {/* the button shares the label's row, so the number and its meaning get the full width */}
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[13px] font-medium text-muted">Balance</p>
+        <button type="button" onClick={openBuyCoins} className={buttonClass(low ? "primary" : "secondary", "sm", "shrink-0")}>
+          <Plus className="h-3.5 w-3.5" /> Buy coins
+        </button>
       </div>
-      {b.lots.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="rtable w-full min-w-[420px] text-sm">
-            <thead>
-              <tr className="text-left text-xs text-muted">
-                <th className="py-1.5 font-medium">Coins</th>
-                <th className="py-1.5 font-medium">From</th>
-                <th className="py-1.5 text-right font-medium">Valid until</th>
-              </tr>
-            </thead>
-            <tbody>
-              {b.lots.map((l) => (
-                <tr key={l.id} className="border-t border-border">
-                  <td className="rt-main py-1.5 tabular-nums">
-                    {l.remaining.toLocaleString("en-IN")} <span className="text-muted">of {l.coins.toLocaleString("en-IN")}</span>
-                  </td>
-                  <td data-label="From" className="py-1.5">{{ signup: "Welcome coins", purchase: "Bought", admin: "From ApplyAlter", reward: "Problem report bonus" }[l.source]}</td>
-                  <td data-label="Valid until" className="py-1.5 text-right">{l.expires_at ? fmtDay(l.expires_at) : "Never expires"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="mt-1.5 text-xs text-muted">Each batch keeps its own expiry. Coins that expire first are used first.</p>
-        </div>
-      )}
+      <p className="mt-1 flex items-baseline gap-1.5">
+        <span className={`text-[40px] leading-none font-semibold tracking-tight tabular-nums ${low ? "text-warning" : ""}`}>
+          {c.balance.toLocaleString("en-IN")}
+        </span>
+        <span className="text-sm font-medium text-muted">coins</span>
+      </p>
+      <p className="mt-2.5 text-[13px] leading-relaxed">
+        {low ? (
+          <span className="font-medium text-warning">Running low: buy coins to keep tailoring resumes.</span>
+        ) : (
+          <>
+            <span className="font-medium">≈ {applicationsFor(c.balance, c.rates)} applications</span>
+            <span className="text-muted"> · {perApp} coins each</span>
+          </>
+        )}
+        <span className="block text-xs text-muted">One application = AI score, tailored resume, cover letter and email</span>
+      </p>
+
+      <dl className="mt-5 grid grid-cols-3 divide-x divide-border border-t border-border pt-4">
+        <Fact label="Used · 30 days" value={used30.toLocaleString("en-IN")} />
+        <Fact label="Lasts about" value={lasts ?? "—"} hint={lasts ? "at your pace" : "no use yet"} />
+        <Fact
+          label="Next expiry"
+          value={next ? next.remaining.toLocaleString("en-IN") : "None"}
+          hint={next ? `on ${fmtDay(next.expires_at!)}` : "never expire"}
+          warn={nextSoon}
+        />
+      </dl>
     </div>
   );
+}
+
+function Fact({ label, value, hint, warn = false }: { label: string; value: string; hint?: string; warn?: boolean }) {
+  return (
+    <div className="min-w-0 px-3 first:pl-0 last:pr-0">
+      <dt className="truncate text-xs text-muted">{label}</dt>
+      <dd className={`mt-1 truncate text-lg leading-tight font-semibold tabular-nums ${warn ? "text-warning" : ""}`}>{value}</dd>
+      {hint && <dd className={`mt-0.5 truncate text-xs ${warn ? "text-warning" : "text-muted"}`}>{hint}</dd>}
+    </div>
+  );
+}
+
+/** Days of coins left at the current pace, in words a person would use. */
+function lastsFor(days: number) {
+  if (!Number.isFinite(days)) return null;
+  if (days < 1) return "< 1 day";
+  if (days < 14) return `${Math.floor(days)} day${Math.floor(days) === 1 ? "" : "s"}`;
+  if (days < 60) return `${Math.round(days / 7)} weeks`;
+  if (days < 730) return `${Math.round(days / 30)} months`;
+  return "2+ years";
 }
 
 /** Where the coins went (and came from). */
@@ -302,7 +340,7 @@ export function CoinHistory({ rows }: { rows: CoinMove[] }) {
             key={f.id}
             type="button"
             onClick={() => setKindFilter(f.id)}
-            className={`rounded-lg px-2.5 py-1 text-xs font-medium ${kindFilter === f.id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2"}`}
+            className={`rounded-lg px-2.5 py-1 text-xs font-medium ${kindFilter === f.id ? "bg-surface-2 font-semibold text-foreground" : "text-muted hover:bg-surface-2"}`}
           >
             {f.label}
           </button>
@@ -342,49 +380,15 @@ export function CoinHistory({ rows }: { rows: CoinMove[] }) {
 
 /** The whole coins section: balance, packs, prices, history. Used on the Account page. */
 export function CoinsSection() {
-  const { b, busy, error, buy } = useCheckout();
+  const { b } = useCheckout();
   if (!b) return <Skeleton className="h-96 !rounded-2xl" />;
   return (
     <div className="space-y-6">
       <Card>
-        <SectionTitle icon={<CoinsIcon className="h-4 w-4" />}>Your coins</SectionTitle>
         <BalanceCard b={b} />
       </Card>
 
       <div className="space-y-3">
-        {!b.coins.admin && (
-          <Accordion
-            id="buy"
-            defaultOpen={b.coins.balance < (b.coins.rates.resume ?? 3) * 3}
-            icon={<CoinsIcon />}
-            title="Buy coins"
-            desc="One payment by UPI, card or netbanking. Nothing renews."
-          >
-            <p className="text-sm text-muted">
-              {b.purchase_days > 0
-                ? `Bought coins stay valid for ${duration(b.purchase_days)}; buying more doesn't change the expiry of coins you already have.`
-                : "Bought coins never expire: use them whenever you like."}
-            </p>
-            {!b.enabled && (
-              <div className="mt-3">
-                <SoonNote />
-              </div>
-            )}
-            <PackGrid b={b} busy={busy} buy={buy} />
-            <p className="mt-4 text-xs text-muted">
-              Refund within {b.refund_hours} hours if you used less than {b.refund_max_use_pct}% of the coins you bought.{" "}
-              <Link href="/refund-policy" className="underline">
-                Refund policy
-              </Link>{" "}
-              ·{" "}
-              <Link href="/terms" className="underline">
-                Terms
-              </Link>
-            </p>
-            <ErrorBox message={error} />
-          </Accordion>
-        )}
-
         <Accordion id="rates" icon={<ListChecks />} title="What each AI action costs" desc="If an AI action fails, its coins come back">
           <RatesList c={b.coins} interviewPrepEnabled={Boolean(b.interview_prep_enabled)} />
         </Accordion>

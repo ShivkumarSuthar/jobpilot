@@ -36,7 +36,7 @@ export function ResultsCard({ refreshKey = 0 }: { refreshKey?: number }) {
           key={p.days}
           onClick={() => setDays(p.days)}
           className={`focus-ring rounded-md px-2 py-1 font-medium ${
-            days === p.days ? "bg-foreground text-background" : "text-muted hover:text-foreground"
+            days === p.days ? "bg-surface-2 font-semibold text-foreground" : "text-muted hover:text-foreground"
           }`}
         >
           {p.label}

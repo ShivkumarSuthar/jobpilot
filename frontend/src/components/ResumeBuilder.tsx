@@ -30,7 +30,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { RESUME_TEMPLATES, ResumeDocument, ScaledA4Preview } from "@/components/ResumeDocument";
+import { RESUME_TEMPLATES, ScaledA4Preview } from "@/components/ResumeDocument";
 import { LiveProgress } from "@/components/LiveProgress";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, buttonClass, Card, ErrorBox, Skeleton } from "@/components/ui";
@@ -315,10 +315,23 @@ export function ResumeBuilder({
   const [openSection, setOpenSection] = useState<SectionKey>("contact");
   const [mobilePane, setMobilePane] = useState<"edit" | "preview">("edit");
   const [zoomOpen, setZoomOpen] = useState(false);
+  const [importMenuOpen, setImportMenuOpen] = useState(false);
+  const importMenuRef = useRef<HTMLDivElement>(null);
   const [gateReason, setGateReason] = useState<string | null>(null);
   const toast = useToast();
   const toastRef = useRef(toast);
   toastRef.current = toast;
+
+  useEffect(() => {
+    if (!importMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (importMenuRef.current && !importMenuRef.current.contains(e.target as Node)) {
+        setImportMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [importMenuOpen]);
 
   useEffect(() => {
     if (isPublic) {
@@ -631,115 +644,307 @@ export function ResumeBuilder({
 
         return (
           <>
-            {/* Compact top toolbar: import utilities, ATS score badge & primary Save / Download */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3">
-              <div className="flex flex-wrap items-center gap-2">
-                {isPublic ? (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setResume(EMPTY_RESUME);
-                        writePublicDraft(EMPTY_RESUME, template, true);
-                        setDirty(true);
-                        toast("Cleared — start typing your own resume");
-                      }}
-                    >
-                      <Eraser className="h-3.5 w-3.5" /> Start blank
+            {/* Top toolbar: mobile uses a clean 1-line bar (Save status + PDF + Tools menu); desktop shows full inline controls */}
+            <div className="rounded-xl border border-border bg-surface px-3 py-2.5 sm:rounded-2xl sm:px-4 sm:py-3">
+              {/* Mobile single-row bar (< sm): guaranteed no wrapping even at 320px */}
+              <div className="flex items-center justify-between gap-2 sm:hidden">
+                <div className="flex min-w-0 items-center gap-2">
+                  {isPublic ? (
+                    <Button variant="primary" size="sm" onClick={save} className="!h-9 !px-3 !text-xs">
+                      <Save className="h-3.5 w-3.5" /> Save &amp; Export
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        update(SAMPLE_PUBLIC_RESUME);
-                        toast("Sample resume loaded");
-                      }}
-                    >
-                      <Sparkles className="h-3.5 w-3.5" /> Load sample
+                  ) : dirty ? (
+                    <Button variant="primary" size="sm" loading={saving} onClick={save} className="!h-9 !px-3 !text-xs">
+                      {!saving && <Save className="h-3.5 w-3.5" />} Save
                     </Button>
-                  </>
-                ) : (
-                  <>
-                    <Button variant="ghost" size="sm" loading={fillingProfile} onClick={fillFromProfile}>
-                      {!fillingProfile && <ClipboardList className="h-3.5 w-3.5" />} Fill from profile
-                    </Button>
-                    {hasUploaded && (
-                      <>
-                        <Button variant="ghost" size="sm" loading={importing} onClick={() => importFromUploaded(false)}>
-                          {!importing && <RefreshCw className="h-3.5 w-3.5" />} Re-import
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          loading={aiImporting}
-                          title="Use AI to parse messy multi-column PDFs cleanly (1 coin)"
-                          onClick={() => importFromUploaded(true)}
-                        >
-                          {!aiImporting && <Sparkles className="h-3.5 w-3.5" />} AI Import (1c)
-                        </Button>
-                      </>
-                    )}
-                  </>
-                )}
-              </div>
-
-              {/* phones: the main actions as an even 2-column block, the last (Save) across the full width */}
-              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center [&>button:last-child]:col-span-2">
-                {health && (
-                  <button
-                    type="button"
-                    onClick={() => setOpenSection("extra")}
-                    className="focus-ring hidden items-center gap-2 rounded-xl border border-border bg-surface-2/60 px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-surface-2 sm:inline-flex"
-                    title="View ATS readiness checklist"
-                  >
-                    <span>
-                      ATS {health.passed}/{health.total}
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
+                      <Check className="h-3.5 w-3.5 text-success" />
+                      <span>Saved</span>
+                      {health && (
+                        <>
+                          <span aria-hidden className="text-border">·</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenSection("extra");
+                              setMobilePane("edit");
+                            }}
+                            className="font-medium text-foreground/80 underline-offset-2 hover:underline"
+                          >
+                            ATS {health.passed}/{health.total}
+                          </button>
+                        </>
+                      )}
                     </span>
-                    <span className="text-muted">· ~{health.estPages} pg</span>
-                  </button>
-                )}
-                {isPublic ? (
-                  <>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={!isPublic && downloading}
+                    onClick={downloadPdf}
+                    className="!h-9 !px-3 !text-xs"
+                  >
+                    {!( !isPublic && downloading ) && <Download className="h-3.5 w-3.5" />}
+                    <span>PDF</span>
+                    {isPublic && <Lock className="h-3 w-3 opacity-60" />}
+                  </Button>
+
+                  <div ref={importMenuRef} className="relative">
                     <Button
                       variant="secondary"
                       size="sm"
-                      onClick={() => requireAccount("Sign up free or log in to unlock AI Resume Review & Market Score.")}
+                      loading={fillingProfile || importing || aiImporting}
+                      onClick={() => setImportMenuOpen((v) => !v)}
+                      aria-expanded={importMenuOpen}
+                      aria-label="More resume actions"
+                      className="!h-9 !px-2.5 !text-xs"
                     >
-                      <Sparkles className="h-3.5 w-3.5" /> AI Review <Lock className="h-3 w-3 opacity-60" />
+                      <span>Tools</span>
+                      <ChevronDown className={`h-3.5 w-3.5 transition-transform ${importMenuOpen ? "rotate-180" : ""}`} />
                     </Button>
-                    <Button variant="secondary" size="sm" onClick={downloadPdf}>
-                      <Download className="h-3.5 w-3.5" /> PDF <Lock className="h-3 w-3 opacity-60" />
-                    </Button>
-                    {dirty && (
-                      <Button variant="ghost" size="sm" onClick={discard}>
-                        <RotateCcw className="h-3.5 w-3.5" /> Discard
-                      </Button>
+                    {importMenuOpen && (
+                      <div
+                        role="menu"
+                        className="card absolute top-full right-0 z-30 mt-1.5 w-56 p-1.5 shadow-xl"
+                      >
+                        {isPublic ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setImportMenuOpen(false);
+                                requireAccount("Sign up free or log in to unlock AI Resume Review & Market Score.");
+                              }}
+                              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2"
+                            >
+                              <span className="flex items-center gap-2">
+                                <Sparkles className="h-3.5 w-3.5 text-muted" /> AI Review
+                              </span>
+                              <Lock className="h-3 w-3 text-muted" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResume(EMPTY_RESUME);
+                                writePublicDraft(EMPTY_RESUME, template, true);
+                                setDirty(true);
+                                setImportMenuOpen(false);
+                                toast("Cleared — start typing your own resume");
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2"
+                            >
+                              <Eraser className="h-3.5 w-3.5 text-muted" /> Start blank
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                update(SAMPLE_PUBLIC_RESUME);
+                                setImportMenuOpen(false);
+                                toast("Sample resume loaded");
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2"
+                            >
+                              <Sparkles className="h-3.5 w-3.5 text-muted" /> Load sample
+                            </button>
+                            {dirty && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setImportMenuOpen(false);
+                                  discard();
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-danger hover:bg-danger-soft/50"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" /> Discard changes
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            {onOpenScore && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setImportMenuOpen(false);
+                                  onOpenScore();
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2"
+                              >
+                                <Gauge className="h-3.5 w-3.5 text-muted" /> Check Resume Score
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={fillingProfile}
+                              onClick={() => {
+                                setImportMenuOpen(false);
+                                fillFromProfile();
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2 disabled:opacity-50"
+                            >
+                              <ClipboardList className="h-3.5 w-3.5 text-muted" /> Fill from profile
+                            </button>
+                            {hasUploaded && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={importing}
+                                  onClick={() => {
+                                    setImportMenuOpen(false);
+                                    importFromUploaded(false);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2 disabled:opacity-50"
+                                >
+                                  <RefreshCw className="h-3.5 w-3.5 text-muted" /> Re-import uploaded resume
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={aiImporting}
+                                  onClick={() => {
+                                    setImportMenuOpen(false);
+                                    importFromUploaded(true);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2 disabled:opacity-50"
+                                >
+                                  <Sparkles className="h-3.5 w-3.5 text-muted" /> AI Import (1 coin)
+                                </button>
+                              </>
+                            )}
+                            {dirty && (
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => {
+                                  setImportMenuOpen(false);
+                                  discard();
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-danger hover:bg-danger-soft/50 disabled:opacity-50"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" /> Discard changes
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
                     )}
-                    <Button variant="primary" size="sm" onClick={save}>
-                      <Save className="h-3.5 w-3.5" /> Save &amp; Export
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    {onOpenScore && (
-                      <Button variant="secondary" size="sm" onClick={onOpenScore}>
-                        <Gauge className="h-3.5 w-3.5" /> Check Score
+                  </div>
+                </div>
+              </div>
+
+              {/* Tablet & Desktop full inline toolbar */}
+              <div className="hidden flex-wrap items-center justify-between gap-3 sm:flex">
+                <div className="flex flex-wrap items-center gap-2">
+                  {isPublic ? (
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setResume(EMPTY_RESUME);
+                          writePublicDraft(EMPTY_RESUME, template, true);
+                          setDirty(true);
+                          toast("Cleared — start typing your own resume");
+                        }}
+                      >
+                        <Eraser className="h-3.5 w-3.5" /> Start blank
                       </Button>
-                    )}
-                    <Button variant="secondary" size="sm" loading={downloading} onClick={downloadPdf}>
-                      {!downloading && <Download className="h-3.5 w-3.5" />} Download PDF
-                    </Button>
-                    {dirty && (
-                      <Button variant="ghost" size="sm" onClick={discard} disabled={saving}>
-                        <RotateCcw className="h-3.5 w-3.5" /> Discard
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          update(SAMPLE_PUBLIC_RESUME);
+                          toast("Sample resume loaded");
+                        }}
+                      >
+                        <Sparkles className="h-3.5 w-3.5" /> Load sample
                       </Button>
-                    )}
-                    <Button variant="primary" size="sm" loading={saving} onClick={save}>
-                      {!saving && <Save className="h-3.5 w-3.5" />} {dirty ? "Save Resume" : "Saved"}
-                    </Button>
-                  </>
-                )}
+                    </>
+                  ) : (
+                    <>
+                      <Button variant="ghost" size="sm" loading={fillingProfile} onClick={fillFromProfile}>
+                        {!fillingProfile && <ClipboardList className="h-3.5 w-3.5" />} Fill from profile
+                      </Button>
+                      {hasUploaded && (
+                        <>
+                          <Button variant="ghost" size="sm" loading={importing} onClick={() => importFromUploaded(false)}>
+                            {!importing && <RefreshCw className="h-3.5 w-3.5" />} Re-import
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            loading={aiImporting}
+                            title="Use AI to parse messy multi-column PDFs cleanly (1 coin)"
+                            onClick={() => importFromUploaded(true)}
+                          >
+                            {!aiImporting && <Sparkles className="h-3.5 w-3.5" />} AI Import (1c)
+                          </Button>
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {health && (
+                    <button
+                      type="button"
+                      onClick={() => setOpenSection("extra")}
+                      className="focus-ring inline-flex items-center gap-2 rounded-xl border border-border bg-surface-2/60 px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-surface-2"
+                      title="View ATS readiness checklist"
+                    >
+                      <span>
+                        ATS {health.passed}/{health.total}
+                      </span>
+                      <span className="text-muted">· ~{health.estPages} pg</span>
+                    </button>
+                  )}
+                  {isPublic ? (
+                    <>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => requireAccount("Sign up free or log in to unlock AI Resume Review & Market Score.")}
+                      >
+                        <Sparkles className="h-3.5 w-3.5" /> AI Review <Lock className="h-3 w-3 opacity-60" />
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={downloadPdf}>
+                        <Download className="h-3.5 w-3.5" /> PDF <Lock className="h-3 w-3 opacity-60" />
+                      </Button>
+                      {dirty && (
+                        <Button variant="ghost" size="sm" onClick={discard}>
+                          <RotateCcw className="h-3.5 w-3.5" /> Discard
+                        </Button>
+                      )}
+                      <Button variant="primary" size="sm" onClick={save}>
+                        <Save className="h-3.5 w-3.5" /> Save &amp; Export
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      {onOpenScore && (
+                        <Button variant="secondary" size="sm" onClick={onOpenScore}>
+                          <Gauge className="h-3.5 w-3.5" /> Check Score
+                        </Button>
+                      )}
+                      <Button variant="secondary" size="sm" loading={downloading} onClick={downloadPdf}>
+                        {!downloading && <Download className="h-3.5 w-3.5" />} Download PDF
+                      </Button>
+                      {dirty && (
+                        <Button variant="ghost" size="sm" onClick={discard} disabled={saving}>
+                          <RotateCcw className="h-3.5 w-3.5" /> Discard
+                        </Button>
+                      )}
+                      <Button variant={dirty ? "primary" : "soft"} size="sm" loading={saving} onClick={save}>
+                        {!saving && (dirty ? <Save className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5 text-success" />)}
+                        <span>{dirty ? "Save Resume" : "Saved"}</span>
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -755,48 +960,72 @@ export function ResumeBuilder({
               intervalMs={2400}
             />
 
-            {/* Mobile step bar + Edit / Preview switch */}
-            <div className="space-y-3 @5xl:hidden">
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                {BUILDER_STEPS.map((st, idx) => {
-                  const active = st.id === openSection;
-                  const done = st.done(resume);
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => (setOpenSection(st.id), setMobilePane("edit"))}
-                      className={`focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${active
-                        ? "border-accent bg-accent text-[var(--accent-fg)]"
-                        : done
-                          ? "border-accent/35 bg-accent-soft/40 text-foreground"
-                          : "border-border bg-surface text-muted"
-                        }`}
-                    >
-                      <span>{idx + 1}.</span>
-                      <span>{st.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  variant={mobilePane === "edit" ? "primary" : "secondary"}
-                  size="sm"
-                  className="flex-1"
-                  onClick={() => setMobilePane("edit")}
-                >
-                  <Pencil className="h-3.5 w-3.5" /> Edit Step {stepIdx + 1}
-                </Button>
+            {/* Mobile multi-step wizard stepper + Preview toggle */}
+            <div className="rounded-xl border border-border bg-surface p-3 @5xl:hidden">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-muted">
+                    Step {stepIdx + 1} of {BUILDER_STEPS.length}
+                  </p>
+                  <p className="truncate text-sm font-semibold text-foreground">
+                    {mobilePane === "preview" ? "Live A4 Preview" : activeStep.label}
+                  </p>
+                </div>
                 <Button
                   variant={mobilePane === "preview" ? "primary" : "secondary"}
                   size="sm"
-                  className="flex-1"
-                  onClick={() => setMobilePane("preview")}
+                  onClick={() => setMobilePane((m) => (m === "edit" ? "preview" : "edit"))}
+                  className="!h-8 shrink-0 !px-3 !text-xs"
                 >
-                  <Eye className="h-3.5 w-3.5" /> Live A4 Preview
+                  {mobilePane === "preview" ? (
+                    <>
+                      <Pencil className="h-3.5 w-3.5" /> Back to Edit
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="h-3.5 w-3.5" /> Preview
+                    </>
+                  )}
                 </Button>
               </div>
+
+              {mobilePane === "edit" && (
+                <div className="relative mt-3 px-1">
+                  {/* Track line behind step nodes */}
+                  <div aria-hidden className="absolute top-3.5 right-4 left-4 h-0.5 bg-border">
+                    <div
+                      className="h-full bg-foreground transition-all duration-200"
+                      style={{ width: `${(stepIdx / Math.max(1, BUILDER_STEPS.length - 1)) * 100}%` }}
+                    />
+                  </div>
+                  <ol className="relative flex items-center justify-between">
+                    {BUILDER_STEPS.map((st, idx) => {
+                      const active = st.id === openSection;
+                      const done = st.done(resume);
+                      return (
+                        <li key={st.id} className="flex flex-col items-center">
+                          <button
+                            type="button"
+                            onClick={() => (setOpenSection(st.id), setMobilePane("edit"))}
+                            title={`${idx + 1}. ${st.label}`}
+                            aria-label={`Step ${idx + 1}: ${st.label}`}
+                            aria-current={active ? "step" : undefined}
+                            className={`focus-ring grid h-7 w-7 cursor-pointer place-items-center rounded-full border text-xs font-semibold tabular-nums transition ${
+                              active
+                                ? "border-foreground bg-foreground text-background ring-4 ring-foreground/15"
+                                : done
+                                  ? "border-foreground/50 bg-surface text-foreground"
+                                  : "border-border bg-surface text-muted"
+                            }`}
+                          >
+                            {done && !active ? <Check className="h-3.5 w-3.5" /> : idx + 1}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              )}
             </div>
 
             {/* 3-Column Guided Wizard: Stepper Rail (Left) + Active Step Form (Center) + Scaled A4 Preview (Right) */}
@@ -864,11 +1093,11 @@ export function ResumeBuilder({
               {/* Center Active Step Form */}
               <div className={`min-w-0 flex-col gap-3.5 @5xl:flex ${mobilePane === "preview" ? "hidden @5xl:flex" : "flex"}`}>
                 <div className="shrink-0">
-                  <p className="text-xs font-semibold tracking-wide text-accent uppercase">
+                  <p className="hidden text-xs font-semibold tracking-wide text-accent uppercase @5xl:block">
                     Step {stepIdx + 1} · {activeStep.label}
                   </p>
-                  <h2 className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl">{activeStep.heading}</h2>
-                  <p className="mt-0.5 text-sm text-muted">{activeStep.subtitle}</p>
+                  <h2 className="text-lg font-semibold tracking-tight sm:text-2xl @5xl:mt-1">{activeStep.heading}</h2>
+                  <p className="mt-0.5 text-xs text-muted sm:text-sm">{activeStep.subtitle}</p>
                 </div>
 
                 <Card className="space-y-4">
@@ -1307,8 +1536,8 @@ export function ResumeBuilder({
                                 <span
                                   key={item.id}
                                   className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium ${item.ok
-                                    ? "bg-foreground text-background"
-                                    : "border border-dashed border-foreground text-foreground"
+                                    ? "bg-success-soft text-success"
+                                    : "bg-danger-soft text-danger"
                                     }`}
                                 >
                                   {item.ok ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
@@ -1493,7 +1722,7 @@ export function ResumeBuilder({
             {zoomOpen && (
               <Portal>
               <div
-                className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2.5 backdrop-blur-xs sm:p-4"
                 role="dialog"
                 aria-modal="true"
                 aria-label="Full-size A4 resume preview"
@@ -1503,50 +1732,60 @@ export function ResumeBuilder({
                   className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold">
+                  <div className="shrink-0 space-y-2.5 border-b border-border px-3.5 py-3 sm:px-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate text-sm font-semibold">
                         {previewHasContent ? "Full-size A4 preview" : "Sample preview (edit Step 1 to replace)"}
                       </span>
-                      <div className="flex gap-1">
-                        {RESUME_TEMPLATES.map((t) => (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => selectTemplate(t.id)}
-                            className={`rounded-lg px-2.5 py-1 text-xs font-medium ${template === t.id ? "bg-accent text-[var(--accent-fg)]" : "bg-surface-2 text-muted hover:text-foreground"
-                              }`}
-                          >
-                            {t.name}
-                          </button>
-                        ))}
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => openPreviewInNewTab(previewResume, template, !previewHasContent)}
+                          className="!px-2.5"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">New tab</span>
+                        </Button>
+                        <Button size="sm" variant="primary" loading={downloading} onClick={downloadPdf}>
+                          <Download className="h-3.5 w-3.5" />
+                          <span className="sm:hidden">PDF</span>
+                          <span className="hidden sm:inline">{isPublic ? "Download PDF" : "Save & Download PDF"}</span>
+                        </Button>
+                        <button
+                          type="button"
+                          onClick={() => setZoomOpen(false)}
+                          aria-label="Close preview"
+                          className="focus-ring flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-foreground"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => openPreviewInNewTab(previewResume, template, !previewHasContent)}
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" /> New tab
-                      </Button>
-                      <Button size="sm" variant="primary" loading={downloading} onClick={downloadPdf}>
-                        <Download className="h-3.5 w-3.5" /> {isPublic ? "Download PDF" : "Save & Download PDF"}
-                      </Button>
-                      <button
-                        type="button"
-                        onClick={() => setZoomOpen(false)}
-                        aria-label="Close preview"
-                        className="focus-ring rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
+                    <div className="flex flex-wrap gap-1.5">
+                      {RESUME_TEMPLATES.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => selectTemplate(t.id)}
+                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                            template === t.id
+                              ? "bg-accent text-[var(--accent-fg)]"
+                              : "bg-surface-2 text-muted hover:text-foreground"
+                          }`}
+                        >
+                          {t.name}
+                        </button>
+                      ))}
                     </div>
                   </div>
-                  <div className="overflow-auto bg-surface-2/80 p-4 sm:p-6">
-                    <div className="mx-auto max-w-[210mm] overflow-hidden rounded-sm bg-white shadow-xl">
-                      <ResumeDocument resume={previewResume} template={template} />
-                    </div>
+                  <div className="min-h-0 flex-1 overflow-y-auto bg-neutral-200/80 p-2.5 sm:p-6 dark:bg-neutral-800">
+                    <ScaledA4Preview
+                      resume={previewResume}
+                      template={template}
+                      dimmed={!previewHasContent}
+                      className="mx-auto w-full max-w-[794px]"
+                    />
                   </div>
                 </div>
               </div>

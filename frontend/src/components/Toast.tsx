@@ -18,6 +18,8 @@ interface Toast {
   title?: string;
   report?: boolean;
   action?: { label: string; href: string };
+  /** how long it stays (paused while hovered or focused) */
+  durationMs?: number;
 }
 
 export const ERROR_POPUP_EVENT = "applyalter:error";
@@ -264,9 +266,9 @@ export function useToast() {
 }
 
 const TOAST_ICONS = {
-  success: <CheckCircle2 className="mt-px h-4 w-4 shrink-0 text-accent" />,
-  info: <Info className="mt-px h-4 w-4 shrink-0 text-accent" />,
-  error: <XCircle className="mt-px h-4 w-4 shrink-0 text-red-500" />,
+  success: <CheckCircle2 className="mt-px h-4 w-4 shrink-0 text-success" />,
+  info: <Info className="mt-px h-4 w-4 shrink-0 text-info" />,
+  error: <XCircle className="mt-px h-4 w-4 shrink-0 text-danger" />,
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -277,10 +279,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback(
     ({ message, tone = "success", action, durationMs = 3500 }: ToastEventDetail) => {
       const id = Date.now() + Math.random();
-      setToasts((t) => [...t, { id, tone, message, action }]);
-      setTimeout(() => dismiss(id), durationMs);
+      setToasts((t) => [...t, { id, tone, message, action, durationMs }]);
     },
-    [dismiss],
+    [],
   );
 
   const showError = useCallback(
@@ -288,10 +289,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const id = Date.now() + Math.random();
       const report = isOurProblem(message);
       // at most 3 errors on screen; a report button needs time to be clicked
-      setToasts((t) => [...t.filter((x) => x.tone !== "error").concat(t.filter((x) => x.tone === "error").slice(-2)), { id, tone: "error", message, title, report }]);
-      setTimeout(() => dismiss(id), report ? 12000 : 6000);
+      setToasts((t) => [
+        ...t.filter((x) => x.tone !== "error").concat(t.filter((x) => x.tone === "error").slice(-2)),
+        { id, tone: "error", message, title, report, durationMs: report ? 12000 : 6000 },
+      ]);
     },
-    [dismiss],
+    [],
   );
 
   useEffect(() => {
@@ -341,38 +344,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div className="pointer-events-none fixed right-4 bottom-20 left-4 z-[1100] flex flex-col items-end gap-2 sm:left-auto lg:bottom-4" aria-live="polite">
         <BackgroundTasks />
         {toasts.map((t) => (
-          <div
-            key={t.id}
-            role={t.tone === "error" ? "alert" : "status"}
-            className={`toast-in card pointer-events-auto flex w-full max-w-sm items-start gap-3 px-4 py-3 text-sm sm:w-auto sm:min-w-72 ${
-              t.tone === "error" ? "border-red-500/40" : ""
-            }`}
-            style={{ boxShadow: "var(--shadow-lg)" }}
-          >
-            {TOAST_ICONS[t.tone]}
-            <div className="min-w-0 flex-1">
-              {t.title && <p className="font-semibold">{t.title}</p>}
-              <p className={t.title ? "mt-0.5 text-muted" : ""}>{t.message}</p>
-              {t.report && <ReportProblem message={t.message} compact />}
-            </div>
-            {t.action && (
-              <Link
-                href={t.action.href}
-                onClick={() => dismiss(t.id)}
-                className="focus-ring shrink-0 rounded-lg border border-border px-2.5 py-1 text-xs font-semibold hover:border-foreground"
-              >
-                {t.action.label}
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={() => dismiss(t.id)}
-              aria-label="Dismiss"
-              className="focus-ring shrink-0 rounded-md p-0.5 text-muted hover:text-foreground"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          <ToastItem key={t.id} t={t} onDismiss={() => dismiss(t.id)} />
         ))}
       </div>
     </ToastContext.Provider>
@@ -401,6 +373,47 @@ function BackgroundTasks() {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/* One toast. Its timer is the CSS animation of the thin bar along the bottom: it pauses while the pointer is on the
+   toast or focus is inside it (reading it, pressing Report), and the toast closes when the bar runs out. */
+function ToastItem({ t, onDismiss }: { t: Toast; onDismiss: () => void }) {
+  return (
+    <div
+      role={t.tone === "error" ? "alert" : "status"}
+      className={`toast-in card group pointer-events-auto relative flex w-full max-w-sm items-start gap-3 overflow-hidden px-4 py-3 text-sm sm:w-auto sm:min-w-72 ${
+        t.tone === "error" ? "border-danger/40" : ""
+      }`}
+      style={{ boxShadow: "var(--shadow-lg)" }}
+    >
+      {TOAST_ICONS[t.tone]}
+      <div className="min-w-0 flex-1">
+        {t.title && <p className="font-semibold">{t.title}</p>}
+        <p className={t.title ? "mt-0.5 text-muted" : ""}>{t.message}</p>
+        {t.report && <ReportProblem message={t.message} compact />}
+      </div>
+      {t.action && (
+        <Link
+          href={t.action.href}
+          onClick={onDismiss}
+          className="focus-ring shrink-0 rounded-lg border border-border px-2.5 py-1 text-xs font-semibold hover:border-foreground"
+        >
+          {t.action.label}
+        </Link>
+      )}
+      <button type="button" onClick={onDismiss} aria-label="Dismiss" className="focus-ring shrink-0 rounded-md p-0.5 text-muted hover:text-foreground">
+        <X className="h-3.5 w-3.5" />
+      </button>
+      <span
+        aria-hidden
+        onAnimationEnd={onDismiss}
+        className={`toast-timer absolute bottom-0 left-0 h-0.5 w-full origin-left group-focus-within:[animation-play-state:paused] group-hover:[animation-play-state:paused] ${
+          t.tone === "error" ? "bg-danger/60" : t.tone === "success" ? "bg-success/60" : "bg-foreground/30"
+        }`}
+        style={{ animationDuration: `${t.durationMs ?? 3500}ms` }}
+      />
     </div>
   );
 }

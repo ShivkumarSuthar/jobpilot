@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 from . import account, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_public, runs, scheduler, security, seo_routes, trust
 from .account import AccountError
 from .config import ConfigError, search_ready
-from .deps import COOKIE, current_user, get_conn
+from .deps import COOKIE, admin_cost_fields, current_user, get_conn
 from .llm import LLMError, verify_api_key  # noqa: F401  (admin_api validates platform keys through api.*)
 from .providers import BUDGET_MSG, choose, gemini_models, make_ai, no_key_message, over_budget  # noqa: F401
 from .dedupe import Seen
@@ -970,7 +970,7 @@ def review_resume_ai(uid: int = Depends(current_user), conn=Depends(get_conn)):
         db.record_usage(conn, uid, _counted("resume_review", ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
         if not ok:
             coins.refund(conn, charge)
-    return {"review": review, "cost_summary": ai.llm.cost.summary()}
+    return {"review": review, **admin_cost_fields(conn, uid, ai.llm)}
 
 
 @app.get("/api/social/post")
@@ -1020,7 +1020,7 @@ def generate_social_post_ai(body: SocialBrief | None = None, uid: int = Depends(
         db.record_usage(conn, uid, _counted("social_post", ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
         if not ok:
             coins.refund(conn, charge)
-    return {**posts, "cost_summary": ai.llm.cost.summary()}
+    return {**posts, **admin_cost_fields(conn, uid, ai.llm)}
 
 
 # ---------------------------------------------------------------- job-alert emails (Naukri, LinkedIn, Indeed...)
@@ -1367,7 +1367,7 @@ def generate_kit(job_id: int, uid: int = Depends(current_user), conn=Depends(get
     db.save_kit(conn, uid, job_id, kit)
     if row["status"] == "new":
         db.set_status(conn, uid, job_id, "shortlisted")
-    return {"kit": kit, "cost_usd": round(llm.cost.usd, 4), "cost_summary": llm.cost.summary()}
+    return {"kit": kit, **admin_cost_fields(conn, uid, llm)}
 
 
 def _create_doc(conn, uid: int, job_id: int, kind: str, write):
@@ -1399,7 +1399,7 @@ def _create_doc(conn, uid: int, job_id: int, kind: str, write):
             coins.refund(conn, charge)
     if row["status"] == "new":
         db.set_status(conn, uid, job_id, "shortlisted")
-    return doc, {"cost_usd": round(ai.llm.cost.usd, 4), "cost_summary": ai.llm.cost.summary()}
+    return doc, admin_cost_fields(conn, uid, ai.llm)
 
 
 def _own_job(conn, uid: int, job_id: int) -> None:
@@ -1705,7 +1705,7 @@ def mock_interview_step(job_id: int, body: MockInterviewBody, uid: int = Depends
         if res.get("final_report"):
             existing["final_report"] = res.get("final_report")
     db.save_job_doc(conn, uid, job_id, "mock_history", sessions)
-    return {**res, "session_id": sid, "mock_history": sessions, "cost_summary": ai.llm.cost.summary()}
+    return {**res, "session_id": sid, "mock_history": sessions, **admin_cost_fields(conn, uid, ai.llm)}
 
 
 # ================================================================== account data (privacy)
@@ -1728,20 +1728,43 @@ def update_profile(body: ProfileBody, uid: int = Depends(current_user), conn=Dep
 
 
 class PasswordBody(BaseModel):
-    current_password: str = Field(max_length=200)
+    # one of the two: the current password, or the 6-digit code from /api/account/password/code
+    current_password: str | None = Field(default=None, max_length=200)
+    code: str | None = Field(default=None, max_length=12)
     new_password: str = Field(max_length=200)
+
+
+@app.post("/api/account/password/code")
+def send_password_code(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Email me a code to change my password without the current one (3 an hour, like other auth emails)."""
+    if not mailer.auth_configured():
+        raise HTTPException(503, "Email isn't set up on this server, so no code can be sent. "
+                                 "Change it with your current password, or contact us.")
+    key = f"pwcode-send:{uid}"
+    EMAIL_LIMITER.check(key)
+    EMAIL_LIMITER.fail(key)
+    try:
+        email = account.send_password_code(conn, uid)
+    except AccountError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"ok": True, "email": email, "minutes": account.PASSWORD_CODE_MINUTES}
 
 
 @app.post("/api/account/password")
 def change_password(body: PasswordBody, request: Request, response: Response, uid: int = Depends(current_user),
                     conn=Depends(get_conn)):
-    """Change my password (needs the current one; rate limited like login). Other devices are logged out."""
-    key = f"pw:{uid}:{_client(request)}"
+    """Change my password with the current one or an emailed code (wrong tries rate limited like login).
+    Other devices are logged out."""
+    # per account, not per address: a code is only 6 digits, so guesses from many addresses must count together
+    key = f"pw:{uid}" if body.code else f"pw:{uid}:{_client(request)}"
     LIMITER.check(key)
     try:
-        account.change_password(conn, uid, body.current_password, body.new_password)
+        if body.code:
+            account.change_password_with_code(conn, uid, body.code, body.new_password)
+        else:
+            account.change_password(conn, uid, body.current_password or "", body.new_password)
     except AccountError as e:
-        if "current password" in str(e):
+        if "current password" in str(e) or "code" in str(e):
             LIMITER.fail(key)
         raise HTTPException(400, str(e)) from e
     LIMITER.reset(key)
@@ -2059,7 +2082,7 @@ def _run_builder_ai(conn, uid: int, kind: str, fn):
         db.record_usage(conn, uid, _counted(kind, ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
         if not ok:
             coins.refund(conn, charge)
-    return result, ai.llm.cost.summary()
+    return result, admin_cost_fields(conn, uid, ai.llm).get("cost_summary")
 
 
 class BulletAiBody(BaseModel):

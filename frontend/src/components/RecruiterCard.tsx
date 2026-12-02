@@ -219,7 +219,7 @@ export function RecruiterCard({ job }: { job: Job }) {
                   key={k}
                   onClick={() => setTab(k)}
                   className={`focus-ring rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                    tab === k ? "bg-foreground text-background" : "text-muted hover:bg-surface-2 hover:text-foreground"
+                    tab === k ? "bg-surface-2 font-semibold text-foreground" : "text-muted hover:bg-surface-2 hover:text-foreground"
                   }`}
                 >
                   {label}

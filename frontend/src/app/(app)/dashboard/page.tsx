@@ -1,13 +1,13 @@
 "use client";
 
-import { ArrowRight, Briefcase, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Inbox, Send, Sparkles, Target } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { JobCard } from "@/components/JobCard";
+import { JobCard, JobList } from "@/components/JobCard";
 import { JobDrawer } from "@/components/JobDrawer";
 import { QuickSetup } from "@/components/QuickSetup";
 import { RunPanel } from "@/components/RunPanel";
-import { ErrorBox, JobCardSkeleton, SectionTitle, Skeleton } from "@/components/ui";
+import { ErrorBox, Skeleton, StatTile } from "@/components/ui";
 import { api } from "@/lib/api";
 import { isFresh, isNewToday } from "@/lib/freshness";
 import type { AppConfig, Job, Stats } from "@/lib/types";
@@ -107,12 +107,17 @@ export default function DashboardPage() {
     [previewId, previewList],
   );
 
+  const goal = config?.profile.weekly_goal || DEFAULT_WEEKLY_GOAL;
+
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-        {greeting()}
-        {name ? `, ${name}` : ""}
-      </h1>
+      <header>
+        <p className="text-[13px] font-medium text-muted">{todayLabel()}</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-[28px]">
+          {greeting()}
+          {name ? `, ${name}` : ""}
+        </h1>
+      </header>
 
       <ErrorBox message={error} />
 
@@ -120,100 +125,123 @@ export default function DashboardPage() {
         <DashboardSkeleton />
       ) : (
         <>
-          {needsOnboarding && config && <SafeSection name="Quick setup"><QuickSetup stats={stats} config={config} onDone={load} /></SafeSection>}
+          {needsOnboarding && config && (
+            <SafeSection name="Quick setup">
+              <QuickSetup stats={stats} config={config} onDone={load} />
+            </SafeSection>
+          )}
+
+          {/* new users: the search is the first thing to set up, so it leads; afterwards it lives in the side column */}
+          {!showInsights && (
+            <SafeSection name="Job search">
+              <RunPanel onFinished={load} aiReady={!!stats?.ai_key_set} config={config} onConfigSaved={load} />
+            </SafeSection>
+          )}
 
           {showInsights && (
-            <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
-              <SafeSection name="Next steps">
-                <NextSteps
-                  today={today}
-                  matches={matches ?? []}
-                  minScore={minScore}
-                  followUps={followUps}
-                  rates={stats?.coins && !stats.coins.admin ? stats.coins.rates : null}
+            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-border bg-border shadow-[var(--shadow)] lg:grid-cols-4">
+              <TileLink href="/jobs?today=1">
+                <StatTile
+                  label="New today"
+                  icon={<Sparkles className="h-4 w-4" />}
+                  value={todayJobs?.length ?? 0}
+                  hint={todayJobs?.length ? "Found by this morning's search" : "Nothing new yet"}
                 />
-              </SafeSection>
-              <WeekCard
-                applied={appliedThisWeek}
-                goal={config?.profile.weekly_goal || DEFAULT_WEEKLY_GOAL}
-                onGoal={async (n) => {
-                  const fresh = await api.config();
-                  setConfig(await api.saveConfig({ ...fresh, profile: { ...fresh.profile, weekly_goal: n } }));
-                }}
-              />
+              </TileLink>
+              <TileLink href="/jobs">
+                <StatTile
+                  label="To review"
+                  icon={<Inbox className="h-4 w-4" />}
+                  value={matches?.length ?? 0}
+                  hint="Good fits you haven't decided on"
+                />
+              </TileLink>
+              <TileLink href="/tracker">
+                <StatTile
+                  label="Follow-ups due"
+                  icon={<Send className="h-4 w-4" />}
+                  value={followUps}
+                  hint={followUps ? "No reply for a week" : "All caught up"}
+                />
+              </TileLink>
+              <div className="bg-surface p-4 sm:p-5">
+                <WeekTile
+                  applied={appliedThisWeek}
+                  goal={goal}
+                  onGoal={async (n) => {
+                    const fresh = await api.config();
+                    setConfig(await api.saveConfig({ ...fresh, profile: { ...fresh.profile, weekly_goal: n } }));
+                  }}
+                />
+              </div>
             </div>
           )}
 
-          <SafeSection name="Job search">
-            <RunPanel onFinished={load} aiReady={!!stats?.ai_key_set} config={config} onConfigSaved={load} />
-          </SafeSection>
-
           {showInsights && (
-            <section>
-              <SectionTitle
-                icon={<Sparkles className="h-4 w-4" />}
-                aside={
-                  (todayJobs?.length ?? 0) > SHOW_TODAY ? (
-                    <Link href="/jobs?today=1" className="inline-flex items-center gap-1 text-sm font-medium hover:underline">
-                      See all {todayJobs?.length} <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
-                  ) : undefined
-                }
-              >
-                Today&apos;s jobs
-                {todayJobs && todayJobs.length > 0 && (
-                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold tabular-nums">{todayJobs.length} new</span>
-                )}
-              </SectionTitle>
-              {todayJobs === null ? (
-                <JobCardSkeleton />
-              ) : todayJobs.length === 0 ? (
-                <p className="card px-5 py-4 text-sm text-muted">
-                  No new jobs yet today. Your search runs every morning, or press <b className="text-foreground">Find jobs now</b> above.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {todayShown.map((j) => (
-                    <JobCard key={j.id} job={j} compact onPreview={(item) => setPreviewId(item.id)} onChange={onJobChange} />
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
+            <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+              {/* phones: what to do next comes before the lists */}
+              <aside className="order-first space-y-4 lg:sticky lg:top-8 lg:order-none lg:col-start-2 lg:row-start-1">
+                <SafeSection name="Next steps">
+                  <NextSteps
+                    today={today}
+                    matches={matches ?? []}
+                    minScore={minScore}
+                    followUps={followUps}
+                    rates={stats?.coins && !stats.coins.admin ? stats.coins.rates : null}
+                  />
+                </SafeSection>
+                <SafeSection name="Job search">
+                  <RunPanel onFinished={load} aiReady={!!stats?.ai_key_set} config={config} onConfigSaved={load} />
+                </SafeSection>
+              </aside>
 
-          {showInsights && (
-            <section>
-              <SectionTitle
-                icon={<Briefcase className="h-4 w-4" />}
-                aside={
-                  <Link href="/jobs" className="inline-flex items-center gap-1 text-sm font-medium hover:underline">
-                    All jobs <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
-                }
-              >
-                Top matches
-              </SectionTitle>
-              <div className="space-y-2.5">
-                {matches === null ? (
-                  <>
-                    <JobCardSkeleton />
-                    <JobCardSkeleton />
-                  </>
-                ) : shown.length === 0 ? (
-                  <p className="card px-5 py-4 text-sm text-muted">
-                    {(stats?.total_jobs ?? 0) === 0 ? (
-                      <>Press <b className="text-foreground">Find jobs now</b> to search job boards for your roles. It&apos;s free.</>
-                    ) : (
-                      <>Nothing else waiting for review. Today&apos;s jobs are above.</>
-                    )}
-                  </p>
-                ) : (
-                  shown.map((j) => (
-                    <JobCard key={j.id} job={j} compact onPreview={(item) => setPreviewId(item.id)} onChange={onJobChange} />
-                  ))
-                )}
+              <div className="min-w-0 space-y-8 lg:col-start-1 lg:row-start-1">
+                <section>
+                  <ListHeader
+                    title="Today's jobs"
+                    count={todayJobs?.length || 0}
+                    link={(todayJobs?.length ?? 0) > SHOW_TODAY ? { href: "/jobs?today=1", label: `See all ${todayJobs?.length}` } : undefined}
+                  />
+                  {todayJobs === null ? (
+                    <RowsSkeleton rows={3} />
+                  ) : todayJobs.length === 0 ? (
+                    <EmptyLine>
+                      No new jobs yet today. Your search runs every morning, or press{" "}
+                      <b className="font-semibold text-foreground">Find jobs now</b>.
+                    </EmptyLine>
+                  ) : (
+                    <JobList>
+                      {todayShown.map((j) => (
+                        <JobCard key={j.id} job={j} compact onPreview={(item) => setPreviewId(item.id)} onChange={onJobChange} />
+                      ))}
+                    </JobList>
+                  )}
+                </section>
+
+                <section>
+                  <ListHeader title="Top matches" link={{ href: "/jobs", label: "All jobs" }} />
+                  {matches === null ? (
+                    <RowsSkeleton rows={3} />
+                  ) : shown.length === 0 ? (
+                    <EmptyLine>
+                      {(stats?.total_jobs ?? 0) === 0 ? (
+                        <>
+                          Press <b className="font-semibold text-foreground">Find jobs now</b> to search job boards for your roles. It&apos;s free.
+                        </>
+                      ) : (
+                        <>Nothing else waiting for review. Today&apos;s jobs are above.</>
+                      )}
+                    </EmptyLine>
+                  ) : (
+                    <JobList>
+                      {shown.map((j) => (
+                        <JobCard key={j.id} job={j} compact onPreview={(item) => setPreviewId(item.id)} onChange={onJobChange} />
+                      ))}
+                    </JobList>
+                  )}
+                </section>
               </div>
-            </section>
+            </div>
           )}
         </>
       )}
@@ -221,6 +249,8 @@ export default function DashboardPage() {
       <SafeSection name="Job details">
         <JobDrawer
           jobId={previewId}
+          position={previewIdx >= 0 ? previewIdx + 1 : undefined}
+          total={previewList.length}
           hasPrev={previewIdx > 0}
           hasNext={previewIdx >= 0 && previewIdx < previewList.length - 1}
           onPrev={() => previewIdx > 0 && setPreviewId(previewList[previewIdx - 1].id)}
@@ -233,17 +263,73 @@ export default function DashboardPage() {
   );
 }
 
+function todayLabel() {
+  return new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
+}
+
+function TileLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <Link href={href} className="focus-ring block bg-surface p-4 transition-colors hover:bg-surface-2/60 sm:p-5">
+      {children}
+    </Link>
+  );
+}
+
+function ListHeader({ title, count, link }: { title: string; count?: number; link?: { href: string; label: string } }) {
+  return (
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+        {title}
+        {!!count && (
+          <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-semibold text-muted tabular-nums">{count}</span>
+        )}
+      </h2>
+      {link && (
+        <Link href={link.href} className="inline-flex items-center gap-1 text-[13px] font-medium text-muted transition hover:text-foreground">
+          {link.label} <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+      )}
+    </div>
+  );
+}
+
+function EmptyLine({ children }: { children: ReactNode }) {
+  return <p className="card border-dashed px-5 py-6 text-center text-sm text-muted shadow-none">{children}</p>;
+}
+
+function RowsSkeleton({ rows }: { rows: number }) {
+  return (
+    <div className="card divide-y divide-border overflow-hidden" aria-busy="true" aria-label="Loading">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-3 px-5 py-4">
+          <Skeleton className="h-10 w-10 shrink-0 !rounded-xl" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-4 w-1/2" />
+            <Skeleton className="h-3 w-1/3" />
+          </div>
+          <Skeleton className="hidden h-10 w-10 !rounded-full sm:block" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function DashboardSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-label="Loading">
-      <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
-        <Skeleton className="h-40 !rounded-2xl" />
-        <Skeleton className="h-40 !rounded-2xl" />
+      <Skeleton className="h-[76px] !rounded-2xl" />
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-border bg-border lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="space-y-3 bg-surface p-5">
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-7 w-12" />
+            <Skeleton className="h-3 w-28" />
+          </div>
+        ))}
       </div>
-      <Skeleton className="h-20 !rounded-2xl" />
-      <div className="space-y-4">
-        <JobCardSkeleton />
-        <JobCardSkeleton />
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <RowsSkeleton rows={4} />
+        <Skeleton className="h-56 !rounded-2xl" />
       </div>
     </div>
   );
@@ -312,28 +398,32 @@ function NextSteps({
     });
 
   return (
-    <section className="card p-5">
-      <h2 className="text-[15px] font-semibold">Your next steps</h2>
+    <section className="card overflow-hidden">
+      <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+        <h2 className="text-[15px] font-semibold tracking-tight">Next steps</h2>
+        {steps.length > 0 && <span className="text-xs font-medium text-muted tabular-nums">{Math.min(4, steps.length)} to do</span>}
+      </div>
       {steps.length === 0 ? (
-        <p className="mt-2 text-sm text-muted">
-          You&apos;re up to date. New jobs arrive every morning; open one below to tailor your resume and apply.
-        </p>
+        <div className="flex flex-col items-center px-5 py-8 text-center">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-success-soft text-success">
+            <Check className="h-5 w-5" />
+          </span>
+          <p className="mt-3 text-sm font-semibold">You&apos;re all caught up</p>
+          <p className="mt-1 text-[13px] text-muted">New jobs arrive every morning.</p>
+        </div>
       ) : (
-        <ol className="mt-3 space-y-2">
+        <ol className="divide-y divide-border">
           {steps.slice(0, 4).map((st, i) => (
             <li key={i}>
-              <Link
-                href={st.href}
-                className="group flex items-center gap-3 rounded-xl border border-border px-3 py-2.5 transition hover:border-foreground/50"
-              >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-semibold text-background">
+              <Link href={st.href} className="group flex items-start gap-3 px-5 py-3.5 transition-colors hover:bg-surface-2/60">
+                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-2 text-[11px] font-semibold text-muted tabular-nums group-hover:bg-foreground group-hover:text-background">
                   {i + 1}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm">{st.text}</span>
-                  <span className="block text-xs text-muted">{st.meta}</span>
+                  <span className="block text-[13.5px] leading-snug">{st.text}</span>
+                  <span className="mt-1 block text-xs text-muted">{st.meta}</span>
                 </span>
-                <ArrowRight className="h-4 w-4 shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-foreground" />
+                <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-muted/60 transition group-hover:translate-x-0.5 group-hover:text-foreground" />
               </Link>
             </li>
           ))}
@@ -344,7 +434,7 @@ function NextSteps({
 }
 
 /* This week's applications against the user's weekly goal (changeable here). */
-function WeekCard({ applied, goal, onGoal }: { applied: number; goal: number; onGoal: (n: number) => Promise<void> }) {
+function WeekTile({ applied, goal, onGoal }: { applied: number; goal: number; onGoal: (n: number) => Promise<void> }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(String(goal));
   const [saving, setSaving] = useState(false);
@@ -360,46 +450,62 @@ function WeekCard({ applied, goal, onGoal }: { applied: number; goal: number; on
       setSaving(false);
     }
   }
-  return (
-    <div className="card p-5">
-      <div className="flex items-center justify-between">
-        <h2 className="text-[15px] font-semibold">This week</h2>
-        {!editing && (
-          <button type="button" onClick={() => (setValue(String(goal)), setEditing(true))} className="text-xs text-muted underline hover:text-foreground">
-            Change goal
-          </button>
-        )}
-      </div>
-      {editing ? (
-        <div className="mt-3 flex items-center gap-2">
+  if (editing)
+    return (
+      <div>
+        <p className="text-[13px] font-medium text-muted">Weekly goal</p>
+        <div className="mt-2 flex items-center gap-2">
           <input
             type="number"
             min={1}
             max={100}
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && save()}
-            className="focus-ring h-9 w-20 rounded-xl border border-border bg-background px-3 text-sm tabular-nums"
+            onKeyDown={(e) => (e.key === "Enter" ? save() : e.key === "Escape" && setEditing(false))}
+            className="focus-ring h-9 w-16 rounded-lg border border-border bg-background px-2.5 text-sm tabular-nums"
             aria-label="Applications a week"
             autoFocus
           />
-          <span className="text-sm text-muted">applications a week</span>
-          <button type="button" onClick={save} disabled={saving} className="ml-auto text-sm font-medium underline">
+          <span className="text-xs text-muted">a week</span>
+        </div>
+        <div className="mt-2 flex gap-3 text-xs font-medium">
+          <button type="button" onClick={save} disabled={saving} className="text-foreground underline">
             {saving ? "Saving..." : "Save"}
           </button>
+          <button type="button" onClick={() => setEditing(false)} className="text-muted hover:text-foreground">
+            Cancel
+          </button>
         </div>
-      ) : (
-        <p className="mt-3 flex items-baseline gap-1.5">
-          <span className="text-3xl font-semibold tabular-nums">{applied}</span>
-          <span className="text-sm text-muted">of {goal} applications</span>
-        </p>
-      )}
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface-2">
-        <div className="h-full rounded-full bg-foreground transition-all" style={{ width: `${pct}%` }} />
       </div>
-      <p className="mt-2 text-xs text-muted">
-        {applied >= goal ? "Goal reached. Keep the follow-ups going." : `${goal - applied} more to reach your goal.`}
-      </p>
-    </div>
+    );
+  return (
+    <StatTile
+      label="Applied this week"
+      icon={
+        <button
+          type="button"
+          onClick={() => (setValue(String(goal)), setEditing(true))}
+          className="focus-ring -m-1 rounded p-1 text-muted/70 hover:text-foreground"
+          title="Change weekly goal"
+          aria-label="Change weekly goal"
+        >
+          <Target className="h-4 w-4" />
+        </button>
+      }
+      value={
+        <>
+          {applied}
+          <span className="text-base font-medium text-muted"> / {goal}</span>
+        </>
+      }
+    >
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-2">
+        <div
+          className={`h-full rounded-full transition-all ${applied >= goal ? "bg-success" : "bg-foreground"}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <p className="mt-2 text-xs text-muted">{applied >= goal ? "Goal reached" : `${goal - applied} more to reach your goal`}</p>
+    </StatTile>
   );
 }

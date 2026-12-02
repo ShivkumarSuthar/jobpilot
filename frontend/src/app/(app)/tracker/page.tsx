@@ -107,16 +107,19 @@ export default function TrackerPage() {
 
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 sm:space-y-6">
       <PageHeader
         title="Application tracker"
         subtitle="Where every application stands, and what to do next on each."
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             {listItems.length > 0 && (
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="sm"
+                title="Export CSV"
+                aria-label="Export CSV"
+                className="w-10 !px-0 sm:w-auto sm:!px-3"
                 onClick={() =>
                   downloadCsv(
                     "applyalter-applications.csv",
@@ -134,11 +137,12 @@ export default function TrackerPage() {
                   )
                 }
               >
-                <Download className="h-3.5 w-3.5" /> Export CSV
+                <Download className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                <span className="hidden sm:inline">Export CSV</span>
               </Button>
             )}
             <Button variant="primary" size="sm" onClick={() => setAdding(true)}>
-              <Plus className="h-4 w-4" /> Add application
+              <Plus className="h-4 w-4" /> Add<span className="hidden sm:inline"> application</span>
             </Button>
           </div>
         }
@@ -154,14 +158,14 @@ export default function TrackerPage() {
       <ErrorBox message={error} />
       <FollowUps refreshKey={refresh} onSent={() => setRefresh((n) => n + 1)} />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative min-w-0 flex-1 basis-full sm:max-w-xs sm:basis-auto">
+      <div className="flex items-center justify-between gap-2 sm:gap-3">
+        <div className="relative min-w-0 flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter company or role..."
-            className="focus-ring h-10 w-full rounded-xl border border-border bg-surface pr-8 pl-9 text-sm sm:h-9"
+            placeholder="Search company or role"
+            className="focus-ring h-10 w-full rounded-xl border border-border bg-surface pr-8 pl-9 text-sm placeholder:text-muted/70 sm:h-9"
           />
           {query && (
             <button
@@ -174,25 +178,27 @@ export default function TrackerPage() {
             </button>
           )}
         </div>
-        <div className="flex items-center rounded-xl border border-border bg-surface p-1 text-xs font-medium">
-          <button
-            type="button"
-            onClick={() => setView("board")}
-            className={`flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-              view === "board" ? "bg-foreground text-background" : "text-muted hover:text-foreground"
-            }`}
-          >
-            <Columns3 className="h-3.5 w-3.5" /> Board
-          </button>
-          <button
-            type="button"
-            onClick={() => setView("list")}
-            className={`flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-              view === "list" ? "bg-foreground text-background" : "text-muted hover:text-foreground"
-            }`}
-          >
-            <List className="h-3.5 w-3.5" /> List
-          </button>
+        <div className="flex h-10 shrink-0 items-center rounded-xl bg-surface-2 p-1 text-xs font-medium sm:h-9" role="group" aria-label="View">
+          {(
+            [
+              ["board", "Board", Columns3],
+              ["list", "List", List],
+            ] as const
+          ).map(([v, label, Icon]) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setView(v)}
+              aria-pressed={view === v}
+              title={label}
+              className={`flex h-full items-center gap-1.5 rounded-lg px-2.5 transition sm:px-3 ${
+                view === v ? "bg-surface text-foreground shadow-[var(--shadow)]" : "text-muted hover:text-foreground"
+              }`}
+            >
+              <Icon className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+              <span className="hidden sm:inline">{label}</span>
+            </button>
+          ))}
         </div>
       </div>
 
@@ -206,22 +212,31 @@ export default function TrackerPage() {
 
       {view === "board" ? (
         <>
-        <div className="grid grid-cols-4 gap-1 rounded-xl border border-border bg-surface p-1 sm:hidden" role="tablist" aria-label="Stage">
-          {BOARD.map((col) => (
-            <button
-              key={col.status}
-              type="button"
-              role="tab"
-              aria-selected={stage === col.status}
-              onClick={() => setStage(col.status)}
-              className={`focus-ring flex min-h-11 flex-col items-center justify-center rounded-lg px-1 text-xs font-medium transition ${
-                stage === col.status ? "bg-foreground text-background" : "text-muted"
-              }`}
-            >
-              {col.label}
-              <span className="tabular-nums">{jobs ? filtered.filter((j) => j.status === col.status).length : "–"}</span>
-            </button>
-          ))}
+        <div className="-mx-4 flex gap-5 overflow-x-auto border-b border-border px-4 [scrollbar-width:none] sm:hidden" role="tablist" aria-label="Stage">
+          {BOARD.map((col) => {
+            const on = stage === col.status;
+            return (
+              <button
+                key={col.status}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => setStage(col.status)}
+                className={`focus-ring -mb-px flex h-11 shrink-0 items-center gap-1.5 border-b-2 text-sm font-medium transition ${
+                  on ? "border-foreground text-foreground" : "border-transparent text-muted"
+                }`}
+              >
+                {col.label}
+                <span
+                  className={`rounded-full px-1.5 py-px text-[11px] font-semibold tabular-nums ${
+                    on ? "bg-foreground text-background" : "bg-surface-2 text-muted"
+                  }`}
+                >
+                  {jobs ? filtered.filter((j) => j.status === col.status).length : "–"}
+                </span>
+              </button>
+            );
+          })}
         </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {BOARD.map((col) => {

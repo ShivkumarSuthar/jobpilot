@@ -1,3 +1,4 @@
+import { cachedUser } from "@/components/Nav";
 import { swalConfirm } from "@/components/Toast";
 import { api } from "@/lib/api";
 import type { CoinKind } from "@/lib/types";
@@ -36,9 +37,19 @@ export interface CoinConfirmOptions {
  * Ask the user to confirm before running a coin-deducting or re-generation AI action.
  * Shows live coin cost, current balance, and balance remaining after deduction.
  */
+/** How long the dialog waits for fresh coin numbers before opening without them. */
+const FRESH_WAIT_MS = 300;
+
 export async function confirmCoinAction({ kinds, action, isRedo = false, summary }: CoinConfirmOptions): Promise<boolean> {
   if (kinds.length === 0) return true;
-  const user = await api.me().catch(() => null);
+  // Never keep the click waiting on the server: fresh numbers if they arrive within FRESH_WAIT_MS, otherwise
+  // the user already loaded for this page (its rates; its balance may be old, so it isn't shown), otherwise a
+  // plain "this uses coins" with no number.
+  const fresh = api.me().catch(() => null);
+  const quick = await Promise.race([fresh, new Promise<null>((r) => setTimeout(() => r(null), FRESH_WAIT_MS))]);
+  const cached = quick ? null : await Promise.race([cachedUser().catch(() => null), Promise.resolve(null)]);
+  const user = quick ?? cached;
+  const exact = !!quick; // balance is only shown from a fresh answer
   const isFreeAdmin = user?.role === "admin" && !user?.act_as_user;
 
   if (isFreeAdmin) {
@@ -52,7 +63,18 @@ export async function confirmCoinAction({ kinds, action, isRedo = false, summary
     });
   }
 
-  const totalCoins = kinds.reduce((sum, k) => sum + (user?.coin_rates?.[k] ?? DEFAULT_COIN_COSTS[k] ?? 1), 0);
+  // no user at all yet: say it costs coins, without a number we'd have to guess
+  if (!user) {
+    return swalConfirm({
+      title: isRedo ? `Run ${action} again?` : `Create ${action}?`,
+      text: `${summary ? `${summary} ` : ""}${isRedo ? "This replaces the existing result and uses coins." : "This uses coins from your balance."} Do you want to continue?`,
+      confirmText: "Yes, continue",
+      cancelText: "Cancel",
+      icon: "question",
+    });
+  }
+
+  const totalCoins = kinds.reduce((sum, k) => sum + (user.coin_rates?.[k] ?? DEFAULT_COIN_COSTS[k] ?? 1), 0);
   if (totalCoins <= 0) {
     if (!isRedo) return true;
     return swalConfirm({
@@ -66,7 +88,7 @@ export async function confirmCoinAction({ kinds, action, isRedo = false, summary
 
   const coinWord = totalCoins === 1 ? "1 coin" : `${totalCoins} coins`;
   let balanceNote = "";
-  if (typeof user?.coins === "number") {
+  if (exact && typeof user.coins === "number") {
     const cur = user.coins.toLocaleString("en-IN");
     if (user.coins < totalCoins) {
       balanceNote = ` Current balance: ${cur} coins (insufficient coins).`;

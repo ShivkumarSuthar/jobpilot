@@ -45,7 +45,7 @@ export function Accordion({
   }, [id]);
 
   return (
-    <section id={id} className="card scroll-mt-24 overflow-hidden">
+    <section id={id} className="card scroll-mt-24 overflow-clip">
       <div className="flex items-center gap-3 px-4 sm:px-5">
         <button
           type="button"
@@ -61,7 +61,7 @@ export function Accordion({
           )}
           <span className="min-w-0 flex-1">
             <span className="block text-[15px] font-semibold">{title}</span>
-            {desc && <span className="block truncate text-sm text-muted">{desc}</span>}
+            {desc && <span className="mt-0.5 line-clamp-2 block text-[13px] leading-snug text-muted">{desc}</span>}
           </span>
           <ChevronDown className={`h-5 w-5 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
         </button>

@@ -457,7 +457,7 @@ function Choice({
             aria-checked={value === o.id}
             onClick={() => onChange(o.id)}
             className={`focus-ring rounded-full border px-3.5 py-1.5 text-sm transition ${
-              value === o.id ? "border-foreground bg-foreground text-background" : "border-border text-muted hover:border-foreground/40 hover:text-foreground"
+              value === o.id ? "border-foreground/50 bg-surface-2 font-medium text-foreground" : "border-border text-muted hover:border-foreground/40 hover:text-foreground"
             }`}
           >
             {o.label}

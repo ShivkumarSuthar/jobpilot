@@ -1,17 +1,14 @@
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono, Space_Grotesk } from "next/font/google";
+import { JetBrains_Mono } from "next/font/google";
 import { AnalyticsScripts } from "@/components/AnalyticsScripts";
+import { Suspense } from "react";
 import { CookieConsent } from "@/components/CookieConsent";
+import { NavProgress } from "@/components/NavProgress";
 import { ToastProvider } from "@/components/Toast";
 import { fetchPublicBootstrap, serializeJsonLd } from "@/lib/seo";
 import { SITE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
-const spaceGrotesk = Space_Grotesk({
-  variable: "--font-sans-loaded",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-});
 const jetBrainsMono = JetBrains_Mono({
   variable: "--font-mono-loaded",
   subsets: ["latin"],
@@ -112,7 +109,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
 
   return (
     <html lang={g?.default_language?.split("-")[0] || "en"}>
-      <body className={`${spaceGrotesk.variable} ${jetBrainsMono.variable}`}>
+      <body className={jetBrainsMono.variable}>
         <script
           dangerouslySetInnerHTML={{
             __html: `try{var m=localStorage.getItem("color-scheme");if(m==="light"||m==="dark"){var e=document.querySelector('meta[name="color-scheme"]');if(e)e.content=m}}catch{}`,
@@ -134,6 +131,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           consentRequired={g?.cookie_consent_required}
           ga4RespectConsent={g?.ga4_respect_consent}
         />
+        <Suspense fallback={null}>
+          <NavProgress />
+        </Suspense>
         <ToastProvider>{children}</ToastProvider>
         <CookieConsent required={g?.cookie_consent_required} />
       </body>

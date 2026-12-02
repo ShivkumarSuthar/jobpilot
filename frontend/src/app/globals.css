@@ -47,6 +47,15 @@
   --shadow: 0 1px 2px rgba(25, 26, 35, 0.06);
   --shadow-lg: 0 12px 32px rgba(25, 26, 35, 0.14);
   --btn-fill: #e4e4e7;
+  /* meaning colours (status, score, trust) — never used as brand decoration */
+  --success: #15803d;
+  --success-soft: #dcfce7;
+  --warning: #b45309;
+  --warning-soft: #fef3c7;
+  --danger: #b91c1c;
+  --danger-soft: #fee2e2;
+  --info: #1d4ed8;
+  --info-soft: #dbeafe;
 }
 
 :root:has(> head > meta[name="color-scheme"][content="dark"]) {
@@ -68,6 +77,14 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
   --btn-fill: #d4d4d8;
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.13);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.13);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --info: #60a5fa;
+  --info-soft: rgba(96, 165, 250, 0.14);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -90,6 +107,14 @@
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
     --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
     --btn-fill: #d4d4d8;
+    --success: #4ade80;
+    --success-soft: rgba(74, 222, 128, 0.13);
+    --warning: #fbbf24;
+    --warning-soft: rgba(251, 191, 36, 0.13);
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, 0.14);
+    --info: #60a5fa;
+    --info-soft: rgba(96, 165, 250, 0.14);
   }
 }
 
@@ -129,15 +154,24 @@
   --color-accent-fg: var(--accent-fg);
   --color-brand: var(--brand);
   --color-ink: var(--ink);
-  --font-sans: var(--font-sans-loaded), system-ui, sans-serif;
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: var(--font-mono-loaded), ui-monospace, monospace;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-sans-loaded), system-ui, sans-serif;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 /* Global cursor fixes: ensure buttons, interactive triggers, and links always show pointer cursor */
@@ -229,14 +263,16 @@ input:disabled {
   transform: translateY(1px);
 }
 
+/* Primary: ink in light mode. In dark mode --accent (#d4d4d8), a soft light grey: pure white glared as a big
+   block on a dark phone screen. */
 .btn-press-fill {
-  background: var(--foreground);
-  color: var(--background);
-  border-color: var(--foreground);
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
 }
 
 .btn-press-fill:hover {
-  background: color-mix(in srgb, var(--foreground) 85%, var(--background));
+  background: color-mix(in srgb, var(--accent) 86%, var(--background));
 }
 
 .btn-soft {
@@ -308,6 +344,23 @@ input:disabled {
 
 .toast-in {
   animation: toast-in 0.2s ease-out both;
+}
+
+/* A toast's countdown (components/Toast.tsx): the bar shrinks; when it ends the toast closes. */
+@keyframes toast-timer {
+  from {
+    transform: scaleX(1);
+  }
+
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.toast-timer {
+  animation-name: toast-timer;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
 }
 
 /* ------------------------------------------------------------------ markdown (application kit) */
@@ -876,4 +929,12 @@ html {
   body:has([data-mobile-tabbar]) .cookie-consent {
     bottom: calc(5rem + env(safe-area-inset-bottom));
   }
+}
+
+/* Busy cursor while a clicked page is on its way (components/NavProgress) and over loading placeholders. */
+html.nav-loading,
+html.nav-loading *,
+[aria-busy="true"],
+[aria-busy="true"] * {
+  cursor: progress !important;
 }

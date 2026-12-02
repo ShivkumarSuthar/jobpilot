@@ -40,6 +40,7 @@ import { ExpensesCard } from "@/components/admin/AdminExpenses";
 import { PaymentsCard, RevenueCard } from "@/components/admin/AdminRevenue";
 import { AdminSeoManager } from "@/components/admin/AdminSeoManager";
 import { money, UsersTable } from "@/components/admin/AdminUsers";
+import { AppPageSkeleton } from "@/components/PageSkeletons";
 import { Button, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import { ADMIN_TABS, onAdminTabChange, showAdminTab, tabFromHash, type AdminTab } from "@/lib/adminTabs";
@@ -98,6 +99,7 @@ export default function AdminPage() {
     showAdminTab(t);
   }
 
+  if (allowed === null) return <AppPageSkeleton />;
   if (!allowed) return null;
   const CurrentIcon = (ADMIN_TABS.find((t) => t.id === tab) ?? ADMIN_TABS[0]).icon;
   if (error && !overview) return <ErrorBox message={error} />;

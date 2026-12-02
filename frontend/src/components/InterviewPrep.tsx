@@ -319,7 +319,7 @@ function LiveInterviewPrep({
             type="button"
             onClick={() => setMode("prep")}
             className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 transition ${
-              mode === "prep" ? "bg-foreground text-background" : "text-muted hover:text-foreground"
+              mode === "prep" ? "bg-surface-2 font-semibold text-foreground" : "text-muted hover:text-foreground"
             }`}
           >
             <Lightbulb className="h-4 w-4" /> Prep pack
@@ -328,7 +328,7 @@ function LiveInterviewPrep({
             type="button"
             onClick={() => setMode("mock")}
             className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 transition ${
-              mode === "mock" ? "bg-foreground text-background" : "text-muted hover:text-foreground"
+              mode === "mock" ? "bg-surface-2 font-semibold text-foreground" : "text-muted hover:text-foreground"
             }`}
           >
             <Swords className="h-4 w-4" /> Live mock interview

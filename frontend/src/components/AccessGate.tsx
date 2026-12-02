@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, SWITCHED_KEY } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { primeUserCache, resetUserCache } from "./Nav";
+import { AppShellSkeleton } from "./PageSkeletons";
 import { ThemeToggleButton } from "./ThemeControl";
 import { swalConfirm, useToast } from "./Toast";
 import { Button, ErrorBox } from "./ui";
@@ -43,9 +44,9 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
     load().catch(() => { }); // 401 redirects to login inside api
   }, [load]);
 
-  if (!user) return <div className="min-h-screen" />;
+  if (!user) return <AppShellSkeleton />;
   if (user.next_step === "verify_email") return <VerifyStep user={user} onDone={load} />;
-  if (adminMode && userPage) return <div className="min-h-screen" />;
+  if (adminMode && userPage) return <AppShellSkeleton />;
   return <>{children}</>;
 }
 

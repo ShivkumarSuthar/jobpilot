@@ -53,3 +53,12 @@ def require_admin(uid: int = Depends(current_user), conn=Depends(get_conn)) -> i
     if db.user_by_id(conn, uid)["role"] != "admin":
         raise HTTPException(403, "Admins only.")
     return uid
+
+
+def admin_cost_fields(conn, uid: int, llm) -> dict:
+    """The real AI cost of a call (dollars, tokens) for an API answer: admins only. Users pay in coins; the dollar
+    cost means nothing to them, and it would show the margin on every coin."""
+    user = db.user_by_id(conn, uid)
+    if not user or user["role"] != "admin":
+        return {}
+    return {"cost_usd": round(llm.cost.usd, 4), "cost_summary": llm.cost.summary()}

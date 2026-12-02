@@ -143,6 +143,16 @@ export function ApplyProfileCard() {
         </p>
       )}
 
+      {/* helpers for filling the form, above the fields they fill */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <Button variant="soft" size="sm" onClick={fillGaps}>
+          <Sparkles className="h-3.5 w-3.5" /> Fill empty fields from resume
+        </Button>
+        <Link href="/extension/download" className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted hover:text-foreground">
+          <Puzzle className="h-4 w-4" /> Get the extension
+        </Link>
+      </div>
+
       <div className="space-y-6">
         {GROUPS.map((g) => (
           <fieldset key={g.title}>
@@ -179,22 +189,21 @@ export function ApplyProfileCard() {
         the form.
       </p>
       <ErrorBox message={error} />
-      <div className="mt-5 flex flex-wrap items-center gap-2">
-        <Button variant="primary" onClick={save} loading={saving} disabled={!dirty}>
-          <Check className="h-4 w-4" /> Save
-        </Button>
-        {dirty && (
-          <Button variant="ghost" onClick={discard} disabled={saving}>
-            <RotateCcw className="h-4 w-4" /> Discard
+      {/* Save bar: only while something changed, and it follows the scroll so it is never lost below the form.
+          On phones it sits above the bottom tab bar. */}
+      {(dirty || !d.saved) && (
+        <div className="sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 mt-5 flex items-center gap-2 rounded-xl border border-border bg-surface/95 p-2 pl-4 shadow-[var(--shadow-lg)] backdrop-blur lg:bottom-4">
+          <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{dirty ? "Unsaved changes" : "Check and save"}</span>
+          {dirty && (
+            <Button variant="ghost" size="sm" onClick={discard} disabled={saving}>
+              <RotateCcw className="h-3.5 w-3.5" /> Discard
+            </Button>
+          )}
+          <Button variant="primary" size="sm" onClick={save} loading={saving} disabled={!dirty && d.saved}>
+            <Check className="h-3.5 w-3.5" /> Save
           </Button>
-        )}
-        <Button variant="secondary" onClick={fillGaps}>
-          <Sparkles className="h-4 w-4" /> Fill empty fields from my resume
-        </Button>
-        <Link href="/extension/download" className="ml-auto inline-flex items-center gap-1.5 text-sm font-medium underline">
-          <Puzzle className="h-4 w-4" /> Get the extension
-        </Link>
-      </div>
+        </div>
+      )}
     </Accordion>
   );
 }

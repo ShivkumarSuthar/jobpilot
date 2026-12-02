@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { Loader2 } from "lucide-react";
 import type { JobStatus } from "@/lib/types";
 import { adminDebugFor, isOurProblem } from "@/lib/api";
+import { AsyncButton } from "./AsyncButton";
 import { ErrorBoxClient } from "./ErrorBoxClient";
 import { ReportProblem } from "./ReportProblem";
 
@@ -28,12 +28,12 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+    <div className="flex items-center justify-between gap-3 sm:items-end sm:gap-4">
+      <div className="min-w-0">
+        <h1 className="truncate text-[22px] font-semibold tracking-tight sm:text-[28px]">{title}</h1>
+        {subtitle && <p className="mt-1 hidden text-sm text-muted sm:block">{subtitle}</p>}
       </div>
-      {actions}
+      {actions && <div className="shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -50,6 +50,48 @@ export function SectionTitle({ icon, children, aside }: { icon?: ReactNode; chil
   );
 }
 
+/** Page-level tabs: one line with an underline under the active one. Scrolls sideways on a narrow phone
+    instead of wrapping onto a second row. */
+export function Tabs<T extends string>({
+  tabs,
+  value,
+  onChange,
+  label,
+}: {
+  tabs: { id: T; label: ReactNode; icon?: ReactNode; badge?: ReactNode }[];
+  value: T;
+  onChange: (id: T) => void;
+  label: string;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label={label}
+      className="-mx-4 flex gap-6 overflow-x-auto border-b border-border px-4 [scrollbar-width:none] sm:mx-0 sm:px-0"
+    >
+      {tabs.map((t) => {
+        const on = t.id === value;
+        return (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            onClick={() => onChange(t.id)}
+            className={`focus-ring -mb-px flex h-11 shrink-0 items-center gap-2 border-b-2 text-sm font-medium whitespace-nowrap transition-colors ${
+              on ? "border-foreground text-foreground" : "border-transparent text-muted hover:text-foreground"
+            }`}
+          >
+            {t.icon && <span className={on ? "" : "opacity-70"}>{t.icon}</span>}
+            {t.label}
+            {t.badge}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ buttons */
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "soft";
 type Size = "sm" | "md" | "lg";
@@ -57,17 +99,17 @@ type Size = "sm" | "md" | "lg";
 // Buttons ("btn-press" in globals.css): flat. Primary = solid ink, secondary = thin outline, soft = grey fill,
 // ghost = text only.
 const VARIANTS: Record<Variant, string> = {
-  primary: "btn-press btn-press-fill font-bold",
+  primary: "btn-press btn-press-fill font-semibold",
   secondary: "btn-press font-semibold",
   soft: "btn-press btn-soft font-semibold",
   ghost: "font-medium text-muted hover:bg-surface-2 hover:text-foreground active:translate-y-px",
-  danger: "btn-press font-semibold",
+  danger: "btn-press font-semibold !border-danger/40 !text-danger hover:!bg-danger-soft",
 };
 
 const SIZES: Record<Size, string> = {
   // 40px tall on phones (a finger needs it), the compact 32px from sm up
   sm: "h-10 px-3 text-sm sm:h-8 sm:text-xs rounded-lg btn-press-sm",
-  md: "h-10 px-4 text-sm rounded-xl",
+  md: "h-10 px-4 text-sm rounded-lg",
   lg: "h-12 px-6 text-[15px] rounded-xl",
 };
 
@@ -84,15 +126,42 @@ export function Button({
   disabled,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size; loading?: boolean }) {
+  // AsyncButton: shows a spinner while an async onClick runs (see components/AsyncButton.tsx)
   return (
-    <button {...props} disabled={disabled || loading} className={buttonClass(variant, size, className)}>
-      {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+    <AsyncButton {...props} loading={loading} disabled={disabled} className={buttonClass(variant, size, className)}>
       {children}
-    </button>
+    </AsyncButton>
   );
 }
 
 /* ------------------------------------------------------------------ data display */
+/** One number on a dashboard: label on top, big figure, a short line under it. Links somewhere when given href. */
+export function StatTile({
+  label,
+  value,
+  hint,
+  icon,
+  children,
+}: {
+  label: string;
+  value: ReactNode;
+  hint?: ReactNode;
+  icon?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center justify-between gap-2 text-[13px] font-medium text-muted">
+        {label}
+        {icon && <span className="text-muted/70">{icon}</span>}
+      </div>
+      <div className="mt-2 text-[28px] leading-none font-semibold tracking-tight tabular-nums">{value}</div>
+      {hint && <div className="mt-2 text-xs text-muted">{hint}</div>}
+      {children}
+    </div>
+  );
+}
+
 export function Chip({
   children,
   tone = "neutral",
@@ -101,9 +170,9 @@ export function Chip({
   tone?: "good" | "bad" | "neutral" | "accent";
 }) {
   const tones = {
-    // Black and white only: "good" is solid, "bad" is a dashed outline (plus the ✓ / ✕ icons callers add).
-    good: "bg-surface-2 text-foreground ring-border",
-    bad: "bg-transparent text-muted ring-0 border border-dashed border-border",
+    // Meaning colours: green for a match / good, red for a gap / bad.
+    good: "bg-success-soft text-success ring-success/20",
+    bad: "bg-danger-soft text-danger ring-danger/20",
     accent: "bg-accent-soft text-accent ring-accent/20",
     neutral: "bg-surface-2 text-muted ring-border",
   };
@@ -115,10 +184,10 @@ export function Chip({
 }
 
 function scoreColor(score: number) {
-  if (score >= 85) return { stroke: "var(--foreground)", text: "text-foreground", label: "Strong" };
-  if (score >= 65) return { stroke: "var(--accent)", text: "text-foreground", label: "Good" };
-  if (score >= 40) return { stroke: "var(--accent-2)", text: "text-muted", label: "Weak" };
-  return { stroke: "var(--muted)", text: "text-muted", label: "Low" };
+  if (score >= 85) return { stroke: "var(--success)", text: "text-success", label: "Strong" };
+  if (score >= 65) return { stroke: "var(--success)", text: "text-foreground", label: "Good" };
+  if (score >= 40) return { stroke: "var(--warning)", text: "text-foreground", label: "Weak" };
+  return { stroke: "var(--danger)", text: "text-muted", label: "Low" };
 }
 
 export function ScoreRing({ score, size = 56 }: { score: number | null; size?: number }) {
@@ -164,6 +233,8 @@ export function ScoreRing({ score, size = 56 }: { score: number | null; size?: n
   );
 }
 
+/* A soft tinted square with the company's initials. The tint comes from the name, so the same company always
+   gets the same colour and a list reads as different companies (not a column of identical black blocks). */
 export function CompanyAvatar({ name, size = 40 }: { name: string; size?: number }) {
   const clean = (name || "?").trim();
   const initials = clean
@@ -171,10 +242,20 @@ export function CompanyAvatar({ name, size = 40 }: { name: string; size?: number
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase() ?? "")
     .join("");
+  let h = 0;
+  for (let i = 0; i < clean.length; i++) h = (h * 31 + clean.charCodeAt(i)) % 360;
   return (
     <div
-      className="flex shrink-0 items-center justify-center rounded-xl bg-foreground font-semibold text-background"
-      style={{ width: size, height: size, fontSize: size * 0.36 }}
+      className="flex shrink-0 items-center justify-center font-semibold"
+      style={{
+        width: size,
+        height: size,
+        fontSize: size * 0.36,
+        borderRadius: Math.round(size * 0.28),
+        background: `color-mix(in oklab, hsl(${h} 70% 50%) 14%, var(--surface))`,
+        color: `color-mix(in oklab, hsl(${h} 65% 38%) 75%, var(--foreground))`,
+        boxShadow: `inset 0 0 0 1px color-mix(in oklab, hsl(${h} 60% 50%) 18%, transparent)`,
+      }}
       aria-hidden
     >
       {initials || "?"}
@@ -182,14 +263,15 @@ export function CompanyAvatar({ name, size = 40 }: { name: string; size?: number
   );
 }
 
+// Each stage its own colour, so a list of applications can be read at a glance.
 const STATUS_STYLE: Record<JobStatus, { dot: string; cls: string }> = {
-  new: { dot: "bg-neutral-400", cls: "bg-surface-2 text-muted" },
-  shortlisted: { dot: "bg-neutral-500", cls: "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300" },
-  skipped: { dot: "bg-neutral-400", cls: "bg-surface-2 text-muted" },
-  applied: { dot: "bg-neutral-500", cls: "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300" },
-  interview: { dot: "bg-neutral-500", cls: "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300" },
-  rejected: { dot: "bg-neutral-500", cls: "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300" },
-  offer: { dot: "bg-neutral-500", cls: "bg-neutral-500/15 text-neutral-700 dark:text-neutral-300" },
+  new: { dot: "bg-muted", cls: "bg-surface-2 text-muted" },
+  shortlisted: { dot: "bg-foreground", cls: "bg-surface-2 text-foreground" },
+  skipped: { dot: "bg-muted", cls: "bg-surface-2 text-muted" },
+  applied: { dot: "bg-info", cls: "bg-info-soft text-info" },
+  interview: { dot: "bg-warning", cls: "bg-warning-soft text-warning" },
+  rejected: { dot: "bg-danger", cls: "bg-danger-soft text-danger" },
+  offer: { dot: "bg-success", cls: "bg-success-soft text-success" },
 };
 
 /** The same plain names everywhere (Jobs tabs, tracker, badges). */
@@ -206,7 +288,7 @@ export const STATUS_LABEL: Record<JobStatus, string> = {
 export function StatusBadge({ status }: { status: JobStatus }) {
   const s = STATUS_STYLE[status];
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${s.cls}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${s.cls}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
       {STATUS_LABEL[status]}
     </span>

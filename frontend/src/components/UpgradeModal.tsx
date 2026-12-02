@@ -1,91 +1,127 @@
 "use client";
 
-import { Coins as CoinsIcon, X } from "lucide-react";
+import { X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { UPGRADE_EVENT } from "@/lib/api";
+import { BUY_COINS_EVENT, UPGRADE_EVENT } from "@/lib/api";
+import { duration } from "@/lib/coinValidity";
 import { PackGrid, SoonNote, useCheckout } from "./Coins";
+import { Portal } from "./Portal";
 import { ErrorBox, Skeleton } from "./ui";
 
-/* Opens when the backend answers 402 (not enough coins for an AI action): says why and shows the coin packs to
-   buy right there. Mounted once in the app layout; api.ts fires the event. */
+/* The one place coins are bought. Opens two ways:
+   - "need": the backend answered 402 (not enough coins for an AI action). Says why, then the packs.
+   - "buy": the user chose to buy (Buy coins on Account, the sidebar's Buy link, or /account#buy).
+   Mounted once in the app layout; api.ts fires UPGRADE_EVENT, openBuyCoins() fires BUY_COINS_EVENT. */
 
-function Packs({ onDone }: { onDone: () => void }) {
+type Mode = { kind: "need"; message: string } | { kind: "buy" };
+
+function Packs({ mode, onDone }: { mode: Mode; onDone: () => void }) {
   const { b, busy, error, buy } = useCheckout();
   if (!b) return <Skeleton className="h-64 !rounded-2xl" />;
   return (
     <>
-      <p className="text-sm">
-        You have <b>{b.coins.balance.toLocaleString("en-IN")} coins</b>.
-      </p>
       {!b.enabled && (
-        <div className="mt-3">
+        <div className="mb-3">
           <SoonNote />
         </div>
       )}
-      <PackGrid b={b} busy={busy} buy={buy} />
+      <PackGrid b={b} busy={busy} buy={buy} showFree={false} />
       <ErrorBox message={error} />
-      <p className="mt-4 text-center text-xs text-muted">
-        One payment by UPI, card or netbanking. Nothing renews automatically.{" "}
-        <Link href="/account" onClick={onDone} className="underline">
-          See your coins and what each action costs
+      <p className="mt-5 text-center text-xs leading-relaxed text-muted">
+        {b.purchase_days > 0 ? `Bought coins stay valid for ${duration(b.purchase_days)}.` : "Bought coins never expire."} Refund within{" "}
+        {b.refund_hours} hours if you used less than {b.refund_max_use_pct}% of them.{" "}
+        <Link href="/refund-policy" onClick={onDone} className="underline hover:text-foreground">
+          Refund policy
         </Link>
+        {mode.kind === "need" && (
+          <>
+            {" · "}
+            <Link href="/account" onClick={onDone} className="underline hover:text-foreground">
+              Your coins
+            </Link>
+          </>
+        )}
       </p>
     </>
   );
 }
 
 export function UpgradeModal() {
-  const [message, setMessage] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode | null>(null);
+  const close = () => setMode(null);
 
   useEffect(() => {
-    const open = (e: Event) => setMessage((e as CustomEvent<string>).detail || "You don't have enough coins for this.");
-    window.addEventListener(UPGRADE_EVENT, open);
-    return () => window.removeEventListener(UPGRADE_EVENT, open);
+    const need = (e: Event) =>
+      setMode({ kind: "need", message: (e as CustomEvent<string>).detail || "You don't have enough coins for this." });
+    const wantBuy = () => setMode({ kind: "buy" });
+    // /account#buy (old links, the sidebar's Buy): open the popup, then drop the hash so a reload doesn't reopen it
+    const fromHash = () => {
+      if (window.location.hash !== "#buy") return;
+      setMode({ kind: "buy" });
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    };
+    fromHash();
+    window.addEventListener(UPGRADE_EVENT, need);
+    window.addEventListener(BUY_COINS_EVENT, wantBuy);
+    window.addEventListener("hashchange", fromHash);
+    return () => {
+      window.removeEventListener(UPGRADE_EVENT, need);
+      window.removeEventListener(BUY_COINS_EVENT, wantBuy);
+      window.removeEventListener("hashchange", fromHash);
+    };
   }, []);
 
   useEffect(() => {
-    if (!message) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMessage(null);
+    if (!mode) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMode(null);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [message]);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [mode]);
 
-  if (!message) return null;
+  if (!mode) return null;
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 sm:items-center"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="upgrade-title"
-      onClick={() => setMessage(null)}
-    >
-      <div className="card w-full max-w-4xl p-6" style={{ boxShadow: "var(--shadow-lg)" }} onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground text-background">
-              <CoinsIcon className="h-[18px] w-[18px]" />
-            </span>
-            <div>
-              <h2 id="upgrade-title" className="text-lg font-semibold">
-                Get more coins to keep going
+    <Portal>
+      <div
+        className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-[2px] sm:items-center sm:p-6"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="upgrade-title"
+        onClick={close}
+      >
+        {/* phones: a sheet from the bottom; larger screens: a centred window */}
+        <div
+          className="flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-[var(--shadow-lg)] sm:rounded-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
+            <div className="min-w-0">
+              <h2 id="upgrade-title" className="text-lg font-semibold tracking-tight">
+                {mode.kind === "need" ? "Get more coins to keep going" : "Buy coins"}
               </h2>
-              <p className="mt-0.5 text-sm text-muted">{message}</p>
+              <p className="mt-0.5 text-sm text-muted">
+                {mode.kind === "need" ? mode.message : "One payment by UPI, card or netbanking. No subscription."}
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={close}
+              className="focus-ring -mr-1.5 rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
+              aria-label="Close"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setMessage(null)}
-            className="focus-ring rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
-            aria-label="Close"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        <div className="mt-4">
-          <Packs onDone={() => setMessage(null)} />
+          <div className="min-h-0 overflow-y-auto px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-6">
+            <Packs mode={mode} onDone={close} />
+          </div>
         </div>
       </div>
-    </div>
+    </Portal>
   );
 }

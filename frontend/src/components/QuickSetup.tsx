@@ -142,7 +142,7 @@ export function QuickSetup({
             <div className="flex items-center gap-2.5">
               <span
                 className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
-                  step1Done ? "bg-foreground text-background" : "bg-surface-2 text-foreground"
+                  step1Done ? "bg-success-soft text-success" : "bg-surface-2 text-foreground"
                 }`}
               >
                 {step1Done ? <Check className="h-4 w-4" /> : "1"}
@@ -227,7 +227,7 @@ export function QuickSetup({
             <div className="flex items-center gap-2.5">
               <span
                 className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
-                  step2Done ? "bg-foreground text-background" : "bg-surface-2 text-foreground"
+                  step2Done ? "bg-success-soft text-success" : "bg-surface-2 text-foreground"
                 }`}
               >
                 {step2Done ? <Check className="h-4 w-4" /> : "2"}
