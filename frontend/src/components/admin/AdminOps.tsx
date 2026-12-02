@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, AlarmClock, Briefcase, Bug, CheckCheck, Flag, Loader2, Mail, Play, Plus, Power, RefreshCw } from "lucide-react";
+import { Activity, AlarmClock, Briefcase, Bug, CheckCheck, Flag, Loader2, Mail, Play, Plus, Power, RefreshCw, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AddJob } from "@/components/AddJob";
 import { swalConfirm, useToast } from "@/components/Toast";
@@ -264,6 +264,7 @@ export function ErrorsCard() {
   const [rows, setRows] = useState<AppErrorRow[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<"recent" | "frequent">("recent");
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const toast = useToast();
@@ -319,7 +320,7 @@ export function ErrorsCard() {
   const filtered = useMemo(() => {
     if (!rows) return [];
     const q = query.trim().toLowerCase();
-    return rows.filter((r) => {
+    const list = rows.filter((r) => {
       if (sourceFilter !== "all" && r.source !== sourceFilter) return false;
       if (q) {
         const hay = `${r.kind} ${r.message} ${r.place} ${r.source} ${r.detail || ""}`.toLowerCase();
@@ -327,7 +328,11 @@ export function ErrorsCard() {
       }
       return true;
     });
-  }, [rows, sourceFilter, query]);
+    if (sortBy === "frequent") {
+      return [...list].sort((a, b) => b.count - a.count || b.last_at.localeCompare(a.last_at));
+    }
+    return list;
+  }, [rows, sourceFilter, query, sortBy]);
 
   return (
     <Card>
@@ -367,12 +372,30 @@ export function ErrorsCard() {
               </button>
             ))}
           </div>
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search error, endpoint, user..."
-            className="focus-ring h-9 w-full rounded-xl border border-border bg-surface px-3 text-xs sm:max-w-xs"
-          />
+          <div className="flex flex-wrap items-center gap-2 sm:flex-1 sm:justify-end">
+            <div className="inline-flex rounded-lg border border-border bg-surface-2/60 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setSortBy("recent")}
+                className={`rounded-md px-2 py-1 font-medium ${sortBy === "recent" ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
+              >
+                Latest
+              </button>
+              <button
+                type="button"
+                onClick={() => setSortBy("frequent")}
+                className={`rounded-md px-2 py-1 font-medium ${sortBy === "frequent" ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
+              >
+                Most frequent
+              </button>
+            </div>
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search error, endpoint, user..."
+              className="focus-ring h-9 w-full rounded-xl border border-border bg-surface px-3 text-xs sm:max-w-xs"
+            />
+          </div>
         </div>
       )}
 
@@ -447,11 +470,24 @@ export function PostedJobsCard() {
   const [rows, setRows] = useState<PostedJob[] | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
+  const [q, setQ] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"active" | "removed" | "all">("active");
   const toast = useToast();
   const load = useCallback(() => {
     api.admin.postedJobs().then(setRows).catch(() => setRows([]));
   }, []);
   useEffect(load, [load]);
+
+  const filteredRows = useMemo(() => {
+    if (!rows) return [];
+    const needle = q.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (statusFilter === "active" && r.removed_at) return false;
+      if (statusFilter === "removed" && !r.removed_at) return false;
+      if (needle && !`${r.title} ${r.company} ${r.location ?? ""}`.toLowerCase().includes(needle)) return false;
+      return true;
+    });
+  }, [rows, q, statusFilter]);
 
   async function remove(r: PostedJob) {
     const ok = await swalConfirm({
@@ -495,50 +531,88 @@ export function PostedJobsCard() {
       )}
       {rows && rows.length > 0 && (
         <Card padded={false}>
-          <div className="overflow-x-auto">
-            <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs text-muted uppercase">
-                  <th className="px-6 py-3 font-medium">Job</th>
-                  <th className="px-3 py-3 font-medium">For</th>
-                  <th className="px-3 py-3 font-medium">In lists</th>
-                  <th className="px-3 py-3 font-medium">Applied</th>
-                  <th className="px-6 py-3 font-medium" />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.id} className={`border-b border-border last:border-0 ${r.removed_at ? "opacity-50" : ""}`}>
-                    <td className="rt-main px-6 py-3">
-                      {r.url ? (
-                        <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
-                          {r.title}
-                        </a>
-                      ) : (
-                        <span className="font-medium">{r.title}</span>
-                      )}
-                      <div className="text-xs text-muted">
-                        {r.company}
-                        {r.location && ` · ${r.location}`} · {new Date(r.created_at).toLocaleDateString()}
-                      </div>
-                    </td>
-                    <td data-label="For" className="px-3 py-3 text-xs text-muted">{r.audience === "all" ? "Everyone" : "Matching users"}</td>
-                    <td data-label="In lists" className="px-3 py-3 tabular-nums">{r.delivered}</td>
-                    <td data-label="Applied" className="px-3 py-3 tabular-nums">{r.applied}</td>
-                    <td className="rt-actions px-6 py-3 text-right">
-                      {r.removed_at ? (
-                        <span className="text-xs text-muted">Removed</span>
-                      ) : (
-                        <Button size="sm" variant="ghost" loading={busy === r.id} onClick={() => remove(r)}>
-                          Remove
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-6">
+            <div className="relative min-w-[180px] flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search posted jobs…"
+                aria-label="Search posted jobs"
+                className="focus-ring h-9 w-full rounded-xl border border-border bg-background pr-8 pl-8 text-xs"
+              />
+              {q && (
+                <button
+                  type="button"
+                  onClick={() => setQ("")}
+                  aria-label="Clear search"
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="flex gap-1">
+              {(["active", "removed", "all"] as const).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setStatusFilter(s)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium capitalize ${statusFilter === s ? "bg-foreground text-background" : "text-muted hover:bg-surface-2"}`}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
           </div>
+          {filteredRows.length === 0 ? (
+            <p className="px-6 py-5 text-sm text-muted">No posted jobs match this filter.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-xs text-muted uppercase">
+                    <th className="px-6 py-3 font-medium">Job</th>
+                    <th className="px-3 py-3 font-medium">For</th>
+                    <th className="px-3 py-3 font-medium">In lists</th>
+                    <th className="px-3 py-3 font-medium">Applied</th>
+                    <th className="px-6 py-3 font-medium" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredRows.map((r) => (
+                    <tr key={r.id} className={`border-b border-border last:border-0 ${r.removed_at ? "opacity-50" : ""}`}>
+                      <td className="rt-main px-6 py-3">
+                        {r.url ? (
+                          <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
+                            {r.title}
+                          </a>
+                        ) : (
+                          <span className="font-medium">{r.title}</span>
+                        )}
+                        <div className="text-xs text-muted">
+                          {r.company}
+                          {r.location && ` · ${r.location}`} · {new Date(r.created_at).toLocaleDateString()}
+                        </div>
+                      </td>
+                      <td data-label="For" className="px-3 py-3 text-xs text-muted">{r.audience === "all" ? "Everyone" : "Matching users"}</td>
+                      <td data-label="In lists" className="px-3 py-3 tabular-nums">{r.delivered}</td>
+                      <td data-label="Applied" className="px-3 py-3 tabular-nums">{r.applied}</td>
+                      <td className="rt-actions px-6 py-3 text-right">
+                        {r.removed_at ? (
+                          <span className="text-xs text-muted">Removed</span>
+                        ) : (
+                          <Button size="sm" variant="ghost" loading={busy === r.id} onClick={() => remove(r)}>
+                            Remove
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
       )}
     </div>
@@ -564,9 +638,23 @@ const SOURCE_LABEL: Record<string, string> = {
 export function SourcesCard() {
   const [data, setData] = useState<{ sources: SourceHealth[]; quotas: SourceQuota[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [sourceFilter, setSourceFilter] = useState<"all" | "errors" | "today">("all");
   useEffect(() => {
     api.admin.sources().then(setData).catch((e) => setError(e.message));
   }, []);
+
+  const filteredSources = useMemo(() => {
+    if (!data) return [];
+    const needle = q.trim().toLowerCase();
+    return data.sources.filter((s) => {
+      if (sourceFilter === "errors" && s.errors_week === 0) return false;
+      if (sourceFilter === "today" && s.calls_today === 0) return false;
+      const label = (SOURCE_LABEL[s.source] ?? s.source).toLowerCase();
+      if (needle && !label.includes(needle) && !s.source.toLowerCase().includes(needle)) return false;
+      return true;
+    });
+  }, [data, q, sourceFilter]);
 
   return (
     <Card padded={false}>
@@ -604,43 +692,89 @@ export function SourcesCard() {
       ) : data && data.sources.length === 0 ? (
         <p className="px-6 pb-6 text-sm text-muted">No searches in the last 7 days.</p>
       ) : data ? (
-        <div className="overflow-x-auto">
-          <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-xs text-muted uppercase">
-                <th className="px-6 py-3 font-medium">Source</th>
-                <th className="px-3 py-3 font-medium">Today</th>
-                <th className="px-3 py-3 font-medium">Last 7 days</th>
-                <th className="px-3 py-3 font-medium">Errors (7d)</th>
-                <th className="px-6 py-3 font-medium">Last jobs</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.sources.map((s) => {
-                const broken = s.errors_week > 0 && s.jobs_week === 0;
-                return (
-                  <tr key={s.source} className="border-b border-border last:border-0">
-                    <td className="rt-main px-6 py-3 font-medium">
-                      {SOURCE_LABEL[s.source] ?? s.source}
-                      {broken && (
-                        <span className="ml-2">
-                          <Chip tone="bad">failing</Chip>
-                        </span>
-                      )}
-                    </td>
-                    <td data-label="Today" className="px-3 py-3 text-xs text-muted tabular-nums">{s.calls_today} req · {s.jobs_today} jobs</td>
-                    <td data-label="Last 7 days" className="px-3 py-3 text-xs text-muted tabular-nums">
-                      {s.calls_week} req · {s.jobs_week.toLocaleString("en-IN")} jobs
-                      {s.skipped_week > 0 && ` · ${s.skipped_week} skipped`}
-                    </td>
-                    <td data-label="Errors (7d)" className={`px-3 py-3 tabular-nums ${s.errors_week ? "font-semibold" : "text-muted"}`}>{s.errors_week}</td>
-                    <td data-label="Last jobs" className="px-6 py-3 text-xs text-muted">{s.last_jobs_day ?? "none this week"}</td>
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-y border-border px-5 py-3 sm:px-6">
+            <div className="relative min-w-[180px] flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search source…"
+                aria-label="Search sources"
+                className="focus-ring h-9 w-full rounded-xl border border-border bg-background pr-8 pl-8 text-xs"
+              />
+              {q && (
+                <button
+                  type="button"
+                  onClick={() => setQ("")}
+                  aria-label="Clear search"
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="flex gap-1">
+              {(
+                [
+                  { id: "all", label: "All" },
+                  { id: "today", label: "Active today" },
+                  { id: "errors", label: "With errors" },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setSourceFilter(f.id)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium ${sourceFilter === f.id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2"}`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {filteredSources.length === 0 ? (
+            <p className="px-6 py-5 text-sm text-muted">No sources match this filter.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-xs text-muted uppercase">
+                    <th className="px-6 py-3 font-medium">Source</th>
+                    <th className="px-3 py-3 font-medium">Today</th>
+                    <th className="px-3 py-3 font-medium">Last 7 days</th>
+                    <th className="px-3 py-3 font-medium">Errors (7d)</th>
+                    <th className="px-6 py-3 font-medium">Last jobs</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                </thead>
+                <tbody>
+                  {filteredSources.map((s) => {
+                    const broken = s.errors_week > 0 && s.jobs_week === 0;
+                    return (
+                      <tr key={s.source} className="border-b border-border last:border-0">
+                        <td className="rt-main px-6 py-3 font-medium">
+                          {SOURCE_LABEL[s.source] ?? s.source}
+                          {broken && (
+                            <span className="ml-2">
+                              <Chip tone="bad">failing</Chip>
+                            </span>
+                          )}
+                        </td>
+                        <td data-label="Today" className="px-3 py-3 text-xs text-muted tabular-nums">{s.calls_today} req · {s.jobs_today} jobs</td>
+                        <td data-label="Last 7 days" className="px-3 py-3 text-xs text-muted tabular-nums">
+                          {s.calls_week} req · {s.jobs_week.toLocaleString("en-IN")} jobs
+                          {s.skipped_week > 0 && ` · ${s.skipped_week} skipped`}
+                        </td>
+                        <td data-label="Errors (7d)" className={`px-3 py-3 tabular-nums ${s.errors_week ? "font-semibold" : "text-muted"}`}>{s.errors_week}</td>
+                        <td data-label="Last jobs" className="px-6 py-3 text-xs text-muted">{s.last_jobs_day ?? "none this week"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       ) : null}
     </Card>
   );
@@ -649,9 +783,21 @@ export function SourcesCard() {
 export function ReportsCard() {
   const [rows, setRows] = useState<JobReportRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [riskOnly, setRiskOnly] = useState(false);
   useEffect(() => {
     api.admin.reports().then(setRows).catch((e) => (setError(e.message), setRows([])));
   }, []);
+
+  const filteredReports = useMemo(() => {
+    if (!rows) return [];
+    const needle = q.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (riskOnly && r.scam < 2) return false;
+      if (needle && !`${r.title ?? ""} ${r.company ?? ""} ${r.job_key}`.toLowerCase().includes(needle)) return false;
+      return true;
+    });
+  }, [rows, q, riskOnly]);
 
   return (
     <Card padded={false}>
@@ -669,39 +815,83 @@ export function ReportsCard() {
       ) : rows.length === 0 ? (
         <p className="px-6 pb-6 text-sm text-muted">No reports yet.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-xs text-muted uppercase">
-                <th className="px-6 py-3 font-medium">Job</th>
-                <th className="px-3 py-3 font-medium">Scam</th>
-                <th className="px-3 py-3 font-medium">Not hiring</th>
-                <th className="px-3 py-3 font-medium">Closed</th>
-                <th className="px-6 py-3 font-medium">Last report</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.job_key} className="border-b border-border last:border-0">
-                  <td className="rt-main px-6 py-3">
-                    {r.url ? (
-                      <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
-                        {r.title || r.job_key}
-                      </a>
-                    ) : (
-                      <span className="font-medium">{r.title || r.job_key}</span>
-                    )}
-                    <div className="text-xs text-muted">{r.company || "Unknown company"} · {r.job_key.split(":")[0]}</div>
-                  </td>
-                  <td data-label="Scam" className="px-3 py-3 tabular-nums">{r.scam}</td>
-                  <td data-label="Not hiring" className="px-3 py-3 tabular-nums">{r.not_hiring}</td>
-                  <td data-label="Closed" className="px-3 py-3 tabular-nums">{r.closed}</td>
-                  <td data-label="Last report" className="px-6 py-3 text-xs text-muted">{new Date(r.last_at).toLocaleString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-y border-border px-5 py-3 sm:px-6">
+            <div className="relative min-w-[180px] flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search reported job or company…"
+                aria-label="Search reported jobs"
+                className="focus-ring h-9 w-full rounded-xl border border-border bg-background pr-8 pl-8 text-xs"
+              />
+              {q && (
+                <button
+                  type="button"
+                  onClick={() => setQ("")}
+                  aria-label="Clear search"
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="flex gap-1">
+              <button
+                type="button"
+                onClick={() => setRiskOnly(false)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium ${!riskOnly ? "bg-foreground text-background" : "text-muted hover:bg-surface-2"}`}
+              >
+                All ({rows.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRiskOnly(true)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium ${riskOnly ? "bg-foreground text-background" : "text-muted hover:bg-surface-2"}`}
+              >
+                Scam risk (2+)
+              </button>
+            </div>
+          </div>
+          {filteredReports.length === 0 ? (
+            <p className="px-6 py-5 text-sm text-muted">No reports match this filter.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-xs text-muted uppercase">
+                    <th className="px-6 py-3 font-medium">Job</th>
+                    <th className="px-3 py-3 font-medium">Scam</th>
+                    <th className="px-3 py-3 font-medium">Not hiring</th>
+                    <th className="px-3 py-3 font-medium">Closed</th>
+                    <th className="px-6 py-3 font-medium">Last report</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredReports.map((r) => (
+                    <tr key={r.job_key} className="border-b border-border last:border-0">
+                      <td className="rt-main px-6 py-3">
+                        {r.url ? (
+                          <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
+                            {r.title || r.job_key}
+                          </a>
+                        ) : (
+                          <span className="font-medium">{r.title || r.job_key}</span>
+                        )}
+                        <div className="text-xs text-muted">{r.company || "Unknown company"} · {r.job_key.split(":")[0]}</div>
+                      </td>
+                      <td data-label="Scam" className="px-3 py-3 tabular-nums">{r.scam}</td>
+                      <td data-label="Not hiring" className="px-3 py-3 tabular-nums">{r.not_hiring}</td>
+                      <td data-label="Closed" className="px-3 py-3 tabular-nums">{r.closed}</td>
+                      <td data-label="Last report" className="px-6 py-3 text-xs text-muted">{new Date(r.last_at).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
     </Card>
   );

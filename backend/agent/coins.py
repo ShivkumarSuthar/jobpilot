@@ -53,6 +53,7 @@ LABELS: dict[str, str] = {
     "resume": "Tailored resume", "kit": "Application kit", "interview_prep": "Interview prep",
     "people": "Recruiter search", "warm": "Alumni & ex-colleague search", "mock_interview": "Mock interview",
     "signup": "Welcome coins", "purchase": "Coins bought", "admin": "Coins from ApplyAlter",
+    "admin_deduct": "Coins adjusted by ApplyAlter",
     "refund": "Returned (AI call failed)", "revoked": "Purchase refunded",
     "reward": "Thanks for reporting a problem",
 }
@@ -235,7 +236,7 @@ def spent_today(conn, uid: int, now: datetime | None = None) -> int:
     """Coins this user spent today (failed AI calls given back are not counted)."""
     day = _now(now).strftime("%Y-%m-%d")
     row = conn.execute("SELECT COALESCE(-SUM(delta), 0) FROM coin_ledger WHERE user_id = ? AND delta < 0 "
-                       "AND refunded = 0 AND kind != 'revoked' AND created_at >= ?", (uid, day)).fetchone()
+                       "AND refunded = 0 AND kind NOT IN ('revoked', 'admin_deduct') AND created_at >= ?", (uid, day)).fetchone()
     return int(row[0] or 0)
 
 
@@ -295,6 +296,33 @@ def grant(conn, uid: int, coins: int, source: str, *, days: int = 0, order_id: s
                      (uid, coins, source, note[:200] or None, _iso(now)))
         conn.commit()
     return lot_id
+
+
+def deduct(conn, uid: int, coins: int, *, note: str = "", now: datetime | None = None) -> int:
+    """Remove `coins` from the user's active lots (soonest-expiring first). Returns coins removed."""
+    if coins <= 0:
+        raise CoinError("Coins must be more than 0.")
+    now = _now(now)
+    with _lock(uid):
+        rows = conn.execute("SELECT id, remaining FROM coin_lots WHERE user_id = ? AND remaining > 0 "
+                            "AND expires_at > ? ORDER BY expires_at, id", (uid, _iso(now))).fetchall()
+        have = sum(r["remaining"] for r in rows)
+        if have < coins:
+            raise CoinError(f"User only has {have} active coin{'s' if have != 1 else ''}.")
+        taken, left = [], coins
+        for r in rows:
+            n = min(left, r["remaining"])
+            conn.execute("UPDATE coin_lots SET remaining = remaining - ? WHERE id = ?", (n, r["id"]))
+            taken.append([r["id"], n])
+            left -= n
+            if not left:
+                break
+        conn.execute(
+            "INSERT INTO coin_ledger (user_id, delta, kind, note, lots, created_at) VALUES (?,?,?,?,?,?)",
+            (uid, -coins, "admin_deduct", note[:200] or None, json.dumps(taken), _iso(now)),
+        )
+        conn.commit()
+    return coins
 
 
 def ensure_signup(conn, uid: int, now: datetime | None = None) -> bool:
@@ -480,7 +508,25 @@ def economics(conn, days: int = 30) -> dict:
                      "max_cost_inr": round((r.get("max_usd") or 0) * USD_TO_INR, 3) if r else None,
                      "income_inr": income,
                      "margin_pct": round(100 * (income - avg_inr) / income, 1) if avg_inr is not None and income else None})
+    total_cost_inr = 0.0
+    total_coins_used = 0
+    worst_per_coin: float | None = None
+    for row in rows:
+        u, c_inr, c_rate = row["uses"], row["avg_cost_inr"], row["coins"]
+        if u and c_inr is not None and c_rate > 0:
+            total_cost_inr += float(c_inr) * int(u)
+            total_coins_used += int(c_rate) * int(u)
+            per_c = float(c_inr) / int(c_rate)
+            worst_per_coin = per_c if worst_per_coin is None else max(worst_per_coin, per_c)
+    avg_cost_per_coin = round(total_cost_inr / total_coins_used, 4) if total_coins_used else None
+    monthly_signups = conn.execute(
+        "SELECT COUNT(*) FROM users WHERE role != 'admin' AND created_at >= ?", (since,)
+    ).fetchone()[0] or 0
     return {"days": days, "net_per_coin_inr": round(net_per_coin, 4), "gross_per_coin_inr": round(gross_per_coin, 4),
+            "avg_cost_per_coin_inr": avg_cost_per_coin,
+            "worst_cost_per_coin_inr": round(worst_per_coin, 4) if worst_per_coin is not None else None,
+            "monthly_signups": int(monthly_signups),
+            "gst_rate": GST_RATE, "razorpay_fee": RAZORPAY_FEE,
             "usd_to_inr": USD_TO_INR, "rows": rows,
             "note": "Net per coin = Popular pack price / coins, after 18% GST (if you charge it) and Razorpay's fee. "
                     "Average AI cost comes from the last calls of each kind."}

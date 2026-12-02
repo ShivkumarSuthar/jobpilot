@@ -4,6 +4,7 @@ import {
   AlarmClock,
   Bookmark,
   Columns3,
+  Download,
   List,
   MailCheck,
   MessagesSquare,
@@ -12,6 +13,7 @@ import {
   Send,
   Trophy,
   Users,
+  X,
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
@@ -23,6 +25,7 @@ import { useToast } from "@/components/Toast";
 import { ResultsCard } from "@/components/ResultsCard";
 import { Button, buttonClass, CompanyAvatar, ErrorBox, PageHeader, ScoreRing, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { downloadCsv } from "@/lib/csv";
 import type { Job, JobStatus } from "@/lib/types";
 
 const COLUMNS: { status: JobStatus; label: string; icon: ReactNode; bar: string }[] = [
@@ -108,6 +111,30 @@ export default function TrackerPage() {
         subtitle="Where every application stands, and what to do next on each."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {listItems.length > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  downloadCsv(
+                    "applyalter-applications.csv",
+                    ["Title", "Company", "Location", "Stage", "AI Score", "Updated", "Notes", "URL"],
+                    listItems.map((j) => [
+                      j.title,
+                      j.company,
+                      j.location,
+                      j.status,
+                      j.score ?? "",
+                      j.status_at ?? j.fetched_at ?? "",
+                      j.notes ?? "",
+                      j.url ?? "",
+                    ]),
+                  )
+                }
+              >
+                <Download className="h-3.5 w-3.5" /> Export CSV
+              </Button>
+            )}
             <Button variant="primary" size="sm" onClick={() => setAdding(true)}>
               <Plus className="h-4 w-4" /> Add application
             </Button>
@@ -132,8 +159,18 @@ export default function TrackerPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter company or role..."
-            className="focus-ring h-10 w-full rounded-xl border border-border bg-surface pr-3 pl-9 text-sm sm:h-9"
+            className="focus-ring h-10 w-full rounded-xl border border-border bg-surface pr-8 pl-9 text-sm sm:h-9"
           />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label="Clear search"
+              className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
         <div className="flex items-center rounded-xl border border-border bg-surface p-1 text-xs font-medium">
           <button

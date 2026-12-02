@@ -1,7 +1,7 @@
 "use client";
 
-import { Plus, ReceiptText, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Plus, ReceiptText, Search, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -23,8 +23,20 @@ export function ExpensesCard() {
   const [data, setData] = useState<ExpenseMonth | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [catFilter, setCatFilter] = useState("");
+  const [q, setQ] = useState("");
   const [form, setForm] = useState({ spent_on: today(), category: "", note: "", amount: "" });
   const suggestions = [...new Set([...(data?.categories ?? []), ...STARTER_CATEGORIES])];
+
+  const filteredExpenses = useMemo(() => {
+    const rows = data?.expenses ?? [];
+    const needle = q.trim().toLowerCase();
+    return rows.filter((e) => {
+      if (catFilter && e.category !== catFilter) return false;
+      if (needle && !`${e.category} ${e.note ?? ""}`.toLowerCase().includes(needle)) return false;
+      return true;
+    });
+  }, [data, catFilter, q]);
 
   const load = useCallback(() => {
     api.admin
@@ -177,32 +189,81 @@ export function ExpensesCard() {
                 No expenses for this month yet.
               </p>
             ) : (
-              <ul className="divide-y divide-border rounded-xl border border-border">
-                {data.expenses.map((e) => {
-                  const label = `${e.category}${e.note ? ` · ${e.note}` : ""}`;
-                  return (
-                    <li key={e.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-                      <span className="w-14 shrink-0 text-xs text-muted tabular-nums">
-                        {new Date(e.spent_on).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="font-medium">{e.category}</span>
-                        {e.note && <span className="block truncate text-xs text-muted sm:inline sm:before:content-['_·_']">{e.note}</span>}
-                      </span>
-                      <span className="shrink-0 font-semibold tabular-nums">{inr(e.amount)}</span>
+              <>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="relative min-w-[200px] flex-1">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+                    <input
+                      value={q}
+                      onChange={(e) => setQ(e.target.value)}
+                      placeholder="Filter expenses by category or note…"
+                      aria-label="Filter expenses"
+                      className="focus-ring h-9 w-full rounded-xl border border-border bg-background pr-8 pl-8 text-xs"
+                    />
+                    {q && (
                       <button
                         type="button"
-                        onClick={() => remove(e.id, `${label} · ${inr(e.amount)}`)}
-                        aria-label={`Delete ${label}`}
-                        title="Delete"
-                        className="focus-ring shrink-0 rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
+                        onClick={() => setQ("")}
+                        aria-label="Clear expense filter"
+                        className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-foreground"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <X className="h-3.5 w-3.5" />
                       </button>
-                    </li>
-                  );
-                })}
-              </ul>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setCatFilter("")}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-medium ${!catFilter ? "bg-foreground text-background" : "text-muted hover:bg-surface-2"}`}
+                    >
+                      All
+                    </button>
+                    {Object.keys(data.by_category).map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setCatFilter((curr) => (curr === c ? "" : c))}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-medium ${catFilter === c ? "bg-foreground text-background" : "text-muted hover:bg-surface-2"}`}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {filteredExpenses.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-border px-4 py-5 text-center text-sm text-muted">
+                    No matching expenses.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-border rounded-xl border border-border">
+                    {filteredExpenses.map((e) => {
+                      const label = `${e.category}${e.note ? ` · ${e.note}` : ""}`;
+                      return (
+                        <li key={e.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                          <span className="w-14 shrink-0 text-xs text-muted tabular-nums">
+                            {new Date(e.spent_on).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="font-medium">{e.category}</span>
+                            {e.note && <span className="block truncate text-xs text-muted sm:inline sm:before:content-['_·_']">{e.note}</span>}
+                          </span>
+                          <span className="shrink-0 font-semibold tabular-nums">{inr(e.amount)}</span>
+                          <button
+                            type="button"
+                            onClick={() => remove(e.id, `${label} · ${inr(e.amount)}`)}
+                            aria-label={`Delete ${label}`}
+                            title="Delete"
+                            className="focus-ring shrink-0 rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </>
             )}
           </>
         ) : null}

@@ -19,6 +19,7 @@ import {
   Mail,
   Play,
   ReceiptText,
+  RefreshCw,
   Search,
   Settings2,
   TrendingUp,
@@ -39,7 +40,7 @@ import { ExpensesCard } from "@/components/admin/AdminExpenses";
 import { PaymentsCard, RevenueCard } from "@/components/admin/AdminRevenue";
 import { AdminSeoManager } from "@/components/admin/AdminSeoManager";
 import { money, UsersTable } from "@/components/admin/AdminUsers";
-import { ErrorBox, PageHeader, Skeleton } from "@/components/ui";
+import { Button, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import { ADMIN_TABS, onAdminTabChange, showAdminTab, tabFromHash, type AdminTab } from "@/lib/adminTabs";
 import type { AdminOverview } from "@/lib/types";
@@ -103,7 +104,18 @@ export default function AdminPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Admin" subtitle="Revenue, users, coins, keys and operations." actions={<ModeSwitch compact />} />
+      <PageHeader
+        title="Admin"
+        subtitle="Revenue, users, coins, keys and operations."
+        actions={
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="ghost" onClick={() => void load()} aria-label="Refresh overview">
+              <RefreshCw className="h-3.5 w-3.5" /> Refresh
+            </Button>
+            <ModeSwitch compact />
+          </div>
+        }
+      />
       <ErrorBox message={error} />
 
       {overview && overview.setup_warnings.length > 0 && (
@@ -129,20 +141,29 @@ export default function AdminPage() {
           label="Users"
           value={overview?.users}
           sub={overview ? `${overview.active_today} active · ${overview.new_users_today} new today` : ""}
+          onClick={() => open("users")}
         />
         <Stat
           icon={<Activity />}
           label="AI use today"
           value={overview ? overview.ai_scores_today + overview.ai_docs_today : undefined}
           sub={overview ? `${overview.ai_scores_today} scores · ${overview.ai_docs_today} docs · ${overview.searches_today} searches` : ""}
+          onClick={() => open("ops")}
         />
         <Stat
           icon={<Coins />}
           label="AI cost this month"
           value={overview ? money(overview.platform_cost_month) : undefined}
           sub={overview ? `Today ${money(overview.platform_cost_today)}` : ""}
+          onClick={() => open("revenue")}
         />
-        <Stat icon={<Database />} label="Jobs in shared pool" value={overview?.pooled_jobs.toLocaleString("en-IN")} sub="Fetched once, reused by all" />
+        <Stat
+          icon={<Database />}
+          label="Jobs in shared pool"
+          value={overview?.pooled_jobs.toLocaleString("en-IN")}
+          sub="Fetched once, reused by all"
+          onClick={() => open("ops")}
+        />
       </div>
 
       {/* Phones and tablets: pick the section from one list (12 tabs in a sideways-scrolling row hid most of them).
@@ -385,9 +406,25 @@ export default function AdminPage() {
   );
 }
 
-function Stat({ icon, label, value, sub }: { icon: ReactNode; label: string; value?: string | number; sub: string }) {
+function Stat({
+  icon,
+  label,
+  value,
+  sub,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  value?: string | number;
+  sub: string;
+  onClick?: () => void;
+}) {
   return (
-    <div className="card min-w-0 p-3.5 sm:p-5">
+    <button
+      type="button"
+      onClick={onClick}
+      className="card focus-ring min-w-0 p-3.5 text-left transition hover:border-foreground/50 sm:p-5"
+    >
       <div className="flex items-start justify-between gap-2">
         <span className="text-xs text-muted sm:text-sm">{label}</span>
         <span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent sm:flex [&_svg]:h-[18px] [&_svg]:w-[18px]">
@@ -400,6 +437,6 @@ function Stat({ icon, label, value, sub }: { icon: ReactNode; label: string; val
         <p className="mt-1.5 text-xl font-semibold tabular-nums tracking-tight break-words sm:mt-2 sm:text-2xl">{value}</p>
       )}
       <p className="mt-1 text-xs text-muted">{sub}</p>
-    </div>
+    </button>
   );
 }

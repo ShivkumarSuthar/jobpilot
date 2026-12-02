@@ -83,8 +83,21 @@ function ProfileCard({
 }) {
   const [name, setName] = useState(user.name);
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
+
+  async function resendEmail() {
+    setResending(true);
+    try {
+      const r = await api.resendVerification();
+      toast(r.message || "Confirmation email sent. Check your inbox or spam folder.");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't send confirmation email", "error");
+    } finally {
+      setResending(false);
+    }
+  }
 
   async function save() {
     setBusy(true);
@@ -123,9 +136,14 @@ function ProfileCard({
                 <BadgeCheck className="h-3.5 w-3.5" /> Confirmed
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs text-muted">
-                <MailWarning className="h-3.5 w-3.5" /> Not confirmed
-              </span>
+              <>
+                <span className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs text-muted">
+                  <MailWarning className="h-3.5 w-3.5" /> Not confirmed
+                </span>
+                <Button size="sm" variant="secondary" loading={resending} onClick={resendEmail}>
+                  Resend confirmation email
+                </Button>
+              </>
             )}
           </p>
           <p className="mt-1 text-xs text-muted">

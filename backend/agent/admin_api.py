@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -153,10 +154,10 @@ _PAID = "EXISTS (SELECT 1 FROM coin_lots l WHERE l.user_id = u.id AND l.source =
 
 
 @router.get("/users")
-def list_users(q: str = "", plan: str = "", status: str = "", limit: int = 50, offset: int = 0,
+def list_users(q: str = "", plan: str = "", status: str = "", sort: str = "", limit: int = 50, offset: int = 0,
                _: int = Depends(require_admin), conn=Depends(get_conn)):
-    """Users, newest first. q: name or email; status: paid (ever bought coins) / free / admin / unverified /
-    disabled / no_coins. Returns {"users": [...], "total": n}. (`plan` is accepted for old links: paid/free.)"""
+    """Users, newest first (or sorted by paid / cost / coins / active). q: name or email;
+    status: paid / free / admin / unverified / disabled / no_coins."""
     today, month, now = db.today(), db.month_start(), _now()
     limit, offset = max(1, min(200, limit)), max(0, offset)
     where, args = ["1 = 1"], {"now": now, "today": today, "month": month}
@@ -176,6 +177,13 @@ def list_users(q: str = "", plan: str = "", status: str = "", limit: int = 50, o
         where.append("u.email_verified = 0")
     elif status == "disabled":
         where.append("u.disabled = 1")
+    order_map = {
+        "paid": "paid_total_paise DESC, u.id DESC",
+        "cost": "platform_cost_month DESC, u.id DESC",
+        "coins": "coins DESC, u.id DESC",
+        "active": "COALESCE(u.last_seen_at, u.created_at) DESC, u.id DESC",
+    }
+    order_by = order_map.get(sort, "u.id DESC")
     w = " AND ".join(where)
     total = conn.execute(f"SELECT COUNT(*) FROM users u WHERE {w}", args).fetchone()[0]
     rows = conn.execute(
@@ -191,9 +199,9 @@ def list_users(q: str = "", plan: str = "", status: str = "", limit: int = 50, o
                  WHERE y.user_id = u.id AND y.status IN ('paid', 'partially_refunded')) AS paid_total_paise,
               (SELECT MAX(created_at) FROM usage g WHERE g.user_id = u.id) AS last_active,
               (SELECT COALESCE(-SUM(c.delta), 0) FROM coin_ledger c WHERE c.user_id = u.id AND c.delta < 0
-                 AND c.refunded = 0 AND c.kind != 'revoked' AND c.created_at >= :month) AS coins_spent_month,
+                 AND c.refunded = 0 AND c.kind NOT IN ('revoked', 'admin_deduct') AND c.created_at >= :month) AS coins_spent_month,
               {_BALANCE} AS coins, CASE WHEN {_PAID} THEN 1 ELSE 0 END AS paid
-           FROM users u WHERE {w} ORDER BY u.id DESC LIMIT :limit OFFSET :offset""",
+           FROM users u WHERE {w} ORDER BY {order_by} LIMIT :limit OFFSET :offset""",
         {**args, "limit": limit, "offset": offset}).fetchall()
     out = []
     for r in rows:
@@ -622,17 +630,31 @@ def resolve_all_errors(_: int = Depends(require_admin), conn=Depends(get_conn)):
 
 # ------------------------------------------------------------------ payments (coin packs)
 @router.get("/payments")
-def list_payments(status: str = "", _: int = Depends(require_admin), conn=Depends(get_conn)):
-    """Latest payments (all states, or one: paid / created / refunded / partially_refunded)."""
+def list_payments(status: str = "", q: str = "", pack: str = "", days: int = 0,
+                  _: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Latest payments (filterable by status, query, pack, and day window)."""
     month = datetime.now().strftime("%Y-%m-01")
-    where, args = "", []
+    clauses, args = ["1 = 1"], []
     if status in ("paid", "created", "refunded", "partially_refunded"):
-        where, args = "WHERE p.status = ?", [status]
+        clauses.append("p.status = ?")
+        args.append(status)
+    if pack.strip():
+        clauses.append("p.item = ?")
+        args.append(pack.strip())
+    if days > 0:
+        since = (datetime.now() - timedelta(days=min(365, days) - 1)).strftime("%Y-%m-%d")
+        clauses.append("COALESCE(p.paid_at, p.created_at) >= ?")
+        args.append(since)
+    if q.strip():
+        like = f"%{q.strip()}%"
+        clauses.append("(u.email ILIKE ? OR p.order_id ILIKE ? OR COALESCE(p.payment_id, '') ILIKE ? OR COALESCE(p.item, '') ILIKE ?)")
+        args.extend([like, like, like, like])
+    where = "WHERE " + " AND ".join(clauses)
     rows = conn.execute(
         f"""SELECT p.order_id, p.payment_id, p.amount_paise, p.coins, p.status, p.created_at, p.paid_at, p.item,
                    u.email, u.id AS user_id
             FROM payments p JOIN users u ON u.id = p.user_id {where}
-            ORDER BY COALESCE(p.paid_at, p.created_at) DESC LIMIT 100""", args).fetchall()
+            ORDER BY COALESCE(p.paid_at, p.created_at) DESC LIMIT 200""", args).fetchall()
     total = conn.execute("SELECT COALESCE(SUM(amount_paise), 0) FROM payments WHERE status IN ('paid', "
                          "'partially_refunded') AND paid_at >= ?", (month,)).fetchone()[0]
     payers = conn.execute("SELECT COUNT(DISTINCT user_id) FROM payments WHERE status IN ('paid', "
@@ -670,44 +692,68 @@ def act_as_user(body: ActAsUser, admin_id: int = Depends(require_admin), conn=De
 
 
 class GrantCoins(BaseModel):
-    coins: int = Field(ge=1, le=100_000)
+    coins: int = Field(ge=-100_000, le=100_000)
     note: str = Field(default="", max_length=200)
 
 
 @router.post("/users/{user_id}/coins")
 def grant_coins(user_id: int, body: GrantCoins, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
-    """Give coins without payment (beta testers, support goodwill, a store reviewer's account)."""
+    """Give (+coins) or deduct (-coins) coins on a user account."""
     if not db.user_by_id(conn, user_id):
         raise HTTPException(404, "User not found")
-    coins.grant(conn, user_id, body.coins, "admin", note=body.note.strip() or "Coins from ApplyAlter")
-    audit(conn, admin_id, "grant_coins", user_id, f"{body.coins} coins {body.note.strip()}".strip()[:200])
+    if body.coins == 0:
+        raise HTTPException(400, "Enter non-zero coins.")
+    note = body.note.strip()
+    if body.coins > 0:
+        coins.grant(conn, user_id, body.coins, "admin", note=note or "Coins from ApplyAlter")
+        audit(conn, admin_id, "grant_coins", user_id, f"+{body.coins} coins {note}".strip()[:200])
+    else:
+        try:
+            coins.deduct(conn, user_id, -body.coins, note=note or "Adjusted by ApplyAlter")
+        except coins.CoinError as e:
+            raise HTTPException(400, str(e)) from e
+        audit(conn, admin_id, "deduct_coins", user_id, f"{body.coins} coins {note}".strip()[:200])
     return {"ok": True, "balance": coins.balance(conn, user_id)}
 
 
 # ------------------------------------------------------------------ revenue
+def _month_bounds(month: str) -> tuple[str, str]:
+    """Return [start_iso, next_month_iso) for `YYYY-MM` or the current month."""
+    clean = (month or "").strip()
+    if re.fullmatch(r"\d{4}-\d{2}", clean):
+        y, m = int(clean[:4]), int(clean[5:7])
+        if 1 <= m <= 12:
+            ny, nm = (y + 1, 1) if m == 12 else (y, m + 1)
+            return f"{y:04d}-{m:02d}-01", f"{ny:04d}-{nm:02d}-01"
+    cur = datetime.now()
+    ny, nm = (cur.year + 1, 1) if cur.month == 12 else (cur.year, cur.month + 1)
+    return cur.strftime("%Y-%m-01"), f"{ny:04d}-{nm:02d}-01"
+
+
 @router.get("/revenue")
-def revenue(days: int = 30, _: int = Depends(require_admin), conn=Depends(get_conn)):
-    """Money in vs. money out: sales, refunds, Razorpay fees, AI cost, profit; by coin pack; conversion,
-    repeat buyers; and a daily series for the chart. Rupees; AI cost converted at USD_TO_INR."""
+def revenue(days: int = 30, month: str = "", _: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Money in vs. money out for the chosen month + daily trend over `days` (7..90)."""
     days = max(7, min(90, days))
-    month = db.month_start()
+    m_start, m_end = _month_bounds(month)
     now = _now()
 
     def one(q, *a):
         return conn.execute(q, a).fetchone()[0] or 0
 
     paid_month = one("SELECT SUM(amount_paise) FROM payments WHERE status IN ('paid', 'partially_refunded') "
-                     "AND paid_at >= ?", month) / 100
-    refunded_month = one("SELECT SUM(amount_paise) FROM payments WHERE status = 'refunded' AND paid_at >= ?",
-                         month) / 100
+                     "AND paid_at >= ? AND paid_at < ?", m_start, m_end) / 100
+    refunded_month = one("SELECT SUM(amount_paise) FROM payments WHERE status = 'refunded' "
+                         "AND paid_at >= ? AND paid_at < ?", m_start, m_end) / 100
     fees = round((paid_month + refunded_month) * RAZORPAY_FEE, 2)  # Razorpay keeps its fee on refunds too
-    ai_usd = one("SELECT SUM(cost_usd) FROM usage WHERE billing = 'platform' AND created_at >= ?", month)
+    ai_usd = one("SELECT SUM(cost_usd) FROM usage WHERE billing = 'platform' "
+                 "AND created_at >= ? AND created_at < ?", m_start, m_end)
     ai_inr = round(ai_usd * USD_TO_INR, 2)
-    other_inr = one("SELECT SUM(amount_paise) FROM expenses WHERE spent_on >= ?", month) / 100
+    other_inr = one("SELECT SUM(amount_paise) FROM expenses WHERE spent_on >= ? AND spent_on < ?",
+                    m_start, m_end) / 100
     by_item = [dict(r) for r in conn.execute(
         "SELECT COALESCE(item, 'month') AS item, COUNT(*) AS sold, SUM(amount_paise) / 100.0 AS revenue "
-        "FROM payments WHERE status IN ('paid', 'partially_refunded') AND paid_at >= ? "
-        "GROUP BY COALESCE(item, 'month') ORDER BY revenue DESC", (month,))]
+        "FROM payments WHERE status IN ('paid', 'partially_refunded') AND paid_at >= ? AND paid_at < ? "
+        "GROUP BY COALESCE(item, 'month') ORDER BY revenue DESC", (m_start, m_end))]
     packs = coins.config(conn)["packs"]
     for r in by_item:
         pack = packs.get(r["item"])
@@ -718,12 +764,13 @@ def revenue(days: int = 30, _: int = Depends(require_admin), conn=Depends(get_co
     renewing = one("SELECT COUNT(*) FROM (SELECT user_id FROM payments WHERE status IN ('paid', "
                    "'partially_refunded') GROUP BY user_id HAVING COUNT(*) >= 2) AS t")
     payers_month = one("SELECT COUNT(DISTINCT user_id) FROM payments WHERE status IN ('paid', 'partially_refunded') "
-                       "AND paid_at >= ?", month)
+                       "AND paid_at >= ? AND paid_at < ?", m_start, m_end)
     new_payers_month = one("SELECT COUNT(*) FROM (SELECT user_id, MIN(paid_at) AS first FROM payments WHERE status "
-                           "IN ('paid', 'partially_refunded', 'refunded') GROUP BY user_id) AS t WHERE first >= ?", month)
+                           "IN ('paid', 'partially_refunded', 'refunded') GROUP BY user_id) AS t "
+                           "WHERE first >= ? AND first < ?", m_start, m_end)
     coins_out = one("SELECT SUM(remaining) FROM coin_lots WHERE remaining > 0 AND expires_at > ?", now)
-    coins_spent_month = one("SELECT -SUM(delta) FROM coin_ledger WHERE delta < 0 AND refunded = 0 AND kind != "
-                            "'revoked' AND created_at >= ?", month)
+    coins_spent_month = one("SELECT -SUM(delta) FROM coin_ledger WHERE delta < 0 AND refunded = 0 AND kind NOT IN "
+                            "('revoked', 'admin_deduct') AND created_at >= ? AND created_at < ?", m_start, m_end)
     start = (datetime.now() - timedelta(days=days - 1)).strftime("%Y-%m-%d")
     rev = dict(conn.execute("SELECT substr(paid_at, 1, 10), SUM(amount_paise) / 100.0 FROM payments WHERE status IN "
                             "('paid', 'partially_refunded') AND paid_at >= ? GROUP BY 1", (start,)).fetchall())

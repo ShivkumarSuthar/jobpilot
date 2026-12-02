@@ -172,19 +172,30 @@ export async function swalPrompt({
   return res.isConfirmed && typeof res.value === "string" && res.value.trim() ? res.value.trim() : null;
 }
 
-export async function swalGrantCoins(userName: string): Promise<{ coins: number; note: string } | null> {
+export async function swalGrantCoins(
+  userName: string,
+  currentBalance = 0,
+  initialMode: "add" | "deduct" = "add",
+): Promise<{ coins: number; note: string } | null> {
   if (typeof window === "undefined") return null;
+  let mode: "add" | "deduct" = initialMode;
+  const maxDeduct = Math.max(0, currentBalance);
   const res = await Swal.fire({
-    title: `Give coins to ${userName}`,
+    title: `Adjust coins · ${userName}`,
     html:
       '<div class="space-y-3 text-left text-sm">' +
-      '<label class="block"><span class="mb-1 block text-xs font-medium">Coins</span>' +
-      '<input id="swal-coins-amt" type="number" min="1" value="500" class="applyalter-swal-input m-0 w-full"></label>' +
-            '<label class="block"><span class="mb-1 block text-xs font-medium">Note (shown to user, optional)</span>' +
-      '<input id="swal-coins-note" type="text" value="Coins from ApplyAlter" class="applyalter-swal-input m-0 w-full"></label>' +
+      `<p class="text-xs opacity-75">Current balance: <b class="tabular-nums">${currentBalance.toLocaleString("en-IN")}</b> coins</p>` +
+      '<div class="grid grid-cols-2 gap-2">' +
+      `<button type="button" id="swal-mode-add" class="rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer">+ Add coins</button>` +
+      `<button type="button" id="swal-mode-deduct" class="rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer" ${maxDeduct === 0 ? "disabled style='opacity:0.45;cursor:not-allowed'" : ""}>− Deduct coins</button>` +
+      "</div>" +
+      '<label class="block"><span class="mb-1 block text-xs font-medium">Coins amount</span>' +
+      `<input id="swal-coins-amt" type="number" min="1" value="${initialMode === "deduct" ? Math.min(100, maxDeduct || 100) : 500}" class="applyalter-swal-input m-0 w-full"></label>` +
+      '<label class="block"><span class="mb-1 block text-xs font-medium">Note (shown to user, optional)</span>' +
+      `<input id="swal-coins-note" type="text" value="${initialMode === "deduct" ? "Adjusted by ApplyAlter" : "Coins from ApplyAlter"}" class="applyalter-swal-input m-0 w-full"></label>` +
       "</div>",
     showCancelButton: true,
-    confirmButtonText: "Give coins",
+    confirmButtonText: initialMode === "deduct" ? "Deduct coins" : "Give coins",
     cancelButtonText: "Cancel",
     buttonsStyling: false,
     heightAuto: false,
@@ -197,14 +208,50 @@ export async function swalGrantCoins(userName: string): Promise<{ coins: number;
       confirmButton: SWAL_BTN_PRIMARY,
       cancelButton: SWAL_BTN_SECONDARY,
     },
+    didOpen: () => {
+      const addBtn = document.getElementById("swal-mode-add");
+      const dedBtn = document.getElementById("swal-mode-deduct");
+      const noteEl = document.getElementById("swal-coins-note") as HTMLInputElement | null;
+      const confirmBtn = Swal.getConfirmButton();
+      const sync = () => {
+        if (addBtn) {
+          addBtn.style.background = mode === "add" ? "var(--foreground)" : "transparent";
+          addBtn.style.color = mode === "add" ? "var(--background)" : "inherit";
+          addBtn.style.borderColor = mode === "add" ? "var(--foreground)" : "var(--border)";
+        }
+        if (dedBtn) {
+          dedBtn.style.background = mode === "deduct" ? "var(--foreground)" : "transparent";
+          dedBtn.style.color = mode === "deduct" ? "var(--background)" : "inherit";
+          dedBtn.style.borderColor = mode === "deduct" ? "var(--foreground)" : "var(--border)";
+        }
+        if (confirmBtn) confirmBtn.textContent = mode === "deduct" ? "Deduct coins" : "Give coins";
+        if (noteEl && (noteEl.value === "Coins from ApplyAlter" || noteEl.value === "Adjusted by ApplyAlter")) {
+          noteEl.value = mode === "deduct" ? "Adjusted by ApplyAlter" : "Coins from ApplyAlter";
+        }
+      };
+      addBtn?.addEventListener("click", () => {
+        mode = "add";
+        sync();
+      });
+      dedBtn?.addEventListener("click", () => {
+        if (maxDeduct <= 0) return;
+        mode = "deduct";
+        sync();
+      });
+      sync();
+    },
     preConfirm: () => {
-      const coins = Number((document.getElementById("swal-coins-amt") as HTMLInputElement | null)?.value);
+      const amt = Math.floor(Number((document.getElementById("swal-coins-amt") as HTMLInputElement | null)?.value));
       const note = (document.getElementById("swal-coins-note") as HTMLInputElement | null)?.value ?? "";
-      if (!(coins > 0)) {
+      if (!(amt > 0)) {
         Swal.showValidationMessage("Enter a positive number of coins.");
         return false;
       }
-      return { coins, note };
+      if (mode === "deduct" && amt > maxDeduct) {
+        Swal.showValidationMessage(`User only has ${maxDeduct} active coins.`);
+        return false;
+      }
+      return { coins: mode === "deduct" ? -amt : amt, note };
     },
   });
   return res.isConfirmed && res.value ? (res.value as { coins: number; note: string }) : null;

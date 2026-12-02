@@ -580,6 +580,11 @@ export interface CoinConfig {
     days: number;
     net_per_coin_inr: number;
     gross_per_coin_inr: number;
+    avg_cost_per_coin_inr?: number | null;
+    worst_cost_per_coin_inr?: number | null;
+    monthly_signups?: number;
+    gst_rate?: number;
+    razorpay_fee?: number;
     usd_to_inr: number;
     rows: CoinEconomicsRow[];
     note: string;

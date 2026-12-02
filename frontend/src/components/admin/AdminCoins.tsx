@@ -1,11 +1,12 @@
 "use client";
 
-import { Check, ChevronDown, Coins, History, Megaphone, RotateCcw, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Calculator, Check, ChevronDown, Coins, History, Megaphone, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { AuditRow, CoinConfig } from "@/lib/types";
+import { CoinCalculatorModal, type PlanTarget } from "./CoinCalculatorModal";
 
 /* Coin prices editor (what each AI action costs, coin packs, free coins, validity) with real AI cost vs. income per
    action, announcements, and the admin audit log. */
@@ -52,6 +53,7 @@ export function CoinsEditor() {
   const [cfg, setCfg] = useState<CoinConfig | null>(null);
   const [edits, setEdits] = useState<Edits>(EMPTY);
   const [saving, setSaving] = useState(false);
+  const [calcOpen, setCalcOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
   useEffect(() => {
@@ -97,12 +99,31 @@ export function CoinsEditor() {
 
   const econ = cfg ? Object.fromEntries(cfg.economics.rows.map((r) => [r.kind, r])) : {};
 
+  function applyCalculatorPatch(
+    base: Edits,
+    p: { plan: PlanTarget; price_inr?: number; coins: number },
+  ): Edits {
+    if (p.plan === "free") {
+      return { ...base, signup_coins: p.coins };
+    }
+    return {
+      ...base,
+      packs: {
+        ...base.packs,
+        [p.plan]: { price_inr: p.price_inr, coins: p.coins },
+      },
+    };
+  }
+
   return (
     <Card>
       <SectionTitle
         icon={<Coins className="h-4 w-4" />}
         aside={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setCalcOpen(true)} disabled={!cfg}>
+              <Calculator className="h-3.5 w-3.5" /> Calculate
+            </Button>
             <Button size="sm" variant="ghost" onClick={resetAll} disabled={saving}>
               <RotateCcw className="h-3.5 w-3.5" /> Defaults
             </Button>
@@ -243,6 +264,32 @@ export function CoinsEditor() {
               more doesn&apos;t change it. 0 days = never expire.
             </p>
           </div>
+
+          <CoinCalculatorModal
+            open={calcOpen}
+            onClose={() => setCalcOpen(false)}
+            packs={cfg.packs.map((p) => {
+              const e = edits.packs[p.code] ?? {};
+              return {
+                code: p.code,
+                name: p.name,
+                price_inr: e.price_inr ?? p.price_inr,
+                coins: e.coins ?? p.coins,
+              };
+            })}
+            signupCoins={edits.signup_coins ?? cfg.signup_coins}
+            rates={cfg.rates.map((r) => ({ kind: r.kind, coins: edits.rates[r.kind] ?? r.coins }))}
+            economics={cfg.economics}
+            saving={saving}
+            onApply={(patch) => {
+              setEdits((curr) => applyCalculatorPatch(curr, patch));
+              toast("Applied to draft — press Save when ready");
+            }}
+            onApplyAndSave={async (patch) => {
+              const nextEdits = applyCalculatorPatch(edits, patch);
+              await save(nextEdits, "Plan pricing calculated & saved");
+            }}
+          />
         </div>
       )}
     </Card>
@@ -352,19 +399,112 @@ export function AnnouncementCard() {
   );
 }
 
+const AUDIT_GROUPS = [
+  { id: "all", label: "All" },
+  { id: "coins", label: "Coins & Refunds" },
+  { id: "users", label: "Users" },
+  { id: "settings", label: "Settings & Keys" },
+  { id: "jobs", label: "Jobs & Catalog" },
+  { id: "cms", label: "CMS / Blog / SEO" },
+] as const;
+
+function auditGroup(action: string): string {
+  const a = action.toLowerCase();
+  if (a.includes("coin") || a.includes("refund")) return "coins";
+  if (a.includes("user") || a.includes("verify") || a.includes("reset") || a.includes("disable")) return "users";
+  if (a.includes("setting") || a.includes("key") || a.includes("announce")) return "settings";
+  if (a.includes("job") || a.includes("catalog") || a.includes("error")) return "jobs";
+  if (a.includes("cms") || a.includes("blog") || a.includes("seo") || a.includes("nav") || a.includes("redirect") || a.includes("media")) return "cms";
+  return "other";
+}
+
 export function AuditCard() {
   const [rows, setRows] = useState<AuditRow[] | null>(null);
-  useEffect(() => {
+  const [q, setQ] = useState("");
+  const [group, setGroup] = useState<string>("all");
+
+  const load = useCallback(() => {
     api.admin.audit(200).then(setRows).catch(() => setRows([]));
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const filtered = useMemo(() => {
+    if (!rows) return [];
+    const needle = q.trim().toLowerCase();
+    return rows.filter((a) => {
+      if (group !== "all" && auditGroup(a.action) !== group) return false;
+      if (
+        needle &&
+        !`${a.admin_email ?? ""} ${a.target_email ?? ""} ${a.action} ${a.detail ?? ""}`
+          .toLowerCase()
+          .includes(needle)
+      )
+        return false;
+      return true;
+    });
+  }, [rows, q, group]);
+
   return (
     <Card>
-      <SectionTitle icon={<History className="h-4 w-4" />}>Audit log</SectionTitle>
+      <SectionTitle
+        icon={<History className="h-4 w-4" />}
+        aside={
+          <div className="flex items-center gap-2">
+            {rows && <span className="text-xs text-muted tabular-nums">{filtered.length}/{rows.length}</span>}
+            <Button size="sm" variant="ghost" onClick={load} aria-label="Refresh audit log">
+              <RefreshCw className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        }
+      >
+        Audit log
+      </SectionTitle>
       <p className="-mt-2 mb-4 text-sm text-muted">Every admin action: coins given, prices changed, users disabled, settings and keys changed (never the key itself).</p>
+
+      {rows && rows.length > 0 && (
+        <div className="mb-4 space-y-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search admin, target user, action, or details…"
+              aria-label="Search audit log"
+              className="focus-ring h-9 w-full rounded-xl border border-border bg-background pr-8 pl-9 text-sm"
+            />
+            {q && (
+              <button
+                type="button"
+                onClick={() => setQ("")}
+                aria-label="Clear audit search"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {AUDIT_GROUPS.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setGroup(g.id)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium ${group === g.id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2"}`}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {!rows ? (
         <Skeleton className="h-32 !rounded-xl" />
-      ) : rows.length === 0 ? (
-        <p className="text-sm text-muted">Nothing yet.</p>
+      ) : filtered.length === 0 ? (
+        <p className="text-sm text-muted">{rows.length === 0 ? "Nothing yet." : "No matching audit entries."}</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="rtable w-full min-w-[640px] text-sm">
@@ -378,7 +518,7 @@ export function AuditCard() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((a) => (
+              {filtered.map((a) => (
                 <tr key={a.id} className="border-b border-border last:border-0 align-top">
                   <td data-label="When" className="py-2 pr-3 text-xs whitespace-nowrap text-muted">{new Date(a.created_at).toLocaleString()}</td>
                   <td data-label="Admin" className="py-2 pr-3 text-xs break-all">{a.admin_email}</td>

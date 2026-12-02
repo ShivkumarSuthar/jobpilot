@@ -1,12 +1,13 @@
 "use client";
 
-import { Ban, Check, ChevronLeft, ChevronRight, Search, ShieldCheck, Users, X } from "lucide-react";
+import { Ban, Check, ChevronLeft, ChevronRight, Download, RefreshCw, Search, ShieldCheck, Users, X } from "lucide-react";
 import { Portal } from "@/components/Portal";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { swalGrantCoins, swalPrompt, useToast } from "@/components/Toast";
 import { neverExpires } from "@/lib/coinValidity";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { downloadCsv } from "@/lib/csv";
 import type { AdminUser, AdminUserDetail, AdminUsersPage } from "@/lib/types";
 
 const USD_TO_INR = 94; // keep in step with backend agent/llm.py
@@ -21,6 +22,13 @@ const FILTERS = [
   { id: "disabled", label: "Disabled" },
   { id: "admin", label: "Admins" },
 ];
+const SORTS = [
+  { id: "", label: "Newest first" },
+  { id: "paid", label: "Most paid" },
+  { id: "cost", label: "Highest AI cost" },
+  { id: "coins", label: "Most coins" },
+  { id: "active", label: "Recently active" },
+];
 const PAGE = 25;
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—");
 
@@ -29,16 +37,17 @@ export function UsersTable() {
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
+  const [sort, setSort] = useState("");
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api.admin
-      .users({ q: query, status, limit: PAGE, offset })
+      .users({ q: query, status, sort, limit: PAGE, offset })
       .then((d) => (setData(d), setError(null)))
       .catch((e) => setError(e.message));
-  }, [query, status, offset]);
+  }, [query, status, sort, offset]);
   useEffect(load, [load]);
   useEffect(() => {
     const t = setTimeout(() => (setQuery(q), setOffset(0)), 300);
@@ -48,7 +57,42 @@ export function UsersTable() {
   return (
     <Card padded={false}>
       <div className="space-y-3 p-5 pb-3 sm:p-6 sm:pb-3">
-        <SectionTitle icon={<Users className="h-4 w-4" />} aside={data && <span className="text-xs text-muted">{data.total} users</span>}>
+        <SectionTitle
+          icon={<Users className="h-4 w-4" />}
+          aside={
+            <div className="flex items-center gap-2">
+              {data && <span className="text-xs text-muted">{data.total} users</span>}
+              {data && data.users.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    downloadCsv(
+                      "applyalter-users.csv",
+                      ["Name", "Email", "Role", "Verified", "Disabled", "Coins", "AI Cost Month ($)", "Paid Total (INR)", "Joined"],
+                      data.users.map((u) => [
+                        u.name,
+                        u.email,
+                        u.role,
+                        u.email_verified ? "yes" : "no",
+                        u.disabled ? "yes" : "no",
+                        u.coins,
+                        u.platform_cost_month,
+                        u.paid_total_paise / 100,
+                        u.created_at,
+                      ]),
+                    )
+                  }
+                >
+                  <Download className="h-3.5 w-3.5" /> CSV
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onClick={load} aria-label="Refresh users">
+                <RefreshCw className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          }
+        >
           Users
         </SectionTitle>
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -59,9 +103,31 @@ export function UsersTable() {
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search name or email"
               aria-label="Search users"
-              className="focus-ring h-10 w-full rounded-xl border border-border bg-background pr-3 pl-9 text-sm"
+              className="focus-ring h-10 w-full rounded-xl border border-border bg-background pr-8 pl-9 text-sm"
             />
+            {q && (
+              <button
+                type="button"
+                onClick={() => setQ("")}
+                aria-label="Clear search"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
+          <select
+            value={sort}
+            onChange={(e) => (setSort(e.target.value), setOffset(0))}
+            aria-label="Sort users"
+            className="focus-ring h-10 rounded-xl border border-border bg-background px-3 text-xs font-medium"
+          >
+            {SORTS.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
         </div>
         <div className="flex flex-wrap gap-1">
           {FILTERS.map((f) => (
@@ -158,6 +224,7 @@ function UserDrawer({ id, onClose, onChanged }: { id: number; onClose: () => voi
   const [d, setD] = useState<AdminUserDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [histFilter, setHistFilter] = useState<"all" | "added" | "spent">("all");
   const toast = useToast();
   const load = useCallback(() => {
     setErr(null);
@@ -195,6 +262,14 @@ function UserDrawer({ id, onClose, onChanged }: { id: number; onClose: () => voi
 
   const u = d?.user;
   const now = new Date().toISOString();
+  async function adjustCoins(mode: "add" | "deduct") {
+    if (!u || !d) return;
+    const res = await swalGrantCoins(u.name, d.coins.balance, mode);
+    if (!res) return;
+    const label = res.coins > 0 ? `+${res.coins} coins added` : `${Math.abs(res.coins)} coins deducted`;
+    act("grant", () => api.admin.grantCoins(u.id, res.coins, res.note), label);
+  }
+
   return (
     <Portal>
     <div className="fixed inset-0 z-50 flex justify-end bg-black/45" onClick={onClose} role="dialog" aria-modal="true" aria-label="User details">
@@ -243,36 +318,57 @@ function UserDrawer({ id, onClose, onChanged }: { id: number; onClose: () => voi
                   ))}
                 </ul>
               )}
-              <Button
-                size="sm"
-                loading={busy === "grant"}
-                onClick={async () => {
-                  const res = await swalGrantCoins(u.name);
-                  if (!res) return;
-                  act("grant", () => api.admin.grantCoins(u.id, res.coins, res.note), `${res.coins} coins given`);
-                }}
-              >
-                Give coins
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" loading={busy === "grant"} onClick={() => adjustCoins("add")}>
+                  + Give coins
+                </Button>
+                {d.coins.balance > 0 && (
+                  <Button size="sm" variant="secondary" loading={busy === "grant"} onClick={() => adjustCoins("deduct")}>
+                    − Deduct coins
+                  </Button>
+                )}
+              </div>
             </Section>
 
             <Section title="Coin history">
               {d.history.length === 0 ? (
                 <p className="text-sm text-muted">Nothing yet.</p>
               ) : (
-                <ul className="max-h-64 space-y-1 overflow-y-auto text-xs">
-                  {d.history.map((h) => (
-                    <li key={h.id} className="flex flex-wrap justify-between gap-2">
-                      <span className={h.refunded ? "text-muted line-through" : ""}>
-                        {h.label}
-                        {h.job_title ? ` · ${h.job_title}` : ""}
-                      </span>
-                      <span className="tabular-nums">
-                        <b>{h.delta > 0 ? `+${h.delta}` : h.delta}</b> <span className="text-muted">{day(h.created_at)}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                <div className="space-y-2">
+                  <div className="flex gap-1">
+                    {(
+                      [
+                        { id: "all", label: `All (${d.history.length})` },
+                        { id: "added", label: "Added (+)" },
+                        { id: "spent", label: "Spent / Deducted (−)" },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setHistFilter(f.id)}
+                        className={`rounded-lg px-2 py-0.5 text-[11px] font-medium ${histFilter === f.id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2"}`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <ul className="max-h-64 space-y-1 overflow-y-auto text-xs">
+                    {d.history
+                      .filter((h) => (histFilter === "added" ? h.delta > 0 : histFilter === "spent" ? h.delta < 0 : true))
+                      .map((h) => (
+                        <li key={h.id} className="flex flex-wrap justify-between gap-2">
+                          <span className={h.refunded ? "text-muted line-through" : ""}>
+                            {h.label}
+                            {h.job_title ? ` · ${h.job_title}` : ""}
+                          </span>
+                          <span className="tabular-nums">
+                            <b>{h.delta > 0 ? `+${h.delta}` : h.delta}</b> <span className="text-muted">{day(h.created_at)}</span>
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
               )}
             </Section>
 

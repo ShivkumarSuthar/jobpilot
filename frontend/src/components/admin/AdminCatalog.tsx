@@ -35,6 +35,8 @@ export function CatalogCard() {
   const [name, setName] = useState("");
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState("");
+  const [systemFilter, setSystemFilter] = useState("");
+  const [healthFilter, setHealthFilter] = useState<"all" | "active" | "errors" | "paused">("all");
   const [busy, setBusy] = useState<number | null>(null);
   const toast = useToast();
 
@@ -54,10 +56,22 @@ export function CatalogCard() {
   }, [load]);
   usePoll(load, !!data?.sweeping, 5000);
 
+  const systems = useMemo(
+    () => Array.from(new Set((data?.companies ?? []).map((c) => c.system))).sort(),
+    [data],
+  );
+
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return (data?.companies ?? []).filter((c) => !needle || c.name.toLowerCase().includes(needle) || c.ident.toLowerCase().includes(needle));
-  }, [data, q]);
+    return (data?.companies ?? []).filter((c) => {
+      if (systemFilter && c.system !== systemFilter) return false;
+      if (healthFilter === "active" && !c.active) return false;
+      if (healthFilter === "paused" && c.active) return false;
+      if (healthFilter === "errors" && !c.last_error) return false;
+      if (needle && !c.name.toLowerCase().includes(needle) && !c.ident.toLowerCase().includes(needle)) return false;
+      return true;
+    });
+  }, [data, q, systemFilter, healthFilter]);
 
   async function add() {
     setAdding(true);
@@ -149,10 +163,44 @@ export function CatalogCard() {
         whether it does. Workday, LinkedIn, Naukri and Indeed can&apos;t be added: they don&apos;t allow automated reading.
       </p>
 
-      {data.companies.length > 8 && (
-        <div className="relative mb-3">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search companies" className={`${inputCls} pl-9`} />
+      {data.companies.length > 0 && (
+        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search companies" className={`${inputCls} pl-9`} />
+          </div>
+          <select
+            value={systemFilter}
+            onChange={(e) => setSystemFilter(e.target.value)}
+            aria-label="Filter by ATS board"
+            className="focus-ring h-10 rounded-xl border border-border bg-background px-3 text-xs font-medium"
+          >
+            <option value="">All systems</option>
+            {systems.map((sys) => (
+              <option key={sys} value={sys}>
+                {SYSTEM_NAMES[sys] ?? sys}
+              </option>
+            ))}
+          </select>
+          <div className="flex flex-wrap gap-1">
+            {(
+              [
+                { id: "all", label: "All" },
+                { id: "active", label: "Active" },
+                { id: "errors", label: "With errors" },
+                { id: "paused", label: "Paused" },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setHealthFilter(f.id)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium ${healthFilter === f.id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2"}`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       <div className="max-h-[32rem] overflow-y-auto rounded-xl border border-border">

@@ -1,10 +1,11 @@
 "use client";
 
-import { Coins, IndianRupee, Table2, TrendingUp } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Coins, Download, IndianRupee, RefreshCw, Search, Table2, TrendingUp, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { downloadCsv } from "@/lib/csv";
 import type { AdminPayments, AdminRevenue } from "@/lib/types";
 
 /* Money in vs money out (backend /api/admin/revenue): this month's sales, refunds, Razorpay fees, AI cost and
@@ -136,23 +137,90 @@ function SeriesTable({ series }: { series: AdminRevenue["series"] }) {
   );
 }
 
+const RANGE_OPTIONS = [7, 30, 90] as const;
+
 export function RevenueCard() {
+  const thisMonth = new Date().toLocaleDateString("en-CA").slice(0, 7);
+  const [days, setDays] = useState<number>(30);
+  const [month, setMonth] = useState<string>(thisMonth);
   const [r, setR] = useState<AdminRevenue | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [table, setTable] = useState(false);
+
+  const load = useCallback(() => {
+    api.admin
+      .revenue(days, month === thisMonth ? "" : month)
+      .then((d) => {
+        setR(d);
+        setError(null);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load revenue"));
+  }, [days, month, thisMonth]);
+
   useEffect(() => {
-    const load = () => api.admin.revenue(30).then(setR).catch((e) => setError(e.message));
     load();
     window.addEventListener(EXPENSES_EVENT, load); // an expense was added or removed: profit changed
     return () => window.removeEventListener(EXPENSES_EVENT, load);
-  }, []);
+  }, [load]);
 
-  if (error) return <ErrorBox message={error} />;
+  if (error && !r) return <ErrorBox message={error} />;
   if (!r) return <Skeleton className="h-96 !rounded-2xl" />;
   const m = r.month;
+  const monthLabel =
+    month === thisMonth
+      ? "This month"
+      : new Date(`${month}-01`).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+
   return (
     <Card>
-      <SectionTitle icon={<IndianRupee className="h-4 w-4" />}>This month</SectionTitle>
+      <SectionTitle
+        icon={<IndianRupee className="h-4 w-4" />}
+        aside={
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="month"
+              value={month}
+              max={thisMonth}
+              onChange={(e) => setMonth(e.target.value || thisMonth)}
+              aria-label="Filter revenue by month"
+              className="focus-ring h-8 rounded-lg border border-border bg-background px-2.5 text-xs"
+            />
+            <div className="inline-flex rounded-lg border border-border bg-surface-2/60 p-0.5 text-xs">
+              {RANGE_OPTIONS.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDays(d)}
+                  className={`rounded-md px-2 py-1 font-medium transition ${
+                    days === d ? "bg-foreground text-background" : "text-muted hover:text-foreground"
+                  }`}
+                >
+                  {d}d
+                </button>
+              ))}
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                downloadCsv(
+                  `applyalter-revenue-${month}-${days}d.csv`,
+                  ["Day", "Sales (INR)", "AI Cost (INR)", "Sign-ups"],
+                  r.series.map((s) => [s.day, s.revenue, s.ai_cost, s.signups]),
+                )
+              }
+            >
+              <Download className="h-3.5 w-3.5" /> CSV
+            </Button>
+            <Button size="sm" variant="ghost" onClick={load} aria-label="Refresh revenue">
+              <RefreshCw className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        }
+      >
+        {monthLabel}
+      </SectionTitle>
+      {error && <div className="mb-3"><ErrorBox message={error} /></div>}
       {/* both tile groups use the same 2 / 4 column grid so their edges line up; Profit gets its own full row */}
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Tile label="Sales" value={inr(m.sales)} sub={`${m.payers} paying user${m.payers === 1 ? "" : "s"} · ARPU ${inr(m.arpu)}`} />
@@ -178,7 +246,7 @@ export function RevenueCard() {
       <div className="mt-6 grid gap-6 xl:grid-cols-[1.6fr_1fr] xl:items-start">
         <div>
           <div className="mb-2 flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-semibold"><TrendingUp className="h-4 w-4" /> Last 30 days</h3>
+            <h3 className="flex items-center gap-2 text-sm font-semibold"><TrendingUp className="h-4 w-4" /> Last {days} days</h3>
             <Button size="sm" variant="ghost" onClick={() => setTable((v) => !v)}>
               <Table2 className="h-3.5 w-3.5" /> {table ? "Chart" : "Table"}
             </Button>
@@ -217,16 +285,51 @@ const STATUSES = [
   { id: "refunded", label: "Refunded" },
 ];
 
+const PAYMENT_DAYS = [
+  { id: 0, label: "All time" },
+  { id: 1, label: "Today" },
+  { id: 7, label: "Last 7d" },
+  { id: 30, label: "Last 30d" },
+];
+
+const PACK_FILTERS = [
+  { id: "", label: "All packs" },
+  { id: "c99", label: "Starter" },
+  { id: "c199", label: "Popular" },
+  { id: "c499", label: "Pro" },
+];
+
 export function PaymentsCard() {
   const [data, setData] = useState<AdminPayments | null>(null);
   const [status, setStatus] = useState("");
+  const [q, setQ] = useState("");
+  const [query, setQuery] = useState("");
+  const [pack, setPack] = useState("");
+  const [days, setDays] = useState<number>(0);
   const [busy, setBusy] = useState<string | null>(null);
   const toast = useToast();
-  const load = (s = status) => api.admin.payments(s).then(setData).catch(() => {});
+
+  const load = useCallback(() => {
+    api.admin
+      .payments(status, { q: query, pack, days })
+      .then(setData)
+      .catch(() => {});
+  }, [status, query, pack, days]);
+
   useEffect(() => {
-    load(status);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(q), 250);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const summary = useMemo(() => {
+    const rows = data?.payments ?? [];
+    const totalRs = rows.reduce((acc, p) => acc + p.amount_paise / 100, 0);
+    return { count: rows.length, totalRs };
+  }, [data]);
 
   async function refunded(orderId: string, email: string) {
     const ok = await swalConfirm({
@@ -252,7 +355,91 @@ export function PaymentsCard() {
       <SectionTitle
         icon={<Coins className="h-4 w-4" />}
         aside={
-          <div className="flex gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {data && data.payments.length > 0 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  downloadCsv(
+                    "applyalter-payments.csv",
+                    ["Email", "Pack", "Coins", "Amount (INR)", "Status", "Order ID", "Payment ID", "Date"],
+                    data.payments.map((p) => [
+                      p.email,
+                      p.item ?? "",
+                      p.coins ?? "",
+                      p.amount_paise / 100,
+                      p.status,
+                      p.order_id,
+                      p.payment_id ?? "",
+                      p.paid_at ?? p.created_at,
+                    ]),
+                  )
+                }
+              >
+                <Download className="h-3.5 w-3.5" /> CSV
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" onClick={load} aria-label="Refresh payments">
+              <RefreshCw className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        }
+      >
+        Payments
+      </SectionTitle>
+
+      {/* Filter Toolbar */}
+      <div className="mb-4 space-y-2.5">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search email, order ID, or payment ID…"
+              aria-label="Search payments"
+              className="focus-ring h-9 w-full rounded-xl border border-border bg-background pr-8 pl-9 text-sm"
+            />
+            {q && (
+              <button
+                type="button"
+                onClick={() => setQ("")}
+                aria-label="Clear payment search"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          <select
+            value={pack}
+            onChange={(e) => setPack(e.target.value)}
+            aria-label="Filter by pack"
+            className="focus-ring h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
+          >
+            {PACK_FILTERS.map((pk) => (
+              <option key={pk.id} value={pk.id}>
+                {pk.label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value))}
+            aria-label="Filter by date window"
+            className="focus-ring h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
+          >
+            {PAYMENT_DAYS.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1">
             {STATUSES.map((s) => (
               <button
                 key={s.id}
@@ -264,14 +451,18 @@ export function PaymentsCard() {
               </button>
             ))}
           </div>
-        }
-      >
-        Payments
-      </SectionTitle>
+          {data && (
+            <span className="text-xs text-muted tabular-nums">
+              Showing {summary.count} · {inr(summary.totalRs)}
+            </span>
+          )}
+        </div>
+      </div>
+
       {!data ? (
         <Skeleton className="h-24 !rounded-xl" />
       ) : data.payments.length === 0 ? (
-        <p className="text-sm text-muted">No payments here yet.</p>
+        <p className="text-sm text-muted">No matching payments found.</p>
       ) : (
         <ul className="divide-y divide-border text-sm">
           {data.payments.map((p) => (

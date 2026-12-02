@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Briefcase, CheckCircle2, Inbox, LayoutGrid, List, Plus, Search, XCircle } from "lucide-react";
+import { Bookmark, Briefcase, CheckCircle2, Inbox, LayoutGrid, List, Plus, Search, X, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AddJob } from "@/components/AddJob";
@@ -178,8 +178,18 @@ export default function JobsPage() {
                 placeholder="Search jobs"
                 title="Search title, company or location"
                 aria-label="Search title, company or location"
-                className="focus-ring h-10 w-full rounded-xl border border-border bg-background pr-3 pl-10 text-sm"
+                className="focus-ring h-10 w-full rounded-xl border border-border bg-background pr-8 pl-10 text-sm"
               />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="Clear search"
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
             <div className="flex h-10 shrink-0 items-center rounded-xl border border-border bg-background p-1">
               <button
@@ -244,6 +254,23 @@ export default function JobsPage() {
             <FilterPill active={hideScam} onClick={() => setHideScam((v) => !v)}>
               Hide scam risk{scamCount > 0 ? ` (${scamCount})` : ""}
             </FilterPill>
+            {(filter !== "all" || minScore > 0 || query || hideScam || onlyRemote || onlyFresh || onlyToday) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilter("all");
+                  setMinScore(0);
+                  setQuery("");
+                  setHideScam(false);
+                  setOnlyRemote(false);
+                  setOnlyFresh(false);
+                  setOnlyToday(false);
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-xs font-medium text-muted hover:border-foreground hover:text-foreground"
+              >
+                <X className="h-3 w-3" /> Reset filters
+              </button>
+            )}
           </div>
           <button
             type="button"

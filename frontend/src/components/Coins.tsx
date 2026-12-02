@@ -272,31 +272,63 @@ export function BalanceCard({ b }: { b: BillingStatus }) {
 
 /** Where the coins went (and came from). */
 export function CoinHistory({ rows }: { rows: CoinMove[] }) {
+  const [kindFilter, setKindFilter] = useState<"all" | "added" | "spent" | "refunded">("all");
   if (!rows.length) return <p className="text-sm text-muted">Nothing yet.</p>;
+  const shown = rows.filter((r) => {
+    if (kindFilter === "added") return r.delta > 0 && !r.refunded;
+    if (kindFilter === "spent") return r.delta < 0;
+    if (kindFilter === "refunded") return r.refunded || r.kind === "refund";
+    return true;
+  });
   return (
-    <div className="overflow-x-auto">
-      <table className="rtable w-full min-w-[480px] text-sm">
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id} className="border-t border-border first:border-t-0">
-              <td data-label="When" className="py-2 pr-3 text-xs text-muted whitespace-nowrap">{fmtWhen(r.created_at)}</td>
-              <td className="rt-main py-2 pr-3">
-                <span className={r.refunded ? "line-through text-muted" : ""}>{r.label}</span>
-                {r.job_id && r.job_title && (
-                  <Link href={`/jobs/${r.job_id}`} className="ml-1.5 text-xs text-muted underline">
-                    {r.job_title}
-                    {r.job_company ? `, ${r.job_company}` : ""}
-                  </Link>
-                )}
-                {r.refunded && <span className="ml-1.5 text-xs text-muted">(returned)</span>}
-              </td>
-              <td data-label="Coins" className={`py-2 text-right font-semibold tabular-nums ${r.delta > 0 ? "" : "text-muted"}`}>
-                {r.delta > 0 ? `+${r.delta}` : r.delta}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-1">
+        {(
+          [
+            { id: "all", label: `All (${rows.length})` },
+            { id: "added", label: "Added (+)" },
+            { id: "spent", label: "Spent (−)" },
+            { id: "refunded", label: "Returned" },
+          ] as const
+        ).map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setKindFilter(f.id)}
+            className={`rounded-lg px-2.5 py-1 text-xs font-medium ${kindFilter === f.id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2"}`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+      {shown.length === 0 ? (
+        <p className="text-sm text-muted">No matching entries.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="rtable w-full min-w-[480px] text-sm">
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.id} className="border-t border-border first:border-t-0">
+                  <td data-label="When" className="py-2 pr-3 text-xs text-muted whitespace-nowrap">{fmtWhen(r.created_at)}</td>
+                  <td className="rt-main py-2 pr-3">
+                    <span className={r.refunded ? "line-through text-muted" : ""}>{r.label}</span>
+                    {r.job_id && r.job_title && (
+                      <Link href={`/jobs/${r.job_id}`} className="ml-1.5 text-xs text-muted underline">
+                        {r.job_title}
+                        {r.job_company ? `, ${r.job_company}` : ""}
+                      </Link>
+                    )}
+                    {r.refunded && <span className="ml-1.5 text-xs text-muted">(returned)</span>}
+                  </td>
+                  <td data-label="Coins" className={`py-2 text-right font-semibold tabular-nums ${r.delta > 0 ? "" : "text-muted"}`}>
+                    {r.delta > 0 ? `+${r.delta}` : r.delta}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

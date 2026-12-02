@@ -513,7 +513,7 @@ export const api = {
   // admin
   admin: {
     overview: () => request<AdminOverview>("/admin/overview"),
-    users: (p: { q?: string; plan?: string; status?: string; limit?: number; offset?: number } = {}) => {
+    users: (p: { q?: string; plan?: string; status?: string; sort?: string; limit?: number; offset?: number } = {}) => {
       const qs = new URLSearchParams(
         Object.entries(p).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]),
       ).toString();
@@ -529,7 +529,10 @@ export const api = {
       request<{ ok: boolean }>(`/admin/users/${id}`, json("DELETE", { confirm_email })),
     markRefunded: (orderId: string) =>
       request<{ ok: boolean }>(`/admin/payments/${encodeURIComponent(orderId)}/refunded`, { method: "POST" }),
-    revenue: (days = 30) => request<AdminRevenue>(`/admin/revenue?days=${days}`),
+    revenue: (days = 30, month = "") =>
+      request<AdminRevenue>(
+        `/admin/revenue?days=${days}${month ? `&month=${encodeURIComponent(month)}` : ""}`,
+      ),
     actAsUser: (on: boolean) =>
       request<{ act_as_user: boolean; coins: number | null }>("/admin/act-as-user", json("POST", { on })),
     grantCoins: (id: number, coins: number, note: string) =>
@@ -587,7 +590,15 @@ export const api = {
     }) => request<{ id: number; users: number; delivered: number }>("/admin/jobs", json("POST", body)),
     postedJobs: () => request<PostedJob[]>("/admin/jobs"),
     errors: () => request<AppErrorRow[]>("/admin/errors"),
-    payments: (status = "") => request<AdminPayments>(`/admin/payments${status ? `?status=${status}` : ""}`),
+    payments: (status = "", opts: { q?: string; pack?: string; days?: number } = {}) => {
+      const sp = new URLSearchParams();
+      if (status) sp.set("status", status);
+      if (opts.q?.trim()) sp.set("q", opts.q.trim());
+      if (opts.pack) sp.set("pack", opts.pack);
+      if (opts.days && opts.days > 0) sp.set("days", String(opts.days));
+      const qs = sp.toString();
+      return request<AdminPayments>(`/admin/payments${qs ? `?${qs}` : ""}`);
+    },
     resolveError: (fp: string) => request<{ ok: boolean }>(`/admin/errors/${fp}`, { method: "DELETE" }),
     resolveAllErrors: () => request<{ ok: boolean; cleared: number }>("/admin/errors", { method: "DELETE" }),
     removePostedJob: (id: number) => request<{ removed_from_lists: number }>(`/admin/jobs/${id}`, { method: "DELETE" }),
