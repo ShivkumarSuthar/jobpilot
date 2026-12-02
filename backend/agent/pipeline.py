@@ -66,15 +66,15 @@ def quotas(ctx: UserContext) -> dict[str, jobpool.Quota]:
 def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] = log.info) -> RunResult:
     res = RunResult()
     cfg, uid = ctx.cfg, ctx.user_id
+    queries, notes = plan(cfg, source_keys(ctx))
+    progress(f"Fetching jobs from {len({q.source for q in queries})} sources ({len(queries)} searches)...")
+    for n in notes:
+        progress(n)
+    pooled = jobpool.collect(None, queries, quotas(ctx), open_conn=db.connect)
     conn = db.connect()
     llm = None
     ai = None
     try:
-        queries, notes = plan(cfg, source_keys(ctx))
-        progress(f"Fetching jobs from {len({q.source for q in queries})} sources ({len(queries)} searches)...")
-        for n in notes:
-            progress(n)
-        pooled = jobpool.collect(conn, queries, quotas(ctx))
         for n in pooled.notes:
             progress(n)
             res.errors.append(n)

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { usePoll } from "@/lib/usePoll";
 import type { CatalogCompany, CatalogResponse } from "@/lib/types";
 
 /* The shared company catalog (backend agent/catalog.py): companies whose own career boards ApplyAlter reads once a
@@ -37,21 +38,21 @@ export function CatalogCard() {
   const [busy, setBusy] = useState<number | null>(null);
   const toast = useToast();
 
-  const load = useCallback(() => {
-    api.admin
-      .catalog()
-      .then((d) => {
-        setData(d);
-        setError(null);
-      })
-      .catch((e) => setError(e instanceof Error ? e.message : "Couldn't load the catalog"));
+  const load = useCallback(async (): Promise<boolean> => {
+    try {
+      const d = await api.admin.catalog();
+      setData(d);
+      setError(null);
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't load the catalog");
+      return false;
+    }
   }, []);
-  useEffect(load, [load]);
   useEffect(() => {
-    if (!data?.sweeping) return;
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
-  }, [data?.sweeping, load]);
+    void load();
+  }, [load]);
+  usePoll(load, !!data?.sweeping, 5000);
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();

@@ -6,6 +6,7 @@ table with an `id SERIAL` column gets `RETURNING id`), `cursor.rowcount`, `execu
 """
 from __future__ import annotations
 
+import os
 import re
 import threading
 from decimal import Decimal
@@ -214,10 +215,22 @@ def pool(url: str) -> ConnectionPool:
                 # check=: hosted Postgres (Neon) closes idle connections; test each one before handing it out.
                 # prepare_threshold=None: no server-side prepared statements. Through Neon's "-pooler" address
                 # (PgBouncer) the next query can land on another server connection where that statement doesn't
-                # exist ("prepared statement _pg3_0 does not exist"). timeout: give up after 15 s instead of 30 s
-                # when every pooled connection is busy.
-                p = ConnectionPool(url, min_size=1, max_size=10, open=True, check=ConnectionPool.check_connection,
-                                   timeout=15, kwargs={"autocommit": False, "prepare_threshold": None})
+                # exist ("prepared statement _pg3_0 does not exist").
+                # max_size=20 (env DB_POOL_MAX) + max_idle=120 avoids PoolTimeout when scheduler/background work runs.
+                min_sz = max(1, int(os.getenv("DB_POOL_MIN", "1") or 1))
+                max_sz = max(min_sz, int(os.getenv("DB_POOL_MAX", "20") or 20))
+                timeout_s = max(5.0, float(os.getenv("DB_POOL_TIMEOUT", "20") or 20))
+                p = ConnectionPool(
+                    url,
+                    min_size=min_sz,
+                    max_size=max_sz,
+                    open=True,
+                    check=ConnectionPool.check_connection,
+                    timeout=timeout_s,
+                    max_idle=120,
+                    max_lifetime=600,
+                    kwargs={"autocommit": False, "prepare_threshold": None},
+                )
                 _POOLS[url] = p
     return p
 

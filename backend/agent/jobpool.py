@@ -130,32 +130,43 @@ def _within_quota(conn, stale: list[Query], quotas: dict[str, Quota], res: Colle
     return keep
 
 
-def collect(conn, queries: list[Query], quotas: dict[str, Quota] | None = None) -> CollectResult:
+def collect(conn, queries: list[Query], quotas: dict[str, Quota] | None = None, *, open_conn=None) -> CollectResult:
+    """Fetch stale queries and return combined jobs.
+
+    When `open_conn` is provided (and `conn` is None), connections are opened only for the quick
+    cache/quota check and final persistence step, releasing the pool connection during network I/O."""
     res = CollectResult()
     cached: dict[str, list[str]] = {}
     stale: list[Query] = []
-    for q in queries:
-        row = conn.execute("SELECT fetched_at, job_keys FROM fetch_cache WHERE query_key = ?", (q.key,)).fetchone()
-        if row:
-            cached[q.key] = json.loads(row["job_keys"])
-            if datetime.fromisoformat(row["fetched_at"]) > _now() - timedelta(hours=q.ttl_hours):
-                res.cached_queries += 1
-                continue
-        stale.append(q)
-
     keys: dict[str, None] = {}
-    stale_keys = {q.key for q in stale}
-    for q in queries:
-        if q.key not in stale_keys:
-            keys.update(dict.fromkeys(cached[q.key]))
 
-    if quotas:
-        allowed = _within_quota(conn, stale, quotas, res)
-        for q in stale:
-            if q not in allowed:
-                keys.update(dict.fromkeys(cached.get(q.key, [])))
-        stale = allowed
+    c = open_conn() if conn is None and open_conn else conn
+    try:
+        for q in queries:
+            row = c.execute("SELECT fetched_at, job_keys FROM fetch_cache WHERE query_key = ?", (q.key,)).fetchone()
+            if row:
+                cached[q.key] = json.loads(row["job_keys"])
+                if datetime.fromisoformat(row["fetched_at"]) > _now() - timedelta(hours=q.ttl_hours):
+                    res.cached_queries += 1
+                    continue
+            stale.append(q)
 
+        stale_keys = {q.key for q in stale}
+        for q in queries:
+            if q.key not in stale_keys:
+                keys.update(dict.fromkeys(cached[q.key]))
+
+        if quotas:
+            allowed = _within_quota(c, stale, quotas, res)
+            for q in stale:
+                if q not in allowed:
+                    keys.update(dict.fromkeys(cached.get(q.key, [])))
+            stale = allowed
+    finally:
+        if conn is None and c is not None:
+            c.close()
+
+    fetched: list[tuple[str, str, list[Job], int]] = []
     if stale:
         usage: dict[str, list[int]] = {}  # source -> [calls, jobs, errors]
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
@@ -175,19 +186,36 @@ def collect(conn, queries: list[Query], quotas: dict[str, Quota] | None = None) 
                     u[2] += 1
                     continue
                 jobs = list({j.key: j for j in jobs if j.source_id}.values())
-                _store(conn, q.key, jobs)
+                fetched.append((q.key, q.source, jobs, calls))
                 res.fetched_queries += 1
                 keys.update(dict.fromkeys(j.key for j in jobs))
                 u[0] += calls
                 u[1] += len(jobs)
-        for src, (calls, n, errs) in usage.items():
-            db.record_source_usage(conn, src, calls=calls, jobs=n, errors=errs)
-        prune(conn)
-        from .market import tag_pool  # read new posts' skills now, so resume scores never wait for it
-        tag_pool(conn)
 
-    res.jobs = _load(conn, list(keys))
-    return res
+        c = open_conn() if conn is None and open_conn else conn
+        try:
+            for q_key, _src, jobs, _calls in fetched:
+                _store(c, q_key, jobs)
+            for src, (calls, n, errs) in usage.items():
+                db.record_source_usage(c, src, calls=calls, jobs=n, errors=errs)
+            prune(c)
+            from .market import tag_pool  # read new posts' skills now, so resume scores never wait for it
+            tag_pool(c)
+            res.jobs = _load(c, list(keys))
+            return res
+        finally:
+            if conn is None and c is not None:
+                c.close()
+
+    if not keys:
+        return res
+    c = open_conn() if conn is None and open_conn else conn
+    try:
+        res.jobs = _load(c, list(keys))
+        return res
+    finally:
+        if conn is None and c is not None:
+            c.close()
 
 
 def _short(e: Exception) -> str:

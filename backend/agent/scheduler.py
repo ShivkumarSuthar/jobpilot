@@ -143,10 +143,13 @@ PARALLEL_USERS = 2  # users searched at the same time (default; admin setting "a
 
 
 def _run_one(uid: int, force: bool, report: PassReport, lock: threading.Lock) -> None:
-    """One user's daily search + digest, on its own database connection (runs in a worker thread)."""
-    conn = db.connect()
+    """One user's daily search + digest using short-lived DB connections (releases the pool during scraping)."""
     try:
-        ctx = account.context(conn, uid)
+        conn = db.connect()
+        try:
+            ctx = account.context(conn, uid)
+        finally:
+            conn.close()
         if not search_ready(ctx.cfg) or (not force and not ctx.cfg.get("schedule", {}).get("daily_run", True)):
             with lock:
                 report.users_skipped += 1
@@ -159,7 +162,11 @@ def _run_one(uid: int, force: bool, report: PassReport, lock: threading.Lock) ->
         since = datetime.now().isoformat(timespec="seconds")
         runs.execute(ctx, use_ai)
         before = len(mailer.OUTBOX)
-        _digest(conn, ctx, since)
+        conn = db.connect()
+        try:
+            _digest(conn, ctx, since)
+        finally:
+            conn.close()
         sent = len(mailer.OUTBOX) > before
         with lock:
             report.users_run += 1
@@ -170,8 +177,6 @@ def _run_one(uid: int, force: bool, report: PassReport, lock: threading.Lock) ->
         errors.record("scheduler", "daily run", e, user_id=uid)
         with lock:
             report.errors.append(f"user {uid}: {e}")
-    finally:
-        conn.close()
 
 
 def run_pass(force: bool = False) -> PassReport | None:

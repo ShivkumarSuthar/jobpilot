@@ -7,21 +7,24 @@ import { LiveProgress } from "@/components/LiveProgress";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { usePoll } from "@/lib/usePoll";
 import type { AdminOverview, AppErrorRow, JobReportRow, PostedJob, SourceHealth, SourceQuota } from "@/lib/types";
 import { ADMIN_SETTINGS_EVENT, hourLabel } from "./AdminKeysAndSettings";
 
-export function DailyRunCard({ overview, onRefresh }: { overview: AdminOverview; onRefresh: () => void }) {
+export function DailyRunCard({
+  overview,
+  onRefresh,
+}: {
+  overview: AdminOverview;
+  onRefresh: () => void | boolean | Promise<void | boolean>;
+}) {
   const a = overview.auto_run;
   const r = a.last_report;
   const [starting, setStarting] = useState(false);
   const [toggling, setToggling] = useState(false);
   const toast = useToast();
 
-  useEffect(() => {
-    if (!a.running) return;
-    const t = setInterval(onRefresh, 3000);
-    return () => clearInterval(t);
-  }, [a.running, onRefresh]);
+  usePoll(onRefresh, a.running, 5000);
 
   async function toggleAutoRun() {
     const next = !a.enabled;

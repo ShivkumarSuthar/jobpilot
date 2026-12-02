@@ -44,33 +44,47 @@ def audit(conn, admin_id: int | None, action: str, target: int | None = None, de
 @router.get("/overview")
 def overview(_: int = Depends(require_admin), conn=Depends(get_conn)):
     today, month = db.today(), db.month_start()
-
-    def one(q, *args):
-        return conn.execute(q, args).fetchone()[0]
+    u_row = conn.execute(
+        """SELECT COUNT(*) AS users,
+                  SUM(CASE WHEN disabled = 1 THEN 1 ELSE 0 END) AS disabled_users,
+                  SUM(CASE WHEN email_verified = 0 THEN 1 ELSE 0 END) AS unverified_users,
+                  SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS new_users_today
+           FROM users""",
+        (today,),
+    ).fetchone()
+    doc_placeholders = ",".join("?" * len(DOC_KINDS))
+    us_row = conn.execute(
+        f"""SELECT COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS active_today,
+                   SUM(CASE WHEN kind = 'run' AND created_at >= ? THEN 1 ELSE 0 END) AS searches_today,
+                   SUM(CASE WHEN kind = 'score' AND created_at >= ? THEN 1 ELSE 0 END) AS ai_scores_today,
+                   SUM(CASE WHEN kind IN ({doc_placeholders}) AND created_at >= ? THEN 1 ELSE 0 END) AS ai_docs_today,
+                   COALESCE(SUM(CASE WHEN billing = 'platform' AND created_at >= ? THEN cost_usd ELSE 0 END), 0) AS cost_today,
+                   COALESCE(SUM(CASE WHEN billing = 'platform' THEN cost_usd ELSE 0 END), 0) AS cost_month
+            FROM usage WHERE created_at >= ?""",
+        (today, today, today, *DOC_KINDS, today, today, min(today, month)),
+    ).fetchone()
+    pooled_jobs = conn.execute("SELECT COUNT(*) FROM job_pool").fetchone()[0]
+    mail = mailer.status(conn=conn)
 
     return {
-        "users": one("SELECT COUNT(*) FROM users"),
-        "disabled_users": one("SELECT COUNT(*) FROM users WHERE disabled = 1"),
-        "active_today": one("SELECT COUNT(DISTINCT user_id) FROM usage WHERE created_at >= ?", today),
-        "new_users_today": one("SELECT COUNT(*) FROM users WHERE created_at >= ?", today),
+        "users": int(u_row["users"] or 0),
+        "disabled_users": int(u_row["disabled_users"] or 0),
+        "active_today": int(us_row["active_today"] or 0),
+        "new_users_today": int(u_row["new_users_today"] or 0),
         # Searches are free (no AI); AI runs only when a user asks: a score, or a document.
-        "searches_today": one("SELECT COUNT(*) FROM usage WHERE kind = 'run' AND created_at >= ?", today),
-        "ai_scores_today": one("SELECT COUNT(*) FROM usage WHERE kind = 'score' AND created_at >= ?", today),
-        "ai_docs_today": one(
-            f"SELECT COUNT(*) FROM usage WHERE kind IN ({','.join('?' * len(DOC_KINDS))}) AND created_at >= ?",
-            *DOC_KINDS, today),
-        "platform_cost_today": round(one(
-            "SELECT COALESCE(SUM(cost_usd), 0) FROM usage WHERE billing = 'platform' AND created_at >= ?", today), 4),
-        "platform_cost_month": round(one(
-            "SELECT COALESCE(SUM(cost_usd), 0) FROM usage WHERE billing = 'platform' AND created_at >= ?", month), 4),
+        "searches_today": int(us_row["searches_today"] or 0),
+        "ai_scores_today": int(us_row["ai_scores_today"] or 0),
+        "ai_docs_today": int(us_row["ai_docs_today"] or 0),
+        "platform_cost_today": round(float(us_row["cost_today"] or 0), 4),
+        "platform_cost_month": round(float(us_row["cost_month"] or 0), 4),
         "usd_to_inr": USD_TO_INR,
-        "pooled_jobs": one("SELECT COUNT(*) FROM job_pool"),
-        "unverified_users": one("SELECT COUNT(*) FROM users WHERE email_verified = 0"),
+        "pooled_jobs": int(pooled_jobs or 0),
+        "unverified_users": int(u_row["unverified_users"] or 0),
         "email_configured": mailer.auth_configured(),
         "general_email_configured": mailer.general_configured(),
-        "email": mailer.status(),
+        "email": mail,
         "auto_run": scheduler.status(conn),
-        "setup_warnings": setup_warnings(conn),
+        "setup_warnings": setup_warnings(conn, mail=mail),
     }
 
 
@@ -78,7 +92,7 @@ DOC_KINDS = ("kit", "resume", "cover_letter", "email", "linkedin_note", "resume_
              "resume_summary", "resume_import", "social_post", "interview_prep", "mock_interview")
 
 
-def setup_warnings(conn) -> list[str]:
+def setup_warnings(conn, mail: dict | None = None) -> list[str]:
     """Things that make a public, paid site unsafe or unapprovable. Shown at the top of the Admin page."""
     s = platform_settings.settings(conn)
     keys = platform_settings.keys(conn)
@@ -96,7 +110,7 @@ def setup_warnings(conn) -> list[str]:
                    f"{mailer.app_url()} and login cookies aren't marked secure.")
     if public and not s["require_email_verification"] and has_platform_ai:
         out.append("Email verification is off: anyone can sign up many accounts and spend your platform AI key.")
-    mail = mailer.status()
+    mail = mail if mail is not None else mailer.status(conn=conn)
     for ch, provider in (("auth", "Resend"), ("general", "Brevo")):
         lim, used = mail[ch]["limit"], mail[ch]["sent_today"]
         if lim and used >= 0.8 * lim:

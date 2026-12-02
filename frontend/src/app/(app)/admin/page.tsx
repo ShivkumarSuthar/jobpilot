@@ -2,7 +2,7 @@
 
 import { Activity, AlertTriangle, ChevronDown, Coins, Database, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ModeSwitch } from "@/components/Nav";
 import { AdminBlogManager } from "@/components/admin/AdminBlogManager";
 import { CatalogCard } from "@/components/admin/AdminCatalog";
@@ -36,11 +36,19 @@ export default function AdminPage() {
       .catch(() => setAllowed(false));
   }, [router]);
 
-  const load = useCallback(async () => {
+  const loadingOverview = useRef(false);
+  const load = useCallback(async (): Promise<boolean> => {
+    if (loadingOverview.current) return true;
+    loadingOverview.current = true;
     try {
       setOverview(await api.admin.overview());
+      setError(null);
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load");
+      return false;
+    } finally {
+      loadingOverview.current = false;
     }
   }, []);
 

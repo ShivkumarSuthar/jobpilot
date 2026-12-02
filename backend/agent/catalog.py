@@ -141,52 +141,67 @@ def _india(job: Job) -> bool:
     return bool(job.remote or INDIA_PLACES.search(job.location or ""))
 
 
-def _read(conn, rows: list[dict]) -> int:
+def _read(conn, rows: list[dict], *, open_conn=None) -> int:
     """Read these companies' boards now (in parallel) into the shared pool and record what each had."""
     queries = [Query(key=query_key(r["system"], r["ident"]), source=r["system"],
                      run=(lambda f=CATALOG_FETCHERS[r["system"]], i=r["ident"]: f(i)), ttl_hours=SWEEP_EVERY_H)
                for r in rows if r["system"] in CATALOG_FETCHERS]
-    res = jobpool.collect(conn, queries)
+    res = jobpool.collect(conn, queries, open_conn=open_conn)
     failed = {e.split(": ", 1)[0]: e.split(": ", 1)[1] if ": " in e else e for e in res.errors}
     now = _now()
-    for r in rows:
-        key = query_key(r["system"], r["ident"])
-        if key in failed:
-            conn.execute("UPDATE company_catalog SET last_fetched_at = ?, last_error = ? WHERE id = ?",
-                         (now, failed[key][:300], r["id"]))
-            continue
-        cached = conn.execute("SELECT job_keys FROM fetch_cache WHERE query_key = ?", (key,)).fetchone()
-        keys = json.loads(cached["job_keys"]) if cached else []
-        jobs = jobpool._load(conn, keys) if keys else []
-        conn.execute("UPDATE company_catalog SET last_fetched_at = ?, last_jobs = ?, last_india_jobs = ?, last_error = NULL "
-                     "WHERE id = ?", (now, len(jobs), sum(_india(j) for j in jobs), r["id"]))
-    conn.commit()
+    c = open_conn() if conn is None and open_conn else conn
+    try:
+        for r in rows:
+            key = query_key(r["system"], r["ident"])
+            if key in failed:
+                c.execute("UPDATE company_catalog SET last_fetched_at = ?, last_error = ? WHERE id = ?",
+                          (now, failed[key][:300], r["id"]))
+                continue
+            cached = c.execute("SELECT job_keys FROM fetch_cache WHERE query_key = ?", (key,)).fetchone()
+            keys = json.loads(cached["job_keys"]) if cached else []
+            jobs = jobpool._load(c, keys) if keys else []
+            c.execute("UPDATE company_catalog SET last_fetched_at = ?, last_jobs = ?, last_india_jobs = ?, last_error = NULL "
+                      "WHERE id = ?", (now, len(jobs), sum(_india(j) for j in jobs), r["id"]))
+        c.commit()
+    finally:
+        if conn is None and c is not None:
+            c.close()
     return len(queries)
 
 
 def sweep(budget_s: int = SWEEP_BUDGET_S, force: bool = False) -> dict | None:
-    """Read the companies due for a read, oldest first, until the time budget runs out. None if one is running."""
+    """Read the companies due for a read, oldest first, until the time budget runs out. None if one is running.
+
+    Uses short-lived DB connections per batch so slow HTTP board fetches never pin a pooled connection."""
     global LAST_SWEEP
     if not _sweeping.acquire(blocking=False):
         return None
     started, t0, done, failed = _now(), time.monotonic(), 0, 0
-    conn = db.connect()
     try:
-        ensure_seed(conn)
-        cutoff = (datetime.now() - timedelta(hours=0 if force else SWEEP_EVERY_H)).isoformat(timespec="seconds")
-        due = [dict(r) for r in conn.execute(
-            "SELECT * FROM company_catalog WHERE active = 1 AND (last_fetched_at IS NULL OR last_fetched_at < ?) "
-            "ORDER BY CASE WHEN last_fetched_at IS NULL THEN 0 ELSE 1 END, last_fetched_at", (cutoff,)).fetchall()]
+        conn = db.connect()
+        try:
+            ensure_seed(conn)
+            cutoff = (datetime.now() - timedelta(hours=0 if force else SWEEP_EVERY_H)).isoformat(timespec="seconds")
+            due = [dict(r) for r in conn.execute(
+                "SELECT * FROM company_catalog WHERE active = 1 AND (last_fetched_at IS NULL OR last_fetched_at < ?) "
+                "ORDER BY CASE WHEN last_fetched_at IS NULL THEN 0 ELSE 1 END, last_fetched_at", (cutoff,)).fetchall()]
+        finally:
+            conn.close()
+
         for i in range(0, len(due), SWEEP_CHUNK):
             if time.monotonic() - t0 > budget_s:
                 break
             chunk = due[i:i + SWEEP_CHUNK]
             if force:  # read now even if the shared cache is fresh
-                conn.execute(f"DELETE FROM fetch_cache WHERE query_key IN ({','.join('?' * len(chunk))})",
-                             [query_key(r["system"], r["ident"]) for r in chunk])
-                conn.commit()
+                c = db.connect()
+                try:
+                    c.execute(f"DELETE FROM fetch_cache WHERE query_key IN ({','.join('?' * len(chunk))})",
+                              [query_key(r["system"], r["ident"]) for r in chunk])
+                    c.commit()
+                finally:
+                    c.close()
             try:
-                _read(conn, chunk)
+                _read(None, chunk, open_conn=db.connect)
             except Exception:  # noqa: BLE001 - one bad batch must not stop the sweep
                 log.exception("catalog sweep batch failed")
                 failed += len(chunk)
@@ -197,7 +212,6 @@ def sweep(budget_s: int = SWEEP_BUDGET_S, force: bool = False) -> dict | None:
         log.info("Catalog sweep: %s", LAST_SWEEP)
         return LAST_SWEEP
     finally:
-        conn.close()
         _sweeping.release()
 
 

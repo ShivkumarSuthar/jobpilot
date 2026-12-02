@@ -4,11 +4,12 @@ import { Download, Filter, Flag, ListOrdered, Pencil, Search } from "lucide-reac
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { todayKey } from "@/lib/freshness";
+import { usePoll } from "@/lib/usePoll";
 import type { AppConfig, RunState } from "@/lib/types";
 import { useToast } from "./Toast";
 import { Button, ErrorBox } from "./ui";
 
-const POLL_MS = 1200;
+const POLL_MS = 2000;
 
 const STEPS = [
   { key: "Fetching", label: "Search boards", hint: "Scanning job boards", icon: Download },
@@ -101,20 +102,18 @@ export function RunPanel({
           );
       }
       wasRunning.current = s.running;
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load run status");
+      return false;
     }
   }, [onFinished, toast]);
 
   useEffect(() => {
-    refresh();
+    void refresh();
   }, [refresh]);
 
-  useEffect(() => {
-    if (!state?.running) return;
-    const t = setInterval(refresh, POLL_MS);
-    return () => clearInterval(t);
-  }, [state?.running, refresh]);
+  usePoll(refresh, !!state?.running, POLL_MS);
 
   async function start() {
     setError(null);

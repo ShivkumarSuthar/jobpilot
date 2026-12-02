@@ -87,7 +87,7 @@ def reset_cache() -> None:
     _CACHE.update(key=None, at=0.0, conf=None)
 
 
-def _conf() -> dict:
+def _conf(conn=None) -> dict:
     """Email and site settings: the admin panel first, then backend/.env. Cached for a few seconds."""
     from . import db
     env = {k: (os.getenv(k) or "").strip() for k in _ENV}
@@ -97,11 +97,13 @@ def _conf() -> dict:
     s, k = {}, {}
     try:
         from . import platform_settings
-        conn = db.connect()
+        own_conn = conn is None
+        c = db.connect() if own_conn else conn
         try:
-            s, k = platform_settings.settings(conn), platform_settings.keys(conn)
+            s, k = platform_settings.settings(c), platform_settings.keys(c)
         finally:
-            conn.close()
+            if own_conn:
+                c.close()
     except Exception as e:  # noqa: BLE001 - email settings must never break a request
         log.warning("Couldn't read email settings: %s", e)
 
@@ -586,6 +588,9 @@ def _flush_once(now: datetime | None) -> int:
 
 
 def _flush_soon() -> None:
+    if _flush_lock.locked():
+        return
+
     def run():
         try:
             flush_queue()
@@ -678,18 +683,20 @@ def send_test(to: str, channel: str) -> str | None:
 
 
 # ------------------------------------------------------------------ admin figures
-def status() -> dict:
+def status(conn=None) -> dict:
     """Each channel's provider, sender, daily limit and today's figures, and the latest failures (no secrets,
-    addresses masked)."""
+    addresses masked). Reuses `conn` when provided so callers don't check out a nested pool connection."""
     from . import db
-    c = _conf()
+    c = _conf(conn=conn)
     out: dict = {}
     since = _iso(provider_day_start())
-    try:
-        conn = db.connect()
-    except Exception as e:  # noqa: BLE001
-        log.warning("Couldn't read email figures: %s", e)
-        conn = None
+    own_conn = conn is None
+    if own_conn:
+        try:
+            conn = db.connect()
+        except Exception as e:  # noqa: BLE001
+            log.warning("Couldn't read email figures: %s", e)
+            conn = None
     try:
         for ch in CHANNELS:
             name, addr = _sender(ch)
@@ -713,6 +720,6 @@ def status() -> dict:
                                      WHERE status IN ('failed', 'expired') ORDER BY id DESC LIMIT ?""",
                                   (RECENT_FAILURES,))]
     finally:
-        if conn is not None:
+        if own_conn and conn is not None:
             conn.close()
     return out
