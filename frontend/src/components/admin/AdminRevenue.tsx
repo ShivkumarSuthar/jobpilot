@@ -2,6 +2,7 @@
 
 import { Coins, Download, IndianRupee, RefreshCw, Search, Table2, TrendingUp, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { MonthPicker } from "@/components/DatePicker";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -177,13 +178,11 @@ export function RevenueCard() {
         icon={<IndianRupee className="h-4 w-4" />}
         aside={
           <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="month"
+            <MonthPicker
               value={month}
-              max={thisMonth}
-              onChange={(e) => setMonth(e.target.value || thisMonth)}
-              aria-label="Filter revenue by month"
-              className="focus-ring h-8 rounded-lg border border-border bg-background px-2.5 text-xs"
+              maxMonth={thisMonth}
+              onChange={(m) => setMonth(m || thisMonth)}
+              ariaLabel="Filter revenue by month"
             />
             <div className="inline-flex rounded-lg border border-border bg-surface-2/60 p-0.5 text-xs">
               {RANGE_OPTIONS.map((d) => (

@@ -2,6 +2,7 @@
 
 import { Plus, ReceiptText, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { DatePicker, MonthPicker } from "@/components/DatePicker";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -91,13 +92,11 @@ export function ExpensesCard() {
       <SectionTitle
         icon={<ReceiptText className="h-4 w-4" />}
         aside={
-          <input
-            type="month"
+          <MonthPicker
             value={month}
-            max={thisMonth()}
-            onChange={(e) => e.target.value && setMonth(e.target.value)}
-            aria-label="Month"
-            className="focus-ring h-9 rounded-xl border border-border bg-background px-3 text-sm"
+            maxMonth={thisMonth()}
+            onChange={(m) => m && setMonth(m)}
+            ariaLabel="Month"
           />
         }
       >
@@ -105,18 +104,16 @@ export function ExpensesCard() {
       </SectionTitle>
 
       {/* add one: date, category, what it was, amount */}
-      <form onSubmit={add} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[150px_190px_minmax(0,1fr)_140px_auto] xl:items-end">
-        <label className="block">
+      <form onSubmit={add} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[165px_190px_minmax(0,1fr)_140px_auto] xl:items-end">
+        <div className="block">
           <span className="mb-1 block text-xs font-medium text-muted">Date</span>
-          <input
-            type="date"
-            required
-            max={today()}
+          <DatePicker
             value={form.spent_on}
-            onChange={(e) => setForm((f) => ({ ...f, spent_on: e.target.value }))}
-            className={field}
+            maxDate={today()}
+            onChange={(ymd) => setForm((f) => ({ ...f, spent_on: ymd }))}
+            ariaLabel="Expense date"
           />
-        </label>
+        </div>
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-muted">Category</span>
           <input
