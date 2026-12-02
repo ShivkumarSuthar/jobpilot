@@ -141,7 +141,7 @@ export function AuthForm({
                   </div>
                 </Field>
 
-                <ErrorBox message={error} />
+                <ErrorBox message={error} onDismiss={() => setError(null)} />
 
                 <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
                   {isSignup ? "Create account" : "Log in"}

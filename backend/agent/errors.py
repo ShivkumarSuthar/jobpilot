@@ -131,20 +131,40 @@ def _maybe_email(conn, fp: str) -> None:
     conn.execute("UPDATE app_errors SET emailed_at = ? WHERE fingerprint = ?", (now.isoformat(timespec="seconds"), fp))
     conn.commit()
     first = row["count"] == 1
+    admin_errors_url = f"{mailer.app_url()}/admin#errors"
     body = (f"{'A new error' if first else 'An error is still happening'} on ApplyAlter ({row['source']}).\n\n"
             f"Where: {row['place']}\nError: {row['kind']}: {row['message']}\n"
             f"Seen {row['count']} time(s), first at {row['first_at']}, last at {row['last_at']}.\n\n"
             "Users were shown a friendly \"please try again\" message, not this error.\n\n"
             f"----- Full log -----\n{row['detail'] or '(no traceback)'}\n----- End of log -----\n\n"
-            f"Admin panel: {mailer.app_url()}/admin#errors (press \"Mark fixed\" after the fix)\n"
+            f"Admin panel: {admin_errors_url} (press \"Mark fixed\" after the fix)\n"
             "You get this at once for a new error, again at its 10th, 100th and 1000th time, "
             "otherwise at most once a day.")
     subject = f"[ApplyAlter {'NEW' if first else str(row['count']) + 'x'}] {row['kind']} in {row['place']}"[:150]
+    template = {
+        "headline": "Backend error detected" if first else f"Error repeated {row['count']}x",
+        "blocks": [
+            {
+                "type": "kv",
+                "rows": [
+                    ("Source", str(row["source"])),
+                    ("Where", str(row["place"])),
+                    ("Error", f"{row['kind']}: {row['message']}"),
+                    ("Seen", f"{row['count']} time(s) · last at {row['last_at']}"),
+                ],
+            },
+            {"type": "code", "text": (row["detail"] or "(no traceback)")[:2500]},
+            {"type": "muted", "text": "Users were shown a calm 'please try again' message, not this traceback."},
+            {"type": "button", "label": "Open Admin Errors →", "url": admin_errors_url, "fallback": False},
+        ],
+    }
 
     def send():  # in the background: the user's request must not wait for the mail server
         for to in admins:
             try:
-                mailer.send_auth_email(to, subject, body, kind="alert")  # automated, no-reply channel
+                mailer.send_auth_email(to, subject, body, kind="alert",
+                                       button=("Open Admin Errors", admin_errors_url),
+                                       template=template)  # automated, no-reply channel
             except Exception:  # noqa: BLE001
                 log.exception("Could not email an error alert")
     _spawn(send)

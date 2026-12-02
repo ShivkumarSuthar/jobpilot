@@ -197,54 +197,28 @@ def _no_breaks(*values: str) -> None:
             raise ValueError("Email headers can't contain line breaks")
 
 
-_URL = re.compile(r"https?://[^\s<>\"']+")
-_FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
-INK, MUTED, ACCENT, LINE, CANVAS = "#1f2a2e", "#5f6b6f", "#346257", "#e3ebe9", "#f3f6f5"
+from . import email_templates
+
+_URL = email_templates._URL
+_FONT = email_templates._FONT
+INK, MUTED, ACCENT, LINE, CANVAS = (
+    email_templates.INK,
+    email_templates.MUTED,
+    email_templates.INK,
+    email_templates.BORDER,
+    email_templates.CANVAS,
+)
 
 
 def _linkify(escaped: str) -> str:
-    return _URL.sub(lambda m: f'<a href="{m.group(0)}" style="color:{ACCENT};word-break:break-all;">'
-                              f'{m.group(0)}</a>', escaped)
+    return email_templates.linkify(escaped)
 
 
 def render_html(subject: str, text: str, *, button: tuple[str, str] | None = None,
-                footer: list[str] | None = None) -> str:
-    """The HTML version of a plain-text email: the same words, in ApplyAlter's layout (one column, 560px wide at
-    most, readable on a phone, light colours that survive dark-mode mail apps). Paragraphs are split on blank
-    lines; links become links. With `button` (label, url), the paragraph that is just that url becomes a button.
-    `footer` lines are already HTML (the caller escapes them)."""
-    parts = []
-    for para in re.split(r"\n\s*\n", text.strip()):
-        stripped = para.strip()
-        if button and stripped == button[1]:
-            label, url = button
-            parts.append(
-                f'<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 20px;"><tr>'
-                f'<td style="border-radius:10px;background:{ACCENT};">'
-                f'<a href="{html.escape(url, quote=True)}" style="display:inline-block;padding:12px 22px;'
-                f'font:600 15px/1.2 {_FONT};color:#ffffff;text-decoration:none;border-radius:10px;">'
-                f'{html.escape(label)}</a></td></tr></table>'
-                f'<p style="margin:0 0 16px;font:13px/1.5 {_FONT};color:{MUTED};">Or open this link: '
-                f'{_linkify(html.escape(url))}</p>')
-            continue
-        lines = "<br>".join(_linkify(html.escape(line)) for line in stripped.splitlines())
-        parts.append(f'<p style="margin:0 0 16px;font:15px/1.6 {_FONT};color:{INK};">{lines}</p>')
-    foot = "".join(f'<p style="margin:0 0 6px;">{line}</p>' for line in (footer or []))
-    return (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">'
-        f'<title>{html.escape(subject)}</title></head>'
-        f'<body style="margin:0;padding:0;background:{CANVAS};">'
-        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{CANVAS};">'
-        '<tr><td align="center" style="padding:24px 12px;">'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
-        f'style="max-width:560px;background:#ffffff;border:1px solid {LINE};border-radius:14px;">'
-        f'<tr><td style="padding:22px 28px 6px;font:700 18px/1.2 {_FONT};color:{ACCENT};">ApplyAlter</td></tr>'
-        f'<tr><td style="padding:14px 28px 6px;">{"".join(parts)}</td></tr>'
-        f'<tr><td style="padding:14px 28px 22px;border-top:1px solid {LINE};font:12px/1.5 {_FONT};color:{MUTED};">'
-        f'{foot}</td></tr>'
-        '</table></td></tr></table></body></html>'
+                footer: list[str] | None = None, kind: str = "", template: dict | None = None) -> str:
+    """The HTML version of a plain-text email, rendered in ApplyAlter's monochrome editorial layout."""
+    return email_templates.render_email_html(
+        subject, text, button=button, footer=footer, kind=kind, template=template
     )
 
 
@@ -269,7 +243,8 @@ def unsubscribe_links(user_id: int) -> tuple[str, str]:
 
 
 def _build(channel: str, kind: str, to: str, subject: str, text: str, *, button: tuple[str, str] | None = None,
-           reply_to: str | None = None, unsubscribe_user: int | None = None) -> EmailMessage:
+           reply_to: str | None = None, unsubscribe_user: int | None = None,
+           template: dict | None = None) -> EmailMessage:
     if channel not in CHANNELS:
         raise ValueError(f"Unknown email channel {channel!r}")
     _no_breaks(to, subject, reply_to or "")
@@ -291,7 +266,9 @@ def _build(channel: str, kind: str, to: str, subject: str, text: str, *, button:
         msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
     msg.set_content(text)
     msg.channel, msg.kind = channel, kind  # type: ignore[attr-defined]
-    msg.html = render_html(subject, text, button=button, footer=_footer(channel, page))  # type: ignore[attr-defined]
+    msg.html = render_html(  # type: ignore[attr-defined]
+        subject, text, button=button, footer=_footer(channel, page), kind=kind, template=template
+    )
     return msg
 
 
@@ -634,10 +611,10 @@ def _keep(msg: EmailMessage) -> None:
 
 
 def send_auth_email(to: str, subject: str, text: str, *, kind: str, button: tuple[str, str] | None = None,
-                    wait: bool = False) -> None:
+                    template: dict | None = None, wait: bool = False) -> None:
     """Confirmation, password reset and system alerts: Resend, from the no-reply sender, no Reply-To. Sent at once;
     only a record (no body) is kept."""
-    msg = _build(AUTH, kind, to, subject, text, button=button)
+    msg = _build(AUTH, kind, to, subject, text, button=button, template=template)
     _keep(msg)
     if transport(AUTH) is None:
         _not_configured(msg)
@@ -650,12 +627,12 @@ def send_auth_email(to: str, subject: str, text: str, *, kind: str, button: tupl
 
 def send_general_email(to: str, subject: str, text: str, *, kind: str, button: tuple[str, str] | None = None,
                        reply_to: str | None = None, unsubscribe_user: int | None = None,
-                       wait: bool = False) -> None:
+                       template: dict | None = None, wait: bool = False) -> None:
     """Job emails, reminders, announcements, contact messages: Brevo, from the general sender, Reply-To the support
     inbox (or `reply_to`). Queued, then sent within the daily limit. `unsubscribe_user` adds that user's one-click
     unsubscribe link. `wait` sends the queue before returning (tests, scripts)."""
     msg = _build(GENERAL, kind, to, subject, text, button=button, reply_to=reply_to,
-                 unsubscribe_user=unsubscribe_user)
+                 unsubscribe_user=unsubscribe_user, template=template)
     _keep(msg)
     if transport(GENERAL) is None:
         _not_configured(msg)
@@ -672,13 +649,31 @@ def send_test(to: str, channel: str) -> str | None:
     It counts towards the day's figures like any other email."""
     if channel not in CHANNELS:
         return f"Unknown email channel {channel!r}."
-    if transport(channel) is None:
+    tr = transport(channel)
+    if tr is None:
         key = "Resend" if channel == AUTH else "Brevo"
         return f"No {key} API key (or SMTP host) is set for {channel} emails."
     what = ("Account confirmations and password resets" if channel == AUTH
             else "Daily job emails, coin reminders, announcements and contact messages")
+    admin_url = f"{app_url()}/admin"
+    provider_name = PROVIDER_LABEL.get(tr, tr.upper())
+    ch_label = "Auth (no-reply)" if channel == AUTH else "General (support replies)"
+    template = {
+        "headline": "Email channel is working",
+        "blocks": [
+            {
+                "type": "highlight",
+                "tone": "success",
+                "title": f"✓ Connected via {provider_name}",
+                "text": f"Channel: {ch_label}",
+            },
+            {"type": "p", "text": f"Test email delivered successfully. {what} are ready to reach your users."},
+            {"type": "button", "label": "Back to Admin →", "url": admin_url, "fallback": False},
+        ],
+    }
     msg = _build(channel, "test", to, f"ApplyAlter test email ({channel})",
-                 f"Email from ApplyAlter works on this channel. {what} will reach your users.\n\n" + app_url())
+                 f"Email from ApplyAlter works on this channel. {what} will reach your users.\n\n" + app_url(),
+                 button=("Back to Admin", admin_url), template=template)
     return _send_now(msg)
 
 

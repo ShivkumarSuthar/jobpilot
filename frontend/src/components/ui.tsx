@@ -1,9 +1,9 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import type { JobStatus } from "@/lib/types";
 import { adminDebugFor, isOurProblem } from "@/lib/api";
+import { ErrorBoxClient } from "./ErrorBoxClient";
 import { ReportProblem } from "./ReportProblem";
-import { SwalOnError } from "./SwalOnError";
 
 /* ------------------------------------------------------------------ layout */
 export function Card({
@@ -214,29 +214,26 @@ export function StatusBadge({ status }: { status: JobStatus }) {
 }
 
 /* ------------------------------------------------------------------ feedback */
-export function ErrorBox({ message, popup = true }: { message: string | null; popup?: boolean }) {
+export function ErrorBox({
+  message,
+  popup = true,
+  onDismiss,
+}: {
+  message: string | null;
+  popup?: boolean;
+  onDismiss?: () => void;
+}) {
   if (!message) return null;
   const adminDebug = adminDebugFor(message);
   return (
-    <div className="flex items-start gap-3 rounded-xl border border-foreground/25 bg-surface-2/80 px-4 py-3 text-sm text-foreground">
-      {popup && <SwalOnError message={message} />}
-      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-      <div className="min-w-0 flex-1">
-        <span>{message}</span>
-        {adminDebug && (
-          <details className="mt-2">
-            <summary className="cursor-pointer text-xs font-semibold text-muted underline underline-offset-2 hover:text-foreground">
-              Technical traceback (Admin)
-            </summary>
-            <pre className="mt-2 max-h-56 select-all overflow-auto rounded-lg border border-border bg-surface p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
-              {adminDebug}
-            </pre>
-          </details>
-        )}
-        {/* only for problems on our side, not for "enter your name" */}
-        {!adminDebug && isOurProblem(message) && <ReportProblem message={message} compact />}
-      </div>
-    </div>
+    <ErrorBoxClient
+      message={message}
+      popup={popup}
+      onDismiss={onDismiss}
+      adminDebug={adminDebug}
+      /* only for problems on our side, not for "enter your name" */
+      reportNode={!adminDebug && isOurProblem(message) ? <ReportProblem message={message} compact /> : null}
+    />
   );
 }
 

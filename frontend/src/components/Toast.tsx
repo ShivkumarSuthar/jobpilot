@@ -64,6 +64,7 @@ export function swalErrorModal(message: string, title?: string) {
     heightAuto: false,
     allowOutsideClick: true,
     allowEscapeKey: true,
+    showCloseButton: true,
     customClass: {
       popup: "applyalter-swal-popup",
       title: "applyalter-swal-title",
@@ -316,16 +317,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 {t.action.label}
               </Link>
             )}
-            {(t.action || t.tone === "error") && (
-              <button
-                type="button"
-                onClick={() => dismiss(t.id)}
-                aria-label="Dismiss"
-                className="focus-ring shrink-0 rounded-md p-0.5 text-muted hover:text-foreground"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => dismiss(t.id)}
+              aria-label="Dismiss"
+              className="focus-ring shrink-0 rounded-md p-0.5 text-muted hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         ))}
       </div>

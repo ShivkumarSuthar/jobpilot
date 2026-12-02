@@ -152,7 +152,7 @@ export default function SharePage() {
             ]}
             intervalMs={2600}
           />
-          <ErrorBox message={writeError} />
+          <ErrorBox message={writeError} onDismiss={() => setWriteError(null)} />
         </div>
       </Card>
 
@@ -177,7 +177,7 @@ export default function SharePage() {
               </Link>
             </div>
           ) : (
-            <ErrorBox message={error} />
+            <ErrorBox message={error} onDismiss={() => setError(null)} />
           )}
         </Card>
       )}

@@ -646,11 +646,25 @@ def contact(body: ContactBody, request: Request, conn=Depends(get_conn)):
     CONTACT_LIMITER.fail(key)
     topic = CONTACT_TOPICS.get(body.topic, CONTACT_TOPICS["other"])
     account_note = "has an ApplyAlter account" if db.user_by_email(conn, addr) else "no account with this email"
+    template = {
+        "headline": "New message from Contact form",
+        "blocks": [
+            {
+                "type": "kv",
+                "rows": [
+                    ("From", f"{name} <{addr}> ({account_note})"),
+                    ("Topic", topic),
+                ],
+            },
+            {"type": "quote", "text": text},
+            {"type": "muted", "text": f"Reply directly to this email to answer {name}."},
+        ],
+    }
     mailer.send_general_email(
         inbox, f"[Contact] {topic} - {name}"[:150],
         f"From: {name} <{addr}> ({account_note})\nTopic: {topic}\n\n{text}\n\n"
         "Reply to this email to answer them.",
-        kind="contact", reply_to=addr)
+        kind="contact", reply_to=addr, template=template)
     return {"ok": True}
 
 

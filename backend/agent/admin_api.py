@@ -898,12 +898,24 @@ def announce(body: Announcement, admin_id: int = Depends(require_admin), conn=De
         full = link if link.startswith("http") else (mailer.app_url() + link if link else "")
 
         def send_all():
+            clean_text = body.text.strip()
             for uid, email, name in to:
                 try:
-                    mailer.send_general_email(email, subject, f"Hi {name},\n\n{body.text.strip()}\n\n{full}\n\n"
+                    blocks: list[dict] = [
+                        {"type": "p", "text": f"Hi {name},"},
+                        *mailer.email_templates.blocks_from_text(clean_text, None),
+                    ]
+                    if full:
+                        blocks.append({"type": "button", "label": "Open ApplyAlter →", "url": full, "fallback": False})
+                    blocks.append(
+                        {"type": "muted", "text": "You get this because emails are enabled in Settings → Daily search."}
+                    )
+                    template = {"headline": subject, "blocks": blocks}
+                    mailer.send_general_email(email, subject, f"Hi {name},\n\n{clean_text}\n\n{full}\n\n"
                                                 "You get this because emails are on in Settings -> Daily search.\n",
                                               kind="announcement", unsubscribe_user=uid,
-                                              button=("Open ApplyAlter", full) if full else None)
+                                              button=("Open ApplyAlter", full) if full else None,
+                                              template=template)
                 except Exception as e:  # noqa: BLE001
                     errors.record("admin", "announcement email", e)
 

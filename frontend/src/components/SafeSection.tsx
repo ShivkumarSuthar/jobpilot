@@ -1,6 +1,6 @@
 "use client";
 
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, X } from "lucide-react";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { reportError } from "@/lib/reportError";
 import { ReportProblem } from "./ReportProblem";
@@ -19,13 +19,13 @@ type Props = {
   quiet?: boolean;
   resetKey?: unknown;
 };
-type State = { error: Error | null; key: unknown };
+type State = { error: Error | null; key: unknown; dismissed: boolean };
 
 export class SafeSection extends Component<Props, State> {
-  state: State = { error: null, key: this.props.resetKey };
+  state: State = { error: null, key: this.props.resetKey, dismissed: false };
 
   static getDerivedStateFromError(error: Error): Partial<State> {
-    return { error };
+    return { error, dismissed: false };
   }
 
   static getDerivedStateFromProps(
@@ -33,7 +33,7 @@ export class SafeSection extends Component<Props, State> {
     state: State,
   ): Partial<State> | null {
     return props.resetKey !== state.key
-      ? { error: null, key: props.resetKey }
+      ? { error: null, key: props.resetKey, dismissed: false }
       : null;
   }
 
@@ -45,24 +45,35 @@ export class SafeSection extends Component<Props, State> {
 
   render() {
     if (!this.state.error) return this.props.children;
-    if (this.props.quiet) return null;
+    if (this.props.quiet || this.state.dismissed) return null;
     return (
       <div
         role="alert"
-        className="rounded-2xl border border-border bg-surface px-5 py-4 text-sm"
+        className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-surface px-5 py-4 text-sm"
       >
-        <p className="font-medium">{this.props.name} couldn&apos;t load.</p>
-        <p className="mt-0.5 text-muted">
-          It has been reported. The rest of the page still works.
-        </p>
+        <div className="min-w-0 flex-1">
+          <p className="font-medium">{this.props.name} couldn&apos;t load.</p>
+          <p className="mt-0.5 text-muted">
+            It has been reported. The rest of the page still works.
+          </p>
+          <button
+            type="button"
+            onClick={() => this.setState({ error: null, dismissed: false })}
+            className="focus-ring mt-3 inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2"
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Try again
+          </button>
+          <ReportProblem message={`${this.props.name} couldn't load: ${this.state.error.message}`.slice(0, 500)} compact />
+        </div>
         <button
           type="button"
-          onClick={() => this.setState({ error: null })}
-          className="focus-ring mt-3 inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2"
+          onClick={() => this.setState({ dismissed: true })}
+          aria-label="Dismiss error"
+          title="Dismiss"
+          className="focus-ring -mr-1 shrink-0 rounded-lg p-1 text-muted transition hover:bg-surface-2 hover:text-foreground"
         >
-          <RotateCcw className="h-3.5 w-3.5" /> Try again
+          <X className="h-4 w-4" />
         </button>
-        <ReportProblem message={`${this.props.name} couldn't load: ${this.state.error.message}`.slice(0, 500)} compact />
       </div>
     );
   }

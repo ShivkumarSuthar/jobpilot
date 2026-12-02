@@ -69,7 +69,7 @@ def _digest(conn, ctx, since: str) -> None:
     # the most skills with the user's list.
     limit = DIGEST_MAX_JOBS
     rows = conn.execute(
-        """SELECT title, company, location, skill_matches FROM jobs
+        """SELECT id, title, company, location, skill_matches FROM jobs
            WHERE user_id = ? AND fetched_at >= ? AND status = 'new' AND json_array_length(skill_matches) > 0
            ORDER BY json_array_length(skill_matches) DESC, id DESC LIMIT ?""",
         (ctx.user_id, since, limit)).fetchall()
@@ -78,32 +78,65 @@ def _digest(conn, ctx, since: str) -> None:
         return
     user = db.user_by_id(conn, ctx.user_id)
     parts = []
+    blocks: list[dict] = []
+    app_base = mailer.app_url()
     if rows:
         lines = []
         for r in rows:
             skills = json.loads(r["skill_matches"] or "[]")
+            skill_text = ", ".join(skills[:6])
             lines.append(f"- {r['title']} at {r['company']} ({r['location'] or 'location not listed'})\n"
-                         f"      Matches your skills: {', '.join(skills[:6])}")
+                         f"      Matches your skills: {skill_text}")
+            blocks.append({
+                "type": "job_card",
+                "title": r["title"],
+                "meta": f"{r['company']} · {r['location'] or 'Location flexible'}",
+                "pill": f"{len(skills)} skill match{'es' if len(skills) != 1 else ''}",
+                "summary": f"Matches your skills: {skill_text}" if skill_text else "",
+                "link_label": "View & tailor resume →",
+                "link_url": f"{app_base}/jobs/{r['id']}",
+            })
         parts.append("Today's search found these jobs that fit your skills:\n\n" + "\n".join(lines)
-                     + f"\n\nOpen a job to check your AI match score and apply: {mailer.app_url()}/jobs")
+                     + f"\n\nOpen a job to check your AI match score and apply: {app_base}/jobs")
     if nudges:
         lines = [f"- {r['title']} at {r['company']} (applied {str(r['applied_at'])[:10]})" for r in nudges]
         parts.append(f"No answer yet on {len(nudges)} application{'s' if len(nudges) > 1 else ''}. "
                      "A short follow-up often gets a reply:\n\n" + "\n".join(lines)
-                     + f"\n\nReady-made messages: {mailer.app_url()}/tracker")
+                     + f"\n\nReady-made messages: {app_base}/tracker")
+        blocks.append({"type": "section_label", "text": "Follow-up reminders"})
+        for r in nudges:
+            blocks.append({
+                "type": "job_card",
+                "title": r["title"],
+                "meta": f"{r['company']} · Applied {str(r['applied_at'])[:10]}",
+                "pill": "Follow up",
+                "link_label": "Open follow-up drafts →",
+                "link_url": f"{app_base}/tracker",
+            })
     if rows:
         subject = f"{len(rows)} new job match{'es' if len(rows) > 1 else ''} for you today"
+        headline = f"{len(rows)} strong match{'es' if len(rows) > 1 else ''} found today"
         if nudges:
             subject += f" + {len(nudges)} follow-up{'s' if len(nudges) > 1 else ''}"
     else:
         subject = f"{len(nudges)} application{'s' if len(nudges) > 1 else ''} to follow up on"
+        headline = subject
+    cta_url = f"{app_base}/jobs" if rows else f"{app_base}/tracker"
+    cta_label = "See my matches" if rows else "Open tracker"
+    blocks.append({"type": "button", "label": f"{cta_label} →", "url": cta_url, "fallback": False})
+    blocks.append({"type": "muted", "text": "You can turn off these emails or adjust your daily search in Settings."})
+    template = {
+        "headline": headline,
+        "subtitle": f"Hi {user['name']} — ranked against your saved resume & skills",
+        "blocks": blocks,
+    }
     body = "\n\n".join(parts)
     mailer.send_general_email(user["email"], subject, f"""Hi {user['name']},
 
 {body}
 
 You can turn off these emails or the daily search in Settings.
-""", kind="digest", button=("See my matches", f"{mailer.app_url()}/jobs"), unsubscribe_user=user["id"])
+""", kind="digest", button=(cta_label, cta_url), unsubscribe_user=user["id"], template=template)
 
 
 PARALLEL_USERS = 2  # users searched at the same time (default; admin setting "auto_run_parallel")
@@ -209,12 +242,27 @@ def send_coin_reminders(now: datetime | None = None) -> int:
             if not user or user["disabled"] or not user["email_verified"]:
                 continue
             day = datetime.fromisoformat(when).strftime("%d %b")
+            jobs_url = f"{mailer.app_url()}/jobs"
+            account_url = f"{mailer.app_url()}/account"
             text = (f"Hi {user['name']},\n\n{n} of your ApplyAlter coins expire on {day}. Use them for match "
                     f"scores, tailored resumes, cover letters or interview prep before then:\n\n"
-                    f"{mailer.app_url()}/jobs\n\nYour balance and history: {mailer.app_url()}/account\n")
+                    f"{jobs_url}\n\nYour balance and history: {account_url}\n")
+            template = {
+                "headline": f"{n} coins expire on {day}",
+                "subtitle": f"Hi {user['name']}, don't let your balance go unused.",
+                "blocks": [
+                    {
+                        "type": "highlight",
+                        "title": f"Expiring balance: {n} coins",
+                        "text": f"Use them before {day} on AI Resume Score, tailored resumes, cover letters, or interview prep.",
+                    },
+                    {"type": "button", "label": "Use my coins →", "url": jobs_url, "fallback": False},
+                    {"type": "secondary_link", "label": "View balance & history", "url": account_url},
+                ],
+            }
             try:
                 mailer.send_general_email(user["email"], f"{n} coins expire on {day}", text, kind="coin_reminder",
-                                          button=("Use my coins", f"{mailer.app_url()}/jobs"))
+                                          button=("Use my coins", jobs_url), template=template)
                 sent += 1
             except Exception as e:  # noqa: BLE001 - one bad address must not stop the others
                 log.warning("Coin reminder to user %s failed: %s", uid, e)

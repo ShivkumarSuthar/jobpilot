@@ -241,6 +241,23 @@ def request_password_reset(conn, email: str) -> None:
         return
     token = _issue_token(conn, user["id"], "reset", RESET_HOURS)
     link = f"{mailer.app_url()}/reset-password?token={token}"
+    template = {
+        "headline": "Reset your password",
+        "blocks": [
+            {
+                "type": "p",
+                "text": (
+                    f"Hi {user['name']}, someone (hopefully you) asked to reset your ApplyAlter password. "
+                    f"This link works once and expires in {RESET_HOURS} hour."
+                ),
+            },
+            {"type": "button", "label": "Choose a new password", "url": link, "fallback": True},
+            {
+                "type": "muted",
+                "text": "Didn't ask for this? You can safely ignore this email; your password stays the same.",
+            },
+        ],
+    }
     mailer.send_auth_email(user["email"], "Reset your ApplyAlter password", f"""Hi {user['name']},
 
 Someone (hopefully you) asked to reset your ApplyAlter password. Open this link to choose a new one:
@@ -249,7 +266,7 @@ Someone (hopefully you) asked to reset your ApplyAlter password. Open this link 
 
 The link works once and expires in {RESET_HOURS} hour. If you didn't ask for this, ignore this email;
 your password stays the same.
-""", kind="reset", button=("Choose a new password", link))
+""", kind="reset", button=("Choose a new password", link), template=template)
 
 
 def reset_password(conn, token: str, new_password: str) -> int:
@@ -291,6 +308,19 @@ def send_verification(conn, user_id: int) -> None:
         return
     token = _issue_token(conn, user_id, "verify", VERIFY_HOURS)
     link = f"{mailer.app_url()}/verify-email?token={token}"
+    template = {
+        "headline": "Confirm your email",
+        "blocks": [
+            {
+                "type": "p",
+                "text": (
+                    f"Hi {user['name']}, click below to verify your ApplyAlter email address and start "
+                    f"scanning jobs. This link expires in {VERIFY_HOURS} hours."
+                ),
+            },
+            {"type": "button", "label": "Confirm my email", "url": link, "fallback": True},
+        ],
+    }
     mailer.send_auth_email(user["email"], "Confirm your email for ApplyAlter", f"""Hi {user['name']},
 
 Welcome to ApplyAlter! Please confirm your email address:
@@ -298,7 +328,7 @@ Welcome to ApplyAlter! Please confirm your email address:
 {link}
 
 The link expires in {VERIFY_HOURS} hours.
-""", kind="verify", button=("Confirm my email", link))
+""", kind="verify", button=("Confirm my email", link), template=template)
 
 
 def verify_email(conn, token: str) -> int:
