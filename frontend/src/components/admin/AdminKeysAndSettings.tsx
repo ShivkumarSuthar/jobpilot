@@ -1,9 +1,10 @@
 "use client";
 
-import { Check, KeyRound, Settings2 } from "lucide-react";
+import { Check, KeyRound, RotateCcw, Settings2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { KeyRow } from "@/components/ApiKeysCard";
-import { useToast } from "@/components/Toast";
+import { resetUserCache } from "@/components/Nav";
+import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { EmailChannel, EmailChannelStatus, EmailStatus, EmailTransport, PlatformKeyName, PlatformKeyStatus, PlatformSettings } from "@/lib/types";
@@ -259,17 +260,26 @@ const SECTION_TITLES: Record<SettingsSection, string> = {
 
 export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSection; onSaved?: () => void }) {
   const [s, setS] = useState<PlatformSettings | null>(null);
+  const [savedSnapshot, setSavedSnapshot] = useState<PlatformSettings | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
   useEffect(() => {
-    api.admin.settings().then(setS).catch((e) => setError(e.message));
+    api
+      .admin
+      .settings()
+      .then((x) => {
+        setS(x);
+        setSavedSnapshot(x);
+      })
+      .catch((e) => setError(e.message));
     const onSync = (e: Event) => {
       const updated = (e as CustomEvent<PlatformSettings>).detail;
       if (updated) {
         setS((cur) => (cur ? { ...cur, auto_run_enabled: updated.auto_run_enabled } : updated));
+        setSavedSnapshot((cur) => (cur ? { ...cur, auto_run_enabled: updated.auto_run_enabled } : updated));
       }
     };
     window.addEventListener(ADMIN_SETTINGS_EVENT, onSync);
@@ -286,8 +296,11 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
     setSaving(true);
     setError(null);
     try {
-      setS(await api.admin.saveSettings(s));
+      const next = await api.admin.saveSettings(s);
+      setS(next);
+      setSavedSnapshot(next);
       setDirty(false);
+      resetUserCache();
       onSaved?.();
       toast(`${SECTION_TITLES[section]} saved`);
     } catch (e) {
@@ -297,15 +310,38 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
     }
   }
 
+  async function discard() {
+    if (!savedSnapshot) return;
+    const ok = await swalConfirm({
+      title: "Discard unsaved changes?",
+      text: `Revert edits to ${SECTION_TITLES[section]} back to the last saved values?`,
+      confirmText: "Yes, discard",
+      cancelText: "Keep editing",
+      icon: "warning",
+    });
+    if (!ok) return;
+    setS(savedSnapshot);
+    setDirty(false);
+    setError(null);
+    toast("Changes discarded");
+  }
+
   const pricey = s && s.ai_provider === "claude" && (s.scoring_model !== "claude-haiku-5-5" || s.writing_model !== "claude-haiku-5-5");
   return (
     <Card>
       <SectionTitle
         icon={<Settings2 className="h-4 w-4" />}
         aside={
-          <Button variant="primary" size="sm" onClick={save} loading={saving} disabled={!dirty}>
-            <Check className="h-3.5 w-3.5" /> Save
-          </Button>
+          <div className="flex items-center gap-2">
+            {dirty && (
+              <Button variant="ghost" size="sm" onClick={discard} disabled={saving}>
+                <RotateCcw className="h-3.5 w-3.5" /> Discard
+              </Button>
+            )}
+            <Button variant="primary" size="sm" onClick={save} loading={saving} disabled={!dirty}>
+              <Check className="h-3.5 w-3.5" /> Save
+            </Button>
+          </div>
         }
       >
         {SECTION_TITLES[section]}
@@ -352,6 +388,16 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
                 <select className={INPUT} value={s.require_email_verification ? "on" : "off"} onChange={(e) => set("require_email_verification", e.target.value === "on")}>
                   <option value="on">Required before using the AI</option>
                   <option value="off">Not required</option>
+                </select>
+              </Labeled>
+              <Labeled label="Interview preparation" hint="Off = Coming soon for users; On = Live">
+                <select
+                  className={INPUT}
+                  value={s.interview_prep_enabled ? "on" : "off"}
+                  onChange={(e) => set("interview_prep_enabled", e.target.value === "on")}
+                >
+                  <option value="off">Off — Coming soon (not live yet)</option>
+                  <option value="on">On — Live for all users</option>
                 </select>
               </Labeled>
               <Labeled label="Min skill matches for a job to be listed" hint="0-20">

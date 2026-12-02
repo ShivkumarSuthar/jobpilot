@@ -12,10 +12,12 @@ import {
   CircleSlash,
   Copy,
   Download,
+  ExternalLink,
   FilePenLine,
   FileText,
   Mail,
   MessagesSquare,
+  Pencil,
   ScrollText,
   Globe,
   MapPin,
@@ -27,7 +29,7 @@ import {
 import Link from "next/link";
 import { use, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { RESUME_TEMPLATES, ResumeDocument, type ResumeTemplate } from "@/components/ResumeDocument";
+import { RESUME_TEMPLATES, ResumeAddControls, ResumeDocument, ScaledA4Preview, type ResumeTemplate } from "@/components/ResumeDocument";
 import { useToast } from "@/components/Toast";
 import { InterviewPrep } from "@/components/InterviewPrep";
 import { hiringEmails, RecruiterCard } from "@/components/RecruiterCard";
@@ -44,9 +46,11 @@ import {
   Skeleton,
 } from "@/components/ui";
 import { api, COINS_EVENT } from "@/lib/api";
+import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
-import { STATUSES, type ApplicationRecord, type HrEmail, type Job, type JobStatus, type CoinSummary, type LiveCheck, type TailoredResume } from "@/lib/types";
+import { STATUSES, type ApplicationRecord, type CoinKind, type HrEmail, type Job, type JobStatus, type CoinSummary, type LiveCheck, type TailoredResume } from "@/lib/types";
 import { LiveProgress } from "@/components/LiveProgress";
+import { useUser } from "@/components/Nav";
 import { SafeSection } from "@/components/SafeSection";
 
 type DocKind = "resume" | "cover" | "email";
@@ -63,6 +67,8 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   const [noteInput, setNoteInput] = useState("");
   const [savingNote, setSavingNote] = useState(false);
   const toast = useToast();
+  const user = useUser();
+  const interviewPrepEnabled = Boolean(user?.interview_prep_enabled);
 
   useEffect(() => {
     const requested = new URLSearchParams(window.location.search).get("tab");
@@ -74,6 +80,35 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         else if (requested === "resume" || j.tailored_resume) setTab("resume");
       })
       .catch((e) => setError(e.message));
+  }, [jobId]);
+
+  useEffect(() => {
+    const syncKey = `applyalter:job-resume-updated:${jobId}`;
+    let lastSeen = "";
+    try {
+      lastSeen = localStorage.getItem(syncKey) ?? "";
+    } catch {
+      /* ignore */
+    }
+    const checkAndSync = () => {
+      try {
+        const current = localStorage.getItem(syncKey) ?? "";
+        if (!current || current === lastSeen) return;
+        lastSeen = current;
+      } catch {
+        return;
+      }
+      api.job(jobId).then((j) => setJob(j)).catch(() => {});
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === syncKey) checkAndSync();
+    };
+    window.addEventListener("focus", checkAndSync);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("focus", checkAndSync);
+      window.removeEventListener("storage", onStorage);
+    };
   }, [jobId]);
 
   /* The AI documents run as background tasks (lib/tasks.ts): leaving this page doesn't stop them, coming back
@@ -120,7 +155,16 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   const title = job ? `${job.title} at ${job.company}` : "this job";
 
   /** Create one AI document (tailored resume, cover letter or HR mail) and open its tab. */
-  function createDoc(kind: DocKind) {
+  async function createDoc(kind: DocKind) {
+    const meta =
+      kind === "resume"
+        ? { coin: "resume" as CoinKind, action: "tailored resume", isRedo: !!job?.tailored_resume }
+        : kind === "cover"
+          ? { coin: "cover_letter" as CoinKind, action: "cover letter", isRedo: job?.cover_letter !== null && job?.cover_letter !== undefined }
+          : { coin: "email" as CoinKind, action: "recruiter mail", isRedo: job?.hr_email !== null && job?.hr_email !== undefined };
+    const ok = await confirmCoinAction({ kinds: [meta.coin], action: meta.action, isRedo: meta.isRedo });
+    if (!ok) return;
+
     setError(null);
     setTab(kind);
     const href = `/jobs/${jobId}?tab=${kind}`;
@@ -146,11 +190,16 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   }
 
   /** One-click prepare: creates tailored resume and outreach email together when missing. */
-  function prepareBundle() {
+  async function prepareBundle() {
     if (!job) return;
-    setError(null);
     const needResume = !job.tailored_resume;
     const needEmail = !job.hr_email;
+    const kinds: CoinKind[] = [...(needResume ? (["resume"] as CoinKind[]) : []), ...(needEmail ? (["email"] as CoinKind[]) : [])];
+    const action = needResume && needEmail ? "tailored resume + recruiter mail" : needResume ? "tailored resume" : "recruiter mail";
+    const ok = await confirmCoinAction({ kinds, action });
+    if (!ok) return;
+
+    setError(null);
     bundleTask.run(
       async () => {
         const out: Bundle = {};
@@ -301,7 +350,11 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               <TabButton active={tab === "interview"} onClick={() => setTab("interview")}>
                 <MessagesSquare className="h-4 w-4" /> <span className="sm:hidden">Interview</span>
                 <span className="hidden sm:inline">Interview prep</span>
-                {job.interview_prep && <span className="h-1.5 w-1.5 rounded-full bg-foreground" title="Saved" />}
+                {interviewPrepEnabled ? (
+                  job.interview_prep && <span className="h-1.5 w-1.5 rounded-full bg-foreground" title="Saved" />
+                ) : (
+                  <span className="hidden rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted sm:inline">Soon</span>
+                )}
               </TabButton>
               {/* Older jobs may still have an all-in-one "kit" from before it was split into the documents above. */}
               {job.kit && (
@@ -421,6 +474,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
             ) : tab === "interview" ? (
               <SafeSection name="Interview prep">
                 <InterviewPrep
+                  enabled={interviewPrepEnabled}
                   jobId={jobId}
                   initialPrep={job.interview_prep ?? null}
                   initialMockHistory={job.mock_history ?? []}
@@ -719,6 +773,7 @@ function JobResumePanel({
   const [draft, setDraft] = useState<TailoredResume | null>(resume);
   const [template, setTemplate] = useState<ResumeTemplate>("classic");
   const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [inlineEdit, setInlineEdit] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => setDraft(resume), [resume]);
@@ -781,12 +836,22 @@ function JobResumePanel({
   }
 
   const n = draft.notes;
+  const previewEditUrl = `/print/resume/${jobId}?template=${template}&mode=edit`;
+  const pdfUrl = `/print/resume/${jobId}?template=${template}`;
+  const tplLabel = RESUME_TEMPLATES.find((t) => t.id === template)?.name ?? "Classic ATS";
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted">
-          Click any text to edit it.{" "}
-          {saving === "saving" ? "Saving..." : saving === "saved" ? "All changes saved." : saving === "error" ? "Could not save, try again." : ""}
+          {inlineEdit ? (
+            <>
+              Click any text to edit it.{" "}
+              {saving === "saving" ? "Saving..." : saving === "saved" ? "All changes saved." : saving === "error" ? "Could not save, try again." : ""}
+            </>
+          ) : (
+            "Compact A4 preview below. Open in a new tab to inspect properly or edit & add details."
+          )}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <select
@@ -804,7 +869,10 @@ function JobResumePanel({
           <Button size="sm" variant="ghost" onClick={onCreate}>
             <RefreshCw className="h-3.5 w-3.5" /> Create again
           </Button>
-          <a href={`/print/resume/${jobId}?template=${template}`} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "sm")}>
+          <a href={previewEditUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "sm")}>
+            <ExternalLink className="h-3.5 w-3.5" /> Preview in new tab
+          </a>
+          <a href={pdfUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "sm")}>
             <Download className="h-3.5 w-3.5" /> Download PDF
           </a>
         </div>
@@ -833,11 +901,96 @@ function JobResumePanel({
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-xl border border-border bg-neutral-100 p-3 sm:p-6">
-        <div className="shadow-md">
-          <ResumeDocument resume={draft} onChange={change} template={template} />
+      {inlineEdit ? (
+        <div className="space-y-3">
+          <div className="space-y-2.5 rounded-xl border border-border bg-surface-2 p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-muted">Editing inline — click any text on the sheet or hover an item to remove/add lines.</span>
+              <div className="flex items-center gap-2">
+                <a href={previewEditUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "sm")}>
+                  <ExternalLink className="h-3.5 w-3.5" /> Open full view
+                </a>
+                <Button size="sm" variant="ghost" onClick={() => setInlineEdit(false)}>
+                  Compact box view
+                </Button>
+              </div>
+            </div>
+            <ResumeAddControls resume={draft} onChange={change} compact />
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-border bg-neutral-100 p-3 sm:p-6">
+            <div className="shadow-md">
+              <ResumeDocument resume={draft} onChange={change} template={template} />
+            </div>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="grid items-start gap-4 rounded-2xl border border-border bg-surface-2/60 p-3.5 md:grid-cols-[290px_1fr]">
+          <div className="rounded-xl border border-border bg-surface p-2.5">
+            <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted">
+              <span className="truncate font-medium text-foreground">{tplLabel}</span>
+              <a
+                href={previewEditUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="focus-ring inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-foreground transition hover:border-foreground/50"
+                title="Open full A4 preview & editor in new tab"
+              >
+                <ExternalLink className="h-3 w-3" /> New tab
+              </a>
+            </div>
+            <div className="relative h-[360px] overflow-hidden rounded-lg">
+              <ScaledA4Preview resume={draft} template={template} className="h-full max-h-full" />
+              <a
+                href={previewEditUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open full preview & edit in new tab"
+                aria-label="Open full preview and edit in new tab"
+                className="focus-ring absolute right-2.5 bottom-2.5 flex h-9 w-9 items-center justify-center rounded-full border border-border bg-surface text-foreground shadow-lg transition hover:scale-105 hover:bg-surface-2"
+              >
+                <ExternalLink className="h-4 w-4" />
+              </a>
+            </div>
+          </div>
+
+          <div className="flex h-full flex-col justify-between gap-4 rounded-xl border border-border bg-surface p-4">
+            <div className="space-y-2.5">
+              <div>
+                <p className="text-sm font-semibold text-foreground">{draft.name || "Tailored Resume"}</p>
+                {draft.headline && <p className="mt-0.5 text-xs text-muted">{draft.headline}</p>}
+              </div>
+              <p className="text-xs leading-relaxed text-muted">
+                Open full A4 preview in a new tab to check every line clearly, edit text directly on the page, or add new skills, experience, projects, or sections before downloading PDF.
+              </p>
+              <div className="flex flex-wrap gap-1.5 pt-1 text-[11px] text-muted">
+                <span className="rounded-md border border-border bg-surface-2 px-2 py-0.5">
+                  {draft.experience.length} experience
+                </span>
+                <span className="rounded-md border border-border bg-surface-2 px-2 py-0.5">
+                  {draft.projects.length} projects
+                </span>
+                <span className="rounded-md border border-border bg-surface-2 px-2 py-0.5">
+                  {draft.skills.length} skill groups
+                </span>
+                {draft.education.length > 0 && (
+                  <span className="rounded-md border border-border bg-surface-2 px-2 py-0.5">
+                    {draft.education.length} education
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+              <a href={previewEditUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "sm")}>
+                <ExternalLink className="h-3.5 w-3.5" /> Full preview &amp; add/edit
+              </a>
+              <Button size="sm" variant="secondary" onClick={() => setInlineEdit(true)}>
+                <Pencil className="h-3.5 w-3.5" /> Edit inline here
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
       {costNote && <p className="text-xs text-muted">{costNote}</p>}
     </div>
   );
@@ -973,7 +1126,9 @@ function ScoreNow({ jobId, onScored }: { jobId: number; onScored: (j: Job) => vo
   });
   const busy = task.running;
 
-  function score() {
+  async function score() {
+    const ok = await confirmCoinAction({ kinds: ["score"], action: "AI match score" });
+    if (!ok) return;
     setWhy(null);
     task.run(() => api.scoreJob(jobId), {
       label: "AI match score",

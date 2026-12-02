@@ -322,7 +322,15 @@ export const api = {
   socialPost: () => request<SocialPosts>("/social/post"),
   generateSocialPost: () => request<{ linkedin: string; x: string; cost_summary: string }>("/social/post", { method: "POST" }),
   /** One post for one place, audience and reason (Get found). */
-  writePost: (brief: { platform: string; audience: string; goal: string; note: string }) =>
+  writePost: (brief: {
+    platform: string;
+    audience: string;
+    goal: string;
+    note: string;
+    platform_other?: string;
+    audience_other?: string;
+    goal_other?: string;
+  }) =>
     request<{ post: string; tips: string[]; platform: string; cost_summary: string }>("/social/post", json("POST", brief)),
   billing: () => request<BillingStatus>("/billing"),
   announcement: () => request<{ announcement: Announcement | null }>("/announcement"),

@@ -1,6 +1,7 @@
 """User accounts and per-user settings (config, resume, encrypted API keys)."""
 from __future__ import annotations
 
+import base64
 import os
 
 import json
@@ -345,8 +346,24 @@ def save_config(conn, user_id: int, cfg: dict) -> dict:
     return cfg
 
 
-def save_resume(conn, user_id: int, filename: str, text: str) -> None:
-    db.update_settings(conn, user_id, resume_text=text, resume_name=filename, resume_json=None)
+def save_resume(
+    conn,
+    user_id: int,
+    filename: str,
+    text: str,
+    file_bytes: bytes | None = None,
+    file_mime: str | None = None,
+) -> None:
+    file_b64 = base64.b64encode(file_bytes).decode("ascii") if file_bytes else None
+    db.update_settings(
+        conn,
+        user_id,
+        resume_text=text,
+        resume_name=filename,
+        resume_json=None,
+        resume_file_b64=file_b64,
+        resume_file_mime=file_mime if file_b64 else None,
+    )
 
 
 def save_resume_builder(conn, user_id: int, resume_json: str, template: str, text: str,
@@ -358,6 +375,8 @@ def save_resume_builder(conn, user_id: int, resume_json: str, template: str, tex
         resume_template=template,
         resume_text=text,
         resume_name=filename,
+        resume_file_b64=None,
+        resume_file_mime=None,
     )
 
 

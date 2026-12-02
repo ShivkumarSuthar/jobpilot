@@ -152,6 +152,9 @@ export type CoinKind =
   | "linkedin_note"
   | "social_post"
   | "form_answer"
+  | "resume_bullet"
+  | "resume_summary"
+  | "resume_import"
   | "cover_letter"
   | "resume_review"
   | "resume"
@@ -235,6 +238,7 @@ export interface Stats {
   referrals_set?: boolean;
   email_verified: boolean;
   verification_required: boolean;
+  interview_prep_enabled?: boolean;
   ai_blocked_reason: string | null;
 }
 
@@ -248,8 +252,11 @@ export interface User {
   next_step?: "verify_email" | null;
   /** Coin balance (null for an admin in admin mode, who never pays). */
   coins?: number | null;
+  /** Live per-action coin costs returned by /api/auth/me. */
+  coin_rates?: Partial<Record<CoinKind, number>>;
   /** Admin only: using the user app like a normal user (coins charged). False = admin mode. */
   act_as_user?: boolean;
+  interview_prep_enabled?: boolean;
 }
 
 export type AiProvider = "gemini" | "claude";
@@ -358,6 +365,7 @@ export interface PlatformSettings {
   default_kit_limit: number;
   default_people_limit: number;
   billing_enabled: boolean;
+  interview_prep_enabled: boolean;
   pro_price_inr: number;
   pro_days: number;
   pro_run_limit: number;
@@ -725,6 +733,7 @@ export interface AlertSettings {
 /** Coins and payments (backend api.billing_status). */
 export interface BillingStatus {
   enabled: boolean;
+  interview_prep_enabled?: boolean;
   coins: CoinSummary;
   lots: CoinLot[];
   history: CoinMove[];

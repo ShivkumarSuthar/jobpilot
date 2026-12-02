@@ -1,12 +1,12 @@
 "use client";
 
 import { Accordion } from "./Accordion";
-import { Check, ClipboardList, Puzzle, Sparkles } from "lucide-react";
+import { Check, ClipboardList, Puzzle, RotateCcw, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import type { ApplyProfile, ApplyProfileResponse } from "@/lib/types";
-import { useToast } from "./Toast";
+import { swalConfirm, useToast } from "./Toast";
 import { Button, ErrorBox, Skeleton } from "./ui";
 
 /* The Apply profile: what the ApplyAlter extension fills into job application forms (Greenhouse, Lever, Ashby,
@@ -40,6 +40,7 @@ const PLACEHOLDER: Partial<Record<Key, string>> = {
 export function ApplyProfileCard() {
   const [d, setD] = useState<ApplyProfileResponse | null>(null);
   const [p, setP] = useState<ApplyProfile | null>(null);
+  const [savedProfile, setSavedProfile] = useState<ApplyProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -51,9 +52,12 @@ export function ApplyProfileCard() {
       .then((r) => {
         setD(r);
         // First time: start from what ApplyAlter already knows (account, resume, search settings).
-        if (r.saved) setP(r.profile);
-        else {
+        if (r.saved) {
+          setP(r.profile);
+          setSavedProfile(r.profile);
+        } else {
           setP(r.suggested);
+          setSavedProfile(r.suggested);
           setDirty(true);
         }
       })
@@ -87,6 +91,7 @@ export function ApplyProfileCard() {
     try {
       const r = await api.saveApplyProfile(p);
       setP(r.profile);
+      setSavedProfile(r.profile);
       setD((x) => (x ? { ...x, profile: r.profile, saved: true, missing: r.missing } : x));
       setDirty(false);
       toast("Apply profile saved");
@@ -95,6 +100,22 @@ export function ApplyProfileCard() {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function discard() {
+    if (!savedProfile) return;
+    const ok = await swalConfirm({
+      title: "Discard unsaved changes?",
+      text: "Your Apply profile edits will be reverted.",
+      confirmText: "Yes, discard",
+      cancelText: "Keep editing",
+      icon: "warning",
+    });
+    if (!ok) return;
+    setP(savedProfile);
+    setDirty(false);
+    setError(null);
+    toast("Changes discarded");
   }
 
   if (error && !d) return <ErrorBox message={error} />;
@@ -162,6 +183,11 @@ export function ApplyProfileCard() {
         <Button variant="primary" onClick={save} loading={saving} disabled={!dirty}>
           <Check className="h-4 w-4" /> Save
         </Button>
+        {dirty && (
+          <Button variant="ghost" onClick={discard} disabled={saving}>
+            <RotateCcw className="h-4 w-4" /> Discard
+          </Button>
+        )}
         <Button variant="secondary" onClick={fillGaps}>
           <Sparkles className="h-4 w-4" /> Fill empty fields from my resume
         </Button>

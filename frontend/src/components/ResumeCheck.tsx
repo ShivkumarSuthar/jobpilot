@@ -4,6 +4,7 @@ import { Check, ChevronDown, ClipboardCheck, Copy, Sparkles, X } from "lucide-re
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
 import type { ResumeAiReview, ResumeCheckResult } from "@/lib/types";
 import { PromptBlock } from "./InterviewPrep";
@@ -53,7 +54,13 @@ export function ResumeCheck({
   });
   const reviewing = reviewTask.running;
 
-  function runReview() {
+  async function runReview() {
+    const ok = await confirmCoinAction({
+      kinds: ["resume_review"],
+      action: "AI deep resume review",
+      isRedo: !!review,
+    });
+    if (!ok) return;
     setReviewError(null);
     reviewTask.run(() => api.resumeReview(), {
       label: "AI resume review",

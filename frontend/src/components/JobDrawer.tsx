@@ -16,6 +16,7 @@ import Link from "next/link";
 import { Portal } from "./Portal";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
 import type { Job, JobStatus } from "@/lib/types";
 import { useToast } from "./Toast";
@@ -117,8 +118,10 @@ export function JobDrawer({
     }
   }
 
-  function scoreNow() {
+  async function scoreNow() {
     if (!job) return;
+    const ok = await confirmCoinAction({ kinds: ["score"], action: `AI match score for ${job.title}` });
+    if (!ok) return;
     const j = job;
     scoreTask.run(() => api.scoreJob(j.id), {
       label: "AI match score",

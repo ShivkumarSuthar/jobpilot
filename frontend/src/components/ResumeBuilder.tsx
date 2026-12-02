@@ -11,6 +11,7 @@ import {
   ClipboardList,
   Download,
   Eraser,
+  ExternalLink,
   Eye,
   FolderGit2,
   Gauge,
@@ -20,6 +21,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Sparkles,
   Trash2,
@@ -28,11 +30,13 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { RESUME_TEMPLATES, ResumeDocument } from "@/components/ResumeDocument";
+import { RESUME_TEMPLATES, ResumeDocument, ScaledA4Preview } from "@/components/ResumeDocument";
 import { LiveProgress } from "@/components/LiveProgress";
-import { useToast } from "@/components/Toast";
+import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, buttonClass, Card, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { confirmCoinAction } from "@/lib/coinConfirm";
+import { saveResumePreview } from "@/lib/resumePreview";
 import type { ResumeTemplateId, TailoredResume } from "@/lib/types";
 
 type SectionKey = "contact" | "summary" | "skills" | "experience" | "projects" | "education" | "extra";
@@ -292,6 +296,7 @@ export function ResumeBuilder({
   const isPublic = mode === "public";
   const [resume, setResume] = useState<TailoredResume | null>(null);
   const [template, setTemplate] = useState<ResumeTemplateId>("classic");
+  const [savedSnapshot, setSavedSnapshot] = useState<{ resume: TailoredResume; template: ResumeTemplateId } | null>(null);
   const [hasUploaded, setHasUploaded] = useState(false);
   const [fromImport, setFromImport] = useState(false);
   const [restoredFromGuest, setRestoredFromGuest] = useState(false);
@@ -320,6 +325,7 @@ export function ResumeBuilder({
       const draft = readPublicDraft();
       setResume(draft?.resume ?? SAMPLE_PUBLIC_RESUME);
       setTemplate(draft?.template ?? "classic");
+      setSavedSnapshot({ resume: SAMPLE_PUBLIC_RESUME, template: "classic" });
       setDirty(Boolean(draft?.touched));
       setLoading(false);
       return;
@@ -352,6 +358,7 @@ export function ResumeBuilder({
           setTemplate(res.template);
           setDirty(false);
         }
+        setSavedSnapshot({ resume: res.resume, template: res.template });
         setHasUploaded(res.has_uploaded_resume);
         setFromImport(res.from_import);
         setError(null);
@@ -403,6 +410,7 @@ export function ResumeBuilder({
       const res = await api.saveResumeBuilder(resume, template);
       setResume(res.resume);
       setTemplate(res.template);
+      setSavedSnapshot({ resume: res.resume, template: res.template });
       setDirty(false);
       setFromImport(false);
       setRestoredFromGuest(false);
@@ -418,6 +426,34 @@ export function ResumeBuilder({
     } finally {
       setSaving(false);
     }
+  }
+
+  async function discard() {
+    if (!savedSnapshot) return;
+    const ok = await swalConfirm({
+      title: "Discard unsaved changes?",
+      text: isPublic
+        ? "Your draft edits will revert to the sample resume."
+        : "Your edits in Resume Builder will revert to the last saved version.",
+      confirmText: "Yes, discard",
+      cancelText: "Keep editing",
+      icon: "warning",
+    });
+    if (!ok) return;
+    if (isPublic) {
+      try {
+        localStorage.removeItem(PUBLIC_DRAFT_KEY);
+      } catch {
+        /* ignore */
+      }
+    }
+    setResume(savedSnapshot.resume);
+    setTemplate(savedSnapshot.template);
+    setDirty(false);
+    setFromImport(false);
+    setRestoredFromGuest(false);
+    setError(null);
+    toast("Changes discarded");
   }
 
   async function downloadPdf() {
@@ -447,6 +483,10 @@ export function ResumeBuilder({
   }
 
   async function importFromUploaded(useAi = false) {
+    if (useAi && !isPublic) {
+      const ok = await confirmCoinAction({ kinds: ["resume_import"], action: "AI resume import" });
+      if (!ok) return;
+    }
     if (useAi) setAiImporting(true);
     else setImporting(true);
     setError(null);
@@ -486,6 +526,12 @@ export function ResumeBuilder({
       requireAccount("Sign up free or log in to generate a tailored summary with AI.");
       return;
     }
+    const ok = await confirmCoinAction({
+      kinds: ["resume_summary"],
+      action: "AI resume summary",
+      isRedo: !!resume.summary.trim(),
+    });
+    if (!ok) return;
     setAiSummaryBusy(true);
     setError(null);
     try {
@@ -508,6 +554,8 @@ export function ResumeBuilder({
       toast("Type a short bullet first so AI has real facts to rewrite.", "info");
       return;
     }
+    const ok = await confirmCoinAction({ kinds: ["resume_bullet"], action: "AI bullet rewrite" });
+    if (!ok) return;
     setAiBulletKey(key);
     setError(null);
     try {
@@ -544,6 +592,11 @@ export function ResumeBuilder({
 
   if (!resume) {
     return <ErrorBox message={error || "Could not initialize Resume Builder"} />;
+  }
+
+  function openPreviewInNewTab(previewResume: TailoredResume, tpl: ResumeTemplateId, isSample: boolean) {
+    saveResumePreview({ resume: previewResume, template: tpl, isSample });
+    window.open("/print/resume/preview", "_blank", "noopener,noreferrer");
   }
 
   return (
@@ -658,6 +711,11 @@ export function ResumeBuilder({
                     <Button variant="secondary" size="sm" onClick={downloadPdf}>
                       <Download className="h-3.5 w-3.5" /> PDF <Lock className="h-3 w-3 opacity-60" />
                     </Button>
+                    {dirty && (
+                      <Button variant="ghost" size="sm" onClick={discard}>
+                        <RotateCcw className="h-3.5 w-3.5" /> Discard
+                      </Button>
+                    )}
                     <Button variant="primary" size="sm" onClick={save}>
                       <Save className="h-3.5 w-3.5" /> Save &amp; Export
                     </Button>
@@ -672,6 +730,11 @@ export function ResumeBuilder({
                     <Button variant="secondary" size="sm" loading={downloading} onClick={downloadPdf}>
                       {!downloading && <Download className="h-3.5 w-3.5" />} Download PDF
                     </Button>
+                    {dirty && (
+                      <Button variant="ghost" size="sm" onClick={discard} disabled={saving}>
+                        <RotateCcw className="h-3.5 w-3.5" /> Discard
+                      </Button>
+                    )}
                     <Button variant="primary" size="sm" loading={saving} onClick={save}>
                       {!saving && <Save className="h-3.5 w-3.5" />} {dirty ? "Save Resume" : "Saved"}
                     </Button>
@@ -1361,22 +1424,43 @@ export function ResumeBuilder({
                     <span className="font-medium text-foreground/85">
                       {previewHasContent ? "Live A4 preview" : "Sample A4 preview"}
                     </span>
-                    <span>
-                      {health ? `~${health.estPages} ${health.estPages === 1 ? "page" : "pages"}` : "A4 ATS-safe"}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span>
+                        {health ? `~${health.estPages} ${health.estPages === 1 ? "page" : "pages"}` : "A4 ATS-safe"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openPreviewInNewTab(previewResume, template, !previewHasContent)}
+                        title="Open full-size A4 preview in a new tab"
+                        className="focus-ring inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-foreground transition hover:border-foreground/50"
+                      >
+                        <ExternalLink className="h-3 w-3" /> New tab
+                      </button>
+                    </div>
                   </div>
 
                   <div className="relative min-h-0 flex-1 overflow-hidden">
                     <ScaledA4Preview resume={previewResume} template={template} dimmed={!previewHasContent} />
-                    <button
-                      type="button"
-                      onClick={() => setZoomOpen(true)}
-                      title="Open full-size A4 preview"
-                      aria-label="Open full-size A4 preview"
-                      className="focus-ring absolute right-3 bottom-3 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-foreground shadow-lg transition hover:scale-105 hover:bg-surface-2"
-                    >
-                      <ZoomIn className="h-4 w-4" />
-                    </button>
+                    <div className="absolute right-3 bottom-3 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openPreviewInNewTab(previewResume, template, !previewHasContent)}
+                        title="Open preview in new tab"
+                        aria-label="Open preview in new tab"
+                        className="focus-ring flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-foreground shadow-lg transition hover:scale-105 hover:bg-surface-2"
+                      >
+                        <ExternalLink className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setZoomOpen(true)}
+                        title="Open full-size A4 preview"
+                        aria-label="Open full-size A4 preview"
+                        className="focus-ring flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-foreground shadow-lg transition hover:scale-105 hover:bg-surface-2"
+                      >
+                        <ZoomIn className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
 
                   {/* Quick Change Template Bar */}
@@ -1439,6 +1523,13 @@ export function ResumeBuilder({
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => openPreviewInNewTab(previewResume, template, !previewHasContent)}
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" /> New tab
+                      </Button>
                       <Button size="sm" variant="primary" loading={downloading} onClick={downloadPdf}>
                         <Download className="h-3.5 w-3.5" /> {isPublic ? "Download PDF" : "Save & Download PDF"}
                       </Button>
@@ -1540,74 +1631,6 @@ function TemplateThumbnail({ id }: { id: ResumeTemplateId }) {
         <div className={`h-0.5 w-full rounded ${accent ? "bg-blue-200" : "bg-neutral-300"}`} />
         <div className="h-0.5 w-4/5 rounded bg-neutral-200" />
         {compact && <div className="h-0.5 w-3/4 rounded bg-neutral-200" />}
-      </div>
-    </div>
-  );
-}
-
-function ScaledA4Preview({
-  resume,
-  template,
-  dimmed = false,
-}: {
-  resume: TailoredResume;
-  template: ResumeTemplateId;
-  dimmed?: boolean;
-}) {
-  const boxRef = useRef<HTMLDivElement>(null);
-  const sheetRef = useRef<HTMLDivElement>(null);
-  const [boxWidth, setBoxWidth] = useState(320);
-  const [sheetHeight, setSheetHeight] = useState(1123);
-
-  useEffect(() => {
-    const box = boxRef.current;
-    const sheet = sheetRef.current;
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => {
-      if (box && box.clientWidth > 0) setBoxWidth(box.clientWidth);
-      if (sheet && sheet.scrollHeight > 0) setSheetHeight(sheet.scrollHeight);
-    });
-    if (box) ro.observe(box);
-    if (sheet) ro.observe(sheet);
-    return () => ro.disconnect();
-  }, []);
-
-  const a4H = 1123;
-  const scale = Math.min(1, Math.max(0.25, boxWidth / 794));
-  const fullHeight = Math.max(a4H, sheetHeight);
-  const scaledHeight = Math.round(fullHeight * scale);
-  const pageCount = Math.max(1, Math.ceil((fullHeight - 24) / a4H));
-
-  return (
-    <div className="h-full max-h-[70vh] min-w-0 overflow-x-hidden overflow-y-auto rounded-sm shadow-md ring-1 ring-black/10 lg:max-h-full">
-      <div ref={boxRef} style={{ height: scaledHeight }} className="relative w-full overflow-hidden bg-white">
-        <div
-          ref={sheetRef}
-          style={{
-            width: 794,
-            minHeight: a4H,
-            transform: `scale(${scale})`,
-            transformOrigin: "top left",
-          }}
-          className={dimmed ? "pointer-events-none opacity-60 select-none" : ""}
-        >
-          <ResumeDocument resume={resume} template={template} />
-        </div>
-        {pageCount > 1 &&
-          Array.from({ length: pageCount - 1 }, (_, i) => {
-            const topPx = Math.round((i + 1) * a4H * scale);
-            return (
-              <div
-                key={i}
-                style={{ top: topPx }}
-                className="pointer-events-none absolute inset-x-0 flex items-center justify-end border-t border-dashed border-neutral-300 pr-2"
-              >
-                <span className=" -mt-2 rounded bg-neutral-100 px-1.5 py-0.5 text-[9px] font-medium text-neutral-500">
-                  Page {i + 2}
-                </span>
-              </div>
-            );
-          })}
       </div>
     </div>
   );

@@ -21,6 +21,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AddJob } from "@/components/AddJob";
 import { FollowUps } from "@/components/FollowUps";
 import { interviewTabHref } from "@/components/InterviewPrep";
+import { useUser } from "@/components/Nav";
 import { useToast } from "@/components/Toast";
 import { ResultsCard } from "@/components/ResultsCard";
 import { Button, buttonClass, CompanyAvatar, ErrorBox, PageHeader, ScoreRing, Skeleton } from "@/components/ui";
@@ -58,6 +59,7 @@ export default function TrackerPage() {
   const [adding, setAdding] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const toast = useToast();
+  const interviewPrepEnabled = Boolean(useUser()?.interview_prep_enabled);
 
   useEffect(() => {
     api.jobs().then(setJobs).catch((e) => (setError(e.message), setJobs([])));
@@ -308,8 +310,14 @@ export default function TrackerPage() {
                           </button>
                         )}
                         {job.status === "interview" && (
-                          <Link href={interviewTabHref(job.id)} className={buttonClass("soft", "sm", "mt-2.5 w-full")}>
+                          <Link
+                            href={interviewTabHref(job.id)}
+                            className={buttonClass("soft", "sm", `mt-2.5 w-full ${interviewPrepEnabled ? "" : "text-muted"}`)}
+                          >
                             <MessagesSquare className="h-3.5 w-3.5" /> Interview prep
+                            {!interviewPrepEnabled && (
+                              <span className="rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium">Soon</span>
+                            )}
                           </Link>
                         )}
                         <select
@@ -408,8 +416,11 @@ export default function TrackerPage() {
                       </Button>
                     )}
                     {job.status === "interview" && (
-                      <Link href={interviewTabHref(job.id)} className={buttonClass("soft", "sm", "flex-1 sm:flex-none")}>
-                        <MessagesSquare className="h-3.5 w-3.5" /> Prep
+                      <Link
+                        href={interviewTabHref(job.id)}
+                        className={buttonClass("soft", "sm", `flex-1 sm:flex-none ${interviewPrepEnabled ? "" : "text-muted"}`)}
+                      >
+                        <MessagesSquare className="h-3.5 w-3.5" /> {interviewPrepEnabled ? "Prep" : "Prep · Soon"}
                       </Link>
                     )}
                     <select

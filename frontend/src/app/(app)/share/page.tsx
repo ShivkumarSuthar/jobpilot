@@ -8,6 +8,7 @@ import { LiveProgress } from "@/components/LiveProgress";
 import { useToast } from "@/components/Toast";
 import { Button, buttonClass, Card, ErrorBox, PageHeader, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
 import type { SocialPosts } from "@/lib/types";
 
@@ -20,12 +21,14 @@ const WHERE = [
   { id: "x", label: "X (Twitter)", share: "x" as const },
   { id: "whatsapp", label: "WhatsApp / college group", share: null },
   { id: "recruiter_dm", label: "Message to a recruiter", share: null },
+  { id: "other", label: "Other", share: null },
 ];
 const WHO = [
   { id: "recruiters", label: "Recruiters & HR" },
   { id: "hiring_managers", label: "Hiring managers" },
   { id: "network", label: "My network & alumni" },
   { id: "startups", label: "Startup founders" },
+  { id: "other", label: "Other" },
 ];
 const WHY = [
   { id: "looking", label: "Actively looking" },
@@ -34,6 +37,7 @@ const WHY = [
   { id: "layoff", label: "After a layoff" },
   { id: "referral", label: "Want referrals" },
   { id: "relocating", label: "Moving city" },
+  { id: "other", label: "Other" },
 ];
 
 const LINKEDIN_LIMIT = 3000;
@@ -47,8 +51,11 @@ export default function SharePage() {
   const [li, setLi] = useState("");
   const [x, setX] = useState("");
   const [where, setWhere] = useState("linkedin_post");
+  const [whereOther, setWhereOther] = useState("");
   const [who, setWho] = useState("recruiters");
+  const [whoOther, setWhoOther] = useState("");
   const [why, setWhy] = useState("looking");
+  const [whyOther, setWhyOther] = useState("");
   const [note, setNote] = useState("");
   const [written, setWritten] = useState<{ post: string; tips: string[]; platform: string } | null>(null);
   const [writeError, setWriteError] = useState<string | null>(null);
@@ -69,9 +76,35 @@ export default function SharePage() {
   });
   const writing = writeTask.running;
 
-  function write() {
+  async function write() {
     setWriteError(null);
-    const brief = { platform: where, audience: who, goal: why, note };
+    if (where === "other" && !whereOther.trim()) {
+      setWriteError("Please specify where you want to post it (Step 1).");
+      return;
+    }
+    if (who === "other" && !whoOther.trim()) {
+      setWriteError("Please specify who should notice it (Step 2).");
+      return;
+    }
+    if (why === "other" && !whyOther.trim()) {
+      setWriteError("Please specify your reason (Step 3).");
+      return;
+    }
+    const ok = await confirmCoinAction({
+      kinds: ["social_post"],
+      action: "AI post generation",
+      isRedo: !!written,
+    });
+    if (!ok) return;
+    const brief = {
+      platform: where,
+      audience: who,
+      goal: why,
+      note,
+      platform_other: where === "other" ? whereOther.trim() : "",
+      audience_other: who === "other" ? whoOther.trim() : "",
+      goal_other: why === "other" ? whyOther.trim() : "",
+    };
     writeTask.run(() => api.writePost(brief), { label: "post", doneMessage: "Your post is written", href: "/share" });
   }
 
@@ -103,7 +136,13 @@ export default function SharePage() {
       .catch((e) => setError(e instanceof Error ? e.message : "Couldn't build the post"));
   }, []);
 
-  function rewriteWithAi() {
+  async function rewriteWithAi() {
+    const ok = await confirmCoinAction({
+      kinds: ["social_post"],
+      action: "AI rewrite for LinkedIn & X templates",
+      isRedo: polished.current,
+    });
+    if (!ok) return;
     setError(null);
     polishTask.run(() => api.generateSocialPost(), {
       label: "AI post rewrite",
@@ -121,9 +160,36 @@ export default function SharePage() {
 
       <Card>
         <div className="space-y-5">
-          <Choice step={1} title="Where will you post it?" options={WHERE} value={where} onChange={(v) => (setWhere(v), setWritten(null))} />
-          <Choice step={2} title="Who should notice it?" options={WHO} value={who} onChange={(v) => (setWho(v), setWritten(null))} />
-          <Choice step={3} title="Why now?" options={WHY} value={why} onChange={(v) => (setWhy(v), setWritten(null))} />
+          <Choice
+            step={1}
+            title="Where will you post it?"
+            options={WHERE}
+            value={where}
+            onChange={(v) => (setWhere(v), setWritten(null))}
+            otherValue={whereOther}
+            onOtherChange={setWhereOther}
+            otherPlaceholder="e.g. Cold email, Naukri profile summary, Slack/Discord community…"
+          />
+          <Choice
+            step={2}
+            title="Who should notice it?"
+            options={WHO}
+            value={who}
+            onChange={(v) => (setWho(v), setWritten(null))}
+            otherValue={whoOther}
+            onOtherChange={setWhoOther}
+            otherPlaceholder="e.g. Engineering VPs, Angel investors, Agency recruiters…"
+          />
+          <Choice
+            step={3}
+            title="Why now?"
+            options={WHY}
+            value={why}
+            onChange={(v) => (setWhy(v), setWritten(null))}
+            otherValue={whyOther}
+            onOtherChange={setWhyOther}
+            otherPlaceholder="e.g. Returning after career break, Open for contract/freelance…"
+          />
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium">
               Anything to mention? <span className="font-normal text-muted">optional</span>
@@ -161,7 +227,10 @@ export default function SharePage() {
           key={written.post}
           initial={written.post}
           tips={written.tips}
-          where={WHERE.find((w) => w.id === written.platform) ?? WHERE[0]}
+          where={(() => {
+            const w = WHERE.find((x) => x.id === written.platform) ?? WHERE[0];
+            return w.id === "other" ? { ...w, label: whereOther.trim() || "Custom post" } : w;
+          })()}
         />
       )}
       {error && (
@@ -360,12 +429,18 @@ function Choice({
   options,
   value,
   onChange,
+  otherValue = "",
+  onOtherChange,
+  otherPlaceholder = "Please specify…",
 }: {
   step: number;
   title: string;
   options: { id: string; label: string }[];
   value: string;
   onChange: (id: string) => void;
+  otherValue?: string;
+  onOtherChange?: (val: string) => void;
+  otherPlaceholder?: string;
 }) {
   return (
     <div>
@@ -389,6 +464,16 @@ function Choice({
           </button>
         ))}
       </div>
+      {value === "other" && onOtherChange && (
+        <input
+          value={otherValue}
+          maxLength={160}
+          onChange={(e) => onOtherChange(e.target.value)}
+          placeholder={otherPlaceholder}
+          aria-label={`Specify ${title}`}
+          className="focus-ring mt-2.5 h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
+        />
+      )}
     </div>
   );
 }

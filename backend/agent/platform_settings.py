@@ -39,6 +39,7 @@ DEFAULTS: dict = {
     "jsearch_monthly_limit": 200,     # JSearch requests per calendar month (free plan: 200); 0 = no limit
     "adzuna_daily_limit": 200,        # Adzuna requests per day on the platform key; 0 = no limit
     "billing_enabled": False,         # sell the Pro pass (needs Razorpay keys)
+    "interview_prep_enabled": False,  # coming soon by default; admin can flip it live anytime
     "pro_price_inr": 199,             # price of one Pro pass, in rupees
     "pro_days": 30,                   # how long one pass lasts
     "pro_run_limit": 10,              # Pro daily limits (instead of the default_* ones)
@@ -91,7 +92,7 @@ def apply_ai_settings(cfg: dict, plat: dict) -> dict:
     return cfg
 
 
-BOOLS = ("signup_open", "require_email_verification", "auto_run_enabled", "billing_enabled")
+BOOLS = ("signup_open", "require_email_verification", "auto_run_enabled", "billing_enabled", "interview_prep_enabled")
 
 # setting name -> environment variable used as a fallback
 # (Prefixed on purpose: a developer's own ANTHROPIC_API_KEY must never silently bill every user.)

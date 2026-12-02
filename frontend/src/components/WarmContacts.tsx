@@ -4,6 +4,7 @@ import { ArrowUpRight, Copy, GraduationCap, Handshake, Search } from "lucide-rea
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
 import type { Job, Person, WarmGroup, WarmResponse } from "@/lib/types";
 import { useToast } from "./Toast";
@@ -45,7 +46,9 @@ export function WarmContacts({ job, company }: { job: Job; company: string }) {
   });
   const busy = task.running;
 
-  function find() {
+  async function find() {
+    const ok = await confirmCoinAction({ kinds: ["warm"], action: `alumni search at ${company}` });
+    if (!ok) return;
     setError(null);
     task.run(() => api.findWarm(job.id), {
       label: "alumni search",

@@ -82,6 +82,8 @@ def test_new_user_gets_welcome_coins_and_runs_out(env):
     assert later["note"] == "Saved for later."
 
     conn = db.connect()                                   # coins used up
+    from agent import platform_settings
+    platform_settings.save_settings(conn, {"interview_prep_enabled": True})
     conn.execute("UPDATE coin_lots SET remaining = 0 WHERE user_id = ?", (env.uid,))
     conn.commit()
     second = save(c, 2)                                   # saved, with a plain note

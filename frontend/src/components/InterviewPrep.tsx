@@ -6,9 +6,11 @@ import {
   CheckCircle2,
   ChevronDown,
   ClipboardCopy,
+  Clock,
   Flag,
   Globe,
   Lightbulb,
+  MessagesSquare,
   MessageSquare,
   Send,
   ShieldAlert,
@@ -19,6 +21,7 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
+import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
 import type {
   InterviewPrepPack,
@@ -48,19 +51,70 @@ interface MockTurn {
   feedback?: MockTurnFeedback | null;
 }
 
-export function InterviewPrep({
-  jobId,
-  initialPrep = null,
-  initialMockHistory = [],
-  onPrepSaved,
-  onMockSaved,
-}: {
+type InterviewPrepProps = {
   jobId: number;
   initialPrep?: InterviewPrepPack | null;
   initialMockHistory?: MockSession[];
   onPrepSaved?: (prep: InterviewPrepPack) => void;
   onMockSaved?: (sessions: MockSession[]) => void;
-}) {
+};
+
+export function InterviewPrep({ enabled = false, ...props }: InterviewPrepProps & { enabled?: boolean }) {
+  if (!enabled) return <InterviewPrepComingSoon />;
+  return <LiveInterviewPrep {...props} />;
+}
+
+function InterviewPrepComingSoon() {
+  return (
+    <div className="flex flex-col items-center py-8 text-center">
+      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-border bg-surface-2 text-foreground">
+        <MessagesSquare className="h-6 w-6" />
+      </div>
+
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-3 py-1 text-xs font-medium text-muted">
+        <Clock className="h-3.5 w-3.5" /> Coming soon
+      </span>
+
+      <h3 className="mt-3 text-base font-semibold text-foreground">
+        Interview preparation is coming soon
+      </h3>
+      <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted">
+        We&apos;re upgrading our interview coach and mock interviewer so every session is faster, deeper, and tailored cleanly to your target role.
+      </p>
+
+      <div className="mt-6 grid w-full max-w-xl gap-3 text-left sm:grid-cols-2">
+        <div className="rounded-xl border border-border bg-surface-2/60 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <Sparkles className="h-4 w-4 text-muted" /> Tailored prep pack
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            Likely round-by-round questions with answer outlines from your resume, weak-spot checks, and smart questions to ask the interviewer.
+          </p>
+        </div>
+        <div className="rounded-xl border border-border bg-surface-2/60 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <Swords className="h-4 w-4 text-muted" /> Live mock interview
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            Interactive technical, HR, and mixed practice rounds with instant feedback on every answer and a final score report.
+          </p>
+        </div>
+      </div>
+
+      <p className="mt-5 text-xs text-muted">
+        Meanwhile, check the <b>Overview</b> match gaps and your <b>Tailored resume</b> to prepare your talking points.
+      </p>
+    </div>
+  );
+}
+
+function LiveInterviewPrep({
+  jobId,
+  initialPrep = null,
+  initialMockHistory = [],
+  onPrepSaved,
+  onMockSaved,
+}: InterviewPrepProps) {
   const [mode, setMode] = useState<Mode>("prep");
   const [round, setRound] = useState<Round>("mixed");
   const [totalQuestions, setTotalQuestions] = useState(5);
@@ -176,7 +230,13 @@ export function InterviewPrep({
   });
   const mockBusy = mockTask.running;
 
-  function generatePrep() {
+  async function generatePrep() {
+    const ok = await confirmCoinAction({
+      kinds: ["interview_prep"],
+      action: "interview prep pack",
+      isRedo: !!prep,
+    });
+    if (!ok) return;
     setPrepError(null);
     prepTask.run(() => api.createInterviewPrep(jobId), {
       label: "interview prep pack",
@@ -191,7 +251,13 @@ export function InterviewPrep({
     href: `/jobs/${jobId}?tab=interview`,
   };
 
-  function startMock() {
+  async function startMock() {
+    const ok = await confirmCoinAction({
+      kinds: ["mock_interview"],
+      action: "live mock interview",
+      isRedo: sessions.length > 0,
+    });
+    if (!ok) return;
     setMockError(null);
     setTurns([]);
     setFinalReport(null);

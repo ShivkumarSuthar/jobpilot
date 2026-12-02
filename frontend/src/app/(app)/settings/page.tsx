@@ -1,13 +1,13 @@
 "use client";
 
-import { AlarmClock, Check, ClipboardList, CloudUpload, FileText, Radar, Search, User, X } from "lucide-react";
+import { AlarmClock, Check, ClipboardList, CloudUpload, ExternalLink, FileText, Radar, RotateCcw, Search, User, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ApplyProfileCard } from "@/components/ApplyProfileCard";
 import { SavedAnswersCard } from "@/components/SavedAnswersCard";
 import { ResumeCheck } from "@/components/ResumeCheck";
 import { SourcesPanel } from "@/components/SourcesPanel";
-import { useToast } from "@/components/Toast";
+import { swalConfirm, useToast } from "@/components/Toast";
 import { Accordion } from "@/components/Accordion";
 import { Button, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -24,6 +24,7 @@ const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
 
 export default function SettingsPage() {
   const [cfg, setCfg] = useState<AppConfig | null>(null);
+  const [savedCfg, setSavedCfg] = useState<AppConfig | null>(null);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -32,7 +33,13 @@ export default function SettingsPage() {
   const toast = useToast();
 
   useEffect(() => {
-    api.config().then(setCfg).catch((e) => setError(e.message));
+    api
+      .config()
+      .then((c) => {
+        setCfg(c);
+        setSavedCfg(c);
+      })
+      .catch((e) => setError(e.message));
   }, []);
 
   useEffect(() => {
@@ -70,7 +77,9 @@ export default function SettingsPage() {
     setSaving(true);
     setError(null);
     try {
-      setCfg(await api.saveConfig(cfg));
+      const saved = await api.saveConfig(cfg);
+      setCfg(saved);
+      setSavedCfg(saved);
       setDirty(false);
       toast("Settings saved");
     } catch (e) {
@@ -78,6 +87,22 @@ export default function SettingsPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function discard() {
+    if (!savedCfg) return;
+    const ok = await swalConfirm({
+      title: "Discard unsaved changes?",
+      text: "Your unsaved edits will be reverted to the last saved settings.",
+      confirmText: "Yes, discard",
+      cancelText: "Keep editing",
+      icon: "warning",
+    });
+    if (!ok) return;
+    setCfg(savedCfg);
+    setDirty(false);
+    setError(null);
+    toast("Changes discarded");
   }
 
   if (!cfg) {
@@ -324,11 +349,16 @@ export default function SettingsPage() {
       <div
         className={`fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 transition-all lg:right-8 lg:bottom-6 lg:left-[calc(16rem+2rem)] ${dirty ? "translate-y-0 opacity-100" : "pointer-events-none invisible translate-y-4 opacity-0"}`}
       >
-        <div className="card mx-auto flex max-w-xl items-center justify-between gap-4 px-5 py-3" style={{ boxShadow: "var(--shadow-lg)" }}>
+        <div className="card mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 px-5 py-3" style={{ boxShadow: "var(--shadow-lg)" }}>
           <span className="text-sm text-muted">You have unsaved changes</span>
-          <Button variant="primary" onClick={save} loading={saving}>
-            <Check className="h-4 w-4" /> Save changes
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={discard} disabled={saving}>
+              <RotateCcw className="h-3.5 w-3.5" /> Discard
+            </Button>
+            <Button variant="primary" onClick={save} loading={saving}>
+              <Check className="h-4 w-4" /> Save changes
+            </Button>
+          </div>
         </div>
       </div>
     </div>
@@ -352,6 +382,7 @@ function ResumeCard({
   const [resumeText, setResumeText] = useState("");
   const [savingText, setSavingText] = useState(false);
   const [info, setInfo] = useState<{ name: string; chars: number; preview: string } | null>(null);
+  const [viewRev, setViewRev] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
 
@@ -359,8 +390,12 @@ function ResumeCard({
     api
       .resume()
       .then((r) => {
-        setStatus({ found: r.characters > 0, name: r.name });
+        const found = r.characters > 0;
+        setStatus({ found, name: r.name });
         setResumeText(r.text || "");
+        if (found) {
+          setInfo({ name: r.name || "resume", chars: r.characters, preview: r.preview });
+        }
       })
       .catch(() => {});
   }, [refreshKey]);
@@ -371,6 +406,7 @@ function ResumeCard({
       const r = await api.uploadResume(file);
       setInfo({ name: r.saved_as, chars: r.characters, preview: r.preview });
       setStatus({ found: true, name: r.saved_as });
+      setViewRev((v) => v + 1);
       setEditingText(false);
       if (!r.personalized) toast("Resume uploaded");
       onUploaded?.(r.personalized);
@@ -391,6 +427,7 @@ function ResumeCard({
       const r = await api.saveResumeText(resumeText);
       setInfo({ name: r.saved_as, chars: r.characters, preview: r.preview });
       setStatus({ found: true, name: r.saved_as });
+      setViewRev((v) => v + 1);
       setEditingText(false);
       if (!r.personalized) toast("Resume text saved");
       onUploaded?.(r.personalized);
@@ -401,6 +438,8 @@ function ResumeCard({
     }
   }
 
+  const viewHref = `/api/resume/view?v=${viewRev}`;
+
   return (
     <Section
       icon={<FileText />}
@@ -409,13 +448,36 @@ function ResumeCard({
       defaultOpen={!!status && !status.found}
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        {status && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-neutral-500/10 px-3 py-1 text-xs font-medium text-neutral-700 dark:text-neutral-300">
-            {status.found ? <Check className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
-            {status.found ? `Loaded: ${status.name ?? "resume"}` : "No resume yet"}
-          </span>
-        )}
+        {status &&
+          (status.found ? (
+            <a
+              href={viewHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open uploaded resume in a new tab"
+              className="focus-ring inline-flex max-w-full items-center gap-1.5 rounded-full bg-neutral-500/10 px-3 py-1 text-xs font-medium text-neutral-700 transition hover:bg-neutral-500/20 hover:underline dark:text-neutral-300"
+            >
+              <Check className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Loaded: {status.name ?? "resume"}</span>
+              <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+            </a>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-neutral-500/10 px-3 py-1 text-xs font-medium text-neutral-700 dark:text-neutral-300">
+              <X className="h-3.5 w-3.5" />
+              No resume yet
+            </span>
+          ))}
         <div className="flex flex-wrap gap-2">
+          {status?.found && (
+            <a
+              href={viewHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-medium hover:bg-surface-2"
+            >
+              <ExternalLink className="h-3.5 w-3.5" /> View resume
+            </a>
+          )}
           <Link href="/score?tab=builder" className="focus-ring inline-flex h-8 items-center rounded-lg border border-border px-3 text-xs font-medium hover:bg-surface-2">
             Open Resume Builder
           </Link>
@@ -477,8 +539,17 @@ function ResumeCard({
       )}
       {info && !editingText && (
         <div className="mt-4 rounded-xl bg-surface-2 p-4">
-          <p className="text-xs font-medium text-muted">
-            {info.name} · {info.chars.toLocaleString()} characters read
+          <p className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-muted">
+            <a
+              href={viewHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="focus-ring inline-flex items-center gap-1 text-foreground underline hover:opacity-80"
+              title="Open resume in a new tab"
+            >
+              {info.name} <ExternalLink className="h-3 w-3" />
+            </a>
+            <span>· {info.chars.toLocaleString()} characters read</span>
           </p>
           <p className="mt-2 line-clamp-4 text-xs leading-relaxed whitespace-pre-line">{info.preview}</p>
         </div>

@@ -196,18 +196,25 @@ export function PackGrid({ b, busy, buy }: { b: BillingStatus; busy: string | nu
 }
 
 /** What each AI action costs. Everything not listed (search, tracker, follow-ups, saved results) is free. */
-export function RatesList({ c }: { c: Pick<CoinSummary, "rates" | "labels"> }) {
+export function RatesList({ c, interviewPrepEnabled = false }: { c: Pick<CoinSummary, "rates" | "labels">; interviewPrepEnabled?: boolean }) {
   const kinds = ORDER.filter((k) => k in c.rates);
   return (
     <ul className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
-      {kinds.map((k) => (
-        <li key={k} className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5">
-          <span>{c.labels[k]}</span>
-          <span className="font-semibold tabular-nums">
-            {c.rates[k]} coin{c.rates[k] === 1 ? "" : "s"}
-          </span>
-        </li>
-      ))}
+      {kinds.map((k) => {
+        const soon = !interviewPrepEnabled && (k === "interview_prep" || k === "mock_interview");
+        return (
+          <li key={k} className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5">
+            <span className={soon ? "text-muted" : ""}>{c.labels[k]}</span>
+            {soon ? (
+              <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium text-muted">Coming soon</span>
+            ) : (
+              <span className="font-semibold tabular-nums">
+                {c.rates[k]} coin{c.rates[k] === 1 ? "" : "s"}
+              </span>
+            )}
+          </li>
+        );
+      })}
       <li className="flex items-center justify-between gap-3 py-1.5 text-muted sm:col-span-2">
         <span>Job search, tracker, follow-ups, saved recruiters, scam check, extension</span>
         <span className="font-semibold">Free</span>
@@ -379,7 +386,7 @@ export function CoinsSection() {
         )}
 
         <Accordion id="rates" icon={<ListChecks />} title="What each AI action costs" desc="If an AI action fails, its coins come back">
-          <RatesList c={b.coins} />
+          <RatesList c={b.coins} interviewPrepEnabled={Boolean(b.interview_prep_enabled)} />
         </Accordion>
 
         <Accordion id="history" icon={<History />} title="Coin history" desc="Every coin added or used">

@@ -141,12 +141,15 @@ PLATFORMS = {
                  "referral.", 1500),
     "recruiter_dm": ("a short LinkedIn message to a recruiter", "At most 550 characters. Start 'Hi [Name],'. Role "
                      "wanted, the strongest 1-2 facts, notice period if given, and a polite ask to be considered.", 800),
+    "other": ("a custom outreach post or message", "Adapt structure, length, and tone to fit the specified "
+              "channel cleanly. Clear hook, 2-3 real resume results, and a specific call to action.", 2000),
 }
 AUDIENCES = {
     "recruiters": "recruiters and HR people who fill these roles",
     "hiring_managers": "engineering or team managers who hire for this role",
     "network": "the candidate's own network, alumni and ex-colleagues, who could refer them",
     "startups": "startup founders and early teams",
+    "other": "relevant hiring contacts specified by the candidate",
 }
 GOALS = {
     "looking": "they are actively looking for their next role",
@@ -155,6 +158,7 @@ GOALS = {
     "layoff": "they were affected by a layoff; say it once, calmly and without blame, and move to what they offer",
     "referral": "they want referrals into specific companies or roles",
     "relocating": "they are moving to a new city and want roles there",
+    "other": "the custom job-search goal described by the candidate",
 }
 BRIEF_SCHEMA = {
     "type": "object",
@@ -164,18 +168,35 @@ BRIEF_SCHEMA = {
 }
 
 
-def ai_post_for(llm, model: str, cfg: dict, resume: str, platform: str, audience: str, goal: str, note: str = "") -> dict:
+def ai_post_for(
+    llm,
+    model: str,
+    cfg: dict,
+    resume: str,
+    platform: str,
+    audience: str,
+    goal: str,
+    note: str = "",
+    *,
+    platform_other: str = "",
+    audience_other: str = "",
+    goal_other: str = "",
+) -> dict:
     """One post for one place, written for one audience and one reason, from the resume's facts only.
     Returns {"post", "tips", "platform"}."""
     if platform not in PLATFORMS or audience not in AUDIENCES or goal not in GOALS:
         raise ValueError("unknown option")
     what, rules, limit = PLATFORMS[platform]
+    if platform == "other" and platform_other.strip():
+        what = f"a post or message for: {platform_other.strip()[:120]}"
+    aud_desc = audience_other.strip()[:120] if (audience == "other" and audience_other.strip()) else AUDIENCES[audience]
+    goal_desc = goal_other.strip()[:160] if (goal == "other" and goal_other.strip()) else GOALS[goal]
     roles = ", ".join(cfg.get("search", {}).get("keywords", [])) or "the roles in the resume"
     system = ("You write authentic, human posts and messages for job seekers in India, in the candidate's own voice. "
               "Use ONLY facts from the candidate's resume and their note. Never invent numbers, employers, tools, "
               "titles or achievements. No buzzwords ('passionate', 'synergy', 'rockstar'); at most 2 emojis.")
     note_line = f"The candidate's note (use it if useful): {note.strip()[:200]}\n" if note.strip() else ""
-    user = (f"Write {what}.\nWho should notice it: {AUDIENCES[audience]}.\nWhy now: {GOALS[goal]}.\n"
+    user = (f"Write {what}.\nWho should notice it: {aud_desc}.\nWhy now: {goal_desc}.\n"
             f"Target roles: {roles}\nPreferred locations: {_places(cfg) or 'India'}\n{note_line}"
             f"\nRules: {rules}\n\nAlso give 2-3 short tips for this exact post (when or how to post it, what to "
             f"do after), each one line.\n\n<resume>\n{_clip(resume, MAX_RESUME_CHARS)}\n</resume>")

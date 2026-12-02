@@ -182,8 +182,11 @@ function CoinsLine() {
 // Cleared on login, signup and logout so a new account never sees the previous one's name or Admin link.
 let mePromise: Promise<User> | null = null;
 
+const USER_UPDATED_EVENT = "applyalter:user-updated";
+
 export function resetUserCache() {
   mePromise = null;
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(USER_UPDATED_EVENT));
 }
 
 /** The access gate already loaded the user: share it instead of asking again. */
@@ -191,16 +194,21 @@ export function primeUserCache(u: User) {
   mePromise = Promise.resolve(u);
 }
 
-function useUser() {
+export function useUser() {
   const [user, setUser] = useState<User | null>(null);
   useEffect(() => {
-    const p = (mePromise ??= api.me());
     let alive = true;
-    p.then((u) => alive && setUser(u)).catch(() => {
-      if (mePromise === p) mePromise = null;
-    });
+    const load = () => {
+      const p = (mePromise ??= api.me());
+      p.then((u) => alive && setUser(u)).catch(() => {
+        if (mePromise === p) mePromise = null;
+      });
+    };
+    load();
+    window.addEventListener(USER_UPDATED_EVENT, load);
     return () => {
       alive = false;
+      window.removeEventListener(USER_UPDATED_EVENT, load);
     };
   }, []);
   return user;

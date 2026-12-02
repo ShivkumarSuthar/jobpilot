@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
     resume_name     TEXT,
     resume_json     TEXT,
     resume_template TEXT NOT NULL DEFAULT 'classic',
+    resume_file_b64 TEXT,
+    resume_file_mime TEXT,
     anthropic_key   TEXT,   -- unused: users can't add their own keys (always NULL)
     gemini_key      TEXT,   -- unused
     adzuna_app_id   TEXT,   -- unused
@@ -615,6 +617,10 @@ def _migrate(conn) -> None:
         conn.execute("ALTER TABLE user_settings ADD COLUMN resume_json TEXT")
     if cols and "resume_template" not in cols:
         conn.execute("ALTER TABLE user_settings ADD COLUMN resume_template TEXT NOT NULL DEFAULT 'classic'")
+    if cols and "resume_file_b64" not in cols:
+        conn.execute("ALTER TABLE user_settings ADD COLUMN resume_file_b64 TEXT")
+    if cols and "resume_file_mime" not in cols:
+        conn.execute("ALTER TABLE user_settings ADD COLUMN resume_file_mime TEXT")
     # Users can no longer bring their own API keys (only the admin's platform keys are used), so keys saved
     # before that change are wiped: an unused secret should not sit in the database or in backups.
     key_cols = [c for c in ("anthropic_key", "gemini_key", "adzuna_app_id", "adzuna_app_key")
@@ -748,7 +754,8 @@ def settings(conn, user_id: int):
 
 
 def update_settings(conn, user_id: int, **fields) -> None:
-    allowed = {"config_json", "resume_text", "resume_name", "resume_json", "resume_template"}
+    allowed = {"config_json", "resume_text", "resume_name", "resume_json", "resume_template",
+               "resume_file_b64", "resume_file_mime"}
     bad = set(fields) - allowed
     if bad:
         raise ValueError(f"Unknown settings fields: {bad}")

@@ -350,6 +350,7 @@ def _me(conn, uid: int) -> dict:
             "email_verified": bool(u["email_verified"]), "next_step": step,
             "act_as_user": bool(u["act_as_user"]) if u["role"] == "admin" else False,
             "coins": coins.balance(conn, uid),
+            "interview_prep_enabled": bool(platform_settings.settings(conn).get("interview_prep_enabled")),
             # for the extension: what each AI button costs, and today's spend
             "coin_rates": coins.config(conn)["rates"],
             "coins_spent_today": coins.spent_today(conn, uid)}
@@ -984,9 +985,12 @@ def open_to_work_post(uid: int = Depends(current_user), conn=Depends(get_conn)):
 
 class SocialBrief(BaseModel):
     """Where the post goes, who should notice it and why (Get found page). Without it: LinkedIn + X posts."""
-    platform: Literal["linkedin_post", "linkedin_profile", "x", "whatsapp", "recruiter_dm"]
-    audience: Literal["recruiters", "hiring_managers", "network", "startups"]
-    goal: Literal["looking", "fresher", "switching", "layoff", "referral", "relocating"]
+    platform: Literal["linkedin_post", "linkedin_profile", "x", "whatsapp", "recruiter_dm", "other"]
+    audience: Literal["recruiters", "hiring_managers", "network", "startups", "other"]
+    goal: Literal["looking", "fresher", "switching", "layoff", "referral", "relocating", "other"]
+    platform_other: str = Field(default="", max_length=120)
+    audience_other: str = Field(default="", max_length=120)
+    goal_other: str = Field(default="", max_length=160)
     note: str = Field(default="", max_length=200)
 
 
@@ -1004,7 +1008,8 @@ def generate_social_post_ai(body: SocialBrief | None = None, uid: int = Depends(
     ok = False
     try:
         posts = (social.ai_post_for(ai.llm, ai.writing_model, ctx.cfg, ctx.resume, body.platform, body.audience,
-                                    body.goal, body.note) if body else
+                                    body.goal, body.note, platform_other=body.platform_other,
+                                    audience_other=body.audience_other, goal_other=body.goal_other) if body else
                  social.ai_posts(ai.llm, ai.writing_model, ctx.cfg, ctx.resume))
         ok = True
     except LLMError as e:
@@ -1179,6 +1184,7 @@ def billing_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
         "WHERE user_id = ? AND status != 'created' ORDER BY id DESC LIMIT 50", (uid,))]
     return {
         "enabled": billing.enabled(s, platform_settings.keys(conn)),
+        "interview_prep_enabled": bool(s.get("interview_prep_enabled")),
         "coins": coins.summary(conn, uid, ctx.coin_free),
         "lots": coins.lots(conn, uid),
         "history": coins.history(conn, uid, 100),
@@ -1568,10 +1574,16 @@ def create_linkedin_note(job_id: int, body: NoteBody, uid: int = Depends(current
 
 
 # ================================================================== interview prep (prompts + native AI coach)
+def _require_interview_prep_enabled(conn) -> None:
+    if not platform_settings.settings(conn).get("interview_prep_enabled"):
+        raise HTTPException(403, "Interview preparation is coming soon.")
+
+
 @app.get("/api/jobs/{job_id}/interview-prompts")
 def interview_prompts(job_id: int, round: Literal["mixed", "technical", "hr"] = "mixed",
                       questions: int = 8, uid: int = Depends(current_user), conn=Depends(get_conn)):
     """Ready-made prompts (job + resume inside) for the user to paste into Gemini / ChatGPT / Claude."""
+    _require_interview_prep_enabled(conn)
     row = db.get(conn, uid, job_id)
     if not row:
         raise HTTPException(404, "Job not found")
@@ -1582,6 +1594,7 @@ def interview_prompts(job_id: int, round: Literal["mixed", "technical", "hr"] = 
 @app.post("/api/jobs/{job_id}/interview-prep")
 def create_interview_prep(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
     """Generate a structured, job-tailored interview prep pack inside ApplyAlter and save it with the job."""
+    _require_interview_prep_enabled(conn)
     prep, cost = _create_doc(
         conn,
         uid,
@@ -1612,6 +1625,7 @@ def mock_interview_step(job_id: int, body: MockInterviewBody, uid: int = Depends
     """Run one turn of an interactive in-app mock interview and persist session progress."""
     import uuid
 
+    _require_interview_prep_enabled(conn)
     ctx = account.context(conn, uid)
     row = db.get(conn, uid, job_id)
     if not row:
@@ -1808,6 +1822,7 @@ def stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
         "referrals_set": bool(ctx.cfg.get("profile", {}).get("colleges") or ctx.cfg.get("profile", {}).get("past_companies")),
         "email_verified": ctx.email_verified,
         "verification_required": ctx.verification_required,
+        "interview_prep_enabled": bool((ctx.platform or {}).get("interview_prep_enabled")),
         "ai_blocked_reason": None if choice else no_key_message(ctx),
     }
 
@@ -1846,8 +1861,15 @@ def _personalize_after_resume(conn, uid: int, text: str) -> dict | None:
     return personalized
 
 
-def _save_and_personalize_resume(conn, uid: int, filename: str, text: str) -> dict:
-    account.save_resume(conn, uid, filename, text)
+def _save_and_personalize_resume(
+    conn,
+    uid: int,
+    filename: str,
+    text: str,
+    file_bytes: bytes | None = None,
+    file_mime: str | None = None,
+) -> dict:
+    account.save_resume(conn, uid, filename, text, file_bytes=file_bytes, file_mime=file_mime)
     # Starter settings (React in Bangalore...) don't fit most people: fill role, skills and experience from the
     # resume, unless the user already saved their own search settings.
     personalized = _personalize_after_resume(conn, uid, text)
@@ -1948,11 +1970,7 @@ def import_resume_to_builder(uid: int = Depends(current_user), conn=Depends(get_
     return {"resume": data}
 
 
-@app.get("/api/resume/pdf")
-def download_resume_pdf(template: str | None = None, uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """Download the user's built (or uploaded) resume as a clean, ATS-readable PDF."""
-    s = db.settings(conn, uid)
-    u = db.user_by_id(conn, uid)
+def _render_resume_pdf_bytes(s, u, template: str | None = None) -> tuple[bytes, str]:
     tpl = resume_builder.normalize_template(template or (s["resume_template"] if "resume_template" in s.keys() else "classic"))
     raw_json = s["resume_json"] if "resume_json" in s.keys() else None
     text = (s["resume_text"] or "").strip()
@@ -1977,10 +1995,47 @@ def download_resume_pdf(template: str | None = None, uid: int = Depends(current_
         filename = apply.file_name({}, full_name or "Resume", None)
     else:
         raise HTTPException(400, "Build or upload your resume first.")
+    return pdf_bytes, filename
+
+
+@app.get("/api/resume/pdf")
+def download_resume_pdf(template: str | None = None, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Download the user's built (or uploaded) resume as a clean, ATS-readable PDF."""
+    s = db.settings(conn, uid)
+    u = db.user_by_id(conn, uid)
+    pdf_bytes, filename = _render_resume_pdf_bytes(s, u, template)
     return Response(
         pdf_bytes,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/resume/view")
+def view_resume(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Open the user's uploaded resume file (or generated PDF fallback) inline in a new browser tab."""
+    s = db.settings(conn, uid)
+    u = db.user_by_id(conn, uid)
+    keys = s.keys()
+    raw_b64 = s["resume_file_b64"] if "resume_file_b64" in keys else None
+    file_mime = (s["resume_file_mime"] if "resume_file_mime" in keys else None) or "application/pdf"
+    if raw_b64:
+        try:
+            raw_bytes = base64.b64decode(raw_b64.encode("ascii"))
+        except Exception:
+            raw_bytes = None
+        if raw_bytes:
+            safe_name = re.sub(r'[^A-Za-z0-9._ -]+', '_', (s["resume_name"] or "resume")).strip() or "resume"
+            return Response(
+                raw_bytes,
+                media_type=file_mime,
+                headers={"Content-Disposition": f'inline; filename="{safe_name}"', "Cache-Control": "private, no-store"},
+            )
+    pdf_bytes, filename = _render_resume_pdf_bytes(s, u)
+    return Response(
+        pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{filename}"', "Cache-Control": "private, no-store"},
     )
 
 
@@ -2146,7 +2201,9 @@ def upload_resume(file: UploadFile = File(...), uid: int = Depends(current_user)
         text = extract_text(file.filename or "", data)
     except ResumeError as e:
         raise HTTPException(400, str(e)) from e
-    return _save_and_personalize_resume(conn, uid, file.filename or "resume", text)
+    name = file.filename or "resume"
+    mime = "application/pdf" if name.lower().endswith(".pdf") else "text/plain; charset=utf-8"
+    return _save_and_personalize_resume(conn, uid, name, text, file_bytes=data, file_mime=mime)
 
 
 class ResumeTextBody(BaseModel):

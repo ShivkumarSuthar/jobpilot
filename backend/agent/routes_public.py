@@ -34,6 +34,7 @@ def legal_info(conn=Depends(get_conn)):
         "operator_address": st.get("operator_address") or "",
         "operator_phone": st.get("operator_phone") or "",
         "contact_form": mailer.general_configured() and bool(mailer.support_inbox()),
+        "interview_prep_enabled": bool(st.get("interview_prep_enabled")),
         "billing": {
             "enabled": billing.enabled(st, platform_settings.keys(conn)),
             "packs": [{"code": k.code, "name": k.name, "price_inr": k.price_inr, "coins": k.coins}

@@ -74,10 +74,10 @@ const STEPS = [
   { n: "04", title: "Follow up and improve", body: "Reminders when nobody replies, and your own numbers on what actually gets replies." },
 ];
 
-const SMALL_FEATURES: { icon: ReactNode; title: string; body: string }[] = [
+const SMALL_FEATURES: { icon: ReactNode; title: string; body: string; badge?: string }[] = [
   { icon: <ShieldAlert className="h-5 w-5" />, title: "Fake jobs flagged", body: "Fee requests, WhatsApp-only contacts, ghost jobs open for months, and posts that have already closed." },
   { icon: <BarChart3 className="h-5 w-5" />, title: "Know what works", body: "Your reply and interview rate, and how tailoring, applying early, following up or the resume you sent changes it." },
-  { icon: <MessagesSquare className="h-5 w-5" />, title: "Interview coach", body: "Prep packs tailored to the job with STAR outlines, plus AI mock interviews with live scoring." },
+  { icon: <MessagesSquare className="h-5 w-5" />, title: "Interview coach", badge: "Coming soon", body: "Prep packs tailored to the job with STAR outlines, plus AI mock interviews with live scoring." },
   { icon: <Puzzle className="h-5 w-5" />, title: "Save from any site", body: "Found a job on Naukri, LinkedIn or a career page? Save it with the Chrome extension in one click, or paste the link." },
 ];
 
@@ -104,12 +104,15 @@ const FALLBACK: ApiPricing = {
 };
 const TAGS: Record<string, string> = { c99: "Try it out", c199: "A focused job search", c499: "Applying every day" };
 
-/** Coin packs and prices as the admin set them (Admin -> Coins), cached for 5 minutes. */
-async function loadPlans(): Promise<PlanCard[]> {
+/** Coin packs, prices and public flags as the admin set them (Admin), cached briefly. */
+async function loadLandingConfig(): Promise<{ plans: PlanCard[]; interviewPrepEnabled: boolean }> {
   let b = FALLBACK;
+  let interviewPrepEnabled = false;
   try {
-    const r = await fetch(`${process.env.BACKEND_URL ?? "http://localhost:8000"}/api/public/legal`, { next: { revalidate: 300 } });
-    const got = r.ok ? ((await r.json()).billing as Partial<ApiPricing> | undefined) : undefined;
+    const r = await fetch(`${process.env.BACKEND_URL ?? "http://localhost:8000"}/api/public/legal`, { next: { revalidate: 60 } });
+    const data = r.ok ? await r.json() : null;
+    interviewPrepEnabled = Boolean(data?.interview_prep_enabled);
+    const got = data?.billing as Partial<ApiPricing> | undefined;
     // An older backend (plans, no coin rates) or a partial answer: keep the defaults rather than break the page.
     if (got && Array.isArray(got.packs) && got.packs.length && got.rates && typeof got.rates === "object")
       b = { ...FALLBACK, ...got } as ApiPricing;
@@ -121,7 +124,7 @@ async function loadPlans(): Promise<PlanCard[]> {
   // Older backends don't send the validity: treat it as "never expire" (0), like the defaults.
   const freeDays = Number(b.signup_days) || 0;
   const paidDays = Number(b.purchase_days) || 0;
-  return [
+  const plans: PlanCard[] = [
     {
       name: "Free",
       price: "₹0",
@@ -143,7 +146,9 @@ async function loadPlans(): Promise<PlanCard[]> {
       points: [
         `About ${Math.floor(p.coins / perApp)} full applications`,
         `Match score ${r.score ?? 1} · tailored resume ${r.resume ?? 3} · cover letter ${r.cover_letter ?? 2} coins`,
-        `Interview prep ${r.interview_prep ?? 3} · recruiter search ${r.people ?? 3} coins`,
+        interviewPrepEnabled
+          ? `Interview prep ${r.interview_prep ?? 3} · recruiter search ${r.people ?? 3} coins`
+          : `Recruiter outreach ${r.email ?? 1} · recruiter search ${r.people ?? 3} coins`,
         `AI answers on application forms ${r.form_answer ?? 1} coin each`,
         paidDays > 0 ? `Valid for ${duration(paidDays)}, nothing renews` : "Coins never expire, nothing renews",
       ],
@@ -151,6 +156,7 @@ async function loadPlans(): Promise<PlanCard[]> {
       featured: p.code === "c199",
     })),
   ];
+  return { plans, interviewPrepEnabled };
 }
 
 const FAQ: { q: string; a: ReactNode }[] = [
@@ -595,7 +601,10 @@ const BIG_FEATURES: { icon: ReactNode; title: string; body: string; visual: Reac
 /* ------------------------------------------------------------------ page */
 
 export default async function WelcomePage() {
-  const [PLANS, blog] = await Promise.all([loadPlans(), fetchPublicBlogPage({ perPage: 3 })]);
+  const [{ plans: PLANS, interviewPrepEnabled }, blog] = await Promise.all([
+    loadLandingConfig(),
+    fetchPublicBlogPage({ perPage: 3 }),
+  ]);
   const latestPosts = blog?.posts ?? [];
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip">
@@ -743,13 +752,23 @@ export default async function WelcomePage() {
             ))}
           </div>
           <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {SMALL_FEATURES.map((f) => (
-              <div key={f.title} className="rounded-2xl border border-border p-5 transition hover:border-foreground">
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-soft">{f.icon}</span>
-                <h3 className="mt-4 font-semibold">{f.title}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-muted">{f.body}</p>
-              </div>
-            ))}
+            {SMALL_FEATURES.map((f) => {
+              const badge = f.badge && !(interviewPrepEnabled && f.title === "Interview coach") ? f.badge : undefined;
+              return (
+                <div key={f.title} className="rounded-2xl border border-border p-5 transition hover:border-foreground">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-soft">{f.icon}</span>
+                    {badge && (
+                      <span className="rounded-full border border-border bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted">
+                        {badge}
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="mt-4 font-semibold">{f.title}</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-muted">{f.body}</p>
+                </div>
+              );
+            })}
           </div>
         </section>
 
@@ -773,7 +792,9 @@ export default async function WelcomePage() {
                   "Application forms filled from your profile, with your tailored resume and cover letter attached, step by step on multi-page forms",
                   "Questions you answered before filled again; open questions written with AI if you want",
                   "Recruiters, alumni and ex-colleagues, with a note or email ready to copy",
-                  "Interview prep pack, application status and follow-up reminders",
+                  interviewPrepEnabled
+                    ? "Interview prep pack, application status and follow-up reminders"
+                    : "Application status and follow-up reminders (interview prep coming soon)",
                   "Works only on the page you're on, when you use it, and never submits or messages for you",
                 ].map((x) => (
                   <li key={x} className="flex gap-2.5">

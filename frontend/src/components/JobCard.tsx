@@ -4,6 +4,7 @@ import { ArrowUpRight, Bookmark, Clock, Eye, MapPin, ThumbsDown, Wallet } from "
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
+import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
 import type { Job, JobStatus } from "@/lib/types";
 import { useToast } from "./Toast";
@@ -45,7 +46,9 @@ function GetScore({ job, onChange, small = false }: { job: Job; onChange?: (job:
     },
   });
   const busy = task.running;
-  function score() {
+  async function score() {
+    const ok = await confirmCoinAction({ kinds: ["score"], action: `AI match score for ${job.title}` });
+    if (!ok) return;
     task.run(() => api.scoreJob(job.id), {
       label: "AI match score",
       doneMessage: `AI match score for ${job.title} is ready`,

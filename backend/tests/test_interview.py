@@ -1,5 +1,5 @@
 """Interview-prep prompts: built from the job + resume, no AI call."""
-from agent import db
+from agent import db, platform_settings
 from agent.sources import Job
 from tests.test_api import client, signup  # noqa: F401  (fixture)
 
@@ -10,6 +10,11 @@ def test_interview_prompts(client):  # noqa: F811
     uid = db.user_by_email(conn, "a@x.com")["id"]
     job_id = db.insert_job(conn, uid, Job("greenhouse", "stripe-1", "Backend Engineer", "stripe", "Remote", "https://j",
                                           "We need Kafka and PostgreSQL experience."), [])
+    assert a.get(f"/api/jobs/{job_id}/interview-prompts").status_code == 403
+    assert a.post(f"/api/jobs/{job_id}/interview-prep").status_code == 403
+    assert a.post(f"/api/jobs/{job_id}/mock-interview", json={"round": "technical", "total_questions": 3, "action": "start"}).status_code == 403
+
+    platform_settings.save_settings(conn, {"interview_prep_enabled": True})
     r = a.get(f"/api/jobs/{job_id}/interview-prompts").json()
     assert r["has_resume"] is False and r["prep"] is None and r["mock"] is None
     assert "Stripe" in r["experiences"] and "Do not guess" in r["experiences"]
@@ -85,6 +90,7 @@ def test_in_app_interview_prep_and_mock(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(api, "make_ai", lambda ctx: AI(FakeLLM(), "claude", "m", "m", "own"))
     a = signup(client, "coach@x.com")
     conn = db.connect()
+    platform_settings.save_settings(conn, {"interview_prep_enabled": True})
     uid = db.user_by_email(conn, "coach@x.com")["id"]
     db.update_settings(conn, uid, resume_text="Asha Sharma. 4 years Python, payments APIs.")
     from agent import coins

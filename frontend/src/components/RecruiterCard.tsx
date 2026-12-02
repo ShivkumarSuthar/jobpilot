@@ -3,6 +3,7 @@
 import { ArrowUpRight, Building2, Copy, Mail, PenLine, Search, UserSearch, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
 import type { Job, PeopleResponse, Person } from "@/lib/types";
 import { useToast } from "./Toast";
@@ -93,7 +94,9 @@ export function RecruiterCard({ job }: { job: Job }) {
   // Which note is being written ("pending" when it was started before the user left and came back).
   const writing = noteTask.running ? (writingFor ?? "pending") : null;
 
-  function find() {
+  async function find() {
+    const ok = await confirmCoinAction({ kinds: ["people"], action: `recruiter search for ${name}` });
+    if (!ok) return;
     peopleTask.run(() => api.findPeople(job.id), {
       label: "recruiter search",
       doneMessage: `Recruiters at ${name} found`,
@@ -101,7 +104,13 @@ export function RecruiterCard({ job }: { job: Job }) {
     });
   }
 
-  function writeNote(key: string, person?: Person) {
+  async function writeNote(key: string, person?: Person) {
+    const ok = await confirmCoinAction({
+      kinds: ["linkedin_note"],
+      action: "LinkedIn connection note",
+      isRedo: noteFor === key,
+    });
+    if (!ok) return;
     setWritingFor(key);
     noteTask.run(
       async () => ({ note: (await api.linkedinNote(job.id, person?.name ?? "", person?.headline ?? "")).note, key }),
