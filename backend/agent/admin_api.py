@@ -601,6 +601,11 @@ def resolve_error(fingerprint: str, _: int = Depends(require_admin), conn=Depend
     return {"ok": True}
 
 
+@router.delete("/errors")
+def resolve_all_errors(_: int = Depends(require_admin), conn=Depends(get_conn)):
+    return {"ok": True, "cleared": errors.resolve_all(conn)}
+
+
 # ------------------------------------------------------------------ payments (coin packs)
 @router.get("/payments")
 def list_payments(status: str = "", _: int = Depends(require_admin), conn=Depends(get_conn)):

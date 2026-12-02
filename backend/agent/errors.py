@@ -155,7 +155,7 @@ def _spawn(fn) -> None:
     threading.Thread(target=fn, daemon=True, name="error-alert").start()
 
 
-def recent(conn, limit: int = 50) -> list[dict]:
+def recent(conn, limit: int = 100) -> list[dict]:
     rows = conn.execute("SELECT * FROM app_errors ORDER BY last_at DESC LIMIT ?", (limit,)).fetchall()
     return [dict(r) for r in rows]
 
@@ -164,3 +164,9 @@ def resolve(conn, fp: str) -> bool:
     cur = conn.execute("DELETE FROM app_errors WHERE fingerprint = ?", (fp,))
     conn.commit()
     return cur.rowcount > 0
+
+
+def resolve_all(conn) -> int:
+    cur = conn.execute("DELETE FROM app_errors")
+    conn.commit()
+    return cur.rowcount or 0

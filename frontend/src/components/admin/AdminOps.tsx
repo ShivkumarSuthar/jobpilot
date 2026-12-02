@@ -1,7 +1,7 @@
 "use client";
 
-import { Activity, AlarmClock, Briefcase, Bug, Flag, Mail, Play, Plus, Power } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Activity, AlarmClock, Briefcase, Bug, CheckCheck, Flag, Mail, Play, Plus, Power, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AddJob } from "@/components/AddJob";
 import { LiveProgress } from "@/components/LiveProgress";
 import { swalConfirm, useToast } from "@/components/Toast";
@@ -96,8 +96,20 @@ export function DailyRunCard({ overview, onRefresh }: { overview: AdminOverview;
               </p>
               <p className="text-xs text-muted">
                 {r.started_at.replace("T", " ")}
-                {r.errors.length > 0 && ` · ${r.errors.length} errors (see server log)`}
+                {r.errors.length > 0 && ` · ${r.errors.length} error(s)`}
               </p>
+              {r.errors.length > 0 && (
+                <details className="mt-1.5">
+                  <summary className="cursor-pointer text-xs font-medium text-red-600 underline underline-offset-2 dark:text-red-400">
+                    View {r.errors.length} run error(s)
+                  </summary>
+                  <ul className="mt-1.5 max-h-36 space-y-1 overflow-auto rounded-lg border border-border bg-surface-2 p-2.5 font-mono text-[11px] text-foreground">
+                    {r.errors.map((err, idx) => (
+                      <li key={idx} className="break-words">{err}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </>
           ) : (
             <p className="mt-1 font-medium">{a.last_date ? `On ${a.last_date}` : "Not yet"}</p>
@@ -150,11 +162,25 @@ export function DailyRunCard({ overview, onRefresh }: { overview: AdminOverview;
 export function ErrorsCard() {
   const [rows, setRows] = useState<AppErrorRow[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [sourceFilter, setSourceFilter] = useState<string>("all");
+  const [query, setQuery] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const toast = useToast();
-  const load = useCallback(() => {
-    api.admin.errors().then(setRows).catch(() => setRows([]));
+
+  const load = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      setRows(await api.admin.errors());
+    } catch {
+      setRows([]);
+    } finally {
+      setRefreshing(false);
+    }
   }, []);
-  useEffect(load, [load]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   async function resolve(fp: string) {
     try {
@@ -166,56 +192,150 @@ export function ErrorsCard() {
     }
   }
 
+  async function resolveAll() {
+    if (!rows || rows.length === 0) return;
+    const ok = await swalConfirm({
+      title: `Clear all ${rows.length} error logs?`,
+      text: "Only clear once you have reviewed them. Any error that happens again will re-appear automatically.",
+      confirmText: "Clear all",
+      icon: "warning",
+    });
+    if (!ok) return;
+    try {
+      const res = await api.admin.resolveAllErrors();
+      setRows([]);
+      toast(`Cleared ${res.cleared} error log(s)`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed", "error");
+    }
+  }
+
+  const sources = useMemo(() => {
+    if (!rows) return [];
+    return ["all", ...Array.from(new Set(rows.map((r) => r.source))).sort()];
+  }, [rows]);
+
+  const filtered = useMemo(() => {
+    if (!rows) return [];
+    const q = query.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (sourceFilter !== "all" && r.source !== sourceFilter) return false;
+      if (q) {
+        const hay = `${r.kind} ${r.message} ${r.place} ${r.source} ${r.detail || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [rows, sourceFilter, query]);
+
   return (
     <Card>
       <div id="errors" className="scroll-mt-24" />
-      <SectionTitle icon={<Bug className="h-4 w-4" />}>
-        Errors
+      <SectionTitle
+        icon={<Bug className="h-4 w-4" />}
+        aside={
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="secondary" loading={refreshing} onClick={load}>
+              <RefreshCw className="h-3.5 w-3.5" /> Refresh
+            </Button>
+            {rows && rows.length > 0 && (
+              <Button size="sm" variant="ghost" onClick={resolveAll}>
+                <CheckCheck className="h-3.5 w-3.5" /> Clear all
+              </Button>
+            )}
+          </div>
+        }
+      >
+        Errors &amp; Diagnostics
         {rows && rows.length > 0 && <span className="text-xs font-normal text-muted">{rows.length} open</span>}
       </SectionTitle>
+
+      {rows && rows.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-1.5">
+            {sources.map((src) => (
+              <button
+                key={src}
+                type="button"
+                onClick={() => setSourceFilter(src)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition ${
+                  sourceFilter === src ? "bg-foreground text-background" : "bg-surface-2 text-muted hover:text-foreground"
+                }`}
+              >
+                {src}
+              </button>
+            ))}
+          </div>
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search error, endpoint, user..."
+            className="focus-ring h-9 w-full rounded-xl border border-border bg-surface px-3 text-xs sm:max-w-xs"
+          />
+        </div>
+      )}
+
       {!rows ? (
         <Skeleton className="h-16" />
       ) : rows.length === 0 ? (
-        <p className="text-sm text-muted">No errors. Unexpected failures show up here.</p>
+        <p className="text-sm text-muted">No open errors. Unexpected backend, AI, scheduler, or browser failures show up here with full tracebacks.</p>
+      ) : filtered.length === 0 ? (
+        <p className="text-sm text-muted">No errors match this filter.</p>
       ) : (
         <ul className="divide-y divide-border">
-          {rows.map((r) => (
-            <li key={r.fingerprint} className="py-3">
-              <div className="flex items-start gap-3">
-                <button onClick={() => setOpen((o) => (o === r.fingerprint ? null : r.fingerprint))} className="min-w-0 flex-1 text-left">
-                  <p className="truncate text-sm font-semibold">
-                    {r.kind}: {r.message || "(no message)"}
-                  </p>
-                  <p className="text-xs text-muted">
-                    {r.source} · {r.place} · {r.count}× · last {new Date(r.last_at).toLocaleString()}
-                  </p>
-                </button>
-                <Button size="sm" variant="ghost" onClick={() => resolve(r.fingerprint)}>
-                  Mark fixed
-                </Button>
-              </div>
-              {open === r.fingerprint && r.detail && (
-                <>
-                  <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-surface-2 p-3 text-[11px] leading-relaxed whitespace-pre-wrap">{r.detail}</pre>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="mt-1"
-                    onClick={() =>
-                      navigator.clipboard
-                        .writeText(
-                          `${r.kind}: ${r.message}\nWhere: ${r.source} · ${r.place}\nSeen ${r.count}x, last ${r.last_at}\n\n${r.detail}`,
-                        )
-                        .then(() => toast("Full log copied"))
-                        .catch(() => toast("Couldn't copy. Select the log and copy it.", "info"))
-                    }
+          {filtered.map((r) => {
+            const isOpen = open === r.fingerprint;
+            return (
+              <li key={r.fingerprint} className="py-3.5">
+                <div className="flex items-start gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setOpen((o) => (o === r.fingerprint ? null : r.fingerprint))}
+                    className="min-w-0 flex-1 text-left"
                   >
-                    Copy full log
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-muted">
+                        {r.source}
+                      </span>
+                      <span className="rounded bg-red-500/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-red-600 dark:text-red-400">
+                        {r.kind}
+                      </span>
+                      <span className="text-xs text-muted">
+                        {r.place} · {r.count}× · last {new Date(r.last_at).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className={`mt-1 text-sm font-medium text-foreground ${isOpen ? "break-words" : "truncate"}`}>
+                      {r.message || "(no message)"}
+                    </p>
+                  </button>
+                  <Button size="sm" variant="ghost" onClick={() => resolve(r.fingerprint)}>
+                    Mark fixed
                   </Button>
-                </>
-              )}
-            </li>
-          ))}
+                </div>
+                {isOpen && (
+                  <div className="mt-2.5 space-y-2">
+                    <pre className="max-h-72 overflow-auto rounded-xl border border-border bg-surface-2 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+                      {r.detail || "(no detailed stack trace captured)"}
+                    </pre>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        navigator.clipboard
+                          .writeText(
+                            `${r.kind}: ${r.message}\nWhere: ${r.source} · ${r.place}\nSeen ${r.count}x, last ${r.last_at}\n\n${r.detail || ""}`,
+                          )
+                          .then(() => toast("Full log copied"))
+                          .catch(() => toast("Couldn't copy. Select the log and copy it.", "info"))
+                      }
+                    >
+                      Copy full log
+                    </Button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </Card>

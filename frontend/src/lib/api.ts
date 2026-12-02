@@ -119,6 +119,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public adminDetail: string | null = null,
   ) {
     super(message);
   }
@@ -153,7 +154,7 @@ function friendlyMessage(status: number, detail: string | null): string {
   if (status === 0) return typeof navigator !== "undefined" && navigator.onLine === false ? MSG.offline : MSG.busy;
   if (status === 502 || status === 503 || status === 504) return detail || MSG.busy; // backend asleep / overloaded
   if (status >= 500) return detail || MSG.broken;
-  if (status === 422) return MSG.invalid; // FastAPI field errors are written for developers
+  if (status === 422) return detail || MSG.invalid; // FastAPI field errors (detail only populated for verified admin routes)
   if (detail) return detail; // our own 4xx messages are written for users
   if (status === 429) return MSG.tooMany;
   if (status === 404) return MSG.notFound;
@@ -166,6 +167,14 @@ function friendlyMessage(status: number, detail: string | null): string {
 let lastProblem: { message: string; at: number } | null = null;
 export function isOurProblem(message: string | null | undefined): boolean {
   return !!message && !!lastProblem && lastProblem.message === message && Date.now() - lastProblem.at < 30 * 60_000;
+}
+
+/* Scrubbed technical traceback returned by the backend only when the caller is a verified admin session. */
+let lastAdminDebug: { message: string; detail: string; at: number } | null = null;
+export function adminDebugFor(message: string | null | undefined): string | null {
+  if (!message || !lastAdminDebug) return null;
+  if (lastAdminDebug.message !== message || Date.now() - lastAdminDebug.at > 30 * 60_000) return null;
+  return lastAdminDebug.detail;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -219,13 +228,18 @@ async function request<T>(path: string, init?: RequestInit, opts: { redirectOn40
   }
   if (!res.ok) {
     let detail: string | null = null;
+    let adminDetail: string | null = null;
     try {
       const body = await res.json();
       if (typeof body.detail === "string" && body.detail.trim()) detail = body.detail;
+      if (typeof body.admin_detail === "string" && body.admin_detail.trim()) adminDetail = body.admin_detail;
     } catch {
       /* non-JSON error body (a proxy's HTML error page): never shown */
     }
     const message = proxyFailed(res) ? detail || MSG.busy : friendlyMessage(res.status, detail);
+    if (adminDetail) {
+      lastAdminDebug = { message, detail: adminDetail, at: Date.now() };
+    }
     // Our side failed: a server error, or one of the backend's "AI / search is down or busy" messages
     // (backend llm.py BUSY_MSG/DOWN_MSG/FAILED_MSG, people.py), which come back as 400 so coins are handled.
     if (res.status >= 500 || /heavy load|contact support|been told|couldn't reach our/i.test(message)) {
@@ -235,7 +249,7 @@ async function request<T>(path: string, init?: RequestInit, opts: { redirectOn40
     if (res.status === 402 && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(UPGRADE_EVENT, { detail: message }));
     }
-    throw new ApiError(message, res.status);
+    throw new ApiError(message, res.status, adminDetail);
   }
   if (method !== "GET" && SPENDS.test(path) && typeof window !== "undefined") {
     window.setTimeout(() => window.dispatchEvent(new Event(COINS_EVENT)), 0);
@@ -575,6 +589,7 @@ export const api = {
     errors: () => request<AppErrorRow[]>("/admin/errors"),
     payments: (status = "") => request<AdminPayments>(`/admin/payments${status ? `?status=${status}` : ""}`),
     resolveError: (fp: string) => request<{ ok: boolean }>(`/admin/errors/${fp}`, { method: "DELETE" }),
+    resolveAllErrors: () => request<{ ok: boolean; cleared: number }>("/admin/errors", { method: "DELETE" }),
     removePostedJob: (id: number) => request<{ removed_from_lists: number }>(`/admin/jobs/${id}`, { method: "DELETE" }),
     runDailyNow: () => request<{ ok: boolean }>("/admin/auto-run", { method: "POST" }),
     saveKeys: (body: Partial<Record<PlatformKeyName, string>>) =>

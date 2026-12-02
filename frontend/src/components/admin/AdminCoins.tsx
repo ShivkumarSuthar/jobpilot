@@ -23,6 +23,9 @@ const EMPTY: Edits = { rates: {}, packs: {} };
 
 function NumField({ label, value, def, onChange }: { label: string; value: number; def: number; onChange: (v: number) => void }) {
   const changed = value !== def;
+  // While typing, the box holds its own text so it can be empty; it isn't forced back to "0".
+  // Leading zeros are dropped ("0999" → "999"). On blur it shows the saved number again.
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <label className="block text-xs">
       <span className="mb-1 block text-muted">{label}</span>
@@ -30,8 +33,13 @@ function NumField({ label, value, def, onChange }: { label: string; value: numbe
         type="number"
         min={0}
         className={`${NUM} ${changed ? "border-foreground font-semibold" : ""}`}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
+        value={draft ?? String(value)}
+        onChange={(e) => {
+          const raw = e.target.value.replace(/^0+(?=\d)/, "");
+          setDraft(raw);
+          if (raw !== "") onChange(Number(raw));
+        }}
+        onBlur={() => setDraft(null)}
       />
       {changed && <span className="mt-0.5 block text-[11px] text-muted">default {def}</span>}
     </label>

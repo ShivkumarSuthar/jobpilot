@@ -16,6 +16,7 @@ import os
 import re
 import threading
 import time
+import traceback
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -23,6 +24,7 @@ from typing import Literal
 
 from urllib.parse import urlencode
 
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
@@ -113,23 +115,66 @@ async def remember_request(request: Request, call_next):
         errors.REQUEST.reset(token)
 
 
+def _is_admin_session(request: Request) -> bool:
+    """Verify the session cookie belongs to an active, non-disabled admin before exposing diagnostics."""
+    raw = request.cookies.get(COOKIE) or ""
+    sess = security.read_session(raw)
+    if not sess:
+        return False
+    try:
+        conn = db.connect()
+        try:
+            u = db.user_by_id(conn, sess[0])
+            return bool(u and not u["disabled"] and sess[1] == u["session_epoch"] and u["role"] == "admin")
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError):
+    """Give verified admins readable field errors on admin endpoints; keep standard 422 JSON for others."""
+    errs = exc.errors()
+    if request.url.path.startswith("/api/admin/") and await run_in_threadpool(_is_admin_session, request):
+        parts = []
+        for e in errs[:6]:
+            loc = ".".join(str(x) for x in e.get("loc", ()) if x != "body") or "input"
+            parts.append(f"{loc}: {e.get('msg', 'invalid')}")
+        return JSONResponse(
+            status_code=422,
+            content={"detail": "Validation error — " + "; ".join(parts), "admin_detail": json.dumps(errs, default=str)[:2000]},
+        )
+    return JSONResponse(status_code=422, content={"detail": errs})
+
+
 @app.exception_handler(Exception)
 async def unexpected_error(request: Request, exc: Exception):
-    """A bug, not a user mistake: record it for the admin and give the user a calm message."""
+    """A bug, not a user mistake: record it for the admin and give users a calm message.
+    Verified admins also receive the scrubbed exception & traceback for fast debugging."""
     route = request.scope.get("route")
     place = f"{request.method} {getattr(route, 'path', request.url.path)}"
     log.exception("Unhandled error in %s", place)
     info = _request_info(request)  # this handler runs outside the middleware above, so set it again
 
-    def record():
+    def record_and_check():
         token = errors.REQUEST.set(info)
         try:
             errors.record("api", place, exc)
         finally:
             errors.REQUEST.reset(token)
-    await run_in_threadpool(record)  # a database write: off the loop
-    return JSONResponse(status_code=500, content={"detail": "Something went wrong on our side. It has been reported; "
-                                                            "please try again in a moment."})
+        return _is_admin_session(request)
+
+    is_admin = await run_in_threadpool(record_and_check)  # database write & session check off the loop
+    calm = "Something went wrong on our side. It has been reported; please try again in a moment."
+    if not is_admin:
+        return JSONResponse(status_code=500, content={"detail": calm})
+
+    err_msg = errors._scrub(f"{type(exc).__name__}: {exc}")[:400]
+    tb = errors._scrub("".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))[-3000:]
+    admin_detail = f"{place}\n{err_msg}\n\n{tb}"
+    detail = err_msg if request.url.path.startswith("/api/admin/") else calm
+    return JSONResponse(status_code=500, content={"detail": detail, "admin_detail": admin_detail})
 
 
 @app.get("/api/health")
