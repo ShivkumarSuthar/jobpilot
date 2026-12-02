@@ -1,9 +1,33 @@
 "use client";
 
-import { Activity, AlertTriangle, ChevronDown, Coins, Database, Users } from "lucide-react";
+import {
+  Activity,
+  AlarmClock,
+  AlertTriangle,
+  Bot,
+  Briefcase,
+  Bug,
+  Building2,
+  ChevronDown,
+  Coins,
+  CreditCard,
+  Database,
+  Flag,
+  Globe,
+  KeyRound,
+  LogIn,
+  Mail,
+  Play,
+  ReceiptText,
+  Search,
+  Settings2,
+  TrendingUp,
+  Users,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ModeSwitch } from "@/components/Nav";
+import { AdminAccordionGroup, AdminAccordionItem } from "@/components/admin/AdminAccordion";
 import { AdminBlogManager } from "@/components/admin/AdminBlogManager";
 import { CatalogCard } from "@/components/admin/AdminCatalog";
 import { AnnouncementCard, AuditCard, CoinsEditor } from "@/components/admin/AdminCoins";
@@ -25,6 +49,7 @@ export default function AdminPage() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<AdminTab>("revenue");
+  const [opsDefaultOpen, setOpsDefaultOpen] = useState<string>("run");
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const router = useRouter();
 
@@ -58,7 +83,11 @@ export default function AdminPage() {
 
   // The section is in the address (#users): the sidebar links to it, and back/forward work.
   useEffect(() => {
-    const sync = () => setTab(tabFromHash(window.location.hash));
+    const sync = () => {
+      const h = window.location.hash.replace(/^#/, "");
+      setTab(tabFromHash(window.location.hash));
+      if (h === "errors") setOpsDefaultOpen("errors");
+    };
     sync();
     return onAdminTabChange(sync);
   }, []);
@@ -78,16 +107,19 @@ export default function AdminPage() {
       <ErrorBox message={error} />
 
       {overview && overview.setup_warnings.length > 0 && (
-        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-5">
-          <p className="flex items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-300">
-            <AlertTriangle className="h-4 w-4" /> Fix before going live ({overview.setup_warnings.length})
-          </p>
-          <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-amber-900 dark:text-amber-200">
+        <details className="group rounded-2xl border border-amber-500/40 bg-amber-500/10 px-5 py-3.5" open>
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-amber-800 dark:text-amber-300">
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" /> Fix before going live ({overview.setup_warnings.length})
+            </span>
+            <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-amber-900 dark:text-amber-200">
             {overview.setup_warnings.map((w) => (
               <li key={w}>{w}</li>
             ))}
           </ul>
-        </div>
+        </details>
       )}
 
       {/* Phones: the summary only on the first section, so the other sections start at the top of the screen. */}
@@ -135,39 +167,137 @@ export default function AdminPage() {
       </label>
 
       {tab === "revenue" && (
-        <div className="space-y-6">
-          <SafeSection name="Revenue"><RevenueCard /></SafeSection>
-          <SafeSection name="Expenses"><ExpensesCard /></SafeSection>
-          <SafeSection name="Payments"><PaymentsCard /></SafeSection>
-        </div>
+        <AdminAccordionGroup defaultOpen="revenue">
+          <AdminAccordionItem
+            id="revenue"
+            title="Monthly revenue & profit"
+            subtitle="Sales, refunds, Razorpay fees, AI cost, and 30-day trend"
+            icon={<TrendingUp />}
+          >
+            <SafeSection name="Revenue"><RevenueCard /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="expenses"
+            title="Business expenses"
+            subtitle="Hosting, domain, ads, and manual monthly costs"
+            icon={<ReceiptText />}
+          >
+            <SafeSection name="Expenses"><ExpensesCard /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="payments"
+            title="Recent payments"
+            subtitle="Coin pack orders, payment status, and refunds"
+            icon={<CreditCard />}
+          >
+            <SafeSection name="Payments"><PaymentsCard /></SafeSection>
+          </AdminAccordionItem>
+        </AdminAccordionGroup>
       )}
 
       {tab === "users" && <SafeSection name="Users"><UsersTable /></SafeSection>}
 
       {tab === "plans" && (
-        <div className="space-y-6">
-          <SafeSection name="Settings"><PlatformSettingsCard section="payments" /></SafeSection>
-          <SafeSection name="Coins & prices"><CoinsEditor /></SafeSection>
-          <SafeSection name="Keys"><PlatformKeys group="payments" /></SafeSection>
-        </div>
+        <AdminAccordionGroup defaultOpen="coins">
+          <AdminAccordionItem
+            id="coins"
+            title="Coins & prices"
+            subtitle="Action prices, coin packs, signup bonus, and expiry"
+            icon={<Coins />}
+          >
+            <SafeSection name="Coins & prices"><CoinsEditor /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="payment-settings"
+            title="Payment settings"
+            subtitle="Enable or pause Razorpay checkout"
+            icon={<Settings2 />}
+          >
+            <SafeSection name="Settings"><PlatformSettingsCard section="payments" /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="payment-keys"
+            title="Razorpay keys"
+            subtitle="Key ID, Key Secret, and Webhook secret"
+            icon={<KeyRound />}
+          >
+            <SafeSection name="Keys"><PlatformKeys group="payments" /></SafeSection>
+          </AdminAccordionItem>
+        </AdminAccordionGroup>
       )}
 
       {tab === "ai" && (
-        <div className="space-y-6">
-          <SafeSection name="Settings"><PlatformSettingsCard section="ai" /></SafeSection>
-          <SafeSection name="Keys"><PlatformKeys group="ai" /></SafeSection>
-          <SafeSection name="Settings"><PlatformSettingsCard section="sources" /></SafeSection>
-          <SafeSection name="Keys"><PlatformKeys group="sources" /></SafeSection>
-        </div>
+        <AdminAccordionGroup defaultOpen="ai-settings">
+          <AdminAccordionItem
+            id="ai-settings"
+            title="AI provider, models & budget"
+            subtitle="Provider, scoring/writing models, and daily platform spend limit"
+            icon={<Bot />}
+          >
+            <SafeSection name="Settings"><PlatformSettingsCard section="ai" /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="ai-keys"
+            title="AI keys"
+            subtitle="Claude and Gemini API keys"
+            icon={<KeyRound />}
+          >
+            <SafeSection name="Keys"><PlatformKeys group="ai" /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="source-settings"
+            title="Job sources & quotas"
+            subtitle="Enable job boards and set monthly/daily fetch limits"
+            icon={<Search />}
+          >
+            <SafeSection name="Settings"><PlatformSettingsCard section="sources" /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="source-keys"
+            title="Job source & recruiter keys"
+            subtitle="Adzuna, Jooble, Careerjet, JSearch, and Serper keys"
+            icon={<KeyRound />}
+          >
+            <SafeSection name="Keys"><PlatformKeys group="sources" /></SafeSection>
+          </AdminAccordionItem>
+        </AdminAccordionGroup>
       )}
 
       {tab === "site" && (
-        <div className="space-y-6">
-          <SafeSection name="Settings"><PlatformSettingsCard section="email" /></SafeSection>
-          <SafeSection name="Keys"><PlatformKeys group="email" /></SafeSection>
-          <SafeSection name="Settings"><PlatformSettingsCard section="site" /></SafeSection>
-          <SafeSection name="Login keys"><PlatformKeys group="login" /></SafeSection>
-        </div>
+        <AdminAccordionGroup defaultOpen="email-settings">
+          <AdminAccordionItem
+            id="email-settings"
+            title="Email senders & daily limits"
+            subtitle="Auth (no-reply), General (support replies), SMTP fallback"
+            icon={<Mail />}
+          >
+            <SafeSection name="Settings"><PlatformSettingsCard section="email" /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="email-keys"
+            title="Email secrets"
+            subtitle="Resend API key, Brevo API key, SMTP password, inbound secret"
+            icon={<KeyRound />}
+          >
+            <SafeSection name="Keys"><PlatformKeys group="email" /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="site-settings"
+            title="Site identity, verification & legal"
+            subtitle="Public URL, email verification, and business contact details"
+            icon={<Globe />}
+          >
+            <SafeSection name="Settings"><PlatformSettingsCard section="site" /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="login-keys"
+            title="Login with Google, GitHub, LinkedIn"
+            subtitle="OAuth client IDs and secrets"
+            icon={<LogIn />}
+          >
+            <SafeSection name="Login keys"><PlatformKeys group="login" /></SafeSection>
+          </AdminAccordionItem>
+        </AdminAccordionGroup>
       )}
 
       {tab === "header" && <SafeSection name="Header Management"><AdminHeaderManager /></SafeSection>}
@@ -181,15 +311,73 @@ export default function AdminPage() {
       {tab === "announce" && <SafeSection name="Announcement"><AnnouncementCard /></SafeSection>}
 
       {tab === "ops" && (
-        <div className="space-y-6">
-          {overview && <SafeSection name="Daily run"><DailyRunCard overview={overview} onRefresh={load} /></SafeSection>}
-          <SafeSection name="Settings"><PlatformSettingsCard section="automation" onSaved={load} /></SafeSection>
-          <SafeSection name="Errors"><ErrorsCard /></SafeSection>
-          <SafeSection name="Posted jobs"><PostedJobsCard /></SafeSection>
-          <SafeSection name="Company catalog"><CatalogCard /></SafeSection>
-          <SafeSection name="Job sources"><SourcesCard /></SafeSection>
-          <SafeSection name="Reports"><ReportsCard /></SafeSection>
-        </div>
+        <AdminAccordionGroup key={opsDefaultOpen} defaultOpen={opsDefaultOpen}>
+          {overview && (
+            <AdminAccordionItem
+              id="run"
+              title="Daily automatic search"
+              subtitle="Schedule status, last pass report, and manual Run now"
+              icon={<Play />}
+              badge={
+                overview.auto_run.running ? (
+                  <span className="rounded-full bg-foreground px-2 py-0.5 text-[11px] font-medium text-background">
+                    Running
+                  </span>
+                ) : null
+              }
+            >
+              <SafeSection name="Daily run"><DailyRunCard overview={overview} onRefresh={load} /></SafeSection>
+            </AdminAccordionItem>
+          )}
+          <AdminAccordionItem
+            id="automation"
+            title="Automation schedule & concurrency"
+            subtitle="Daily run hour, parallel users, and catalog sweep behavior"
+            icon={<AlarmClock />}
+          >
+            <SafeSection name="Settings"><PlatformSettingsCard section="automation" onSaved={load} /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="errors"
+            title="Errors & diagnostics"
+            subtitle="Grouped backend, scheduler, AI, and client errors"
+            icon={<Bug />}
+          >
+            <SafeSection name="Errors"><ErrorsCard /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="posted"
+            title="Curated posted jobs"
+            subtitle="Manually posted jobs delivered to matching users"
+            icon={<Briefcase />}
+          >
+            <SafeSection name="Posted jobs"><PostedJobsCard /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="catalog"
+            title="Company catalog"
+            subtitle="Career boards swept daily into the shared job pool"
+            icon={<Building2 />}
+          >
+            <SafeSection name="Company catalog"><CatalogCard /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="sources"
+            title="Job sources health"
+            subtitle="7-day API requests, quotas, jobs found, and errors"
+            icon={<Activity />}
+          >
+            <SafeSection name="Job sources"><SourcesCard /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="reports"
+            title="Fake-hiring & scam reports"
+            subtitle="Jobs flagged by users for review"
+            icon={<Flag />}
+          >
+            <SafeSection name="Reports"><ReportsCard /></SafeSection>
+          </AdminAccordionItem>
+        </AdminAccordionGroup>
       )}
 
       {tab === "audit" && <SafeSection name="Audit log"><AuditCard /></SafeSection>}

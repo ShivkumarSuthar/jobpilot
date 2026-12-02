@@ -33,6 +33,84 @@ DIGEST_MAX_JOBS = 8
 
 _thread: threading.Thread | None = None
 _running = threading.Lock()   # held while a daily pass is in progress (this process)
+_live_lock = threading.Lock()
+LIVE_PROGRESS: dict | None = None
+
+
+def _live_init(started_at: str) -> None:
+    global LIVE_PROGRESS
+    with _live_lock:
+        LIVE_PROGRESS = {
+            "started_at": started_at,
+            "stage": "starting",
+            "phase": "Starting daily automatic search",
+            "catalog_done": 0,
+            "catalog_total": 0,
+            "catalog_current": [],
+            "users_total": 0,
+            "users_done": 0,
+            "users_run": 0,
+            "users_skipped": 0,
+            "emails_sent": 0,
+            "errors_count": 0,
+            "active_tasks": {},
+            "recent_done": [],
+        }
+
+
+def _live_update(**fields) -> None:
+    with _live_lock:
+        if LIVE_PROGRESS is None:
+            return
+        LIVE_PROGRESS.update(fields)
+
+
+def _live_note(line: str) -> None:
+    with _live_lock:
+        if LIVE_PROGRESS is None:
+            return
+        LIVE_PROGRESS["recent_done"] = (LIVE_PROGRESS["recent_done"] + [line])[-10:]
+
+
+def _live_active(uid: int, label: str) -> None:
+    with _live_lock:
+        if LIVE_PROGRESS is None:
+            return
+        LIVE_PROGRESS["active_tasks"][uid] = label
+
+
+def _live_done_user(uid: int, note: str, *, run_delta: int = 0, skip_delta: int = 0,
+                    email_delta: int = 0, err_delta: int = 0) -> None:
+    with _live_lock:
+        if LIVE_PROGRESS is None:
+            return
+        LIVE_PROGRESS["active_tasks"].pop(uid, None)
+        LIVE_PROGRESS["users_done"] += 1
+        LIVE_PROGRESS["users_run"] += run_delta
+        LIVE_PROGRESS["users_skipped"] += skip_delta
+        LIVE_PROGRESS["emails_sent"] += email_delta
+        LIVE_PROGRESS["errors_count"] += err_delta
+        LIVE_PROGRESS["recent_done"] = (LIVE_PROGRESS["recent_done"] + [note])[-10:]
+        LIVE_PROGRESS["phase"] = (
+            f"Scanning users ({LIVE_PROGRESS['users_done']}/{LIVE_PROGRESS['users_total']})"
+        )
+
+
+def _live_snapshot() -> dict | None:
+    with _live_lock:
+        if LIVE_PROGRESS is None:
+            return None
+        return {
+            **LIVE_PROGRESS,
+            "active_tasks": list(LIVE_PROGRESS["active_tasks"].values()),
+            "recent_done": list(LIVE_PROGRESS["recent_done"]),
+        }
+
+
+def _live_clear() -> None:
+    global LIVE_PROGRESS
+    with _live_lock:
+        LIVE_PROGRESS = None
 
 
 @dataclass
@@ -145,6 +223,7 @@ PARALLEL_USERS = 2  # users searched at the same time (default; admin setting "a
 def _run_one(uid: int, force: bool, report: PassReport, lock: threading.Lock) -> None:
     """One user's daily search + digest using short-lived DB connections (releases the pool during scraping)."""
     try:
+        _live_active(uid, f"User #{uid}: checking eligibility…")
         conn = db.connect()
         try:
             ctx = account.context(conn, uid)
@@ -153,14 +232,18 @@ def _run_one(uid: int, force: bool, report: PassReport, lock: threading.Lock) ->
         if not search_ready(ctx.cfg) or (not force and not ctx.cfg.get("schedule", {}).get("daily_run", True)):
             with lock:
                 report.users_skipped += 1
+            _live_done_user(uid, f"• User #{uid}: skipped (daily search not configured/off)", skip_delta=1)
             return
         if runs.begin(uid, trigger="auto") is None:  # user is running one by hand
             with lock:
                 report.users_skipped += 1
+            _live_done_user(uid, f"• User #{uid}: skipped (already running)", skip_delta=1)
             return
         use_ai = False  # jobs get their AI score when the user asks for it (agent/coins.py)
         since = datetime.now().isoformat(timespec="seconds")
-        runs.execute(ctx, use_ai)
+        _live_active(uid, f"User #{uid}: fetching & matching jobs…")
+        res = runs.execute(ctx, use_ai)
+        _live_active(uid, f"User #{uid}: checking daily digest email…")
         before = len(mailer.OUTBOX)
         conn = db.connect()
         try:
@@ -172,11 +255,19 @@ def _run_one(uid: int, force: bool, report: PassReport, lock: threading.Lock) ->
             report.users_run += 1
             report.with_ai += int(use_ai)
             report.emails_sent += int(sent)
+        new_n = res.new_jobs if res else 0
+        _live_done_user(
+            uid,
+            f"✓ User #{uid}: {new_n} new job{'s' if new_n != 1 else ''}" + (" · digest queued" if sent else ""),
+            run_delta=1,
+            email_delta=int(sent),
+        )
     except Exception as e:  # noqa: BLE001 - one user's problem must not stop the others
         log.exception("Daily run failed for user %s", uid)
         errors.record("scheduler", "daily run", e, user_id=uid)
         with lock:
             report.errors.append(f"user {uid}: {e}")
+        _live_done_user(uid, f"✕ User #{uid}: failed ({type(e).__name__})", err_delta=1)
 
 
 def run_pass(force: bool = False) -> PassReport | None:
@@ -188,22 +279,44 @@ def run_pass(force: bool = False) -> PassReport | None:
     global LAST_REPORT
     if not _running.acquire(blocking=False):
         return None
-    report = PassReport(started_at=datetime.now().isoformat(timespec="seconds"))
+    started = datetime.now().isoformat(timespec="seconds")
+    report = PassReport(started_at=started)
     lock = threading.Lock()
+    _live_init(started)
     try:
         # First refresh the shared company catalog, so every user's run below finds today's openings.
         from . import catalog
         if catalog.AUTO_SWEEP:
+            _live_update(stage="catalog", phase="Checking company catalog boards…")
             try:
-                catalog.sweep()
+                def _on_cat(done: int, total: int, cur: list[str]) -> None:
+                    _live_update(
+                        stage="catalog",
+                        phase=f"Sweeping company catalog ({done}/{total} boards)" if total else "Company catalog up to date",
+                        catalog_done=done,
+                        catalog_total=total,
+                        catalog_current=cur[:6],
+                    )
+                sw = catalog.sweep(on_progress=_on_cat)
+                if sw:
+                    _live_note(f"✓ Catalog sweep done ({sw['companies_read']}/{sw['due']} boards in {sw['seconds']}s)")
+                else:
+                    _live_note("• Catalog sweep skipped (already running)")
             except Exception:  # noqa: BLE001 - users still get every other source
                 log.exception("Catalog sweep failed")
+                _live_note("✕ Catalog sweep hit an error (continuing to users)")
         conn = db.connect()
         try:
             users = eligible_users(conn)
             workers = int(platform_settings.settings(conn).get("auto_run_parallel") or PARALLEL_USERS)
         finally:
             conn.close()
+        _live_update(
+            stage="users",
+            users_total=len(users),
+            catalog_current=[],
+            phase=f"Scanning users (0/{len(users)})" if users else "No eligible users to scan",
+        )
         from concurrent.futures import ThreadPoolExecutor
 
         with ThreadPoolExecutor(max_workers=max(1, workers), thread_name_prefix="daily-run") as pool:
@@ -212,6 +325,7 @@ def run_pass(force: bool = False) -> PassReport | None:
     finally:
         report.finished_at = datetime.now().isoformat(timespec="seconds")
         LAST_REPORT = report
+        _live_clear()
         _running.release()
     log.info("Daily run done: %s", report)
     return report
@@ -314,6 +428,7 @@ def status(conn) -> dict:
         "hour": s["auto_run_hour"],
         "last_date": db.get_setting(conn, CLAIM_KEY) or None,
         "running": is_running(),
+        "live": _live_snapshot() if is_running() else None,
         "last_report": r.__dict__ if r else None,
         "email_configured": mailer.general_configured(),
     }

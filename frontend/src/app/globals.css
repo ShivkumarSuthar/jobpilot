@@ -189,6 +189,14 @@ input:disabled {
   box-shadow: none;
 }
 
+/* cards mounted inside AdminAccordionItem share the accordion frame without double borders */
+.admin-accordion-body > .card {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
 /* Solid fill: black with white text in light mode, white with black text in dark mode.
    (Plain CSS outside Tailwind's layers, so this colour wins over a `text-white` class on the same element.) */
 .gradient-accent {

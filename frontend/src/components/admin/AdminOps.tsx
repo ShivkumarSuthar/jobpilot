@@ -1,9 +1,8 @@
 "use client";
 
-import { Activity, AlarmClock, Briefcase, Bug, CheckCheck, Flag, Mail, Play, Plus, Power, RefreshCw } from "lucide-react";
+import { Activity, AlarmClock, Briefcase, Bug, CheckCheck, Flag, Loader2, Mail, Play, Plus, Power, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AddJob } from "@/components/AddJob";
-import { LiveProgress } from "@/components/LiveProgress";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -146,19 +145,118 @@ export function DailyRunCard({
           )}
         </div>
       </div>
-      <LiveProgress
-        active={a.running}
-        compact
-        className="mt-4"
-        title="Running daily automatic search"
-        steps={[
-          "Finding active eligible users",
-          "Fetching fresh jobs & scoring matches",
-          "Sending daily digest emails",
-        ]}
-        intervalMs={4000}
-      />
+      {a.running && <LiveDailyRun live={a.live ?? null} />}
     </Card>
+  );
+}
+
+function LiveDailyRun({ live }: { live: NonNullable<AdminOverview["auto_run"]["live"]> | null }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const startedMs = live?.started_at ? new Date(live.started_at).getTime() : nowMs;
+  const elapsedSec = Math.max(0, Math.floor((nowMs - (Number.isFinite(startedMs) ? startedMs : nowMs)) / 1000));
+
+  const pct = useMemo(() => {
+    if (!live) return 8;
+    if (live.stage === "catalog") {
+      if (!live.catalog_total) return 15;
+      return Math.max(8, Math.min(45, Math.round((live.catalog_done / live.catalog_total) * 40) + 5));
+    }
+    if (live.stage === "users") {
+      if (!live.users_total) return 95;
+      return Math.max(45, Math.min(98, 45 + Math.round((live.users_done / live.users_total) * 53)));
+    }
+    return 10;
+  }, [live]);
+
+  const currentItems = live
+    ? live.stage === "catalog" && live.catalog_current.length > 0
+      ? [`Scanning boards: ${live.catalog_current.join(", ")}`]
+      : live.active_tasks
+    : [];
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="mt-4 rounded-xl border border-border bg-surface-2/60 p-4 text-xs"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2 font-semibold text-foreground">
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+          <span className="truncate">{live?.phase || "Starting daily automatic search…"}</span>
+        </div>
+        <span className="shrink-0 font-mono text-[11px] text-muted tabular-nums">
+          {pct}% · {elapsedSec}s
+        </span>
+      </div>
+
+      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+        <div
+          className="h-full rounded-full bg-foreground transition-all duration-300 ease-out"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+
+      {live && (
+        <>
+          <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-muted">
+            {live.catalog_total > 0 && (
+              <span className="rounded-md border border-border bg-surface px-2 py-0.5 tabular-nums">
+                Catalog: <b className="text-foreground">{live.catalog_done}/{live.catalog_total}</b>
+              </span>
+            )}
+            <span className="rounded-md border border-border bg-surface px-2 py-0.5 tabular-nums">
+              Users: <b className="text-foreground">{live.users_done}/{live.users_total}</b>
+            </span>
+            <span className="rounded-md border border-border bg-surface px-2 py-0.5 tabular-nums">
+              Ran: <b className="text-foreground">{live.users_run}</b> · Skipped: {live.users_skipped}
+            </span>
+            <span className="rounded-md border border-border bg-surface px-2 py-0.5 tabular-nums">
+              Emails: <b className="text-foreground">{live.emails_sent}</b>
+            </span>
+            {live.errors_count > 0 && (
+              <span className="rounded-md border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-red-600 tabular-nums dark:text-red-400">
+                Errors: <b>{live.errors_count}</b>
+              </span>
+            )}
+          </div>
+
+          {(currentItems.length > 0 || live.recent_done.length > 0) && (
+            <div className="mt-3 grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
+              <div>
+                <p className="mb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">Doing right now</p>
+                {currentItems.length === 0 ? (
+                  <p className="text-muted">Preparing next step…</p>
+                ) : (
+                  <ul className="space-y-1 text-foreground">
+                    {currentItems.map((item, idx) => (
+                      <li key={idx} className="truncate font-mono text-[11px]">• {item}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div>
+                <p className="mb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">Done so far</p>
+                {live.recent_done.length === 0 ? (
+                  <p className="text-muted">Waiting for first batch to finish…</p>
+                ) : (
+                  <ul className="max-h-28 space-y-1 overflow-y-auto text-muted">
+                    {[...live.recent_done].reverse().map((line, idx) => (
+                      <li key={idx} className="truncate font-mono text-[11px]">{line}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 

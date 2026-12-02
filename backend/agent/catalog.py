@@ -169,7 +169,7 @@ def _read(conn, rows: list[dict], *, open_conn=None) -> int:
     return len(queries)
 
 
-def sweep(budget_s: int = SWEEP_BUDGET_S, force: bool = False) -> dict | None:
+def sweep(budget_s: int = SWEEP_BUDGET_S, force: bool = False, on_progress=None) -> dict | None:
     """Read the companies due for a read, oldest first, until the time budget runs out. None if one is running.
 
     Uses short-lived DB connections per batch so slow HTTP board fetches never pin a pooled connection."""
@@ -187,6 +187,9 @@ def sweep(budget_s: int = SWEEP_BUDGET_S, force: bool = False) -> dict | None:
                 "ORDER BY CASE WHEN last_fetched_at IS NULL THEN 0 ELSE 1 END, last_fetched_at", (cutoff,)).fetchall()]
         finally:
             conn.close()
+
+        if on_progress:
+            on_progress(0, len(due), [r["name"] for r in due[:SWEEP_CHUNK]])
 
         for i in range(0, len(due), SWEEP_CHUNK):
             if time.monotonic() - t0 > budget_s:
@@ -207,6 +210,9 @@ def sweep(budget_s: int = SWEEP_BUDGET_S, force: bool = False) -> dict | None:
                 failed += len(chunk)
                 continue
             done += len(chunk)
+            if on_progress:
+                nxt = due[i + SWEEP_CHUNK:i + 2 * SWEEP_CHUNK]
+                on_progress(done, len(due), [r["name"] for r in nxt])
         LAST_SWEEP = {"started_at": started, "finished_at": _now(), "companies_read": done, "due": len(due),
                       "failed_batches": failed, "seconds": round(time.monotonic() - t0)}
         log.info("Catalog sweep: %s", LAST_SWEEP)

@@ -461,6 +461,22 @@ export interface AdminOverview {
     last_date: string | null;
     running: boolean;
     email_configured: boolean;
+    live?: {
+      started_at: string;
+      stage: "starting" | "catalog" | "users" | "done" | string;
+      phase: string;
+      catalog_done: number;
+      catalog_total: number;
+      catalog_current: string[];
+      users_total: number;
+      users_done: number;
+      users_run: number;
+      users_skipped: number;
+      emails_sent: number;
+      errors_count: number;
+      active_tasks: string[];
+      recent_done: string[];
+    } | null;
     last_report: {
       started_at: string;
       finished_at: string;
