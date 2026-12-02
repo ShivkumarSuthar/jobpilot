@@ -39,6 +39,8 @@ export function AdminAnalyticsIntegrations({
   const [ga4PropId, setGa4PropId] = useState("");
   const [gtmId, setGtmId] = useState("");
   const [clarityId, setClarityId] = useState("");
+  const [indexNowKey, setIndexNowKey] = useState("");
+  const [submittingIndexNow, setSubmittingIndexNow] = useState(false);
   const [cookieConsentRequired, setCookieConsentRequired] = useState(false);
   const [ga4RespectConsent, setGa4RespectConsent] = useState(true);
   const [savingScripts, setSavingScripts] = useState(false);
@@ -52,6 +54,7 @@ export function AdminAnalyticsIntegrations({
       setGa4PropId(globalCfg.ga4_property_id || "");
       setGtmId(globalCfg.gtm_container_id || "");
       setClarityId(globalCfg.clarity_project_id || "");
+      setIndexNowKey(globalCfg.indexnow_key || "");
       setCookieConsentRequired(Boolean(globalCfg.cookie_consent_required));
       setGa4RespectConsent(globalCfg.ga4_respect_consent ?? true);
     }
@@ -93,6 +96,7 @@ export function AdminAnalyticsIntegrations({
         ga4_property_id: ga4PropId.trim(),
         gtm_container_id: gtmId.trim(),
         clarity_project_id: clarityId.trim(),
+        indexnow_key: indexNowKey.trim(),
         cookie_consent_required: cookieConsentRequired,
         ga4_respect_consent: ga4RespectConsent,
       });
@@ -115,6 +119,28 @@ export function AdminAnalyticsIntegrations({
       toast(e instanceof Error ? e.message : "Failed to submit sitemap to Google", "error");
     } finally {
       setSubmittingGsc(false);
+    }
+  }
+
+  function handleGenerateIndexNowKey() {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    setIndexNowKey(hex);
+  }
+
+  async function handleSubmitIndexNow() {
+    setSubmittingIndexNow(true);
+    try {
+      if (indexNowKey.trim() && indexNowKey.trim() !== (globalCfg?.indexnow_key || "")) {
+        await onUpdateGlobal({ indexnow_key: indexNowKey.trim() });
+      }
+      const res = await api.admin.submitIndexNow();
+      toast(`Submitted ${res.submitted_count} URLs to IndexNow`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed to submit URLs to IndexNow", "error");
+    } finally {
+      setSubmittingIndexNow(false);
     }
   }
 
@@ -420,6 +446,34 @@ export function AdminAnalyticsIntegrations({
             />
             <span className="block text-[11px] text-muted">Enables anonymized heatmaps and session recordings</span>
           </label>
+
+          <div className="block space-y-1.5 sm:col-span-2">
+            <span className="block text-sm font-medium">IndexNow Key (Bing, Yandex, Naver)</span>
+            <div className="flex flex-wrap gap-2">
+              <input
+                className={`${INPUT} min-w-[220px] flex-1 font-mono`}
+                value={indexNowKey}
+                placeholder="32-char alphanumeric key (served at /indexnow-key.txt)"
+                onChange={(e) => setIndexNowKey(e.target.value)}
+              />
+              <Button size="sm" variant="secondary" type="button" onClick={handleGenerateIndexNowKey}>
+                Generate Key
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                type="button"
+                onClick={handleSubmitIndexNow}
+                loading={submittingIndexNow}
+                disabled={!indexNowKey.trim()}
+              >
+                <Send className="h-3.5 w-3.5" /> Submit Public URLs
+              </Button>
+            </div>
+            <span className="block text-[11px] text-muted">
+              Served automatically at <code>/indexnow-key.txt</code>. Notifies participating search engines when pages or blog posts update.
+            </span>
+          </div>
         </div>
 
         <div className="mt-6 border-t border-border pt-4">

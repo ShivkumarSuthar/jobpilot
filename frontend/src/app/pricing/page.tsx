@@ -1,0 +1,191 @@
+import { ArrowRight, Check, Coins, ShieldCheck } from "lucide-react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { PublicHeader } from "@/components/PublicHeader";
+import { SiteFooter } from "@/components/SiteFooter";
+import { buttonClass } from "@/components/ui";
+import { duration } from "@/lib/coinValidity";
+import { loadLandingConfig } from "@/lib/landingConfig";
+import { buildRouteMetadata } from "@/lib/seo";
+
+export async function generateMetadata(): Promise<Metadata> {
+  return buildRouteMetadata("/pricing", {
+    title: "Pricing · Pay-As-You-Use Coin Packs (No Subscription)",
+    description:
+      "Start free with welcome coins. Job discovery, application tracking, and profile-based form filling are free. Buy one-time UPI/card coin packs when you need more AI actions.",
+  });
+}
+
+const PRICING_FAQS = [
+  {
+    q: "Is there any monthly subscription or auto-renewal?",
+    a: "No. Every coin pack is a one-time payment via Razorpay (UPI, cards, netbanking). Nothing renews automatically.",
+  },
+  {
+    q: "What is always free on ApplyAlter?",
+    a: "Daily job search, the application tracker, follow-up reminders, saved results, the Apply profile, and filling forms from your Apply profile or saved answers never cost coins.",
+  },
+  {
+    q: "What happens if an AI generation fails?",
+    a: "If an AI action fails, the coins spent on that action are automatically returned to your balance.",
+  },
+  {
+    q: "Can I get a refund if I change my mind?",
+    a: "Yes. Unused packs are eligible for a full refund within the refund window stated on our Refunds & Cancellation page.",
+  },
+];
+
+export default async function PricingPage() {
+  const { plans, billing, billingEnabled, interviewPrepEnabled } = await loadLandingConfig();
+  const paidDays = Number(billing.purchase_days) || 0;
+
+  const rateEntries = Object.entries(billing.rates).filter(
+    ([key]) => interviewPrepEnabled || (key !== "interview_prep" && key !== "mock_interview"),
+  );
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <PublicHeader />
+      <main className="flex-1">
+        <section className="mx-auto max-w-6xl px-5 pt-12 pb-14 sm:pt-16 sm:pb-20">
+          <div className="mx-auto max-w-3xl text-center">
+            <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">Pricing</p>
+            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
+              Start free. Pay only for the AI actions you use.
+            </h1>
+            <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">
+              Every verified new account gets <b>{billing.signup_coins} welcome coins</b>. Searching jobs, tracking
+              applications, and filling forms from your profile are always free.
+              {billingEnabled ? " Buy a one-time coin pack via UPI, card, or netbanking when you need more." : ""}
+            </p>
+          </div>
+
+          <div className="mt-12 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+            {plans.map((p) => (
+              <div
+                key={p.name}
+                className={`relative flex flex-col rounded-2xl p-7 ${
+                  p.featured
+                    ? "border-2 border-foreground bg-surface shadow-[var(--shadow-lg)]"
+                    : "border border-border bg-surface"
+                }`}
+              >
+                {p.featured && (
+                  <span className="absolute -top-3 left-7 rounded-full bg-foreground px-3 py-1 text-[11px] font-semibold text-background">
+                    Most popular
+                  </span>
+                )}
+                <h2 className="text-lg font-semibold">{p.name}</h2>
+                <p className="mt-1 text-sm text-muted">{p.tag}</p>
+                <p className="mt-5 flex items-baseline gap-1.5">
+                  <span className="text-3xl font-semibold tracking-tight">{p.price}</span>
+                  <span className="text-sm text-muted">/ {p.per}</span>
+                </p>
+                <ul className="mt-6 flex-1 space-y-2.5 border-t border-border pt-6 text-sm">
+                  {p.points.map((pt) => (
+                    <li key={pt} className="flex gap-2.5">
+                      <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                      <span>{pt}</span>
+                    </li>
+                  ))}
+                </ul>
+                <Link href="/signup" className={buttonClass(p.featured ? "primary" : "secondary", "lg", "mt-8 w-full")}>
+                  {p.cta}
+                </Link>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-14 grid gap-6 lg:grid-cols-[1.2fr_1fr]">
+            <div className="card p-6 sm:p-7">
+              <div className="flex items-center gap-2.5">
+                <Coins className="h-5 w-5" aria-hidden />
+                <h2 className="text-lg font-semibold">Coins per AI action</h2>
+              </div>
+              <p className="mt-1.5 text-sm text-muted">
+                You only spend coins when you explicitly run an AI action. Failed AI calls are refunded automatically.
+              </p>
+              <div className="mt-5 divide-y divide-border text-sm">
+                {rateEntries.map(([key, cost]) => (
+                  <div key={key} className="flex items-center justify-between py-2.5">
+                    <span className="text-foreground">{billing.labels[key] ?? key}</span>
+                    <span className="font-mono text-xs font-semibold">
+                      {cost} {cost === 1 ? "coin" : "coins"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="card flex flex-col justify-between p-6 sm:p-7">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck className="h-5 w-5" aria-hidden />
+                  <h2 className="text-lg font-semibold">Clear payment &amp; refund rules</h2>
+                </div>
+                <ul className="mt-4 space-y-2.5 text-sm leading-relaxed text-muted">
+                  <li>
+                    <b className="text-foreground">Validity:</b>{" "}
+                    {paidDays > 0
+                      ? `Purchased coins are valid for ${duration(paidDays)} from purchase.`
+                      : "Purchased coins do not expire."}
+                  </li>
+                  <li>
+                    <b className="text-foreground">Refund window:</b> Full refund within{" "}
+                    <b>{billing.refund_hours} hours</b> if less than <b>{billing.refund_max_use_pct}%</b> of the pack
+                    has been used.
+                  </li>
+                  <li>
+                    <b className="text-foreground">Payment methods:</b> UPI, debit/credit cards, and netbanking via
+                    Razorpay.
+                  </li>
+                </ul>
+              </div>
+              <div className="mt-6 flex flex-wrap gap-3 border-t border-border pt-5 text-sm">
+                <Link href="/refund-policy" className="font-semibold underline underline-offset-4">
+                  Refunds &amp; cancellation policy
+                </Link>
+                <Link href="/terms" className="font-semibold underline underline-offset-4">
+                  Terms of use
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-14">
+            <h2 className="text-2xl font-semibold tracking-tight">Pricing questions</h2>
+            <div className="mt-6 grid gap-4 md:grid-cols-2">
+              {PRICING_FAQS.map((item) => (
+                <div key={item.q} className="rounded-2xl border border-border bg-surface p-5">
+                  <h3 className="text-sm font-semibold">{item.q}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-muted">{item.a}</p>
+                </div>
+              ))}
+            </div>
+            <div className="mt-8 text-center">
+              <Link href="/signup" className={buttonClass("primary", "lg")}>
+                Create free account <ArrowRight className="h-4 w-4" aria-hidden />
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "FAQPage",
+              mainEntity: PRICING_FAQS.map((f) => ({
+                "@type": "Question",
+                name: f.q,
+                acceptedAnswer: { "@type": "Answer", text: f.a },
+              })),
+            }),
+          }}
+        />
+      </main>
+      <SiteFooter />
+    </div>
+  );
+}

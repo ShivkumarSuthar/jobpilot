@@ -17,6 +17,7 @@ export interface PublicBootstrap {
     default_follow: boolean;
     google_verification: string;
     bing_verification: string;
+    indexnow_key?: string;
     ga4_measurement_id: string;
     gtm_container_id: string;
     clarity_project_id: string;
@@ -93,11 +94,14 @@ export async function buildRouteMetadata(
   const matched = boot?.pages.find((p) => p.slug === slug);
   if (matched) {
     const eff = matched.effective_seo;
+    const robots = fallback.noindex
+      ? { ...(typeof eff.robots === "object" && eff.robots ? eff.robots : {}), index: false, follow: eff.robots?.follow ?? true }
+      : eff.robots;
     return {
       title: { absolute: eff.title },
       description: eff.description,
       alternates: { canonical: eff.canonical_url },
-      robots: eff.robots,
+      robots,
       openGraph: {
         type: "website",
         siteName: boot?.global.brand_name || SITE.name,

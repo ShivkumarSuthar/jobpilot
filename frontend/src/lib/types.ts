@@ -1080,6 +1080,7 @@ export interface SeoGlobalConfig {
   org_social_urls: string[];
   google_verification: string;
   bing_verification: string;
+  indexnow_key?: string;
   ga4_measurement_id: string;
   ga4_property_id: string;
   gtm_container_id: string;

@@ -1,16 +1,94 @@
+import { fetchPublicBootstrap } from "@/lib/seo";
 import { SITE, SITE_URL } from "@/lib/site";
 
 /* /llms.txt: a short, plain description of ApplyAlter for AI assistants and AI search (the llms.txt convention),
-   so they describe it correctly and link the right pages. Facts only; keep the prices in step with
-   backend/agent/coins.py (DEFAULT_PACKS, DEFAULT_RATES, signup coins). */
-export const revalidate = 86400;
+   so they describe it correctly and link the right pages. Reads live base URL & billing config from backend. */
+export const dynamic = "force-dynamic";
 
-export function GET() {
+const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
+
+type LegalBilling = {
+  packs?: { code: string; name: string; price_inr: number; coins: number }[];
+  rates?: Record<string, number>;
+  signup_coins?: number;
+  purchase_days?: number;
+};
+
+async function fetchLegalBilling(): Promise<{
+  billing?: LegalBilling;
+  interview_prep_enabled?: boolean;
+} | null> {
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/public/legal`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(1800),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as { billing?: LegalBilling; interview_prep_enabled?: boolean };
+  } catch {
+    return null;
+  }
+}
+
+export async function GET(req: Request) {
+  const [boot, legal] = await Promise.all([fetchPublicBootstrap(), fetchLegalBilling()]);
+
+  let reqOrigin = "";
+  try {
+    const u = new URL(req.url);
+    if (u.hostname && u.hostname !== "localhost" && u.hostname !== "127.0.0.1") {
+      reqOrigin = u.origin.replace(/\/+$/, "");
+    }
+  } catch {
+    /* ignore */
+  }
+
+  const baseUrl =
+    boot?.global.resolved_base_url ||
+    reqOrigin ||
+    (SITE_URL.includes("localhost") ? "https://applyalter.in" : SITE_URL);
+
+  const b = legal?.billing;
+  const signupCoins = b?.signup_coins ?? 50;
+  const rates = b?.rates ?? {
+    score: 1,
+    email: 1,
+    cover_letter: 2,
+    resume: 3,
+    people: 3,
+    form_answer: 1,
+    interview_prep: 3,
+    mock_interview: 8,
+  };
+  const packs =
+    b?.packs && b.packs.length > 0
+      ? b.packs
+      : [
+          { code: "c99", name: "Starter", price_inr: 99, coins: 300 },
+          { code: "c199", name: "Popular", price_inr: 349, coins: 1000 },
+          { code: "c499", name: "Pro", price_inr: 449, coins: 2700 },
+        ];
+  const perApp = (rates.score ?? 1) + (rates.resume ?? 3) + (rates.cover_letter ?? 2) + (rates.email ?? 1);
+  const packSummary = packs
+    .map((p) => `${p.name}: Rs ${p.price_inr.toLocaleString("en-IN")} for ${p.coins.toLocaleString("en-IN")} coins`)
+    .join(", ");
+  const validityNote =
+    b && typeof b.purchase_days === "number" && b.purchase_days > 0
+      ? `Bought coins are valid for ${b.purchase_days} days.`
+      : "Bought coins do not expire; details are always shown on the pricing section.";
+
+  const interviewLine = legal?.interview_prep_enabled
+    ? "- Interview prep (likely questions with answer outlines) and mock interviews.\n"
+    : "";
+  const interviewRate = legal?.interview_prep_enabled
+    ? `, interview prep ${rates.interview_prep ?? 3}, mock interview ${rates.mock_interview ?? 8}`
+    : "";
+
   const body = `# ${SITE.name}
 
 > ${SITE.description}
 
-${SITE.name} is a job search assistant for people in India (tech and office roles, and remote jobs). It is a website and a Chrome extension.
+${SITE.name} is an AI job search assistant for people in India (tech and office roles, and remote jobs). It is a website and a Chrome extension.
 
 ## What it does
 - Finds jobs every morning from job boards and company career sites, and ranks them by how well they fit the user's skills.
@@ -18,24 +96,29 @@ ${SITE.name} is a job search assistant for people in India (tech and office role
 - Tailors the resume to a job using only facts already in the resume (it never invents experience), with a PDF download.
 - Writes the cover letter, an email to the recruiter and LinkedIn connection notes.
 - Finds recruiters, hiring managers, alumni and ex-colleagues at the company.
-- Interview prep (likely questions with answer outlines) and mock interviews.
-- Tracks every application (Saved, Applied, Interview, Offer) with follow-up reminders.
-- Chrome extension: on a job post (LinkedIn, Naukri, Indeed, company career pages) a side panel saves and scores the job.
+${interviewLine}- Tracks every application (Saved, Applied, Interview, Offer) with follow-up reminders.
+- Chrome extension: on a job post (LinkedIn, Naukri, Indeed, Workday, Greenhouse, company career pages) a side panel saves, scores, and helps fill application forms for the user to review and submit.
 - It never applies or sends messages on the user's behalf.
 
 ## Pricing
-- Free to sign up, with 100 free coins (about 14 full applications). Job search, the tracker and follow-ups are always free.
-- AI actions cost coins, for example: match score 1, recruiter email 1, cover letter 2, tailored resume 3, interview prep 3, mock interview 8.
-- Coin packs, paid once by UPI, card or netbanking (no subscription, nothing renews): Rs 99 for 450 coins, Rs 199 for 1,000 coins, Rs 499 for 2,700 coins. How long coins stay valid is shown on the pricing page.
+- Free to sign up, with ${signupCoins} free coins (about ${Math.max(1, Math.floor(signupCoins / Math.max(1, perApp)))} full applications). Job search, the tracker, profile-based form filling, and follow-ups are free.
+- AI actions cost coins: match score ${rates.score ?? 1}, recruiter email ${rates.email ?? 1}, cover letter ${rates.cover_letter ?? 2}, tailored resume ${rates.resume ?? 3}, recruiter search ${rates.people ?? 3}, form AI answer ${rates.form_answer ?? 1}${interviewRate}.
+- One-time coin packs paid by UPI, card or netbanking (no subscription, nothing renews): ${packSummary}. ${validityNote}
 
 ## Pages
-- [Home](${SITE_URL}/): what it does, pricing and FAQ
-- [Free resume score](${SITE_URL}/resume-score): check a resume against real job posts, no account needed
-- [Sign up](${SITE_URL}/signup)
-- [Privacy policy](${SITE_URL}/privacy)
-- [Terms of use](${SITE_URL}/terms)
-- [Refund policy](${SITE_URL}/refund-policy)
-- [Contact](${SITE_URL}/contact)
+- [Home](${baseUrl}/): overview, workflow, pricing and FAQ
+- [Features](${baseUrl}/features): full feature breakdown
+- [Pricing](${baseUrl}/pricing): coin packs, per-action rates and refund rules
+- [Chrome extension](${baseUrl}/chrome-extension): side panel job saver & form autofill
+- [Free ATS resume builder](${baseUrl}/resume-builder): build an ATS-friendly resume with live A4 preview, no login required
+- [Free resume score](${baseUrl}/resume-score): check a resume against real job posts, no account needed
+- [Career blog & hiring news](${baseUrl}/blog): ATS resume tips, job search guides, and hiring updates
+- [About](${baseUrl}/about): principles and operator details
+- [Sign up](${baseUrl}/signup)
+- [Privacy policy](${baseUrl}/privacy)
+- [Terms of use](${baseUrl}/terms)
+- [Refund policy](${baseUrl}/refund-policy)
+- [Contact](${baseUrl}/contact)
 `;
   return new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 }

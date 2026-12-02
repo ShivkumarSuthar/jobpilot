@@ -249,6 +249,20 @@ def admin_search_console_submit(admin_id: int = Depends(require_admin), conn=Dep
     return res
 
 
+class IndexNowBody(BaseModel):
+    urls: list[str] | None = None
+
+
+@router.post("/api/admin/integrations/indexnow")
+def admin_indexnow_submit(body: IndexNowBody | None = None, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    try:
+        res = integrations.submit_indexnow(conn, body.urls if body else None)
+    except integrations.IntegrationError as e:
+        raise HTTPException(400, str(e)) from e
+    admin_api.audit(conn, admin_id, "indexnow_submit", detail=f"{res['submitted_count']} urls")
+    return res
+
+
 # ------------------------------------------------------------------ Public Blog, News & Media
 @router.get("/api/public/blog/posts")
 def public_list_blog_posts(

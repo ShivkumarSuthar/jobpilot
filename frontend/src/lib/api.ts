@@ -642,6 +642,11 @@ export const api = {
       request<{ ok: boolean; submitted: string }>("/admin/integrations/search-console/submit-sitemap", {
         method: "POST",
       }),
+    submitIndexNow: (urls?: string[]) =>
+      request<{ ok: boolean; status_code: number; submitted_count: number; key_location: string }>(
+        "/admin/integrations/indexnow",
+        json("POST", urls ? { urls } : {}),
+      ),
     blogPosts: (postType = "") =>
       request<{ posts: CmsPost[]; categories: string[] }>(
         `/admin/blog/posts${postType ? `?post_type=${encodeURIComponent(postType)}` : ""}`,

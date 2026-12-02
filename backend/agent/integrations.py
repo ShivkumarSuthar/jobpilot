@@ -291,3 +291,42 @@ def submit_search_console_sitemap(conn) -> dict[str, Any]:
     if not res.ok:
         raise IntegrationError(f"Search Console sitemap submission failed (HTTP {res.status_code}).")
     return {"ok": True, "submitted": sitemap_url}
+
+
+# ------------------------------------------------------------------ IndexNow (Bing, Yandex, Naver, Seznam)
+def submit_indexnow(conn, urls: list[str] | None = None) -> dict[str, Any]:
+    g = cms_seo.get_global_seo(conn)
+    key = (g.get("indexnow_key") or "").strip()
+    if not key:
+        raise IntegrationError("Save an IndexNow key first under Analytics & Integrations.")
+    base = g["resolved_base_url"].rstrip("/")
+    parsed = urlparse(base)
+    host = parsed.netloc
+    if not host or "localhost" in host or "127.0.0.1" in host:
+        raise IntegrationError("Set a public production canonical domain before submitting to IndexNow.")
+
+    url_list = [u.strip() for u in (urls or []) if u and u.strip()]
+    if not url_list:
+        url_list = [e["url"] for e in cms_seo.get_sitemap_entries(conn) if e.get("url")]
+    if not url_list:
+        raise IntegrationError("No public URLs available to submit.")
+
+    payload = {
+        "host": host,
+        "key": key,
+        "keyLocation": f"{base}/indexnow-key.txt",
+        "urlList": url_list[:10000],
+    }
+    try:
+        res = requests.post(
+            "https://api.indexnow.org/indexnow",
+            json=payload,
+            headers={"Content-Type": "application/json; charset=utf-8"},
+            timeout=15,
+        )
+    except requests.RequestException as e:
+        raise IntegrationError(f"IndexNow request failed: {e}") from e
+
+    if res.status_code not in (200, 202):
+        raise IntegrationError(f"IndexNow returned HTTP {res.status_code}: {(res.text or '')[:180]}")
+    return {"ok": True, "status_code": res.status_code, "submitted_count": len(payload["urlList"]), "key_location": payload["keyLocation"]}

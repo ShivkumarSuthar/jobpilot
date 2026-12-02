@@ -3,10 +3,9 @@ import Link from "next/link";
 
 const PRODUCT_LINKS: [string, string][] = [
   ["/", "Home"],
-  ["/#how", "How it works"],
-  ["/#features", "Features"],
-  ["/#extension", "Chrome extension"],
-  ["/#pricing", "Pricing"],
+  ["/features", "Features"],
+  ["/chrome-extension", "Chrome extension"],
+  ["/pricing", "Pricing"],
   ["/blog", "Blog & Hiring News"],
   ["/resume-builder", "Free resume builder"],
   ["/resume-score", "Free resume score"],
@@ -15,6 +14,7 @@ const PRODUCT_LINKS: [string, string][] = [
 const ACCOUNT_LINKS: [string, string][] = [
   ["/signup", "Sign up"],
   ["/login", "Log in"],
+  ["/about", "About"],
   ["/contact", "Contact"],
 ];
 

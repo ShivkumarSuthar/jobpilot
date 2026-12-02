@@ -35,6 +35,7 @@ RESERVED_PREFIXES = (
     "/apple-icon",
     "/opengraph-image",
     "/llms.txt",
+    "/indexnow-key.txt",
     "/welcome",
     "/_next",
 )
@@ -79,6 +80,7 @@ DEFAULT_SEO_GLOBAL: dict[str, Any] = {
     "org_social_urls": [],
     "google_verification": "",
     "bing_verification": "",
+    "indexnow_key": "",
     "ga4_measurement_id": "",
     "ga4_property_id": "",
     "gtm_container_id": "",
@@ -239,6 +241,66 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
             "updates across India."
         ),
         "focus_keyword": "career blog India hiring news",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "features",
+        "slug": "/features",
+        "title": "Features",
+        "excerpt": "Daily ranked job matches, honest resume tailoring, Chrome extension form autofill, recruiter finder, and application tracker.",
+        "seo_title": "Features · AI Job Matching, Tailored Resumes & Form Autofill | ApplyAlter",
+        "meta_description": (
+            "Explore ApplyAlter features: daily job matches in India, honest resume tailoring, Chrome extension form "
+            "autofill, recruiter search, and follow-up tracking."
+        ),
+        "focus_keyword": "AI job application assistant features",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "SoftwareApplication",
+    },
+    {
+        "builtin_key": "pricing",
+        "slug": "/pricing",
+        "title": "Pricing",
+        "excerpt": "Start free with welcome coins and buy one-time UPI or card coin packs only when needed. No subscription.",
+        "seo_title": "Pricing · Pay-As-You-Use Coin Packs (No Subscription) | ApplyAlter",
+        "meta_description": (
+            "Start free with welcome coins. Job search, tracker, and profile form autofill are free. Buy one-time "
+            "coin packs via UPI, card, or netbanking."
+        ),
+        "focus_keyword": "ApplyAlter pricing",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "chrome-extension",
+        "slug": "/chrome-extension",
+        "title": "ApplyAlter Chrome Extension",
+        "excerpt": "Side-panel Chrome extension for saving jobs and filling application forms on LinkedIn, Naukri, Indeed, Greenhouse, and Workday.",
+        "seo_title": "ApplyAlter Chrome Extension · Job Saver & Form Autofill",
+        "meta_description": (
+            "Save jobs from LinkedIn, Naukri, Indeed, and career pages, check match scores, and fill multi-step "
+            "application forms from your Chrome side panel."
+        ),
+        "focus_keyword": "ApplyAlter Chrome extension",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "SoftwareApplication",
+    },
+    {
+        "builtin_key": "about",
+        "slug": "/about",
+        "title": "About ApplyAlter",
+        "excerpt": "Why ApplyAlter was built for job seekers in India, our honest AI principles, and operator contact details.",
+        "seo_title": "About ApplyAlter · Built for Job Seekers in India",
+        "meta_description": (
+            "Learn how ApplyAlter helps Indian job seekers match roles, tailor resumes honestly without fake claims, "
+            "and reach recruiters."
+        ),
+        "focus_keyword": "about ApplyAlter",
         "robots_index": 1,
         "robots_follow": 1,
         "schema_type": "WebPage",
@@ -550,6 +612,11 @@ def save_global_seo(conn, patch: dict[str, Any]) -> dict[str, Any]:
             if "<" in v or ">" in v:
                 raise ValueError("Enter only the verification token value, not the HTML <meta> tag.")
             next_cfg[vk] = v
+    if "indexnow_key" in patch:
+        ink = str(patch["indexnow_key"] or "").strip()
+        if ink and not re.fullmatch(r"[a-zA-Z0-9-]{8,128}", ink):
+            raise ValueError("IndexNow key must be 8-128 characters using letters, digits, or hyphens.")
+        next_cfg["indexnow_key"] = ink
     if "ga4_measurement_id" in patch:
         ga = str(patch["ga4_measurement_id"] or "").strip().upper()
         if ga and not re.fullmatch(r"G-[A-Z0-9]{4,20}", ga):
@@ -1362,8 +1429,8 @@ def get_sitemap_entries(conn) -> list[dict[str, Any]]:
             continue
         seen_urls.add(url)
         bkey = d.get("builtin_key")
-        prio = 1.0 if bkey == "home" else (0.9 if bkey in ("builder", "score", "blog") else (0.8 if bkey is None or bkey == "signup" else 0.4))
-        freq = "daily" if bkey == "blog" else ("weekly" if bkey == "home" else ("monthly" if bkey in ("builder", "score", None) else "yearly"))
+        prio = 1.0 if bkey == "home" else (0.9 if bkey in ("builder", "score", "blog", "features", "pricing", "chrome-extension") else (0.8 if bkey is None or bkey in ("signup", "about") else 0.4))
+        freq = "daily" if bkey == "blog" else ("weekly" if bkey == "home" else ("monthly" if bkey in ("builder", "score", "features", "pricing", "chrome-extension", "about", None) else "yearly"))
         entries.append({
             "url": url,
             "lastModified": d.get("updated_at") or _now(),
@@ -1407,7 +1474,7 @@ def get_robots_config(conn) -> dict[str, Any]:
     return {
         "base_url": base,
         "sitemap_url": f"{base}/sitemap.xml" if global_seo.get("sitemap_enabled", True) else None,
-        "allow": ["/", "/blog", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/signup"],
+        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/blog", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/signup"],
         "disallow": list(PROTECTED_ROBOTS_DISALLOW),
         "custom_rules": global_seo.get("robots_custom_rules") or "",
     }
@@ -1443,6 +1510,7 @@ def get_public_bootstrap(conn) -> dict[str, Any]:
         "default_follow": global_seo["default_follow"],
         "google_verification": global_seo["google_verification"],
         "bing_verification": global_seo["bing_verification"],
+        "indexnow_key": global_seo.get("indexnow_key", ""),
         "ga4_measurement_id": global_seo["ga4_measurement_id"],
         "gtm_container_id": global_seo["gtm_container_id"],
         "clarity_project_id": global_seo["clarity_project_id"],

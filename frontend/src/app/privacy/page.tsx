@@ -13,7 +13,7 @@ export async function generateMetadata(): Promise<Metadata> {
    change what is stored, read, or who it is sent to, update this page too, and the Chrome Web Store listing. */
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="30 November 2026">
+    <LegalPage title="Privacy Policy" updated="2 December 2026">
       <p>
         ApplyAlter is run by <Operator />. This page explains what we store about you, what the ApplyAlter Chrome
         extension reads and does, who else receives your data, how long we keep it, and how you can see, correct or
@@ -101,12 +101,19 @@ export default function PrivacyPage() {
           sure the sign-in is yours.
         </li>
         <li>
-          <b>Browser storage</b> (stays on your device, not sent to us): your light/dark theme, which account this
-          browser is using (so two people on one computer never see each other&apos;s data), your job-list view,
-          today&apos;s ticks on the Guide and Job portals pages, and which announcement you closed.
+          <b>Browser storage</b> (stays on your device, not sent to us): your light/dark theme, your cookie-consent
+          choice (<code>applyalter_cookie_consent</code>), which account this browser is using (so two people on one
+          computer never see each other&apos;s data), your job-list view, today&apos;s ticks on the Guide and Job
+          portals pages, and which announcement you closed.
+        </li>
+        <li>
+          <b>Optional website analytics (only with your consent):</b> if analytics are enabled and you choose{" "}
+          <b>Accept All</b> on the cookie banner, we load Google Analytics 4 (with IP anonymization enabled), Google
+          Tag Manager and Microsoft Clarity to measure page traffic, feature usage and usability issues (such as
+          broken buttons or layout problems). Choosing <b>Decline Optional</b> keeps Clarity disabled and analytics
+          storage denied. We do not use advertising cookies or sell analytics data.
         </li>
       </List>
-      <p>No advertising or tracking cookies, and no analytics tools.</p>
 
       <H>Chrome extension</H>
       <p>
@@ -195,6 +202,12 @@ export default function PrivacyPage() {
         </li>
         <li>
           <b>Hosting:</b> the companies that run our servers, database and backups store the data for us.
+        </li>
+        <li>
+          <b>Website analytics (if enabled and consented to):</b> Google Analytics 4 / Google Tag Manager (Google) and
+          Microsoft Clarity (Microsoft) receive standard page-view and interaction data (page address, device and
+          browser type, and aggregated session behavior) only when you accept optional cookies. Passwords, tokens and
+          your resume contents are not sent to analytics tools.
         </li>
       </List>
       <p>

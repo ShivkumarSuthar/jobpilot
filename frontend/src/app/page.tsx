@@ -29,7 +29,7 @@ import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
 import { fetchPublicBlogPage, buildRouteMetadata } from "@/lib/seo";
-import { duration } from "@/lib/coinValidity";
+import { loadLandingConfig } from "@/lib/landingConfig";
 
 /* Public home page for logged-out visitors. Every claim here must match what the product actually does:
    no promised interview numbers, no invented testimonials or user counts, no "all jobs from everywhere".
@@ -81,83 +81,7 @@ const SMALL_FEATURES: { icon: ReactNode; title: string; body: string; badge?: st
   { icon: <Puzzle className="h-5 w-5" />, title: "Save from any site", body: "Found a job on Naukri, LinkedIn or a career page? Save it with the Chrome extension in one click, or paste the link." },
 ];
 
-type PlanCard = { name: string; price: string; per: string; tag: string; points: string[]; cta: string; featured?: boolean };
-type ApiPricing = {
-  packs: { code: string; name: string; price_inr: number; coins: number }[];
-  rates: Record<string, number>;
-  signup_coins: number;
-  signup_days: number;
-  purchase_days: number;
-};
-
-// What the pricing section shows if the backend can't be reached (the defaults in backend/agent/coins.py).
-const FALLBACK: ApiPricing = {
-  packs: [
-    { code: "c99", name: "Starter", price_inr: 99, coins: 450 },
-    { code: "c199", name: "Popular", price_inr: 199, coins: 1000 },
-    { code: "c499", name: "Pro", price_inr: 499, coins: 2700 },
-  ],
-  rates: { score: 1, email: 1, linkedin_note: 1, form_answer: 1, cover_letter: 2, resume: 3, interview_prep: 3, people: 3, mock_interview: 8 },
-  signup_coins: 100,
-  signup_days: 0,
-  purchase_days: 0,
-};
-const TAGS: Record<string, string> = { c99: "Try it out", c199: "A focused job search", c499: "Applying every day" };
-
-/** Coin packs, prices and public flags as the admin set them (Admin), cached briefly. */
-async function loadLandingConfig(): Promise<{ plans: PlanCard[]; interviewPrepEnabled: boolean }> {
-  let b = FALLBACK;
-  let interviewPrepEnabled = false;
-  try {
-    const r = await fetch(`${process.env.BACKEND_URL ?? "http://localhost:8000"}/api/public/legal`, { next: { revalidate: 60 } });
-    const data = r.ok ? await r.json() : null;
-    interviewPrepEnabled = Boolean(data?.interview_prep_enabled);
-    const got = data?.billing as Partial<ApiPricing> | undefined;
-    // An older backend (plans, no coin rates) or a partial answer: keep the defaults rather than break the page.
-    if (got && Array.isArray(got.packs) && got.packs.length && got.rates && typeof got.rates === "object")
-      b = { ...FALLBACK, ...got } as ApiPricing;
-  } catch {
-    /* backend down: show the defaults */
-  }
-  const r = b.rates;
-  const perApp = (r.score ?? 1) + (r.resume ?? 3) + (r.cover_letter ?? 2) + (r.email ?? 1);
-  // Older backends don't send the validity: treat it as "never expire" (0), like the defaults.
-  const freeDays = Number(b.signup_days) || 0;
-  const paidDays = Number(b.purchase_days) || 0;
-  const plans: PlanCard[] = [
-    {
-      name: "Free",
-      price: "₹0",
-      per: "to start",
-      tag: "Try everything",
-      points: [
-        `${b.signup_coins} free coins when you sign up (about ${Math.floor(b.signup_coins / perApp)} full applications)${freeDays > 0 ? `, valid ${duration(freeDays)}` : ""}`,
-        "Every matching job, the tracker and follow-ups",
-        "Chrome extension, and forms filled from your profile",
-        "Searches never cost coins",
-      ],
-      cta: "Start free",
-    },
-    ...b.packs.map((p) => ({
-      name: p.name,
-      price: `₹${p.price_inr.toLocaleString("en-IN")}`,
-      per: `${p.coins.toLocaleString("en-IN")} coins`,
-      tag: TAGS[p.code] ?? "",
-      points: [
-        `About ${Math.floor(p.coins / perApp)} full applications`,
-        `Match score ${r.score ?? 1} · tailored resume ${r.resume ?? 3} · cover letter ${r.cover_letter ?? 2} coins`,
-        interviewPrepEnabled
-          ? `Interview prep ${r.interview_prep ?? 3} · recruiter search ${r.people ?? 3} coins`
-          : `Recruiter outreach ${r.email ?? 1} · recruiter search ${r.people ?? 3} coins`,
-        `AI answers on application forms ${r.form_answer ?? 1} coin each`,
-        paidDays > 0 ? `Valid for ${duration(paidDays)}, nothing renews` : "Coins never expire, nothing renews",
-      ],
-      cta: `Get ${p.name}`,
-      featured: p.code === "c199",
-    })),
-  ];
-  return { plans, interviewPrepEnabled };
-}
+// Pricing & config loaded via shared lib/landingConfig.ts helper.
 
 const FAQ: { q: string; a: ReactNode }[] = [
   {

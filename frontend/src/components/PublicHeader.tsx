@@ -21,8 +21,8 @@ type MenuLink = {
 
 const DEFAULT_MAIN_LINKS: MenuLink[] = [
   { href: "/", label: "Home", matchPrefixes: ["/"] },
-  { href: "/#features", label: "Features" },
-  { href: "/#pricing", label: "Pricing" },
+  { href: "/features", label: "Features", matchPrefixes: ["/features"] },
+  { href: "/pricing", label: "Pricing", matchPrefixes: ["/pricing"] },
   { href: "/blog", label: "Blog", matchPrefixes: ["/blog"] },
 ];
 
@@ -42,9 +42,10 @@ const DEFAULT_TOOL_LINKS: MenuLink[] = [
     icon: <FileCheck2 className="h-4 w-4" aria-hidden />,
   },
   {
-    href: "/#extension",
+    href: "/chrome-extension",
     label: "Chrome extension",
     note: "Autofill forms & side panel",
+    matchPrefixes: ["/chrome-extension"],
     icon: <Puzzle className="h-4 w-4" aria-hidden />,
   },
 ];
@@ -52,6 +53,7 @@ const DEFAULT_TOOL_LINKS: MenuLink[] = [
 const DEFAULT_GUIDE_LINKS: MenuLink[] = [
   { href: "/#how", label: "How it works", note: "Setup to morning shortlist" },
   { href: "/#faq", label: "FAQ", note: "Common questions answered" },
+  { href: "/about", label: "About ApplyAlter", note: "Principles & operator info", matchPrefixes: ["/about"] },
 ];
 
 const DEFAULT_LEGAL_LINKS: MenuLink[] = [

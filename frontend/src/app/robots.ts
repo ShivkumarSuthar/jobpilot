@@ -20,7 +20,21 @@ const AI_CRAWLERS = [
   "meta-externalagent",
 ];
 
-const DEFAULT_ALLOW = ["/", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/signup"];
+const DEFAULT_ALLOW = [
+  "/",
+  "/features",
+  "/pricing",
+  "/chrome-extension",
+  "/about",
+  "/blog",
+  "/resume-builder",
+  "/resume-score",
+  "/contact",
+  "/privacy",
+  "/terms",
+  "/refund-policy",
+  "/signup",
+];
 const DEFAULT_DISALLOW = [
   "/api/",
   "/dashboard",

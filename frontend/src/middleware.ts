@@ -5,6 +5,10 @@ const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];
 // Work either way: the landing page (`/`) and email/legal links work whether logged in or not.
 const OPEN_PAGES = [
   "/welcome",
+  "/features",
+  "/pricing",
+  "/chrome-extension",
+  "/about",
   "/reset-password",
   "/verify-email",
   "/unsubscribe",
@@ -27,6 +31,7 @@ const SEO_FILES = [
   "/opengraph-image",
   "/favicon.ico",
   "/llms.txt",
+  "/indexnow-key.txt",
 ];
 
 const APP_PRIVATE_PREFIXES = [
@@ -73,6 +78,18 @@ async function getRedirects(): Promise<RedirectRule[]> {
  */
 export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
+
+  // Canonicalize www -> apex domain (308) so search engines only index the primary host.
+  const host = (req.headers.get("x-forwarded-host") || req.headers.get("host") || req.nextUrl.hostname || "")
+    .split(":")[0]
+    .toLowerCase();
+  if (host.startsWith("www.") && host !== "www.localhost") {
+    const target = req.nextUrl.clone();
+    target.protocol = "https:";
+    target.host = host.slice(4);
+    target.port = "";
+    return NextResponse.redirect(target, { status: 308 });
+  }
 
   if (SEO_FILES.some((p) => pathname === p || pathname.startsWith(p))) return NextResponse.next();
 
