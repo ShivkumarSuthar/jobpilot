@@ -6,6 +6,7 @@ import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
 import { buildRouteMetadata, buildSoftwareApplicationJsonLd } from "@/lib/seo";
+import { CHROME_STORE_URL } from "@/lib/site";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/chrome-extension", {
@@ -14,8 +15,6 @@ export async function generateMetadata(): Promise<Metadata> {
       "Save jobs from LinkedIn, Naukri, Indeed, and company career sites, see your AI match score, and fill multi-step application forms from your profile in the Chrome side panel.",
   });
 }
-
-const CHROME_STORE_URL = process.env.NEXT_PUBLIC_CHROME_STORE_URL ?? "";
 
 const SUPPORTED_FLOWS = [
   {
@@ -42,6 +41,12 @@ const INSTALL_STEPS = [
   "Click Load unpacked, select the extracted folder, pin ApplyAlter from the puzzle icon, and sign in to ApplyAlter in the same browser.",
 ];
 
+const STORE_STEPS = [
+  "Click Add to Chrome to install ApplyAlter directly from the official Chrome Web Store.",
+  "Pin ApplyAlter from your browser's puzzle icon and sign in to your ApplyAlter account in the same browser.",
+  "Open any job post on LinkedIn, Naukri, Indeed, Greenhouse, Lever, or Workday and click the ApplyAlter icon to open the side panel.",
+];
+
 export default function ChromeExtensionPage() {
   return (
     <div className="flex min-h-screen flex-col">
@@ -51,6 +56,7 @@ export default function ChromeExtensionPage() {
           name: "ApplyAlter Chrome Extension",
           path: "/chrome-extension",
           operatingSystem: "Chrome, Edge, Brave",
+          installUrl: CHROME_STORE_URL || undefined,
           description:
             "Manifest V3 Chrome extension side panel for saving jobs and filling multi-step application forms.",
         })}
@@ -83,7 +89,9 @@ export default function ChromeExtensionPage() {
               </Link>
             </div>
             <p className="mt-3 text-xs text-muted">
-              Free to install · uses your ApplyAlter web login cookie · works on Chrome 120+, Edge, and Brave
+              {CHROME_STORE_URL
+                ? "Live on the Chrome Web Store · free to install · uses your ApplyAlter web login · works on Chrome 120+, Edge, and Brave"
+                : "Free to install · uses your ApplyAlter web login cookie · works on Chrome 120+, Edge, and Brave"}
             </p>
           </div>
 
@@ -96,21 +104,21 @@ export default function ChromeExtensionPage() {
             ))}
           </div>
 
-          {!CHROME_STORE_URL && (
-            <div className="mt-10 rounded-2xl border border-border bg-surface p-6 sm:p-7">
-              <h2 className="text-lg font-semibold">Manual install steps (while Web Store listing is under review)</h2>
-              <ol className="mt-4 space-y-3 text-sm leading-relaxed text-muted">
-                {INSTALL_STEPS.map((step, idx) => (
-                  <li key={step} className="flex gap-3">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">
-                      {idx + 1}
-                    </span>
-                    <span>{step}</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
+          <div className="mt-10 rounded-2xl border border-border bg-surface p-6 sm:p-7">
+            <h2 className="text-lg font-semibold">
+              {CHROME_STORE_URL ? "Get started in 3 steps" : "Manual install steps (while Web Store listing is under review)"}
+            </h2>
+            <ol className="mt-4 space-y-3 text-sm leading-relaxed text-muted">
+              {(CHROME_STORE_URL ? STORE_STEPS : INSTALL_STEPS).map((step, idx) => (
+                <li key={step} className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">
+                    {idx + 1}
+                  </span>
+                  <span>{step}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
 
           <div className="mt-10 grid gap-5 md:grid-cols-2">
             <div className="rounded-2xl border border-border bg-surface p-6">

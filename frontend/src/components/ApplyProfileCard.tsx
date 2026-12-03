@@ -5,6 +5,7 @@ import { Check, ClipboardList, Puzzle, RotateCcw, Sparkles } from "lucide-react"
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
+import { CHROME_STORE_URL } from "@/lib/site";
 import type { ApplyProfile, ApplyProfileResponse } from "@/lib/types";
 import { swalConfirm, useToast } from "./Toast";
 import { Button, ErrorBox, Skeleton } from "./ui";
@@ -148,9 +149,20 @@ export function ApplyProfileCard() {
         <Button variant="soft" size="sm" onClick={fillGaps}>
           <Sparkles className="h-3.5 w-3.5" /> Fill empty fields from resume
         </Button>
-        <Link href="/extension/download" className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted hover:text-foreground">
-          <Puzzle className="h-4 w-4" /> Get the extension
-        </Link>
+        {CHROME_STORE_URL ? (
+          <a
+            href={CHROME_STORE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted hover:text-foreground"
+          >
+            <Puzzle className="h-4 w-4" /> Get the Chrome extension
+          </a>
+        ) : (
+          <Link href="/extension/download" className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted hover:text-foreground">
+            <Puzzle className="h-4 w-4" /> Get the extension
+          </Link>
+        )}
       </div>
 
       <div className="space-y-6">

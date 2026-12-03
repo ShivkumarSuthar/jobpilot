@@ -30,6 +30,7 @@ import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
 import { fetchPublicBlogPage, fetchPublicBootstrap, buildRouteMetadata, buildSoftwareApplicationJsonLd } from "@/lib/seo";
+import { CHROME_STORE_URL } from "@/lib/site";
 import { loadLandingConfig } from "@/lib/landingConfig";
 
 /* Public home page for logged-out visitors. Every claim here must match what the product actually does:
@@ -283,9 +284,8 @@ function ProductPreview() {
   );
 }
 
-/* Set NEXT_PUBLIC_CHROME_STORE_URL once the extension is live on the Chrome Web Store; until then visitors
-   download a zip (already pointing at this site, see app/extension/download) and load it in Developer mode. */
-const CHROME_STORE_URL = process.env.NEXT_PUBLIC_CHROME_STORE_URL ?? "";
+/* Use NEXT_PUBLIC_CHROME_STORE_URL / SITE default once published on the Chrome Web Store; falls back to
+   direct zip download (app/extension/download) only when CHROME_STORE_URL is explicitly cleared. */
 
 const INSTALL_STEPS: ReactNode[] = [
   <>Download the zip and unzip it (right-click, <b className="font-semibold text-foreground">Extract All</b>). You get a <b className="font-semibold text-foreground">applyalter-extension</b> folder with <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[12px] text-foreground">manifest.json</code> inside.</>,
@@ -296,11 +296,16 @@ const INSTALL_STEPS: ReactNode[] = [
 function ExtensionInstall() {
   if (CHROME_STORE_URL) {
     return (
-      <div className="mt-8 flex flex-wrap items-center gap-3">
-        <a href={CHROME_STORE_URL} target="_blank" rel="noopener" className={buttonClass("primary", "lg")}>
-          <Puzzle className="h-4 w-4" /> Add to Chrome
-        </a>
-        <span className="text-sm text-muted">Free · works in Chrome, Edge and Brave</span>
+      <div className="mt-8 space-y-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "lg")}>
+            <Puzzle className="h-4 w-4" aria-hidden /> Add to Chrome
+          </a>
+          <Link href="/chrome-extension" className={buttonClass("secondary", "lg")}>
+            See permissions &amp; details
+          </Link>
+        </div>
+        <p className="text-sm text-muted">Free on the Chrome Web Store · works on Chrome, Edge, and Brave</p>
       </div>
     );
   }

@@ -23,3 +23,9 @@ export const SITE = {
 
 /** Public address of the site. Set NEXT_PUBLIC_SITE_URL in the frontend environment for the live domain. */
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/+$/, "");
+
+/** Official Chrome Web Store listing URL (overrideable via NEXT_PUBLIC_CHROME_STORE_URL). */
+export const CHROME_STORE_URL = (
+  process.env.NEXT_PUBLIC_CHROME_STORE_URL ||
+  "https://chromewebstore.google.com/detail/applyalter-job-applicatio/lgfkijbljdmajelfafnemcppihnonhfm"
+).trim();

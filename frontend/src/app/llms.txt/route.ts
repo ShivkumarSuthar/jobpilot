@@ -1,5 +1,5 @@
 import { fetchPublicBootstrap } from "@/lib/seo";
-import { SITE, SITE_URL } from "@/lib/site";
+import { CHROME_STORE_URL, SITE, SITE_URL } from "@/lib/site";
 
 /* /llms.txt: a short, plain description of ApplyAlter for AI assistants and AI search (the llms.txt convention),
    so they describe it correctly and link the right pages. Reads live base URL & billing config from backend. */
@@ -112,7 +112,7 @@ ${interviewLine}- Tracks every application (Saved, Applied, Interview, Offer) wi
 - [AI resume tailoring](${baseUrl}/ai-resume-tailoring): honest per-job resume rewriting and ATS PDF export
 - [Job application tracker](${baseUrl}/job-application-tracker): pipeline stages, follow-up reminders and reply analytics
 - [Pricing](${baseUrl}/pricing): coin packs, per-action rates and refund rules
-- [Chrome extension](${baseUrl}/chrome-extension): side panel job saver & form autofill
+- [Chrome extension](${baseUrl}/chrome-extension): side panel job saver & form autofill${CHROME_STORE_URL ? ` ([Chrome Web Store](${CHROME_STORE_URL}))` : ""}
 - [Free ATS resume builder](${baseUrl}/resume-builder): build an ATS-friendly resume with live A4 preview, no login required
 - [Free resume score](${baseUrl}/resume-score): check a resume against real job posts, no account needed
 - [Career blog & hiring news](${baseUrl}/blog): ATS resume tips, job search guides, and hiring updates

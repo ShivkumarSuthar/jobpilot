@@ -164,6 +164,7 @@ export function buildSoftwareApplicationJsonLd(opts?: {
   path?: string;
   baseUrl?: string;
   operatingSystem?: string;
+  installUrl?: string;
 }): Record<string, unknown> {
   const base = (opts?.baseUrl || SITE_URL).replace(/\/+$/, "");
   const path = opts?.path ?? "/";
@@ -175,6 +176,7 @@ export function buildSoftwareApplicationJsonLd(opts?: {
     applicationCategory: "BusinessApplication",
     operatingSystem: opts?.operatingSystem || "Web, Chrome",
     url,
+    ...(opts?.installUrl ? { installUrl: opts.installUrl } : {}),
     description: opts?.description || SITE.description,
     offers: {
       "@type": "Offer",

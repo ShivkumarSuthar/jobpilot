@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { buttonClass, Card, PageHeader, SectionTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { todayKey } from "@/lib/freshness";
+import { CHROME_STORE_URL } from "@/lib/site";
 import type { ApplyProfileResponse, Stats } from "@/lib/types";
 
 /* Daily guide: today's plan as a checklist (ticks reset every day, kept in this browser), the mistakes most job
@@ -174,9 +175,15 @@ export default function GuidePage() {
             <Link href="/settings#apply" className={buttonClass("primary", "sm")}>
               <ClipboardList className="h-3.5 w-3.5" /> {applyProfile?.saved ? "Complete Apply profile" : "Set up Apply profile"}
             </Link>
-            <a href="/extension/download" download className={buttonClass("secondary", "sm")}>
-              <Puzzle className="h-3.5 w-3.5" /> Get the extension
-            </a>
+            {CHROME_STORE_URL ? (
+              <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "sm")}>
+                <Puzzle className="h-3.5 w-3.5" /> Add Chrome extension
+              </a>
+            ) : (
+              <a href="/extension/download" download className={buttonClass("secondary", "sm")}>
+                <Puzzle className="h-3.5 w-3.5" /> Get the extension
+              </a>
+            )}
           </div>
         </Card>
       )}
