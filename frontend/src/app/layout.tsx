@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono, Roboto } from "next/font/google";
+import localFont from "next/font/local";
 import { AnalyticsScripts } from "@/components/AnalyticsScripts";
 import { Suspense } from "react";
 import { CookieConsent } from "@/components/CookieConsent";
@@ -9,18 +9,22 @@ import { fetchPublicBootstrap, serializeJsonLd } from "@/lib/seo";
 import { SITE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
-const roboto = Roboto({
+const roboto = localFont({
+  src: "./fonts/roboto-latin.woff2",
   variable: "--font-sans-loaded",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: "100 900",
+  style: "normal",
   display: "swap",
+  fallback: ["ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
 });
 
-const jetBrainsMono = JetBrains_Mono({
+const jetBrainsMono = localFont({
+  src: "./fonts/jetbrains-mono-latin.woff2",
   variable: "--font-mono-loaded",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  weight: "100 800",
+  style: "normal",
   display: "swap",
+  fallback: ["ui-monospace", "monospace"],
 });
 
 export async function generateMetadata(): Promise<Metadata> {
