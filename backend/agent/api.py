@@ -636,7 +636,8 @@ def _emails_on(conn, uid: int) -> bool:
 
 
 CONTACT_TOPICS = {"account": "Account or login", "coins": "Coins and payments", "refund": "Refund",
-                  "extension": "Chrome extension", "privacy": "Privacy or my data", "other": "Something else"}
+                  "extension": "Chrome extension", "privacy": "Privacy or my data",
+                  "careers": "Careers / role application", "other": "Something else"}
 # A contact message costs a Brevo email and lands in the support inbox: 3 per visitor per hour, 100 a day in all.
 CONTACT_LIMITER = LoginLimiter(window=3600, max_fails=3, message="You've sent a few messages already. "
                                                                   "Please wait an hour, or email us directly.")

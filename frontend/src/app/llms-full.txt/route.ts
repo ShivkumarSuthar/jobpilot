@@ -121,6 +121,7 @@ Chrome Web Store: ${CHROME_STORE_URL || `${baseUrl}/chrome-extension`}
 - [Job search guides](${baseUrl}/guides)
 - [Blog](${baseUrl}/blog)
 - [About](${baseUrl}/about)
+- [Careers](${baseUrl}/careers)
 - [Security](${baseUrl}/security)
 - [System status](${baseUrl}/status)
 - [Contact](${baseUrl}/contact)

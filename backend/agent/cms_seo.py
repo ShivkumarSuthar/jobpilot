@@ -306,6 +306,21 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "schema_type": "WebPage",
     },
     {
+        "builtin_key": "careers",
+        "slug": "/careers",
+        "title": "Careers at ApplyAlter",
+        "excerpt": "Join ApplyAlter — flexible part-time & remote opportunities in growth and marketing.",
+        "seo_title": "Careers at ApplyAlter · Remote & Flexible Roles",
+        "meta_description": (
+            "Explore open roles at ApplyAlter. Currently hiring a part-time, remote Growth & Marketing Associate "
+            "with flexible hours and negotiable compensation."
+        ),
+        "focus_keyword": "ApplyAlter careers",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
         "builtin_key": "ai-resume-job-matching",
         "slug": "/ai-resume-job-matching",
         "title": "AI Resume & Job Matching",
@@ -558,6 +573,7 @@ def ensure_seed(conn) -> None:
             ("main", None, "Features", "", None, "/#features", 2),
             ("main", None, "Pricing", "", None, "/#pricing", 3),
             ("main", None, "Blog", "", page_by_key.get("blog"), "", 4),
+            ("main", None, "Careers", "", page_by_key.get("careers"), "", 5),
             ("tools", None, "Resume builder", "3 ATS templates & live A4 preview", page_by_key.get("builder"), "", 1),
             ("tools", None, "Resume score", "Benchmark against real job posts", page_by_key.get("score"), "", 2),
             ("tools", None, "Chrome extension", "Autofill forms & side panel", None, "/#extension", 3),
@@ -577,6 +593,7 @@ def ensure_seed(conn) -> None:
                 (group, parent_id, label, subtitle, pid, ext, order, 1, 0, now),
             )
         db.set_setting(conn, "cms_blog_nav_seeded", True)
+        db.set_setting(conn, "cms_careers_nav_seeded", True)
     elif not db.get_setting(conn, "cms_blog_nav_seeded"):
         blog_page = conn.execute("SELECT id FROM cms_pages WHERE builtin_key = 'blog'").fetchone()
         if blog_page:
@@ -596,6 +613,25 @@ def ensure_seed(conn) -> None:
                     (blog_page["id"], int(max_order) + 1, now),
                 )
         db.set_setting(conn, "cms_blog_nav_seeded", True)
+    if not db.get_setting(conn, "cms_careers_nav_seeded"):
+        careers_page = conn.execute("SELECT id FROM cms_pages WHERE builtin_key = 'careers'").fetchone()
+        if careers_page:
+            has_careers_nav = conn.execute(
+                "SELECT 1 FROM cms_nav_items WHERE page_id = ? OR external_url = '/careers'",
+                (careers_page["id"],),
+            ).fetchone()
+            if not has_careers_nav:
+                max_order = conn.execute(
+                    "SELECT COALESCE(MAX(sort_order), 4) FROM cms_nav_items WHERE menu_group = 'main'"
+                ).fetchone()[0]
+                conn.execute(
+                    """INSERT INTO cms_nav_items (
+                           menu_group, parent_id, label, subtitle, page_id, external_url,
+                           sort_order, visible, open_in_new_tab, updated_at
+                       ) VALUES ('main', NULL, 'Careers', '', ?, '', ?, 1, 0, ?)""",
+                    (careers_page["id"], int(max_order) + 1, now),
+                )
+        db.set_setting(conn, "cms_careers_nav_seeded", True)
     conn.commit()
 
 
@@ -1561,7 +1597,7 @@ def get_robots_config(conn) -> dict[str, Any]:
     return {
         "base_url": base,
         "sitemap_url": f"{base}/sitemap.xml" if global_seo.get("sitemap_enabled", True) else None,
-        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/blog", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/signup"],
+        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/careers", "/blog", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/signup"],
         "disallow": list(PROTECTED_ROBOTS_DISALLOW),
         "custom_rules": global_seo.get("robots_custom_rules") or "",
     }

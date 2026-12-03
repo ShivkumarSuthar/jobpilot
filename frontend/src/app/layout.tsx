@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Sans, JetBrains_Mono } from "next/font/google";
+import { JetBrains_Mono, Roboto } from "next/font/google";
 import { AnalyticsScripts } from "@/components/AnalyticsScripts";
 import { Suspense } from "react";
 import { CookieConsent } from "@/components/CookieConsent";
@@ -9,7 +9,7 @@ import { fetchPublicBootstrap, serializeJsonLd } from "@/lib/seo";
 import { SITE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
-const ibmPlexSans = IBM_Plex_Sans({
+const roboto = Roboto({
   variable: "--font-sans-loaded",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
@@ -118,7 +118,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   return (
     <html
       lang={g?.default_language?.split("-")[0] || "en"}
-      className={`${ibmPlexSans.variable} ${jetBrainsMono.variable}`}
+      className={`${roboto.variable} ${jetBrainsMono.variable}`}
     >
       <body>
         <script

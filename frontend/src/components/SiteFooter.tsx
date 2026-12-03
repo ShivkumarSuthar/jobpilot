@@ -16,6 +16,7 @@ const ACCOUNT_LINKS: [string, string][] = [
   ["/signup", "Sign up"],
   ["/login", "Log in"],
   ["/about", "About"],
+  ["/careers", "Careers"],
   ["/contact", "Contact"],
 ];
 

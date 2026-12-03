@@ -119,6 +119,7 @@ ${interviewLine}- Tracks every application (Saved, Applied, Interview, Offer) wi
 - [Career blog & hiring news](${baseUrl}/blog): ATS resume tips, job search guides, and hiring updates
 - [Full AI documentation](${baseUrl}/llms-full.txt): extended structured reference for AI search engines
 - [About](${baseUrl}/about): principles and operator details
+- [Careers](${baseUrl}/careers): open roles and flexible part-time opportunities at ApplyAlter
 - [Security](${baseUrl}/security): encryption, session security, payments and extension boundaries
 - [System status](${baseUrl}/status): live service health status
 - [Sign up](${baseUrl}/signup)

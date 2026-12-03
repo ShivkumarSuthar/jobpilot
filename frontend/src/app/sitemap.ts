@@ -30,6 +30,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: "/resume-builder", priority: 0.9, freq: "monthly" },
     { path: "/resume-score", priority: 0.9, freq: "monthly" },
     { path: "/about", priority: 0.7, freq: "monthly" },
+    { path: "/careers", priority: 0.7, freq: "weekly" },
     { path: "/signup", priority: 0.8, freq: "monthly" },
     { path: "/contact", priority: 0.4, freq: "yearly" },
     { path: "/privacy", priority: 0.3, freq: "yearly" },
