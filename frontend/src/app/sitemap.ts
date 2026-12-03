@@ -20,6 +20,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const pages: { path: string; priority: number; freq: "daily" | "weekly" | "monthly" | "yearly" }[] = [
     { path: "/", priority: 1, freq: "weekly" },
     { path: "/features", priority: 0.9, freq: "monthly" },
+    { path: "/ai-resume-job-matching", priority: 0.9, freq: "monthly" },
+    { path: "/ai-resume-tailoring", priority: 0.9, freq: "monthly" },
+    { path: "/job-application-tracker", priority: 0.9, freq: "monthly" },
     { path: "/pricing", priority: 0.9, freq: "monthly" },
     { path: "/chrome-extension", priority: 0.9, freq: "monthly" },
     { path: "/blog", priority: 0.9, freq: "daily" },
@@ -31,6 +34,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: "/privacy", priority: 0.3, freq: "yearly" },
     { path: "/terms", priority: 0.3, freq: "yearly" },
     { path: "/refund-policy", priority: 0.3, freq: "yearly" },
+    { path: "/security", priority: 0.4, freq: "yearly" },
+    { path: "/status", priority: 0.3, freq: "daily" },
   ];
   return pages.map((p) => ({
     url: `${SITE_URL}${p.path}`,

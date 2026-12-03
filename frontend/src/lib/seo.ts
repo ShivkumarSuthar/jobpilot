@@ -138,6 +138,53 @@ export function serializeJsonLd(data: unknown): string {
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
 
+export function buildBreadcrumbJsonLd(
+  items: { name: string; path: string }[],
+  baseUrl: string = SITE_URL,
+): Record<string, unknown> {
+  const base = (baseUrl || SITE_URL).replace(/\/+$/, "");
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: SITE.name, item: `${base}/` },
+      ...items.map((item, idx) => ({
+        "@type": "ListItem",
+        position: idx + 2,
+        name: item.name,
+        item: item.path.startsWith("http") ? item.path : `${base}${item.path.startsWith("/") ? item.path : `/${item.path}`}`,
+      })),
+    ],
+  };
+}
+
+export function buildSoftwareApplicationJsonLd(opts?: {
+  name?: string;
+  description?: string;
+  path?: string;
+  baseUrl?: string;
+  operatingSystem?: string;
+}): Record<string, unknown> {
+  const base = (opts?.baseUrl || SITE_URL).replace(/\/+$/, "");
+  const path = opts?.path ?? "/";
+  const url = path === "/" ? `${base}/` : `${base}${path}`;
+  return {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: opts?.name || SITE.name,
+    applicationCategory: "BusinessApplication",
+    operatingSystem: opts?.operatingSystem || "Web, Chrome",
+    url,
+    description: opts?.description || SITE.description,
+    offers: {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "INR",
+      description: "Free to start with welcome coins; optional one-time UPI/card coin packs from Rs 99.",
+    },
+  };
+}
+
 export async function fetchPublicBlogPosts(params?: {
   post_type?: string;
   category?: string;

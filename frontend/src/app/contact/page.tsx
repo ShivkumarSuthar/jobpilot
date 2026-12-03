@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ContactForm } from "@/components/ContactForm";
+import { BreadcrumbJsonLd } from "@/components/JsonLd";
 import { Contact, ContactDetails, H, LegalPage, List } from "@/components/LegalPage";
 import { buildRouteMetadata } from "@/lib/seo";
 
@@ -17,7 +18,9 @@ const a = "font-semibold underline";
    self-help links point at real pages; keep them in step when pages move. */
 export default function ContactPage() {
   return (
-    <LegalPage title="Contact us" updated="1 December 2026">
+    <>
+      <BreadcrumbJsonLd items={[{ name: "Contact", path: "/contact" }]} />
+      <LegalPage title="Contact us" updated="1 December 2026">
       <p>
         Questions about your account, coins and payments, refunds, the Chrome extension, privacy or deleting your data:
         write to us at <Contact />. We read every message.
@@ -109,5 +112,6 @@ export default function ContactPage() {
       <H>When we reply</H>
       <p>We answer within 2 working days. Payment problems are handled first.</p>
     </LegalPage>
+    </>
   );
 }

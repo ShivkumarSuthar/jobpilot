@@ -4,6 +4,7 @@ import { Check, ChevronDown, ClipboardCheck, Copy, Sparkles, X } from "lucide-re
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { trackEvent } from "@/lib/analytics";
 import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
 import type { ResumeAiReview, ResumeCheckResult } from "@/lib/types";
@@ -66,6 +67,7 @@ export function ResumeCheck({
       label: "AI resume review",
       doneMessage: "Your AI resume review is ready",
     });
+    trackEvent("activation_resume_check", { source: "resume_review" });
   }
 
   function copyText(t: string, label: string) {

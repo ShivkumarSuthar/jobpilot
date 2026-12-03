@@ -41,7 +41,9 @@ CREATE TABLE IF NOT EXISTS users (
     session_epoch INTEGER NOT NULL DEFAULT 0,     -- bump to log out every session (password reset)
     last_seen_at  TEXT,
     plan_chosen   INTEGER NOT NULL DEFAULT 0,     -- picked Free or bought a plan (asked once, before the app opens)
-    act_as_user   INTEGER NOT NULL DEFAULT 0      -- admin only: use the app as a normal user (coins are charged)
+    act_as_user   INTEGER NOT NULL DEFAULT 0,     -- admin only: use the app as a normal user (coins are charged)
+    totp_secret   TEXT,                           -- Fernet-encrypted RFC 6238 secret
+    totp_enabled  INTEGER NOT NULL DEFAULT 0      -- 1 once verified by the user
 );
 
 CREATE TABLE IF NOT EXISTS user_settings (
@@ -663,7 +665,9 @@ def _migrate(conn) -> None:
                      ("session_epoch", "INTEGER NOT NULL DEFAULT 0"), ("last_seen_at", "TEXT"),
                      ("alert_token", "TEXT"), ("pro_until", "TEXT"),
                      ("plan_chosen", "INTEGER NOT NULL DEFAULT 0"),
-                     ("act_as_user", "INTEGER NOT NULL DEFAULT 0")):
+                     ("act_as_user", "INTEGER NOT NULL DEFAULT 0"),
+                     ("totp_secret", "TEXT"),
+                     ("totp_enabled", "INTEGER NOT NULL DEFAULT 0")):
         if ucols and col not in ucols:
             conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             if col == "email_verified":  # accounts made before verification existed count as verified

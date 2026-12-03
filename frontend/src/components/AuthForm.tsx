@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, setAccount } from "@/lib/api";
+import { trackEvent } from "@/lib/analytics";
 import { Button, ErrorBox } from "./ui";
 import { resetUserCache } from "@/components/Nav";
 import { PublicHeader } from "./PublicHeader";
@@ -29,22 +30,47 @@ export function AuthForm({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isSignup = mode === "signup";
+
+  function finishAuth(userId: number) {
+    setAccount(userId); // other open tabs of a previous account switch at once
+    const next = params.get("next");
+    // Only allow same-site relative paths to prevent open redirects.
+    resetUserCache();
+    router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
+    router.refresh();
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError(null);
     try {
-      const user = isSignup ? await api.signup(name, email, password) : await api.login(email, password);
-      setAccount(user.id); // other open tabs of a previous account switch at once
-      const next = params.get("next");
-      // Only allow same-site relative paths to prevent open redirects.
-      resetUserCache();
-      router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
-      router.refresh();
+      if (mfaToken) {
+        const user = await api.mfaVerify(mfaToken, mfaCode);
+        trackEvent("login", { method: "email_mfa" });
+        finishAuth(user.id);
+        return;
+      }
+      if (isSignup) {
+        const user = await api.signup(name, email, password);
+        trackEvent("sign_up", { method: "email" });
+        finishAuth(user.id);
+        return;
+      }
+      const res = await api.login(email, password);
+      if ("mfa_required" in res) {
+        setMfaToken(res.mfa_token);
+        setMfaCode("");
+        setLoading(false);
+        return;
+      }
+      trackEvent("login", { method: "email" });
+      finishAuth(res.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
       setLoading(false);
@@ -101,51 +127,84 @@ export function AuthForm({
             />
 
               <form onSubmit={submit} className="mt-6 space-y-4">
-                {isSignup && (
-                  <Field label="Full name">
-                    <input required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="Asha Sharma" />
-                  </Field>
-                )}
-                <Field label="Email">
-                  <input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} placeholder="you@example.com" />
-                </Field>
-                <Field
-                  label="Password"
-                  aside={
-                    !isSignup && (
-                      <Link href="/forgot-password" className="text-xs font-medium text-accent hover:underline">
-                        Forgot password?
-                      </Link>
-                    )
-                  }
-                >
-                  <div className="relative">
-                    <input
-                      required
-                      type={show ? "text" : "password"}
-                      autoComplete={isSignup ? "new-password" : "current-password"}
-                      minLength={isSignup ? 8 : undefined}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className={`${inputCls} pr-11`}
-                      placeholder={isSignup ? "At least 8 characters" : "••••••••"}
-                    />
+                {mfaToken ? (
+                  <>
+                    <div className="rounded-xl border border-border bg-surface-2/60 p-3 text-xs text-muted">
+                      Enter the 6-digit code from your authenticator app to finish signing in.
+                    </div>
+                    <Field label="Authenticator code">
+                      <input
+                        required
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={8}
+                        value={mfaCode}
+                        onChange={(e) => setMfaCode(e.target.value)}
+                        className={`${inputCls} font-mono tracking-[0.25em]`}
+                        placeholder="123456"
+                      />
+                    </Field>
+                    <ErrorBox message={error} onDismiss={() => setError(null)} />
+                    <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
+                      Verify &amp; log in
+                    </Button>
                     <button
                       type="button"
-                      onClick={() => setShow((v) => !v)}
-                      className="absolute top-1/2 right-3 -translate-y-1/2 text-muted hover:text-foreground"
-                      aria-label={show ? "Hide password" : "Show password"}
+                      onClick={() => (setMfaToken(null), setMfaCode(""), setError(null))}
+                      className="block w-full text-center text-xs text-muted hover:text-foreground"
                     >
-                      {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      Use a different account
                     </button>
-                  </div>
-                </Field>
+                  </>
+                ) : (
+                  <>
+                    {isSignup && (
+                      <Field label="Full name">
+                        <input required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="Asha Sharma" />
+                      </Field>
+                    )}
+                    <Field label="Email">
+                      <input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} placeholder="you@example.com" />
+                    </Field>
+                    <Field
+                      label="Password"
+                      aside={
+                        !isSignup && (
+                          <Link href="/forgot-password" className="text-xs font-medium text-accent hover:underline">
+                            Forgot password?
+                          </Link>
+                        )
+                      }
+                    >
+                      <div className="relative">
+                        <input
+                          required
+                          type={show ? "text" : "password"}
+                          autoComplete={isSignup ? "new-password" : "current-password"}
+                          minLength={isSignup ? 8 : undefined}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          className={`${inputCls} pr-11`}
+                          placeholder={isSignup ? "At least 8 characters" : "••••••••"}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShow((v) => !v)}
+                          className="absolute top-1/2 right-3 -translate-y-1/2 text-muted hover:text-foreground"
+                          aria-label={show ? "Hide password" : "Show password"}
+                        >
+                          {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </Field>
 
-                <ErrorBox message={error} onDismiss={() => setError(null)} />
+                    <ErrorBox message={error} onDismiss={() => setError(null)} />
 
-                <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
-                  {isSignup ? "Create account" : "Log in"}
-                </Button>
+                    <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
+                      {isSignup ? "Create account" : "Log in"}
+                    </Button>
+                  </>
+                )}
                 {isSignup && (
                   <p className="text-center text-xs leading-relaxed text-muted">
                     By signing up, you agree to our{" "}

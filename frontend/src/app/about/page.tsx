@@ -1,6 +1,7 @@
 import { ArrowRight, Check } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BreadcrumbJsonLd } from "@/components/JsonLd";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
@@ -28,6 +29,7 @@ export default async function AboutPage() {
 
   return (
     <div className="flex min-h-screen flex-col">
+      <BreadcrumbJsonLd items={[{ name: "About", path: "/about" }]} />
       <PublicHeader />
       <main className="flex-1">
         <section className="mx-auto max-w-4xl px-5 pt-12 pb-16 sm:pt-16 sm:pb-20">

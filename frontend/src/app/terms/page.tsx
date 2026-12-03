@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BreadcrumbJsonLd } from "@/components/JsonLd";
 import { Contact, H, LegalPage, List, Operator } from "@/components/LegalPage";
 import { PaidPlanTerms } from "@/components/PaidPlanTerms";
 import { buildRouteMetadata } from "@/lib/seo";
@@ -15,7 +16,9 @@ export async function generateMetadata(): Promise<Metadata> {
    backend (components/PaidPlanTerms), so they always match what is charged. Keep in step with the Privacy Policy. */
 export default function TermsPage() {
   return (
-    <LegalPage title="Terms of Use" updated="30 November 2026">
+    <>
+      <BreadcrumbJsonLd items={[{ name: "Terms of Use", path: "/terms" }]} />
+      <LegalPage title="Terms of Use" updated="30 November 2026">
       <p>
         These terms apply to your use of ApplyAlter (the website and the ApplyAlter Chrome extension), run by{" "}
         <Operator />. By creating an account or using the extension you agree to them. If you don&apos;t agree, please
@@ -185,5 +188,6 @@ export default function TermsPage() {
         These terms are governed by the laws of India. For questions, complaints or grievances, contact <Contact />.
       </p>
     </LegalPage>
+    </>
   );
 }

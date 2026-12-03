@@ -22,6 +22,8 @@ const LEGAL_LINKS: [string, string][] = [
   ["/privacy", "Privacy"],
   ["/terms", "Terms"],
   ["/refund-policy", "Refunds"],
+  ["/security", "Security"],
+  ["/status", "Status"],
 ];
 
 export function SiteFooter({ wide = false }: { wide?: boolean }) {

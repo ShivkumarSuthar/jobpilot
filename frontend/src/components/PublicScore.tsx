@@ -4,6 +4,7 @@ import { ArrowRight, FileUp, Lock } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { trackEvent } from "@/lib/analytics";
 import type { MarketScore } from "@/lib/types";
 import { inputCls } from "./AuthForm";
 import { LiveProgress } from "./LiveProgress";
@@ -37,6 +38,7 @@ export function PublicScore() {
     else form.append("text", text);
     try {
       setResult(await api.publicResumeScore(form));
+      trackEvent("activation_resume_score", { has_file: Boolean(file && !paste) });
       setTimeout(() => document.getElementById("result")?.scrollIntoView({ behavior: "smooth" }), 50);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't score the resume");

@@ -114,3 +114,45 @@ def test_migration_never_promotes_a_stranger_when_admin_email_is_set(tmp_path, m
     _signup(c, "stranger@x.com")
     for _ in range(3):  # every request reconnects (and runs the migration check)
         assert c.get("/api/auth/me").json()["role"] == "user"
+
+
+def test_totp_unit_vectors_and_mfa_flow(tmp_path, monkeypatch):
+    from agent import security
+
+    # RFC 6238 SHA1 test vector: secret="12345678901234567890" (Base32 GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ), t=59 -> 94287082 (8 digits) -> 287082 (6 digits)
+    rfc_secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+    assert security.totp_code(rfc_secret, for_time=59) == "287082"
+    assert security.verify_totp(rfc_secret, "287082", for_time=59)
+    assert not security.verify_totp(rfc_secret, "000000", for_time=59)
+
+    c = _fresh_client(tmp_path, monkeypatch)
+    _signup(c, "boss@x.com")
+    assert c.get("/api/auth/me").json()["mfa_enabled"] is False
+
+    setup = c.post("/api/account/mfa/setup").json()
+    secret = setup["secret"]
+    assert setup["otpauth_url"].startswith("otpauth://totp/")
+
+    # Wrong code fails
+    assert c.post("/api/account/mfa/enable", json={"code": "000000"}).status_code == 400
+    # Valid code enables MFA
+    code = security.totp_code(secret)
+    en = c.post("/api/account/mfa/enable", json={"code": code})
+    assert en.status_code == 200 and en.json()["mfa_enabled"] is True
+
+    c.post("/api/auth/logout")
+    # Login now returns mfa_required instead of setting session cookie
+    r_login = c.post("/api/auth/login", json={"email": "boss@x.com", "password": "password123"})
+    assert r_login.status_code == 200 and r_login.json()["mfa_required"] is True
+    assert c.get("/api/auth/me").status_code == 401
+
+    mfa_token = r_login.json()["mfa_token"]
+    assert c.post("/api/auth/mfa/verify", json={"mfa_token": mfa_token, "code": "000000"}).status_code == 401
+    r_ver = c.post("/api/auth/mfa/verify", json={"mfa_token": mfa_token, "code": security.totp_code(secret)})
+    assert r_ver.status_code == 200 and r_ver.json()["email"] == "boss@x.com"
+    assert c.get("/api/auth/me").status_code == 200
+
+    # Disable MFA requires valid password and code
+    assert c.post("/api/account/mfa/disable", json={"password": "wrong", "code": security.totp_code(secret)}).status_code == 400
+    dis = c.post("/api/account/mfa/disable", json={"password": "password123", "code": security.totp_code(secret)})
+    assert dis.status_code == 200 and dis.json()["mfa_enabled"] is False

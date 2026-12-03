@@ -6,6 +6,9 @@ const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];
 const OPEN_PAGES = [
   "/welcome",
   "/features",
+  "/ai-resume-job-matching",
+  "/ai-resume-tailoring",
+  "/job-application-tracker",
   "/pricing",
   "/chrome-extension",
   "/about",
@@ -14,6 +17,8 @@ const OPEN_PAGES = [
   "/unsubscribe",
   "/privacy",
   "/terms",
+  "/security",
+  "/status",
   "/resume-score",
   "/resume-builder",
   "/blog",
@@ -50,26 +55,45 @@ const APP_PRIVATE_PREFIXES = [
 
 type RedirectRule = { source_path: string; destination_url: string; status_code: 301 | 302 };
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
-let cachedRedirects: RedirectRule[] = [];
+let cachedBootstrap: { redirects: RedirectRule[]; cmsSlugs: Set<string>; loaded: boolean } = {
+  redirects: [],
+  cmsSlugs: new Set(),
+  loaded: false,
+};
 let cacheExpiresAt = 0;
 
-async function getRedirects(): Promise<RedirectRule[]> {
+async function getBootstrap(): Promise<{ redirects: RedirectRule[]; cmsSlugs: Set<string>; loaded: boolean }> {
   const now = Date.now();
-  if (now < cacheExpiresAt) return cachedRedirects;
+  if (now < cacheExpiresAt) return cachedBootstrap;
   try {
     const res = await fetch(`${BACKEND_URL}/api/public/seo/bootstrap`, {
       cache: "no-store",
       signal: AbortSignal.timeout(1000),
     });
     if (res.ok) {
-      const data = (await res.json()) as { redirects?: RedirectRule[] };
-      cachedRedirects = Array.isArray(data.redirects) ? data.redirects : [];
+      const data = (await res.json()) as {
+        redirects?: RedirectRule[];
+        pages?: Array<{ slug: string; status?: string; is_public?: boolean }>;
+      };
+      const slugs = new Set<string>();
+      if (Array.isArray(data.pages)) {
+        for (const p of data.pages) {
+          if (p.slug && p.status === "published" && p.is_public !== false) {
+            slugs.add(p.slug.toLowerCase());
+          }
+        }
+      }
+      cachedBootstrap = {
+        redirects: Array.isArray(data.redirects) ? data.redirects : [],
+        cmsSlugs: slugs,
+        loaded: true,
+      };
       cacheExpiresAt = now + 15_000;
     }
   } catch {
     cacheExpiresAt = now + 5_000;
   }
-  return cachedRedirects;
+  return cachedBootstrap;
 }
 
 /**
@@ -107,9 +131,14 @@ export async function middleware(req: NextRequest) {
     normPath.startsWith("/_next/") ||
     APP_PRIVATE_PREFIXES.some((p) => normPath === p || normPath.startsWith(`${p}/`));
 
+  let bootstrap: { redirects: RedirectRule[]; cmsSlugs: Set<string>; loaded: boolean } = {
+    redirects: [],
+    cmsSlugs: new Set(),
+    loaded: false,
+  };
   if (!isProtectedSystem) {
-    const rules = await getRedirects();
-    const match = rules.find((r) => r.source_path === normPath);
+    bootstrap = await getBootstrap();
+    const match = bootstrap.redirects.find((r) => r.source_path === normPath);
     if (match) {
       const dest = match.destination_url;
       const targetUrl = dest.startsWith("http")
@@ -129,14 +158,17 @@ export async function middleware(req: NextRequest) {
   }
 
   const hasSession = req.cookies.has("session");
-  if (pathname === "/") return NextResponse.next();
-  if (OPEN_PAGES.some((p) => pathname.startsWith(p))) return NextResponse.next();
+  if (pathname === "/" || pathname === "/not-found-page") return NextResponse.next();
+  if (OPEN_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return NextResponse.next();
   const isPublic = AUTH_PAGES.some((p) => pathname.startsWith(p));
   const sessionExpired = req.nextUrl.searchParams.get("expired") === "1";
+  const isPrivateAppRoute = APP_PRIVATE_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+
+  if (!isPublic && !isPrivateAppRoute && bootstrap.loaded && !bootstrap.cmsSlugs.has(normPath)) {
+    return NextResponse.rewrite(new URL("/not-found-page", req.url), { status: 404 });
+  }
 
   if (!hasSession && !isPublic) {
-    // Only require authentication for known private app/admin routes so custom CMS routes or unknown URLs resolve normally (200 or 404).
-    const isPrivateAppRoute = APP_PRIVATE_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
     if (!isPrivateAppRoute) return NextResponse.next();
 
     const url = new URL("/login", req.url);

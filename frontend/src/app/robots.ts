@@ -23,6 +23,9 @@ const AI_CRAWLERS = [
 const DEFAULT_ALLOW = [
   "/",
   "/features",
+  "/ai-resume-job-matching",
+  "/ai-resume-tailoring",
+  "/job-application-tracker",
   "/pricing",
   "/chrome-extension",
   "/about",
@@ -33,6 +36,8 @@ const DEFAULT_ALLOW = [
   "/privacy",
   "/terms",
   "/refund-policy",
+  "/security",
+  "/status",
   "/signup",
 ];
 const DEFAULT_DISALLOW = [
@@ -52,6 +57,7 @@ const DEFAULT_DISALLOW = [
   "/verify-email",
   "/forgot-password",
   "/extension/",
+  "/not-found-page",
 ];
 
 function parseCustomDisallows(raw: string): { allow: string[]; disallow: string[] } {

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BreadcrumbJsonLd } from "@/components/JsonLd";
 import { PublicHeader } from "@/components/PublicHeader";
 import { PublicScore } from "@/components/PublicScore";
 import { SiteFooter } from "@/components/SiteFooter";
@@ -15,6 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function ResumeScorePage() {
   return (
     <div className="flex min-h-screen flex-col">
+      <BreadcrumbJsonLd items={[{ name: "Free Resume Score", path: "/resume-score" }]} />
       <PublicHeader active="score" />
       <main className="mx-auto w-full max-w-6xl flex-1 px-5 pt-10 pb-20">
         <div className="mx-auto max-w-2xl pb-8 text-center">

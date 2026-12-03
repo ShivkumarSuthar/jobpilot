@@ -14,9 +14,7 @@ export async function generateMetadata({
   const { slug } = await params;
   const path = "/" + slug.join("/");
   const data = await fetchPublicCmsPage(path);
-  if (!data) {
-    return { title: "Page not found", robots: { index: false, follow: false } };
-  }
+  if (!data) notFound();
   return buildRouteMetadata(path, {
     title: data.page.effective_seo.title,
     description: data.page.effective_seo.description,

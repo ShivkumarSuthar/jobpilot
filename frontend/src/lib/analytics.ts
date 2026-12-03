@@ -46,12 +46,47 @@ export function setStoredConsent(status: "granted" | "denied"): void {
 export type AnalyticsEventName =
   | "sign_up"
   | "login"
+  | "begin_checkout"
+  | "purchase"
+  | "ai_referral"
+  | "activation_resume_score"
+  | "activation_resume_check"
   | "enquiry_submit"
   | "contact_click"
   | "whatsapp_click"
   | "booking_action"
   | "page_view"
   | (string & {});
+
+const AI_REFERRER_HOSTS: [string, string][] = [
+  ["chatgpt.com", "chatgpt"],
+  ["chat.openai.com", "chatgpt"],
+  ["perplexity.ai", "perplexity"],
+  ["claude.ai", "claude"],
+  ["gemini.google.com", "gemini"],
+  ["copilot.microsoft.com", "copilot"],
+  ["you.com", "you"],
+  ["phind.com", "phind"],
+  ["andi.search", "andi"],
+];
+
+/** Detect AI search/answer engine referrals once per browser session and dispatch an `ai_referral` event. */
+export function trackAiReferralOnce(): void {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  try {
+    const key = "applyalter:ai_ref_sent";
+    if (sessionStorage.getItem(key)) return;
+    const ref = document.referrer;
+    if (!ref) return;
+    const host = new URL(ref).hostname.toLowerCase();
+    const matched = AI_REFERRER_HOSTS.find(([domain]) => host === domain || host.endsWith(`.${domain}`));
+    if (!matched) return;
+    sessionStorage.setItem(key, matched[1]);
+    trackEvent("ai_referral", { ai_source: matched[1], referrer_host: host, landing_path: window.location.pathname });
+  } catch {
+    /* ignore malformed referrer or storage restriction */
+  }
+}
 
 /**
  * Dispatches custom conversion or interaction events to GA4 and GTM.

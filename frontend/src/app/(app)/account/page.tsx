@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AccountDataCard } from "@/components/AccountDataCard";
+import { MfaCard } from "@/components/MfaCard";
 import { inputCls } from "@/components/AuthForm";
 import { CoinsSection, fmtDay, useCheckout } from "@/components/Coins";
 import { LegalLinks, primeUserCache, resetUserCache } from "@/components/Nav";
@@ -60,6 +61,9 @@ export default function AccountPage() {
             </SafeSection>
             <SafeSection name="Password">
               <PasswordCard onSaved={updated} />
+            </SafeSection>
+            <SafeSection name="Two-factor authentication">
+              <MfaCard user={user} onSaved={updated} />
             </SafeSection>
           </>
         ) : (

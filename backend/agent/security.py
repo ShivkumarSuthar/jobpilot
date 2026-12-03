@@ -12,7 +12,10 @@ import hashlib
 import hmac
 import os
 import secrets
+import struct
+import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
 import bcrypt
 import jwt
@@ -116,3 +119,64 @@ def mask(value: str | None) -> str | None:
     if not value:
         return None
     return f"{value[:7]}…{value[-4:]}" if len(value) > 14 else "••••" + value[-2:]
+
+
+# ------------------------------------------------------------------ TOTP 2FA (RFC 6238)
+def new_totp_secret() -> str:
+    """Return a 160-bit Base32 secret (no padding) for authenticator apps."""
+    return base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+
+
+def _totp_hotp(secret: str, counter: int, digits: int = 6) -> str:
+    clean = secret.strip().upper().replace(" ", "")
+    pad = "=" * ((8 - len(clean) % 8) % 8)
+    key = base64.b32decode(clean + pad, casefold=True)
+    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    code_int = struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF
+    return str(code_int % (10 ** digits)).zfill(digits)
+
+
+def totp_code(secret: str, for_time: int | None = None, step: int = 30, digits: int = 6) -> str:
+    ts = int(time.time() if for_time is None else for_time)
+    return _totp_hotp(secret, ts // step, digits)
+
+
+def verify_totp(secret: str | None, code: str | None, *, window: int = 1, step: int = 30,
+                for_time: int | None = None) -> bool:
+    if not secret or not code:
+        return False
+    clean_code = code.strip().replace(" ", "").replace("-", "")
+    if not clean_code.isdigit() or len(clean_code) != 6:
+        return False
+    ts = int(time.time() if for_time is None else for_time)
+    counter = ts // step
+    try:
+        return any(
+            hmac.compare_digest(_totp_hotp(secret, counter + offset), clean_code)
+            for offset in range(-window, window + 1)
+        )
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def totp_uri(secret: str, email: str, issuer: str = "ApplyAlter") -> str:
+    label = quote(f"{issuer}:{email}", safe=":")
+    return f"otpauth://totp/{label}?secret={secret}&issuer={quote(issuer)}&algorithm=SHA1&digits=6&period=30"
+
+
+def create_mfa_token(user_id: int, epoch: int = 0) -> str:
+    """Short-lived (5 min) pre-auth token used only to complete a TOTP login challenge."""
+    now = datetime.now(timezone.utc)
+    payload = {"sub": str(user_id), "ep": epoch, "purpose": "mfa", "iat": now, "exp": now + timedelta(minutes=5)}
+    return jwt.encode(payload, _derive("mfa"), algorithm=JWT_ALG)
+
+
+def read_mfa_token(token: str) -> tuple[int, int] | None:
+    try:
+        payload = jwt.decode(token, _derive("mfa"), algorithms=[JWT_ALG])
+        if payload.get("purpose") != "mfa":
+            return None
+        return int(payload["sub"]), int(payload.get("ep", 0))
+    except (jwt.PyJWTError, KeyError, ValueError, TypeError):
+        return None

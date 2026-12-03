@@ -2,7 +2,7 @@
 
 import Script from "next/script";
 import { useEffect, useState } from "react";
-import { CONSENT_EVENT, getStoredConsent, type ConsentStatus } from "@/lib/analytics";
+import { CONSENT_EVENT, getStoredConsent, trackAiReferralOnce, type ConsentStatus } from "@/lib/analytics";
 
 interface AnalyticsScriptsProps {
   ga4Id?: string | null;
@@ -34,6 +34,12 @@ export function AnalyticsScripts({
     window.addEventListener(CONSENT_EVENT, onConsentChange);
     return () => window.removeEventListener(CONSENT_EVENT, onConsentChange);
   }, []);
+
+  useEffect(() => {
+    if (!consentRequired || consent === "granted") {
+      trackAiReferralOnce();
+    }
+  }, [consentRequired, consent]);
 
   const cleanGa4 = ga4Id && /^G-[A-Z0-9]{4,20}$/i.test(ga4Id) ? ga4Id : null;
   const cleanGtm = gtmId && /^GTM-[A-Z0-9]{4,15}$/i.test(gtmId) ? gtmId : null;

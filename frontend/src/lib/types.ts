@@ -257,7 +257,10 @@ export interface User {
   /** Admin only: using the user app like a normal user (coins charged). False = admin mode. */
   act_as_user?: boolean;
   interview_prep_enabled?: boolean;
+  mfa_enabled?: boolean;
 }
+
+export type LoginResponse = User | { mfa_required: true; mfa_token: string };
 
 export type AiProvider = "gemini" | "claude";
 

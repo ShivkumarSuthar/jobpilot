@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BreadcrumbJsonLd } from "@/components/JsonLd";
 import { PublicHeader } from "@/components/PublicHeader";
 import { ResumeBuilder } from "@/components/ResumeBuilder";
 import { SiteFooter } from "@/components/SiteFooter";
@@ -15,6 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function PublicResumeBuilderPage() {
   return (
     <div className="flex min-h-screen flex-col">
+      <BreadcrumbJsonLd items={[{ name: "Free ATS Resume Builder", path: "/resume-builder" }]} />
       <PublicHeader active="builder" wide />
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pb-8 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-baseline justify-between gap-2 py-4">

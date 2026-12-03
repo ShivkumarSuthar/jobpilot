@@ -67,6 +67,7 @@ import type {
   PageSpeedAnalysisResult,
   SearchConsoleStatusResult,
   TailoredResume,
+  LoginResponse,
   User,
   WarmResponse,
 } from "./types";
@@ -269,7 +270,9 @@ export const api = {
   signup: (name: string, email: string, password: string) =>
     request<User>("/auth/signup", json("POST", { name, email, password }), { redirectOn401: false }),
   login: (email: string, password: string) =>
-    request<User>("/auth/login", json("POST", { email, password }), { redirectOn401: false }),
+    request<LoginResponse>("/auth/login", json("POST", { email, password }), { redirectOn401: false }),
+  mfaVerify: (mfa_token: string, code: string) =>
+    request<User>("/auth/mfa/verify", json("POST", { mfa_token, code }), { redirectOn401: false }),
   logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }).finally(() => setAccount(null)),
   // "Report this problem" on an error: the admin is told at once; may give bonus coins (backend report_problem)
   reportProblem: (message: string, page: string, note: string) =>
@@ -399,6 +402,10 @@ export const api = {
   sendPasswordCode: () => request<{ ok: boolean; email: string; minutes: number }>("/account/password/code", json("POST", {})),
   changePasswordWithCode: (code: string, new_password: string) =>
     request<User>("/account/password", json("POST", { code, new_password })),
+  mfaSetup: () => request<{ secret: string; otpauth_url: string }>("/account/mfa/setup", { method: "POST" }),
+  mfaEnable: (code: string) => request<User>("/account/mfa/enable", json("POST", { code })),
+  mfaDisable: (password: string, code: string) =>
+    request<User>("/account/mfa/disable", json("POST", { password, code })),
   legalInfo: () =>
     request<{
       operator_name: string;

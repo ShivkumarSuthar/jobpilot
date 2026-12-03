@@ -1,6 +1,7 @@
 import { ArrowRight, Check, Coins, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BreadcrumbJsonLd } from "@/components/JsonLd";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
@@ -45,6 +46,7 @@ export default async function PricingPage() {
 
   return (
     <div className="flex min-h-screen flex-col">
+      <BreadcrumbJsonLd items={[{ name: "Pricing", path: "/pricing" }]} />
       <PublicHeader />
       <main className="flex-1">
         <section className="mx-auto max-w-6xl px-5 pt-12 pb-14 sm:pt-16 sm:pb-20">

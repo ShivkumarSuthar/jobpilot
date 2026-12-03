@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BreadcrumbJsonLd } from "@/components/JsonLd";
 import { Contact, H, LegalPage, List, Operator } from "@/components/LegalPage";
 import { buildRouteMetadata } from "@/lib/seo";
 
@@ -13,7 +14,9 @@ export async function generateMetadata(): Promise<Metadata> {
    change what is stored, read, or who it is sent to, update this page too, and the Chrome Web Store listing. */
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="2 December 2026">
+    <>
+      <BreadcrumbJsonLd items={[{ name: "Privacy Policy", path: "/privacy" }]} />
+      <LegalPage title="Privacy Policy" updated="2 December 2026">
       <p>
         ApplyAlter is run by <Operator />. This page explains what we store about you, what the ApplyAlter Chrome
         extension reads and does, who else receives your data, how long we keep it, and how you can see, correct or
@@ -261,5 +264,6 @@ export default function PrivacyPage() {
         top shows the latest version.
       </p>
     </LegalPage>
+    </>
   );
 }

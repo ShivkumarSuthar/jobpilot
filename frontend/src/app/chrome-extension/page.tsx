@@ -1,10 +1,11 @@
 import { ArrowRight, Check, Download, Lock, Puzzle, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BreadcrumbJsonLd, JsonLd } from "@/components/JsonLd";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
-import { buildRouteMetadata } from "@/lib/seo";
+import { buildRouteMetadata, buildSoftwareApplicationJsonLd } from "@/lib/seo";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/chrome-extension", {
@@ -44,6 +45,16 @@ const INSTALL_STEPS = [
 export default function ChromeExtensionPage() {
   return (
     <div className="flex min-h-screen flex-col">
+      <BreadcrumbJsonLd items={[{ name: "Chrome extension", path: "/chrome-extension" }]} />
+      <JsonLd
+        data={buildSoftwareApplicationJsonLd({
+          name: "ApplyAlter Chrome Extension",
+          path: "/chrome-extension",
+          operatingSystem: "Chrome, Edge, Brave",
+          description:
+            "Manifest V3 Chrome extension side panel for saving jobs and filling multi-step application forms.",
+        })}
+      />
       <PublicHeader />
       <main className="flex-1">
         <section className="mx-auto max-w-6xl px-5 pt-12 pb-14 sm:pt-16 sm:pb-20">

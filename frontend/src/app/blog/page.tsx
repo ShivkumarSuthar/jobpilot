@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { ChevronLeft, ChevronRight, Rss } from "lucide-react";
 import Link from "next/link";
 import { BlogCard } from "@/components/BlogCard";
+import { BreadcrumbJsonLd } from "@/components/JsonLd";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buildRouteMetadata, fetchPublicBlogPage } from "@/lib/seo";
@@ -53,6 +54,7 @@ export default async function BlogIndexPage({
 
   return (
     <div className="flex min-h-screen flex-col">
+      <BreadcrumbJsonLd items={[{ name: "Blog", path: "/blog" }]} />
       <PublicHeader />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-10 sm:py-14">

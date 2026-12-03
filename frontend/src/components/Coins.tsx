@@ -5,6 +5,7 @@ import { Check, Coins as CoinsIcon, History, ListChecks, Plus } from "lucide-rea
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, COINS_EVENT, openBuyCoins } from "@/lib/api";
+import { trackEvent } from "@/lib/analytics";
 import { validity } from "@/lib/coinValidity";
 import type { BillingStatus, CoinKind, CoinMove, CoinPack, CoinSummary } from "@/lib/types";
 import { swalError, useToast } from "./Toast";
@@ -60,6 +61,7 @@ export function useCheckout() {
     try {
       await loadCheckout();
       const order = await api.billingOrder(item);
+      trackEvent("begin_checkout", { item_id: item, currency: order.currency, value: order.amount / 100, coins: order.coins });
       const rzp = new window.Razorpay!({
         key: order.key_id,
         order_id: order.order_id,
@@ -72,6 +74,13 @@ export function useCheckout() {
         handler: async (resp: RazorpayResponse) => {
           try {
             setB(await api.billingVerify(resp));
+            trackEvent("purchase", {
+              transaction_id: resp.razorpay_order_id,
+              currency: order.currency,
+              value: order.amount / 100,
+              item_id: item,
+              coins: order.coins,
+            });
             window.dispatchEvent(new Event(COINS_EVENT));
             toast(`Payment received. ${order.coins.toLocaleString("en-IN")} coins added.`);
           } catch (e) {

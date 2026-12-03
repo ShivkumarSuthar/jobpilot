@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BreadcrumbJsonLd } from "@/components/JsonLd";
 import { LegalPage } from "@/components/LegalPage";
 import { RefundPolicy } from "@/components/RefundPolicy";
 import { buildRouteMetadata } from "@/lib/seo";
@@ -12,8 +13,11 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default function RefundPolicyPage() {
   return (
-    <LegalPage title="Refunds, cancellation and delivery" updated="30 November 2026">
-      <RefundPolicy />
-    </LegalPage>
+    <>
+      <BreadcrumbJsonLd items={[{ name: "Refunds & Cancellation", path: "/refund-policy" }]} />
+      <LegalPage title="Refunds, cancellation and delivery" updated="30 November 2026">
+        <RefundPolicy />
+      </LegalPage>
+    </>
   );
 }

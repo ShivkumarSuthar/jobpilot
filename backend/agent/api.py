@@ -348,6 +348,7 @@ def _me(conn, uid: int) -> dict:
         coins.ensure_signup(conn, uid)  # the welcome coins, once the account may use AI (admins too)
     return {"id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"],
             "email_verified": bool(u["email_verified"]), "next_step": step,
+            "mfa_enabled": bool(u["totp_enabled"]),
             "act_as_user": bool(u["act_as_user"]) if u["role"] == "admin" else False,
             "coins": coins.balance(conn, uid),
             "interview_prep_enabled": bool(platform_settings.settings(conn).get("interview_prep_enabled")),
@@ -411,6 +412,38 @@ def login(body: LoginBody, request: Request, response: Response, conn=Depends(ge
         LIMITER.fail(key)
         IP_LIMITER.fail(f"ip|{ip}")
         raise HTTPException(401, str(e)) from e
+    LIMITER.reset(key)
+    u = db.user_by_id(conn, uid)
+    if u and u["totp_enabled"] and u["totp_secret"]:
+        return {"mfa_required": True, "mfa_token": security.create_mfa_token(uid, u["session_epoch"])}
+    db.touch_user(conn, uid)
+    _set_session(response, conn, uid)
+    return _me(conn, uid)
+
+
+class MfaVerifyBody(BaseModel):
+    mfa_token: str = Field(max_length=1000)
+    code: str = Field(max_length=16)
+
+
+@app.post("/api/auth/mfa/verify")
+def verify_mfa_login(body: MfaVerifyBody, request: Request, response: Response, conn=Depends(get_conn)):
+    ip = _client(request)
+    IP_LIMITER.check(f"ip|{ip}")
+    parsed = security.read_mfa_token(body.mfa_token)
+    if not parsed:
+        raise HTTPException(401, "Your login verification expired. Please log in again.")
+    uid, epoch = parsed
+    key = f"mfa|{uid}|{ip}"
+    LIMITER.check(key)
+    u = db.user_by_id(conn, uid)
+    if not u or u["disabled"] or epoch != u["session_epoch"] or not u["totp_enabled"]:
+        raise HTTPException(401, "Please log in again.")
+    secret = security.decrypt(u["totp_secret"])
+    if not security.verify_totp(secret, body.code):
+        LIMITER.fail(key)
+        IP_LIMITER.fail(f"ip|{ip}")
+        raise HTTPException(401, "Invalid 6-digit authenticator code.")
     LIMITER.reset(key)
     db.touch_user(conn, uid)
     _set_session(response, conn, uid)
@@ -1794,6 +1827,50 @@ def delete_account(body: DeleteAccountBody, request: Request, response: Response
     runs.forget(uid)
     response.delete_cookie(COOKIE, path="/")
     return {"ok": True}
+
+
+class MfaCodeBody(BaseModel):
+    code: str = Field(max_length=16)
+
+
+class MfaDisableBody(BaseModel):
+    password: str = Field(default="", max_length=200)
+    code: str = Field(max_length=16)
+
+
+@app.post("/api/account/mfa/setup")
+def mfa_setup(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    try:
+        secret, otpauth_url = account.setup_mfa(conn, uid)
+    except AccountError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"secret": secret, "otpauth_url": otpauth_url}
+
+
+@app.post("/api/account/mfa/enable")
+def mfa_enable(body: MfaCodeBody, request: Request, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    key = f"mfa-enable|{uid}|{_client(request)}"
+    LIMITER.check(key)
+    try:
+        account.enable_mfa(conn, uid, body.code)
+    except AccountError as e:
+        LIMITER.fail(key)
+        raise HTTPException(400, str(e)) from e
+    LIMITER.reset(key)
+    return _me(conn, uid)
+
+
+@app.post("/api/account/mfa/disable")
+def mfa_disable(body: MfaDisableBody, request: Request, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    key = f"mfa-disable|{uid}|{_client(request)}"
+    LIMITER.check(key)
+    try:
+        account.disable_mfa(conn, uid, body.password, body.code)
+    except AccountError as e:
+        LIMITER.fail(key)
+        raise HTTPException(400, str(e)) from e
+    LIMITER.reset(key)
+    return _me(conn, uid)
 
 
 # ================================================================== stats / settings / resume

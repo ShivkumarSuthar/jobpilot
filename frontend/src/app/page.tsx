@@ -24,11 +24,12 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BlogCard } from "@/components/BlogCard";
+import { JsonLd } from "@/components/JsonLd";
 import type { ReactNode } from "react";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
-import { fetchPublicBlogPage, buildRouteMetadata } from "@/lib/seo";
+import { fetchPublicBlogPage, fetchPublicBootstrap, buildRouteMetadata, buildSoftwareApplicationJsonLd } from "@/lib/seo";
 import { loadLandingConfig } from "@/lib/landingConfig";
 
 /* Public home page for logged-out visitors. Every claim here must match what the product actually does:
@@ -525,13 +526,18 @@ const BIG_FEATURES: { icon: ReactNode; title: string; body: string; visual: Reac
 /* ------------------------------------------------------------------ page */
 
 export default async function WelcomePage() {
-  const [{ plans: PLANS, interviewPrepEnabled }, blog] = await Promise.all([
+  const [{ plans: PLANS, interviewPrepEnabled }, blog, boot] = await Promise.all([
     loadLandingConfig(),
     fetchPublicBlogPage({ perPage: 3 }),
+    fetchPublicBootstrap(),
   ]);
   const latestPosts = blog?.posts ?? [];
+  const homeSchema =
+    boot?.pages.find((p) => p.slug === "/")?.structured_data ||
+    buildSoftwareApplicationJsonLd({ baseUrl: boot?.global.resolved_base_url });
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip">
+      <JsonLd data={homeSchema} />
       <PublicHeader active="home" />
 
       <main className="flex-1">

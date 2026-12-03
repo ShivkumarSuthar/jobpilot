@@ -14,10 +14,20 @@ const nextConfig: NextConfig = {
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   // Hide the floating Next.js dev badge; it overlaps the sidebar.
   devIndicators: false,
+  // Disable streaming metadata so notFound() on dynamic catch-all/blog routes sends true HTTP 404 (not soft-200).
+  htmlLimitedBots: /.*/,
   // Browser calls /api/* on the Next.js server, which forwards to FastAPI.
   // Same origin for the browser -> no CORS issues, backend URL stays server-side.
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${BACKEND_URL}/api/:path*` }];
+  },
+  async redirects() {
+    return [
+      { source: "/privacy-policy", destination: "/privacy", permanent: true },
+      { source: "/terms-of-service", destination: "/terms", permanent: true },
+      { source: "/tos", destination: "/terms", permanent: true },
+      { source: "/refunds", destination: "/refund-policy", permanent: true },
+    ];
   },
   async headers() {
     return [

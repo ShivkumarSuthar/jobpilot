@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { useLegalInfo } from "@/components/LegalPage";
 import { Button, ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
+import { trackEvent } from "@/lib/analytics";
 
 const TOPICS = [
   { id: "account", label: "Account or login" },
@@ -37,6 +38,7 @@ export function ContactForm() {
     setError(null);
     try {
       await api.contact(form);
+      trackEvent("enquiry_submit", { topic: form.topic });
       setSent(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't send your message. Please email us instead.");

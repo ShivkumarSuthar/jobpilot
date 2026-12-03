@@ -108,12 +108,17 @@ ${interviewLine}- Tracks every application (Saved, Applied, Interview, Offer) wi
 ## Pages
 - [Home](${baseUrl}/): overview, workflow, pricing and FAQ
 - [Features](${baseUrl}/features): full feature breakdown
+- [AI resume & job matching](${baseUrl}/ai-resume-job-matching): match scoring, skill gaps and scam/ghost-job checks
+- [AI resume tailoring](${baseUrl}/ai-resume-tailoring): honest per-job resume rewriting and ATS PDF export
+- [Job application tracker](${baseUrl}/job-application-tracker): pipeline stages, follow-up reminders and reply analytics
 - [Pricing](${baseUrl}/pricing): coin packs, per-action rates and refund rules
 - [Chrome extension](${baseUrl}/chrome-extension): side panel job saver & form autofill
 - [Free ATS resume builder](${baseUrl}/resume-builder): build an ATS-friendly resume with live A4 preview, no login required
 - [Free resume score](${baseUrl}/resume-score): check a resume against real job posts, no account needed
 - [Career blog & hiring news](${baseUrl}/blog): ATS resume tips, job search guides, and hiring updates
 - [About](${baseUrl}/about): principles and operator details
+- [Security](${baseUrl}/security): encryption, session security, payments and extension boundaries
+- [System status](${baseUrl}/status): live service health status
 - [Sign up](${baseUrl}/signup)
 - [Privacy policy](${baseUrl}/privacy)
 - [Terms of use](${baseUrl}/terms)

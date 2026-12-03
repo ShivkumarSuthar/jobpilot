@@ -53,9 +53,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const data = await fetchPublicBlogPost(slug);
-  if (!data) {
-    return { title: "Article not found", robots: { index: false, follow: false } };
-  }
+  if (!data) notFound();
   const { post, global: g } = data;
   const eff = post.effective_seo;
   return {

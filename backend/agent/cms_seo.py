@@ -305,6 +305,78 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "robots_follow": 1,
         "schema_type": "WebPage",
     },
+    {
+        "builtin_key": "ai-resume-job-matching",
+        "slug": "/ai-resume-job-matching",
+        "title": "AI Resume & Job Matching",
+        "excerpt": "See how well your resume matches each job description with skill gaps and scam/ghost-job warnings.",
+        "seo_title": "AI Resume & Job Description Matching | ApplyAlter",
+        "meta_description": (
+            "Compare your resume against job descriptions with a 0-100 AI match score, matched vs missing skills, "
+            "and scam or ghost-job warnings."
+        ),
+        "focus_keyword": "AI resume job matching",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "ai-resume-tailoring",
+        "slug": "/ai-resume-tailoring",
+        "title": "AI Resume Tailoring",
+        "excerpt": "Tailor your resume and cover letter to each role using strictly facts already in your resume.",
+        "seo_title": "AI Resume Tailoring · Honest ATS Resumes Per Job | ApplyAlter",
+        "meta_description": (
+            "Tailor your resume and cover letter around each job description without inventing experience. Edit every "
+            "line and export an ATS-ready A4 PDF."
+        ),
+        "focus_keyword": "AI resume tailoring",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "job-application-tracker",
+        "slug": "/job-application-tracker",
+        "title": "Job Application Tracker",
+        "excerpt": "Track applications from Saved to Applied, Interview, and Offer with follow-up reminders and funnel stats.",
+        "seo_title": "Job Application Tracker & Follow-Up Reminders | ApplyAlter",
+        "meta_description": (
+            "Track every job application across stages with automatic follow-up reminders and personal reply-rate "
+            "analytics. Free to use."
+        ),
+        "focus_keyword": "job application tracker",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "security",
+        "slug": "/security",
+        "title": "Security & Data Protection",
+        "excerpt": "How ApplyAlter secures accounts, resumes, encryption, Razorpay payments, and the Chrome extension.",
+        "seo_title": "Security & Data Protection | ApplyAlter",
+        "meta_description": (
+            "Learn how ApplyAlter protects accounts, resumes, API keys, Razorpay payments, and Chrome extension "
+            "permissions."
+        ),
+        "focus_keyword": "ApplyAlter security",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "status",
+        "slug": "/status",
+        "title": "System Status",
+        "excerpt": "Live operational status for ApplyAlter web app, API, database, email, and checkout services.",
+        "seo_title": "System Status | ApplyAlter",
+        "meta_description": "Check the live operational status of ApplyAlter web, API, database, and email services.",
+        "focus_keyword": "ApplyAlter status",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
 ]
 
 _CACHE_LOCK = threading.Lock()

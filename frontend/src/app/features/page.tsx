@@ -14,11 +14,12 @@ import {
 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BreadcrumbJsonLd, JsonLd } from "@/components/JsonLd";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
 import { loadLandingConfig } from "@/lib/landingConfig";
-import { buildRouteMetadata } from "@/lib/seo";
+import { buildRouteMetadata, buildSoftwareApplicationJsonLd } from "@/lib/seo";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/features", {
@@ -113,6 +114,14 @@ export default async function FeaturesPage() {
 
   return (
     <div className="flex min-h-screen flex-col">
+      <BreadcrumbJsonLd items={[{ name: "Features", path: "/features" }]} />
+      <JsonLd
+        data={buildSoftwareApplicationJsonLd({
+          path: "/features",
+          description:
+            "Daily ranked job matches in India, honest AI resume tailoring, Chrome extension form autofill, recruiter search, and application tracking.",
+        })}
+      />
       <PublicHeader />
       <main className="flex-1">
         <section className="mx-auto max-w-6xl px-5 pt-12 pb-14 sm:pt-16 sm:pb-20">
@@ -197,7 +206,7 @@ export default async function FeaturesPage() {
         <section className="mx-auto max-w-6xl px-5 py-14 sm:py-16">
           <div className="mx-auto max-w-2xl text-center">
             <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">Try without signing up</p>
-            <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Free public resume tools</h2>
+            <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Free public resume tools &amp; guides</h2>
           </div>
           <div className="mt-8 grid gap-5 md:grid-cols-2">
             {FREE_TOOLS.map((tool) => (
@@ -216,6 +225,20 @@ export default async function FeaturesPage() {
                 </div>
               </div>
             ))}
+          </div>
+          <div className="mt-6 grid gap-4 sm:grid-cols-3">
+            <Link href="/ai-resume-job-matching" className="card block p-5 transition hover:border-foreground">
+              <p className="text-sm font-semibold">AI Resume &amp; Job Matching</p>
+              <p className="mt-1 text-xs text-muted">0–100 fit score, skill gaps, and scam/ghost-job flags.</p>
+            </Link>
+            <Link href="/ai-resume-tailoring" className="card block p-5 transition hover:border-foreground">
+              <p className="text-sm font-semibold">AI Resume Tailoring</p>
+              <p className="mt-1 text-xs text-muted">Honest role-by-role rewriting and ATS PDF export.</p>
+            </Link>
+            <Link href="/job-application-tracker" className="card block p-5 transition hover:border-foreground">
+              <p className="text-sm font-semibold">Job Application Tracker</p>
+              <p className="mt-1 text-xs text-muted">Pipeline stages, follow-up reminders, and reply analytics.</p>
+            </Link>
           </div>
         </section>
       </main>

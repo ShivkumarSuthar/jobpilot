@@ -180,7 +180,7 @@ def export_data(conn, user_id: int) -> dict:
         return [dict(r) for r in conn.execute(q, (user_id,))]
 
     user = dict(db.user_by_id(conn, user_id))
-    for k in ("password_hash", "session_epoch"):
+    for k in ("password_hash", "session_epoch", "totp_secret"):
         user.pop(k, None)
     s = dict(db.settings(conn, user_id) or {})
     for k in ("anthropic_key", "gemini_key", "adzuna_app_id", "adzuna_app_key"):  # unused columns
@@ -421,6 +421,39 @@ def save_resume(
         resume_file_b64=file_b64,
         resume_file_mime=file_mime if file_b64 else None,
     )
+
+
+def setup_mfa(conn, user_id: int) -> tuple[str, str]:
+    """Generate and store a pending encrypted TOTP secret. Returns (base32_secret, otpauth_uri)."""
+    user = db.user_by_id(conn, user_id)
+    if not user:
+        raise AccountError("User not found.")
+    secret = security.new_totp_secret()
+    db.update_user(conn, user_id, totp_secret=security.encrypt(secret), totp_enabled=0)
+    return secret, security.totp_uri(secret, user["email"])
+
+
+def enable_mfa(conn, user_id: int, code: str) -> None:
+    user = db.user_by_id(conn, user_id)
+    if not user or not user["totp_secret"]:
+        raise AccountError("Start 2FA setup first before verifying a code.")
+    secret = security.decrypt(user["totp_secret"])
+    if not security.verify_totp(secret, code):
+        raise AccountError("Invalid 6-digit authenticator code.")
+    db.update_user(conn, user_id, totp_enabled=1)
+
+
+def disable_mfa(conn, user_id: int, password: str, code: str) -> None:
+    user = db.user_by_id(conn, user_id)
+    if not user or not user["totp_enabled"]:
+        raise AccountError("Two-factor authentication is not enabled.")
+    # OAuth-only accounts have an unusable "!" password hash until a password is set.
+    if not str(user["password_hash"] or "").startswith("!") and not security.verify_password(password, user["password_hash"]):
+        raise AccountError("Wrong password.")
+    secret = security.decrypt(user["totp_secret"])
+    if not security.verify_totp(secret, code):
+        raise AccountError("Invalid 6-digit authenticator code.")
+    db.update_user(conn, user_id, totp_enabled=0, totp_secret=None)
 
 
 def save_resume_builder(conn, user_id: int, resume_json: str, template: str, text: str,
