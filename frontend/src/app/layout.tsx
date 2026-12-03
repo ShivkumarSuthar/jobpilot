@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono } from "next/font/google";
+import { IBM_Plex_Sans, JetBrains_Mono } from "next/font/google";
 import { AnalyticsScripts } from "@/components/AnalyticsScripts";
 import { Suspense } from "react";
 import { CookieConsent } from "@/components/CookieConsent";
@@ -9,10 +9,18 @@ import { fetchPublicBootstrap, serializeJsonLd } from "@/lib/seo";
 import { SITE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
+const ibmPlexSans = IBM_Plex_Sans({
+  variable: "--font-sans-loaded",
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  display: "swap",
+});
+
 const jetBrainsMono = JetBrains_Mono({
   variable: "--font-mono-loaded",
   subsets: ["latin"],
   weight: ["400", "500", "600"],
+  display: "swap",
 });
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -108,8 +116,11 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   ];
 
   return (
-    <html lang={g?.default_language?.split("-")[0] || "en"}>
-      <body className={jetBrainsMono.variable}>
+    <html
+      lang={g?.default_language?.split("-")[0] || "en"}
+      className={`${ibmPlexSans.variable} ${jetBrainsMono.variable}`}
+    >
+      <body>
         <script
           dangerouslySetInnerHTML={{
             __html: `try{var m=localStorage.getItem("color-scheme");if(m==="light"||m==="dark"){var e=document.querySelector('meta[name="color-scheme"]');if(e)e.content=m}}catch{}`,
