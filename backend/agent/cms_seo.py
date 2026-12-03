@@ -377,6 +377,21 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "robots_follow": 1,
         "schema_type": "WebPage",
     },
+    {
+        "builtin_key": "guides",
+        "slug": "/guides",
+        "title": "Job Search & ATS Resume Guides",
+        "excerpt": "Practical playbooks on resume-job matching, tailoring, tracking applications, and recruiter outreach.",
+        "seo_title": "Job Search & ATS Resume Guides for India | ApplyAlter",
+        "meta_description": (
+            "Practical playbooks on matching resumes to job descriptions, tailoring honestly, tracking applications, "
+            "and reaching recruiters in India."
+        ),
+        "focus_keyword": "job search guides India",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
 ]
 
 _CACHE_LOCK = threading.Lock()

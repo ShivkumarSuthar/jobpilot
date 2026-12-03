@@ -5,7 +5,6 @@ import {
   Check,
   CircleCheck,
   Clock,
-  Download,
   FilePenLine,
   Handshake,
   Lock,
@@ -284,56 +283,18 @@ function ProductPreview() {
   );
 }
 
-/* Use NEXT_PUBLIC_CHROME_STORE_URL / SITE default once published on the Chrome Web Store; falls back to
-   direct zip download (app/extension/download) only when CHROME_STORE_URL is explicitly cleared. */
-
-const INSTALL_STEPS: ReactNode[] = [
-  <>Download the zip and unzip it (right-click, <b className="font-semibold text-foreground">Extract All</b>). You get a <b className="font-semibold text-foreground">applyalter-extension</b> folder with <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[12px] text-foreground">manifest.json</code> inside.</>,
-  <>Open <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[12px] text-foreground">chrome://extensions</code> in Chrome and turn on <b className="font-semibold text-foreground">Developer mode</b> (top right).</>,
-  <>Click <b className="font-semibold text-foreground">Load unpacked</b> and pick that folder (the one that has manifest.json, not the .zip). Then pin ApplyAlter from the puzzle icon in the toolbar.</>,
-];
-
 function ExtensionInstall() {
-  if (CHROME_STORE_URL) {
-    return (
-      <div className="mt-8 space-y-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "lg")}>
-            <Puzzle className="h-4 w-4" aria-hidden /> Add to Chrome
-          </a>
-          <Link href="/chrome-extension" className={buttonClass("secondary", "lg")}>
-            See permissions &amp; details
-          </Link>
-        </div>
-        <p className="text-sm text-muted">Free on the Chrome Web Store · works on Chrome, Edge, and Brave</p>
-      </div>
-    );
-  }
   return (
-    <div className="mt-8">
+    <div className="mt-8 space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <a href="/extension/download" download className={buttonClass("primary", "lg")}>
-          <Download className="h-4 w-4" /> Download for Chrome
+        <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "lg")}>
+          <Puzzle className="h-4 w-4" aria-hidden /> Add to Chrome
         </a>
-        <span className="text-sm text-muted">Free · Chrome, Edge and Brave</span>
+        <Link href="/chrome-extension" className={buttonClass("secondary", "lg")}>
+          See permissions &amp; details
+        </Link>
       </div>
-      <details className="group mt-5 rounded-xl border border-border bg-background">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
-          How to install (1 minute)
-          <Plus className="h-4 w-4 shrink-0 transition group-open:rotate-45" />
-        </summary>
-        <ol className="space-y-3 border-t border-border px-4 py-4 text-sm leading-relaxed text-muted">
-          {INSTALL_STEPS.map((s, i) => (
-            <li key={i} className="flex gap-3">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-foreground text-[11px] font-bold text-background">
-                {i + 1}
-              </span>
-              <span>{s}</span>
-            </li>
-          ))}
-          <li className="pl-8 text-xs">Log in to ApplyAlter in the same browser, then open any job post and click the icon.</li>
-        </ol>
-      </details>
+      <p className="text-sm text-muted">Free on the Chrome Web Store · works on Chrome, Edge, and Brave</p>
     </div>
   );
 }

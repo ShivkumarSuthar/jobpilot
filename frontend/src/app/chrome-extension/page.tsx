@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Download, Lock, Puzzle, ShieldCheck } from "lucide-react";
+import { ArrowRight, Check, Lock, Puzzle, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BreadcrumbJsonLd, JsonLd } from "@/components/JsonLd";
@@ -35,12 +35,6 @@ const SUPPORTED_FLOWS = [
   },
 ];
 
-const INSTALL_STEPS = [
-  "Download the ApplyAlter extension ZIP and extract it to an applyalter-extension folder containing manifest.json.",
-  "Open chrome://extensions in Chrome (or Edge / Brave) and enable Developer mode in the top-right corner.",
-  "Click Load unpacked, select the extracted folder, pin ApplyAlter from the puzzle icon, and sign in to ApplyAlter in the same browser.",
-];
-
 const STORE_STEPS = [
   "Click Add to Chrome to install ApplyAlter directly from the official Chrome Web Store.",
   "Pin ApplyAlter from your browser's puzzle icon and sign in to your ApplyAlter account in the same browser.",
@@ -75,23 +69,15 @@ export default function ChromeExtensionPage() {
             </p>
 
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-              {CHROME_STORE_URL ? (
-                <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "lg")}>
-                  <Puzzle className="h-4 w-4" aria-hidden /> Add to Chrome (Web Store)
-                </a>
-              ) : (
-                <a href="/extension/download" download className={buttonClass("primary", "lg")}>
-                  <Download className="h-4 w-4" aria-hidden /> Download extension (.zip)
-                </a>
-              )}
+              <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "lg")}>
+                <Puzzle className="h-4 w-4" aria-hidden /> Add to Chrome (Web Store)
+              </a>
               <Link href="/signup" className={buttonClass("secondary", "lg")}>
                 Create free account <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
             </div>
             <p className="mt-3 text-xs text-muted">
-              {CHROME_STORE_URL
-                ? "Live on the Chrome Web Store · free to install · uses your ApplyAlter web login · works on Chrome 120+, Edge, and Brave"
-                : "Free to install · uses your ApplyAlter web login cookie · works on Chrome 120+, Edge, and Brave"}
+              Live on the Chrome Web Store · free to install · uses your ApplyAlter web login · works on Chrome 120+, Edge, and Brave
             </p>
           </div>
 
@@ -105,11 +91,9 @@ export default function ChromeExtensionPage() {
           </div>
 
           <div className="mt-10 rounded-2xl border border-border bg-surface p-6 sm:p-7">
-            <h2 className="text-lg font-semibold">
-              {CHROME_STORE_URL ? "Get started in 3 steps" : "Manual install steps (while Web Store listing is under review)"}
-            </h2>
+            <h2 className="text-lg font-semibold">Get started in 3 steps</h2>
             <ol className="mt-4 space-y-3 text-sm leading-relaxed text-muted">
-              {(CHROME_STORE_URL ? STORE_STEPS : INSTALL_STEPS).map((step, idx) => (
+              {STORE_STEPS.map((step, idx) => (
                 <li key={step} className="flex gap-3">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">
                     {idx + 1}

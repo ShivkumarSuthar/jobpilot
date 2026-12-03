@@ -115,7 +115,9 @@ ${interviewLine}- Tracks every application (Saved, Applied, Interview, Offer) wi
 - [Chrome extension](${baseUrl}/chrome-extension): side panel job saver & form autofill${CHROME_STORE_URL ? ` ([Chrome Web Store](${CHROME_STORE_URL}))` : ""}
 - [Free ATS resume builder](${baseUrl}/resume-builder): build an ATS-friendly resume with live A4 preview, no login required
 - [Free resume score](${baseUrl}/resume-score): check a resume against real job posts, no account needed
+- [Job search guides](${baseUrl}/guides): practical ATS resume and job-hunting playbooks
 - [Career blog & hiring news](${baseUrl}/blog): ATS resume tips, job search guides, and hiring updates
+- [Full AI documentation](${baseUrl}/llms-full.txt): extended structured reference for AI search engines
 - [About](${baseUrl}/about): principles and operator details
 - [Security](${baseUrl}/security): encryption, session security, payments and extension boundaries
 - [System status](${baseUrl}/status): live service health status

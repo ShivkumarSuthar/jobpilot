@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel
 
-from . import admin_api, cms_blog, cms_seo, integrations
+from . import admin_api, cms_blog, cms_guides_seed, cms_seo, integrations
 from .deps import get_conn, require_admin
 
 router = APIRouter(tags=["cms-seo"])
@@ -352,6 +352,21 @@ def admin_create_blog_post(body: dict[str, Any], admin_id: int = Depends(require
         raise HTTPException(400, str(e)) from e
     admin_api.audit(conn, admin_id, "cms_blog_create", detail=f"/blog/{post['slug']} ({post['status']})")
     return post
+
+
+@router.post("/api/admin/blog/seed-guides")
+def admin_seed_starter_guides(admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    res = cms_guides_seed.seed_default_guides(conn)
+    if res["created"]:
+        admin_api.audit(conn, admin_id, "cms_blog_seed_guides", detail=f"created={res['created']}")
+        try:
+            g = cms_seo.get_global_seo(conn)
+            base = (g.get("resolved_base_url") or "").rstrip("/")
+            if (g.get("indexnow_key") or "").strip() and base and "localhost" not in base:
+                integrations.submit_indexnow(conn, [f"{base}/blog/{s}" for s in res["slugs"]] + [f"{base}/guides", f"{base}/blog"])
+        except Exception:  # noqa: BLE001 - best-effort IndexNow ping after seeding
+            pass
+    return res
 
 
 @router.put("/api/admin/blog/posts/{post_id}")

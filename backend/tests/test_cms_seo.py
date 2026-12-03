@@ -174,3 +174,20 @@ def test_duplicate_detection_audit_and_nav_decoupling(cms_env):
     assert org["name"] == "ApplyAlter Labs"
     assert org["email"] == "hello@applyalter.in"
     assert boot["global"]["ga4_measurement_id"] == "G-TEST12345"
+
+
+def test_starter_guides_seed_idempotent(cms_env):
+    from agent import cms_blog, cms_guides_seed
+
+    admin = _signup_client("boss@x.com", admin=True)
+    r1 = admin.post("/api/admin/blog/seed-guides")
+    assert r1.status_code == 200, r1.text
+    assert r1.json()["created"] == len(cms_guides_seed.STARTER_GUIDES)
+    r2 = admin.post("/api/admin/blog/seed-guides")
+    assert r2.status_code == 200 and r2.json()["created"] == 0
+
+    pub = TestClient(api.app).get("/api/public/blog/posts?per_page=20").json()
+    assert pub["total"] == len(cms_guides_seed.STARTER_GUIDES)
+    for p in pub["posts"]:
+        assert p["status"] == "published" and p["structured_data"]["@type"] == "BlogPosting"
+        assert not [i for i in p["seo_check"]["issues"] if i["severity"] == "error"]

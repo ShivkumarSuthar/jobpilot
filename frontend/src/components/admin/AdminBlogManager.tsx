@@ -178,6 +178,7 @@ export function AdminBlogManager() {
   const [draft, setDraft] = useState<PostDraft | null>(null);
   const [editorTab, setEditorTab] = useState<PostEditorTab>("content");
   const [saving, setSaving] = useState(false);
+  const [seedingGuides, setSeedingGuides] = useState(false);
   const [extractingSeo, setExtractingSeo] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -387,6 +388,23 @@ export function AdminBlogManager() {
       toast(e instanceof Error ? e.message : "Topic generation failed", "error");
     } finally {
       setAiLoadingTopics(false);
+    }
+  }
+
+  async function handleSeedGuides() {
+    setSeedingGuides(true);
+    try {
+      const res = await api.admin.seedStarterGuides();
+      await loadAll();
+      toast(
+        res.created > 0
+          ? `Published ${res.created} starter guide${res.created === 1 ? "" : "s"} (${res.skipped} already existed).`
+          : "All 7 starter guides are already in your blog.",
+      );
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed to publish starter guides", "error");
+    } finally {
+      setSeedingGuides(false);
     }
   }
 
@@ -923,17 +941,28 @@ export function AdminBlogManager() {
           ))}
         </div>
 
-        <Button
-          size="sm"
-          variant="primary"
-          className="w-full lg:w-auto"
-          onClick={() => {
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={seedingGuides}
+            className="w-full sm:w-auto"
+            onClick={handleSeedGuides}
+          >
+            <Sparkles className="h-3.5 w-3.5" /> Publish 7 Starter Guides
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            className="w-full lg:w-auto"
+            onClick={() => {
             setDraft(emptyDraft());
             setEditorTab("content");
           }}
         >
           <Plus className="h-3.5 w-3.5" /> New Article / News
         </Button>
+        </div>
       </div>
 
       <ErrorBox message={error} />

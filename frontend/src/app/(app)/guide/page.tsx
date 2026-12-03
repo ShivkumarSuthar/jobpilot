@@ -175,15 +175,9 @@ export default function GuidePage() {
             <Link href="/settings#apply" className={buttonClass("primary", "sm")}>
               <ClipboardList className="h-3.5 w-3.5" /> {applyProfile?.saved ? "Complete Apply profile" : "Set up Apply profile"}
             </Link>
-            {CHROME_STORE_URL ? (
-              <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "sm")}>
-                <Puzzle className="h-3.5 w-3.5" /> Add Chrome extension
-              </a>
-            ) : (
-              <a href="/extension/download" download className={buttonClass("secondary", "sm")}>
-                <Puzzle className="h-3.5 w-3.5" /> Get the extension
-              </a>
-            )}
+            <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "sm")}>
+              <Puzzle className="h-3.5 w-3.5" /> Add Chrome extension
+            </a>
           </div>
         </Card>
       )}

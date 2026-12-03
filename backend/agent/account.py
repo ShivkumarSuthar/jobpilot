@@ -434,7 +434,7 @@ def setup_mfa(conn, user_id: int) -> tuple[str, str]:
 
 
 def enable_mfa(conn, user_id: int, code: str) -> None:
-    user = db.user_by_id(conn, user_id)
+    user = db.user_auth_by_id(conn, user_id)
     if not user or not user["totp_secret"]:
         raise AccountError("Start 2FA setup first before verifying a code.")
     secret = security.decrypt(user["totp_secret"])
@@ -444,7 +444,7 @@ def enable_mfa(conn, user_id: int, code: str) -> None:
 
 
 def disable_mfa(conn, user_id: int, password: str, code: str) -> None:
-    user = db.user_by_id(conn, user_id)
+    user = db.user_auth_by_id(conn, user_id)
     if not user or not user["totp_enabled"]:
         raise AccountError("Two-factor authentication is not enabled.")
     # OAuth-only accounts have an unusable "!" password hash until a password is set.

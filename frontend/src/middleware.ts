@@ -22,6 +22,7 @@ const OPEN_PAGES = [
   "/resume-score",
   "/resume-builder",
   "/blog",
+  "/guides",
   "/contact",
   "/refund-policy",
   "/extension/download",
@@ -36,6 +37,7 @@ const SEO_FILES = [
   "/opengraph-image",
   "/favicon.ico",
   "/llms.txt",
+  "/llms-full.txt",
   "/indexnow-key.txt",
 ];
 

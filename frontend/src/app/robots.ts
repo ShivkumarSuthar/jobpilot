@@ -14,8 +14,13 @@ const AI_CRAWLERS = [
   "Claude-User",
   "Claude-SearchBot",
   "Google-Extended",
+  "Applebot",
   "Applebot-Extended",
   "Bingbot",
+  "DuckDuckBot",
+  "YouBot",
+  "MojeekBot",
+  "Yandex",
   "CCBot",
   "meta-externalagent",
 ];
@@ -30,6 +35,7 @@ const DEFAULT_ALLOW = [
   "/chrome-extension",
   "/about",
   "/blog",
+  "/guides",
   "/resume-builder",
   "/resume-score",
   "/contact",
@@ -39,6 +45,8 @@ const DEFAULT_ALLOW = [
   "/security",
   "/status",
   "/signup",
+  "/llms.txt",
+  "/llms-full.txt",
 ];
 const DEFAULT_DISALLOW = [
   "/api/",

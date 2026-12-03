@@ -727,14 +727,24 @@ def user_by_email(conn, email: str):
 def user_by_id(conn, user_id: int):
     return conn.execute(
         """SELECT id, email, name, created_at, role, disabled, run_limit, kit_limit, email_verified,
-                  session_epoch, last_seen_at, plan_chosen, act_as_user FROM users WHERE id = ?""",
+                  session_epoch, last_seen_at, plan_chosen, act_as_user, totp_enabled FROM users WHERE id = ?""",
+        (user_id,),
+    ).fetchone()
+
+
+def user_auth_by_id(conn, user_id: int):
+    """Sensitive auth columns (password_hash, totp_secret) kept separate from user_by_id."""
+    return conn.execute(
+        """SELECT id, email, password_hash, disabled, session_epoch, totp_secret, totp_enabled
+           FROM users WHERE id = ?""",
         (user_id,),
     ).fetchone()
 
 
 def update_user(conn, user_id: int, **fields) -> None:
     allowed = {"role", "disabled", "run_limit", "kit_limit", "email_verified", "session_epoch",
-               "last_seen_at", "password_hash", "plan_chosen", "name", "act_as_user"}
+               "last_seen_at", "password_hash", "plan_chosen", "name", "act_as_user",
+               "totp_secret", "totp_enabled"}
     bad = set(fields) - allowed
     if bad:
         raise ValueError(f"Unknown user fields: {bad}")

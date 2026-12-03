@@ -669,6 +669,8 @@ export const api = {
       ),
     blogPost: (id: number) => request<CmsPost>(`/admin/blog/posts/${id}`),
     createBlogPost: (body: Partial<CmsPost>) => request<CmsPost>("/admin/blog/posts", json("POST", body)),
+    seedStarterGuides: () =>
+      request<{ created: number; skipped: number; slugs: string[] }>("/admin/blog/seed-guides", { method: "POST" }),
     updateBlogPost: (id: number, body: Partial<CmsPost> & { create_redirect_on_slug_change?: boolean }) =>
       request<CmsPost>(`/admin/blog/posts/${id}`, json("PUT", body)),
     deleteBlogPost: (id: number) => request<{ ok: boolean }>(`/admin/blog/posts/${id}`, { method: "DELETE" }),

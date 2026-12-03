@@ -413,7 +413,7 @@ def login(body: LoginBody, request: Request, response: Response, conn=Depends(ge
         IP_LIMITER.fail(f"ip|{ip}")
         raise HTTPException(401, str(e)) from e
     LIMITER.reset(key)
-    u = db.user_by_id(conn, uid)
+    u = db.user_auth_by_id(conn, uid)
     if u and u["totp_enabled"] and u["totp_secret"]:
         return {"mfa_required": True, "mfa_token": security.create_mfa_token(uid, u["session_epoch"])}
     db.touch_user(conn, uid)
@@ -436,7 +436,7 @@ def verify_mfa_login(body: MfaVerifyBody, request: Request, response: Response, 
     uid, epoch = parsed
     key = f"mfa|{uid}|{ip}"
     LIMITER.check(key)
-    u = db.user_by_id(conn, uid)
+    u = db.user_auth_by_id(conn, uid)
     if not u or u["disabled"] or epoch != u["session_epoch"] or not u["totp_enabled"]:
         raise HTTPException(401, "Please log in again.")
     secret = security.decrypt(u["totp_secret"])
