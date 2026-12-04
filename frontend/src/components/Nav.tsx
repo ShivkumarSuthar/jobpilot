@@ -24,6 +24,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api, COINS_EVENT } from "@/lib/api";
 import { ADMIN_TABS, onAdminTabChange, showAdminTab, type AdminTab } from "@/lib/adminTabs";
+import { usePendingPath } from "@/lib/navTransition";
 import type { Stats, User } from "@/lib/types";
 import { ThemeToggleButton } from "./ThemeControl";
 import { swalConfirm } from "./Toast";
@@ -76,6 +77,8 @@ function usePrimaryLinks() {
 
 function useIsActive() {
   const pathname = usePathname();
+  const pendingPath = usePendingPath();
+  const effectivePath = pendingPath ?? pathname;
   const [hash, setHash] = useState("");
   useEffect(() => {
     const sync = () => setHash(window.location.hash);
@@ -84,8 +87,8 @@ function useIsActive() {
   }, [pathname]);
   return (href: string) => {
     const [path, h] = href.split("#");
-    if (h !== undefined) return pathname.startsWith(path) && (hash || "#revenue") === `#${h}`;
-    return href === "/" ? pathname === "/" : pathname.startsWith(href);
+    if (h !== undefined) return effectivePath.startsWith(path) && (hash || "#revenue") === `#${h}`;
+    return href === "/" ? effectivePath === "/" : effectivePath.startsWith(href);
   };
 }
 

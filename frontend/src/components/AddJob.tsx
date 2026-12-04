@@ -5,6 +5,7 @@ import { Portal } from "./Portal";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { startNavTransition } from "@/lib/navTransition";
 import { useTask } from "@/lib/tasks";
 import type { Job } from "@/lib/types";
 import { inputCls } from "./AuthForm";
@@ -34,6 +35,7 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
     onDone: (r, late) => {
       if (late) return; // the "job added" toast with its Open link already told the user
       toast(r.note);
+      startNavTransition(`/jobs/${r.job.id}`);
       router.push(`/jobs/${r.job.id}`);
     },
     onError: (message, status) => {

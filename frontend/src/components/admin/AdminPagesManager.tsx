@@ -451,7 +451,10 @@ export function AdminPagesManager() {
                         ? {
                             ...d,
                             title,
-                            slug: !d.id && !d.is_builtin && !d.slug ? normalizeClientSlug(title) : d.slug,
+                            slug:
+                              !d.id && !d.is_builtin && (!d.slug || d.slug === normalizeClientSlug(d.title))
+                                ? normalizeClientSlug(title)
+                                : d.slug,
                           }
                         : d,
                     );

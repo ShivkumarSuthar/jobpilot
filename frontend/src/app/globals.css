@@ -931,9 +931,7 @@ html {
   }
 }
 
-/* Busy cursor while a clicked page is on its way (components/NavProgress) and over loading placeholders. */
-html.nav-loading,
-html.nav-loading *,
+/* Subtle progress cursor only over loading skeletons while content loads. */
 [aria-busy="true"],
 [aria-busy="true"] * {
   cursor: progress !important;

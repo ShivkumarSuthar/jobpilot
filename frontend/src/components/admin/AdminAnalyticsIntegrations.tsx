@@ -403,52 +403,114 @@ export function AdminAnalyticsIntegrations({
         </p>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block space-y-1.5">
-            <span className="block text-sm font-medium">GA4 Measurement ID</span>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="ai-ga4-id" className="text-sm font-medium">GA4 Measurement ID</label>
+              <a
+                href="https://analytics.google.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent hover:underline"
+              >
+                Get ID <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
             <input
+              id="ai-ga4-id"
               className={INPUT}
               value={ga4Id}
               placeholder="G-XXXXXXXXXX"
               onChange={(e) => setGa4Id(e.target.value)}
             />
-            <span className="block text-[11px] text-muted">Client-side browser tracker tag (gtag.js)</span>
-          </label>
+            <span className="block text-[11px] text-muted">
+              Google Analytics → Admin → Data streams → Web stream (`G-...`). Client-side tracker tag.
+            </span>
+          </div>
 
-          <label className="block space-y-1.5">
-            <span className="block text-sm font-medium">GA4 Numeric Property ID</span>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="ai-ga4-prop" className="text-sm font-medium">GA4 Numeric Property ID</label>
+              <a
+                href="https://analytics.google.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent hover:underline"
+              >
+                Get Property ID <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
             <input
+              id="ai-ga4-prop"
               className={INPUT}
               value={ga4PropId}
               placeholder="e.g. 391204859"
               onChange={(e) => setGa4PropId(e.target.value)}
             />
-            <span className="block text-[11px] text-muted">Used by backend Data API to display live metrics</span>
-          </label>
+            <span className="block text-[11px] text-muted">
+              Google Analytics → Admin → Property Settings → numeric Property ID (for backend Data API metrics).
+            </span>
+          </div>
 
-          <label className="block space-y-1.5">
-            <span className="block text-sm font-medium">Google Tag Manager Container ID</span>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="ai-gtm-id" className="text-sm font-medium">Google Tag Manager Container ID</label>
+              <a
+                href="https://tagmanager.google.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent hover:underline"
+              >
+                Get ID <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
             <input
+              id="ai-gtm-id"
               className={INPUT}
               value={gtmId}
               placeholder="GTM-XXXXXXX"
               onChange={(e) => setGtmId(e.target.value)}
             />
-            <span className="block text-[11px] text-muted">Loads container script and noscript iframe</span>
-          </label>
+            <span className="block text-[11px] text-muted">
+              Tag Manager → Workspace top bar (`GTM-...`). Loads container script and noscript iframe.
+            </span>
+          </div>
 
-          <label className="block space-y-1.5">
-            <span className="block text-sm font-medium">Microsoft Clarity Project ID</span>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="ai-clarity-id" className="text-sm font-medium">Microsoft Clarity Project ID</label>
+              <a
+                href="https://clarity.microsoft.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent hover:underline"
+              >
+                Get ID <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
             <input
+              id="ai-clarity-id"
               className={INPUT}
               value={clarityId}
               placeholder="e.g. n1b8c2d3"
               onChange={(e) => setClarityId(e.target.value)}
             />
-            <span className="block text-[11px] text-muted">Enables anonymized heatmaps and session recordings</span>
-          </label>
+            <span className="block text-[11px] text-muted">
+              Clarity → Select project → Settings → Overview → Project ID. Enables heatmaps &amp; session recordings.
+            </span>
+          </div>
 
           <div className="block space-y-1.5 sm:col-span-2">
-            <span className="block text-sm font-medium">IndexNow Key (Bing, Yandex, Naver)</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="block text-sm font-medium">IndexNow Key (Bing, Yandex, Naver)</span>
+              <a
+                href="https://www.bing.com/indexnow/getstarted"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent hover:underline"
+              >
+                How IndexNow works <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
             <div className="flex flex-wrap gap-2">
               <input
                 className={`${INPUT} min-w-[220px] flex-1 font-mono`}
@@ -471,7 +533,7 @@ export function AdminAnalyticsIntegrations({
               </Button>
             </div>
             <span className="block text-[11px] text-muted">
-              Served automatically at <code>/indexnow-key.txt</code>. Notifies participating search engines when pages or blog posts update.
+              Click <strong>Generate Key</strong> and Save Changes — served automatically at <code>/indexnow-key.txt</code>.
             </span>
           </div>
         </div>

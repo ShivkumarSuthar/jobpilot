@@ -157,6 +157,43 @@ function stripTags(html: string): string {
   return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 
+const toBlogSlug = (t: string) =>
+  t
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 90);
+
+const sanitizeSlugChars = (raw: string) =>
+  raw
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 110);
+
+const extractSlugFromUrlOrPath = (raw: string): string => {
+  const trimmed = raw.trim();
+  let path = trimmed;
+  let isUrlOrPrefixed = false;
+  if (/^https?:\/\//i.test(trimmed)) {
+    isUrlOrPrefixed = true;
+    try {
+      path = new URL(trimmed).pathname;
+    } catch {
+      path = trimmed.replace(/^https?:\/\/[^/?#]*/i, "").split(/[?#]/)[0];
+    }
+  } else if (/^[a-z0-9.-]+\.[a-z]{2,}\//i.test(trimmed)) {
+    isUrlOrPrefixed = true;
+    path = trimmed.replace(/^[a-z0-9.-]+\.[a-z]{2,}/i, "").split(/[?#]/)[0];
+  } else if (/^(?:\/+blog\/+|blog\/+|\/+)/i.test(trimmed)) {
+    isUrlOrPrefixed = true;
+    path = trimmed.split(/[?#]/)[0];
+  }
+  if (!isUrlOrPrefixed) return raw;
+  return sanitizeSlugChars(path.replace(/^(?:\/+blog\/+|blog\/+|\/+)/i, "").replace(/\/+$/, ""));
+};
+
 export function AdminBlogManager() {
   const [view, setView] = useState<AdminBlogView>("list");
   const [posts, setPosts] = useState<CmsPost[] | null>(null);
@@ -238,7 +275,7 @@ export function AdminBlogManager() {
     if (!draft) return null;
     const base = globalSeo?.resolved_base_url || "https://applyalter.in";
     const brand = globalSeo?.brand_name || "ApplyAlter";
-    const slugClean = (draft.slug || "new-post").replace(/^\/+(blog\/)?/, "");
+    const slugClean = sanitizeSlugChars(extractSlugFromUrlOrPath(draft.slug)) || toBlogSlug(draft.title) || "new-post";
     const title = draft.seo_title.trim() || (draft.title ? `${draft.title} | ${brand}` : globalSeo?.default_title || brand);
     const plain = stripTags(draft.content_html);
     const words = plain ? plain.split(/\s+/).length : 0;
@@ -277,8 +314,10 @@ export function AdminBlogManager() {
     setSaving(true);
     setError(null);
     try {
+      const cleanSlug = sanitizeSlugChars(extractSlugFromUrlOrPath(draft.slug)) || toBlogSlug(draft.title);
       const payload = {
         ...draft,
+        slug: cleanSlug,
         // exact moment in UTC; empty = the backend uses "now" when the post is published
         published_at: draft.publish_at ? new Date(draft.publish_at).toISOString() : undefined,
         tags: draft.tags_text
@@ -449,10 +488,12 @@ export function AdminBlogManager() {
 
   // ---------------------------------------------------------------- Editor View
   if (draft) {
+    const normalizedSlug = sanitizeSlugChars(extractSlugFromUrlOrPath(draft.slug));
     const slugChangedWhilePublished =
       Boolean(draft.id) &&
       draft.original_status === "published" &&
-      draft.slug.trim().replace(/^\/+(blog\/)?/, "") !== draft.original_slug;
+      Boolean(normalizedSlug) &&
+      normalizedSlug !== draft.original_slug;
 
     return (
       <div className="space-y-6">
@@ -463,7 +504,7 @@ export function AdminBlogManager() {
             </Button>
             <div>
               <h2 className="text-lg font-semibold">{draft.id ? "Edit Post" : "Create Blog / News Post"}</h2>
-              <p className="text-xs text-muted">/blog/{(draft.slug || "your-slug").replace(/^\/+(blog\/)?/, "")}</p>
+              <p className="text-xs text-muted">/blog/{normalizedSlug || "your-slug"}</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -495,7 +536,7 @@ export function AdminBlogManager() {
             )}
             {draft.id && draft.status === "published" && (
               <a
-                href={`/blog/${draft.slug}`}
+                href={`/blog/${normalizedSlug || draft.original_slug}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-xl border border-border px-3 text-xs font-medium hover:bg-surface-2"
@@ -561,10 +602,8 @@ export function AdminBlogManager() {
                       const title = e.target.value;
                       setDraft((d) => {
                         if (!d) return d;
-                        const autoSlug =
-                          !d.id && !d.slug
-                            ? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
-                            : d.slug;
+                        const prevAuto = toBlogSlug(d.title);
+                        const autoSlug = !d.id && (!d.slug || d.slug === prevAuto) ? toBlogSlug(title) : d.slug;
                         return { ...d, title, slug: autoSlug };
                       });
                     }}
@@ -590,15 +629,29 @@ export function AdminBlogManager() {
                   </select>
                 </label>
 
-                <label className="block space-y-1.5 sm:col-span-5">
-                  <span className="block text-sm font-medium">URL Slug (/blog/...)</span>
+                <div className="block space-y-1.5 sm:col-span-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="blog-url-slug" className="text-sm font-medium">
+                      URL Slug (/blog/...)
+                    </label>
+                    {draft.title.trim() && draft.slug !== toBlogSlug(draft.title) && (
+                      <button
+                        type="button"
+                        onClick={() => setDraft({ ...draft, slug: toBlogSlug(draft.title) })}
+                        className="text-xs font-medium text-accent hover:underline"
+                      >
+                        From title
+                      </button>
+                    )}
+                  </div>
                   <input
+                    id="blog-url-slug"
                     className={INPUT}
                     value={draft.slug}
-                    placeholder="ats-resume-format-india-2026"
-                    onChange={(e) => setDraft({ ...draft, slug: e.target.value })}
+                    placeholder={toBlogSlug(draft.title) || "ats-resume-format-india-2026"}
+                    onChange={(e) => setDraft({ ...draft, slug: extractSlugFromUrlOrPath(e.target.value) })}
                   />
-                </label>
+                </div>
                 <label className="block space-y-1.5 sm:col-span-4">
                   <span className="block text-sm font-medium">Category</span>
                   <select className={INPUT} value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })}>

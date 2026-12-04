@@ -546,18 +546,81 @@ export function AdminSeoManager() {
           <Card>
             <SectionTitle icon={<Activity className="h-4 w-4" />}>Search Console Verification &amp; Analytics</SectionTitle>
             <div className="grid gap-4 sm:grid-cols-3">
-              <label className="block space-y-1.5">
-                <span className="block text-sm font-medium">Google Site Verification Token</span>
-                <input className={INPUT} value={globalCfg.google_verification} placeholder="Token value only" onChange={(e) => setGlobalCfg({ ...globalCfg, google_verification: e.target.value })} />
-              </label>
-              <label className="block space-y-1.5">
-                <span className="block text-sm font-medium">Bing Verification Token</span>
-                <input className={INPUT} value={globalCfg.bing_verification} placeholder="Token value only" onChange={(e) => setGlobalCfg({ ...globalCfg, bing_verification: e.target.value })} />
-              </label>
-              <label className="block space-y-1.5">
-                <span className="block text-sm font-medium">GA4 Measurement ID</span>
-                <input className={INPUT} value={globalCfg.ga4_measurement_id} placeholder="G-XXXXXXXXXX" onChange={(e) => setGlobalCfg({ ...globalCfg, ga4_measurement_id: e.target.value })} />
-              </label>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="seo-google-token" className="text-sm font-medium">
+                    Google Site Verification Token
+                  </label>
+                  <a
+                    href="https://search.google.com/search-console"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent hover:underline"
+                  >
+                    Get token <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+                <input
+                  id="seo-google-token"
+                  className={INPUT}
+                  value={globalCfg.google_verification}
+                  placeholder="Token value only"
+                  onChange={(e) => setGlobalCfg({ ...globalCfg, google_verification: e.target.value })}
+                />
+                <p className="text-[11px] leading-relaxed text-muted">
+                  Search Console → Add property → URL prefix → HTML tag → copy only the <code>content=&quot;...&quot;</code> value.
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="seo-bing-token" className="text-sm font-medium">
+                    Bing Verification Token
+                  </label>
+                  <a
+                    href="https://www.bing.com/webmasters"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent hover:underline"
+                  >
+                    Get token <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+                <input
+                  id="seo-bing-token"
+                  className={INPUT}
+                  value={globalCfg.bing_verification}
+                  placeholder="Token value only"
+                  onChange={(e) => setGlobalCfg({ ...globalCfg, bing_verification: e.target.value })}
+                />
+                <p className="text-[11px] leading-relaxed text-muted">
+                  Bing Webmaster Tools → Add site → HTML Meta Tag → copy only the <code>content=&quot;...&quot;</code> value.
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="seo-ga4-id" className="text-sm font-medium">
+                    GA4 Measurement ID
+                  </label>
+                  <a
+                    href="https://analytics.google.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent hover:underline"
+                  >
+                    Get ID <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+                <input
+                  id="seo-ga4-id"
+                  className={INPUT}
+                  value={globalCfg.ga4_measurement_id}
+                  placeholder="G-XXXXXXXXXX"
+                  onChange={(e) => setGlobalCfg({ ...globalCfg, ga4_measurement_id: e.target.value })}
+                />
+                <p className="text-[11px] leading-relaxed text-muted">
+                  Google Analytics → Admin → Data streams → Web → copy the <code>G-...</code> Measurement ID.
+                </p>
+              </div>
             </div>
           </Card>
         </div>

@@ -70,7 +70,14 @@ def _strip_html(html: str) -> str:
 
 def sanitize_post_slug(raw: str) -> str:
     s = (raw or "").strip().lower()
-    s = re.sub(r"^/+(?:blog/+)?", "", s)
+    if s.startswith(("http://", "https://")):
+        s = urlparse(s).path or ""
+    elif re.match(r"^[a-z0-9.-]+\.[a-z]{2,}/+", s):
+        s = re.sub(r"^[a-z0-9.-]+\.[a-z]{2,}(?=/)", "", s)
+        s = re.sub(r"[?#].*$", "", s)
+    elif s.startswith("/") or s.startswith("blog/"):
+        s = re.sub(r"[?#].*$", "", s)
+    s = re.sub(r"^(?:/*blog/+|/+)", "", s)
     s = re.sub(r"[^a-z0-9-]+", "-", s)
     s = re.sub(r"-{2,}", "-", s).strip("-")
     if not s:

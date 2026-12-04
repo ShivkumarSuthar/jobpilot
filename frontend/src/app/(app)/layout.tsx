@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AccessGate } from "@/components/AccessGate";
 import { AnnouncementBanner } from "@/components/AnnouncementBanner";
+import { AppRouteViewport } from "@/components/AppRouteViewport";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNav, Sidebar, UserModeBanner } from "@/components/Nav";
 import { SafeSection } from "@/components/SafeSection";
@@ -40,7 +41,7 @@ export default function AppLayout({ children }: Readonly<{ children: React.React
           <SafeSection name="Announcement" quiet>
             <AnnouncementBanner />
           </SafeSection>
-          {children}
+          <AppRouteViewport>{children}</AppRouteViewport>
         </main>
       </div>
     </AccessGate>

@@ -21,6 +21,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { ADMIN_TABS, showAdminTab } from "@/lib/adminTabs";
+import { isAppRoute, startNavTransition } from "@/lib/navTransition";
 import { toggleTheme } from "@/lib/theme";
 import type { Job } from "@/lib/types";
 import { ScoreRing } from "./ui";
@@ -121,6 +122,7 @@ export function CommandPalette() {
       showAdminTab(tab as (typeof ADMIN_TABS)[number]["id"]);
       return;
     }
+    if (isAppRoute(path)) startNavTransition(path);
     router.push(href);
   }
 
