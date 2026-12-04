@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import math
 import re
+import threading
+import time
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from types import SimpleNamespace
@@ -360,14 +362,28 @@ def _serialize_post(row: Any, global_seo: dict[str, Any], all_rows: list[dict[st
     return d
 
 
+_BLOG_LOCK = threading.Lock()
+_BLOG_CACHE: dict[tuple[Any, ...], tuple[float, Any]] = {}
+_BLOG_CACHE_TTL = 30.0
+
 # ------------------------------------------------------------------ CRUD
 def list_posts(conn, *, public_only: bool = False, post_type: str = "", category: str = "", query: str = "", limit: int = 100) -> list[dict[str, Any]]:
-    cms_seo.ensure_seed(conn)
-    global_seo = cms_seo.get_global_seo(conn)
-    all_rows = [dict(r) for r in conn.execute("SELECT * FROM cms_posts ORDER BY featured DESC, COALESCE(published_at, updated_at) DESC, id DESC").fetchall()]
     q = (query or "").strip().lower()
     cat = (category or "").strip().lower()
     pt = (post_type or "").strip().lower()
+
+    cache_key: tuple[Any, ...] | None = None
+    if public_only and not q:
+        cache_key = ("list", db.scope(), cms_seo.cache_version(), pt, cat, limit)
+        now_mono = time.monotonic()
+        with _BLOG_LOCK:
+            hit = _BLOG_CACHE.get(cache_key)
+            if hit and now_mono < hit[0]:
+                return list(hit[1])
+
+    cms_seo.ensure_seed(conn)
+    global_seo = cms_seo.get_global_seo(conn)
+    all_rows = [dict(r) for r in conn.execute("SELECT * FROM cms_posts ORDER BY featured DESC, COALESCE(published_at, updated_at) DESC, id DESC").fetchall()]
 
     out: list[dict[str, Any]] = []
     for r in all_rows:
@@ -384,18 +400,29 @@ def list_posts(conn, *, public_only: bool = False, post_type: str = "", category
         out.append(_serialize_post(r, global_seo, all_rows))
         if len(out) >= limit:
             break
-    return out
+    if cache_key is not None:
+        with _BLOG_LOCK:
+            if len(_BLOG_CACHE) > 200:
+                _BLOG_CACHE.clear()
+            _BLOG_CACHE[cache_key] = (time.monotonic() + _BLOG_CACHE_TTL, out)
+    return list(out)
 
 
 def public_page(conn, *, category: str = "", post_type: str = "", sort: str = "latest", page: int = 1,
                 per_page: int = 6) -> dict[str, Any]:
     """One page of live posts for /blog and the landing page: newest (or oldest) first, optional topic."""
-    posts = list_posts(conn, public_only=True, post_type=post_type, category=category, limit=100_000)
+    all_live = list_posts(conn, public_only=True, post_type=post_type, limit=100_000)
+    topics = sorted({p["category"] for p in all_live})
+    cat = (category or "").strip().lower()
+    posts = (
+        [p for p in all_live if (p.get("category") or "").lower() == cat]
+        if cat and cat != "all"
+        else list(all_live)
+    )
     posts.sort(key=lambda p: p.get("published_at") or "", reverse=sort != "oldest")
     total = len(posts)
     pages = max(1, -(-total // per_page))
     page = min(max(1, page), pages)
-    topics = sorted({p["category"] for p in list_posts(conn, public_only=True, post_type=post_type, limit=100_000)})
     return {"posts": posts[(page - 1) * per_page: page * per_page], "total": total, "page": page, "pages": pages,
             "per_page": per_page, "topics": topics}
 
@@ -411,13 +438,25 @@ def get_post(conn, post_id: int) -> dict[str, Any]:
 
 
 def get_public_post_by_slug(conn, slug: str) -> dict[str, Any] | None:
-    cms_seo.ensure_seed(conn)
     norm = sanitize_post_slug(slug)
+    cache_key = ("slug", db.scope(), cms_seo.cache_version(), norm)
+    now_mono = time.monotonic()
+    with _BLOG_LOCK:
+        hit = _BLOG_CACHE.get(cache_key)
+        if hit and now_mono < hit[0]:
+            return dict(hit[1]) if hit[1] is not None else None
+
+    cms_seo.ensure_seed(conn)
     row = conn.execute("SELECT * FROM cms_posts WHERE slug = ? AND status = 'published'", (norm,)).fetchone()
     if not row or not is_live(dict(row)):
         return None
     global_seo = cms_seo.get_global_seo(conn)
-    return _serialize_post(row, global_seo, [dict(row)])
+    serialized = _serialize_post(row, global_seo, [dict(row)])
+    with _BLOG_LOCK:
+        if len(_BLOG_CACHE) > 200:
+            _BLOG_CACHE.clear()
+        _BLOG_CACHE[cache_key] = (time.monotonic() + _BLOG_CACHE_TTL, serialized)
+    return dict(serialized)
 
 
 def _prepare_post_fields(body: dict[str, Any]) -> dict[str, Any]:

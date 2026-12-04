@@ -7,17 +7,21 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  Eye,
   Image as ImageIcon,
   Info,
+  Monitor,
   Newspaper,
   Plus,
   Search,
+  Smartphone,
   Sparkles,
   Trash2,
   Upload,
   Wand2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BlogArticleView } from "@/components/BlogArticleView";
 import { TiptapBlogEditor } from "@/components/admin/TiptapBlogEditor";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, EmptyState, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
@@ -28,7 +32,7 @@ const INPUT =
   "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
 
 type AdminBlogView = "list" | "ai-studio" | "media";
-type PostEditorTab = "content" | "seo" | "faqs";
+type PostEditorTab = "content" | "seo" | "faqs" | "preview";
 
 type PostDraft = {
   id?: number;
@@ -214,6 +218,7 @@ export function AdminBlogManager() {
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState<PostDraft | null>(null);
   const [editorTab, setEditorTab] = useState<PostEditorTab>("content");
+  const [previewViewport, setPreviewViewport] = useState<"desktop" | "mobile">("desktop");
   const [saving, setSaving] = useState(false);
   const [seedingGuides, setSeedingGuides] = useState(false);
   const [extractingSeo, setExtractingSeo] = useState(false);
@@ -511,6 +516,13 @@ export function AdminBlogManager() {
             <Button size="sm" variant="secondary" loading={extractingSeo} onClick={handleAutoExtractSeo}>
               <Wand2 className="h-3.5 w-3.5" /> Auto-Fill SEO
             </Button>
+            <Button
+              size="sm"
+              variant={editorTab === "preview" ? "primary" : "secondary"}
+              onClick={() => setEditorTab(editorTab === "preview" ? "content" : "preview")}
+            >
+              <Eye className="h-3.5 w-3.5" /> {editorTab === "preview" ? "Back to Editor" : "Preview"}
+            </Button>
             <select
               aria-label="Post status"
               className="focus-ring h-9 rounded-xl border border-border bg-surface px-3 text-xs font-medium"
@@ -573,6 +585,7 @@ export function AdminBlogManager() {
               ["content", "1. Article & Tiptap Editor"],
               ["seo", "2. SEO, Cover & SERP Preview"],
               ["faqs", `3. FAQ Schema (${draft.faqs.length})`],
+              ["preview", "4. Live Preview"],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -961,6 +974,75 @@ export function AdminBlogManager() {
               </div>
             )}
           </Card>
+        )}
+
+        {editorTab === "preview" && liveSeo && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface-2/40 px-4 py-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2.5 text-xs">
+                <span className="rounded-full bg-accent-soft px-2.5 py-0.5 font-semibold text-accent">
+                  {draft.status === "published"
+                    ? draft.publish_at && new Date(draft.publish_at).getTime() > Date.now()
+                      ? "Scheduled Preview"
+                      : "Published Preview"
+                    : "Draft Preview"}
+                </span>
+                <span className="truncate font-mono text-muted">{liveSeo.canonical}</span>
+              </div>
+              <div className="flex items-center gap-1 rounded-xl border border-border bg-surface p-1">
+                <button
+                  type="button"
+                  onClick={() => setPreviewViewport("desktop")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                    previewViewport === "desktop" ? "bg-foreground text-background" : "text-muted hover:text-foreground"
+                  }`}
+                >
+                  <Monitor className="h-3.5 w-3.5" /> Desktop
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewViewport("mobile")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                    previewViewport === "mobile" ? "bg-foreground text-background" : "text-muted hover:text-foreground"
+                  }`}
+                >
+                  <Smartphone className="h-3.5 w-3.5" /> Mobile
+                </button>
+              </div>
+            </div>
+
+            <div
+              className={`mx-auto rounded-2xl border border-border bg-background transition-all ${
+                previewViewport === "mobile" ? "max-w-[400px] p-4 shadow-sm" : "w-full p-5 sm:p-8"
+              }`}
+            >
+              <BlogArticleView
+                article={{
+                  title: draft.title.trim() || "Untitled Article",
+                  excerpt: draft.excerpt.trim(),
+                  post_type: draft.post_type,
+                  category: draft.category,
+                  author_name: draft.author_name.trim() || "ApplyAlter Editorial",
+                  date_iso: draft.publish_at ? new Date(draft.publish_at).toISOString() : new Date().toISOString(),
+                  reading_time_min: Math.max(1, Math.ceil(liveSeo.words / 200)),
+                  cover_image: draft.cover_image.trim(),
+                  cover_image_alt: draft.cover_image_alt.trim(),
+                  content_html:
+                    draft.content_html.trim() && stripTags(draft.content_html)
+                      ? draft.content_html
+                      : "<p><em>No article content yet. Switch to the Editor tab to write or paste your article.</em></p>",
+                  tags: draft.tags_text
+                    .split(",")
+                    .map((t) => t.trim())
+                    .filter(Boolean),
+                  faqs: draft.faqs.filter((f) => f.question.trim() || f.answer.trim()),
+                  canonical_url: liveSeo.canonical,
+                }}
+                previewMode
+                compactSidebar={previewViewport === "mobile"}
+              />
+            </div>
+          </div>
         )}
       </div>
     );

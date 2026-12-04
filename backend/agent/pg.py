@@ -217,15 +217,20 @@ def pool(url: str) -> ConnectionPool:
                 # (PgBouncer) the next query can land on another server connection where that statement doesn't
                 # exist ("prepared statement _pg3_0 does not exist").
                 # max_size=20 (env DB_POOL_MAX) + max_idle=120 avoids PoolTimeout when scheduler/background work runs.
-                min_sz = max(1, int(os.getenv("DB_POOL_MIN", "1") or 1))
+                min_sz = max(1, int(os.getenv("DB_POOL_MIN", "2") or 2))
                 max_sz = max(min_sz, int(os.getenv("DB_POOL_MAX", "20") or 20))
                 timeout_s = max(5.0, float(os.getenv("DB_POOL_TIMEOUT", "20") or 20))
+                check_fn = (
+                    None
+                    if (os.getenv("DB_POOL_CHECK", "1") or "1").strip().lower() in ("0", "false", "no", "off")
+                    else ConnectionPool.check_connection
+                )
                 p = ConnectionPool(
                     url,
                     min_size=min_sz,
                     max_size=max_sz,
                     open=True,
-                    check=ConnectionPool.check_connection,
+                    check=check_fn,
                     timeout=timeout_s,
                     max_idle=120,
                     max_lifetime=600,

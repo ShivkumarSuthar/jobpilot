@@ -2,14 +2,19 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
-from . import account, billing, coins, funnel, mailer, platform_settings
-from .deps import current_user, get_conn
+from . import account, billing, coins, db, funnel, mailer, platform_settings
+from .deps import current_user, get_conn, get_lazy_conn
 
 router = APIRouter()
+_LEGAL_LOCK = threading.Lock()
+_LEGAL_CACHE: dict[str, tuple[float, dict]] = {}
+_LEGAL_TTL = 30.0
 
 
 @router.get("/api/account/export")
@@ -24,11 +29,19 @@ def export_account(uid: int = Depends(current_user), conn=Depends(get_conn)):
 
 
 @router.get("/api/public/legal")
-def legal_info(conn=Depends(get_conn)):
+def legal_info(conn=Depends(get_lazy_conn)):
     """Who runs this site, for the Privacy, Terms, Contact and Refund pages (no login needed)."""
+    use_cache = not db.TEST_SCOPE
+    scope = db.scope()
+    if use_cache:
+        now_mono = time.monotonic()
+        with _LEGAL_LOCK:
+            hit = _LEGAL_CACHE.get(scope)
+            if hit and now_mono < hit[0]:
+                return hit[1]
     st = platform_settings.settings(conn)
     cfg = coins.config(conn)
-    return {
+    payload = {
         "operator_name": st.get("operator_name") or "",
         "contact_email": st.get("contact_email") or "",
         "operator_address": st.get("operator_address") or "",
@@ -48,6 +61,10 @@ def legal_info(conn=Depends(get_conn)):
             "refund_max_use_pct": int(coins.REFUND_MAX_USE * 100),
         },
     }
+    if use_cache:
+        with _LEGAL_LOCK:
+            _LEGAL_CACHE[scope] = (time.monotonic() + _LEGAL_TTL, payload)
+    return payload
 
 
 @router.get("/api/stats/funnel")

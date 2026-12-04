@@ -21,6 +21,34 @@ def get_conn():
         conn.close()
 
 
+class LazyConn:
+    """Defers checking out a pooled Postgres connection until the route actually accesses it."""
+
+    def __init__(self):
+        self._conn = None
+
+    def _real(self):
+        if self._conn is None:
+            self._conn = db.connect()
+        return self._conn
+
+    def __getattr__(self, name: str):
+        return getattr(self._real(), name)
+
+    def close(self) -> None:
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
+
+
+def get_lazy_conn():
+    conn = LazyConn()
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
 TOUCH_EVERY = timedelta(hours=1)
 
 

@@ -413,3 +413,64 @@ email arrives like any other, and its confirm link is shown to the user on the J
 - **No content security policy header yet** (Next.js inline scripts need a nonce setup first).
 - **The extension's form filling** is checked on the common application systems, but every company configures its
   forms a little differently. Check it on a few real applications after each extension update.
+
+---
+
+## C. Oracle Free + Vercel + GitHub Actions Auto-Deploy (Private Repo Supported)
+
+Run the database and FastAPI API 24/7 on an Oracle Cloud Free Tier Ubuntu VM (same-box Postgres = `<1ms` SQL queries
+and built-in daily scheduler with zero cold starts) and host the Next.js frontend on Vercel — or run everything on
+Oracle if you have an ARM `A1.Flex` (4+ GB RAM) instance. Your GitHub repository stays **private**.
+
+### C1. Oracle VM One-Time Setup
+
+1. Open firewall ports **80** and **443** in both the Oracle Cloud VCN Security List **and** Ubuntu (`sudo iptables` /
+   `ufw` if enabled).
+2. Install Docker + Git, generate a **read-only Deploy Key**, and add the `.pub` key in GitHub repo **Settings → Deploy
+   keys**:
+   ```bash
+   curl -fsSL https://get.docker.com | sh
+   sudo usermod -aG docker $USER
+   ssh-keygen -t ed25519 -C "oracle-deploy" -f ~/.ssh/id_ed25519 -N ""
+   cat ~/.ssh/id_ed25519.pub   # add this in GitHub -> Settings -> Deploy keys (read-only)
+   ```
+3. Clone your private repo into `/opt/applyalter` and create `deploy/.env` + `backend/.env`:
+   ```bash
+   sudo mkdir -p /opt/applyalter && sudo chown $USER:$USER /opt/applyalter
+   git clone git@github.com:<YOUR_USER>/<YOUR_REPO>.git /opt/applyalter
+   cd /opt/applyalter
+   cp deploy/.env.example deploy/.env
+   cp backend/.env.example backend/.env
+   ```
+4. Set `DOMAIN`, `API_DOMAIN` (e.g. `api.applyalter.in`, DNS `A` record → Oracle public IP), `POSTGRES_PASSWORD`, and
+   `ACME_EMAIL` in `deploy/.env`, plus `ADMIN_EMAILS` and `APP_SECRET` in `backend/.env`.
+5. Start the stack once:
+   - **Oracle API + Vercel Frontend (`api` mode):**
+     `docker compose -f deploy/docker-compose.api.yml --env-file deploy/.env up -d --build`
+   - **Everything on Oracle (`full` mode, recommended on ARM A1 4+ GB RAM):**
+     `docker compose --env-file deploy/.env up -d --build`
+
+### C2. Vercel Setup (If using Vercel for Frontend)
+
+1. Import the **private** GitHub repository in Vercel with **Root Directory: `frontend`**.
+2. Set Environment Variables (Production):
+   - `BACKEND_URL` = `https://api.applyalter.in`
+   - `NEXT_PUBLIC_SITE_URL` = `https://applyalter.in`
+   - `NEXT_PUBLIC_CHROME_STORE_URL` = optional Chrome Web Store URL
+3. Vercel automatically deploys the frontend on every `git push` to `main`.
+
+### C3. GitHub Actions Auto-Deploy for Oracle (Fast GHCR Builds, Private Repo = 2,000 Free Min/Mo)
+
+`.github/workflows/deploy-oracle.yml` builds Docker images on GitHub's fast cloud runners (auto-detecting `amd64` vs
+`arm64` on your Oracle VM), pushes them to private **GHCR (`ghcr.io`)**, and makes Oracle simply **pull & restart**
+in ~10 seconds (eliminating slow 20-minute `next build` runs on Oracle):
+
+1. In GitHub repo **Settings → Secrets and variables → Actions → Secrets**, add:
+   - `ORACLE_HOST`: Oracle VM public IP
+   - `ORACLE_USER`: `ubuntu`
+   - `ORACLE_SSH_KEY`: private SSH key that can log into the Oracle VM
+2. Optional **Variables** tab:
+   - `ORACLE_DEPLOY_MODE`: `full` (default — pulls both frontend + backend on Oracle using `docker-compose.yml`) or `api` (backend + DB only using `deploy/docker-compose.api.yml`, paired with Vercel frontend)
+   - `ORACLE_APP_DIR`: `/opt/applyalter` (default)
+   - `NEXT_PUBLIC_SITE_URL`: auto-read from `DOMAIN` in Oracle's `deploy/.env` if left empty
+

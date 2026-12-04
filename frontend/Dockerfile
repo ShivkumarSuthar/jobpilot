@@ -1,8 +1,9 @@
+# syntax=docker/dockerfile:1
 # ApplyAlter web app (Next.js, standalone build). The browser only talks to this; /api/* is forwarded to the API.
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci
 COPY . .
 # public/ (static files) may not exist in the repo; the final stage copies it, so make sure it does.
 RUN mkdir -p public
@@ -14,7 +15,7 @@ ARG NEXT_PUBLIC_SITE_URL=http://localhost:3000
 ARG NEXT_PUBLIC_CHROME_STORE_URL=
 ENV BACKEND_URL=$BACKEND_URL NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
     NEXT_PUBLIC_CHROME_STORE_URL=$NEXT_PUBLIC_CHROME_STORE_URL NEXT_TELEMETRY_DISABLED=1
-RUN npm run build
+RUN --mount=type=cache,target=/app/.next/cache npm run build
 
 FROM node:22-alpine
 WORKDIR /app

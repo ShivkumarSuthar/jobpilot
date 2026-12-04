@@ -411,16 +411,28 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
 
 _CACHE_LOCK = threading.Lock()
 _BOOTSTRAP_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
-_CACHE_TTL = 30.0
+_GLOBAL_SEO_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_CACHE_TTL = 300.0
+_GLOBAL_SEO_TTL = 30.0
+_CACHE_VERSION = 0
+_SEEDED_LOCK = threading.Lock()
+_SEEDED_SCOPES: set[str] = set()
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def cache_version() -> int:
+    return _CACHE_VERSION
+
+
 def reset_cache() -> None:
+    global _CACHE_VERSION
     with _CACHE_LOCK:
         _BOOTSTRAP_CACHE.clear()
+        _GLOBAL_SEO_CACHE.clear()
+        _CACHE_VERSION += 1
 
 
 def normalize_slug(raw: str) -> str:
@@ -525,7 +537,18 @@ class _HtmlInspector(HTMLParser):
 
 # ------------------------------------------------------------------ Seeding & Global Settings
 def ensure_seed(conn) -> None:
-    """Idempotently seed built-in public pages and default header menu items once."""
+    """Idempotently seed built-in public pages and default header menu items once per database scope."""
+    scope = db.scope()
+    if scope in _SEEDED_SCOPES:
+        return
+    with _SEEDED_LOCK:
+        if scope in _SEEDED_SCOPES:
+            return
+        _run_seed(conn)
+        _SEEDED_SCOPES.add(scope)
+
+
+def _run_seed(conn) -> None:
     now = _now()
     for p in BUILTIN_PAGES:
         conn.execute(
@@ -646,8 +669,16 @@ def _base_domain(st: dict[str, Any], seo: dict[str, Any]) -> str:
 
 
 def get_global_seo(conn) -> dict[str, Any]:
+    scope = db.scope()
+    now_mono = time.monotonic()
+    with _CACHE_LOCK:
+        hit = _GLOBAL_SEO_CACHE.get(scope)
+        if hit and now_mono < hit[0]:
+            return dict(hit[1])
+
     st = platform_settings.settings(conn)
     saved = db.get_setting(conn, "seo_global") or {}
+    keys = platform_settings.keys(conn)
     merged = {**DEFAULT_SEO_GLOBAL, **(saved if isinstance(saved, dict) else {})}
     if not merged["canonical_domain"] and st.get("app_url"):
         merged["canonical_domain"] = st["app_url"]
@@ -658,23 +689,21 @@ def get_global_seo(conn) -> dict[str, Any]:
     merged["operator_address"] = st.get("operator_address") or ""
     merged["operator_phone"] = st.get("operator_phone") or ""
     merged["resolved_base_url"] = _base_domain(st, merged)
+    g_sa = (keys.get("google_service_account_json") or "").strip()
     merged["integrations"] = {
         "search_console_connected": bool(merged.get("google_verification") or merged.get("bing_verification")),
-        "search_console_api_connected": bool(
-            (platform_settings.keys(conn).get("google_service_account_json") or "").strip()
-        ),
+        "search_console_api_connected": bool(g_sa),
         "ga4_connected": bool(merged.get("ga4_measurement_id")),
-        "ga4_data_api_connected": bool(
-            merged.get("ga4_property_id")
-            and (platform_settings.keys(conn).get("google_service_account_json") or "").strip()
-        ),
+        "ga4_data_api_connected": bool(merged.get("ga4_property_id") and g_sa),
         "gtm_connected": bool(merged.get("gtm_container_id")),
         "clarity_connected": bool(merged.get("clarity_project_id")),
         "pagespeed_api_configured": bool(
-            (platform_settings.keys(conn).get("pagespeed_api_key") or os.getenv("PAGESPEED_API_KEY") or "").strip()
+            (keys.get("pagespeed_api_key") or os.getenv("PAGESPEED_API_KEY") or "").strip()
         ),
     }
-    return merged
+    with _CACHE_LOCK:
+        _GLOBAL_SEO_CACHE[scope] = (now_mono + _GLOBAL_SEO_TTL, merged)
+    return dict(merged)
 
 
 def validate_robots_rules(text: str) -> str:

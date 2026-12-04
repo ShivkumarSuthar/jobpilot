@@ -7,14 +7,14 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Respon
 from pydantic import BaseModel
 
 from . import admin_api, cms_blog, cms_guides_seed, cms_seo, integrations
-from .deps import get_conn, require_admin
+from .deps import get_conn, get_lazy_conn, require_admin
 
 router = APIRouter(tags=["cms-seo"])
 
 
 # ------------------------------------------------------------------ Public CMS / SEO endpoints
 @router.get("/api/public/seo/bootstrap")
-def public_seo_bootstrap(conn=Depends(get_conn)):
+def public_seo_bootstrap(conn=Depends(get_lazy_conn)):
     return cms_seo.get_public_bootstrap(conn)
 
 
@@ -273,7 +273,7 @@ def public_list_blog_posts(
     page: int | None = Query(None, ge=1, le=10_000),
     per_page: int = Query(6, ge=1, le=48),
     sort: str = Query("latest", pattern="^(latest|oldest)$"),
-    conn=Depends(get_conn),
+    conn=Depends(get_lazy_conn),
 ):
     if page is not None:  # /blog and the landing page: one page, topic filter, newest or oldest first
         out = cms_blog.public_page(conn, category=category, post_type=post_type, sort=sort, page=page, per_page=per_page)
@@ -287,7 +287,7 @@ def public_list_blog_posts(
 
 
 @router.get("/api/public/blog/posts/{slug}")
-def public_get_blog_post(slug: str, conn=Depends(get_conn)):
+def public_get_blog_post(slug: str, conn=Depends(get_lazy_conn)):
     try:
         post = cms_blog.get_public_post_by_slug(conn, slug)
     except ValueError as e:

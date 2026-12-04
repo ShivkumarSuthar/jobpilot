@@ -1,0 +1,268 @@
+name: Auto-Deploy to Oracle
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "full = Frontend + Backend + DB on Oracle (built in GitHub -> GHCR); api = Backend + DB only (Vercel)"
+        required: false
+        default: ""
+        type: choice
+        options:
+          - ""
+          - full
+          - api
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: deploy-oracle
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Determine deploy mode and changed services
+        id: plan
+        shell: bash
+        run: |
+          MODE="${{ github.event.inputs.mode }}"
+          if [ -z "$MODE" ]; then
+            MODE="${{ vars.ORACLE_DEPLOY_MODE }}"
+          fi
+          if [ -z "$MODE" ]; then
+            MODE="full"
+          fi
+
+          REPO_LC="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "repo_lc=$REPO_LC" >> "$GITHUB_OUTPUT"
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            echo "build_backend=true" >> "$GITHUB_OUTPUT"
+            if [ "$MODE" = "full" ]; then
+              echo "build_frontend=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "build_frontend=false" >> "$GITHUB_OUTPUT"
+            fi
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED="$(git diff --name-only HEAD~1 HEAD)"
+          INFRA_CHANGED=false
+          if echo "$CHANGED" | grep -Eq '^(docker-compose.*\.yml|deploy/|\.github/workflows/deploy-oracle\.yml)'; then
+            INFRA_CHANGED=true
+          fi
+
+          BUILD_BACKEND=false
+          BUILD_FRONTEND=false
+          if [ "$INFRA_CHANGED" = "true" ] || echo "$CHANGED" | grep -Eq '^backend/'; then
+            BUILD_BACKEND=true
+          fi
+          if [ "$MODE" = "full" ] && { [ "$INFRA_CHANGED" = "true" ] || echo "$CHANGED" | grep -Eq '^frontend/'; }; then
+            BUILD_FRONTEND=true
+          fi
+
+          echo "build_backend=$BUILD_BACKEND" >> "$GITHUB_OUTPUT"
+          echo "build_frontend=$BUILD_FRONTEND" >> "$GITHUB_OUTPUT"
+          if [ "$BUILD_BACKEND" = "true" ] || [ "$BUILD_FRONTEND" = "true" ]; then
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validate Oracle SSH secrets
+        if: steps.plan.outputs.should_deploy == 'true'
+        shell: bash
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: |
+          if [ -z "$ORACLE_HOST" ] || [ -z "$ORACLE_SSH_KEY" ]; then
+            echo "ORACLE_HOST or ORACLE_SSH_KEY secret is missing. Add them in GitHub Settings -> Secrets -> Actions."
+            exit 1
+          fi
+
+      - name: Inspect Oracle VM architecture and site domain
+        id: inspect
+        if: steps.plan.outputs.should_deploy == 'true'
+        shell: bash
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_PORT: ${{ secrets.ORACLE_PORT }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          ORACLE_APP_DIR: ${{ vars.ORACLE_APP_DIR }}
+          VAR_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+          VAR_CHROME_URL: ${{ vars.NEXT_PUBLIC_CHROME_STORE_URL }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/oracle_deploy
+          chmod 600 ~/.ssh/oracle_deploy
+
+          PORT="${ORACLE_PORT:-22}"
+          USER_NAME="${ORACLE_USER:-ubuntu}"
+          APP_DIR="${ORACLE_APP_DIR:-/opt/applyalter}"
+
+          INFO="$(ssh -i ~/.ssh/oracle_deploy -p "$PORT" -o StrictHostKeyChecking=accept-new "$USER_NAME@$ORACLE_HOST" bash -s -- "$APP_DIR" << 'EOF'
+          set -euo pipefail
+          APP_DIR="$1"
+          ARCH="$(uname -m)"
+          DOMAIN=""
+          CHROME_URL=""
+          if [ -f "$APP_DIR/deploy/.env" ]; then
+            DOMAIN="$(grep -E '^DOMAIN=' "$APP_DIR/deploy/.env" | tail -n 1 | cut -d= -f2- | tr -d '"\r' || true)"
+            CHROME_URL="$(grep -E '^CHROME_STORE_URL=' "$APP_DIR/deploy/.env" | tail -n 1 | cut -d= -f2- | tr -d '"\r' || true)"
+          fi
+          echo "ARCH=$ARCH"
+          echo "DOMAIN=$DOMAIN"
+          echo "CHROME_URL=$CHROME_URL"
+          EOF
+          )"
+
+          ARCH="$(echo "$INFO" | grep '^ARCH=' | cut -d= -f2-)"
+          DOMAIN="$(echo "$INFO" | grep '^DOMAIN=' | cut -d= -f2-)"
+          CHROME_URL="$(echo "$INFO" | grep '^CHROME_URL=' | cut -d= -f2-)"
+
+          if [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then
+            echo "platform=linux/arm64" >> "$GITHUB_OUTPUT"
+            echo "arch_tag=arm64" >> "$GITHUB_OUTPUT"
+          else
+            echo "platform=linux/amd64" >> "$GITHUB_OUTPUT"
+            echo "arch_tag=amd64" >> "$GITHUB_OUTPUT"
+          fi
+
+          SITE_URL="$VAR_SITE_URL"
+          if [ -z "$SITE_URL" ] && [ -n "$DOMAIN" ]; then
+            SITE_URL="https://$DOMAIN"
+          fi
+          if [ -z "$SITE_URL" ]; then
+            SITE_URL="https://applyalter.in"
+          fi
+
+          CHROME_FINAL="${VAR_CHROME_URL:-$CHROME_URL}"
+          echo "site_url=$SITE_URL" >> "$GITHUB_OUTPUT"
+          echo "chrome_store_url=$CHROME_FINAL" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU (ARM64 builds)
+        if: steps.plan.outputs.should_deploy == 'true' && steps.inspect.outputs.platform == 'linux/arm64'
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        if: steps.plan.outputs.should_deploy == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: steps.plan.outputs.should_deploy == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push backend image to GHCR
+        if: steps.plan.outputs.should_deploy == 'true' && steps.plan.outputs.build_backend == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          platforms: ${{ steps.inspect.outputs.platform }}
+          push: true
+          tags: ghcr.io/${{ steps.plan.outputs.repo_lc }}-backend:latest
+          cache-from: type=gha,scope=backend-${{ steps.inspect.outputs.arch_tag }}
+          cache-to: type=gha,mode=max,scope=backend-${{ steps.inspect.outputs.arch_tag }}
+
+      - name: Build and push frontend image to GHCR
+        if: steps.plan.outputs.should_deploy == 'true' && steps.plan.outputs.build_frontend == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          platforms: ${{ steps.inspect.outputs.platform }}
+          push: true
+          tags: ghcr.io/${{ steps.plan.outputs.repo_lc }}-frontend:latest
+          build-args: |
+            BACKEND_URL=http://backend:8000
+            NEXT_PUBLIC_SITE_URL=${{ steps.inspect.outputs.site_url }}
+            NEXT_PUBLIC_CHROME_STORE_URL=${{ steps.inspect.outputs.chrome_store_url }}
+          cache-from: type=gha,scope=frontend-${{ steps.inspect.outputs.arch_tag }}
+          cache-to: type=gha,mode=max,scope=frontend-${{ steps.inspect.outputs.arch_tag }}
+
+      - name: Pull prebuilt images and restart Oracle containers
+        if: steps.plan.outputs.should_deploy == 'true'
+        shell: bash
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_PORT: ${{ secrets.ORACLE_PORT }}
+          ORACLE_APP_DIR: ${{ vars.ORACLE_APP_DIR }}
+          DEPLOY_MODE: ${{ steps.plan.outputs.mode }}
+          BUILD_BACKEND: ${{ steps.plan.outputs.build_backend }}
+          BUILD_FRONTEND: ${{ steps.plan.outputs.build_frontend }}
+          BACKEND_IMAGE: ghcr.io/${{ steps.plan.outputs.repo_lc }}-backend:latest
+          FRONTEND_IMAGE: ghcr.io/${{ steps.plan.outputs.repo_lc }}-frontend:latest
+          GHCR_ACTOR: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PORT="${ORACLE_PORT:-22}"
+          USER_NAME="${ORACLE_USER:-ubuntu}"
+          APP_DIR="${ORACLE_APP_DIR:-/opt/applyalter}"
+
+          printf '%s\n' "$GHCR_TOKEN" | ssh -i ~/.ssh/oracle_deploy -p "$PORT" -o StrictHostKeyChecking=accept-new \
+            "$USER_NAME@$ORACLE_HOST" "docker login ghcr.io -u '$GHCR_ACTOR' --password-stdin"
+
+          ssh -i ~/.ssh/oracle_deploy -p "$PORT" -o StrictHostKeyChecking=accept-new "$USER_NAME@$ORACLE_HOST" bash -s -- \
+            "$APP_DIR" "$DEPLOY_MODE" "$BUILD_BACKEND" "$BUILD_FRONTEND" "$BACKEND_IMAGE" "$FRONTEND_IMAGE" << 'EOF'
+          set -euo pipefail
+          APP_DIR="$1"
+          DEPLOY_MODE="$2"
+          BUILD_BACKEND="$3"
+          BUILD_FRONTEND="$4"
+          BACKEND_IMAGE="$5"
+          FRONTEND_IMAGE="$6"
+
+          cd "$APP_DIR"
+          git fetch origin main
+          git reset --hard origin/main
+
+          if [ "$DEPLOY_MODE" = "full" ]; then
+            if [ "$BUILD_BACKEND" = "true" ]; then
+              docker pull "$BACKEND_IMAGE"
+            fi
+            if [ "$BUILD_FRONTEND" = "true" ]; then
+              docker pull "$FRONTEND_IMAGE"
+            fi
+
+            export BACKEND_IMAGE FRONTEND_IMAGE
+            if [ "$BUILD_BACKEND" = "true" ] && [ "$BUILD_FRONTEND" = "true" ]; then
+              docker compose --env-file deploy/.env up -d --no-build
+            elif [ "$BUILD_FRONTEND" = "true" ]; then
+              docker compose --env-file deploy/.env up -d --no-deps --no-build frontend
+            elif [ "$BUILD_BACKEND" = "true" ]; then
+              docker compose --env-file deploy/.env up -d --no-deps --no-build backend
+            fi
+            docker compose --env-file deploy/.env ps
+          else
+            docker pull "$BACKEND_IMAGE"
+            export BACKEND_IMAGE
+            PROJECT_NAME="$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]//g')"
+            docker compose -p "$PROJECT_NAME" -f deploy/docker-compose.api.yml --env-file deploy/.env up -d --no-deps --no-build backend
+            docker compose -p "$PROJECT_NAME" -f deploy/docker-compose.api.yml --env-file deploy/.env up -d --no-build
+            docker compose -p "$PROJECT_NAME" -f deploy/docker-compose.api.yml --env-file deploy/.env ps
+          fi
+
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          docker image prune -f >/dev/null 2>&1 || true
+          EOF

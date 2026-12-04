@@ -1,0 +1,83 @@
+# ApplyAlter Backend + Postgres + HTTPS (Oracle Free Tier / VPS) paired with Frontend on Vercel.
+#   docker compose -f deploy/docker-compose.api.yml --env-file deploy/.env up -d --build
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: applyalter
+      POSTGRES_DB: applyalter
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U applyalter -d applyalter"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  backend:
+    image: ${BACKEND_IMAGE:-applyalter-backend:latest}
+    build: ../backend
+    env_file: ../backend/.env
+    environment:
+      APPLYALTER_ENV: production
+      APPLYALTER_DATA_DIR: /data
+      DATABASE_URL: postgresql://applyalter:${POSTGRES_PASSWORD}@db:5432/applyalter
+      COOKIE_SECURE: "true"
+      PROXY_HOPS: "2"
+      DB_POOL_MIN: "3"
+      DB_POOL_CHECK: "0"
+      APP_URL: https://${DOMAIN}
+    volumes:
+      - applyalter-data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.10
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:-api.${DOMAIN}}
+      ACME_EMAIL: ${ACME_EMAIL}
+    volumes:
+      - ./Caddyfile.api:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  backup:
+    image: postgres:17
+    environment:
+      PGHOST: db
+      PGUSER: applyalter
+      PGDATABASE: applyalter
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ../backups:/backups
+    entrypoint: ["sh", "/backup.sh"]
+    configs:
+      - source: backup-script
+        target: /backup.sh
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+configs:
+  backup-script:
+    file: ./backup.sh
+
+volumes:
+  pg-data:
+  applyalter-data:
+  caddy-data:
+  caddy-config:
