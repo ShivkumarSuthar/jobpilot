@@ -15,8 +15,8 @@ def build_writer_prompt(cfg: dict, resume: str) -> str:
 </candidate_resume>
 
 Hard rules:
-- Never invent experience, skills, companies, numbers or degrees. Use only facts from the resume.
-- If the job needs a skill the candidate lacks, do not claim it; you may mention willingness to learn.
+- Never invent experience, companies, job titles, employment dates, degrees or metrics. Use only facts from the resume plus any facts explicitly provided in <confirmed_additions>.
+- If the job needs a skill the candidate neither has in the resume nor confirmed in <confirmed_additions>, do not claim it; you may mention willingness to learn in the summary only when appropriate.
 - No cliches like "I am writing to express my interest" or "passionate team player"."""
 
 
@@ -75,51 +75,383 @@ def _obj(**props) -> dict:
 
 RESUME_SCHEMA = _obj(
     name=_STR,
-    headline={"type": "string", "description": "Target role line, e.g. 'Frontend Developer - React, TypeScript'"},
+    headline={
+        "type": "string",
+        "description": "Tailored target role headline matching this job's title and core matching stack",
+    },
     contact=_obj(email=_STR, phone=_STR, location=_STR, links=_STRS),
-    summary={"type": "string", "description": "2-3 sentences aimed at this job, only true facts"},
-    skills={"type": "array", "items": _obj(group=_STR, items=_STRS),
-            "description": "Grouped skills, the job's most relevant ones first. Only skills in the resume."},
-    experience={"type": "array", "items": _obj(title=_STR, company=_STR, location=_STR, start=_STR, end=_STR,
-                                                bullets=_STRS)},
-    projects={"type": "array", "items": _obj(name=_STR, link=_STR, tech=_STRS, bullets=_STRS)},
+    summary={
+        "type": "string",
+        "description": "2-3 crisp sentences directly addressing this job's requirements, years/scope, and real matching experience",
+    },
+    skills={
+        "type": "array",
+        "items": _obj(group=_STR, items=_STRS),
+        "description": "Grouped skills mirrored to the job description's terminology and priority order. Trim off-target clutter.",
+    },
+    experience={
+        "type": "array",
+        "items": _obj(title=_STR, company=_STR, location=_STR, start=_STR, end=_STR, bullets=_STRS),
+        "description": "Work history with bullets reordered by job relevance and actively rewritten using the job's terminology.",
+    },
+    projects={
+        "type": "array",
+        "items": _obj(name=_STR, link=_STR, tech=_STRS, bullets=_STRS),
+        "description": "Projects ordered by relevance to this job, with tech tags and bullets rewritten around the job's stack.",
+    },
     education={"type": "array", "items": _obj(degree=_STR, school=_STR, year=_STR, details=_STR)},
-    certifications=_STRS,
+    certifications={"type": "array", "items": _STR, "description": "Relevant and user-confirmed certifications only."},
     other_sections={"type": "array", "items": _obj(title=_STR, items=_STRS),
                     "description": "Any other resume sections worth keeping (awards, languages...)"},
     notes=_obj(
         keywords_used={"type": "array", "items": _STR,
-                       "description": "Job keywords worked in because the resume truly supports them"},
+                       "description": "Job keywords naturally worked into summary, skills, experience, or projects"},
         not_claimed={"type": "array", "items": _STR,
-                     "description": "Things the job asks for that the resume does not show (left out on purpose)"},
-        changes={"type": "string", "description": "1-3 sentences: what was reordered or reworded"},
+                     "description": "Skills/requirements the job asks for that were NOT confirmed and are honestly left out"},
+        changes={"type": "string", "description": "2-3 sentences: specific sections, bullets, and projects tailored for this job"},
     ),
 )
 
-TAILOR_TASK = """Rewrite the candidate's resume so it is tailored to this job.
+TAILOR_DESC_CAP = 12000
+
+TAILOR_AUDIT_SCHEMA = _obj(
+    fit_tier={"type": "string", "enum": ["strong", "partial_gap", "experience_gap", "domain_mismatch"]},
+    match_pct={"type": "integer", "description": "Realistic 0-100 JD fit percentage based on the candidate's current resume"},
+    jd_target_title=_STR,
+    jd_required_years=_STR,
+    candidate_years=_STR,
+    headline_summary={"type": "string", "description": "1-2 direct sentences explaining fit, major gaps (e.g. years or domain), and what will help get shortlisted"},
+    warnings=_STRS,
+    must_have_skills={"type": "array", "items": _STR, "description": "Top concrete skills/tools/concepts required by this job (up to 15)"},
+    missing_skills={
+        "type": "array",
+        "items": _obj(
+            skill=_STR,
+            importance={"type": "string", "enum": ["must_have", "nice_to_have"]},
+            suggested_targets=_STRS,
+            question=_STR,
+        ),
+    },
+    experience_prompts={
+        "type": "array",
+        "items": _obj(id=_STR, label=_STR, question=_STR, placeholder=_STR),
+    },
+    project_prompts={
+        "type": "array",
+        "items": _obj(id=_STR, target_project=_STR, question=_STR, suggestion=_STR),
+    },
+    cert_suggestions={
+        "type": "array",
+        "items": _obj(name=_STR, why=_STR, question=_STR),
+    },
+    metric_prompts={
+        "type": "array",
+        "items": _obj(bullet=_STR, question=_STR),
+    },
+    shortlist_advice=_STRS,
+)
+
+TAILOR_AUDIT_TASK = """Audit how well the candidate's resume fits this job BEFORE rewriting, so we can be honest about gaps and ask the candidate for confirmation instead of fabricating facts.
 
 <job>
 {job}
 </job>
 
-Rules:
-- Use ONLY facts from the candidate's resume: same employers, titles, dates, degrees, projects and numbers.
-  Never invent experience, skills, tools, metrics, certifications or contact details.
-- Tailor by choosing, ordering and wording: lead with the experience, projects and skills that match this job,
-  reword bullet points with the job's terminology where the resume truly supports it, and drop or shorten
-  what is irrelevant. Keep every job in the work history (shorten old or unrelated ones instead of removing them).
-- Bullets start with a strong verb, are one line or two at most, and keep the original numbers exactly.
-- Keep it to what fits on 1-2 pages. Leave a field as an empty string or empty list when the resume has nothing for it.
-- In notes.not_claimed, list what the job wants that the resume does not show, so the candidate knows."""
+Instructions:
+1. Identify the job's target role title, required years of experience, candidate's visible years of experience, and the top concrete must_have_skills (up to 15).
+2. Classify fit_tier:
+   - "domain_mismatch": Candidate's background is in a different field (e.g. non-tech applying to software engineering, or unrelated stack with <30% core overlap).
+   - "experience_gap": Core stack aligns reasonably, OR transferable, but candidate's visible years are meaningfully below what the job requires (e.g. ~2 yrs vs 5+ yrs) or lacks senior ownership signals.
+   - "partial_gap": Right domain & level, but missing 2+ important skills, a relevant project example, metrics, or certifications asked by the JD.
+   - "strong": Core stack, domain, and experience level fit well with minimal or zero blockers.
+3. warnings: Be direct and honest. Explicitly call out domain mismatches ("Non-tech background vs Tech role — rewriting wording alone won't pass technical screening without verified projects/skills") or experience gaps ("JD asks for 5+ yrs; resume shows ~X yrs — strict ATS may filter unless hidden experience or senior ownership is highlighted"). Keep empty if none.
+4. missing_skills (up to 8 most impactful missing JD skills): For each, say if it is "must_have" or "nice_to_have", give 2-3 suggested_targets from the candidate's actual resume (e.g. "Experience: <Company>", "Projects: <Project>", "Skills & Summary") where it could be woven if true, and ask a short direct question ("Have you used Docker in work, freelance, or personal projects?").
+5. experience_prompts (up to 3): Only when experience/seniority/domain has a gap — ask about unlisted internships, freelance, open-source, transferable duties, or senior ownership (architecture, PR reviews, mentoring, incident debugging) they may have actually done.
+6. project_prompts (up to 3): Check if the candidate's Projects section lacks proof of the JD's core stack/architecture. Either ask if an existing project used that tech/feature, or ask if they have a side/course/GitHub project to add, and provide a concrete shortlist suggestion.
+7. cert_suggestions (up to 3): Only if the JD asks for or strongly benefits from certifications/courses (cloud, security, data, tech stack).
+8. metric_prompts (up to 3): Pick the weakest resume bullets that lack measurable numbers and ask what real result/number they can confirm.
+9. shortlist_advice (2-4 crisp actionable bullets): Concrete steps to maximize shortlist odds for THIS specific job."""
 
 
-def tailor_resume(llm, model: str, cfg: dict, resume: str, row) -> dict:
+TAILOR_TASK = """Rewrite and deeply tailor the candidate's COMPLETE resume specifically for this job. Do NOT return a near-clone of the master resume: every section must visibly adapt to THIS job description while staying 100% truthful.
+
+<job>
+{job}
+</job>
+{score_hints_block}{confirmations_block}
+Strict tailoring rules (every section):
+1. HEADLINE: Write a fresh target headline matching THIS job's exact title/focus + top 3-4 matching tools/skills (do NOT copy the master headline unchanged unless it already matches 100%).
+2. SUMMARY: Write 2-3 punchy, job-specific sentences addressing THIS job's top requirements, verified years/scope, and matching stack (never reuse the master summary verbatim; if career-transition/gap strategy was chosen, highlight transferable ownership + confirmed projects/learning).
+3. SKILLS: Mirror the job description's exact skill terminology and order the job's highest-priority stack FIRST. Prune or condense off-target/irrelevant skills that weaken ATS focus for THIS role. Include all user-confirmed skills.
+4. EXPERIENCE:
+   - Keep real employers, job titles, and dates truthful (NEVER invent employers, titles, or employment dates).
+   - Do NOT copy-paste bullets verbatim from <candidate_resume>: actively REORDER and REWRITE bullets in the most relevant roles so they lead with responsibilities and outcomes matching THIS job's vocabulary and domain (keeping original numbers truthful + applying user-confirmed metrics).
+   - Example of truthful reframing: "Built UI components in React" -> for a JD asking for "scalable design systems & frontend performance", rewrite as "Engineered reusable React UI components supporting scalable frontend architecture" (same real fact, JD-aligned phrasing).
+   - IMPORTANT: Weave every confirmed skill placed in Experience directly into concrete bullets of that role (never leave confirmed skills only in the Skills section).
+   - Condense old or unrelated roles (or non-tech roles during a transition) to 1-2 short transferable bullets.
+5. PROJECTS:
+   - Reorder projects so the closest match to THIS job is #1.
+   - Rewrite project tech tags and bullets around THIS job's stack/requirements.
+   - Include any new or expanded project details confirmed in <confirmed_additions>.
+6. CERTIFICATIONS: Include relevant certifications and any user-confirmed certifications/courses.
+7. LENGTH & NOTES: Fit cleanly on 1-2 pages. Leave absent sections empty. Populate notes.keywords_used with JD keywords worked into bullets/projects/summary, notes.not_claimed with unconfirmed/missing JD requirements honestly omitted, and notes.changes with exact sections/bullets/projects modified."""
+
+
+def _format_score_hints(row) -> str:
+    try:
+        keys = row.keys() if hasattr(row, "keys") else ()
+        if not keys:
+            return ""
+        import json as _json
+        matching = _json.loads(row["matching"]) if ("matching" in keys and row["matching"]) else []
+        missing = _json.loads(row["missing"]) if ("missing" in keys and row["missing"]) else []
+        reason = str(row["reason"] or "").strip() if "reason" in keys else ""
+        if not matching and not missing and not reason:
+            return ""
+        lines = ["\n<prior_fit_analysis>"]
+        if matching:
+            lines.append(f"- Matching JD skills to spotlight in headline, summary & top bullets: {', '.join(str(x) for x in matching[:15])}")
+        if missing:
+            lines.append(f"- Missing JD skills (DO NOT claim unless confirmed in <confirmed_additions>): {', '.join(str(x) for x in missing[:15])}")
+        if reason:
+            lines.append(f"- Fit note: {reason[:400]}")
+        lines.append("</prior_fit_analysis>\n")
+        return "\n".join(lines)
+    except Exception:
+        return ""
+
+
+def _format_confirmations(confirmations: dict | None) -> str:
+    if not confirmations or not isinstance(confirmations, dict):
+        return ""
+    lines: list[str] = ["\n<confirmed_additions>",
+                        "The candidate explicitly confirmed these additional TRUE facts to include and weave into the resume:"]
+    strategy = str(confirmations.get("strategy") or "").strip()
+    if strategy == "hybrid_projects_first":
+        lines.append("- Layout/focus preference: Prioritize verified Projects and Technical Skills ahead of unrelated work history.")
+    elif strategy == "transferable":
+        lines.append("- Framing preference: Emphasize transferable analytical/technical/product ownership from prior roles alongside confirmed tech skills/projects.")
+
+    for item in confirmations.get("confirmed_skills") or []:
+        if not isinstance(item, dict) or not str(item.get("skill") or "").strip():
+            continue
+        sk = str(item["skill"]).strip()
+        pl = str(item.get("placement") or "experience").strip()
+        ctx_note = str(item.get("context") or "").strip()
+        target = str(item.get("target") or "").strip()
+        detail = f" — Placement: {pl}" + (f" ({target})" if target else "") + (f"; Real context: {ctx_note}" if ctx_note else "")
+        lines.append(f"- Confirmed skill: {sk}{detail}")
+
+    for item in confirmations.get("experience_notes") or []:
+        if isinstance(item, dict) and str(item.get("answer") or "").strip():
+            lbl = str(item.get("label") or "Confirmed experience detail").strip()
+            lines.append(f"- {lbl}: {str(item['answer']).strip()}")
+
+    for item in confirmations.get("project_updates") or []:
+        if isinstance(item, dict) and str(item.get("answer") or "").strip():
+            tgt = str(item.get("target_project") or "Project").strip()
+            lines.append(f"- Project ({tgt}): {str(item['answer']).strip()}")
+
+    for cert in confirmations.get("confirmed_certs") or []:
+        if str(cert or "").strip():
+            lines.append(f"- Confirmed certification/course: {str(cert).strip()}")
+
+    for item in confirmations.get("metric_answers") or []:
+        if isinstance(item, dict) and str(item.get("answer") or "").strip():
+            b = str(item.get("bullet") or "").strip()
+            ans = str(item["answer"]).strip()
+            lines.append(f"- Confirmed metric for bullet \"{b[:140]}\": {ans}")
+
+    extra = str(confirmations.get("custom_notes") or "").strip()
+    if extra:
+        lines.append(f"- Additional candidate note: {extra[:1000]}")
+
+    lines.append("</confirmed_additions>\n")
+    return "\n".join(lines) if len(lines) > 3 else ""
+
+
+def clean_tailor_audit(data) -> dict:
+    """Validate Step 1 JD fit audit payload."""
+    if not isinstance(data, dict):
+        raise ValueError("Tailor audit must be an object")
+
+    def s(v, n=600):
+        return str(v or "").strip()[:n]
+
+    def slist(v, limit=15, maxlen=240):
+        return [s(x, maxlen) for x in (v if isinstance(v, list) else []) if s(x, maxlen)][:limit]
+
+    tier = str(data.get("fit_tier") or "partial_gap").strip()
+    if tier not in ("strong", "partial_gap", "experience_gap", "domain_mismatch"):
+        tier = "partial_gap"
+    try:
+        pct = max(0, min(100, int(data.get("match_pct") or 0)))
+    except (TypeError, ValueError):
+        pct = 0
+
+    missing_skills = []
+    for x in (data.get("missing_skills") or [])[:10]:
+        if isinstance(x, dict) and s(x.get("skill"), 100):
+            imp = "must_have" if x.get("importance") == "must_have" else "nice_to_have"
+            missing_skills.append({
+                "skill": s(x.get("skill"), 100),
+                "importance": imp,
+                "suggested_targets": slist(x.get("suggested_targets"), 4, 120),
+                "question": s(x.get("question"), 300),
+            })
+
+    exp_prompts = []
+    for i, x in enumerate((data.get("experience_prompts") or [])[:4]):
+        if isinstance(x, dict) and s(x.get("question"), 400):
+            exp_prompts.append({
+                "id": s(x.get("id") or f"exp_{i+1}", 60),
+                "label": s(x.get("label") or "Experience detail", 140),
+                "question": s(x.get("question"), 400),
+                "placeholder": s(x.get("placeholder"), 200),
+            })
+
+    proj_prompts = []
+    for i, x in enumerate((data.get("project_prompts") or [])[:4]):
+        if isinstance(x, dict) and s(x.get("question"), 400):
+            proj_prompts.append({
+                "id": s(x.get("id") or f"proj_{i+1}", 60),
+                "target_project": s(x.get("target_project") or "New project", 140),
+                "question": s(x.get("question"), 400),
+                "suggestion": s(x.get("suggestion"), 300),
+            })
+
+    certs = []
+    for x in (data.get("cert_suggestions") or [])[:4]:
+        if isinstance(x, dict) and s(x.get("name"), 140):
+            certs.append({
+                "name": s(x.get("name"), 140),
+                "why": s(x.get("why"), 250),
+                "question": s(x.get("question"), 300),
+            })
+
+    metrics = []
+    for x in (data.get("metric_prompts") or [])[:4]:
+        if isinstance(x, dict) and s(x.get("bullet"), 300) and s(x.get("question"), 300):
+            metrics.append({
+                "bullet": s(x.get("bullet"), 300),
+                "question": s(x.get("question"), 300),
+            })
+
+    out = {
+        "fit_tier": tier,
+        "match_pct": pct,
+        "jd_target_title": s(data.get("jd_target_title"), 160),
+        "jd_required_years": s(data.get("jd_required_years"), 80),
+        "candidate_years": s(data.get("candidate_years"), 80),
+        "headline_summary": s(data.get("headline_summary"), 500),
+        "warnings": slist(data.get("warnings"), 6, 350),
+        "must_have_skills": slist(data.get("must_have_skills"), 15, 100),
+        "missing_skills": missing_skills,
+        "experience_prompts": exp_prompts,
+        "project_prompts": proj_prompts,
+        "cert_suggestions": certs,
+        "metric_prompts": metrics,
+        "shortlist_advice": slist(data.get("shortlist_advice"), 6, 350),
+    }
+    out["needs_confirmation"] = bool(
+        tier != "strong"
+        or out["warnings"]
+        or missing_skills
+        or exp_prompts
+        or proj_prompts
+        or certs
+        or metrics
+    )
+    return out
+
+
+def analyze_tailor_fit(llm, model: str, cfg: dict, resume: str, row) -> dict:
+    """Step 1: Audit fit & gaps between the candidate's resume and job description before rewriting."""
+    max_chars = max(int(cfg["ai"]["max_description_chars"]), TAILOR_DESC_CAP)
+    raw = llm.ask(
+        model=model,
+        system=build_writer_prompt(cfg, resume),
+        user=TAILOR_AUDIT_TASK.format(job=format_job(row, max_chars)),
+        effort="low",
+        max_tokens=4500,
+        schema=TAILOR_AUDIT_SCHEMA,
+    )
+    return clean_tailor_audit(raw)
+
+
+def _resume_dict_text(r: dict) -> str:
+    parts = [r.get("headline") or "", r.get("summary") or ""]
+    for g in r.get("skills") or []:
+        parts.append(g.get("group") or "")
+        parts.extend(g.get("items") or [])
+    for e in r.get("experience") or []:
+        parts.extend([e.get("title") or "", *(e.get("bullets") or [])])
+    for p in r.get("projects") or []:
+        parts.extend([p.get("name") or "", *(p.get("tech") or []), *(p.get("bullets") or [])])
+    parts.extend(r.get("certifications") or [])
+    return "\n".join(str(x) for x in parts if x)
+
+
+def compute_jd_coverage(master_resume: str, tailored: dict, must_have_skills: list[str] | None = None, row=None) -> dict:
+    """Deterministic keyword coverage before vs after tailoring (0 AI calls)."""
+    keywords = [str(k).strip() for k in (must_have_skills or []) if str(k).strip()]
+    if not keywords and row:
+        try:
+            raw_m = row["matching"] if "matching" in row.keys() else None
+            raw_x = row["missing"] if "missing" in row.keys() else None
+            import json as _json
+            for blob in (raw_m, raw_x):
+                if blob:
+                    for item in _json.loads(blob):
+                        if str(item).strip() and str(item).strip() not in keywords:
+                            keywords.append(str(item).strip())
+        except Exception:
+            pass
+    if not keywords:
+        notes = tailored.get("notes") or {}
+        keywords = list(dict.fromkeys([
+            *[str(k).strip() for k in (notes.get("keywords_used") or []) if str(k).strip()],
+            *[str(k).strip() for k in (notes.get("not_claimed") or []) if str(k).strip()],
+        ]))
+    keywords = keywords[:18]
+    if not keywords:
+        return {"before_pct": None, "after_pct": None, "matched": [], "missing": [], "total_keywords": 0}
+
+    master_low = (master_resume or "").lower()
+    after_low = _resume_dict_text(tailored).lower()
+
+    def _has(blob: str, kw: str) -> bool:
+        k = kw.lower().strip()
+        if not k:
+            return False
+        if len(k) <= 3 and k.isalnum():
+            return bool(re.search(rf"(?<![a-z0-9]){re.escape(k)}(?![a-z0-9])", blob))
+        return k in blob
+
+    before_hits = [k for k in keywords if _has(master_low, k)]
+    after_hits = [k for k in keywords if _has(after_low, k)]
+    after_missing = [k for k in keywords if k not in after_hits]
+    return {
+        "before_pct": round(100 * len(before_hits) / len(keywords)),
+        "after_pct": round(100 * len(after_hits) / len(keywords)),
+        "matched": after_hits,
+        "missing": after_missing,
+        "total_keywords": len(keywords),
+    }
+
+
+def tailor_resume(llm, model: str, cfg: dict, resume: str, row, confirmations: dict | None = None) -> dict:
     """A complete resume tailored to one job, as structured data (rendered and edited in the web app)."""
+    max_chars = max(int(cfg["ai"]["max_description_chars"]), TAILOR_DESC_CAP)
     return llm.ask(
         model=model,
         system=build_writer_prompt(cfg, resume),
-        user=TAILOR_TASK.format(job=format_job(row, int(cfg["ai"]["max_description_chars"]))),
-        effort="medium",
+        user=TAILOR_TASK.format(
+            job=format_job(row, max_chars),
+            score_hints_block=_format_score_hints(row),
+            confirmations_block=_format_confirmations(confirmations),
+        ),
+        effort="high",
         max_tokens=16000,
         schema=RESUME_SCHEMA,
     )

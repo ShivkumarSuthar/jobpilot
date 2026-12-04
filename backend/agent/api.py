@@ -17,6 +17,7 @@ import re
 import threading
 import time
 import traceback
+import uuid
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -27,7 +28,7 @@ from urllib.parse import urlencode
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from . import account, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_public, runs, scheduler, security, seo_routes, trust
@@ -42,11 +43,13 @@ from .scorer import build_system_prompt, score_job
 from .sources import Job
 from .resume import ResumeError, extract_text
 from .writer import (
+    analyze_tailor_fit,
     clean_email,
-    write_connection_note,
     clean_resume,
+    compute_jd_coverage,
     tailor_resume,
     write_application,
+    write_connection_note,
     write_cover_letter,
     write_hr_email,
 )
@@ -766,12 +769,20 @@ def _job_dict(row, full: bool = False) -> dict:
     d["has_kit"] = bool(d.get("kit"))
     for k in ("tailored_resume", "cover_letter", "hr_email", "interview_prep"):
         d[f"has_{k}"] = bool(d.get(k))
-    for k in ("tailored_resume", "hr_email", "interview_prep", "mock_history"):  # stored as JSON
+    for k in ("tailored_resume", "tailor_audit", "hr_email", "interview_prep", "mock_history"):  # stored as JSON
         if full and d.get(k):
             try:
                 d[k] = json.loads(d[k])
             except json.JSONDecodeError:
                 d[k] = None
+    if full and isinstance(d.get("tailor_audit"), dict):
+        ta = d["tailor_audit"]
+        d["tailor_audit"] = {
+            "session_id": ta.get("session_id"),
+            "consumed": bool(ta.get("consumed")),
+            "audit": ta.get("audit"),
+            "coverage": ta.get("coverage"),
+        }
     return d
 
 
@@ -781,7 +792,7 @@ def _jobs_out(conn, uid: int, rows, full: bool = False) -> list[dict]:
     out = trust.annotate(conn, uid, [_job_dict(r, full) for r in rows])
     if not full:
         for d in out:
-            for k in ("description", "kit", "tailored_resume", "cover_letter", "hr_email", "interview_prep", "mock_history"):
+            for k in ("description", "kit", "tailored_resume", "tailor_audit", "cover_letter", "hr_email", "interview_prep", "mock_history"):
                 d.pop(k, None)
     return out
 
@@ -887,8 +898,16 @@ def add_manual_job(body: ManualJob, uid: int = Depends(current_user), conn=Depen
                 existing = r
                 break
     if existing:
-        return {"job": _jobs_out(conn, uid, [db.get(conn, uid, existing["id"])])[0], "duplicate": True,
-                "scored": False, "note": "You already have this job saved."}
+        cur_row = db.get(conn, uid, existing["id"])
+        new_desc = body.description.strip()
+        old_desc = (cur_row["description"] or "").strip() if cur_row else ""
+        note = "You already have this job saved."
+        if len(new_desc) >= 300 and len(new_desc) > len(old_desc) + 120:
+            db.update_job_details(conn, uid, existing["id"], description=new_desc)
+            cur_row = db.get(conn, uid, existing["id"])
+            note = "Already saved — updated with the fuller description."
+        return {"job": _jobs_out(conn, uid, [cur_row])[0], "duplicate": True,
+                "scored": False, "note": note}
     sid = hashlib.sha1((url or f"{body.title}|{body.company}|{body.description[:500]}").encode()).hexdigest()[:16]
     job = Job(source="manual", source_id=sid, title=body.title.strip(), company=body.company.strip(),
               location=body.location.strip(), url=url, description=body.description.strip(), posted=body.posted.strip())
@@ -1441,13 +1460,233 @@ def _own_job(conn, uid: int, job_id: int) -> None:
         raise HTTPException(404, "Job not found")
 
 
+class JobDescriptionBody(BaseModel):
+    description: str = Field(min_length=80, max_length=20000)
+    title: str | None = Field(default=None, max_length=200)
+    company: str | None = Field(default=None, max_length=120)
+    location: str | None = Field(default=None, max_length=120)
+
+
+@app.put("/api/jobs/{job_id}/description")
+def update_job_description(job_id: int, body: JobDescriptionBody, uid: int = Depends(current_user),
+                           conn=Depends(get_conn)):
+    """Allow updating a job's description (for example when a board/alert only saved a short snippet)."""
+    if not db.get(conn, uid, job_id):
+        raise HTTPException(404, "Job not found")
+    db.update_job_details(
+        conn,
+        uid,
+        job_id,
+        description=body.description.strip(),
+        title=body.title,
+        company=body.company,
+        location=body.location,
+    )
+    return _jobs_out(conn, uid, [db.get(conn, uid, job_id)], full=True)[0]
+
+
+def _job_resume_hashes(row, resume_text: str) -> tuple[str, str]:
+    d_hash = hashlib.sha1((row["description"] or "").encode()).hexdigest()[:16]
+    r_hash = hashlib.sha1((resume_text or "").encode()).hexdigest()[:16]
+    return d_hash, r_hash
+
+
+def _read_tailor_audit(row) -> dict | None:
+    raw = row["tailor_audit"] if "tailor_audit" in row.keys() else None
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        return None
+
+
+def _sync_confirmations_to_master(conn, uid: int, ctx, confirmations: dict) -> tuple[bool, list[str]]:
+    s = db.settings(conn, uid)
+    u = db.user_by_id(conn, uid)
+    tpl = resume_builder.normalize_template(s["resume_template"] if "resume_template" in s.keys() else "classic")
+    raw_json = s["resume_json"] if "resume_json" in s.keys() else None
+    base = None
+    if raw_json:
+        try:
+            base = resume_builder.clean_builder_resume(json.loads(raw_json))
+        except ValueError:
+            base = None
+    if base is None and (ctx.resume or "").strip():
+        base = resume_builder.parse_resume_text(
+            ctx.resume,
+            fallback_name=(u["name"] or "") if u else "",
+            fallback_email=(u["email"] or "") if u else "",
+        )
+    if base is None:
+        return False, []
+    updated, changes = resume_builder.merge_confirmations(base, confirmations)
+    if not changes:
+        return False, []
+    text = resume_builder.resume_to_text(updated)
+    if len(text.strip()) < 50:
+        return False, []
+    name = (s["resume_name"] or "").strip() or f"{updated.get('name') or 'Resume'} (Builder)"
+    account.save_resume_builder(conn, uid, json.dumps(updated), tpl, text, name[:120])
+    return True, changes
+
+
+class AnalyzeTailorBody(BaseModel):
+    force: bool = False
+
+
+class TailorResumeBody(BaseModel):
+    session_id: str | None = Field(default=None, max_length=64)
+    confirmations: dict | None = None
+    save_to_master: bool = False
+
+
+@app.post("/api/jobs/{job_id}/resume/analyze")
+def analyze_job_resume(job_id: int, body: AnalyzeTailorBody | None = Body(default=None),
+                       uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Step 1 of interactive tailoring: audit fit & gaps against the job description before rewriting."""
+    ctx = account.context(conn, uid)
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if not ctx.resume:
+        raise HTTPException(400, pipeline.NO_RESUME_MSG)
+    d_hash, r_hash = _job_resume_hashes(row, ctx.resume)
+    existing = _read_tailor_audit(row)
+    force = bool(body and body.force)
+    if (
+        not force
+        and existing
+        and existing.get("paid")
+        and not existing.get("consumed")
+        and existing.get("desc_hash") == d_hash
+        and existing.get("res_hash") == r_hash
+        and isinstance(existing.get("audit"), dict)
+    ):
+        return {
+            "session_id": existing.get("session_id"),
+            "consumed": False,
+            "audit": existing["audit"],
+            "cached": True,
+            "cost_usd": 0.0,
+            "cost_summary": "Saved fit check (0 extra coins)",
+        }
+
+    try:
+        ai = make_ai(ctx)
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    charge = _charge(conn, ctx, "resume", job_id)
+    ok = False
+    try:
+        audit = analyze_tailor_fit(ai.llm, ai.scoring_model, ctx.cfg, ctx.resume, row)
+        ok = True
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+    finally:
+        db.record_usage(conn, uid, _counted("resume", ok), ai.billing, ai.provider, ai.scoring_model, ai.llm.cost,
+                        job_id=job_id)
+        if not ok:
+            coins.refund(conn, charge)
+
+    session_id = uuid.uuid4().hex[:16]
+    payload = {
+        "session_id": session_id,
+        "paid": True,
+        "consumed": False,
+        "desc_hash": d_hash,
+        "res_hash": r_hash,
+        "audit": audit,
+        "coverage": existing.get("coverage") if existing else None,
+    }
+    db.save_job_doc(conn, uid, job_id, "tailor_audit", payload)
+    return {
+        "session_id": session_id,
+        "consumed": False,
+        "audit": audit,
+        "cached": False,
+        **admin_cost_fields(conn, uid, ai.llm),
+    }
+
+
 @app.post("/api/jobs/{job_id}/resume")
-def create_job_resume(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """A complete resume tailored to this job (one AI call)."""
-    doc, cost = _create_doc(conn, uid, job_id, "resume", lambda ai, ctx, row: clean_resume(
-        tailor_resume(ai.llm, ai.writing_model, ctx.cfg, ctx.resume, row)))
+def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=None),
+                      uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """A complete resume tailored to this job (supports optional confirmed gaps & single-charge Step 1+2)."""
+    ctx = account.context(conn, uid)
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if not ctx.resume:
+        raise HTTPException(400, pipeline.NO_RESUME_MSG)
+
+    d_hash, r_hash = _job_resume_hashes(row, ctx.resume)
+    existing = _read_tailor_audit(row)
+    using_paid_session = bool(
+        body
+        and body.session_id
+        and existing
+        and existing.get("session_id") == body.session_id
+        and existing.get("paid")
+        and not existing.get("consumed")
+        and existing.get("desc_hash") == d_hash
+        and existing.get("res_hash") == r_hash
+    )
+    confirmations = body.confirmations if (body and isinstance(body.confirmations, dict) and body.confirmations) else None
+
+    def _run_tailor(ai, _ctx, r):
+        raw = (
+            tailor_resume(ai.llm, ai.writing_model, _ctx.cfg, _ctx.resume, r, confirmations=confirmations)
+            if confirmations
+            else tailor_resume(ai.llm, ai.writing_model, _ctx.cfg, _ctx.resume, r)
+        )
+        return clean_resume(raw)
+
+    if using_paid_session:
+        try:
+            ai = make_ai(ctx)
+        except LLMError as e:
+            raise HTTPException(400, str(e)) from e
+        ok = False
+        try:
+            doc = _run_tailor(ai, ctx, row)
+            ok = True
+        except LLMError as e:
+            raise HTTPException(400, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+        finally:
+            db.record_usage(conn, uid, _counted("resume", ok), ai.billing, ai.provider, ai.writing_model,
+                            ai.llm.cost, job_id=job_id)
+        if row["status"] == "new":
+            db.set_status(conn, uid, job_id, "shortlisted")
+        cost = admin_cost_fields(conn, uid, ai.llm)
+    else:
+        doc, cost = _create_doc(conn, uid, job_id, "resume", _run_tailor)
+
+    must_have = (existing.get("audit") or {}).get("must_have_skills") if isinstance(existing, dict) else None
+    coverage = compute_jd_coverage(ctx.resume, doc, must_have, row)
+    updated_audit = dict(existing) if isinstance(existing, dict) else {"desc_hash": d_hash, "res_hash": r_hash}
+    if using_paid_session:
+        updated_audit["consumed"] = True
+    updated_audit["coverage"] = coverage
+    db.save_job_doc(conn, uid, job_id, "tailor_audit", updated_audit)
     db.save_job_doc(conn, uid, job_id, "tailored_resume", doc)
-    return {"tailored_resume": doc, **cost}
+
+    master_updated, master_changes = False, []
+    if body and body.save_to_master and confirmations:
+        master_updated, master_changes = _sync_confirmations_to_master(conn, uid, ctx, confirmations)
+
+    return {
+        "tailored_resume": doc,
+        "coverage": coverage,
+        "master_updated": master_updated,
+        "master_changes": master_changes,
+        **cost,
+    }
 
 
 @app.put("/api/jobs/{job_id}/resume")

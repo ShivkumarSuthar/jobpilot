@@ -47,15 +47,29 @@ import {
   Skeleton,
   STATUS_LABEL,
 } from "@/components/ui";
-import { api, COINS_EVENT } from "@/lib/api";
+import { api, ApiError, COINS_EVENT } from "@/lib/api";
 import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
-import { STATUSES, type ApplicationRecord, type CoinKind, type HrEmail, type Job, type JobStatus, type CoinSummary, type LiveCheck, type TailoredResume } from "@/lib/types";
+import {
+  STATUSES,
+  type ApplicationRecord,
+  type CoinKind,
+  type HrEmail,
+  type Job,
+  type JobStatus,
+  type CoinSummary,
+  type LiveCheck,
+  type TailoredResume,
+  type TailorAudit,
+  type TailorConfirmations,
+  type TailorCoverage,
+} from "@/lib/types";
 import { LiveProgress } from "@/components/LiveProgress";
 import { Portal } from "@/components/Portal";
 import { ExpandableText } from "@/components/ExpandableText";
 import { useUser } from "@/components/Nav";
 import { SafeSection } from "@/components/SafeSection";
+import { TailorConfirmationPanel } from "@/components/TailorConfirmationPanel";
 
 type DocKind = "resume" | "cover" | "email";
 type Tab = DocKind | "kit" | "overview" | "interview";
@@ -70,6 +84,9 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   const [bundleStage, setBundleStage] = useState<"resume" | "email">("resume");
   const [noteInput, setNoteInput] = useState("");
   const [savingNote, setSavingNote] = useState(false);
+  const [editingDesc, setEditingDesc] = useState(false);
+  const [descDraft, setDescDraft] = useState("");
+  const [savingDesc, setSavingDesc] = useState(false);
   const [applyClicked, setApplyClicked] = useState(false);
   const toast = useToast();
   const user = useUser();
@@ -121,11 +138,64 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   const fail = (message: string, status: number) => {
     if (status !== 402) setError(message); // not enough coins already opened the coins popup
   };
-  const resumeTask = useTask<{ tailored_resume: TailoredResume; cost_summary: string }>(`job:${jobId}:resume`, {
+  type ResumeTaskResult =
+    | {
+        stage: "audit";
+        session_id: string;
+        audit: TailorAudit;
+        cost_summary?: string;
+      }
+    | {
+        stage: "done";
+        tailored_resume: TailoredResume;
+        coverage?: TailorCoverage;
+        master_updated?: boolean;
+        master_changes?: string[];
+        cost_summary?: string;
+      };
+
+  const resumeTask = useTask<ResumeTaskResult>(`job:${jobId}:resume`, {
     onDone: (res, late) => {
-      setJob((j) => (j ? { ...j, tailored_resume: res.tailored_resume } : j));
-      setCostNote(res.cost_summary);
-      if (!late) toast("Your resume is tailored to this job");
+      if (res.stage === "audit") {
+        setJob((j) =>
+          j
+            ? {
+                ...j,
+                tailor_audit: {
+                  session_id: res.session_id,
+                  consumed: false,
+                  audit: res.audit,
+                  coverage: j.tailor_audit?.coverage ?? null,
+                },
+              }
+            : j,
+        );
+        if (res.cost_summary) setCostNote(res.cost_summary);
+        if (!late) toast("Review what's missing before we rewrite your resume");
+        return;
+      }
+      setJob((j) =>
+        j
+          ? {
+              ...j,
+              tailored_resume: res.tailored_resume,
+              tailor_audit: {
+                session_id: j.tailor_audit?.session_id ?? null,
+                consumed: true,
+                audit: j.tailor_audit?.audit ?? null,
+                coverage: res.coverage ?? j.tailor_audit?.coverage ?? null,
+              },
+            }
+          : j,
+      );
+      if (res.cost_summary) setCostNote(res.cost_summary);
+      if (!late) {
+        toast(
+          res.master_updated
+            ? "Tailored resume ready & confirmed additions saved to Master Resume"
+            : "Your resume is tailored to this job",
+        );
+      }
     },
     onError: fail,
   });
@@ -145,13 +215,33 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
     },
     onError: fail,
   });
-  type Bundle = { tailored_resume?: TailoredResume; hr_email?: HrEmail; cost_summary?: string };
+  type Bundle = {
+    tailored_resume?: TailoredResume;
+    tailor_audit?: Job["tailor_audit"];
+    hr_email?: HrEmail;
+    cost_summary?: string;
+  };
   const bundleTask = useTask<Bundle>(`job:${jobId}:bundle`, {
     onDone: (res, late) => {
-      setJob((j) => (j ? { ...j, ...(res.tailored_resume && { tailored_resume: res.tailored_resume }), ...(res.hr_email && { hr_email: res.hr_email }) } : j));
+      setJob((j) =>
+        j
+          ? {
+              ...j,
+              ...(res.tailored_resume && { tailored_resume: res.tailored_resume }),
+              ...(res.tailor_audit && { tailor_audit: res.tailor_audit }),
+              ...(res.hr_email && { hr_email: res.hr_email }),
+            }
+          : j,
+      );
       if (res.cost_summary) setCostNote(res.cost_summary);
       setTab("resume");
-      if (!late) toast("Tailored resume and outreach mail are ready");
+      if (!late) {
+        toast(
+          res.tailor_audit && !res.tailor_audit.consumed
+            ? "Email ready — confirm missing resume details below to finish tailoring"
+            : "Tailored resume and outreach mail are ready",
+        );
+      }
     },
     onError: fail,
   });
@@ -160,26 +250,56 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   const title = job ? `${job.title} at ${job.company}` : "this job";
 
   /** Create one AI document (tailored resume, cover letter or HR mail) and open its tab. */
-  async function createDoc(kind: DocKind) {
+  async function createDoc(kind: DocKind, forceAudit = false) {
+    if (kind === "resume") {
+      const hasPending = !forceAudit && !!job?.tailor_audit && !job.tailor_audit.consumed && !!job.tailor_audit.audit;
+      setTab("resume");
+      if (hasPending) return;
+      const ok = await confirmCoinAction({ kinds: ["resume"], action: "tailored resume", isRedo: !!job?.tailored_resume });
+      if (!ok) return;
+      setError(null);
+      resumeTask.run(
+        async () => {
+          try {
+            const check = await api.analyzeJobResume(jobId, forceAudit || !!job?.tailored_resume);
+            if (check.audit.needs_confirmation) {
+              return {
+                stage: "audit" as const,
+                session_id: check.session_id,
+                audit: check.audit,
+                cost_summary: check.cost_summary,
+              };
+            }
+            const created = await api.createJobResume(jobId, { session_id: check.session_id });
+            return { stage: "done" as const, ...created };
+          } catch (e) {
+            // If connected to an older backend without /resume/analyze, fall back cleanly to 1-step tailoring.
+            if (e instanceof ApiError && (e.status === 404 || e.status === 405)) {
+              const created = await api.createJobResume(jobId);
+              return { stage: "done" as const, ...created };
+            }
+            throw e;
+          }
+        },
+        {
+          label: "tailored resume",
+          doneMessage: `Tailoring update ready for ${title}`,
+          href: `/jobs/${jobId}?tab=resume`,
+        },
+      );
+      return;
+    }
     const meta =
-      kind === "resume"
-        ? { coin: "resume" as CoinKind, action: "tailored resume", isRedo: !!job?.tailored_resume }
-        : kind === "cover"
-          ? { coin: "cover_letter" as CoinKind, action: "cover letter", isRedo: job?.cover_letter !== null && job?.cover_letter !== undefined }
-          : { coin: "email" as CoinKind, action: "recruiter mail", isRedo: job?.hr_email !== null && job?.hr_email !== undefined };
+      kind === "cover"
+        ? { coin: "cover_letter" as CoinKind, action: "cover letter", isRedo: job?.cover_letter !== null && job?.cover_letter !== undefined }
+        : { coin: "email" as CoinKind, action: "recruiter mail", isRedo: job?.hr_email !== null && job?.hr_email !== undefined };
     const ok = await confirmCoinAction({ kinds: [meta.coin], action: meta.action, isRedo: meta.isRedo });
     if (!ok) return;
 
     setError(null);
     setTab(kind);
     const href = `/jobs/${jobId}?tab=${kind}`;
-    if (kind === "resume") {
-      resumeTask.run(() => api.createJobResume(jobId), {
-        label: "tailored resume",
-        doneMessage: `Your tailored resume for ${title} is ready`,
-        href,
-      });
-    } else if (kind === "cover") {
+    if (kind === "cover") {
       coverTask.run(() => api.createCoverLetter(jobId), {
         label: "cover letter",
         doneMessage: `Your cover letter for ${title} is ready`,
@@ -191,6 +311,46 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         doneMessage: `Your mail for ${title} is ready`,
         href,
       });
+    }
+  }
+
+  function finishTailoring(confirmations?: TailorConfirmations, saveToMaster = false) {
+    const sid = job?.tailor_audit && !job.tailor_audit.consumed ? job.tailor_audit.session_id ?? undefined : undefined;
+    setError(null);
+    resumeTask.run(
+      async () => {
+        const res = await api.createJobResume(jobId, {
+          session_id: sid,
+          confirmations,
+          save_to_master: saveToMaster,
+        });
+        return { stage: "done" as const, ...res };
+      },
+      {
+        label: "tailored resume",
+        doneMessage: `Your tailored resume for ${title} is ready`,
+        href: `/jobs/${jobId}?tab=resume`,
+      },
+    );
+  }
+
+  async function saveDescription() {
+    if (!job) return;
+    const clean = descDraft.trim();
+    if (clean.length < 80) {
+      toast("Paste at least 80 characters of the job description.", "error");
+      return;
+    }
+    setSavingDesc(true);
+    try {
+      const updated = await api.updateJobDescription(jobId, { description: clean });
+      setJob(updated);
+      setEditingDesc(false);
+      toast("Job description updated — you can tailor against the full JD now");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not update description", "error");
+    } finally {
+      setSavingDesc(false);
     }
   }
 
@@ -210,9 +370,36 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         const out: Bundle = {};
         if (needResume) {
           setBundleStage("resume");
-          const r = await api.createJobResume(jobId);
-          out.tailored_resume = r.tailored_resume;
-          out.cost_summary = r.cost_summary;
+          try {
+            const check = await api.analyzeJobResume(jobId, false);
+            if (check.audit.needs_confirmation) {
+              out.tailor_audit = {
+                session_id: check.session_id,
+                consumed: false,
+                audit: check.audit,
+                coverage: job.tailor_audit?.coverage ?? null,
+              };
+              if (check.cost_summary) out.cost_summary = check.cost_summary;
+            } else {
+              const r = await api.createJobResume(jobId, { session_id: check.session_id });
+              out.tailored_resume = r.tailored_resume;
+              out.tailor_audit = {
+                session_id: check.session_id,
+                consumed: true,
+                audit: check.audit,
+                coverage: r.coverage ?? null,
+              };
+              out.cost_summary = r.cost_summary;
+            }
+          } catch (e) {
+            if (e instanceof ApiError && (e.status === 404 || e.status === 405)) {
+              const r = await api.createJobResume(jobId);
+              out.tailored_resume = r.tailored_resume;
+              out.cost_summary = r.cost_summary;
+            } else {
+              throw e;
+            }
+          }
         }
         if (needEmail) {
           setBundleStage("email");
@@ -455,8 +642,46 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                   currentStep={!job.tailored_resume && !job.hr_email ? (bundleStage === "email" ? 1 : 0) : undefined}
                 />
                 <div>
-                  <p className="mb-2.5 text-xs font-semibold tracking-wide text-muted uppercase">Job description</p>
-                  <ExpandableText text={job.description} />
+                  <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold tracking-wide text-muted uppercase">Job description</p>
+                    {!editingDesc && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDescDraft(job.description ?? "");
+                          setEditingDesc(true);
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-foreground"
+                      >
+                        <Pencil className="h-3 w-3" /> Edit JD
+                      </button>
+                    )}
+                  </div>
+                  {editingDesc ? (
+                    <div className="space-y-2.5 rounded-xl border border-border bg-surface-2/40 p-3">
+                      <textarea
+                        rows={10}
+                        maxLength={20000}
+                        value={descDraft}
+                        onChange={(e) => setDescDraft(e.target.value)}
+                        placeholder="Paste the complete job description here (requirements, skills, responsibilities)..."
+                        className="focus-ring w-full rounded-lg border border-border bg-background p-3 text-sm leading-relaxed text-foreground"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs text-muted">{descDraft.trim().length} / 20,000 chars (min 80)</span>
+                        <div className="flex gap-2">
+                          <Button size="sm" variant="ghost" disabled={savingDesc} onClick={() => setEditingDesc(false)}>
+                            Cancel
+                          </Button>
+                          <Button size="sm" variant="primary" loading={savingDesc} onClick={saveDescription}>
+                            Save description
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <ExpandableText text={job.description} />
+                  )}
                 </div>
               </div>
             ) : tab === "resume" ? (
@@ -464,8 +689,12 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 <JobResumePanel
                   jobId={jobId}
                   resume={job.tailored_resume ?? null}
+                  auditState={job.tailor_audit ?? null}
                   creating={creating === "resume"}
                   onCreate={() => createDoc("resume")}
+                  onRerunAudit={() => createDoc("resume", true)}
+                  onGenerateConfirmed={(c, saveToMaster) => finishTailoring(c, saveToMaster)}
+                  onSkipConfirmations={() => finishTailoring(undefined, false)}
                   costNote={costNote}
                   onSaved={(r) => setJob((j) => (j ? { ...j, tailored_resume: r } : j))}
                 />
@@ -780,15 +1009,23 @@ ${draft.body}`).then(() => toast("Copied to clipboard"))}
 function JobResumePanel({
   jobId,
   resume,
+  auditState,
   creating,
   onCreate,
+  onRerunAudit,
+  onGenerateConfirmed,
+  onSkipConfirmations,
   costNote,
   onSaved,
 }: {
   jobId: number;
   resume: TailoredResume | null;
+  auditState: Job["tailor_audit"];
   creating: boolean;
   onCreate: () => void;
+  onRerunAudit: () => void;
+  onGenerateConfirmed: (confirmations: TailorConfirmations, saveToMaster: boolean) => void;
+  onSkipConfirmations: () => void;
   costNote: string | null;
   onSaved: (r: TailoredResume) => void;
 }) {
@@ -798,9 +1035,13 @@ function JobResumePanel({
   const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [inlineEdit, setInlineEdit] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [dismissedAudit, setDismissedAudit] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => setDraft(resume), [resume]);
+  useEffect(() => {
+    if (auditState && !auditState.consumed) setDismissedAudit(false);
+  }, [auditState]);
 
   function change(r: TailoredResume) {
     setDraft(r);
@@ -837,6 +1078,30 @@ function JobResumePanel({
             <Skeleton className="h-3 w-5/6" />
           </div>
         ))}
+      </div>
+    );
+  }
+
+  const showPendingAudit = Boolean(!creating && !dismissedAudit && auditState && !auditState.consumed && auditState.audit);
+  if (showPendingAudit && auditState?.audit) {
+    return (
+      <div className="space-y-4">
+        {draft && (
+          <div className="flex items-center justify-between rounded-lg border border-border bg-surface-2/50 px-3 py-2 text-xs">
+            <span className="text-muted">Confirm details below to regenerate your tailored resume.</span>
+            <button type="button" onClick={() => setDismissedAudit(true)} className="font-medium text-foreground underline">
+              View current resume
+            </button>
+          </div>
+        )}
+        <TailorConfirmationPanel
+          audit={auditState.audit}
+          submitting={creating}
+          onGenerate={onGenerateConfirmed}
+          onSkipAndGenerate={onSkipConfirmations}
+          onRerunCheck={onRerunAudit}
+        />
+        {costNote && <p className="text-xs text-muted">{costNote}</p>}
       </div>
     );
   }
@@ -886,7 +1151,21 @@ function JobResumePanel({
             ))}
           </select>
         </label>
-        <span className="ml-auto flex items-center gap-2">
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          {!inlineEdit && (
+            <Button size="sm" variant="secondary" onClick={() => setInlineEdit(true)} className="hidden sm:inline-flex">
+              <Pencil className="h-3.5 w-3.5" /> Edit
+            </Button>
+          )}
+          <a
+            href={previewEditUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonClass("ghost", "sm", "hidden sm:inline-flex")}
+            title="Open resume in a new tab"
+          >
+            <ExternalLink className="h-3.5 w-3.5" /> New tab
+          </a>
           <Button size="sm" variant="ghost" onClick={onCreate} title="Create it again (uses coins)" aria-label="Create again" className="w-10 !px-0 sm:w-auto sm:!px-3">
             <RefreshCw className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Create again</span>
@@ -917,20 +1196,39 @@ function JobResumePanel({
           </div>
         </div>
       ) : (
-        /* just the page: a thumbnail of page one with an eye badge in the corner; tap it to read it
-           (Edit and New tab are in the preview) */
-        <button
-          type="button"
-          onClick={() => setFullPreview(true)}
-          title={`Preview · ${tplLabel}`}
-          aria-label={`Preview the resume (${tplLabel})`}
-          className="focus-ring group relative mx-auto block w-full max-w-[360px] overflow-hidden rounded-lg bg-white text-left shadow-[var(--shadow-lg)] ring-1 ring-border transition hover:-translate-y-0.5 sm:mx-0 sm:w-[180px]"
-        >
-          <ScaledA4Preview resume={draft} template={template} className="pointer-events-none w-full !overflow-hidden !rounded-none !shadow-none !ring-0" />
-          <span className="absolute top-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-white shadow-md transition group-hover:bg-black/85">
-            <Eye className="h-4 w-4" />
-          </span>
-        </button>
+        <>
+          {/* Mobile: compact preview card that opens the popup modal */}
+          <button
+            type="button"
+            onClick={() => setFullPreview(true)}
+            title={`Preview · ${tplLabel}`}
+            aria-label={`Preview the resume (${tplLabel})`}
+            className="focus-ring group relative mx-auto block w-full max-w-[360px] overflow-hidden rounded-lg bg-white text-left shadow-[var(--shadow-lg)] ring-1 ring-border transition hover:-translate-y-0.5 sm:hidden"
+          >
+            <ScaledA4Preview resume={draft} template={template} className="pointer-events-none w-full !overflow-hidden !rounded-none !shadow-none !ring-0" />
+            <span className="absolute top-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-white shadow-md transition group-hover:bg-black/85">
+              <Eye className="h-4 w-4" />
+            </span>
+          </button>
+
+          {/* Desktop: readable centered preview; clicking opens normally in a new tab (no popup modal) */}
+          <div className="hidden rounded-xl border border-border bg-neutral-100/80 p-5 sm:block dark:bg-neutral-900/60">
+            <a
+              href={previewEditUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`Open ${tplLabel} in a new tab`}
+              aria-label={`Open ${tplLabel} resume in a new tab`}
+              className="focus-ring group relative mx-auto block w-full max-w-[660px] overflow-hidden rounded-lg bg-white shadow-[var(--shadow-lg)] ring-1 ring-border transition hover:-translate-y-0.5"
+            >
+              <ScaledA4Preview resume={draft} template={template} className="pointer-events-none w-full !overflow-hidden !rounded-none !shadow-none !ring-0" />
+              <span className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-black/75 px-3 py-1.5 text-xs font-medium text-white opacity-90 shadow-md backdrop-blur-xs transition group-hover:bg-black group-hover:opacity-100">
+                <ExternalLink className="h-3.5 w-3.5" />
+                Open in new tab
+              </span>
+            </a>
+          </div>
+        </>
       )}
 
       {fullPreview && (
@@ -955,6 +1253,11 @@ function JobResumePanel({
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium text-foreground">What changed &amp; keywords</span>
+                {auditState?.coverage && auditState.coverage.before_pct !== null && auditState.coverage.after_pct !== null && (
+                  <span className="rounded-full bg-accent/12 px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                    JD match: {auditState.coverage.before_pct}% → {auditState.coverage.after_pct}%
+                  </span>
+                )}
                 {n.keywords_used.length > 0 && (
                   <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                     {n.keywords_used.length} used
@@ -1040,7 +1343,7 @@ function ResumePreviewDialog({
   return (
     <Portal>
       <div
-        className="fixed inset-0 z-[60] flex items-center justify-center p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6"
+        className="fixed inset-0 z-[60] flex items-center justify-center p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:hidden"
         role="dialog"
         aria-modal="true"
         aria-label={`${title} preview`}

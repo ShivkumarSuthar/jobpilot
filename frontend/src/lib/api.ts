@@ -51,6 +51,9 @@ import type {
   ResumeAiReview,
   ResumeBuilderResponse,
   ResumeTemplateId,
+  TailorAudit,
+  TailorConfirmations,
+  TailorCoverage,
   SeoAuditRunResult,
   SeoDashboardData,
   SeoGlobalConfig,
@@ -427,10 +430,25 @@ export const api = {
     }>("/public/legal"),
   reportJob: (id: number, reason: ReportReason | null) => request<Job>(`/jobs/${id}/report`, json("POST", { reason })),
 
-  createJobResume: (id: number) =>
-    request<{ tailored_resume: TailoredResume; cost_usd: number; cost_summary: string }>(`/jobs/${id}/resume`, {
-      method: "POST",
-    }),
+  updateJobDescription: (id: number, body: { description: string; title?: string; company?: string; location?: string }) =>
+    request<Job>(`/jobs/${id}/description`, json("PUT", body)),
+  analyzeJobResume: (id: number, force = false) =>
+    request<{ session_id: string; consumed: boolean; audit: TailorAudit; cached?: boolean; cost_usd?: number; cost_summary?: string }>(
+      `/jobs/${id}/resume/analyze`,
+      json("POST", { force }),
+    ),
+  createJobResume: (
+    id: number,
+    body?: { session_id?: string; confirmations?: TailorConfirmations; save_to_master?: boolean },
+  ) =>
+    request<{
+      tailored_resume: TailoredResume;
+      coverage?: TailorCoverage;
+      master_updated?: boolean;
+      master_changes?: string[];
+      cost_usd: number;
+      cost_summary: string;
+    }>(`/jobs/${id}/resume`, body ? json("POST", body) : { method: "POST" }),
   saveJobResume: (id: number, resume: TailoredResume) =>
     request<{ tailored_resume: TailoredResume }>(`/jobs/${id}/resume`, json("PUT", resume)),
   createCoverLetter: (id: number) =>

@@ -49,6 +49,7 @@ export interface Job {
   description?: string;
   kit?: string | null;
   tailored_resume?: TailoredResume | null;
+  tailor_audit?: TailorAuditState | null;
   cover_letter?: string | null;
   hr_email?: HrEmail | null;
   interview_prep?: InterviewPrepPack | null;
@@ -118,6 +119,61 @@ export interface TailoredResume {
   certifications: string[];
   other_sections: { title: string; items: string[] }[];
   notes: { keywords_used: string[]; not_claimed: string[]; changes: string };
+}
+
+export type TailorFitTier = "strong" | "partial_gap" | "experience_gap" | "domain_mismatch";
+
+export interface TailorAudit {
+  fit_tier: TailorFitTier;
+  match_pct: number;
+  jd_target_title: string;
+  jd_required_years: string;
+  candidate_years: string;
+  headline_summary: string;
+  warnings: string[];
+  must_have_skills: string[];
+  missing_skills: {
+    skill: string;
+    importance: "must_have" | "nice_to_have";
+    suggested_targets: string[];
+    question: string;
+  }[];
+  experience_prompts: { id: string; label: string; question: string; placeholder: string }[];
+  project_prompts: { id: string; target_project: string; question: string; suggestion: string }[];
+  cert_suggestions: { name: string; why: string; question: string }[];
+  metric_prompts: { bullet: string; question: string }[];
+  shortlist_advice: string[];
+  needs_confirmation: boolean;
+}
+
+export interface TailorCoverage {
+  before_pct: number | null;
+  after_pct: number | null;
+  matched: string[];
+  missing: string[];
+  total_keywords: number;
+}
+
+export interface TailorAuditState {
+  session_id: string | null;
+  consumed: boolean;
+  audit: TailorAudit | null;
+  coverage?: TailorCoverage | null;
+}
+
+export interface TailorConfirmations {
+  strategy?: "auto" | "hybrid_projects_first" | "transferable";
+  confirmed_skills?: {
+    skill: string;
+    placement: "experience" | "project" | "skills_only" | "learning";
+    target?: string;
+    context?: string;
+  }[];
+  experience_notes?: { label: string; answer: string }[];
+  project_updates?: { target_project: string; answer: string }[];
+  confirmed_certs?: string[];
+  metric_answers?: { bullet: string; answer: string }[];
+  custom_notes?: string;
 }
 
 export interface ResumeBuilderResponse {

@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     notes         TEXT,
     kit           TEXT,
     tailored_resume TEXT,               -- JSON, see writer.RESUME_SCHEMA
+    tailor_audit  TEXT,                 -- JSON, Step 1 JD fit audit + coin session state
     cover_letter  TEXT,
     hr_email      TEXT,                 -- JSON {subject, body}
     interview_prep TEXT,                -- JSON, see interview.PREP_PACK_SCHEMA
@@ -631,7 +632,7 @@ def _migrate(conn) -> None:
         conn.execute(f"UPDATE user_settings SET {', '.join(f'{c} = NULL' for c in key_cols)} "
                      f"WHERE {' OR '.join(f'{c} IS NOT NULL' for c in key_cols)}")
     jcols = columns(conn, "jobs")
-    for col in ("tailored_resume", "cover_letter", "hr_email", "interview_prep", "mock_history", "ai_flags"):
+    for col in ("tailored_resume", "tailor_audit", "cover_letter", "hr_email", "interview_prep", "mock_history", "ai_flags"):
         if jcols and col not in jcols:
             conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")
     for col in ("live_state", "live_reason", "live_checked_at"):  # "is it still open?" (agent/liveness.py)
@@ -923,7 +924,27 @@ def set_replied(conn, user_id: int, job_id: int, replied: bool) -> None:
     conn.commit()
 
 
-JOB_DOCS = {"tailored_resume", "cover_letter", "hr_email", "interview_prep", "mock_history"}
+JOB_DOCS = {"tailored_resume", "tailor_audit", "cover_letter", "hr_email", "interview_prep", "mock_history"}
+
+
+def update_job_details(conn, user_id: int, job_id: int, *, description: str,
+                       title: str | None = None, company: str | None = None,
+                       location: str | None = None) -> None:
+    """Update a saved job's description (and optional metadata) and clear stale tailor audit cache."""
+    sets = ["description = ?", "tailor_audit = NULL"]
+    params: list = [description]
+    if title is not None and title.strip():
+        sets.append("title = ?")
+        params.append(title.strip()[:200])
+    if company is not None and company.strip():
+        sets.append("company = ?")
+        params.append(company.strip()[:120])
+    if location is not None:
+        sets.append("location = ?")
+        params.append(location.strip()[:120])
+    params.extend([job_id, user_id])
+    conn.execute(f"UPDATE jobs SET {', '.join(sets)} WHERE id = ? AND user_id = ?", params)
+    conn.commit()
 
 
 def save_job_doc(conn, user_id: int, job_id: int, field: str, value) -> None:

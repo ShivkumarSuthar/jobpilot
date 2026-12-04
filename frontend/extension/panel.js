@@ -37,6 +37,8 @@ const state = {
   lastJob: null, // {id, at}: the last saved job opened, for an apply page on another site (Indeed, Workday...)
   applyContext: null, // {jobId, url}: this page was taken as that job's application form
   dismissedContexts: new Set(), // pages the user said aren't that job's form
+  savedJobs: [], // cached [{ id, url, title, company, status }] from /api/jobs
+  searchTracker: { active: false, hideTracked: false, matched: 0, total: 0 },
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -1294,13 +1296,230 @@ async function readTab() {
 async function findSaved(page) {
   if (!page.url && !page.title) return null;
   const jobs = await api("/api/jobs");
+  state.savedJobs = Array.isArray(jobs) ? jobs : [];
   const u = normUrl(page.url);
   const t = (page.title || "").toLowerCase().trim();
   const c = (page.company || "").toLowerCase().trim();
   const hit =
-    (u && jobs.find((j) => j.url && normUrl(j.url) === u)) ||
-    (t && c && jobs.find((j) => (j.title || "").toLowerCase().trim() === t && (j.company || "").toLowerCase().trim() === c));
+    (u && state.savedJobs.find((j) => j.url && normUrl(j.url) === u)) ||
+    (t && c && state.savedJobs.find((j) => (j.title || "").toLowerCase().trim() === t && (j.company || "").toLowerCase().trim() === c));
   return hit ? hit.id : null;
+}
+
+function isSearchResultsUrl(u) {
+  if (!u) return false;
+  return (
+    /linkedin\.com\/jobs\/search/i.test(u) ||
+    /indeed\.com\/jobs/i.test(u) ||
+    /naukri\.com\/.*jobs/i.test(u) ||
+    /foundit\.in\/srp\/results/i.test(u)
+  );
+}
+
+/* Annotates visible job cards on LinkedIn, Naukri, Indeed or Foundit with ApplyAlter tracker badges.
+   Runs purely locally in the active tab; nothing from the page is uploaded. */
+function annotateSearchCardsInTab({ jobs, hideTracked, clear }) {
+  const normText = (s) => (s || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const extractKey = (rawUrl) => {
+    if (!rawUrl) return "";
+    const li = rawUrl.match(/linkedin\.com\/jobs\/view\/(?:[^/]*?-)?(\d+)/i) || rawUrl.match(/currentJobId=(\d+)/i);
+    if (li) return `li:${li[1]}`;
+    const ind = rawUrl.match(/[?&]jk=([a-z0-9]+)/i);
+    if (ind) return `ind:${ind[1].toLowerCase()}`;
+    try {
+      const u = new URL(rawUrl, window.location.origin);
+      return `${u.origin.toLowerCase()}${u.pathname.replace(/\/+$/, "")}`;
+    } catch {
+      return rawUrl.trim().toLowerCase();
+    }
+  };
+
+  const cardSelectors = [
+    "li[data-occludable-job-id]",
+    ".job-card-container",
+    ".jobs-search-results__list-item",
+    ".srp-jobtuple-wrapper",
+    "article.jobTuple",
+    ".jobTuple",
+    ".job_seen_beacon",
+    ".tapItem",
+    ".srpResultCard",
+  ];
+  const cards = [];
+  const seenCards = new Set();
+  for (const sel of cardSelectors) {
+    for (const el of document.querySelectorAll(sel)) {
+      if (seenCards.has(el)) continue;
+      // Skip nested matches inside an outer card already collected
+      let nested = false;
+      for (const existing of seenCards) {
+        if (existing.contains(el) || el.contains(existing)) {
+          nested = true;
+          break;
+        }
+      }
+      if (!nested) {
+        seenCards.add(el);
+        cards.push(el);
+      }
+    }
+  }
+
+  if (clear) {
+    for (const b of document.querySelectorAll("[data-applyalter-badge]")) b.remove();
+    for (const c of cards) {
+      c.style.opacity = "";
+      c.style.display = "";
+      delete c.dataset.applyalterTracked;
+    }
+    return { total: cards.length, matched: 0 };
+  }
+
+  const byUrl = new Map();
+  const byTitleCo = new Map();
+  for (const j of jobs || []) {
+    const k = extractKey(j.url);
+    if (k) byUrl.set(k, j);
+    const tc = `${normText(j.title)}|${normText(j.company)}`;
+    if (normText(j.title) && normText(j.company)) byTitleCo.set(tc, j);
+  }
+
+  const labels = {
+    shortlisted: ["Saved", "#1d4ed8", "#dbeafe"],
+    applied: ["Applied ✓", "#15803d", "#dcfce7"],
+    interview: ["Interview", "#0369a1", "#e0f2fe"],
+    offer: ["Offer ★", "#15803d", "#dcfce7"],
+    rejected: ["Rejected", "#52525b", "#f4f4f5"],
+    skipped: ["Skipped", "#52525b", "#f4f4f5"],
+  };
+
+  let matched = 0;
+  for (const card of cards) {
+    for (const old of card.querySelectorAll("[data-applyalter-badge]")) old.remove();
+    card.style.opacity = "";
+    card.style.display = "";
+
+    const liId = card.getAttribute("data-occludable-job-id") || card.getAttribute("data-job-id");
+    const link = card.querySelector("a[href]");
+    const rawHref = link ? link.getAttribute("href") || link.href : "";
+    const indJk = card.getAttribute("data-jk") || card.querySelector("[data-jk]")?.getAttribute("data-jk");
+    let cardKey = liId ? `li:${liId}` : indJk ? `ind:${indJk.toLowerCase()}` : extractKey(rawHref);
+    if (!cardKey && rawHref) cardKey = extractKey(rawHref);
+
+    let hit = cardKey ? byUrl.get(cardKey) : null;
+    if (!hit) {
+      const titleEl = card.querySelector("h2, h3, a.title, .job-card-list__title, .jobTitle span[title], [class*='jobTitle']");
+      const compEl = card.querySelector(".job-card-container__primary-description, .companyName, [class*='comp-name'], [data-testid='company-name'], .artdeco-entity-lockup__subtitle");
+      const tc = `${normText(titleEl?.textContent)}|${normText(compEl?.textContent)}`;
+      if (tc !== "|") hit = byTitleCo.get(tc) || null;
+    }
+
+    if (!hit) continue;
+    matched++;
+    card.dataset.applyalterTracked = hit.status;
+
+    const [text, fg, bg] = labels[hit.status] || ["Tracked", "#191a23", "#e4e4e7"];
+    const badge = document.createElement("span");
+    badge.setAttribute("data-applyalter-badge", "1");
+    badge.textContent = `ApplyAlter: ${text}`;
+    badge.style.cssText = `display:inline-flex;align-items:center;margin:4px 0 2px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;line-height:1.4;color:${fg};background:${bg};border:1px solid ${fg}33;z-index:2;`;
+
+    const anchorTarget = card.querySelector("h2, h3, .job-card-list__title, a.title, .jobTitle") || card.firstElementChild;
+    if (anchorTarget && anchorTarget.parentNode) {
+      anchorTarget.parentNode.insertBefore(badge, anchorTarget.nextSibling);
+    } else {
+      card.prepend(badge);
+    }
+
+    if (hit.status === "applied" || hit.status === "skipped" || hit.status === "rejected") {
+      if (hideTracked) card.style.display = "none";
+      else card.style.opacity = "0.48";
+    }
+  }
+  return { total: cards.length, matched };
+}
+
+async function runSearchHighlight(clear = false) {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id || !isSearchResultsUrl(tab.url)) return;
+  if (!clear && (!state.savedJobs || !state.savedJobs.length)) {
+    try {
+      const jobs = await api("/api/jobs");
+      state.savedJobs = Array.isArray(jobs) ? jobs : [];
+    } catch {
+      /* ignore */
+    }
+  }
+  const compactJobs = (state.savedJobs || []).map((j) => ({
+    url: j.url || "",
+    title: j.title || "",
+    company: j.company || "",
+    status: j.status || "shortlisted",
+  }));
+  try {
+    const res = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: annotateSearchCardsInTab,
+      args: [{ jobs: compactJobs, hideTracked: state.searchTracker.hideTracked, clear }],
+    });
+    const out = res?.[0]?.result || { total: 0, matched: 0 };
+    state.searchTracker.active = !clear;
+    state.searchTracker.matched = out.matched || 0;
+    state.searchTracker.total = out.total || 0;
+    render();
+  } catch {
+    toast("Couldn't inspect search cards on this tab");
+  }
+}
+
+function searchTrackerBanner() {
+  const tabUrl = state.page?.tabUrl || "";
+  if (!isSearchResultsUrl(tabUrl)) return null;
+  const st = state.searchTracker;
+  const hideBox = h("input", { type: "checkbox", checked: !!st.hideTracked });
+  hideBox.addEventListener("change", () => {
+    state.searchTracker.hideTracked = hideBox.checked;
+    if (state.searchTracker.active) runSearchHighlight(false);
+    else render();
+  });
+
+  return h(
+    "div",
+    { class: "tracker-strip" },
+    h(
+      "div",
+      { class: "row between" },
+      h("strong", { text: "Search page tracker" }),
+      st.active
+        ? h("span", { class: "badge strong", text: `${st.matched}/${st.total} tracked` })
+        : h("span", { class: "muted small", text: "Spot Applied & Skipped jobs" }),
+    ),
+    h(
+      "div",
+      { class: "row between wrap" },
+      h(
+        "button",
+        {
+          class: st.active ? "sec-btn sm" : "pri-btn sm",
+          type: "button",
+          onclick: () => runSearchHighlight(false),
+        },
+        st.active ? "Refresh badges" : "Highlight tracked jobs",
+      ),
+      st.active
+        ? h(
+            "button",
+            {
+              class: "link small",
+              type: "button",
+              onclick: () => runSearchHighlight(true),
+            },
+            "Clear",
+          )
+        : null,
+      h("label", { class: "tracker-check" }, hideBox, h("span", null, "Hide Applied & Skipped")),
+    ),
+  );
 }
 
 async function loadJob(id) {
@@ -1488,6 +1707,7 @@ function renderNotAJob() {
   mount(
     ...[
       changedBanner(),
+      searchTrackerBanner(),
       h(
         "section",
         { class: "card stack" },
@@ -1553,6 +1773,8 @@ function renderForm() {
   const saveBtn = h("button", { class: "pri-btn grow", type: "submit" }, `Save & score${cost("score")}`);
   const laterBtn = h("button", { class: "sec-btn grow", type: "button", title: "Save now, score it when you come back. Uses no AI." }, "Save for later");
   laterBtn.addEventListener("click", () => saveJob(laterBtn, errorSpot, false));
+  const skipBtn = h("button", { class: "link small", type: "button", title: "Mark skipped so it stays dimmed on future searches" }, "Skip job");
+  skipBtn.addEventListener("click", () => skipUnsavedJob(skipBtn, errorSpot));
   const form = h(
     "form",
     { class: "card stack", novalidate: true },
@@ -1572,7 +1794,7 @@ function renderForm() {
       "div",
       { class: "row between" },
       h("p", { class: "small muted", text: "Save for later: no AI used. Save & score: see your match, then tailor your resume and reach recruiters." }),
-      h("button", { class: "link small", type: "button", onclick: detect, title: "Read the page again" }, "Re-read"),
+      h("div", { class: "row", style: "gap:10px; shrink:0" }, skipBtn, h("button", { class: "link small", type: "button", onclick: detect, title: "Read the page again" }, "Re-read")),
     ),
   );
   form.addEventListener("submit", (e) => {
@@ -1585,7 +1807,7 @@ function renderForm() {
       saveJob(saveBtn, errorSpot);
     }
   });
-  mount(...[changedBanner(), form].filter(Boolean));
+  mount(...[changedBanner(), searchTrackerBanner(), form].filter(Boolean));
   for (const id of ["f-title", "f-company"]) $(id).addEventListener("input", () => $(id).classList.remove("invalid"));
   const firstEmpty = ["f-title", "f-company", "f-description"].find((id) => !$(id).value.trim());
   $(firstEmpty || "f-title").focus();
@@ -1612,14 +1834,53 @@ async function saveJob(btn, errorSpot, score = true) {
       method: "POST",
       body: { url, title: v("f-title"), company: v("f-company"), location: v("f-location"), description: v("f-description"), posted: "", score },
     });
+    upsertSavedJobCache(res.job);
     await loadJob(res.job.id);
     state.tab = "match";
     state.scoreNote = !res.duplicate && !res.scored && res.note
       ? (score ? res.note.replace(/^Saved\.\s*/, "") : "Saved for later. Score it when you're ready to apply.")
       : null;
+    if (state.searchTracker.active) runSearchHighlight(false);
     render();
     toast(res.duplicate ? "Already in ApplyAlter. Opened it." : res.scored ? "Saved and scored" : score ? "Saved" : "Saved for later");
   }, errorSpot, score ? ["Saving job details", "Reading requirements", "Scoring against your resume"] : ["Saving job details"]);
+}
+
+function upsertSavedJobCache(job) {
+  if (!job || !job.id) return;
+  const idx = state.savedJobs.findIndex((x) => x.id === job.id);
+  const compact = { id: job.id, url: job.url || "", title: job.title || "", company: job.company || "", status: job.status || "shortlisted" };
+  if (idx >= 0) state.savedJobs[idx] = compact;
+  else state.savedJobs.unshift(compact);
+}
+
+async function skipUnsavedJob(btn, errorSpot) {
+  const v = (id) => ($(id).value || "").trim();
+  const title = v("f-title");
+  const company = v("f-company");
+  const url = v("f-url");
+  if (title.length < 2 || company.length < 1) {
+    errorSpot.replaceChildren(h("div", { class: "status error", text: "Add a job title and company first to skip." }));
+    return;
+  }
+  const rawDesc = v("f-description");
+  const desc =
+    rawDesc.length >= MIN_DESC
+      ? rawDesc
+      : `${title} at ${company}. Skipped directly from browser search results via the ApplyAlter side panel.`;
+  await act(btn, "Skipping…", async () => {
+    const res = await api("/api/jobs/manual", {
+      method: "POST",
+      body: { url, title, company, location: v("f-location"), description: desc, posted: "", score: false },
+    });
+    const updated = await api(`/api/jobs/${res.job.id}`, { method: "PATCH", body: { status: "skipped" } });
+    const merged = { ...res.job, ...updated, status: "skipped" };
+    upsertSavedJobCache(merged);
+    await loadJob(res.job.id);
+    if (state.searchTracker.active) runSearchHighlight(false);
+    render();
+    toast("Marked skipped — dimmed on future searches");
+  }, errorSpot, ["Saving skip status"]);
 }
 
 /* ---- saved: the job */
@@ -1679,7 +1940,7 @@ function renderJob() {
   );
 
   const body = { match: matchTab, apply: applyTab, resume: resumeTab, outreach: outreachTab, interview: interviewTab }[state.tab]();
-  mount(...[changedBanner(), submitBanner(), head, tabs, body].filter(Boolean));
+  mount(...[changedBanner(), searchTrackerBanner(), submitBanner(), head, tabs, body].filter(Boolean));
 }
 
 function statusPicker() {
@@ -1692,7 +1953,9 @@ function statusPicker() {
       act(b, label, async () => {
         const updated = await api(`/api/jobs/${j.id}`, { method: "PATCH", body: { status: key } });
         state.job = { ...state.job, ...updated };
+        upsertSavedJobCache(state.job);
         state.followup = undefined;
+        if (state.searchTracker.active) runSearchHighlight(false);
         renderJob();
         toast(key === "applied" ? "Marked as applied. ApplyAlter will remind you to follow up." : `Moved to ${label}`);
       });
@@ -2055,8 +2318,10 @@ async function markSubmitted(jobId, appId) {
   if (state.applySession && state.applySession.appId === appId) state.applySession.submitted = true;
   if (state.job && state.job.id === jobId) {
     state.job = { ...state.job, status: r.status };
+    upsertSavedJobCache(state.job);
     state.followup = undefined;
     state.apply.history = undefined;
+    if (state.searchTracker.active) runSearchHighlight(false);
     renderJob();
   }
   toast(r.changed ? "Marked as applied. ApplyAlter will remind you to follow up." : "Application saved in your history");

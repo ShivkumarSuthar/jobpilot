@@ -9,10 +9,10 @@ import { fetchPublicBootstrap, serializeJsonLd } from "@/lib/seo";
 import { SITE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
-const roboto = localFont({
-  src: "./fonts/roboto-latin.woff2",
+const satoshi = localFont({
+  src: "./fonts/satoshi-variable.woff2",
   variable: "--font-sans-loaded",
-  weight: "100 900",
+  weight: "300 900",
   style: "normal",
   display: "swap",
   fallback: ["ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
@@ -122,7 +122,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   return (
     <html
       lang={g?.default_language?.split("-")[0] || "en"}
-      className={`${roboto.variable} ${jetBrainsMono.variable}`}
+      className={`${satoshi.variable} ${jetBrainsMono.variable}`}
     >
       <body>
         <script

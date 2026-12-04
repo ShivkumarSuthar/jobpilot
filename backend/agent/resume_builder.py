@@ -558,3 +558,94 @@ def ai_parse_resume(llm, model: str, text: str) -> dict:
     user = f"<resume_text>\n{(text or '').strip()[:18000]}\n</resume_text>"
     raw = llm.ask(model=model, system=system, user=user, effort="medium", max_tokens=12000, schema=RESUME_SCHEMA)
     return clean_builder_resume(raw)
+
+
+def merge_confirmations(resume: dict, confirmations: dict) -> tuple[dict, list[str]]:
+    """Merge user-confirmed skills, projects, certifications, and metrics into Master Resume Builder JSON."""
+    r = clean_builder_resume(resume)
+    if not isinstance(confirmations, dict):
+        return r, []
+    changes: list[str] = []
+
+    # 1. Skills (skip "learning"-only items; deduplicate case-insensitively across groups)
+    existing_skills = {
+        str(it).strip().lower()
+        for g in r["skills"]
+        for it in (g.get("items") or [])
+        if str(it).strip()
+    }
+    to_add_skills: list[str] = []
+    for item in confirmations.get("confirmed_skills") or []:
+        if not isinstance(item, dict):
+            continue
+        sk = str(item.get("skill") or "").strip()[:80]
+        pl = str(item.get("placement") or "experience").strip()
+        if not sk or pl == "learning":
+            continue
+        if sk.lower() not in existing_skills:
+            existing_skills.add(sk.lower())
+            to_add_skills.append(sk)
+    if to_add_skills:
+        if r["skills"]:
+            target_group = r["skills"][0]
+            target_group["items"] = [*target_group.get("items", []), *to_add_skills][:60]
+        else:
+            r["skills"].append({"group": "Core Skills", "items": to_add_skills[:60]})
+        changes.append(f"Added skills: {', '.join(to_add_skills)}")
+
+    # 2. Projects (append to matching project or add a new project)
+    for item in confirmations.get("project_updates") or []:
+        if not isinstance(item, dict):
+            continue
+        ans = str(item.get("answer") or "").strip()[:500]
+        if not ans:
+            continue
+        tgt = str(item.get("target_project") or "Project").strip()[:140]
+        matched_proj = next(
+            (p for p in r["projects"] if (p.get("name") or "").strip().lower() == tgt.lower()),
+            None,
+        )
+        if matched_proj:
+            if not any(_norm_ws(b) == _norm_ws(ans) for b in matched_proj.get("bullets") or []):
+                matched_proj["bullets"] = [*matched_proj.get("bullets", []), ans][:60]
+                changes.append(f"Updated project: {matched_proj['name']}")
+        else:
+            r["projects"].append({
+                "name": tgt if tgt.lower() != "new project" else "Highlighted Project",
+                "link": "",
+                "tech": [],
+                "bullets": [ans],
+            })
+            changes.append(f"Added project: {r['projects'][-1]['name']}")
+
+    # 3. Certifications
+    existing_certs = {c.strip().lower() for c in r["certifications"] if c.strip()}
+    added_certs: list[str] = []
+    for cert in confirmations.get("confirmed_certs") or []:
+        c_str = str(cert or "").strip()[:160]
+        if c_str and c_str.lower() not in existing_certs:
+            existing_certs.add(c_str.lower())
+            r["certifications"].append(c_str)
+            added_certs.append(c_str)
+    if added_certs:
+        changes.append(f"Added certifications: {', '.join(added_certs)}")
+
+    # 4. Metric answers on existing bullets
+    for item in confirmations.get("metric_answers") or []:
+        if not isinstance(item, dict):
+            continue
+        old_b = str(item.get("bullet") or "").strip()
+        ans = str(item.get("answer") or "").strip()[:240]
+        if not old_b or not ans:
+            continue
+        old_norm = _norm_ws(old_b)
+        for bucket in (r["experience"], r["projects"]):
+            for entry in bucket:
+                bullets = entry.get("bullets") or []
+                for idx, b in enumerate(bullets):
+                    if (b == old_b or (old_norm and _norm_ws(b) == old_norm)) and ans.lower() not in b.lower():
+                        bullets[idx] = f"{b.rstrip('.')} ({ans})".strip()[:600]
+                        changes.append("Added confirmed metric to bullet")
+                        break
+
+    return clean_builder_resume(r), changes
