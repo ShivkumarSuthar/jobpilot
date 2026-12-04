@@ -187,28 +187,39 @@ export function buildSoftwareApplicationJsonLd(opts?: {
   };
 }
 
+/** Fetch a public blog endpoint with a 10s timeout and one retry on transient errors/timeouts. */
+async function fetchPublicBlogJson<T>(url: string): Promise<T | null> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.ok) return (await res.json()) as T;
+      if (res.status < 500) return null;
+    } catch {
+      // Retry once on timeout or connection hiccup (e.g. cold start, ECONNRESET).
+    }
+    if (attempt === 0) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+  return null;
+}
+
 export async function fetchPublicBlogPosts(params?: {
   post_type?: string;
   category?: string;
   q?: string;
   limit?: number;
 }): Promise<{ posts: CmsPost[]; categories: string[]; global: PublicBootstrap["global"] } | null> {
-  try {
-    const qs = new URLSearchParams();
-    if (params?.post_type) qs.set("post_type", params.post_type);
-    if (params?.category) qs.set("category", params.category);
-    if (params?.q) qs.set("q", params.q);
-    if (params?.limit) qs.set("limit", String(params.limit));
-    const qStr = qs.toString() ? `?${qs.toString()}` : "";
-    const res = await fetch(`${BACKEND_URL}/api/public/blog/posts${qStr}`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(2200),
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as { posts: CmsPost[]; categories: string[]; global: PublicBootstrap["global"] };
-  } catch {
-    return null;
-  }
+  const qs = new URLSearchParams();
+  if (params?.post_type) qs.set("post_type", params.post_type);
+  if (params?.category) qs.set("category", params.category);
+  if (params?.q) qs.set("q", params.q);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const qStr = qs.toString() ? `?${qs.toString()}` : "";
+  return fetchPublicBlogJson(`${BACKEND_URL}/api/public/blog/posts${qStr}`);
 }
 
 export interface PublicBlogPage {
@@ -227,32 +238,17 @@ export async function fetchPublicBlogPage(params: {
   page?: number;
   perPage?: number;
 }): Promise<PublicBlogPage | null> {
-  try {
-    const qs = new URLSearchParams({
-      page: String(params.page ?? 1),
-      per_page: String(params.perPage ?? 6),
-      sort: params.sort ?? "latest",
-    });
-    if (params.topic) qs.set("category", params.topic);
-    const res = await fetch(`${BACKEND_URL}/api/public/blog/posts?${qs}`, { cache: "no-store", signal: AbortSignal.timeout(2500) });
-    if (!res.ok) return null;
-    return (await res.json()) as PublicBlogPage;
-  } catch {
-    return null;
-  }
+  const qs = new URLSearchParams({
+    page: String(params.page ?? 1),
+    per_page: String(params.perPage ?? 6),
+    sort: params.sort ?? "latest",
+  });
+  if (params.topic) qs.set("category", params.topic);
+  return fetchPublicBlogJson<PublicBlogPage>(`${BACKEND_URL}/api/public/blog/posts?${qs}`);
 }
 
 export async function fetchPublicBlogPost(
   slug: string,
 ): Promise<{ post: CmsPost; related: CmsPost[]; global: PublicBootstrap["global"] } | null> {
-  try {
-    const res = await fetch(`${BACKEND_URL}/api/public/blog/posts/${encodeURIComponent(slug)}`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(2200),
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as { post: CmsPost; related: CmsPost[]; global: PublicBootstrap["global"] };
-  } catch {
-    return null;
-  }
+  return fetchPublicBlogJson(`${BACKEND_URL}/api/public/blog/posts/${encodeURIComponent(slug)}`);
 }
