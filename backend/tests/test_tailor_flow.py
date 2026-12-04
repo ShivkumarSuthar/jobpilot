@@ -40,6 +40,7 @@ def test_clean_tailor_audit_and_needs_confirmation():
                 "id": "exp_1",
                 "label": "Earlier freelance/internship",
                 "question": "Any unlisted freelance work?",
+                "quick_options": ["Owned end-to-end delivery to production", "Debugged prod incidents"],
                 "placeholder": "6 months freelance...",
             }
         ],
@@ -53,9 +54,60 @@ def test_clean_tailor_audit_and_needs_confirmation():
     assert audit["match_pct"] == 54
     assert audit["needs_confirmation"] is True
     assert audit["missing_skills"][0]["skill"] == "Docker"
+    assert audit["experience_prompts"][0]["quick_options"] == [
+        "Owned end-to-end delivery to production",
+        "Debugged prod incidents",
+    ]
 
     strong = writer.clean_tailor_audit({"fit_tier": "strong", "match_pct": 92})
     assert strong["needs_confirmation"] is False
+
+
+def test_refine_resume_and_projects_first_layout():
+    from agent import pdf
+
+    calls: list[dict] = []
+
+    def fake_ask(**kw):
+        calls.append(kw)
+        return {
+            "name": "Asha",
+            "headline": "Full-Stack Engineer - React, Docker",
+            "contact": {"email": "asha@example.com", "phone": "", "location": "Pune", "links": []},
+            "summary": "Engineer transitioning with hands-on React & Docker projects.",
+            "skills": [{"group": "Core", "items": ["React", "Docker"]}],
+            "experience": [{"title": "Analyst", "company": "OldCorp", "location": "Pune", "start": "2022", "end": "2024",
+                            "bullets": ["Automated team reporting dashboards."]}],
+            "projects": [{"name": "Containerized Shop", "link": "", "tech": ["React", "Docker"],
+                          "bullets": ["Built Dockerized storefront deployed via Compose."]}],
+            "education": [],
+            "certifications": [],
+            "other_sections": [],
+            "layout": "projects_first",
+            "notes": {"keywords_used": ["React", "Docker"], "not_claimed": [], "changes": "Added Docker and prioritized Projects."},
+        }
+
+    llm = SimpleNamespace(ask=fake_ask)
+    cfg = {"profile": {"name": "Asha"}, "ai": {"max_description_chars": 5000}}
+    row = {"title": "Frontend Engineer", "company": "Acme", "location": "Pune", "salary": "", "description": "React + Docker"}
+    current = {"name": "Asha", "headline": "Analyst", "summary": "Old summary", "skills": [], "experience": [], "projects": []}
+    out = writer.clean_resume(
+        writer.refine_resume(
+            llm,
+            "claude-sonnet-5-5",
+            cfg,
+            "Asha\nAnalyst",
+            current,
+            row,
+            {"strategy": "hybrid_projects_first", "confirmed_skills": [{"skill": "Docker", "placement": "project"}]},
+        )
+    )
+    assert len(calls) == 1
+    assert "<current_tailored_resume>" in calls[0]["user"]
+    assert "Docker" in calls[0]["user"]
+    assert out["layout"] == "projects_first"
+    pdf_bytes = pdf.resume_pdf(out, "classic")
+    assert pdf_bytes.startswith(b"%PDF")
 
 
 def test_tailor_resume_uses_confirmations_and_computes_coverage():

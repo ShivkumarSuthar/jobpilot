@@ -47,6 +47,7 @@ from .writer import (
     clean_email,
     clean_resume,
     compute_jd_coverage,
+    refine_resume,
     tailor_resume,
     write_application,
     write_connection_note,
@@ -782,6 +783,7 @@ def _job_dict(row, full: bool = False) -> dict:
             "consumed": bool(ta.get("consumed")),
             "audit": ta.get("audit"),
             "coverage": ta.get("coverage"),
+            "refinements_left": int(ta.get("refinements_left") if ta.get("refinements_left") is not None else (3 if d.get("tailored_resume") else 0)),
         }
     return d
 
@@ -809,7 +811,10 @@ def get_job(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn
     row = db.get(conn, uid, job_id)
     if not row:
         raise HTTPException(404, "Job not found")
-    return _jobs_out(conn, uid, [row], full=True)[0]
+    out = _jobs_out(conn, uid, [row], full=True)[0]
+    if out.get("tailored_resume"):
+        out["master_resume"] = _best_master_resume_struct(conn, uid)
+    return out
 
 
 class JobReport(BaseModel):
@@ -1502,6 +1507,42 @@ def _read_tailor_audit(row) -> dict | None:
         return None
 
 
+def _best_master_resume_struct(conn, uid: int) -> dict | None:
+    """Return structured Master Resume in the shared TailoredResume shape for Before/After comparison."""
+    try:
+        s = db.settings(conn, uid)
+        u = db.user_by_id(conn, uid)
+        raw_json = s["resume_json"] if s and "resume_json" in s.keys() else None
+        if raw_json:
+            return clean_resume(json.loads(raw_json))
+        text = (s["resume_text"] or "").strip() if s else ""
+        if text:
+            parsed = resume_builder.parse_resume_text(
+                text,
+                fallback_name=(u["name"] or "") if u else "",
+                fallback_email=(u["email"] or "") if u else "",
+            )
+            return clean_resume(parsed)
+    except (ValueError, json.JSONDecodeError, KeyError):
+        pass
+    return None
+
+
+def _best_master_resume_text(conn, uid: int, fallback: str) -> str:
+    """Prefer structured Builder JSON serialized cleanly over raw PDF-extracted text when available."""
+    try:
+        s = db.settings(conn, uid)
+        raw_json = s["resume_json"] if s and "resume_json" in s.keys() else None
+        if raw_json:
+            cleaned = resume_builder.clean_builder_resume(json.loads(raw_json))
+            txt = resume_builder.resume_to_text(cleaned).strip()
+            if len(txt) >= 50:
+                return txt
+    except (ValueError, json.JSONDecodeError, KeyError):
+        pass
+    return fallback
+
+
 def _sync_confirmations_to_master(conn, uid: int, ctx, confirmations: dict) -> tuple[bool, list[str]]:
     s = db.settings(conn, uid)
     u = db.user_by_id(conn, uid)
@@ -1578,9 +1619,10 @@ def analyze_job_resume(job_id: int, body: AnalyzeTailorBody | None = Body(defaul
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
     charge = _charge(conn, ctx, "resume", job_id)
+    master_text = _best_master_resume_text(conn, uid, ctx.resume)
     ok = False
     try:
-        audit = analyze_tailor_fit(ai.llm, ai.scoring_model, ctx.cfg, ctx.resume, row)
+        audit = analyze_tailor_fit(ai.llm, ai.scoring_model, ctx.cfg, master_text, row)
         ok = True
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
@@ -1636,14 +1678,18 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
         and existing.get("res_hash") == r_hash
     )
     confirmations = body.confirmations if (body and isinstance(body.confirmations, dict) and body.confirmations) else None
+    master_text = _best_master_resume_text(conn, uid, ctx.resume)
 
     def _run_tailor(ai, _ctx, r):
         raw = (
-            tailor_resume(ai.llm, ai.writing_model, _ctx.cfg, _ctx.resume, r, confirmations=confirmations)
+            tailor_resume(ai.llm, ai.writing_model, _ctx.cfg, master_text, r, confirmations=confirmations)
             if confirmations
-            else tailor_resume(ai.llm, ai.writing_model, _ctx.cfg, _ctx.resume, r)
+            else tailor_resume(ai.llm, ai.writing_model, _ctx.cfg, master_text, r)
         )
-        return clean_resume(raw)
+        cleaned = clean_resume(raw)
+        if confirmations and confirmations.get("strategy") == "hybrid_projects_first":
+            cleaned["layout"] = "projects_first"
+        return cleaned
 
     if using_paid_session:
         try:
@@ -1668,11 +1714,12 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
         doc, cost = _create_doc(conn, uid, job_id, "resume", _run_tailor)
 
     must_have = (existing.get("audit") or {}).get("must_have_skills") if isinstance(existing, dict) else None
-    coverage = compute_jd_coverage(ctx.resume, doc, must_have, row)
+    coverage = compute_jd_coverage(master_text, doc, must_have, row)
     updated_audit = dict(existing) if isinstance(existing, dict) else {"desc_hash": d_hash, "res_hash": r_hash}
     if using_paid_session:
         updated_audit["consumed"] = True
     updated_audit["coverage"] = coverage
+    updated_audit["refinements_left"] = 3
     db.save_job_doc(conn, uid, job_id, "tailor_audit", updated_audit)
     db.save_job_doc(conn, uid, job_id, "tailored_resume", doc)
 
@@ -1682,10 +1729,86 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
 
     return {
         "tailored_resume": doc,
+        "master_resume": _best_master_resume_struct(conn, uid),
         "coverage": coverage,
+        "refinements_left": updated_audit["refinements_left"],
         "master_updated": master_updated,
         "master_changes": master_changes,
         **cost,
+    }
+
+
+class RefineResumeBody(BaseModel):
+    updates: dict
+    save_to_master: bool = True
+
+
+@app.post("/api/jobs/{job_id}/resume/refine")
+def refine_job_resume(job_id: int, body: RefineResumeBody,
+                      uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Apply post-tailor confirmations (missing keywords, warnings, project/metric additions, layout) directly."""
+    ctx = account.context(conn, uid)
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if not ctx.resume:
+        raise HTTPException(400, pipeline.NO_RESUME_MSG)
+    if not row["tailored_resume"]:
+        raise HTTPException(400, "Create a tailored resume first before updating it.")
+    try:
+        current_doc = clean_resume(json.loads(row["tailored_resume"]))
+    except (ValueError, json.JSONDecodeError) as e:
+        raise HTTPException(400, "Could not read the current tailored resume.") from e
+
+    existing = _read_tailor_audit(row)
+    left = int(existing["refinements_left"]) if (isinstance(existing, dict) and existing.get("refinements_left") is not None) else 3
+    try:
+        ai = make_ai(ctx)
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+
+    charge = _charge(conn, ctx, "resume_bullet", job_id) if left <= 0 else None
+    master_text = _best_master_resume_text(conn, uid, ctx.resume)
+    ok = False
+    try:
+        raw = refine_resume(ai.llm, ai.writing_model, ctx.cfg, master_text, current_doc, row, body.updates)
+        doc = clean_resume(raw)
+        if body.updates.get("strategy") == "hybrid_projects_first":
+            doc["layout"] = "projects_first"
+        elif body.updates.get("strategy") == "auto":
+            doc["layout"] = "experience_first"
+        ok = True
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+    finally:
+        db.record_usage(conn, uid, _counted("resume", ok), ai.billing, ai.provider, ai.writing_model,
+                        ai.llm.cost, job_id=job_id)
+        if not ok and charge is not None:
+            coins.refund(conn, charge)
+
+    must_have = (existing.get("audit") or {}).get("must_have_skills") if isinstance(existing, dict) else None
+    coverage = compute_jd_coverage(master_text, doc, must_have, row)
+    updated_audit = dict(existing) if isinstance(existing, dict) else {}
+    new_left = max(0, left - 1) if left > 0 else 0
+    updated_audit["refinements_left"] = new_left
+    updated_audit["coverage"] = coverage
+    db.save_job_doc(conn, uid, job_id, "tailor_audit", updated_audit)
+    db.save_job_doc(conn, uid, job_id, "tailored_resume", doc)
+
+    master_updated, master_changes = False, []
+    if body.save_to_master and body.updates:
+        master_updated, master_changes = _sync_confirmations_to_master(conn, uid, ctx, body.updates)
+
+    return {
+        "tailored_resume": doc,
+        "master_resume": _best_master_resume_struct(conn, uid),
+        "coverage": coverage,
+        "refinements_left": new_left,
+        "master_updated": master_updated,
+        "master_changes": master_changes,
+        **admin_cost_fields(conn, uid, ai.llm),
     }
 
 

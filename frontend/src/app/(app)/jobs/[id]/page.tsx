@@ -47,7 +47,7 @@ import {
   Skeleton,
   STATUS_LABEL,
 } from "@/components/ui";
-import { api, ApiError, COINS_EVENT } from "@/lib/api";
+import { api, COINS_EVENT } from "@/lib/api";
 import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
 import {
@@ -60,7 +60,6 @@ import {
   type CoinSummary,
   type LiveCheck,
   type TailoredResume,
-  type TailorAudit,
   type TailorConfirmations,
   type TailorCoverage,
 } from "@/lib/types";
@@ -69,7 +68,7 @@ import { Portal } from "@/components/Portal";
 import { ExpandableText } from "@/components/ExpandableText";
 import { useUser } from "@/components/Nav";
 import { SafeSection } from "@/components/SafeSection";
-import { TailorConfirmationPanel } from "@/components/TailorConfirmationPanel";
+import { TailorReviewDiffPanel } from "@/components/TailorReviewDiffPanel";
 
 type DocKind = "resume" | "cover" | "email";
 type Tab = DocKind | "kit" | "overview" | "interview";
@@ -87,6 +86,8 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   const [editingDesc, setEditingDesc] = useState(false);
   const [descDraft, setDescDraft] = useState("");
   const [savingDesc, setSavingDesc] = useState(false);
+  const [refiningResume, setRefiningResume] = useState(false);
+  const [reviewMode, setReviewMode] = useState(false);
   const [applyClicked, setApplyClicked] = useState(false);
   const toast = useToast();
   const user = useUser();
@@ -138,63 +139,38 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   const fail = (message: string, status: number) => {
     if (status !== 402) setError(message); // not enough coins already opened the coins popup
   };
-  type ResumeTaskResult =
-    | {
-        stage: "audit";
-        session_id: string;
-        audit: TailorAudit;
-        cost_summary?: string;
-      }
-    | {
-        stage: "done";
-        tailored_resume: TailoredResume;
-        coverage?: TailorCoverage;
-        master_updated?: boolean;
-        master_changes?: string[];
-        cost_summary?: string;
-      };
+  type ResumeTaskResult = {
+    tailored_resume: TailoredResume;
+    master_resume?: TailoredResume | null;
+    coverage?: TailorCoverage;
+    refinements_left?: number;
+    master_updated?: boolean;
+    master_changes?: string[];
+    cost_summary?: string;
+  };
 
   const resumeTask = useTask<ResumeTaskResult>(`job:${jobId}:resume`, {
     onDone: (res, late) => {
-      if (res.stage === "audit") {
-        setJob((j) =>
-          j
-            ? {
-                ...j,
-                tailor_audit: {
-                  session_id: res.session_id,
-                  consumed: false,
-                  audit: res.audit,
-                  coverage: j.tailor_audit?.coverage ?? null,
-                },
-              }
-            : j,
-        );
-        if (res.cost_summary) setCostNote(res.cost_summary);
-        if (!late) toast("Review what's missing before we rewrite your resume");
-        return;
-      }
       setJob((j) =>
         j
           ? {
               ...j,
               tailored_resume: res.tailored_resume,
+              ...(res.master_resume !== undefined && { master_resume: res.master_resume }),
               tailor_audit: {
                 session_id: j.tailor_audit?.session_id ?? null,
                 consumed: true,
                 audit: j.tailor_audit?.audit ?? null,
                 coverage: res.coverage ?? j.tailor_audit?.coverage ?? null,
+                refinements_left: res.refinements_left ?? j.tailor_audit?.refinements_left ?? 3,
               },
             }
           : j,
       );
+      setReviewMode(true);
       if (res.cost_summary) setCostNote(res.cost_summary);
       if (!late) {
-        toast(
-          res.master_updated
-            ? "Tailored resume ready & confirmed additions saved to Master Resume"
-            : "Your resume is tailored to this job",
-        );
+        toast("Tailored! Review what we updated before finalizing");
       }
     },
     onError: fail,
@@ -217,6 +193,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   });
   type Bundle = {
     tailored_resume?: TailoredResume;
+    master_resume?: TailoredResume | null;
     tailor_audit?: Job["tailor_audit"];
     hr_email?: HrEmail;
     cost_summary?: string;
@@ -228,19 +205,17 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
           ? {
               ...j,
               ...(res.tailored_resume && { tailored_resume: res.tailored_resume }),
+              ...(res.master_resume !== undefined && { master_resume: res.master_resume }),
               ...(res.tailor_audit && { tailor_audit: res.tailor_audit }),
               ...(res.hr_email && { hr_email: res.hr_email }),
             }
           : j,
       );
+      if (res.tailored_resume) setReviewMode(true);
       if (res.cost_summary) setCostNote(res.cost_summary);
       setTab("resume");
       if (!late) {
-        toast(
-          res.tailor_audit && !res.tailor_audit.consumed
-            ? "Email ready — confirm missing resume details below to finish tailoring"
-            : "Tailored resume and outreach mail are ready",
-        );
+        toast("Tailored resume & mail ready — review changes below");
       }
     },
     onError: fail,
@@ -250,56 +225,26 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   const title = job ? `${job.title} at ${job.company}` : "this job";
 
   /** Create one AI document (tailored resume, cover letter or HR mail) and open its tab. */
-  async function createDoc(kind: DocKind, forceAudit = false) {
-    if (kind === "resume") {
-      const hasPending = !forceAudit && !!job?.tailor_audit && !job.tailor_audit.consumed && !!job.tailor_audit.audit;
-      setTab("resume");
-      if (hasPending) return;
-      const ok = await confirmCoinAction({ kinds: ["resume"], action: "tailored resume", isRedo: !!job?.tailored_resume });
-      if (!ok) return;
-      setError(null);
-      resumeTask.run(
-        async () => {
-          try {
-            const check = await api.analyzeJobResume(jobId, forceAudit || !!job?.tailored_resume);
-            if (check.audit.needs_confirmation) {
-              return {
-                stage: "audit" as const,
-                session_id: check.session_id,
-                audit: check.audit,
-                cost_summary: check.cost_summary,
-              };
-            }
-            const created = await api.createJobResume(jobId, { session_id: check.session_id });
-            return { stage: "done" as const, ...created };
-          } catch (e) {
-            // If connected to an older backend without /resume/analyze, fall back cleanly to 1-step tailoring.
-            if (e instanceof ApiError && (e.status === 404 || e.status === 405)) {
-              const created = await api.createJobResume(jobId);
-              return { stage: "done" as const, ...created };
-            }
-            throw e;
-          }
-        },
-        {
-          label: "tailored resume",
-          doneMessage: `Tailoring update ready for ${title}`,
-          href: `/jobs/${jobId}?tab=resume`,
-        },
-      );
-      return;
-    }
+  async function createDoc(kind: DocKind) {
     const meta =
-      kind === "cover"
-        ? { coin: "cover_letter" as CoinKind, action: "cover letter", isRedo: job?.cover_letter !== null && job?.cover_letter !== undefined }
-        : { coin: "email" as CoinKind, action: "recruiter mail", isRedo: job?.hr_email !== null && job?.hr_email !== undefined };
+      kind === "resume"
+        ? { coin: "resume" as CoinKind, action: "tailored resume", isRedo: !!job?.tailored_resume }
+        : kind === "cover"
+          ? { coin: "cover_letter" as CoinKind, action: "cover letter", isRedo: job?.cover_letter !== null && job?.cover_letter !== undefined }
+          : { coin: "email" as CoinKind, action: "recruiter mail", isRedo: job?.hr_email !== null && job?.hr_email !== undefined };
     const ok = await confirmCoinAction({ kinds: [meta.coin], action: meta.action, isRedo: meta.isRedo });
     if (!ok) return;
 
     setError(null);
     setTab(kind);
     const href = `/jobs/${jobId}?tab=${kind}`;
-    if (kind === "cover") {
+    if (kind === "resume") {
+      resumeTask.run(() => api.createJobResume(jobId), {
+        label: "tailored resume",
+        doneMessage: `Your tailored resume for ${title} is ready`,
+        href,
+      });
+    } else if (kind === "cover") {
       coverTask.run(() => api.createCoverLetter(jobId), {
         label: "cover letter",
         doneMessage: `Your cover letter for ${title} is ready`,
@@ -314,24 +259,46 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
     }
   }
 
-  function finishTailoring(confirmations?: TailorConfirmations, saveToMaster = false) {
-    const sid = job?.tailor_audit && !job.tailor_audit.consumed ? job.tailor_audit.session_id ?? undefined : undefined;
+  async function refineResumeUpdates(updates: TailorConfirmations, saveToMaster: boolean) {
+    if (!job?.tailored_resume) return;
+    const left = job.tailor_audit?.refinements_left ?? 3;
+    if (left <= 0) {
+      const ok = await confirmCoinAction({ kinds: ["resume_bullet"], action: "resume update" });
+      if (!ok) return;
+    }
+    setRefiningResume(true);
     setError(null);
-    resumeTask.run(
-      async () => {
-        const res = await api.createJobResume(jobId, {
-          session_id: sid,
-          confirmations,
-          save_to_master: saveToMaster,
-        });
-        return { stage: "done" as const, ...res };
-      },
-      {
-        label: "tailored resume",
-        doneMessage: `Your tailored resume for ${title} is ready`,
-        href: `/jobs/${jobId}?tab=resume`,
-      },
-    );
+    try {
+      const res = await api.refineJobResume(jobId, { updates, save_to_master: saveToMaster });
+      setJob((j) =>
+        j
+          ? {
+              ...j,
+              tailored_resume: res.tailored_resume,
+              ...(res.master_resume !== undefined && { master_resume: res.master_resume }),
+              tailor_audit: {
+                session_id: j.tailor_audit?.session_id ?? null,
+                consumed: true,
+                audit: j.tailor_audit?.audit ?? null,
+                coverage: res.coverage ?? j.tailor_audit?.coverage ?? null,
+                refinements_left: res.refinements_left ?? 0,
+              },
+            }
+          : j,
+      );
+      if (res.cost_summary) setCostNote(res.cost_summary);
+      toast(
+        res.master_updated
+          ? "Resume updated & added to Master Resume"
+          : "Resume updated",
+      );
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Could not update resume";
+      setError(msg);
+      toast(msg, "error");
+    } finally {
+      setRefiningResume(false);
+    }
   }
 
   async function saveDescription() {
@@ -370,36 +337,17 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         const out: Bundle = {};
         if (needResume) {
           setBundleStage("resume");
-          try {
-            const check = await api.analyzeJobResume(jobId, false);
-            if (check.audit.needs_confirmation) {
-              out.tailor_audit = {
-                session_id: check.session_id,
-                consumed: false,
-                audit: check.audit,
-                coverage: job.tailor_audit?.coverage ?? null,
-              };
-              if (check.cost_summary) out.cost_summary = check.cost_summary;
-            } else {
-              const r = await api.createJobResume(jobId, { session_id: check.session_id });
-              out.tailored_resume = r.tailored_resume;
-              out.tailor_audit = {
-                session_id: check.session_id,
-                consumed: true,
-                audit: check.audit,
-                coverage: r.coverage ?? null,
-              };
-              out.cost_summary = r.cost_summary;
-            }
-          } catch (e) {
-            if (e instanceof ApiError && (e.status === 404 || e.status === 405)) {
-              const r = await api.createJobResume(jobId);
-              out.tailored_resume = r.tailored_resume;
-              out.cost_summary = r.cost_summary;
-            } else {
-              throw e;
-            }
-          }
+          const r = await api.createJobResume(jobId);
+          out.tailored_resume = r.tailored_resume;
+          out.master_resume = r.master_resume;
+          out.tailor_audit = {
+            session_id: null,
+            consumed: true,
+            audit: null,
+            coverage: r.coverage ?? null,
+            refinements_left: r.refinements_left ?? 3,
+          };
+          out.cost_summary = r.cost_summary;
         }
         if (needEmail) {
           setBundleStage("email");
@@ -689,12 +637,14 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 <JobResumePanel
                   jobId={jobId}
                   resume={job.tailored_resume ?? null}
+                  masterResume={job.master_resume ?? null}
                   auditState={job.tailor_audit ?? null}
+                  reviewMode={reviewMode}
+                  setReviewMode={setReviewMode}
                   creating={creating === "resume"}
+                  refining={refiningResume}
                   onCreate={() => createDoc("resume")}
-                  onRerunAudit={() => createDoc("resume", true)}
-                  onGenerateConfirmed={(c, saveToMaster) => finishTailoring(c, saveToMaster)}
-                  onSkipConfirmations={() => finishTailoring(undefined, false)}
+                  onRefine={refineResumeUpdates}
                   costNote={costNote}
                   onSaved={(r) => setJob((j) => (j ? { ...j, tailored_resume: r } : j))}
                 />
@@ -1009,23 +959,27 @@ ${draft.body}`).then(() => toast("Copied to clipboard"))}
 function JobResumePanel({
   jobId,
   resume,
+  masterResume,
   auditState,
+  reviewMode,
+  setReviewMode,
   creating,
+  refining,
   onCreate,
-  onRerunAudit,
-  onGenerateConfirmed,
-  onSkipConfirmations,
+  onRefine,
   costNote,
   onSaved,
 }: {
   jobId: number;
   resume: TailoredResume | null;
+  masterResume: TailoredResume | null;
   auditState: Job["tailor_audit"];
+  reviewMode: boolean;
+  setReviewMode: (v: boolean) => void;
   creating: boolean;
+  refining: boolean;
   onCreate: () => void;
-  onRerunAudit: () => void;
-  onGenerateConfirmed: (confirmations: TailorConfirmations, saveToMaster: boolean) => void;
-  onSkipConfirmations: () => void;
+  onRefine: (updates: TailorConfirmations, saveToMaster: boolean) => void;
   costNote: string | null;
   onSaved: (r: TailoredResume) => void;
 }) {
@@ -1035,13 +989,9 @@ function JobResumePanel({
   const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [inlineEdit, setInlineEdit] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
-  const [dismissedAudit, setDismissedAudit] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => setDraft(resume), [resume]);
-  useEffect(() => {
-    if (auditState && !auditState.consumed) setDismissedAudit(false);
-  }, [auditState]);
 
   function change(r: TailoredResume) {
     setDraft(r);
@@ -1082,30 +1032,6 @@ function JobResumePanel({
     );
   }
 
-  const showPendingAudit = Boolean(!creating && !dismissedAudit && auditState && !auditState.consumed && auditState.audit);
-  if (showPendingAudit && auditState?.audit) {
-    return (
-      <div className="space-y-4">
-        {draft && (
-          <div className="flex items-center justify-between rounded-lg border border-border bg-surface-2/50 px-3 py-2 text-xs">
-            <span className="text-muted">Confirm details below to regenerate your tailored resume.</span>
-            <button type="button" onClick={() => setDismissedAudit(true)} className="font-medium text-foreground underline">
-              View current resume
-            </button>
-          </div>
-        )}
-        <TailorConfirmationPanel
-          audit={auditState.audit}
-          submitting={creating}
-          onGenerate={onGenerateConfirmed}
-          onSkipAndGenerate={onSkipConfirmations}
-          onRerunCheck={onRerunAudit}
-        />
-        {costNote && <p className="text-xs text-muted">{costNote}</p>}
-      </div>
-    );
-  }
-
   if (!draft) {
     return (
       <div className="flex flex-col items-center py-10 text-center">
@@ -1132,10 +1058,31 @@ function JobResumePanel({
   const saveNote =
     saving === "saving" ? "Saving..." : saving === "saved" ? "All changes saved" : saving === "error" ? "Couldn't save. Try again." : "Click any text to edit it";
 
+  const saveLabel =
+    saving === "saving" ? "Saving..." : saving === "saved" ? "Saved" : saving === "error" ? "Save failed" : "Auto-saved";
+
+  if (reviewMode) {
+    return (
+      <div className="space-y-4">
+        <TailorReviewDiffPanel
+          draft={draft}
+          master={masterResume}
+          auditState={auditState}
+          savingLabel={saveLabel}
+          refining={refining}
+          onChange={change}
+          onConfirmAndView={() => setReviewMode(false)}
+          onRefine={onRefine}
+        />
+        {costNote && <p className="text-xs text-muted">{costNote}</p>}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
-      {/* one toolbar: the template, make it again, and the one main action */}
-      <div className="flex items-center gap-2">
+      {/* one toolbar: the template, review/edit updates, and the one main action */}
+      <div className="flex flex-wrap items-center gap-2">
         <label className="flex min-w-0 items-center gap-2 text-[13px] text-muted">
           <span className="hidden sm:inline">Template</span>
           <select
@@ -1152,9 +1099,12 @@ function JobResumePanel({
           </select>
         </label>
         <span className="ml-auto flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="secondary" onClick={() => setReviewMode(true)}>
+            <Sparkles className="h-3.5 w-3.5" /> Before / After
+          </Button>
           {!inlineEdit && (
-            <Button size="sm" variant="secondary" onClick={() => setInlineEdit(true)} className="hidden sm:inline-flex">
-              <Pencil className="h-3.5 w-3.5" /> Edit
+            <Button size="sm" variant="ghost" onClick={() => setInlineEdit(true)} className="hidden sm:inline-flex">
+              <Pencil className="h-3.5 w-3.5" /> Edit page
             </Button>
           )}
           <a

@@ -49,6 +49,7 @@ export interface Job {
   description?: string;
   kit?: string | null;
   tailored_resume?: TailoredResume | null;
+  master_resume?: TailoredResume | null;
   tailor_audit?: TailorAuditState | null;
   cover_letter?: string | null;
   hr_email?: HrEmail | null;
@@ -118,7 +119,14 @@ export interface TailoredResume {
   education: { degree: string; school: string; year: string; details: string }[];
   certifications: string[];
   other_sections: { title: string; items: string[] }[];
-  notes: { keywords_used: string[]; not_claimed: string[]; changes: string };
+  layout?: "experience_first" | "projects_first";
+  notes: {
+    keywords_used: string[];
+    not_claimed: string[];
+    changes: string;
+    fit_warning?: string;
+    shortlist_tip?: string;
+  };
 }
 
 export type TailorFitTier = "strong" | "partial_gap" | "experience_gap" | "domain_mismatch";
@@ -138,8 +146,8 @@ export interface TailorAudit {
     suggested_targets: string[];
     question: string;
   }[];
-  experience_prompts: { id: string; label: string; question: string; placeholder: string }[];
-  project_prompts: { id: string; target_project: string; question: string; suggestion: string }[];
+  experience_prompts: { id: string; label: string; question: string; quick_options?: string[]; placeholder: string }[];
+  project_prompts: { id: string; target_project: string; question: string; quick_options?: string[]; suggestion: string }[];
   cert_suggestions: { name: string; why: string; question: string }[];
   metric_prompts: { bullet: string; question: string }[];
   shortlist_advice: string[];
@@ -159,6 +167,7 @@ export interface TailorAuditState {
   consumed: boolean;
   audit: TailorAudit | null;
   coverage?: TailorCoverage | null;
+  refinements_left?: number;
 }
 
 export interface TailorConfirmations {

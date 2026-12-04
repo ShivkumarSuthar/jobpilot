@@ -103,12 +103,16 @@ RESUME_SCHEMA = _obj(
     certifications={"type": "array", "items": _STR, "description": "Relevant and user-confirmed certifications only."},
     other_sections={"type": "array", "items": _obj(title=_STR, items=_STRS),
                     "description": "Any other resume sections worth keeping (awards, languages...)"},
+    layout={"type": "string", "enum": ["experience_first", "projects_first"],
+            "description": "Use 'projects_first' when career-switching or projects match the job much better than work history; otherwise 'experience_first'"},
     notes=_obj(
         keywords_used={"type": "array", "items": _STR,
                        "description": "Job keywords naturally worked into summary, skills, experience, or projects"},
         not_claimed={"type": "array", "items": _STR,
                      "description": "Skills/requirements the job asks for that were NOT confirmed and are honestly left out"},
         changes={"type": "string", "description": "2-3 sentences: specific sections, bullets, and projects tailored for this job"},
+        fit_warning={"type": "string", "description": "1 concise honest warning ONLY if there is a major experience gap (e.g. 2 yr vs 5+ yr) or domain mismatch (non-tech vs tech); empty string otherwise"},
+        shortlist_tip={"type": "string", "description": "1 short practical tip to boost shortlist odds for this specific job"},
     ),
 )
 
@@ -134,11 +138,11 @@ TAILOR_AUDIT_SCHEMA = _obj(
     },
     experience_prompts={
         "type": "array",
-        "items": _obj(id=_STR, label=_STR, question=_STR, placeholder=_STR),
+        "items": _obj(id=_STR, label=_STR, question=_STR, quick_options=_STRS, placeholder=_STR),
     },
     project_prompts={
         "type": "array",
-        "items": _obj(id=_STR, target_project=_STR, question=_STR, suggestion=_STR),
+        "items": _obj(id=_STR, target_project=_STR, question=_STR, quick_options=_STRS, suggestion=_STR),
     },
     cert_suggestions={
         "type": "array",
@@ -166,8 +170,8 @@ Instructions:
    - "strong": Core stack, domain, and experience level fit well with minimal or zero blockers.
 3. warnings: Be direct and honest. Explicitly call out domain mismatches ("Non-tech background vs Tech role — rewriting wording alone won't pass technical screening without verified projects/skills") or experience gaps ("JD asks for 5+ yrs; resume shows ~X yrs — strict ATS may filter unless hidden experience or senior ownership is highlighted"). Keep empty if none.
 4. missing_skills (up to 8 most impactful missing JD skills): For each, say if it is "must_have" or "nice_to_have", give 2-3 suggested_targets from the candidate's actual resume (e.g. "Experience: <Company>", "Projects: <Project>", "Skills & Summary") where it could be woven if true, and ask a short direct question ("Have you used Docker in work, freelance, or personal projects?").
-5. experience_prompts (up to 3): Only when experience/seniority/domain has a gap — ask about unlisted internships, freelance, open-source, transferable duties, or senior ownership (architecture, PR reviews, mentoring, incident debugging) they may have actually done.
-6. project_prompts (up to 3): Check if the candidate's Projects section lacks proof of the JD's core stack/architecture. Either ask if an existing project used that tech/feature, or ask if they have a side/course/GitHub project to add, and provide a concrete shortlist suggestion.
+5. experience_prompts (up to 3): Only when experience/seniority/domain has a gap — ask about unlisted internships, freelance, open-source, transferable duties, or senior ownership (architecture, PR reviews, mentoring, incident debugging). ALWAYS include 2-4 crisp 1-tap `quick_options` (short factual phrases the candidate can click instead of typing, e.g. "Owned end-to-end feature delivery to production", "Debugged production incidents & performance bottlenecks").
+6. project_prompts (up to 3): Check if the candidate's Projects section lacks proof of the JD's core stack/architecture. Either ask if an existing project used that tech/feature, or ask if they have a side/course/GitHub project to add, ALWAYS include 2-3 clickable `quick_options` (angles or features they can tick for that project), and provide a concrete shortlist suggestion.
 7. cert_suggestions (up to 3): Only if the JD asks for or strongly benefits from certifications/courses (cloud, security, data, tech stack).
 8. metric_prompts (up to 3): Pick the weakest resume bullets that lack measurable numbers and ask what real result/number they can confirm.
 9. shortlist_advice (2-4 crisp actionable bullets): Concrete steps to maximize shortlist odds for THIS specific job."""
@@ -307,6 +311,7 @@ def clean_tailor_audit(data) -> dict:
                 "id": s(x.get("id") or f"exp_{i+1}", 60),
                 "label": s(x.get("label") or "Experience detail", 140),
                 "question": s(x.get("question"), 400),
+                "quick_options": slist(x.get("quick_options"), 5, 160),
                 "placeholder": s(x.get("placeholder"), 200),
             })
 
@@ -317,6 +322,7 @@ def clean_tailor_audit(data) -> dict:
                 "id": s(x.get("id") or f"proj_{i+1}", 60),
                 "target_project": s(x.get("target_project") or "New project", 140),
                 "question": s(x.get("question"), 400),
+                "quick_options": slist(x.get("quick_options"), 5, 160),
                 "suggestion": s(x.get("suggestion"), 300),
             })
 
@@ -440,6 +446,25 @@ def compute_jd_coverage(master_resume: str, tailored: dict, must_have_skills: li
     }
 
 
+REFINE_TASK = """Update the candidate's current tailored resume to incorporate their newly confirmed updates, skills, projects, certifications, metrics, or layout preference for this job.
+
+<job>
+{job}
+</job>
+
+<current_tailored_resume>
+{current_resume}
+</current_tailored_resume>
+{requested_updates}
+Rules:
+- Preserve everything strong from <current_tailored_resume> (same real employers, titles, dates, education) while cleanly integrating every item in <confirmed_additions>.
+- NEVER leave newly confirmed skills only in the Skills section: weave each confirmed skill (`placement = experience` or `project`) into a concrete, natural bullet of the target role or project using the job description's language.
+- Add any confirmed projects/project updates to `projects`, any confirmed certifications to `certifications`, and apply confirmed metrics to matching bullets.
+- Move resolved items from `notes.not_claimed` into `notes.keywords_used`, and keep genuinely unconfirmed JD requirements in `notes.not_claimed`.
+- Set `layout` to `'projects_first'` if the candidate requested `hybrid_projects_first`, else keep `'experience_first'` (unless `layout_preference` specifies otherwise).
+- Summarize exact refinements made in `notes.changes`."""
+
+
 def tailor_resume(llm, model: str, cfg: dict, resume: str, row, confirmations: dict | None = None) -> dict:
     """A complete resume tailored to one job, as structured data (rendered and edited in the web app)."""
     max_chars = max(int(cfg["ai"]["max_description_chars"]), TAILOR_DESC_CAP)
@@ -450,6 +475,25 @@ def tailor_resume(llm, model: str, cfg: dict, resume: str, row, confirmations: d
             job=format_job(row, max_chars),
             score_hints_block=_format_score_hints(row),
             confirmations_block=_format_confirmations(confirmations),
+        ),
+        effort="high",
+        max_tokens=16000,
+        schema=RESUME_SCHEMA,
+    )
+
+
+def refine_resume(llm, model: str, cfg: dict, resume: str, current_resume: dict, row, updates: dict) -> dict:
+    """Surgically update an existing tailored resume with user-confirmed skills, projects, metrics, or layout."""
+    import json as _json
+
+    max_chars = max(int(cfg["ai"]["max_description_chars"]), TAILOR_DESC_CAP)
+    return llm.ask(
+        model=model,
+        system=build_writer_prompt(cfg, resume),
+        user=REFINE_TASK.format(
+            job=format_job(row, max_chars),
+            current_resume=_json.dumps(current_resume, ensure_ascii=False),
+            requested_updates=_format_confirmations(updates) or "\n<confirmed_additions>\nApply layout/formatting refresh.\n</confirmed_additions>\n",
         ),
         effort="high",
         max_tokens=16000,
@@ -488,8 +532,14 @@ def clean_resume(data) -> dict:
         "education": objs(data.get("education"), ["degree", "school", "year", "details"]),
         "certifications": lst(data.get("certifications"), 30),
         "other_sections": objs(data.get("other_sections"), ["title"], ["items"]),
-        "notes": {"keywords_used": lst(n.get("keywords_used"), 40), "not_claimed": lst(n.get("not_claimed"), 40),
-                  "changes": s(n.get("changes"), 1000)},
+        "layout": "projects_first" if data.get("layout") == "projects_first" else "experience_first",
+        "notes": {
+            "keywords_used": lst(n.get("keywords_used"), 40),
+            "not_claimed": lst(n.get("not_claimed"), 40),
+            "changes": s(n.get("changes"), 1000),
+            "fit_warning": s(n.get("fit_warning"), 400),
+            "shortlist_tip": s(n.get("shortlist_tip"), 400),
+        },
     }
 
 

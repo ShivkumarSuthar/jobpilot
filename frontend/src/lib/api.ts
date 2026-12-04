@@ -443,12 +443,25 @@ export const api = {
   ) =>
     request<{
       tailored_resume: TailoredResume;
+      master_resume?: TailoredResume | null;
       coverage?: TailorCoverage;
+      refinements_left?: number;
       master_updated?: boolean;
       master_changes?: string[];
       cost_usd: number;
       cost_summary: string;
     }>(`/jobs/${id}/resume`, body ? json("POST", body) : { method: "POST" }),
+  refineJobResume: (id: number, body: { updates: TailorConfirmations; save_to_master?: boolean }) =>
+    request<{
+      tailored_resume: TailoredResume;
+      master_resume?: TailoredResume | null;
+      coverage?: TailorCoverage;
+      refinements_left?: number;
+      master_updated?: boolean;
+      master_changes?: string[];
+      cost_usd: number;
+      cost_summary: string;
+    }>(`/jobs/${id}/resume/refine`, json("POST", body)),
   saveJobResume: (id: number, resume: TailoredResume) =>
     request<{ tailored_resume: TailoredResume }>(`/jobs/${id}/resume`, json("PUT", resume)),
   createCoverLetter: (id: number) =>

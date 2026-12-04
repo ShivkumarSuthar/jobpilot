@@ -209,84 +209,98 @@ export function ResumeDocument({ resume: r, onChange, template = "classic" }: Pr
         </>
       )}
 
-      {visibleExperience.length > 0 && (
-        <Section title={compact ? "Experience" : "Work Experience"} compact={compact} modern={modern}>
-          {visibleExperience.map((x, i) => {
-            const upd = (patch: Partial<typeof x>) => set({ experience: replace(r.experience, i, { ...x, ...patch }) });
-            const hasTitle = !!x.title.trim();
-            const hasCompany = !!x.company.trim();
-            const hasLoc = !!x.location.trim();
-            const hasStart = !!x.start.trim();
-            const hasEnd = !!x.end.trim();
-            const hasDates = hasStart || hasEnd;
-            return (
-              <div key={i} className={`group relative ${compact ? "mb-2.5" : "mb-3.5"} break-inside-avoid last:mb-0`}>
-                {editable && (
-                  <RemoveRowButton title="Remove experience" onClick={() => set({ experience: r.experience.filter((_, j) => j !== i) })} />
-                )}
-                {compact || editable ? (
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <span className="flex flex-wrap gap-x-1 font-semibold text-neutral-900">
-                      <Text value={x.title} editable={editable} placeholder="Title" onSave={(v) => upd({ title: v })} />
-                      {(editable || (hasTitle && hasCompany)) && <span>—</span>}
-                      <Text value={x.company} editable={editable} placeholder="Company" onSave={(v) => upd({ company: v })} />
-                    </span>
-                    <span className="flex gap-1 text-[11.5px] text-neutral-500">
-                      <Text value={x.location} editable={editable} placeholder="Location" onSave={(v) => upd({ location: v })} />
-                      {(editable || (hasLoc && hasDates)) && <span>|</span>}
-                      <Text value={x.start} editable={editable} placeholder="Start" onSave={(v) => upd({ start: v })} />
-                      {(editable || (hasStart && hasEnd)) && <span>–</span>}
-                      <Text value={x.end} editable={editable} placeholder="End" onSave={(v) => upd({ end: v })} />
-                    </span>
-                  </div>
-                ) : (
-                  <div>
-                    <div className="font-semibold text-neutral-900">
-                      <span>{x.title}</span>
-                      {hasTitle && hasCompany && <span> — </span>}
-                      <span>{x.company}</span>
+      {(() => {
+        const experienceBlock = visibleExperience.length > 0 && (
+          <Section title={compact ? "Experience" : "Work Experience"} compact={compact} modern={modern}>
+            {visibleExperience.map((x, i) => {
+              const upd = (patch: Partial<typeof x>) => set({ experience: replace(r.experience, i, { ...x, ...patch }) });
+              const hasTitle = !!x.title.trim();
+              const hasCompany = !!x.company.trim();
+              const hasLoc = !!x.location.trim();
+              const hasStart = !!x.start.trim();
+              const hasEnd = !!x.end.trim();
+              const hasDates = hasStart || hasEnd;
+              return (
+                <div key={i} className={`group relative ${compact ? "mb-2.5" : "mb-3.5"} break-inside-avoid last:mb-0`}>
+                  {editable && (
+                    <RemoveRowButton title="Remove experience" onClick={() => set({ experience: r.experience.filter((_, j) => j !== i) })} />
+                  )}
+                  {compact || editable ? (
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <span className="flex flex-wrap gap-x-1 font-semibold text-neutral-900">
+                        <Text value={x.title} editable={editable} placeholder="Title" onSave={(v) => upd({ title: v })} />
+                        {(editable || (hasTitle && hasCompany)) && <span>—</span>}
+                        <Text value={x.company} editable={editable} placeholder="Company" onSave={(v) => upd({ company: v })} />
+                      </span>
+                      <span className="flex gap-1 text-[11.5px] text-neutral-500">
+                        <Text value={x.location} editable={editable} placeholder="Location" onSave={(v) => upd({ location: v })} />
+                        {(editable || (hasLoc && hasDates)) && <span>|</span>}
+                        <Text value={x.start} editable={editable} placeholder="Start" onSave={(v) => upd({ start: v })} />
+                        {(editable || (hasStart && hasEnd)) && <span>–</span>}
+                        <Text value={x.end} editable={editable} placeholder="End" onSave={(v) => upd({ end: v })} />
+                      </span>
                     </div>
-                    {(hasDates || hasLoc) && (
-                      <p className="mt-0.5 text-[11.5px] text-neutral-500">
-                        {[
-                          [x.start.trim(), x.end.trim()].filter(Boolean).join(" – "),
-                          x.location.trim(),
-                        ]
-                          .filter(Boolean)
-                          .join("  |  ")}
-                      </p>
-                    )}
-                  </div>
-                )}
-                <Bullets items={x.bullets} editable={editable} onSave={(b) => upd({ bullets: b })} />
-              </div>
-            );
-          })}
-        </Section>
-      )}
-
-      {visibleProjects.length > 0 && (
-        <Section title="Projects" compact={compact} modern={modern}>
-          {visibleProjects.map((p, i) => {
-            const upd = (patch: Partial<typeof p>) => set({ projects: replace(r.projects, i, { ...p, ...patch }) });
-            return (
-              <div key={i} className={`group relative ${compact ? "mb-2.5" : "mb-3.5"} break-inside-avoid last:mb-0`}>
-                {editable && (
-                  <RemoveRowButton title="Remove project" onClick={() => set({ projects: r.projects.filter((_, j) => j !== i) })} />
-                )}
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                  <Text className="font-semibold text-neutral-900" value={p.name} editable={editable} placeholder="Project" onSave={(v) => upd({ name: v })} />
-                  <Text className="text-[11.5px] text-neutral-500" value={p.link} editable={editable} placeholder="link" onSave={(v) => upd({ link: v })} />
+                  ) : (
+                    <div>
+                      <div className="font-semibold text-neutral-900">
+                        <span>{x.title}</span>
+                        {hasTitle && hasCompany && <span> — </span>}
+                        <span>{x.company}</span>
+                      </div>
+                      {(hasDates || hasLoc) && (
+                        <p className="mt-0.5 text-[11.5px] text-neutral-500">
+                          {[
+                            [x.start.trim(), x.end.trim()].filter(Boolean).join(" – "),
+                            x.location.trim(),
+                          ]
+                            .filter(Boolean)
+                            .join("  |  ")}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  <Bullets items={x.bullets} editable={editable} onSave={(b) => upd({ bullets: b })} />
                 </div>
-                {(p.tech.some((t) => t.trim()) || editable) && (
-                  <Text className="mt-0.5 text-[11.5px] text-neutral-500 italic" value={p.tech.join(", ")} editable={editable} placeholder="tech, comma separated" onSave={(v) => upd({ tech: splitBy(v, ",") })} />
-                )}
-                <Bullets items={p.bullets} editable={editable} onSave={(b) => upd({ bullets: b })} />
-              </div>
-            );
-          })}
-        </Section>
-      )}
+              );
+            })}
+          </Section>
+        );
+
+        const projectsBlock = visibleProjects.length > 0 && (
+          <Section title="Projects" compact={compact} modern={modern}>
+            {visibleProjects.map((p, i) => {
+              const upd = (patch: Partial<typeof p>) => set({ projects: replace(r.projects, i, { ...p, ...patch }) });
+              return (
+                <div key={i} className={`group relative ${compact ? "mb-2.5" : "mb-3.5"} break-inside-avoid last:mb-0`}>
+                  {editable && (
+                    <RemoveRowButton title="Remove project" onClick={() => set({ projects: r.projects.filter((_, j) => j !== i) })} />
+                  )}
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <Text className="font-semibold text-neutral-900" value={p.name} editable={editable} placeholder="Project" onSave={(v) => upd({ name: v })} />
+                    <Text className="text-[11.5px] text-neutral-500" value={p.link} editable={editable} placeholder="link" onSave={(v) => upd({ link: v })} />
+                  </div>
+                  {(p.tech.some((t) => t.trim()) || editable) && (
+                    <Text className="mt-0.5 text-[11.5px] text-neutral-500 italic" value={p.tech.join(", ")} editable={editable} placeholder="tech, comma separated" onSave={(v) => upd({ tech: splitBy(v, ",") })} />
+                  )}
+                  <Bullets items={p.bullets} editable={editable} onSave={(b) => upd({ bullets: b })} />
+                </div>
+              );
+            })}
+          </Section>
+        );
+
+        return r.layout === "projects_first" ? (
+          <>
+            {projectsBlock}
+            {experienceBlock}
+          </>
+        ) : (
+          <>
+            {experienceBlock}
+            {projectsBlock}
+          </>
+        );
+      })()}
 
       {visibleEducation.length > 0 && (
         <Section title="Education" compact={compact} modern={modern}>

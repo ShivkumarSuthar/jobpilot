@@ -263,10 +263,12 @@ def resume_pdf(r: dict, template: str = "classic") -> bytes:
         render_summary()
         render_skills()
 
-    jobs = [e for e in _items(r.get("experience")) if isinstance(e, dict)
-            and (_s(e.get("title")) or _s(e.get("company")) or _s(e.get("location"))
-                 or _s(e.get("start")) or any(_s(b) for b in _items(e.get("bullets"))))]
-    if jobs:
+    def render_experience() -> None:
+        jobs = [e for e in _items(r.get("experience")) if isinstance(e, dict)
+                and (_s(e.get("title")) or _s(e.get("company")) or _s(e.get("location"))
+                     or _s(e.get("start")) or any(_s(b) for b in _items(e.get("bullets"))))]
+        if not jobs:
+            return
         doc.heading("Experience" if compact else "Work Experience")
         for i, e in enumerate(jobs):
             if i:
@@ -292,10 +294,12 @@ def resume_pdf(r: dict, template: str = "classic") -> bytes:
                     if not compact:
                         doc.gap(1)
 
-    projects = [p for p in _items(r.get("projects")) if isinstance(p, dict)
-                and (_s(p.get("name")) or _s(p.get("link")) or _items(p.get("tech"))
-                     or any(_s(b) for b in _items(p.get("bullets"))))]
-    if projects:
+    def render_projects() -> None:
+        projects = [p for p in _items(r.get("projects")) if isinstance(p, dict)
+                    and (_s(p.get("name")) or _s(p.get("link")) or _items(p.get("tech"))
+                         or any(_s(b) for b in _items(p.get("bullets"))))]
+        if not projects:
+            return
         doc.heading("Projects")
         for i, p in enumerate(projects):
             if i:
@@ -307,6 +311,13 @@ def resume_pdf(r: dict, template: str = "classic") -> bytes:
             for b in _items(p.get("bullets")):
                 if _s(b):
                     doc.paragraph(_s(b), size=base_size, indent=16, bullet=True)
+
+    if r.get("layout") == "projects_first":
+        render_projects()
+        render_experience()
+    else:
+        render_experience()
+        render_projects()
 
     edu = [e for e in _items(r.get("education")) if isinstance(e, dict)
            and (_s(e.get("degree")) or _s(e.get("school")) or _s(e.get("year")) or _s(e.get("details")))]
