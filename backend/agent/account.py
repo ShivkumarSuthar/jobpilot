@@ -203,6 +203,8 @@ def export_data(conn, user_id: int) -> dict:
                              "submitted_at FROM applications WHERE user_id = ? ORDER BY id"),
         "saved_answers": rows("SELECT question, answer, kind, company, uses, created_at, updated_at FROM saved_answers "
                               "WHERE user_id = ? ORDER BY id"),
+        "skill_bank": rows("SELECT label, kind, has, source, place, level, detail, created_at, updated_at FROM skill_bank "
+                           "WHERE user_id = ? ORDER BY id"),
     }
 
 

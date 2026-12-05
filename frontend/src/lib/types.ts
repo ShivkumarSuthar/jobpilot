@@ -185,6 +185,55 @@ export interface TailorConfirmations {
   custom_notes?: string;
 }
 
+/** One job requirement and the candidate's evidence (backend agent/requirements.py). */
+export type JdReqKind = "skill" | "duty" | "experience" | "domain" | "education" | "other";
+export type SkillSource = "work" | "freelance" | "project" | "course" | "";
+export type SkillLevel = "basic" | "regular" | "expert" | "";
+export interface SkillAnswer {
+  id?: number;
+  has: number | boolean;
+  source: SkillSource;
+  place: string;
+  level: SkillLevel;
+  detail: string;
+}
+export interface JdRequirement {
+  id: string;
+  text: string;
+  kind: JdReqKind;
+  weight: "must" | "nice";
+  terms: string[];
+  status: "found" | "related" | "unknown";
+  evidence: string;
+  related_to: string;
+  question: string;
+  /** found: in the resume · confirmed / no: the user answered · ask: still open */
+  state: "found" | "confirmed" | "ask" | "no";
+  answer: SkillAnswer | null;
+}
+export interface JdRequirementsView {
+  ready: true;
+  cached?: boolean;
+  stale?: boolean;
+  role_title: string;
+  required_years: string;
+  resume_role: string;
+  role_shift: "same" | "adjacent" | "different";
+  checklist_mode: boolean;
+  requirements: JdRequirement[];
+  questions: string[];
+  match: { before: number | null; now: number | null; max: number | null };
+  counts: { found: number; confirmed: number; ask: number; no: number };
+  places?: { jobs: string[]; projects: string[] };
+}
+export interface SkillBankItem extends SkillAnswer {
+  id: number;
+  skill_key: string;
+  label: string;
+  kind: JdReqKind;
+  updated_at: string;
+}
+
 export interface ResumeBuilderResponse {
   resume: TailoredResume;
   template: ResumeTemplateId;

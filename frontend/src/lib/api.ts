@@ -1,5 +1,8 @@
 import type {
   Expense,
+  JdRequirementsView,
+  SkillAnswer,
+  SkillBankItem,
   ExpenseMonth,
   EmailChannel,
   EmailStatus,
@@ -434,6 +437,15 @@ export const api = {
 
   updateJobDescription: (id: number, body: { description: string; title?: string; company?: string; location?: string }) =>
     request<Job>(`/jobs/${id}/description`, json("PUT", body)),
+  jobRequirements: (id: number) => request<JdRequirementsView | { ready: false }>(`/jobs/${id}/requirements`),
+  checkJobRequirements: (id: number, refresh = false) =>
+    request<JdRequirementsView>(`/jobs/${id}/requirements`, json("POST", { refresh })),
+  answerJobRequirements: (id: number, answers: ({ id: string; has: boolean } & Partial<Omit<SkillAnswer, "has" | "id">>)[]) =>
+    request<JdRequirementsView>(`/jobs/${id}/requirements/answers`, json("POST", { answers })),
+  skillBank: () => request<{ items: SkillBankItem[] }>("/skill-bank"),
+  saveSkill: (body: { label: string; kind?: string; has: boolean } & Partial<Omit<SkillAnswer, "has" | "id">>) =>
+    request<{ items: SkillBankItem[] }>("/skill-bank", json("PUT", body)),
+  deleteSkill: (id: number) => request<{ items: SkillBankItem[] }>(`/skill-bank/${id}`, { method: "DELETE" }),
   analyzeJobResume: (id: number, force = false) =>
     request<{ session_id: string; consumed: boolean; audit: TailorAudit; cached?: boolean; cost_usd?: number; cost_summary?: string }>(
       `/jobs/${id}/resume/analyze`,

@@ -341,6 +341,24 @@ CREATE TABLE IF NOT EXISTS saved_answers (
     UNIQUE (user_id, question_key, company)
 );
 
+-- What the user told us they can do beyond their resume (agent/requirements.py): one row per skill (or duty), so the
+-- next job doesn't ask again. has = 0 is a "no", kept so we don't keep asking.
+CREATE TABLE IF NOT EXISTS skill_bank (
+    id         SERIAL PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    skill_key  TEXT NOT NULL,                 -- one key per skill however it is spelled (requirements.skill_key)
+    label      TEXT NOT NULL,                 -- as the user saw it ("Next.js")
+    kind       TEXT NOT NULL DEFAULT 'skill', -- skill / duty / experience / domain / education / other
+    has        INTEGER NOT NULL DEFAULT 1,
+    source     TEXT NOT NULL DEFAULT '',      -- work / freelance / project / course
+    place      TEXT NOT NULL DEFAULT '',      -- company or project name
+    level      TEXT NOT NULL DEFAULT '',      -- basic / regular / expert
+    detail     TEXT NOT NULL DEFAULT '',      -- what they did with it, in their words
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (user_id, skill_key)
+);
+
 -- Each time the extension filled an application form: which resume went into it (the exact content, so the
 -- user can see and download what they sent), on which site, and whether the form was submitted.
 CREATE TABLE IF NOT EXISTS applications (
@@ -632,7 +650,7 @@ def _migrate(conn) -> None:
         conn.execute(f"UPDATE user_settings SET {', '.join(f'{c} = NULL' for c in key_cols)} "
                      f"WHERE {' OR '.join(f'{c} IS NOT NULL' for c in key_cols)}")
     jcols = columns(conn, "jobs")
-    for col in ("tailored_resume", "tailor_audit", "cover_letter", "hr_email", "interview_prep", "mock_history", "ai_flags"):
+    for col in ("tailored_resume", "tailor_audit", "jd_requirements", "cover_letter", "hr_email", "interview_prep", "mock_history", "ai_flags"):
         if jcols and col not in jcols:
             conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")
     for col in ("live_state", "live_reason", "live_checked_at"):  # "is it still open?" (agent/liveness.py)
@@ -924,7 +942,7 @@ def set_replied(conn, user_id: int, job_id: int, replied: bool) -> None:
     conn.commit()
 
 
-JOB_DOCS = {"tailored_resume", "tailor_audit", "cover_letter", "hr_email", "interview_prep", "mock_history"}
+JOB_DOCS = {"tailored_resume", "tailor_audit", "jd_requirements", "cover_letter", "hr_email", "interview_prep", "mock_history"}
 
 
 def update_job_details(conn, user_id: int, job_id: int, *, description: str,
@@ -1092,3 +1110,28 @@ def record_source_usage(conn, source: str, calls: int = 0, jobs: int = 0, errors
 def source_calls(conn, source: str, since_day: str) -> int:
     return conn.execute("SELECT COALESCE(SUM(calls), 0) FROM source_usage WHERE source = ? AND day >= ?",
                         (source, since_day)).fetchone()[0]
+
+
+# ------------------------------------------------------------------ skill bank (agent/requirements.py)
+def skill_bank(conn, user_id: int) -> list:
+    return conn.execute(
+        "SELECT id, skill_key, label, kind, has, source, place, level, detail, updated_at FROM skill_bank "
+        "WHERE user_id = ? ORDER BY has DESC, label", (user_id,)).fetchall()
+
+
+def save_skill(conn, user_id: int, key: str, label: str, kind: str, answer: dict) -> None:
+    """Add or replace one answer (answer = requirements.clean_answer())."""
+    now = _now()
+    conn.execute(
+        "INSERT INTO skill_bank (user_id, skill_key, label, kind, has, source, place, level, detail, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, skill_key) DO UPDATE SET "
+        "label = excluded.label, kind = excluded.kind, has = excluded.has, source = excluded.source, "
+        "place = excluded.place, level = excluded.level, detail = excluded.detail, updated_at = excluded.updated_at",
+        (user_id, key[:160], label[:160], kind[:20], answer["has"], answer["source"], answer["place"],
+         answer["level"], answer["detail"], now, now))
+
+
+def delete_skill(conn, user_id: int, skill_id: int) -> bool:
+    cur = conn.execute("DELETE FROM skill_bank WHERE id = ? AND user_id = ?", (skill_id, user_id))
+    conn.commit()
+    return bool(cur.rowcount)

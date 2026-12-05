@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { use, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { RESUME_TEMPLATES, ResumeAddControls, ResumeDocument, ScaledA4Preview, type ResumeTemplate } from "@/components/ResumeDocument";
@@ -78,6 +79,7 @@ type Tab = DocKind | "kit" | "overview" | "interview";
 export default function JobDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const jobId = Number(id);
+  const router = useRouter();
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [costNote, setCostNote] = useState<string | null>(null);
@@ -234,19 +236,18 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         : kind === "cover"
           ? { coin: "cover_letter" as CoinKind, action: "cover letter", isRedo: job?.cover_letter !== null && job?.cover_letter !== undefined }
           : { coin: "email" as CoinKind, action: "recruiter mail", isRedo: job?.hr_email !== null && job?.hr_email !== undefined };
+    // the resume goes through "What you've done" first (jobs/[id]/tailor): coins are asked there
+    if (kind === "resume") {
+      router.push(`/jobs/${jobId}/tailor`);
+      return;
+    }
     const ok = await confirmCoinAction({ kinds: [meta.coin], action: meta.action, isRedo: meta.isRedo });
     if (!ok) return;
 
     setError(null);
     setTab(kind);
     const href = `/jobs/${jobId}?tab=${kind}`;
-    if (kind === "resume") {
-      resumeTask.run(() => api.createJobResume(jobId), {
-        label: "tailored resume",
-        doneMessage: `Your tailored resume for ${title} is ready`,
-        href,
-      });
-    } else if (kind === "cover") {
+    if (kind === "cover") {
       coverTask.run(() => api.createCoverLetter(jobId), {
         label: "cover letter",
         doneMessage: `Your cover letter for ${title} is ready`,
@@ -540,7 +541,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         </div>
 
         {/* Dark Match Card (s4) */}
-        <div className="rounded-[22px] bg-[#12372a] p-5 text-white lg:col-span-4">
+        <div className="rounded-[22px] bg-[#12372a] p-5 text-white dark:bg-[#245744] lg:col-span-4">
           <div className="flex items-baseline justify-between gap-2.5 text-[13px] text-[#a9c7b8]">
             <span>Match</span>
             <span>{job.score !== null ? `Why ${job.score}` : "Not scored yet"}</span>
@@ -580,12 +581,12 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
 
       <ErrorBox message={error} />
 
-      <div className="grid gap-[14px] xl:grid-cols-[1fr_320px] xl:items-start">
+      <div className="grid gap-[14px] xl:grid-cols-12 xl:items-start">
         <div className="xl:hidden">
           <SafeSection name="Match score"><ScoreCard job={job} onScored={setJob} /></SafeSection>
         </div>
         {/* main */}
-        <div className="overflow-hidden rounded-[22px] border border-[var(--line)] bg-[var(--surface)]">
+        <div className="overflow-hidden rounded-[22px] xl:col-span-8 border border-[var(--line)] bg-[var(--surface)]">
           <div className="flex items-center justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
             {/* Grey segmented tabs (design .tabs). Phones: every tab visible in a grid (a sideways scroll hid some). */}
             <div className="grid flex-1 auto-cols-fr grid-flow-col gap-1 rounded-[11px] bg-[#eef2ef] p-[3px] sm:flex sm:flex-none sm:overflow-x-auto sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:hidden dark:bg-[var(--surface-2)]">
@@ -788,7 +789,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         </div>
 
         {/* sidebar: on phone/tablet it comes before the tabs (actions first); tablet shows kit and trust side by side */}
-        <aside className="order-first space-y-4 sm:grid sm:grid-cols-2 sm:items-start sm:gap-4 sm:space-y-0 xl:order-none xl:block xl:space-y-4">
+        <aside className="order-first space-y-4 sm:grid sm:grid-cols-2 sm:items-start sm:gap-4 sm:space-y-0 xl:order-none xl:col-span-4 xl:block xl:space-y-4">
           {/* Application kit checklist matching 08_App_Job_detail */}
           <Card>
             <h2 className="text-[17px] font-semibold">Application kit</h2>

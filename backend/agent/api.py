@@ -31,6 +31,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
+from . import requirements as jd_reqs
 from . import account, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_public, runs, scheduler, security, seo_routes, trust
 from .account import AccountError
 from .config import ConfigError, search_ready
@@ -1585,6 +1586,161 @@ class TailorResumeBody(BaseModel):
     save_to_master: bool = False
 
 
+# ================================================================== JD requirements + skill bank (agent/requirements.py)
+class RequirementsBody(BaseModel):
+    refresh: bool = False
+
+
+class RequirementAnswer(BaseModel):
+    id: str = Field(max_length=10)
+    has: bool
+    source: str = Field(default="", max_length=20)
+    place: str = Field(default="", max_length=120)
+    level: str = Field(default="", max_length=20)
+    detail: str = Field(default="", max_length=400)
+
+
+class RequirementAnswersBody(BaseModel):
+    answers: list[RequirementAnswer] = Field(max_length=40)
+
+
+class SkillBankBody(BaseModel):
+    label: str = Field(min_length=1, max_length=120)
+    kind: str = Field(default="skill", max_length=20)
+    has: bool = True
+    source: str = Field(default="", max_length=20)
+    place: str = Field(default="", max_length=120)
+    level: str = Field(default="", max_length=20)
+    detail: str = Field(default="", max_length=400)
+
+
+def _read_requirements(row) -> dict | None:
+    raw = row["jd_requirements"] if "jd_requirements" in row.keys() else None
+    try:
+        doc = json.loads(raw) if raw else None
+    except json.JSONDecodeError:
+        return None
+    return doc if isinstance(doc, dict) and isinstance(doc.get("requirements"), list) else None
+
+
+def _requirements_view(conn, uid: int, doc: dict, *, stale: bool = False) -> dict:
+    out = jd_reqs.view(doc, db.skill_bank(conn, uid))
+    # where the user may have used a skill: their resume's employers and projects ("Which job?")
+    master = _best_master_resume_struct(conn, uid) or {}
+    places = [str(e.get("company") or "").strip() for e in master.get("experience") or []]
+    out["places"] = {
+        "jobs": list(dict.fromkeys(p for p in places if p))[:6],
+        "projects": list(dict.fromkeys(str(p.get("name") or "").strip() for p in master.get("projects") or [] if p.get("name")))[:6],
+    }
+    out["stale"] = stale  # the job description or resume changed since: offer a fresh check
+    return out
+
+
+@app.get("/api/jobs/{job_id}/requirements")
+def get_job_requirements(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The saved requirement check for this job with the current skill bank applied (free, no AI)."""
+    ctx = account.context(conn, uid)
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    doc = _read_requirements(row)
+    if not doc:
+        return {"ready": False}
+    d_hash, r_hash = _job_resume_hashes(row, _best_master_resume_text(conn, uid, ctx.resume))
+    stale = doc.get("desc_hash") != d_hash or doc.get("res_hash") != r_hash
+    return {"ready": True, **_requirements_view(conn, uid, doc, stale=stale)}
+
+
+@app.post("/api/jobs/{job_id}/requirements")
+def check_job_requirements(job_id: int, body: RequirementsBody | None = Body(default=None),
+                           uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Split the job description into requirements and find the resume's evidence for each (coins: "score").
+    A saved check for the same description and resume is returned free."""
+    ctx = account.context(conn, uid)
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if not ctx.resume:
+        raise HTTPException(400, pipeline.NO_RESUME_MSG)
+    if len((row["description"] or "").strip()) < 80:
+        raise HTTPException(400, "This job has no description to check against. Paste the job description first.")
+    master_text = _best_master_resume_text(conn, uid, ctx.resume)
+    d_hash, r_hash = _job_resume_hashes(row, master_text)
+    doc = _read_requirements(row)
+    if doc and not (body and body.refresh) and doc.get("desc_hash") == d_hash and doc.get("res_hash") == r_hash:
+        return {"ready": True, "cached": True, **_requirements_view(conn, uid, doc)}
+
+    try:
+        ai = make_ai(ctx)
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    charge = _charge(conn, ctx, "score", job_id)
+    ok = False
+    try:
+        doc = jd_reqs.extract(ai.llm, ai.writing_model, ctx.cfg, master_text, row)
+        ok = True
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+    finally:
+        db.record_usage(conn, uid, _counted("score", ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost,
+                        job_id=job_id)
+        if not ok:
+            coins.refund(conn, charge)
+    doc.update({"desc_hash": d_hash, "res_hash": r_hash})
+    db.save_job_doc(conn, uid, job_id, "jd_requirements", doc)
+    return {"ready": True, "cached": False, **_requirements_view(conn, uid, doc), **admin_cost_fields(conn, uid, ai.llm)}
+
+
+@app.post("/api/jobs/{job_id}/requirements/answers")
+def answer_job_requirements(job_id: int, body: RequirementAnswersBody,
+                            uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The user's answers to this job's questions ("yes, at work, regularly" / "never"). Saved to the skill bank,
+    so other jobs asking for the same skill use them too. Free."""
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    doc = _read_requirements(row)
+    if not doc:
+        raise HTTPException(400, "Check this job's requirements first.")
+    by_id = {r["id"]: r for r in doc["requirements"]}
+    for a in body.answers:
+        req = by_id.get(a.id)
+        if not req:
+            continue
+        answer = jd_reqs.clean_answer(a.model_dump())
+        label = (req.get("terms") or [req["text"]])[0] if req.get("kind") == "skill" else req["text"]
+        for key in jd_reqs.req_keys(req)[:1]:
+            db.save_skill(conn, uid, key, label, req.get("kind") or "skill", answer)
+    conn.commit()
+    return {"ready": True, **_requirements_view(conn, uid, doc)}
+
+
+@app.get("/api/skill-bank")
+def get_skill_bank(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Everything the user told us they can (or can't) do beyond their resume."""
+    return {"items": [dict(r) for r in db.skill_bank(conn, uid)]}
+
+
+@app.put("/api/skill-bank")
+def put_skill_bank(body: SkillBankBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    kind = body.kind if body.kind in jd_reqs.KINDS else "skill"
+    key = jd_reqs.skill_key(body.label) if kind == "skill" else jd_reqs.req_keys({"kind": kind, "text": body.label})[0]
+    if not key.strip(": "):
+        raise HTTPException(400, "Write the skill's name.")
+    db.save_skill(conn, uid, key, body.label.strip(), kind, jd_reqs.clean_answer(body.model_dump()))
+    conn.commit()
+    return {"items": [dict(r) for r in db.skill_bank(conn, uid)]}
+
+
+@app.delete("/api/skill-bank/{skill_id}")
+def delete_skill_bank(skill_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    if not db.delete_skill(conn, uid, skill_id):
+        raise HTTPException(404, "Not found")
+    return {"items": [dict(r) for r in db.skill_bank(conn, uid)]}
+
+
 @app.post("/api/jobs/{job_id}/resume/analyze")
 def analyze_job_resume(job_id: int, body: AnalyzeTailorBody | None = Body(default=None),
                        uid: int = Depends(current_user), conn=Depends(get_conn)):
@@ -1680,6 +1836,8 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
         and existing.get("res_hash") == r_hash
     )
     confirmations = body.confirmations if (body and isinstance(body.confirmations, dict) and body.confirmations) else None
+    if confirmations is None:  # what the user told us beyond their resume (skill bank) for this job's requirements
+        confirmations = jd_reqs.confirmations_from_bank(_read_requirements(row), db.skill_bank(conn, uid))
     master_text = _best_master_resume_text(conn, uid, ctx.resume)
     audit_obj = existing.get("audit") if isinstance(existing, dict) and isinstance(existing.get("audit"), dict) else None
     quality_holder: dict = {}
