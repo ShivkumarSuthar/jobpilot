@@ -41,7 +41,7 @@ export function BrandLogoIcon({
           strokeLinecap="round"
         />
       )}
-      <polygon points="32,6 42,58 60,58" fill={foldFill} />
+      <polygon points="32,6 42,58 60,58" fill={foldFill} className={variant === "dark" ? undefined : "dark:fill-[#3fa66b]"} />
     </svg>
   );
 }
@@ -65,7 +65,7 @@ export function BrandLockup({
       <BrandLogoIcon size={iconSize} variant={variant} />
       <span
         className={`font-bold tracking-[-0.03em] leading-none ${
-          variant === "dark" ? "text-white" : "text-[#12372a]"
+          variant === "dark" ? "text-white" : "text-[#12372a] dark:text-white"
         } ${textClassName}`}
       >
         {wordmark}

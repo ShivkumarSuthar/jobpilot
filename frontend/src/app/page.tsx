@@ -584,7 +584,35 @@ export default async function WelcomePage() {
               </p>
             </div>
 
-            <div className="mt-10 overflow-x-auto rounded-[22px] border border-[var(--line)] bg-[var(--surface)]">
+            {/* Phones: one card per pack instead of a sideways-scrolling table */}
+            <div className="mt-8 space-y-3 sm:hidden">
+              {pricingRows.map((p) => (
+                <div key={p.name} className="rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <b className="text-[18px] font-bold">{p.name}</b>
+                      <p className="text-[13.5px] text-[var(--muted)]">{p.tag}</p>
+                    </div>
+                    <span className="text-[26px] leading-none font-bold tracking-[-0.03em] whitespace-nowrap tabular-nums">{p.price}</span>
+                  </div>
+                  <p className="mt-2.5 text-[14px] text-[var(--foreground)]/80 tabular-nums">
+                    {p.coins} coins · about {p.apps} full applications
+                  </p>
+                  <Link
+                    href="/signup"
+                    className={`focus-ring mt-3.5 flex min-h-[46px] items-center justify-center rounded-[12px] text-[15px] font-semibold transition ${
+                      p.primary
+                        ? "bg-[var(--green)] text-white hover:bg-[var(--gdark)]"
+                        : "bg-[var(--surface)] text-[var(--foreground)] shadow-[inset_0_0_0_1.5px_var(--foreground)] hover:bg-[var(--mint)]"
+                    }`}
+                  >
+                    {p.cta}
+                  </Link>
+                </div>
+              ))}
+            </div>
+
+            <div className="relative mt-10 hidden overflow-x-auto rounded-[22px] border border-[var(--line)] bg-[var(--surface)] sm:block">
               <table className="w-full min-w-[640px] border-collapse text-[16px]">
                 <thead>
                   <tr className="text-left text-[14px] text-[var(--muted)]">
