@@ -369,7 +369,7 @@ export function ResumeSkeleton() {
 
       <div className="grid grid-cols-12 gap-[14px]">
         <div className="col-span-12 rounded-[22px] bg-[var(--surface-2)] p-4 sm:p-7 lg:col-span-7">
-          <div className="mx-auto max-w-[680px] space-y-4 rounded-[6px] bg-[var(--surface)] p-8 shadow-[0_0_0_1px_var(--line)]">
+          <div className="mx-auto max-w-[680px] space-y-4 rounded-[6px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] sm:p-8">
             <Skeleton className="h-6 w-40" />
             <Skeleton className="h-3.5 w-72 max-w-full" />
             <Skeleton className="mt-4 h-3 w-full" />

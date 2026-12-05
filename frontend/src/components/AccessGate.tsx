@@ -124,7 +124,7 @@ function VerifyStep({ user, onDone }: { user: User; onDone: () => Promise<void> 
 
   return (
     <Shell>
-      <div className="mx-auto max-w-md rounded-2xl border border-border bg-surface p-8 text-center">
+      <div className="mx-auto max-w-md rounded-2xl border border-border bg-surface p-6 text-center sm:p-8">
         <MailCheck className="mx-auto h-10 w-10" />
         <h1 className="mt-4 text-xl font-semibold">Confirm your email</h1>
         <p className="mt-2 text-sm text-muted">

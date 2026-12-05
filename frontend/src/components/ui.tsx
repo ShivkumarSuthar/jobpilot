@@ -31,7 +31,7 @@ export function PageHeader({
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         {subtitle && <p className="text-[15px] text-muted">{subtitle}</p>}
-        <h1 className="mt-0.5 truncate text-[28px] font-semibold tracking-[-0.03em] leading-[1.1] sm:text-[36px]">
+        <h1 className="mt-0.5 text-[26px] break-words sm:truncate font-semibold tracking-[-0.03em] leading-[1.1] sm:text-[36px]">
           {title}
         </h1>
       </div>

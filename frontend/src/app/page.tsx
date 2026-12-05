@@ -392,7 +392,7 @@ export default async function WelcomePage() {
                   </p>
                 </div>
                 <div>
-                  <p className="text-[64px] leading-none font-light tracking-[-0.04em] tabular-nums">88</p>
+                  <p className="text-[52px] leading-none sm:text-[64px] font-light tracking-[-0.04em] tabular-nums">88</p>
                   <p className="mt-1 mb-3.5 text-[14px] text-[var(--muted)]">Fits your 4 years and the role’s level</p>
                   <div className="flex flex-wrap gap-1.5 text-[13px] font-semibold">
                     {["React", "Node.js", "REST APIs", "MongoDB"].map((sk) => (
