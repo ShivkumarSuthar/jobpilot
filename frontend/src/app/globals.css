@@ -578,10 +578,9 @@ input:disabled {
 /* Faint grid behind the hero, fading out towards the edges. */
 .hero-grid {
   background-image:
-    linear-gradient(to right, var(--border) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+    linear-gradient(to right, color-mix(in srgb, var(--foreground) 8%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--foreground) 8%, transparent) 1px, transparent 1px);
   background-size: 48px 48px;
-  opacity: 0.55;
   mask-image: radial-gradient(ellipse 70% 60% at 50% 35%, #000 30%, transparent 80%);
   -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 35%, #000 30%, transparent 80%);
 }
@@ -1071,7 +1070,7 @@ html {
 .aa-app-bg {
   min-block-size: 100dvh;
   inline-size: 100%;
-  background: var(--off);
+  background: #12372a;
   color: var(--ink);
   display: flex;
   flex-direction: column;
@@ -1087,10 +1086,12 @@ html {
   flex-direction: column;
 }
 
+/* The work area is a rounded panel set into the dark header colour, as in the design: the frame keeps a strip
+   of dark green on the sides and bottom (phones: none at the sides, rounded top only). */
 .aa-frame {
   background: #12372a;
   border-radius: 0;
-  padding: 0;
+  padding: 0 12px 12px;
   flex: 1;
   min-block-size: 0;
   display: flex;
@@ -1135,14 +1136,18 @@ html {
   font-weight: 700;
 }
 
+/* Active link: a small off-white diamond under it, pointing at the page (design board) */
 .aa-top-nav a[aria-current="page"]::after {
   content: "";
   position: absolute;
-  inset-inline: 0;
-  bottom: -8px;
-  block-size: 2px;
-  background: #3fa66b;
+  left: 50%;
+  bottom: -14px;
+  inline-size: 7px;
+  block-size: 7px;
+  margin-left: -3.5px;
+  background: #f5f7f6;
   border-radius: 2px;
+  transform: rotate(45deg);
 }
 
 .aa-ib {
@@ -1190,7 +1195,7 @@ html {
 
 .aa-inner {
   background: var(--off);
-  border-radius: 0;
+  border-radius: 24px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   flex: 1;
@@ -1430,6 +1435,14 @@ html {
     padding: 0;
   }
 
+  .aa-frame {
+    padding: 0 10px 10px;
+  }
+
+  .aa-inner {
+    border-radius: 22px;
+  }
+
   .aa-top {
     gap: 18px;
     padding: 14px 16px;
@@ -1491,7 +1504,7 @@ html {
   }
 
   .aa-inner {
-    border-radius: 0;
+    border-radius: 22px 22px 0 0;
     flex: 1;
   }
 

@@ -163,7 +163,7 @@ export default function TrackerPage() {
               aria-pressed={view === "board"}
               className={`focus-ring rounded-full border-[1.5px] px-3 py-[7px] text-[13px] font-semibold transition ${
                 view === "board"
-                  ? "border-[#12372a] bg-[#12372a] text-white"
+                  ? "border-[#12372a] bg-[#12372a] text-white dark:border-[#3fa66b] dark:bg-[#245744]"
                   : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--mint)]"
               }`}
             >
@@ -175,7 +175,7 @@ export default function TrackerPage() {
               aria-pressed={view === "list"}
               className={`focus-ring rounded-full border-[1.5px] px-3 py-[7px] text-[13px] font-semibold transition ${
                 view === "list"
-                  ? "border-[#12372a] bg-[#12372a] text-white"
+                  ? "border-[#12372a] bg-[#12372a] text-white dark:border-[#3fa66b] dark:bg-[#245744]"
                   : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--mint)]"
               }`}
             >
@@ -258,7 +258,7 @@ export default function TrackerPage() {
             <button
               type="button"
               onClick={() => followupsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
-              className="focus-ring self-start rounded-[12px] bg-[#12372a] px-4 py-[11px] text-[14px] font-bold text-white transition hover:bg-[#194a39] sm:self-auto"
+              className="focus-ring self-start rounded-[12px] bg-[#12372a] px-4 py-[11px] text-[14px] font-bold text-white transition hover:bg-[#194a39] dark:bg-[#245744] dark:hover:bg-[#2b6650] sm:self-auto"
             >
               Review drafts
             </button>
@@ -327,7 +327,7 @@ export default function TrackerPage() {
                   onClick={() => setStage(col.id)}
                   className={`focus-ring shrink-0 rounded-full border-[1.5px] px-3 py-2 text-[13px] font-semibold transition ${
                     on
-                      ? "border-[#12372a] bg-[#12372a] text-white"
+                      ? "border-[#12372a] bg-[#12372a] text-white dark:border-[#3fa66b] dark:bg-[#245744]"
                       : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)]"
                   }`}
                 >
@@ -387,7 +387,7 @@ export default function TrackerPage() {
                           onDragEnd={() => setDragId(null)}
                           className={`cursor-grab rounded-[16px] px-4 py-3.5 transition active:cursor-grabbing sm:p-3.5 ${
                             darkCard
-                              ? "bg-[#12372a] text-white"
+                              ? "bg-[#12372a] text-white dark:bg-[#245744] dark:shadow-[0_0_0_1px_#3fa66b55]"
                               : "bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)]"
                           } ${dragId === job.id ? "opacity-40" : ""}`}
                         >

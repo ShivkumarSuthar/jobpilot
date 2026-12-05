@@ -657,7 +657,7 @@ function FilterChip({
       onClick={onClick}
       className={`focus-ring rounded-full border-[1.5px] px-3 py-[7px] text-[13px] font-semibold whitespace-nowrap transition ${
         active
-          ? "border-[#12372a] bg-[#12372a] text-white"
+          ? "border-[#12372a] bg-[#12372a] text-white dark:border-[#3fa66b] dark:bg-[#245744]"
           : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--mint)]"
       }`}
     >

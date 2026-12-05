@@ -160,7 +160,12 @@ export default async function WelcomePage() {
 
       <main id="main-content" className="flex-1">
         {/* 04 · Hero */}
-        <section className="mx-auto max-w-[1240px] px-5 pt-10 sm:px-8 sm:pt-[56px]">
+        <section className="relative isolate mx-auto max-w-[1240px] px-5 pt-10 sm:px-8 sm:pt-[56px]">
+          {/* Faint grid behind the hero, full page width, fading out at the edges */}
+          <div
+            aria-hidden="true"
+            className="hero-grid pointer-events-none absolute top-0 -bottom-24 left-1/2 -z-10 w-screen -translate-x-1/2"
+          />
           <h1 className="text-[clamp(44px,7.4vw,104px)] leading-[1.02] font-bold tracking-[-0.045em] text-balance">
             Don’t get{" "}
             <span className="relative inline-block text-[#97a69f]">

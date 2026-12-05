@@ -685,7 +685,7 @@ export default function DashboardPage() {
               {/* 6. KPI Dark Card: Next interview / Follow-ups (s3 dark) */}
               <Link
                 href={nextInterviewJob ? `/jobs/${nextInterviewJob.id}` : "/tracker"}
-                className="focus-ring col-span-1 rounded-[20px] bg-[#12372a] p-4 text-white transition hover:bg-[#174434] sm:col-span-3 sm:rounded-[22px] sm:p-5"
+                className="focus-ring col-span-1 rounded-[20px] bg-[#12372a] p-4 text-white transition hover:bg-[#174434] dark:bg-[#245744] dark:hover:bg-[#2b6650] sm:col-span-3 sm:rounded-[22px] sm:p-5"
               >
                 <span className="text-[12.5px] text-[#a9c7b8] sm:text-[13px]">
                   {nextInterviewJob ? "Interviews" : "Follow-ups due"}
@@ -978,33 +978,30 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* Pipeline gradient cards */}
-        {/* Pipeline: compact 2x2 grid in one card */}
-        <div className="rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-4">
+        {/* Pipeline: one gradient row per stage, as in the design */}
+        <div className="flex flex-col gap-2.5">
           <div className="flex items-baseline justify-between gap-2.5">
-            <h2 className="text-[15px] font-semibold">Pipeline</h2>
+            <h2 className="text-[13px] font-normal text-[var(--muted)]">Pipeline</h2>
             <Link href="/tracker" className="text-[13px] font-semibold text-[var(--foreground)] hover:underline">
               Open tracker
             </Link>
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            {[
-              { label: "Saved", count: stats?.counts.shortlisted ?? 0, bg: "var(--panel)" },
-              { label: "Applied", count: stats?.counts.applied ?? 0, bg: "var(--mint)" },
-              { label: "Replied", count: funnel?.totals.replied ?? 0, bg: "var(--mint-mid)" },
-              { label: "Interview", count: stats?.counts.interview ?? 0, bg: "var(--warning-soft)" },
-            ].map((p) => (
-              <Link
-                key={p.label}
-                href="/tracker"
-                className="focus-ring rounded-[14px] px-3 py-2.5 text-[var(--ink)] transition hover:opacity-85"
-                style={{ background: p.bg }}
-              >
-                <b className="block text-[24px] leading-none font-light tracking-[-0.03em] tabular-nums">{p.count}</b>
-                <span className="mt-1 block text-[12px] text-[var(--muted)]">{p.label}</span>
-              </Link>
-            ))}
-          </div>
+          {[
+            { label: "Saved", count: stats?.counts.shortlisted ?? 0, bg: "var(--panel)" },
+            { label: "Applied", count: stats?.counts.applied ?? 0, bg: "var(--mint)" },
+            { label: "Replied", count: funnel?.totals.replied ?? 0, bg: "var(--mint-mid)" },
+            { label: "Interview", count: stats?.counts.interview ?? 0, bg: "var(--warning-soft)" },
+          ].map((p) => (
+            <Link
+              key={p.label}
+              href="/tracker"
+              className="focus-ring flex items-center justify-between rounded-[16px] px-4 py-2 text-[15px] text-[var(--foreground)] transition hover:opacity-85"
+              style={{ background: `linear-gradient(110deg, var(--surface), ${p.bg})` }}
+            >
+              <span>{p.label}</span>
+              <b className="text-[26px] font-light tracking-[-0.03em] tabular-nums">{p.count}</b>
+            </Link>
+          ))}
         </div>
 
         {/* Resume health */}

@@ -295,7 +295,7 @@ function ScorePageContent() {
           </div>
 
           {/* Right s5: Resume health + Tailored versions. Tablet: side by side. Phone: health first, sheet, then versions */}
-          <div className="col-span-12 flex flex-col gap-[14px] max-sm:contents sm:grid sm:grid-cols-2 sm:items-start lg:col-span-5 lg:flex lg:flex-col">
+          <div className="col-span-12 flex flex-col gap-[14px] max-sm:contents sm:grid sm:grid-cols-2 sm:items-start lg:col-span-5 lg:flex lg:flex-col lg:items-stretch">
             {/* Resume health card */}
             <section className="order-1 col-span-12 rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:order-none sm:rounded-[22px] sm:p-5">
               <div className="flex items-baseline justify-between gap-2.5">

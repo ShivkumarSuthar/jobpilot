@@ -136,7 +136,7 @@ export default function AdminPage() {
               onClick={() => open(t.id)}
               className={`focus-ring shrink-0 rounded-full px-3.5 py-2 text-[13.5px] font-semibold whitespace-nowrap transition ${
                 active
-                  ? "bg-[#12372a] text-white"
+                  ? "bg-[#12372a] text-white dark:bg-[#245744]"
                   : "bg-[var(--surface)] text-[var(--deep)] shadow-[inset_0_0_0_1.5px_var(--line)] hover:bg-[var(--mint)]"
               }`}
             >
@@ -417,7 +417,7 @@ function Stat({
       onClick={onClick}
       className={`focus-ring min-w-0 rounded-[22px] p-4 text-left transition sm:p-5 ${
         dark
-          ? "bg-[#12372a] text-white hover:bg-[#164233]"
+          ? "bg-[#12372a] text-white hover:bg-[#164233] dark:bg-[#245744] dark:hover:bg-[#2b6650]"
           : "bg-[var(--surface)] text-[var(--ink)] shadow-[0_0_0_1px_var(--line)] hover:shadow-[0_0_0_1px_var(--green)]"
       }`}
     >
