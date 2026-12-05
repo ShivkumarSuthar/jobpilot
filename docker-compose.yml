@@ -43,6 +43,10 @@ services:
         BACKEND_URL: http://backend:8000
         NEXT_PUBLIC_SITE_URL: https://${DOMAIN}
         NEXT_PUBLIC_CHROME_STORE_URL: ${CHROME_STORE_URL:-}
+    environment:
+      BACKEND_URL: http://backend:8000
+      NEXT_PUBLIC_SITE_URL: https://${DOMAIN}
+      NEXT_PUBLIC_CHROME_STORE_URL: ${CHROME_STORE_URL:-}
     depends_on:
       backend:
         condition: service_healthy

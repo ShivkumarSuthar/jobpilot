@@ -662,6 +662,7 @@ def _base_domain(st: dict[str, Any], seo: dict[str, Any]) -> str:
     raw = (
         (seo.get("canonical_domain") or "").strip()
         or (st.get("app_url") or "").strip()
+        or os.getenv("APP_URL", "").strip()
         or os.getenv("NEXT_PUBLIC_SITE_URL", "").strip()
         or "http://localhost:3000"
     )
