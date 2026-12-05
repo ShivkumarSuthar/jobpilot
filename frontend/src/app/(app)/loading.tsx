@@ -1,6 +1,6 @@
-import { AppPageSkeleton } from "@/components/PageSkeletons";
+import { RouteAwareAppSkeleton } from "@/components/PageSkeletons";
 
-// Shown inside the app frame (sidebar stays) the moment a page link is clicked, until the page is ready.
+// Shown inside the app frame (header & sidebar stay pinned) while the destination route loads.
 export default function AppLoading() {
-  return <AppPageSkeleton />;
+  return <RouteAwareAppSkeleton />;
 }

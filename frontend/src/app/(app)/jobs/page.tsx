@@ -1,17 +1,31 @@
 "use client";
 
-import { Bookmark, Briefcase, CheckCircle2, Inbox, LayoutGrid, List, Plus, Search, SlidersHorizontal, X, XCircle } from "lucide-react";
+import {
+  Bookmark,
+  Briefcase,
+  CheckCircle2,
+  Inbox,
+  LayoutGrid,
+  List,
+  Search,
+  SlidersHorizontal,
+  X,
+  XCircle,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AddJob } from "@/components/AddJob";
 import { JobCard, JobList } from "@/components/JobCard";
 import { JobDrawer } from "@/components/JobDrawer";
-import { useToast } from "@/components/Toast";
-import { Button, buttonClass, EmptyState, ErrorBox, JobCardSkeleton, PageHeader, Tabs } from "@/components/ui";
-import { api } from "@/lib/api";
-import { isFresh, isNewToday, postedHoursAgo } from "@/lib/freshness";
-import type { Job, JobStatus } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
+import { useToast } from "@/components/Toast";
+import { EmptyState, ErrorBox, JobCardSkeleton } from "@/components/ui";
+import { api } from "@/lib/api";
+import { isFresh, isNewToday, postedHoursAgo, postedShort } from "@/lib/freshness";
+import type { Job, JobStatus } from "@/lib/types";
+import { InfiniteSentinel } from "@/components/InfiniteSentinel";
+import { Select } from "@/components/Select";
+import { BulkPill } from "@/components/admin/TableKit";
 
 type Filter = JobStatus | "all";
 type SortBy = "match" | "newest" | "oldest" | "score" | "company";
@@ -19,7 +33,6 @@ type SortBy = "match" | "newest" | "oldest" | "score" | "company";
 const PAGE = 25;
 const VIEW_KEY = "applyalter:jobs-view";
 
-/** Plain names for the job states (the tabs). */
 const TAB_LABEL: Record<Filter, string> = {
   all: "All",
   new: "To review",
@@ -30,7 +43,7 @@ const TAB_LABEL: Record<Filter, string> = {
   rejected: "Rejected",
   skipped: "Not interested",
 };
-const TAB_ORDER: Filter[] = ["all", "new", "shortlisted", "applied", "interview", "offer", "rejected", "skipped"];
+
 const SORT_OPTIONS: [SortBy, string][] = [
   ["match", "Best match"],
   ["newest", "Newest first"],
@@ -39,34 +52,37 @@ const SORT_OPTIONS: [SortBy, string][] = [
   ["company", "Company A–Z"],
 ];
 
+function statusPillStyle(status: JobStatus): { bg: string; color: string; label: string } {
+  switch (status) {
+    case "new":
+      return { bg: "var(--mint)", color: "var(--gdark)", label: "New" };
+    case "shortlisted":
+      return { bg: "#eef2ef", color: "#3f4c46", label: "Saved" };
+    case "applied":
+      return { bg: "#12372a", color: "#ffffff", label: "Applied" };
+    case "interview":
+      return { bg: "#fdf1d6", color: "#7a4e00", label: "Interview" };
+    case "offer":
+      return { bg: "#dcfce7", color: "#15803d", label: "Offer" };
+    case "rejected":
+      return { bg: "#fee2e2", color: "#b91c1c", label: "Rejected" };
+    case "skipped":
+      return { bg: "#f1f5f2", color: "#66736d", label: "Skipped" };
+  }
+}
+
 export default function JobsPage() {
   const [all, setAll] = useState<Job[] | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [minScore, setMinScore] = useState(0);
   const [query, setQuery] = useState("");
-  const [hideScam, setHideScam] = useState(false);
+  const [hideScam, setHideScam] = useState(true);
   const [onlyRemote, setOnlyRemote] = useState(false);
   const [onlyFresh, setOnlyFresh] = useState(false);
   const [onlyToday, setOnlyToday] = useState(false);
   const [sortBy, setSortBy] = useState<SortBy>("match");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  // One-line rows by default (many jobs at a glance); cards on request. The choice is remembered.
-  const [compact, setCompactState] = useState(true);
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(VIEW_KEY) === "cards") setCompactState(false);
-    } catch {
-      /* no storage */
-    }
-  }, []);
-  function setCompact(v: boolean) {
-    setCompactState(v);
-    try {
-      localStorage.setItem(VIEW_KEY, v ? "rows" : "cards");
-    } catch {
-      /* no storage */
-    }
-  }
+  const [viewMode, setViewModeState] = useState<"table" | "cards">("table");
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -76,15 +92,38 @@ export default function JobsPage() {
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(VIEW_KEY) === "cards") setViewModeState("cards");
+    } catch {
+      /* no storage */
+    }
+  }, []);
+
+  function setViewMode(v: "table" | "cards") {
+    setViewModeState(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* no storage */
+    }
+  }
+
   useEffect(() => setShown(PAGE), [filter, minScore, query, hideScam, onlyRemote, onlyFresh, onlyToday, sortBy]);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     if (q.get("add")) setAdding(true);
-    if (q.get("today")) setOnlyToday(true); // "See all" from the dashboard's Today's jobs
+    if (q.get("today")) setOnlyToday(true);
   }, []);
 
   useEffect(() => {
-    api.jobs().then(setAll).catch((e) => (setError(e.message), setAll([])));
+    api
+      .jobs()
+      .then(setAll)
+      .catch((e) => {
+        setError(e.message);
+        setAll([]);
+      });
   }, []);
 
   const counts = useMemo(() => {
@@ -92,6 +131,14 @@ export default function JobsPage() {
     for (const j of all ?? []) c[j.status] = (c[j.status] ?? 0) + 1;
     return c;
   }, [all]);
+
+  const todayCount = useMemo(() => (all ?? []).filter((j) => isNewToday(j) && j.trust?.level !== "scam").length, [all]);
+  const highMatchCount = useMemo(() => (all ?? []).filter((j) => (j.score ?? 0) >= 80 && j.trust?.level !== "scam").length, [all]);
+  const scamCount = useMemo(() => (all ?? []).filter((j) => j.trust?.level === "scam").length, [all]);
+  const hiddenCount = useMemo(
+    () => (all ?? []).filter((j) => j.trust?.level === "scam" || j.status === "skipped").length,
+    [all],
+  );
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -107,7 +154,6 @@ export default function JobsPage() {
     );
     return [...list].sort((a, b) => {
       if (sortBy === "newest" || sortBy === "oldest") {
-        // jobs without a posted date go last either way
         const ha = postedHoursAgo(a) ?? Number.MAX_SAFE_INTEGER;
         const hb = postedHoursAgo(b) ?? Number.MAX_SAFE_INTEGER;
         if (ha === hb) return 0;
@@ -116,7 +162,6 @@ export default function JobsPage() {
       }
       if (sortBy === "company") return a.company.localeCompare(b.company);
       if (sortBy === "score") return (b.score ?? -1) - (a.score ?? -1);
-      // best match: today's jobs first, then how many of the user's skills the job asks for, then the AI score
       return (
         Number(isNewToday(b)) - Number(isNewToday(a)) ||
         b.skill_matches.length - a.skill_matches.length ||
@@ -125,8 +170,6 @@ export default function JobsPage() {
     });
   }, [all, filter, minScore, query, hideScam, onlyRemote, onlyFresh, onlyToday, sortBy]);
 
-  const todayCount = useMemo(() => (all ?? []).filter(isNewToday).length, [all]);
-  const scamCount = useMemo(() => (all ?? []).filter((j) => j.trust?.level === "scam").length, [all]);
   const previewIdx = useMemo(() => (previewId === null ? -1 : visible.findIndex((j) => j.id === previewId)), [previewId, visible]);
 
   function toggleOne(id: number, checked: boolean) {
@@ -156,282 +199,429 @@ export default function JobsPage() {
     }
   }
 
-  const activeFilters: { label: string; clear: () => void }[] = [
-    ...(query ? [{ label: `"${query}"`, clear: () => setQuery("") }] : []),
-    ...(minScore > 0 ? [{ label: `Score ${minScore}+`, clear: () => setMinScore(0) }] : []),
-    ...(onlyToday ? [{ label: "New today", clear: () => setOnlyToday(false) }] : []),
-    ...(onlyFresh ? [{ label: "Posted in 48h", clear: () => setOnlyFresh(false) }] : []),
-    ...(onlyRemote ? [{ label: "Remote", clear: () => setOnlyRemote(false) }] : []),
-    ...(hideScam ? [{ label: "No scam risk", clear: () => setHideScam(false) }] : []),
-  ];
-
-  const rows =
-    all === null ? null : visible.slice(0, shown).map((j) => (
-      <JobCard
-        key={j.id}
-        job={j}
-        compact={compact}
-        onPreview={(item) => setPreviewId(item.id)}
-        selected={selectMode ? selectedIds.has(j.id) : undefined}
-        onSelect={selectMode ? (checked) => toggleOne(j.id, checked) : undefined}
-        onChange={(u) => setAll((prev) => (prev ?? []).map((x) => (x.id === u.id ? { ...x, ...u } : x)))}
-      />
-    ));
-
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Jobs"
-        subtitle="Every job found for you. Open one to score it, tailor your resume and apply."
-        actions={
-          <div className="flex items-center gap-2">
-            <Link href="/portals#alerts" className={buttonClass("ghost", "sm", "w-10 !px-0 sm:w-auto sm:!px-3")} title="Import job-alert emails">
-              <Inbox className="h-4 w-4" />
-              <span className="hidden sm:inline">Import alerts</span>
-            </Link>
-            <button onClick={() => setAdding(true)} className={buttonClass("primary", "sm")}>
-              <Plus className="h-4 w-4" /> Add job
-            </button>
-          </div>
-        }
-      />
-      {adding && <AddJob onClose={() => setAdding(false)} />}
+    <div className="space-y-5">
+      {/* Header (.hd) */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[14px] text-[var(--muted)] sm:text-[16px]">
+            {all === null ? "Loading jobs…" : `${all.length.toLocaleString("en-IN")} jobs from your daily search`}
+          </p>
+          <h1 className="mt-0.5 text-[28px] leading-[1.1] font-semibold tracking-[-0.03em] sm:text-[30px] lg:text-[32px] min-[1440px]:text-[36px]">
+            Jobs
+          </h1>
+        </div>
 
-      {/* 1. the stage tabs: the main way to slice this page */}
-      <Tabs
-        label="Job status"
-        value={filter}
-        onChange={setFilter}
-        tabs={TAB_ORDER.filter((t) => t === "all" || t === "new" || t === filter || (counts[t] ?? 0) > 0).map((t) => ({
-          id: t,
-          label: TAB_LABEL[t],
-          badge: (
-            <span
-              className={`rounded-full px-1.5 py-px text-[11px] font-semibold tabular-nums ${
-                filter === t ? "bg-foreground text-background" : "bg-surface-2 text-muted"
-              }`}
-            >
-              {counts[t] ?? 0}
-            </span>
-          ),
-        }))}
-      />
-
-      {/* 2. one toolbar line: search, Filters (score, sort, toggles live inside), view */}
-      <div className="space-y-3">
-        <div className="flex items-center gap-2">
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
+        <div className="flex w-full flex-nowrap items-center gap-2.5 sm:w-auto">
+          <div className="relative min-w-0 flex-1 sm:w-[220px] lg:w-[200px] min-[1440px]:w-[240px]">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--muted)]"
+              aria-hidden="true"
+            />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search title, company, city"
+              placeholder="Search title, company, skill"
               aria-label="Search title, company or location"
-              className="focus-ring h-10 w-full rounded-xl border border-border bg-surface pr-8 pl-9 text-sm placeholder:text-muted/70 sm:h-9"
+              className="focus-ring w-full rounded-[12px] bg-[#eef2ef] py-2.5 pr-8 pl-9 text-[14px] text-[var(--ink)] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery("")}
                 aria-label="Clear search"
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-foreground"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--foreground)]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortBy)}
-            className="focus-ring hidden h-9 rounded-xl border border-border bg-surface px-3 text-sm sm:block"
-            aria-label="Sort jobs"
+          <Link
+            href="/portals#alerts"
+            title="Import job-alert emails"
+            className="btn-press focus-ring hidden items-center gap-1.5 rounded-[12px] px-3.5 py-[11px] text-[14px] font-bold whitespace-nowrap md:inline-flex"
           >
-            {SORT_OPTIONS.map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </select>
+            <Inbox className="h-4 w-4" aria-hidden="true" />
+            Import alerts
+          </Link>
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="btn-press btn-press-fill focus-ring shrink-0 rounded-[12px] px-4 py-[11px] text-[14px] font-bold whitespace-nowrap"
+          >
+            + Add a job
+          </button>
+        </div>
+      </div>
+
+      {adding && <AddJob onClose={() => setAdding(false)} />}
+
+      {/* 4 Bento KPI Tiles */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-12 sm:gap-[14px]">
+        <button
+          type="button"
+          onClick={() => setOnlyToday((v) => !v)}
+          className={`focus-ring col-span-1 rounded-[20px] border bg-[var(--surface)] px-4 py-3.5 text-left transition sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5 ${
+            onlyToday ? "border-[var(--green)]" : "border-[var(--line)] hover:border-[var(--border-strong)]"
+          }`}
+        >
+          <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">New today</span>
+          <p className="mt-1.5 text-[30px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
+            {all === null ? "—" : todayCount}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMinScore((v) => (v === 80 ? 0 : 80))}
+          className={`focus-ring col-span-1 rounded-[20px] border bg-[var(--surface)] px-4 py-3.5 text-left transition sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5 ${
+            minScore === 80 ? "border-[var(--green)]" : "border-[var(--line)] hover:border-[var(--border-strong)]"
+          }`}
+        >
+          <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">80+ match</span>
+          <p className="mt-1.5 text-[30px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
+            {all === null ? "—" : highMatchCount}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFilter((f) => (f === "shortlisted" ? "all" : "shortlisted"))}
+          className={`focus-ring col-span-1 rounded-[20px] border bg-[var(--surface)] px-4 py-3.5 text-left transition sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5 ${
+            filter === "shortlisted" ? "border-[var(--green)]" : "border-[var(--line)] hover:border-[var(--border-strong)]"
+          }`}
+        >
+          <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">Saved</span>
+          <p className="mt-1.5 text-[30px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
+            {all === null ? "—" : counts.shortlisted ?? 0}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setHideScam((v) => !v)}
+          className="focus-ring col-span-1 rounded-[20px] bg-[var(--mint)] px-4 py-3.5 text-left transition hover:opacity-95 sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5"
+        >
+          <span className="text-[12.5px] text-[#2f5a47] sm:text-[13px] dark:text-[#a9c7b8]">Hidden for you</span>
+          <p className="mt-1.5 text-[30px] leading-none font-light tracking-[-0.04em] text-[var(--foreground)] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
+            {all === null ? "—" : hiddenCount}
+          </p>
+          <p className="mt-2 hidden text-[13px] text-[#2f5a47] lg:block dark:text-[#a9c7b8]">
+            {hideScam ? "Scams & skipped hidden" : "Showing flagged jobs too"}
+          </p>
+        </button>
+      </div>
+
+      {/* Main Jobs Card (.c.s12) */}
+      <div className="rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:rounded-[22px] sm:p-5">
+        {/* Filter chips + Sort + View switcher */}
+        <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+          <FilterChip active={filter === "all" && minScore === 0 && !onlyRemote && !onlyFresh && !onlyToday} onClick={() => { setFilter("all"); setMinScore(0); setOnlyRemote(false); setOnlyFresh(false); setOnlyToday(false); }}>
+            All {counts.all || ""}
+          </FilterChip>
+          <FilterChip active={minScore === 80} onClick={() => setMinScore((v) => (v === 80 ? 0 : 80))}>
+            80+ match
+          </FilterChip>
+          <FilterChip active={onlyFresh} onClick={() => setOnlyFresh((v) => !v)}>
+            Last 48h
+          </FilterChip>
+          <FilterChip active={onlyRemote} onClick={() => setOnlyRemote((v) => !v)}>
+            Remote
+          </FilterChip>
+          <FilterChip active={filter === "new"} onClick={() => setFilter((f) => (f === "new" ? "all" : "new"))}>
+            To review {counts.new ? `(${counts.new})` : ""}
+          </FilterChip>
+          <FilterChip active={filter === "shortlisted"} onClick={() => setFilter((f) => (f === "shortlisted" ? "all" : "shortlisted"))}>
+            Saved {counts.shortlisted ? `(${counts.shortlisted})` : ""}
+          </FilterChip>
+          <FilterChip active={filter === "applied"} onClick={() => setFilter((f) => (f === "applied" ? "all" : "applied"))}>
+            Applied {counts.applied ? `(${counts.applied})` : ""}
+          </FilterChip>
+
           <button
             type="button"
             onClick={() => setFiltersOpen((v) => !v)}
             aria-expanded={filtersOpen}
-            className={`focus-ring inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm font-medium transition sm:h-9 ${
-              filtersOpen || activeFilters.length ? "border-foreground/40 bg-surface-2 text-foreground" : "border-border bg-surface text-muted hover:text-foreground"
-            }`}
+            className="focus-ring inline-flex items-center gap-1 rounded-full border-[1.5px] border-dashed border-[var(--line)] bg-[var(--surface)] px-3 py-[7px] text-[13px] font-semibold whitespace-nowrap text-[var(--muted)] hover:text-[var(--foreground)]"
           >
-            <SlidersHorizontal className="h-4 w-4" />
-            <span className="hidden sm:inline">Filters</span>
-            {activeFilters.length > 0 && (
-              <span className="rounded-full bg-foreground px-1.5 text-[11px] font-semibold text-background tabular-nums">{activeFilters.length}</span>
-            )}
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />+ Filter
           </button>
-          <div className="flex h-10 shrink-0 items-center rounded-xl bg-surface-2 p-1 sm:h-9" role="group" aria-label="View">
-            {(
-              [
-                [false, "Cards", LayoutGrid],
-                [true, "List", List],
-              ] as const
-            ).map(([isList, label, Icon]) => (
+
+          <div className="ml-auto hidden items-center gap-2 sm:flex">
+            <Select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortBy)}
+              aria-label="Sort jobs"
+              className="focus-ring rounded-[8px] px-1.5 py-1 text-[13px] text-[var(--muted)] hover:text-[var(--foreground)]"
+            >
+              {SORT_OPTIONS.map(([v, l]) => (
+                <option key={v} value={v}>
+                  Sort: {l}
+                </option>
+              ))}
+            </Select>
+
+            <div className="flex items-center rounded-[10px] bg-[#eef2ef] p-0.5 dark:bg-[var(--surface-2)]" role="group" aria-label="View mode">
               <button
-                key={label}
                 type="button"
-                onClick={() => setCompact(isList)}
-                title={`${label} view`}
-                aria-label={`${label} view`}
-                aria-pressed={compact === isList}
-                className={`flex h-full items-center rounded-lg px-2 transition ${
-                  compact === isList ? "bg-surface text-foreground shadow-[var(--shadow)]" : "text-muted hover:text-foreground"
+                onClick={() => setViewMode("table")}
+                aria-label="Table view"
+                aria-pressed={viewMode === "table"}
+                className={`rounded-[8px] p-1.5 transition ${
+                  viewMode === "table" ? "bg-[var(--surface)] text-[var(--foreground)] shadow-xs" : "text-[var(--muted)]"
                 }`}
               >
-                <Icon className="h-4 w-4" />
+                <List className="h-4 w-4" />
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => setViewMode("cards")}
+                aria-label="Cards view"
+                aria-pressed={viewMode === "cards"}
+                className={`rounded-[8px] p-1.5 transition ${
+                  viewMode === "cards" ? "bg-[var(--surface)] text-[var(--foreground)] shadow-xs" : "text-[var(--muted)]"
+                }`}
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
 
+        {/* Expanded Filter & Bulk Select Drawer */}
         {filtersOpen && (
-          <div className="card grid gap-4 p-4 sm:grid-cols-[auto_auto_1fr] sm:items-end">
+          <div className="mt-3.5 grid gap-4 rounded-[16px] border border-[var(--line)] bg-[var(--off)] p-4 sm:grid-cols-4">
             <label className="block">
-              <span className="mb-1.5 block text-xs font-medium text-muted">AI match score</span>
-              <select
-                value={minScore}
-                onChange={(e) => setMinScore(Number(e.target.value))}
-                className="focus-ring h-10 w-full rounded-xl border border-border bg-background px-3 text-sm sm:h-9"
+              <span className="mb-1.5 block text-xs font-semibold text-[var(--muted)]">Status</span>
+              <Select
+                value={filter}
+                onChange={(e) => setFilter(e.target.value as Filter)}
+                className="focus-ring h-9 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-2.5 text-sm"
               >
-                {[0, 40, 60, 75, 85].map((n) => (
-                  <option key={n} value={n}>
-                    {n === 0 ? "Any score" : `${n} and above`}
+                {(Object.keys(TAB_LABEL) as Filter[]).map((k) => (
+                  <option key={k} value={k}>
+                    {TAB_LABEL[k]} ({counts[k] ?? 0})
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
-            <label className="block sm:hidden">
-              <span className="mb-1.5 block text-xs font-medium text-muted">Sort by</span>
-              <select
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-[var(--muted)]">Minimum score</span>
+              <Select
+                value={minScore}
+                onChange={(e) => setMinScore(Number(e.target.value))}
+                className="focus-ring h-9 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-2.5 text-sm"
+              >
+                {[0, 40, 60, 75, 80, 85].map((n) => (
+                  <option key={n} value={n}>
+                    {n === 0 ? "Any score" : `${n}+ match`}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-[var(--muted)]">Sort by</span>
+              <Select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as SortBy)}
-                className="focus-ring h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
+                className="focus-ring h-9 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-2.5 text-sm"
               >
                 {SORT_OPTIONS.map(([v, l]) => (
                   <option key={v} value={v}>
                     {l}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
-            <div className="sm:col-span-2">
-              <span className="mb-1.5 block text-xs font-medium text-muted">Show only</span>
-              <div className="flex flex-wrap gap-2">
-                {todayCount > 0 && (
-                  <FilterPill active={onlyToday} onClick={() => setOnlyToday((v) => !v)}>
-                    New today ({todayCount})
-                  </FilterPill>
-                )}
-                <FilterPill active={onlyFresh} onClick={() => setOnlyFresh((v) => !v)}>
-                  Posted in 48 hours
-                </FilterPill>
-                <FilterPill active={onlyRemote} onClick={() => setOnlyRemote((v) => !v)}>
-                  Remote
-                </FilterPill>
-                <FilterPill active={hideScam} onClick={() => setHideScam((v) => !v)}>
-                  Hide scam risk{scamCount > 0 ? ` (${scamCount})` : ""}
-                </FilterPill>
-              </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <FilterChip active={hideScam} onClick={() => setHideScam((v) => !v)}>
+                Hide scams{scamCount > 0 ? ` (${scamCount})` : ""}
+              </FilterChip>
+              <FilterChip
+                active={selectMode}
+                onClick={() => {
+                  setSelectMode((v) => !v);
+                  setSelectedIds(new Set());
+                }}
+              >
+                {selectMode ? "Done selecting" : "Bulk select"}
+              </FilterChip>
             </div>
           </div>
         )}
 
-        {/* 3. what is filtered, removable one by one; then the count and Select */}
-        <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
-          <span className="tabular-nums">
-            {all === null ? "Loading…" : `${visible.length.toLocaleString("en-IN")} ${visible.length === 1 ? "job" : "jobs"}`}
-          </span>
-          {activeFilters.map((f) => (
-            <button
-              key={f.label}
-              type="button"
-              onClick={f.clear}
-              className="inline-flex items-center gap-1 rounded-full bg-surface-2 py-0.5 pr-1.5 pl-2.5 text-xs font-medium text-foreground hover:bg-border"
-              aria-label={`Remove filter: ${f.label}`}
-            >
-              {f.label} <X className="h-3 w-3" />
-            </button>
-          ))}
-          {activeFilters.length > 1 && (
-            <button type="button" onClick={() => activeFilters.forEach((f) => f.clear())} className="text-xs font-medium underline hover:text-foreground">
-              Clear all
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setSelectMode((v) => !v);
-              setSelectedIds(new Set());
-            }}
-            className={`ml-auto text-[13px] font-medium transition ${selectMode ? "text-foreground underline" : "hover:text-foreground"}`}
-          >
-            {selectMode ? "Done" : "Select"}
-          </button>
+        <BulkPill
+          count={selectMode ? selectedIds.size : 0}
+          busy={bulkBusy ? "any" : null}
+          onClear={() => setSelectedIds(new Set())}
+          actions={[
+            { key: "save", label: "Save", icon: Bookmark, onClick: () => applyBulk("shortlisted") },
+            { key: "applied", label: "Mark applied", icon: CheckCircle2, onClick: () => applyBulk("applied") },
+            { key: "skip", label: "Not interested", icon: XCircle, onClick: () => applyBulk("skipped") },
+          ]}
+        />
+
+        <div className="mt-3">
+          <ErrorBox message={error} />
         </div>
-      </div>
 
-      {selectMode && (
-        <div className="card flex flex-wrap items-center justify-between gap-3 border-foreground/30 bg-surface-2/60 px-4 py-3">
-          <div className="flex items-center gap-3 text-sm">
-            <span className="font-semibold tabular-nums">{selectedIds.size} selected</span>
-            <button
-              type="button"
-              onClick={() => setSelectedIds(new Set(visible.slice(0, shown).map((j) => j.id)))}
-              className="text-xs font-medium text-accent hover:underline"
-            >
-              Select visible ({Math.min(shown, visible.length)})
-            </button>
-            {selectedIds.size > 0 && (
-              <button
-                type="button"
-                onClick={() => setSelectedIds(new Set())}
-                className="text-xs text-muted hover:text-foreground"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
-            <Button size="sm" disabled={selectedIds.size === 0 || bulkBusy} onClick={() => applyBulk("shortlisted")}>
-              <Bookmark className="h-3.5 w-3.5" /> Save
-            </Button>
-            <Button size="sm" disabled={selectedIds.size === 0 || bulkBusy} onClick={() => applyBulk("applied")}>
-              <CheckCircle2 className="h-3.5 w-3.5" /> Mark applied
-            </Button>
-            <Button size="sm" variant="ghost" className="col-span-2 border border-border sm:border-0" disabled={selectedIds.size === 0 || bulkBusy} onClick={() => applyBulk("skipped")}>
-              <XCircle className="h-3.5 w-3.5" /> Not interested
-            </Button>
-          </div>
-        </div>
-      )}
-
-      <ErrorBox message={error} />
-
-      {/* card view: two columns from xl, where one card per row stretched each card across ~1100px */}
-      <div className={compact ? "space-y-3" : "grid gap-4 xl:grid-cols-2 xl:items-start"}>
+        {/* Body */}
         {all === null ? (
-          [0, 1, 2].map((i) => <JobCardSkeleton key={i} />)
+          <div className="mt-4 space-y-3">
+            {[0, 1, 2, 3].map((i) => (
+              <JobCardSkeleton key={i} />
+            ))}
+          </div>
         ) : visible.length === 0 ? (
-          <div className="xl:col-span-2">
+          <div className="mt-4">
             <EmptyState icon={<Briefcase className="h-6 w-6" />} title="No jobs match these filters">
-              {all.length === 0 ? "Run the agent from the Dashboard to find jobs." : "Try clearing a filter or lowering the minimum score."}
+              {all.length === 0
+                ? "Run a job search from Today or add a job link directly."
+                : "Try clearing a filter or lowering the minimum score."}
             </EmptyState>
           </div>
+        ) : viewMode === "cards" ? (
+          <div className="mt-4 space-y-3">
+            <JobList>
+              {visible.slice(0, shown).map((j) => (
+                <JobCard
+                  key={j.id}
+                  job={j}
+                  compact
+                  onPreview={(item) => setPreviewId(item.id)}
+                  selected={selectMode ? selectedIds.has(j.id) : undefined}
+                  onSelect={selectMode ? (checked) => toggleOne(j.id, checked) : undefined}
+                  onChange={(u) => setAll((prev) => (prev ?? []).map((x) => (x.id === u.id ? { ...x, ...u } : x)))}
+                />
+              ))}
+            </JobList>
+          </div>
         ) : (
-          <>
-            {compact ? <JobList>{rows}</JobList> : rows}
-            {visible.length > shown && (
-              <button onClick={() => setShown((n) => n + PAGE)} className={buttonClass("secondary", "md", "w-full xl:col-span-2")}>
-                Show {Math.min(PAGE, visible.length - shown)} more ({visible.length - shown} left)
-              </button>
-            )}
-          </>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full border-collapse text-[14px]">
+              <thead className="hidden sm:table-header-group">
+                <tr className="border-b border-[var(--line)] text-left text-[13px] font-semibold text-[var(--muted)]">
+                  {selectMode && (
+                    <th scope="col" className="w-8 px-2 py-2.5">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all shown jobs"
+                        checked={shown > 0 && visible.slice(0, shown).every((j) => selectedIds.has(j.id))}
+                        onChange={(e) =>
+                          setSelectedIds(e.target.checked ? new Set(visible.slice(0, shown).map((j) => j.id)) : new Set())
+                        }
+                        className="h-4 w-4 accent-[#12372a]"
+                      />
+                    </th>
+                  )}
+                  <th scope="col" className="px-3 py-2.5">
+                    Job
+                  </th>
+                  <th scope="col" className="hidden px-3 py-2.5 lg:table-cell">
+                    Location
+                  </th>
+                  <th scope="col" className="px-3 py-2.5">
+                    Salary
+                  </th>
+                  <th scope="col" className="hidden px-3 py-2.5 lg:table-cell">
+                    Posted
+                  </th>
+                  <th scope="col" className="px-3 py-2.5">
+                    Match
+                  </th>
+                  <th scope="col" className="px-3 py-2.5">
+                    Status
+                  </th>
+                  <th scope="col" className="px-3 py-2.5 text-right">
+                    <span className="visually-hidden">Action</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.slice(0, shown).map((j) => {
+                  const pill = statusPillStyle(j.status);
+                  const mono = (j.company || "?").trim().charAt(0).toUpperCase();
+                  return (
+                    <tr
+                      key={j.id}
+                      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[var(--line)] py-3.5 sm:table-row sm:py-0"
+                    >
+                      {selectMode && (
+                        <td className="px-2 py-3.5">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(j.id)}
+                            onChange={(e) => toggleOne(j.id, e.target.checked)}
+                            aria-label={`Select ${j.title}`}
+                            className="h-4 w-4 accent-[#12372a]"
+                          />
+                        </td>
+                      )}
+                      <td className="order-1 sm:order-none sm:px-3 sm:py-3.5">
+                        <div className="flex items-center gap-3">
+                          <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] bg-[var(--mint)] font-bold text-[var(--foreground)]">
+                            {mono}
+                          </span>
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewId(j.id)}
+                              className="focus-ring block max-w-full truncate text-left font-bold hover:underline"
+                            >
+                              {j.title}
+                            </button>
+                            <div className="truncate text-[13px] text-[var(--muted)]">
+                              {j.company}
+                              <span className="lg:hidden">{j.location ? ` · ${j.location}` : ""}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="hidden px-3 py-3.5 text-[var(--foreground)]/85 lg:table-cell">
+                        {j.location || "—"}
+                      </td>
+                      <td className="order-3 pl-[50px] text-[14px] whitespace-nowrap text-[var(--muted)] sm:order-none sm:pl-3 sm:px-3 sm:py-3.5 sm:text-[var(--foreground)]/85">
+                        {j.salary || <span className="text-[var(--muted)]">Not listed</span>}
+                      </td>
+                      <td className="hidden px-3 py-3.5 text-[13px] text-[var(--muted)] lg:table-cell">
+                        {postedShort(j)}
+                      </td>
+                      <td className="order-2 justify-self-end self-center sm:order-none sm:justify-self-auto sm:px-3 sm:py-3.5">
+                        <span className="text-[22px] leading-none font-light tracking-[-0.03em] text-[var(--gdark)] tabular-nums">
+                          {j.score ?? "—"}
+                        </span>
+                      </td>
+                      <td className="order-4 justify-self-end sm:order-none sm:justify-self-auto sm:px-3 sm:py-3.5">
+                        <span
+                          className="inline-block rounded-full px-[9px] py-[3px] text-[12px] font-bold whitespace-nowrap"
+                          style={{ background: pill.bg, color: pill.color }}
+                        >
+                          {pill.label}
+                        </span>
+                      </td>
+                      <td className="hidden sm:table-cell sm:px-3 sm:py-3.5 sm:text-right">
+                        <Link
+                          href={`/jobs/${j.id}`}
+                          className="focus-ring text-[13px] font-semibold text-[var(--foreground)] hover:underline"
+                        >
+                          Open
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {all !== null && visible.length > 0 && (
+          <p className="mt-3.5 text-[13px] text-[var(--muted)]">
+            Showing {Math.min(shown, visible.length)} of {visible.length.toLocaleString("en-IN")}
+          </p>
+        )}
+        {all !== null && visible.length > shown && (
+          <InfiniteSentinel count={shown} onMore={() => setShown((n) => n + PAGE)} />
         )}
       </div>
 
@@ -452,7 +642,7 @@ export default function JobsPage() {
   );
 }
 
-function FilterPill({
+function FilterChip({
   active,
   onClick,
   children,
@@ -465,10 +655,10 @@ function FilterPill({
     <button
       type="button"
       onClick={onClick}
-      className={`focus-ring rounded-full border px-3.5 py-2 text-sm font-medium transition sm:px-3 sm:py-1 sm:text-xs ${
+      className={`focus-ring rounded-full border-[1.5px] px-3 py-[7px] text-[13px] font-semibold whitespace-nowrap transition ${
         active
-          ? "border-foreground/50 bg-surface-2 text-foreground"
-          : "border-border bg-background text-muted hover:border-foreground/30 hover:text-foreground"
+          ? "border-[#12372a] bg-[#12372a] text-white"
+          : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--mint)]"
       }`}
     >
       {children}

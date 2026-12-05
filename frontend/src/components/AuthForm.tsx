@@ -1,21 +1,16 @@
 "use client";
 
-import { Brain, Eye, EyeOff, KeyRound, Loader2, ShieldCheck, Sparkles } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
+import { BrandLockup } from "@/components/BrandMark";
+import { resetUserCache } from "@/components/Nav";
 import { api, setAccount } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
 import { Button, ErrorBox } from "./ui";
-import { resetUserCache } from "@/components/Nav";
 import { PublicHeader } from "./PublicHeader";
 import { SiteFooter } from "./SiteFooter";
-
-const FEATURES = [
-  { icon: Sparkles, title: "Fresh jobs every morning", body: "From job portals, LinkedIn and company career pages, with scam and ghost jobs flagged." },
-  { icon: Brain, title: "The best fits first", body: "AI reads each job against your resume, and writes a resume tailored to it." },
-  { icon: KeyRound, title: "A way in, not just an application", body: "Recruiters, alumni and ex-colleagues at the company, with messages ready to send." },
-];
 
 export function AuthForm({
   mode,
@@ -78,170 +73,194 @@ export function AuthForm({
   }
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <PublicHeader active="auth" />
-      <main className="mx-auto flex w-full max-w-6xl flex-1 items-center px-5 py-8 sm:py-12">
-        <div className="grid w-full overflow-hidden rounded-2xl border border-border bg-surface shadow-sm lg:grid-cols-2">
-          {/* brand panel */}
-          {/* Always black with white text (in light and dark mode), so its white text stays readable. */}
-          <div className="relative hidden flex-col justify-between overflow-hidden border-r border-border bg-neutral-950 p-10 text-white lg:flex xl:p-12">
-            <div className="relative my-auto max-w-md">
-              <h2 className="text-3xl leading-tight font-semibold tracking-tight xl:text-4xl">Get shortlisted, not just applied.</h2>
-              <p className="mt-4 text-white/80">
-                Your job-hunting agent finds the right jobs, tailors your resume, finds who to contact and reminds you to
-                follow up. 30 minutes a day instead of hours of scrolling.
-              </p>
-              <ul className="mt-8 space-y-5">
-                {FEATURES.map(({ icon: Icon, title, body }) => (
-                  <li key={title} className="flex gap-4">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
-                      <Icon className="h-5 w-5" />
-                    </span>
-                    <span>
-                      <span className="block font-medium">{title}</span>
-                      <span className="block text-sm text-white/75">{body}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <p className="relative mt-8 flex items-center gap-2 text-xs text-white/70">
-              <ShieldCheck className="h-4 w-4" /> Your data stays private. Delete it any time.
+    <div className="flex min-h-dvh flex-col bg-[var(--background)]">
+      <main
+        id="main-content"
+        className="grid flex-1 grid-cols-1 bg-[var(--background)] lg:h-dvh lg:overflow-hidden lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"
+      >
+        {/* Brand panel: a rounded green card. Desktop: left, full height. Tablet/phone: on top, without the example card */}
+        <div className="m-2.5 flex flex-col justify-between gap-[18px] rounded-[24px] bg-[#12372a] p-6 text-white sm:m-3.5 sm:gap-5 sm:rounded-[30px] sm:p-9 lg:gap-8 lg:p-11">
+          <Link href="/" className="focus-ring inline-flex w-fit items-center rounded-md transition hover:opacity-90">
+            <BrandLockup variant="dark" iconSize={30} textClassName="text-[18px]" gapClassName="gap-2.5" />
+          </Link>
+          <div>
+            <h1 className="max-w-[520px] text-[32px] leading-[1.04] font-semibold tracking-[-0.04em] sm:text-[40px] lg:text-[46px] xl:text-[52px]">
+              Get shortlisted, not just applied.
+            </h1>
+            <p className="mt-3 max-w-[460px] text-[15px] leading-[1.6] text-[#cfe3d8] sm:mt-4 sm:text-[18px]">
+              Fresh jobs every morning, ranked against your resume. A tailored resume for each. The people who can refer
+              you.
             </p>
           </div>
+          <div className="hidden max-w-[420px] rounded-[22px] bg-[#fafbf7] p-5 text-[#0f241c] lg:block">
+            <div className="flex items-baseline justify-between gap-2.5 text-[13px] text-[#66736d]">
+              <span>Best match today</span>
+              <span>6h ago</span>
+            </div>
+            <p className="mt-2.5 text-[48px] leading-none font-light tracking-[-0.04em] text-[#12372a] tabular-nums">
+              92
+            </p>
+            <p className="mt-2 font-semibold text-[#0f241c]">Senior Frontend Engineer</p>
+            <p className="text-[13px] text-[#66736d]">Northwind Labs · Bengaluru · ₹28–36 LPA</p>
+            <p className="mt-2 text-[13px] text-[#66736d]">Example</p>
+          </div>
+        </div>
 
-          {/* form */}
-          <div className="flex items-center justify-center px-5 py-10 sm:px-10 sm:py-12">
-            <div className="w-full max-w-sm">
+        {/* Right form — only this panel scrolls on short screens */}
+        <div className="flex items-center justify-center px-[18px] pt-6 pb-8 sm:p-10 lg:overflow-y-auto">
+          <div className="w-full max-w-[400px]">
+            <h2 className="text-[28px] font-semibold tracking-[-0.03em] text-[var(--foreground)] sm:text-[32px]">
+              {isSignup ? "Create your account" : "Welcome back"}
+            </h2>
+            <p className="mt-1.5 text-[15px] text-[var(--muted)]">
+              {isSignup
+                ? "Jobs found for you, ranked against your resume."
+                : "Log in to see this morning’s shortlist."}
+            </p>
 
-              <h1 className="text-2xl font-semibold tracking-tight">{isSignup ? "Create your account" : "Welcome back"}</h1>
-              <p className="mt-1.5 text-sm text-muted">
-                {isSignup ? "Jobs found for you, ranked against your resume." : "Log in to see your matches."}
-              </p>
-
-              <OAuthButtons
+            <OAuthButtons
               isSignup={isSignup}
               next={params.get("next")}
               error={params.get("oauth_error")}
               initialProviders={initialProviders}
             />
 
-              <form onSubmit={submit} className="mt-6 space-y-4">
-                {mfaToken ? (
-                  <>
-                    <div className="rounded-xl border border-border bg-surface-2/60 p-3 text-xs text-muted">
-                      Enter the 6-digit code from your authenticator app to finish signing in.
-                    </div>
-                    <Field label="Authenticator code">
+            <form onSubmit={submit} className="mt-4 space-y-3.5">
+              {mfaToken ? (
+                <>
+                  <div className="rounded-[12px] border border-[var(--line)] bg-[var(--panel)] p-3 text-xs text-[var(--muted)]">
+                    Enter the 6-digit code from your authenticator app to finish signing in.
+                  </div>
+                  <Field label="Authenticator code">
+                    <input
+                      required
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={8}
+                      value={mfaCode}
+                      onChange={(e) => setMfaCode(e.target.value)}
+                      className={`${inputCls} font-mono tracking-[0.25em]`}
+                      placeholder="123456"
+                    />
+                  </Field>
+                  <ErrorBox message={error} onDismiss={() => setError(null)} />
+                  <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
+                    Verify &amp; log in
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => (setMfaToken(null), setMfaCode(""), setError(null))}
+                    className="block w-full text-center text-xs text-[var(--muted)] hover:text-[var(--foreground)]"
+                  >
+                    Use a different account
+                  </button>
+                </>
+              ) : (
+                <>
+                  {isSignup && (
+                    <Field label="Full name">
                       <input
                         required
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        maxLength={8}
-                        value={mfaCode}
-                        onChange={(e) => setMfaCode(e.target.value)}
-                        className={`${inputCls} font-mono tracking-[0.25em]`}
-                        placeholder="123456"
+                        autoComplete="name"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className={inputCls}
+                        placeholder="Asha Sharma"
                       />
                     </Field>
-                    <ErrorBox message={error} onDismiss={() => setError(null)} />
-                    <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
-                      Verify &amp; log in
-                    </Button>
-                    <button
-                      type="button"
-                      onClick={() => (setMfaToken(null), setMfaCode(""), setError(null))}
-                      className="block w-full text-center text-xs text-muted hover:text-foreground"
-                    >
-                      Use a different account
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    {isSignup && (
-                      <Field label="Full name">
-                        <input required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="Asha Sharma" />
-                      </Field>
-                    )}
-                    <Field label="Email">
-                      <input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} placeholder="you@example.com" />
-                    </Field>
-                    <Field
-                      label="Password"
-                      aside={
-                        !isSignup && (
-                          <Link href="/forgot-password" className="text-xs font-medium text-accent hover:underline">
-                            Forgot password?
-                          </Link>
-                        )
-                      }
-                    >
-                      <div className="relative">
-                        <input
-                          required
-                          type={show ? "text" : "password"}
-                          autoComplete={isSignup ? "new-password" : "current-password"}
-                          minLength={isSignup ? 8 : undefined}
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          className={`${inputCls} pr-11`}
-                          placeholder={isSignup ? "At least 8 characters" : "••••••••"}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShow((v) => !v)}
-                          className="absolute top-1/2 right-3 -translate-y-1/2 text-muted hover:text-foreground"
-                          aria-label={show ? "Hide password" : "Show password"}
+                  )}
+                  <Field label="Email">
+                    <input
+                      required
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className={inputCls}
+                      placeholder="asha.rao@example.com"
+                    />
+                  </Field>
+                  <Field
+                    label="Password"
+                    aside={
+                      !isSignup && (
+                        <Link
+                          href="/forgot-password"
+                          className="text-[13px] font-semibold text-[var(--foreground)] hover:underline"
                         >
-                          {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                        </button>
-                      </div>
-                    </Field>
+                          Forgot password?
+                        </Link>
+                      )
+                    }
+                  >
+                    <div className="relative">
+                      <input
+                        required
+                        type={show ? "text" : "password"}
+                        autoComplete={isSignup ? "new-password" : "current-password"}
+                        minLength={isSignup ? 8 : undefined}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className={`${inputCls} pr-11`}
+                        placeholder={isSignup ? "At least 8 characters" : "••••••••"}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShow((v) => !v)}
+                        className="absolute top-1/2 right-3 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--foreground)]"
+                        aria-label={show ? "Hide password" : "Show password"}
+                      >
+                        {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </Field>
 
-                    <ErrorBox message={error} onDismiss={() => setError(null)} />
+                  <ErrorBox message={error} onDismiss={() => setError(null)} />
 
-                    <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
-                      {isSignup ? "Create account" : "Log in"}
-                    </Button>
-                  </>
-                )}
-                {isSignup && (
-                  <p className="text-center text-xs leading-relaxed text-muted">
-                    By signing up, you agree to our{" "}
-                    <Link
-                      href="/terms"
-                      className="font-medium whitespace-nowrap text-foreground/90 underline decoration-muted/50 underline-offset-4 transition hover:text-foreground hover:decoration-foreground"
-                    >
-                      Terms
-                    </Link>{" "}
-                    and{" "}
-                    <Link
-                      href="/privacy"
-                      className="font-medium whitespace-nowrap text-foreground/90 underline decoration-muted/50 underline-offset-4 transition hover:text-foreground hover:decoration-foreground"
-                    >
-                      Privacy Policy
-                    </Link>
-                    .
-                  </p>
-                )}
-              </form>
-
-              {isSignup && params.get("deleted") && (
-                <p className="mt-6 rounded-xl border border-border bg-surface-2 px-4 py-3 text-center text-sm">
-                  Your account and data were deleted.
+                  <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-3 w-full">
+                    {isSignup ? "Create account" : "Log in"}
+                  </Button>
+                </>
+              )}
+              {isSignup && (
+                <p className="text-center text-xs leading-relaxed text-[var(--muted)]">
+                  By signing up, you agree to our{" "}
+                  <Link
+                    href="/terms"
+                    className="font-semibold whitespace-nowrap text-[var(--foreground)] underline underline-offset-4"
+                  >
+                    Terms
+                  </Link>{" "}
+                  and{" "}
+                  <Link
+                    href="/privacy"
+                    className="font-semibold whitespace-nowrap text-[var(--foreground)] underline underline-offset-4"
+                  >
+                    Privacy Policy
+                  </Link>
+                  .
                 </p>
               )}
-              <p className="mt-6 text-center text-sm text-muted">
-                {isSignup ? "Already have an account? " : "New here? "}
-                <Link href={isSignup ? "/login" : "/signup"} className="font-medium text-accent hover:underline">
-                  {isSignup ? "Log in" : "Create an account"}
-                </Link>
+            </form>
+
+            {isSignup && params.get("deleted") && (
+              <p className="mt-6 rounded-[12px] border border-[var(--line)] bg-[var(--panel)] px-4 py-3 text-center text-sm">
+                Your account and data were deleted.
               </p>
-            </div>
+            )}
+            <p className="mt-[22px] text-center text-[14px] text-[var(--muted)]">
+              {isSignup ? "Already have an account? " : "New here? "}
+              <Link
+                href={isSignup ? "/login" : "/signup"}
+                className="font-semibold text-[var(--deep)] hover:underline dark:text-[var(--foreground)]"
+              >
+                {isSignup ? "Log in" : "Create a free account"}
+              </Link>
+              {!isSignup && " · 50 free coins"}
+            </p>
           </div>
         </div>
       </main>
-      <SiteFooter />
     </div>
   );
 }
@@ -347,7 +366,7 @@ function OAuthButtons({
   const loading = initialProviders === null && fetchedProviders === null && !settled;
   const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : null;
   return (
-    <div className="mt-8">
+    <div className="mt-7">
       {error && <ErrorBox message={error} />}
       {loading && providers.length === 0 && (
         <div className="space-y-2.5" aria-hidden="true">
@@ -373,7 +392,7 @@ function OAuthButtons({
                 }}
                 aria-busy={pending === p.id}
                 aria-disabled={pending !== null}
-                className={`focus-ring flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-border bg-surface text-sm font-medium transition hover:bg-surface-2 ${pending && pending !== p.id ? "pointer-events-none opacity-50" : ""
+                className={`focus-ring flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-[12px] border-[1.5px] border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-[15px] font-bold text-[var(--deep)] transition hover:bg-[var(--mint)] dark:text-[var(--foreground)] ${pending && pending !== p.id ? "pointer-events-none opacity-50" : ""
                   } ${pending === p.id ? "cursor-wait" : ""}`}
               >
                 {pending === p.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <ProviderLogo id={p.id} />}
@@ -381,10 +400,10 @@ function OAuthButtons({
               </a>
             ))}
           </div>
-          <div className="mt-6 flex items-center gap-3 text-xs text-muted">
-            <span className="h-px flex-1 bg-border" />
-            or with email
-            <span className="h-px flex-1 bg-border" />
+          <div className="mt-[22px] flex items-center gap-3 text-[13px] text-[var(--muted)]">
+            <span className="h-px flex-1 bg-[var(--line)]" />
+            or
+            <span className="h-px flex-1 bg-[var(--line)]" />
           </div>
         </>
       )}
@@ -418,13 +437,13 @@ function ProviderLogo({ id }: { id: string }) {
 }
 
 export const inputCls =
-  "focus-ring h-11 w-full rounded-xl border border-border bg-surface px-3.5 text-sm transition placeholder:text-muted/70 focus:border-accent";
+  "focus-ring min-h-[44px] w-full rounded-[12px] border-[1.5px] border-[#d6e2db] dark:border-[var(--border)] bg-[var(--surface)] px-[13px] py-[11px] text-[15px] text-[var(--ink)] transition placeholder:text-[var(--muted)]/70 focus:border-[var(--green)]";
 
 export function Field({ label, aside, children }: { label: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
     <label className="block space-y-1.5">
       <span className="flex items-center justify-between">
-        <span className="text-sm font-medium">{label}</span>
+        <span className="text-[14px] font-semibold">{label}</span>
         {aside}
       </span>
       {children}
@@ -436,10 +455,10 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
   return (
     <div className="flex min-h-screen flex-col">
       <PublicHeader active="auth" />
-      <main className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center px-5 py-12 sm:py-16">
+      <main id="main-content" className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center px-5 py-12 sm:py-16">
         <div className="card w-full max-w-md p-6 sm:p-8">
-          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-          {subtitle && <p className="mt-1.5 text-sm text-muted">{subtitle}</p>}
+          <h1 className="text-[28px] font-semibold tracking-[-0.03em]">{title}</h1>
+          {subtitle && <p className="mt-1.5 text-[15px] text-muted">{subtitle}</p>}
           <div className="mt-8">{children}</div>
         </div>
       </main>

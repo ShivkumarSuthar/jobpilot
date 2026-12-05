@@ -70,7 +70,7 @@ export function useCheckout() {
         name: "ApplyAlter",
         description: order.label,
         prefill: { name: order.name, email: order.email },
-        theme: { color: "#0a0a0a" },
+        theme: { color: "#12372a" },
         handler: async (resp: RazorpayResponse) => {
           try {
             setB(await api.billingVerify(resp));

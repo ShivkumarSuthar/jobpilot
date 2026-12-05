@@ -44,9 +44,9 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
     load().catch(() => { }); // 401 redirects to login inside api
   }, [load]);
 
-  if (!user) return <AppShellSkeleton />;
+  if (!user) return <AppShellSkeleton pathname={pathname} />;
   if (user.next_step === "verify_email") return <VerifyStep user={user} onDone={load} />;
-  if (adminMode && userPage) return <AppShellSkeleton />;
+  if (adminMode && userPage) return <AppShellSkeleton pathname={pathname} />;
   return <>{children}</>;
 }
 

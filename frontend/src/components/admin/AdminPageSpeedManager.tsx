@@ -14,6 +14,7 @@ import { useToast } from "@/components/Toast";
 import { Button, Card, EmptyState, ErrorBox, SectionTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { CmsPage, PageSpeedAnalysisResult, PageSpeedStrategyReport } from "@/lib/types";
+import { Select } from "@/components/Select";
 
 const INPUT =
   "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
@@ -80,13 +81,13 @@ export function AdminPageSpeedManager({ defaultUrl, pages }: AdminPageSpeedManag
                   onChange={(e) => setUrl(e.target.value)}
                 />
                 {pages.length > 0 && (
-                  <select
+                  <Select
                     aria-label="Preset pages"
                     className="focus-ring shrink-0 rounded-xl border border-border bg-surface px-2 text-xs font-medium text-foreground max-w-[140px]"
                     onChange={(e) => {
                       if (e.target.value) setUrl(e.target.value);
                     }}
-                    defaultValue=""
+                    value=""
                   >
                     <option value="" disabled>
                       Presets…
@@ -97,7 +98,7 @@ export function AdminPageSpeedManager({ defaultUrl, pages }: AdminPageSpeedManag
                         {p.title} ({p.slug})
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 )}
               </div>
             </label>

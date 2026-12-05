@@ -34,6 +34,7 @@ import type {
 import { useToast } from "./Toast";
 import { LiveProgress } from "./LiveProgress";
 import { Button, ErrorBox, Skeleton } from "./ui";
+import { Select } from "@/components/Select";
 
 const ASSISTANTS = [
   { name: "Gemini", href: "https://gemini.google.com/app" },
@@ -496,7 +497,7 @@ function LiveInterviewPrep({
                     sample answer from your resume, and a final report.
                   </p>
                   <div className="mt-4 flex flex-wrap items-center gap-2.5">
-                    <select
+                    <Select
                       value={round}
                       onChange={(e) => setRound(e.target.value as Round)}
                       className="focus-ring h-9 rounded-xl border border-border bg-surface px-3 text-sm"
@@ -505,8 +506,8 @@ function LiveInterviewPrep({
                       <option value="mixed">Mixed round</option>
                       <option value="technical">Technical round</option>
                       <option value="hr">HR round</option>
-                    </select>
-                    <select
+                    </Select>
+                    <Select
                       value={totalQuestions}
                       onChange={(e) => setTotalQuestions(Number(e.target.value))}
                       className="focus-ring h-9 rounded-xl border border-border bg-surface px-3 text-sm"
@@ -517,7 +518,7 @@ function LiveInterviewPrep({
                           {n} questions
                         </option>
                       ))}
-                    </select>
+                    </Select>
                     <Button variant="primary" size="sm" disabled={!prompts.has_resume} onClick={startMock}>
                       Start mock interview <ArrowRight className="h-3.5 w-3.5" />
                     </Button>
@@ -537,7 +538,7 @@ function LiveInterviewPrep({
                 </span>
                 <div className="flex flex-wrap items-center gap-3">
                   {sessions.length > 1 && (
-                    <select
+                    <Select
                       value={sessionId ?? ""}
                       onChange={(e) => {
                         const found = sessions.find((s) => s.id === e.target.value);
@@ -552,7 +553,7 @@ function LiveInterviewPrep({
                           {s.final_report ? ` · ${s.final_report.overall_score}/10` : " · in progress"})
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   )}
                   {currentQuestion && !finalReport && (
                     <button

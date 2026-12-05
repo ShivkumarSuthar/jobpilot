@@ -191,3 +191,28 @@ def test_starter_guides_seed_idempotent(cms_env):
     for p in pub["posts"]:
         assert p["status"] == "published" and p["structured_data"]["@type"] == "BlogPosting"
         assert not [i for i in p["seo_check"]["issues"] if i["severity"] == "error"]
+
+
+def test_bulk_blog_status_keeps_content(cms_env):
+    admin = _signup_client("boss@x.com", admin=True)
+    ids = []
+    for i in range(2):
+        r = admin.post("/api/admin/blog/posts", json={"title": f"Bulk post {i}", "content_html": "<p>Keep me</p>", "status": "draft"})
+        assert r.status_code == 200, r.text
+        ids.append(r.json()["id"])
+
+    r = admin.post("/api/admin/blog/posts/status", json={"ids": ids, "status": "published"})
+    assert r.status_code == 200 and r.json()["updated"] == 2
+    for i in ids:
+        p = admin.get(f"/api/admin/blog/posts/{i}").json()
+        assert p["status"] == "published" and p["published_at"] and "Keep me" in p["content_html"]
+
+    first_published = admin.get(f"/api/admin/blog/posts/{ids[0]}").json()["published_at"]
+    assert admin.post("/api/admin/blog/posts/status", json={"ids": ids, "status": "draft"}).json()["updated"] == 2
+    again = admin.post("/api/admin/blog/posts/status", json={"ids": ids[:1], "status": "published"})
+    assert again.status_code == 200
+    assert admin.get(f"/api/admin/blog/posts/{ids[0]}").json()["published_at"] == first_published
+
+    assert admin.post("/api/admin/blog/posts/status", json={"ids": ids, "status": "deleted"}).status_code == 400
+    user = _signup_client("normal2@x.com")
+    assert user.post("/api/admin/blog/posts/status", json={"ids": ids, "status": "draft"}).status_code == 403

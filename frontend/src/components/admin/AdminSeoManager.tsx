@@ -39,6 +39,7 @@ import type {
   SeoRedirect,
   SitemapPreviewData,
 } from "@/lib/types";
+import { Select } from "@/components/Select";
 
 const INPUT =
   "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
@@ -277,12 +278,12 @@ export function AdminSeoManager() {
   }, [globalCfg]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-[14px]">
       {/* phones and tablets: one list to pick from (nine tabs wrapped into five ragged rows) */}
       <label className="block lg:hidden">
         <span className="mb-1.5 block text-xs font-medium text-muted">SEO section</span>
         <span className="relative block">
-          <select
+          <Select
             value={sub}
             onChange={(e) => setSub(e.target.value as typeof sub)}
             className="focus-ring h-12 w-full appearance-none rounded-xl border border-border bg-surface pr-10 pl-4 text-[15px] font-semibold"
@@ -292,19 +293,21 @@ export function AdminSeoManager() {
                 {t.label}
               </option>
             ))}
-          </select>
+          </Select>
           <ChevronDown className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-muted" />
         </span>
       </label>
       {/* wider screens: the tabs in an even grid (3 per row, then 5) instead of a row that wraps unevenly */}
-      <div className="hidden gap-1.5 border-b border-border pb-3 lg:grid lg:grid-cols-3 xl:grid-cols-5">
+      <div className="hidden w-fit max-w-full flex-wrap gap-1 rounded-[11px] bg-[#eef2ef] p-[3px] lg:flex dark:bg-[var(--surface-2)]">
         {SUB_TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setSub(t.id)}
-            className={`focus-ring inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition ${
-              sub === t.id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2 hover:text-foreground"
+            className={`focus-ring inline-flex items-center gap-1.5 rounded-[9px] px-3 py-1.5 text-left text-[13px] transition ${
+              sub === t.id
+                ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+                : "text-[var(--grey)] hover:text-[var(--ink)]"
             }`}
           >
             <t.icon className="h-4 w-4 shrink-0" />
@@ -316,12 +319,12 @@ export function AdminSeoManager() {
       <ErrorBox message={error} />
 
       {sub === "dashboard" && (
-        <div className="space-y-6">
+        <div className="space-y-[14px]">
           {!dashboard ? (
             <Skeleton className="h-64 !rounded-2xl" />
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 [&>*]:min-w-0">
+              <div className="grid grid-cols-2 gap-[14px] xl:grid-cols-4 [&>*]:min-w-0">
                 <Metric label="Total public pages" value={dashboard.stats.total_public_pages} sub={`${dashboard.stats.published_pages} published · ${dashboard.stats.draft_pages} drafts`} />
                 <Metric label="Indexable / Sitemap URLs" value={dashboard.stats.sitemap_urls} sub={`${dashboard.stats.indexable_pages} indexable · ${dashboard.stats.noindex_pages} noindex`} />
                 <Metric label="Metadata issues" value={dashboard.stats.missing_seo_titles + dashboard.stats.missing_meta_descriptions + dashboard.stats.duplicate_seo_titles + dashboard.stats.duplicate_descriptions} sub={`${dashboard.stats.duplicate_seo_titles} duplicate titles · ${dashboard.stats.duplicate_descriptions} dup desc`} />
@@ -329,7 +332,7 @@ export function AdminSeoManager() {
               </div>
 
               {/* min-w-0: a long URL in a list must wrap, not push the card past the screen */}
-              <div className="grid gap-6 lg:grid-cols-2 lg:items-start [&>*]:min-w-0 [&_a]:break-all">
+              <div className="grid gap-[14px] lg:grid-cols-2 lg:items-start [&>*]:min-w-0 [&_a]:break-all">
                 <Card>
                   <SectionTitle
                     icon={<AlertTriangle className="h-4 w-4" />}
@@ -452,7 +455,7 @@ export function AdminSeoManager() {
       )}
 
       {sub === "global" && globalCfg && (
-        <div className="space-y-6">
+        <div className="space-y-[14px]">
           <Card>
             <SectionTitle
               icon={<Globe className="h-4 w-4" />}
@@ -627,7 +630,7 @@ export function AdminSeoManager() {
       )}
 
       {sub === "redirects" && (
-        <div className="space-y-6">
+        <div className="space-y-[14px]">
           {redirDraft && (
             <Card>
               <SectionTitle
@@ -654,10 +657,10 @@ export function AdminSeoManager() {
                 </label>
                 <label className="block space-y-1.5">
                   <span className="block text-sm font-medium">Status Code</span>
-                  <select className={INPUT} value={redirDraft.status_code} onChange={(e) => setRedirDraft({ ...redirDraft, status_code: Number(e.target.value) as 301 | 302 })}>
+                  <Select className={INPUT} value={redirDraft.status_code} onChange={(e) => setRedirDraft({ ...redirDraft, status_code: Number(e.target.value) as 301 | 302 })}>
                     <option value={301}>301 — Permanent redirect</option>
                     <option value={302}>302 — Temporary redirect</option>
-                  </select>
+                  </Select>
                 </label>
                 <label className="block space-y-1.5">
                   <span className="block text-sm font-medium">Note (optional)</span>
@@ -691,20 +694,19 @@ export function AdminSeoManager() {
                 <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
                 <input className={`${INPUT} pl-9`} value={redirSearch} onChange={(e) => setRedirSearch(e.target.value)} placeholder="Search source or destination..." />
               </div>
-              <div className="flex gap-1.5">
-                {(["all", "301", "302", "disabled"] as const).map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => setRedirStatusFilter(f)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                      redirStatusFilter === f ? "bg-foreground text-background" : "bg-surface-2 text-muted hover:text-foreground"
-                    }`}
-                  >
-                    {f === "all" ? "All" : f === "disabled" ? "Disabled" : f}
-                  </button>
-                ))}
-              </div>
+              <Select
+                value={redirStatusFilter}
+                onChange={(e) => setRedirStatusFilter(e.target.value as typeof redirStatusFilter)}
+                aria-label="Filter redirects"
+                className={`focus-ring h-10 rounded-[12px] border-[1.5px] px-3 text-[14px] font-semibold ${
+                  redirStatusFilter !== "all" ? "border-[#3fa66b] bg-[var(--mint)]" : "border-[var(--line)] bg-[var(--surface)]"
+                }`}
+              >
+                <option value="all">All redirects</option>
+                <option value="301">301 · permanent</option>
+                <option value="302">302 · temporary</option>
+                <option value="disabled">Disabled</option>
+              </Select>
             </div>
 
             {!redirects ? (
@@ -835,25 +837,25 @@ export function AdminSeoManager() {
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block space-y-1.5">
               <span className="block text-sm font-medium">Global Default Index Behavior</span>
-              <select
+              <Select
                 className={INPUT}
                 value={globalCfg.default_index ? "index" : "noindex"}
                 onChange={(e) => setGlobalCfg({ ...globalCfg, default_index: e.target.value === "index" })}
               >
                 <option value="index">Allow indexing (respect per-page settings)</option>
                 <option value="noindex">Force noindex site-wide (staging / maintenance)</option>
-              </select>
+              </Select>
             </label>
             <label className="block space-y-1.5">
               <span className="block text-sm font-medium">Global Default Follow Behavior</span>
-              <select
+              <Select
                 className={INPUT}
                 value={globalCfg.default_follow ? "follow" : "nofollow"}
                 onChange={(e) => setGlobalCfg({ ...globalCfg, default_follow: e.target.value === "follow" })}
               >
                 <option value="follow">follow</option>
                 <option value="nofollow">nofollow</option>
-              </select>
+              </Select>
             </label>
             <label className="block space-y-1.5 sm:col-span-2">
               <span className="block text-sm font-medium">Additional Custom Robots.txt Rules (validated)</span>
@@ -877,7 +879,7 @@ export function AdminSeoManager() {
       )}
 
       {sub === "schema" && (
-        <div className="space-y-6">
+        <div className="space-y-[14px]">
           <Card>
             <SectionTitle icon={<Code2 className="h-4 w-4" />}>Global Organization &amp; WebSite JSON-LD</SectionTitle>
             {orgJsonLdPreview && (
@@ -924,20 +926,19 @@ export function AdminSeoManager() {
             SEO Audit &amp; Validation Issues
           </SectionTitle>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-1.5">
-              {(["all", "critical", "warning", "recommendation"] as const).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setAuditFilter(f)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize transition ${
-                    auditFilter === f ? "bg-foreground text-background" : "bg-surface-2 text-muted hover:text-foreground"
-                  }`}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
+            <Select
+              value={auditFilter}
+              onChange={(e) => setAuditFilter(e.target.value as typeof auditFilter)}
+              aria-label="Filter issues"
+              className={`focus-ring h-10 rounded-[12px] border-[1.5px] px-3 text-[14px] font-semibold ${
+                auditFilter !== "all" ? "border-[#3fa66b] bg-[var(--mint)]" : "border-[var(--line)] bg-[var(--surface)]"
+              }`}
+            >
+              <option value="all">All issues</option>
+              <option value="critical">Critical</option>
+              <option value="warning">Warnings</option>
+              <option value="recommendation">Recommendations</option>
+            </Select>
             {auditRun && <span className="text-xs text-muted">Last run: {auditRun.ran_at}</span>}
           </div>
 
@@ -998,10 +999,10 @@ export function AdminSeoManager() {
 
 function Metric({ label, value, sub }: { label: string; value: number; sub: string }) {
   return (
-    <div className="card p-5">
-      <p className="text-sm text-muted">{label}</p>
-      <p className="mt-2 text-2xl font-semibold tabular-nums tracking-tight">{value}</p>
-      <p className="mt-1 text-xs text-muted">{sub}</p>
+    <div className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
+      <span className="text-[13px] text-[var(--grey)]">{label}</span>
+      <p className="mt-2.5 text-[34px] font-light leading-none tracking-[-0.035em] tabular-nums min-[1440px]:text-[40px]">{value}</p>
+      <span className="mt-2.5 inline-block max-w-full truncate rounded-full bg-[#eef2ef] px-2 py-0.5 text-[12px] font-bold text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]">{sub}</span>
     </div>
   );
 }

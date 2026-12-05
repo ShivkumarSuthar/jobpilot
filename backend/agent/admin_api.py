@@ -45,13 +45,17 @@ def audit(conn, admin_id: int | None, action: str, target: int | None = None, de
 @router.get("/overview")
 def overview(_: int = Depends(require_admin), conn=Depends(get_conn)):
     today, month = db.today(), db.month_start()
+    week_ago = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
     u_row = conn.execute(
-        """SELECT COUNT(*) AS users,
+        f"""SELECT COUNT(*) AS users,
                   SUM(CASE WHEN disabled = 1 THEN 1 ELSE 0 END) AS disabled_users,
                   SUM(CASE WHEN email_verified = 0 THEN 1 ELSE 0 END) AS unverified_users,
-                  SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS new_users_today
-           FROM users""",
-        (today,),
+                  SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS new_users_today,
+                  SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS new_users_week,
+                  SUM(CASE WHEN COALESCE(last_seen_at, created_at) >= ? THEN 1 ELSE 0 END) AS active_week,
+                  SUM(CASE WHEN {_PAID} THEN 1 ELSE 0 END) AS paying_users
+           FROM users u""",
+        (today, week_ago, week_ago),
     ).fetchone()
     doc_placeholders = ",".join("?" * len(DOC_KINDS))
     us_row = conn.execute(
@@ -72,6 +76,9 @@ def overview(_: int = Depends(require_admin), conn=Depends(get_conn)):
         "disabled_users": int(u_row["disabled_users"] or 0),
         "active_today": int(us_row["active_today"] or 0),
         "new_users_today": int(u_row["new_users_today"] or 0),
+        "new_users_week": int(u_row["new_users_week"] or 0),
+        "active_week": int(u_row["active_week"] or 0),
+        "paying_users": int(u_row["paying_users"] or 0),
         # Searches are free (no AI); AI runs only when a user asks: a score, or a document.
         "searches_today": int(us_row["searches_today"] or 0),
         "ai_scores_today": int(us_row["ai_scores_today"] or 0),
@@ -177,13 +184,19 @@ def list_users(q: str = "", plan: str = "", status: str = "", sort: str = "", li
         where.append("u.email_verified = 0")
     elif status == "disabled":
         where.append("u.disabled = 1")
-    order_map = {
-        "paid": "paid_total_paise DESC, u.id DESC",
-        "cost": "platform_cost_month DESC, u.id DESC",
-        "coins": "coins DESC, u.id DESC",
-        "active": "COALESCE(u.last_seen_at, u.created_at) DESC, u.id DESC",
+    # "<key>" sorts high to low, "<key>_asc" low to high. Only whitelisted columns reach SQL.
+    order_cols = {
+        "": "u.id",
+        "joined": "u.id",
+        "paid": "paid_total_paise",
+        "cost": "platform_cost_month",
+        "coins": "coins",
+        "active": "COALESCE(u.last_seen_at, u.created_at)",
+        "name": "LOWER(COALESCE(NULLIF(u.name, ''), u.email))",
     }
-    order_by = order_map.get(sort, "u.id DESC")
+    asc = sort.endswith("_asc")
+    col = order_cols.get(sort.removesuffix("_asc"), "u.id")
+    order_by = f"{col} {'ASC' if asc else 'DESC'}, u.id DESC"
     w = " AND ".join(where)
     total = conn.execute(f"SELECT COUNT(*) FROM users u WHERE {w}", args).fetchone()[0]
     rows = conn.execute(
@@ -714,6 +727,78 @@ def grant_coins(user_id: int, body: GrantCoins, admin_id: int = Depends(require_
             raise HTTPException(400, str(e)) from e
         audit(conn, admin_id, "deduct_coins", user_id, f"{body.coins} coins {note}".strip()[:200])
     return {"ok": True, "balance": coins.balance(conn, user_id)}
+
+
+class BulkUsers(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=500)
+    action: Literal["grant_coins", "disable", "enable", "verify", "resend_verification", "reset_password", "delete"]
+    coins: int = Field(default=0, ge=0, le=100_000)
+    note: str = Field(default="", max_length=200)
+    confirm: str = Field(default="", max_length=20)
+
+
+@router.post("/users/bulk")
+def bulk_users(body: BulkUsers, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    """One admin action for many users at once. Same rules as the one-user endpoints; rows that don't fit
+    (admins for disable/delete, your own account, already-confirmed emails, ...) are skipped with a reason
+    instead of failing the whole batch. Delete needs confirm="DELETE"."""
+    if body.action == "grant_coins" and body.coins <= 0:
+        raise HTTPException(400, "Enter how many coins to give.")
+    if body.action == "delete" and body.confirm.strip() != "DELETE":
+        raise HTTPException(400, 'Type DELETE to confirm.')
+
+    note = body.note.strip()
+    done: list[int] = []
+    skipped: list[dict] = []
+    for uid in dict.fromkeys(body.ids):  # unique, order kept
+        u = db.user_by_id(conn, uid)
+        if not u:
+            skipped.append({"id": uid, "reason": "User not found"})
+            continue
+        protected = u["role"] == "admin" or uid == admin_id
+        a = body.action
+        if a in ("disable", "delete") and protected:
+            skipped.append({"id": uid, "reason": "Admins and your own account are skipped"})
+            continue
+        if a == "disable" and u["disabled"] or a == "enable" and not u["disabled"]:
+            skipped.append({"id": uid, "reason": "Already " + ("disabled" if u["disabled"] else "enabled")})
+            continue
+        if a in ("verify", "resend_verification") and u["email_verified"]:
+            skipped.append({"id": uid, "reason": "Email already confirmed"})
+            continue
+        if a == "reset_password" and u["disabled"]:
+            skipped.append({"id": uid, "reason": "Account is disabled"})
+            continue
+
+        if a == "grant_coins":
+            coins.grant(conn, uid, body.coins, "admin", note=note or "Coins from ApplyAlter")
+            audit(conn, admin_id, "grant_coins", uid, f"+{body.coins} coins {note}".strip()[:200])
+        elif a in ("disable", "enable"):
+            off = a == "disable"
+            fields: dict = {"disabled": int(off)}
+            if off:
+                fields["session_epoch"] = (u["session_epoch"] or 0) + 1  # log them out everywhere
+            db.update_user(conn, uid, **fields)
+            audit(conn, admin_id, a, uid)
+        elif a == "verify":
+            db.update_user(conn, uid, email_verified=1)
+            audit(conn, admin_id, "verify_email", uid)
+        elif a == "resend_verification":
+            account.send_verification(conn, uid)
+            audit(conn, admin_id, "resend_verification", uid)
+        elif a == "reset_password":
+            account.request_password_reset(conn, u["email"])
+            audit(conn, admin_id, "send_password_reset", uid)
+        elif a == "delete":
+            audit(conn, admin_id, "delete_user", uid, u["email"])
+            conn.execute("DELETE FROM users WHERE id = ?", (uid,))
+            conn.commit()
+        done.append(uid)
+
+    out: dict = {"done": len(done), "skipped": skipped}
+    if body.action in ("resend_verification", "reset_password"):
+        out["email_configured"] = mailer.auth_configured()
+    return out
 
 
 # ------------------------------------------------------------------ revenue

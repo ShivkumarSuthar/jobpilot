@@ -15,6 +15,7 @@ import {
 import { useState } from "react";
 import { Button, Chip } from "@/components/ui";
 import type { TailorAudit, TailorConfirmations, TailorFitTier } from "@/lib/types";
+import { Select } from "@/components/Select";
 
 type SkillMode = "skip" | "have" | "learning";
 type SkillDraft = {
@@ -297,7 +298,7 @@ export function TailorConfirmationPanel({
                 return (
                   <div key={item.skill} className="grid items-center gap-2 rounded-lg bg-surface-2/50 p-2 sm:grid-cols-[120px_170px_1fr]">
                     <span className="truncate text-xs font-semibold text-foreground">{item.skill}</span>
-                    <select
+                    <Select
                       value={cur.mode === "learning" ? "learning" : cur.placement}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -311,7 +312,7 @@ export function TailorConfirmationPanel({
                       <option value="project">Add to Projects</option>
                       <option value="skills_only">Skills section only</option>
                       <option value="learning">Still learning</option>
-                    </select>
+                    </Select>
                     <input
                       type="text"
                       value={cur.context}

@@ -589,6 +589,30 @@ def update_post(conn, post_id: int, body: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def set_posts_status(conn, post_ids: list[int], status: str) -> int:
+    """Publish or unpublish several posts without touching anything else. A post published for the first
+    time gets "now" as its publish time; one that already has a (possibly scheduled) time keeps it."""
+    status = str(status or "").strip().lower()
+    if status not in ("draft", "published"):
+        raise ValueError("Status must be draft or published.")
+    ids = sorted({int(i) for i in post_ids})[:500]
+    if not ids:
+        return 0
+    marks = ",".join("?" * len(ids))
+    now = _now()
+    cur = conn.execute(
+        f"""UPDATE cms_posts
+               SET status = ?, updated_at = ?,
+                   published_at = CASE WHEN ? = 'published' AND (published_at IS NULL OR published_at = '')
+                                       THEN ? ELSE published_at END
+             WHERE id IN ({marks})""",
+        (status, now, status, now, *ids),
+    )
+    conn.commit()
+    cms_seo.reset_cache()
+    return cur.rowcount or 0
+
+
 def delete_post(conn, post_id: int) -> None:
     if not conn.execute("SELECT 1 FROM cms_posts WHERE id = ?", (post_id,)).fetchone():
         raise ValueError("Post not found.")

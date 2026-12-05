@@ -88,8 +88,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export const viewport: Viewport = {
   colorScheme: "light dark",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f4f4f5" },
-    { media: "(prefers-color-scheme: dark)", color: "#0f1015" },
+    { media: "(prefers-color-scheme: light)", color: "#fafbf7" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a1f1a" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -125,6 +125,12 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       className={`${satoshi.variable} ${jetBrainsMono.variable}`}
     >
       <body>
+        <a
+          href="#main-content"
+          className="visually-hidden focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:rounded-xl focus:bg-[#12372a] focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+        >
+          Skip to main content
+        </a>
         <script
           dangerouslySetInnerHTML={{
             __html: `try{var m=localStorage.getItem("color-scheme");if(m==="light"||m==="dark"){var e=document.querySelector('meta[name="color-scheme"]');if(e)e.content=m}}catch{}`,

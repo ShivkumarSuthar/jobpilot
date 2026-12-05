@@ -1,60 +1,60 @@
-import { Heart, Sparkles } from "lucide-react";
 import Link from "next/link";
+import { BrandLockup } from "@/components/BrandMark";
 
 const PRODUCT_LINKS: [string, string][] = [
-  ["/", "Home"],
   ["/features", "Features"],
   ["/chrome-extension", "Chrome extension"],
   ["/pricing", "Pricing"],
   ["/guides", "Guides"],
-  ["/blog", "Blog & Hiring News"],
-  ["/resume-builder", "Free resume builder"],
-  ["/resume-score", "Free resume score"],
 ];
 
-const ACCOUNT_LINKS: [string, string][] = [
-  ["/signup", "Sign up"],
-  ["/login", "Log in"],
+const FREE_TOOL_LINKS: [string, string][] = [
+  ["/resume-builder", "Resume builder"],
+  ["/resume-score", "Resume score"],
+  ["/blog", "Blog"],
+  ["/status", "Status"],
+];
+
+const COMPANY_LINKS: [string, string][] = [
   ["/about", "About"],
   ["/careers", "Careers"],
   ["/contact", "Contact"],
+  ["/security", "Security"],
 ];
 
 const LEGAL_LINKS: [string, string][] = [
   ["/privacy", "Privacy"],
   ["/terms", "Terms"],
   ["/refund-policy", "Refunds"],
-  ["/security", "Security"],
-  ["/status", "Status"],
 ];
 
 export function SiteFooter({ wide = false }: { wide?: boolean }) {
-  const containerCls = wide ? "max-w-[1440px] px-4 sm:px-6 lg:px-8" : "max-w-6xl px-5";
+  const containerCls = wide ? "max-w-[1440px] px-4 sm:px-6 lg:px-8" : "max-w-[1240px] px-5 sm:px-8";
 
   return (
-    <footer className="border-t border-border bg-surface">
-      <div className={`mx-auto grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr] ${containerCls}`}>
+    <footer className="bg-[#12372a] text-white">
+      <div
+        className={`mx-auto grid gap-8 py-12 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr] ${containerCls}`}
+      >
         <div>
-          <Link href="/" className="inline-flex items-center gap-2.5 transition hover:opacity-85">
-            <span className="gradient-accent flex h-8 w-8 items-center justify-center rounded-lg text-white">
-              <Sparkles className="h-4 w-4" aria-hidden />
-            </span>
-            <span className="font-semibold tracking-tight">ApplyAlter</span>
+          <Link href="/" className="focus-ring inline-flex items-center rounded-md transition hover:opacity-85">
+            <BrandLockup variant="dark" iconSize={28} textClassName="text-[18px]" gapClassName="gap-2.5" />
           </Link>
-          <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted">
-            A job-hunting agent for India. Find the right jobs, apply with a way in, and follow up.
+          <p className="mt-3 max-w-xs text-[15px] leading-[1.5] text-[#a9c7b8]">
+            The editor for your job hunt. Made in India.
           </p>
         </div>
         <FooterCol title="Product" links={PRODUCT_LINKS} />
-        <FooterCol title="Account" links={ACCOUNT_LINKS} />
+        <FooterCol title="Free tools" links={FREE_TOOL_LINKS} />
+        <FooterCol title="Company" links={COMPANY_LINKS} />
         <FooterCol title="Legal" links={LEGAL_LINKS} />
       </div>
-      <div className="border-t border-border">
-        <div className={`mx-auto flex flex-col items-center justify-between gap-3 py-6 text-xs text-muted sm:flex-row ${containerCls}`}>
+      <div className="border-t border-[#1d4a39]">
+        <div
+          className={`mx-auto flex flex-col items-center justify-between gap-3 py-5 text-[13px] text-[#a9c7b8] sm:flex-row ${containerCls}`}
+        >
           <p>© {new Date().getFullYear()} ApplyAlter. All rights reserved.</p>
-          <p className="flex items-center gap-1.5 font-medium">
-            Developed with <Heart className="h-3.5 w-3.5 fill-red-500 text-red-500 inline-block" aria-label="love" /> for job seekers in India
-          </p>
+          <p>Fewer applications, better ones, and nothing invented.</p>
         </div>
       </div>
     </footer>
@@ -63,12 +63,12 @@ export function SiteFooter({ wide = false }: { wide?: boolean }) {
 
 function FooterCol({ title, links }: { title: string; links: [string, string][] }) {
   return (
-    <div>
-      <p className="text-sm font-semibold">{title}</p>
-      <ul className="mt-4 space-y-2.5 text-sm text-muted">
+    <div className="flex flex-col gap-2.5 text-[15px]">
+      <b className="font-bold text-white">{title}</b>
+      <ul className="flex flex-col gap-2.5">
         {links.map(([href, label]) => (
           <li key={href}>
-            <Link href={href} className="transition hover:text-foreground">
+            <Link href={href} className="focus-ring rounded text-[#cfe0d6] transition hover:text-white">
               {label}
             </Link>
           </li>

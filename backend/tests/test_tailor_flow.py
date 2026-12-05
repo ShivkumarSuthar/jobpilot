@@ -202,3 +202,79 @@ def test_merge_confirmations_into_master_builder():
     assert updated["projects"][0]["name"] == "Realtime Chat"
     assert "35% faster LCP" in updated["experience"][0]["bullets"][0]
     assert len(changes) >= 4
+
+
+def test_coverage_alias_normalization_and_verified_auto_polish():
+    master = (
+        "Asha\nBackend Engineer\nSkills: Postgres, Node.js, REST APIs\n"
+        "Experience:\n- Built backend services with Postgres and Express.\n"
+        "- Wrote unit tests for billing flows.\n"
+    )
+    audit = {
+        "fit_tier": "partial_gap",
+        "jd_target_title": "Senior Backend Engineer",
+        "jd_required_years": "4+",
+        "candidate_years": "3",
+        "must_have_skills": ["PostgreSQL", "NodeJS", "RESTful APIs", "CI/CD"],
+        "shortlist_advice": ["Highlight production ownership."],
+    }
+    calls = {"n": 0}
+
+    def fake_ask(**kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            assert "<fit_audit_plan>" in kw["user"]
+            # First draft clones bullets verbatim and forgets confirmed CI/CD in Experience bullets.
+            return {
+                "name": "Asha",
+                "headline": "Backend Engineer",
+                "contact": {"email": "asha@example.com", "phone": "", "location": "", "links": []},
+                "summary": "Backend engineer with Node.js and PostgreSQL.",
+                "skills": [{"group": "Backend", "items": ["Node.js", "PostgreSQL", "CI/CD"]}],
+                "experience": [{
+                    "title": "Dev", "company": "Acme", "location": "", "start": "2023", "end": "Present",
+                    "bullets": [
+                        "Built backend services with Postgres and Express.",
+                        "Wrote unit tests for billing flows.",
+                    ],
+                }],
+                "projects": [],
+                "education": [],
+                "certifications": [],
+                "other_sections": [],
+                "notes": {"keywords_used": ["PostgreSQL"], "not_claimed": [], "changes": "Initial draft."},
+            }
+        # Auto-polish pass rewrites bullets and weaves CI/CD directly into Experience.
+        return {
+            "name": "Asha",
+            "headline": "Senior Backend Engineer - Node.js, PostgreSQL, RESTful APIs",
+            "contact": {"email": "asha@example.com", "phone": "", "location": "", "links": []},
+            "summary": "Backend engineer experienced with NodeJS, PostgreSQL, RESTful APIs, and CI/CD automation.",
+            "skills": [{"group": "Backend", "items": ["Node.js", "PostgreSQL", "RESTful APIs", "CI/CD"]}],
+            "experience": [{
+                "title": "Dev", "company": "Acme", "location": "", "start": "2023", "end": "Present",
+                "bullets": [
+                    "Architected RESTful APIs in Node.js and PostgreSQL powering core backend services.",
+                    "Automated billing test pipelines via GitHub Actions CI/CD before production deploys.",
+                ],
+            }],
+            "projects": [],
+            "education": [],
+            "certifications": [],
+            "other_sections": [],
+            "notes": {"keywords_used": ["PostgreSQL", "NodeJS", "RESTful APIs", "CI/CD"], "not_claimed": [], "changes": "Rewrote verbatim bullets and wove CI/CD."},
+        }
+
+    llm = SimpleNamespace(ask=fake_ask)
+    cfg = {"profile": {"name": "Asha"}, "ai": {"max_description_chars": 5000}}
+    row = {"title": "Senior Backend Engineer", "company": "FinCo", "location": "Remote", "salary": "", "description": "PostgreSQL, NodeJS, RESTful APIs, CI/CD"}
+    confirmations = {"confirmed_skills": [{"skill": "CI/CD", "placement": "experience"}]}
+
+    doc, report = writer.tailor_resume_verified(llm, "claude-sonnet-5-5", cfg, master, row, audit=audit, confirmations=confirmations)
+    assert calls["n"] == 2
+    assert report["auto_polished"] is True
+    assert report["coverage"]["before_pct"] == 75  # PostgreSQL, NodeJS, RESTful APIs normalized from Postgres/Node.js/REST APIs
+    assert report["coverage"]["after_pct"] == 100
+    assert report["unwoven_confirmed"] == []
+    assert report["verbatim_pct"] == 0
+    assert len(doc["experience"][0]["bullets"]) == 2

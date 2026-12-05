@@ -81,17 +81,17 @@ export function AdminAccordionItem({
   };
 
   return (
-    <div className="card overflow-hidden transition-colors">
+    <div className="rounded-[22px] bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)] overflow-hidden transition-colors">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={isOpen}
         aria-controls={`admin-acc-${id}`}
-        className="focus-ring flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-surface-2/60 sm:px-6"
+        className="focus-ring flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-[var(--panel)]/60 sm:px-6"
       >
         <div className="flex min-w-0 items-center gap-3">
           {icon && (
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-foreground [&_svg]:h-4 [&_svg]:w-4">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-[var(--mint)] text-[#2a7f50] [&_svg]:h-4 [&_svg]:w-4 dark:bg-accent-soft dark:text-accent">
               {icon}
             </span>
           )}

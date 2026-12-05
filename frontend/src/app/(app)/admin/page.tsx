@@ -4,25 +4,18 @@ import {
   Activity,
   AlarmClock,
   AlertTriangle,
-  Bot,
   Briefcase,
   Bug,
   Building2,
   ChevronDown,
-  Coins,
   CreditCard,
-  Database,
   Flag,
-  Globe,
   KeyRound,
   LogIn,
-  Mail,
   Play,
   ReceiptText,
   RefreshCw,
-  Search,
   Settings2,
-  TrendingUp,
   Users,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -34,14 +27,14 @@ import { CatalogCard } from "@/components/admin/AdminCatalog";
 import { AnnouncementCard, AuditCard, CoinsEditor } from "@/components/admin/AdminCoins";
 import { AdminHeaderManager } from "@/components/admin/AdminHeaderManager";
 import { PlatformKeys, PlatformSettingsCard } from "@/components/admin/AdminKeysAndSettings";
-import { DailyRunCard, ErrorsCard, PostedJobsCard, ReportsCard, SourcesCard } from "@/components/admin/AdminOps";
+import { AiSummary, DailyRunCard, ErrorsCard, OpsSummary, PostedJobsCard, ReportsCard, SourcesCard } from "@/components/admin/AdminOps";
 import { AdminPagesManager } from "@/components/admin/AdminPagesManager";
 import { ExpensesCard } from "@/components/admin/AdminExpenses";
 import { PaymentsCard, RevenueCard } from "@/components/admin/AdminRevenue";
 import { AdminSeoManager } from "@/components/admin/AdminSeoManager";
-import { money, UsersTable } from "@/components/admin/AdminUsers";
-import { AppPageSkeleton } from "@/components/PageSkeletons";
-import { Button, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
+import { UsersTable } from "@/components/admin/AdminUsers";
+import { AdminPageSkeleton } from "@/components/PageSkeletons";
+import { Button, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import { ADMIN_TABS, onAdminTabChange, showAdminTab, tabFromHash, type AdminTab } from "@/lib/adminTabs";
 import type { AdminOverview } from "@/lib/types";
@@ -99,36 +92,71 @@ export default function AdminPage() {
     showAdminTab(t);
   }
 
-  if (allowed === null) return <AppPageSkeleton />;
+  if (allowed === null) return <AdminPageSkeleton />;
   if (!allowed) return null;
-  const CurrentIcon = (ADMIN_TABS.find((t) => t.id === tab) ?? ADMIN_TABS[0]).icon;
+  const currentTab = ADMIN_TABS.find((t) => t.id === tab) ?? ADMIN_TABS[0];
   if (error && !overview) return <ErrorBox message={error} />;
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Admin"
-        subtitle="Revenue, users, coins, keys and operations."
-        actions={
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={() => void load()} aria-label="Refresh overview">
-              <RefreshCw className="h-3.5 w-3.5" /> Refresh
-            </Button>
+    <div className="space-y-5">
+      {/* Admin page header matching Brand Board 30..61 */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="m-0 text-[16px] text-[var(--grey)]">
+            {overview
+              ? tab === "users" && overview.new_users_week !== undefined
+                ? `${overview.users.toLocaleString("en-IN")} people · ${overview.new_users_week} joined this week`
+                : `${overview.users.toLocaleString("en-IN")} users · ${overview.active_today} active today`
+              : "Revenue, users, coins, keys and operations."}
+          </p>
+          <h1 className="mt-0.5 text-[32px] font-semibold leading-[1.1] tracking-[-0.03em] text-[var(--ink)] min-[1440px]:text-[36px]">
+            {currentTab.label}
+          </h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button variant="secondary" onClick={() => void load()} aria-label="Refresh overview">
+            <RefreshCw className="h-3.5 w-3.5" /> Refresh
+          </Button>
+          <span className="sm:hidden">
             <ModeSwitch compact />
-          </div>
-        }
-      />
+          </span>
+        </div>
+      </div>
+
+      {/* Tablet & Phone horizontal chips matching 32_Admin_Revenue_Tablet / 33_Admin_Revenue_Phone */}
+      <div className="-mt-1 flex gap-2 overflow-x-auto pb-1 lg:hidden" role="tablist" aria-label="Admin sections">
+        {ADMIN_TABS.map((t) => {
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => open(t.id)}
+              className={`focus-ring shrink-0 rounded-full px-3.5 py-2 text-[13.5px] font-semibold whitespace-nowrap transition ${
+                active
+                  ? "bg-[#12372a] text-white"
+                  : "bg-[var(--surface)] text-[var(--deep)] shadow-[inset_0_0_0_1.5px_var(--line)] hover:bg-[var(--mint)]"
+              }`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
       <ErrorBox message={error} />
 
       {overview && overview.setup_warnings.length > 0 && (
-        <details className="group rounded-2xl border border-amber-500/40 bg-amber-500/10 px-5 py-3.5" open>
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-amber-800 dark:text-amber-300">
+        <details className="group rounded-[18px] border border-amber-500/40 bg-[#fdf6e3] px-5 py-3.5 dark:bg-amber-500/10" open>
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-[#6b4e0a] dark:text-amber-300">
             <span className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0" /> Fix before going live ({overview.setup_warnings.length})
             </span>
             <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
           </summary>
-          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-amber-900 dark:text-amber-200">
+          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-[#6b4e0a] dark:text-amber-200">
             {overview.setup_warnings.map((w) => (
               <li key={w}>{w}</li>
             ))}
@@ -136,100 +164,63 @@ export default function AdminPage() {
         </details>
       )}
 
-      {/* Phones: the summary only on the first section, so the other sections start at the top of the screen. */}
-      <div className={`grid-cols-2 gap-3 sm:gap-4 lg:grid xl:grid-cols-4 ${tab === "revenue" ? "grid" : "hidden"}`}>
-        <Stat
-          icon={<Users />}
-          label="Users"
-          value={overview?.users}
-          sub={overview ? `${overview.active_today} active · ${overview.new_users_today} new today` : ""}
-          onClick={() => open("users")}
-        />
-        <Stat
-          icon={<Activity />}
-          label="AI use today"
-          value={overview ? overview.ai_scores_today + overview.ai_docs_today : undefined}
-          sub={overview ? `${overview.ai_scores_today} scores · ${overview.ai_docs_today} docs · ${overview.searches_today} searches` : ""}
-          onClick={() => open("ops")}
-        />
-        <Stat
-          icon={<Coins />}
-          label="AI cost this month"
-          value={overview ? money(overview.platform_cost_month) : undefined}
-          sub={overview ? `Today ${money(overview.platform_cost_today)}` : ""}
-          onClick={() => open("revenue")}
-        />
-        <Stat
-          icon={<Database />}
-          label="Jobs in shared pool"
-          value={overview?.pooled_jobs.toLocaleString("en-IN")}
-          sub="Fetched once, reused by all"
-          onClick={() => open("ops")}
-        />
-      </div>
-
-      {/* Phones and tablets: pick the section from one list (12 tabs in a sideways-scrolling row hid most of them).
-          On wider screens the sidebar lists them. */}
-      <label className="block lg:hidden">
-        <span className="mb-1.5 block text-xs font-medium text-muted">Section</span>
-        <span className="relative block">
-          <CurrentIcon className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted" />
-          <select
-            value={tab}
-            onChange={(e) => open(e.target.value as AdminTab)}
-            className="focus-ring h-12 w-full appearance-none rounded-xl border border-border bg-surface pr-10 pl-10 text-[15px] font-semibold"
-          >
-            {ADMIN_TABS.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-muted" />
-        </span>
-      </label>
-
       {tab === "revenue" && (
-        <AdminAccordionGroup defaultOpen="revenue">
-          <AdminAccordionItem
-            id="revenue"
-            title="Monthly revenue & profit"
-            subtitle="Sales, refunds, Razorpay fees, AI cost, and 30-day trend"
-            icon={<TrendingUp />}
-          >
-            <SafeSection name="Revenue"><RevenueCard /></SafeSection>
-          </AdminAccordionItem>
-          <AdminAccordionItem
-            id="expenses"
-            title="Business expenses"
-            subtitle="Hosting, domain, ads, and manual monthly costs"
-            icon={<ReceiptText />}
-          >
-            <SafeSection name="Expenses"><ExpensesCard /></SafeSection>
-          </AdminAccordionItem>
-          <AdminAccordionItem
-            id="payments"
-            title="Recent payments"
-            subtitle="Coin pack orders, payment status, and refunds"
-            icon={<CreditCard />}
-          >
-            <SafeSection name="Payments"><PaymentsCard /></SafeSection>
-          </AdminAccordionItem>
-        </AdminAccordionGroup>
+        <div className="space-y-[14px]">
+          {/* Revenue bento (KPIs, chart, money out, packs, coins, funnel), then payments; expenses fold below */}
+          <SafeSection name="Revenue"><RevenueCard /></SafeSection>
+          <SafeSection name="Payments"><PaymentsCard /></SafeSection>
+          <AdminAccordionGroup defaultOpen="">
+            <AdminAccordionItem
+              id="expenses"
+              title="Business expenses"
+              subtitle="Hosting, domain, ads, and manual monthly costs"
+              icon={<ReceiptText />}
+            >
+              <SafeSection name="Expenses"><ExpensesCard /></SafeSection>
+            </AdminAccordionItem>
+          </AdminAccordionGroup>
+        </div>
       )}
 
-      {tab === "users" && <SafeSection name="Users"><UsersTable /></SafeSection>}
+      {tab === "users" && (
+        <>
+          {/* Users KPI row like the design: all, active this week, paying, email not confirmed */}
+          <div className="grid grid-cols-2 gap-[14px] xl:grid-cols-4">
+            <Stat
+              icon={<Users />}
+              label="All users"
+              value={overview?.users.toLocaleString("en-IN")}
+              sub={overview?.new_users_week !== undefined ? `+${overview.new_users_week} this week` : overview ? `+${overview.new_users_today} today` : ""}
+              badgeTone="up"
+            />
+            <Stat
+              icon={<Activity />}
+              label={overview?.active_week !== undefined ? "Active in last 7 days" : "Active today"}
+              value={overview ? (overview.active_week ?? overview.active_today).toLocaleString("en-IN") : undefined}
+              sub={overview && overview.users ? `${Math.round(((overview.active_week ?? overview.active_today) / overview.users) * 100)}% of all` : ""}
+            />
+            <Stat
+              icon={<CreditCard />}
+              label="Paying"
+              value={overview ? (overview.paying_users ?? "—").toLocaleString("en-IN") : undefined}
+              sub={overview?.paying_users !== undefined && overview.users ? `${((overview.paying_users / overview.users) * 100).toFixed(1)}%` : ""}
+              badgeTone="up"
+            />
+            <Stat
+              icon={<AlertTriangle />}
+              label="Email not confirmed"
+              value={overview?.unverified_users.toLocaleString("en-IN")}
+              sub={overview?.unverified_users ? "Select them below to resend" : ""}
+            />
+          </div>
+          <SafeSection name="Users"><UsersTable /></SafeSection>
+        </>
+      )}
 
       {tab === "plans" && (
-        <AdminAccordionGroup defaultOpen="coins">
-          <AdminAccordionItem
-            id="coins"
-            title="Coins & prices"
-            subtitle="Action prices, coin packs, signup bonus, and expiry"
-            icon={<Coins />}
-          >
-            <SafeSection name="Coins & prices"><CoinsEditor /></SafeSection>
-          </AdminAccordionItem>
+        <div className="space-y-[14px]">
+        <SafeSection name="Coins & prices"><CoinsEditor /></SafeSection>
+        <AdminAccordionGroup defaultOpen="">
           <AdminAccordionItem
             id="payment-settings"
             title="Payment settings"
@@ -247,18 +238,18 @@ export default function AdminPage() {
             <SafeSection name="Keys"><PlatformKeys group="payments" /></SafeSection>
           </AdminAccordionItem>
         </AdminAccordionGroup>
+        </div>
       )}
 
       {tab === "ai" && (
-        <AdminAccordionGroup defaultOpen="ai-settings">
-          <AdminAccordionItem
-            id="ai-settings"
-            title="AI provider, models & budget"
-            subtitle="Provider, scoring/writing models, and daily platform spend limit"
-            icon={<Bot />}
-          >
-            <SafeSection name="Settings"><PlatformSettingsCard section="ai" /></SafeSection>
-          </AdminAccordionItem>
+        <div className="space-y-[14px]">
+        <AiSummary />
+        {/* settings side by side like the design; keys fold below */}
+        <div className="grid items-start gap-[14px] xl:grid-cols-2">
+          <SafeSection name="Settings"><PlatformSettingsCard section="sources" /></SafeSection>
+          <SafeSection name="Settings"><PlatformSettingsCard section="ai" /></SafeSection>
+        </div>
+        <AdminAccordionGroup defaultOpen="">
           <AdminAccordionItem
             id="ai-keys"
             title="AI keys"
@@ -266,14 +257,6 @@ export default function AdminPage() {
             icon={<KeyRound />}
           >
             <SafeSection name="Keys"><PlatformKeys group="ai" /></SafeSection>
-          </AdminAccordionItem>
-          <AdminAccordionItem
-            id="source-settings"
-            title="Job sources & quotas"
-            subtitle="Enable job boards and set monthly/daily fetch limits"
-            icon={<Search />}
-          >
-            <SafeSection name="Settings"><PlatformSettingsCard section="sources" /></SafeSection>
           </AdminAccordionItem>
           <AdminAccordionItem
             id="source-keys"
@@ -284,18 +267,17 @@ export default function AdminPage() {
             <SafeSection name="Keys"><PlatformKeys group="sources" /></SafeSection>
           </AdminAccordionItem>
         </AdminAccordionGroup>
+        </div>
       )}
 
       {tab === "site" && (
-        <AdminAccordionGroup defaultOpen="email-settings">
-          <AdminAccordionItem
-            id="email-settings"
-            title="Email senders & daily limits"
-            subtitle="Auth (no-reply), General (support replies), SMTP fallback"
-            icon={<Mail />}
-          >
-            <SafeSection name="Settings"><PlatformSettingsCard section="email" /></SafeSection>
-          </AdminAccordionItem>
+        <div className="space-y-[14px]">
+        {/* email and site settings side by side like the design; secrets and login keys fold below */}
+        <div className="grid items-start gap-[14px] xl:grid-cols-2">
+          <SafeSection name="Settings"><PlatformSettingsCard section="email" /></SafeSection>
+          <SafeSection name="Settings"><PlatformSettingsCard section="site" /></SafeSection>
+        </div>
+        <AdminAccordionGroup defaultOpen="">
           <AdminAccordionItem
             id="email-keys"
             title="Email secrets"
@@ -303,14 +285,6 @@ export default function AdminPage() {
             icon={<KeyRound />}
           >
             <SafeSection name="Keys"><PlatformKeys group="email" /></SafeSection>
-          </AdminAccordionItem>
-          <AdminAccordionItem
-            id="site-settings"
-            title="Site identity, verification & legal"
-            subtitle="Public URL, email verification, and business contact details"
-            icon={<Globe />}
-          >
-            <SafeSection name="Settings"><PlatformSettingsCard section="site" /></SafeSection>
           </AdminAccordionItem>
           <AdminAccordionItem
             id="login-keys"
@@ -321,6 +295,7 @@ export default function AdminPage() {
             <SafeSection name="Login keys"><PlatformKeys group="login" /></SafeSection>
           </AdminAccordionItem>
         </AdminAccordionGroup>
+        </div>
       )}
 
       {tab === "header" && <SafeSection name="Header Management"><AdminHeaderManager /></SafeSection>}
@@ -334,6 +309,16 @@ export default function AdminPage() {
       {tab === "announce" && <SafeSection name="Announcement"><AnnouncementCard /></SafeSection>}
 
       {tab === "ops" && (
+        <div className="space-y-[14px]">
+        {overview && (
+          <OpsSummary
+            overview={overview}
+            onOpen={(section) => {
+              setOpsDefaultOpen(section);
+              requestAnimationFrame(() => document.getElementById(`admin-acc-${section}`)?.parentElement?.scrollIntoView({ behavior: "smooth", block: "start" }));
+            }}
+          />
+        )}
         <AdminAccordionGroup key={opsDefaultOpen} defaultOpen={opsDefaultOpen}>
           {overview && (
             <AdminAccordionItem
@@ -353,12 +338,12 @@ export default function AdminPage() {
             </AdminAccordionItem>
           )}
           <AdminAccordionItem
-            id="automation"
-            title="Automation schedule & concurrency"
-            subtitle="Daily run hour, parallel users, and catalog sweep behavior"
-            icon={<AlarmClock />}
+            id="sources"
+            title="Job sources health"
+            subtitle="7-day API requests, quotas, jobs found, and errors"
+            icon={<Activity />}
           >
-            <SafeSection name="Settings"><PlatformSettingsCard section="automation" onSaved={load} /></SafeSection>
+            <SafeSection name="Job sources"><SourcesCard /></SafeSection>
           </AdminAccordionItem>
           <AdminAccordionItem
             id="errors"
@@ -367,6 +352,14 @@ export default function AdminPage() {
             icon={<Bug />}
           >
             <SafeSection name="Errors"><ErrorsCard /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="reports"
+            title="Fake-hiring & scam reports"
+            subtitle="Jobs flagged by users for review"
+            icon={<Flag />}
+          >
+            <SafeSection name="Reports"><ReportsCard /></SafeSection>
           </AdminAccordionItem>
           <AdminAccordionItem
             id="posted"
@@ -385,22 +378,15 @@ export default function AdminPage() {
             <SafeSection name="Company catalog"><CatalogCard /></SafeSection>
           </AdminAccordionItem>
           <AdminAccordionItem
-            id="sources"
-            title="Job sources health"
-            subtitle="7-day API requests, quotas, jobs found, and errors"
-            icon={<Activity />}
+            id="automation"
+            title="Automation schedule & concurrency"
+            subtitle="Daily run hour, parallel users, and catalog sweep behavior"
+            icon={<AlarmClock />}
           >
-            <SafeSection name="Job sources"><SourcesCard /></SafeSection>
-          </AdminAccordionItem>
-          <AdminAccordionItem
-            id="reports"
-            title="Fake-hiring & scam reports"
-            subtitle="Jobs flagged by users for review"
-            icon={<Flag />}
-          >
-            <SafeSection name="Reports"><ReportsCard /></SafeSection>
+            <SafeSection name="Settings"><PlatformSettingsCard section="automation" onSaved={load} /></SafeSection>
           </AdminAccordionItem>
         </AdminAccordionGroup>
+        </div>
       )}
 
       {tab === "audit" && <SafeSection name="Audit log"><AuditCard /></SafeSection>}
@@ -413,32 +399,58 @@ function Stat({
   label,
   value,
   sub,
+  dark = false,
+  badgeTone = "neutral",
   onClick,
 }: {
   icon: ReactNode;
   label: string;
   value?: string | number;
   sub: string;
+  dark?: boolean;
+  badgeTone?: "up" | "neutral";
   onClick?: () => void;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="card focus-ring min-w-0 p-3.5 text-left transition hover:border-foreground/50 sm:p-5"
+      className={`focus-ring min-w-0 rounded-[22px] p-4 text-left transition sm:p-5 ${
+        dark
+          ? "bg-[#12372a] text-white hover:bg-[#164233]"
+          : "bg-[var(--surface)] text-[var(--ink)] shadow-[0_0_0_1px_var(--line)] hover:shadow-[0_0_0_1px_var(--green)]"
+      }`}
     >
       <div className="flex items-start justify-between gap-2">
-        <span className="text-xs text-muted sm:text-sm">{label}</span>
-        <span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent sm:flex [&_svg]:h-[18px] [&_svg]:w-[18px]">
+        <span className={`text-[13px] ${dark ? "text-[#a9c7b8]" : "text-[var(--grey)]"}`}>{label}</span>
+        <span
+          className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-[10px] sm:flex [&_svg]:h-4 [&_svg]:w-4 ${
+            dark ? "bg-[#1d4a39] text-[#8fe0b0]" : "bg-[var(--mint)] text-[#2a7f50]"
+          }`}
+        >
           {icon}
         </span>
       </div>
       {value === undefined ? (
         <Skeleton className="mt-3 h-8 w-16" />
       ) : (
-        <p className="mt-1.5 text-xl font-semibold tabular-nums tracking-tight break-words sm:mt-2 sm:text-2xl">{value}</p>
+        <p className="mt-2.5 text-[28px] font-light leading-none tracking-[-0.035em] break-words tabular-nums sm:text-[34px] min-[1440px]:text-[40px]">
+          {value}
+        </p>
       )}
-      <p className="mt-1 text-xs text-muted">{sub}</p>
+      {sub && (
+        <span
+          className={`mt-2.5 inline-block rounded-full px-2 py-0.5 text-[12px] font-bold ${
+            dark
+              ? "bg-[#1d4a39] text-[#8fe0b0]"
+              : badgeTone === "up"
+                ? "bg-[var(--mint)] text-[var(--gdark)]"
+                : "bg-[#eef2ef] text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]"
+          }`}
+        >
+          {sub}
+        </span>
+      )}
     </button>
   );
 }

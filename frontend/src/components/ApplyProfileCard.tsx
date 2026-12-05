@@ -8,6 +8,7 @@ import { CHROME_STORE_URL } from "@/lib/site";
 import type { ApplyProfile, ApplyProfileResponse } from "@/lib/types";
 import { swalConfirm, useToast } from "./Toast";
 import { Button, ErrorBox, Skeleton } from "./ui";
+import { Select } from "@/components/Select";
 
 /* The Apply profile: what the ApplyAlter extension fills into job application forms (Greenhouse, Lever, Ashby,
    Recruitee and most career pages), next to the resume it attaches. Free. Personal questions (gender, category,
@@ -166,11 +167,11 @@ export function ApplyProfileCard() {
               {g.keys.map((k) => (
                 <Field key={k} label={d.fields[k]?.label ?? k}>
                   {k === "relocate" ? (
-                    <select value={p.relocate} onChange={(e) => set(k, e.target.value)} className={inputCls}>
+                    <Select value={p.relocate} onChange={(e) => set(k, e.target.value)} className={inputCls}>
                       <option value="">Don&apos;t answer</option>
                       <option value="yes">Yes</option>
                       <option value="no">No</option>
-                    </select>
+                    </Select>
                   ) : (
                     <input
                       type={d.fields[k]?.kind === "number" ? "number" : d.fields[k]?.kind === "email" ? "email" : d.fields[k]?.kind === "phone" ? "tel" : "text"}

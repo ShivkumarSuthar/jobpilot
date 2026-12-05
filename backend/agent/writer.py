@@ -16,7 +16,8 @@ def build_writer_prompt(cfg: dict, resume: str) -> str:
 
 Hard rules:
 - Never invent experience, companies, job titles, employment dates, degrees or metrics. Use only facts from the resume plus any facts explicitly provided in <confirmed_additions>.
-- If the job needs a skill the candidate neither has in the resume nor confirmed in <confirmed_additions>, do not claim it; you may mention willingness to learn in the summary only when appropriate.
+- Truthful ATS phrasing IS allowed and encouraged: when the candidate already has an equivalent skill, parent technology, or related implementation in <candidate_resume>, rewrite it using the job description's exact ATS terminology (e.g. "Postgres" -> "PostgreSQL", "reusable UI components" -> "scalable UI components", "Node/Express endpoints" -> "RESTful backend APIs") while keeping the underlying fact 100% honest.
+- If the job needs a distinct tool or framework the candidate neither has in the resume nor confirmed in <confirmed_additions>, do not claim it; you may mention willingness to learn in the summary only when appropriate.
 - No cliches like "I am writing to express my interest" or "passionate team player"."""
 
 
@@ -162,7 +163,7 @@ TAILOR_AUDIT_TASK = """Audit how well the candidate's resume fits this job BEFOR
 </job>
 
 Instructions:
-1. Identify the job's target role title, required years of experience, candidate's visible years of experience, and the top concrete must_have_skills (up to 15).
+1. Identify the job's target role title, required years of experience, candidate's visible years of experience, and the top concrete must_have_skills (up to 15). Prefer crisp atomic tool/skill/practice keywords (e.g. "Next.js", "TypeScript", "TanStack Query", "CI/CD", "Accessibility") rather than full sentences so ATS matching is precise.
 2. Classify fit_tier:
    - "domain_mismatch": Candidate's background is in a different field (e.g. non-tech applying to software engineering, or unrelated stack with <30% core overlap).
    - "experience_gap": Core stack aligns reasonably, OR transferable, but candidate's visible years are meaningfully below what the job requires (e.g. ~2 yrs vs 5+ yrs) or lacks senior ownership signals.
@@ -182,23 +183,45 @@ TAILOR_TASK = """Rewrite and deeply tailor the candidate's COMPLETE resume speci
 <job>
 {job}
 </job>
-{score_hints_block}{confirmations_block}
+{audit_hints_block}{score_hints_block}{confirmations_block}
 Strict tailoring rules (every section):
 1. HEADLINE: Write a fresh target headline matching THIS job's exact title/focus + top 3-4 matching tools/skills (do NOT copy the master headline unchanged unless it already matches 100%).
-2. SUMMARY: Write 2-3 punchy, job-specific sentences addressing THIS job's top requirements, verified years/scope, and matching stack (never reuse the master summary verbatim; if career-transition/gap strategy was chosen, highlight transferable ownership + confirmed projects/learning).
-3. SKILLS: Mirror the job description's exact skill terminology and order the job's highest-priority stack FIRST. Prune or condense off-target/irrelevant skills that weaken ATS focus for THIS role. Include all user-confirmed skills.
-4. EXPERIENCE:
+2. SUMMARY: Write 2-3 crisp, job-specific sentences addressing THIS job's top requirements, verified years/scope, and matching stack (never reuse the master summary verbatim; if experience_gap/domain_mismatch applies, emphasize real ownership, production debugging, or verified projects).
+3. SKILLS (Tight ATS Focus):
+   - Mirror the job description's exact skill terminology and put the job's highest-priority stack FIRST.
+   - PRUNE off-target clutter that dilutes ATS focus for THIS role (drop unrelated niche/legacy tools not asked by this JD, e.g., drop 3D/VR/unrelated frameworks unless the JD mentions them; keep 3-5 focused groups, ~18-24 high-signal skills max). Include all matching and user-confirmed skills.
+4. EXPERIENCE (Zero Verbatim Copying in Top Roles):
    - Keep real employers, job titles, and dates truthful (NEVER invent employers, titles, or employment dates).
-   - Do NOT copy-paste bullets verbatim from <candidate_resume>: actively REORDER and REWRITE bullets in the most relevant roles so they lead with responsibilities and outcomes matching THIS job's vocabulary and domain (keeping original numbers truthful + applying user-confirmed metrics).
-   - Example of truthful reframing: "Built UI components in React" -> for a JD asking for "scalable design systems & frontend performance", rewrite as "Engineered reusable React UI components supporting scalable frontend architecture" (same real fact, JD-aligned phrasing).
-   - IMPORTANT: Weave every confirmed skill placed in Experience directly into concrete bullets of that role (never leave confirmed skills only in the Skills section).
-   - Condense old or unrelated roles (or non-tech roles during a transition) to 1-2 short transferable bullets.
+   - Actively REORDER and REWRITE bullets in the top 1-2 relevant roles using Action + JD-aligned Stack/Concept + Concrete Scope/Outcome (XYZ style). Do NOT leave top-role bullets word-for-word identical to <candidate_resume>.
+   - CRITICAL: Weave EVERY matching JD skill the candidate already knows AND every confirmed skill (`placement = experience`) directly into concrete Experience bullets — never trap key matching skills inside the Skills list alone.
+   - Use truthful ATS phrasing bridges (e.g. "Postgres" -> "PostgreSQL", "HTML5/CSS3 responsive pages" -> "semantic HTML5, CSS3, and responsive UI", "Redux/Zustand" -> "client-side state management (Zustand, Redux Toolkit)").
+   - Condense older or unrelated roles to 1-2 short transferable bullets.
 5. PROJECTS:
    - Reorder projects so the closest match to THIS job is #1.
-   - Rewrite project tech tags and bullets around THIS job's stack/requirements.
-   - Include any new or expanded project details confirmed in <confirmed_additions>.
+   - Rewrite project tech tags and bullets around THIS job's stack/requirements and weave matching or confirmed project skills into bullets.
 6. CERTIFICATIONS: Include relevant certifications and any user-confirmed certifications/courses.
-7. LENGTH & NOTES: Fit cleanly on 1-2 pages. Leave absent sections empty. Populate notes.keywords_used with JD keywords worked into bullets/projects/summary, notes.not_claimed with unconfirmed/missing JD requirements honestly omitted, and notes.changes with exact sections/bullets/projects modified."""
+7. LENGTH & NOTES: Fit cleanly on 1-2 pages. Populate notes.keywords_used with JD keywords worked into summary/bullets/projects, notes.not_claimed with unconfirmed/missing JD requirements honestly omitted, and notes.changes with exact sections/bullets rewritten."""
+
+
+def _format_audit_hints(audit: dict | None) -> str:
+    if not audit or not isinstance(audit, dict):
+        return ""
+    lines = ["\n<fit_audit_plan>"]
+    if audit.get("jd_target_title"):
+        lines.append(f"- Target Role Title: {audit['jd_target_title']}")
+    if audit.get("fit_tier"):
+        yrs = ""
+        if audit.get("candidate_years") or audit.get("jd_required_years"):
+            yrs = f" (candidate: {audit.get('candidate_years') or '?'} vs JD: {audit.get('jd_required_years') or '?'})"
+        lines.append(f"- Fit Tier: {audit['fit_tier']}{yrs}")
+    mhs = [str(x).strip() for x in (audit.get("must_have_skills") or []) if str(x).strip()]
+    if mhs:
+        lines.append(f"- JD Must-Have Skills Checklist (cover every true/confirmed one in headline/summary/bullets): {', '.join(mhs[:15])}")
+    adv = [str(x).strip() for x in (audit.get("shortlist_advice") or []) if str(x).strip()]
+    if adv:
+        lines.append(f"- Shortlist Priorities: {'; '.join(adv[:4])}")
+    lines.append("</fit_audit_plan>\n")
+    return "\n".join(lines) if len(lines) > 2 else ""
 
 
 def _format_score_hints(row) -> str:
@@ -378,28 +401,86 @@ def analyze_tailor_fit(llm, model: str, cfg: dict, resume: str, row) -> dict:
         model=model,
         system=build_writer_prompt(cfg, resume),
         user=TAILOR_AUDIT_TASK.format(job=format_job(row, max_chars)),
-        effort="low",
-        max_tokens=4500,
+        effort="medium",
+        max_tokens=12000,
         schema=TAILOR_AUDIT_SCHEMA,
     )
     return clean_tailor_audit(raw)
 
 
-def _resume_dict_text(r: dict) -> str:
+_SKILL_ALIASES: dict[str, tuple[str, ...]] = {
+    "node.js": ("nodejs", "node js"),
+    "nodejs": ("node.js", "node js"),
+    "next.js": ("nextjs", "next js"),
+    "nextjs": ("next.js", "next js"),
+    "react.js": ("reactjs", "react js", "react"),
+    "reactjs": ("react.js", "react js", "react"),
+    "react": ("react.js", "reactjs"),
+    "postgresql": ("postgres",),
+    "postgres": ("postgresql",),
+    "ci/cd": ("ci cd", "cicd", "github actions", "continuous integration"),
+    "ci/cd pipelines": ("ci/cd", "ci cd", "cicd", "github actions"),
+    "rest apis": ("restful apis", "rest api", "restful api"),
+    "restful apis": ("rest apis", "rest api", "restful api"),
+    "typescript": ("ts",),
+    "javascript": ("js", "es6"),
+    "tailwind css": ("tailwind", "tailwindcss"),
+    "tailwind": ("tailwind css", "tailwindcss"),
+    "tanstack query": ("react query",),
+    "react query": ("tanstack query",),
+    "kubernetes": ("k8s",),
+    "k8s": ("kubernetes",),
+    "accessibility": ("wcag", "a11y", "aria"),
+    "wcag": ("accessibility", "a11y", "aria"),
+    "design system": ("design systems", "component library"),
+    "design systems": ("design system", "component library"),
+}
+
+
+def _norm_match_text(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", (text or "").lower())).strip()
+
+
+def _keyword_matches(blob_low: str, blob_norm: str, kw: str) -> bool:
+    k = kw.lower().strip()
+    if not k:
+        return False
+    candidates = [k, *_SKILL_ALIASES.get(k, ())]
+    for cand in candidates:
+        if len(cand) <= 3 and cand.isalnum():
+            if re.search(rf"(?<![a-z0-9]){re.escape(cand)}(?![a-z0-9])", blob_low):
+                return True
+        elif cand in blob_low:
+            return True
+        c_norm = _norm_match_text(cand)
+        if c_norm and (
+            re.search(rf"(?<![a-z0-9]){re.escape(c_norm)}(?![a-z0-9])", blob_norm)
+            if len(c_norm) <= 3
+            else c_norm in blob_norm
+        ):
+            return True
+    return False
+
+
+def _resume_dict_text(r: dict, *, include_skills: bool = True) -> str:
     parts = [r.get("headline") or "", r.get("summary") or ""]
-    for g in r.get("skills") or []:
-        parts.append(g.get("group") or "")
-        parts.extend(g.get("items") or [])
+    if include_skills:
+        for g in r.get("skills") or []:
+            parts.append(g.get("group") or "")
+            parts.extend(g.get("items") or [])
     for e in r.get("experience") or []:
         parts.extend([e.get("title") or "", *(e.get("bullets") or [])])
     for p in r.get("projects") or []:
         parts.extend([p.get("name") or "", *(p.get("tech") or []), *(p.get("bullets") or [])])
     parts.extend(r.get("certifications") or [])
+    for o in r.get("other_sections") or []:
+        parts.append(o.get("title") or "")
+        parts.extend(o.get("items") or [])
     return "\n".join(str(x) for x in parts if x)
 
 
 def compute_jd_coverage(master_resume: str, tailored: dict, must_have_skills: list[str] | None = None, row=None) -> dict:
-    """Deterministic keyword coverage before vs after tailoring (0 AI calls)."""
+    """Deterministic keyword coverage before vs after tailoring with alias normalization (0 AI calls)."""
     keywords = [str(k).strip() for k in (must_have_skills or []) if str(k).strip()]
     if not keywords and row:
         try:
@@ -421,28 +502,97 @@ def compute_jd_coverage(master_resume: str, tailored: dict, must_have_skills: li
         ]))
     keywords = keywords[:18]
     if not keywords:
-        return {"before_pct": None, "after_pct": None, "matched": [], "missing": [], "total_keywords": 0}
+        return {
+            "before_pct": None,
+            "after_pct": None,
+            "matched": [],
+            "missing": [],
+            "already_matched": [],
+            "newly_added": [],
+            "total_keywords": 0,
+        }
 
     master_low = (master_resume or "").lower()
-    after_low = _resume_dict_text(tailored).lower()
+    master_norm = _norm_match_text(master_resume or "")
+    after_txt = _resume_dict_text(tailored)
+    after_low = after_txt.lower()
+    after_norm = _norm_match_text(after_txt)
 
-    def _has(blob: str, kw: str) -> bool:
-        k = kw.lower().strip()
-        if not k:
-            return False
-        if len(k) <= 3 and k.isalnum():
-            return bool(re.search(rf"(?<![a-z0-9]){re.escape(k)}(?![a-z0-9])", blob))
-        return k in blob
-
-    before_hits = [k for k in keywords if _has(master_low, k)]
-    after_hits = [k for k in keywords if _has(after_low, k)]
+    before_hits = [k for k in keywords if _keyword_matches(master_low, master_norm, k)]
+    after_hits = [k for k in keywords if _keyword_matches(after_low, after_norm, k)]
     after_missing = [k for k in keywords if k not in after_hits]
+    before_set = set(before_hits)
+    newly_added = [k for k in after_hits if k not in before_set]
     return {
         "before_pct": round(100 * len(before_hits) / len(keywords)),
         "after_pct": round(100 * len(after_hits) / len(keywords)),
         "matched": after_hits,
         "missing": after_missing,
+        "already_matched": before_hits,
+        "newly_added": newly_added,
         "total_keywords": len(keywords),
+    }
+
+
+def evaluate_tailor_quality(
+    master_resume: str,
+    tailored: dict,
+    *,
+    audit: dict | None = None,
+    confirmations: dict | None = None,
+    row=None,
+) -> dict:
+    """Detect verbatim bullet copying, unwoven confirmed skills, and dropped owned JD skills."""
+    master_lines = {
+        _norm_match_text(line)
+        for line in (master_resume or "").splitlines()
+        if len(_norm_match_text(line).split()) >= 5
+    }
+    all_bullets = [
+        str(b).strip()
+        for e in (tailored.get("experience") or [])
+        for b in (e.get("bullets") or [])
+        if str(b).strip()
+    ] + [
+        str(b).strip()
+        for p in (tailored.get("projects") or [])
+        for b in (p.get("bullets") or [])
+        if str(b).strip()
+    ]
+    verbatim_bullets = [b for b in all_bullets if _norm_match_text(b) in master_lines]
+    verbatim_pct = round(100 * len(verbatim_bullets) / len(all_bullets)) if all_bullets else 0
+
+    bullets_only_text = _resume_dict_text(tailored, include_skills=False)
+    bullets_low = bullets_only_text.lower()
+    bullets_norm = _norm_match_text(bullets_only_text)
+
+    unwoven_confirmed: list[str] = []
+    for item in ((confirmations or {}).get("confirmed_skills") or []):
+        if not isinstance(item, dict):
+            continue
+        sk = str(item.get("skill") or "").strip()
+        pl = str(item.get("placement") or "experience").strip()
+        if sk and pl in ("experience", "project") and not _keyword_matches(bullets_low, bullets_norm, sk):
+            unwoven_confirmed.append(sk)
+
+    must_have = (audit or {}).get("must_have_skills") if isinstance(audit, dict) else None
+    cov = compute_jd_coverage(master_resume, tailored, must_have, row)
+    already_set = set(cov.get("already_matched") or [])
+    missed_owned = [k for k in (cov.get("missing") or []) if k in already_set]
+
+    needs_polish = bool(
+        unwoven_confirmed
+        or missed_owned
+        or (len(verbatim_bullets) >= 2 and verbatim_pct >= 45)
+    )
+    return {
+        "coverage": cov,
+        "total_bullets": len(all_bullets),
+        "verbatim_bullets": verbatim_bullets[:6],
+        "verbatim_pct": verbatim_pct,
+        "unwoven_confirmed": unwoven_confirmed,
+        "missed_owned": missed_owned,
+        "needs_polish": needs_polish,
     }
 
 
@@ -465,7 +615,15 @@ Rules:
 - Summarize exact refinements made in `notes.changes`."""
 
 
-def tailor_resume(llm, model: str, cfg: dict, resume: str, row, confirmations: dict | None = None) -> dict:
+def tailor_resume(
+    llm,
+    model: str,
+    cfg: dict,
+    resume: str,
+    row,
+    confirmations: dict | None = None,
+    audit: dict | None = None,
+) -> dict:
     """A complete resume tailored to one job, as structured data (rendered and edited in the web app)."""
     max_chars = max(int(cfg["ai"]["max_description_chars"]), TAILOR_DESC_CAP)
     return llm.ask(
@@ -473,6 +631,7 @@ def tailor_resume(llm, model: str, cfg: dict, resume: str, row, confirmations: d
         system=build_writer_prompt(cfg, resume),
         user=TAILOR_TASK.format(
             job=format_job(row, max_chars),
+            audit_hints_block=_format_audit_hints(audit),
             score_hints_block=_format_score_hints(row),
             confirmations_block=_format_confirmations(confirmations),
         ),
@@ -499,6 +658,78 @@ def refine_resume(llm, model: str, cfg: dict, resume: str, current_resume: dict,
         max_tokens=16000,
         schema=RESUME_SCHEMA,
     )
+
+
+def tailor_resume_verified(
+    llm,
+    model: str,
+    cfg: dict,
+    resume: str,
+    row,
+    *,
+    audit: dict | None = None,
+    confirmations: dict | None = None,
+) -> tuple[dict, dict]:
+    """Generate a tailored resume, verify quality/coverage, and run 1 surgical polish pass if needed."""
+    raw = tailor_resume(llm, model, cfg, resume, row, confirmations=confirmations, audit=audit)
+    doc = clean_resume(raw)
+    if confirmations and confirmations.get("strategy") == "hybrid_projects_first":
+        doc["layout"] = "projects_first"
+
+    report = evaluate_tailor_quality(resume, doc, audit=audit, confirmations=confirmations, row=row)
+    report["auto_polished"] = False
+
+    if report["needs_polish"]:
+        fix_notes: list[str] = ["Surgical QA polish required on the current tailored draft:"]
+        if report["verbatim_bullets"]:
+            quoted = "; ".join(f'"{b[:110]}"' for b in report["verbatim_bullets"][:4])
+            fix_notes.append(
+                f"1. Rewrite these verbatim-cloned bullets using Action + JD stack/concept + Outcome (never copy master wording): {quoted}."
+            )
+        if report["unwoven_confirmed"]:
+            fix_notes.append(
+                "2. Weave these user-confirmed skills directly into concrete Experience or Project bullets (not just Skills): "
+                + ", ".join(report["unwoven_confirmed"])
+            )
+        if report["missed_owned"]:
+            fix_notes.append(
+                "3. Restore these candidate-owned JD skills cleanly into relevant summary/experience/project bullets: "
+                + ", ".join(report["missed_owned"])
+            )
+        fix_notes.append("4. Prune unrelated off-target skills from Skills that dilute ATS focus for this job.")
+
+        polish_updates = {
+            **(confirmations if isinstance(confirmations, dict) else {}),
+            "custom_notes": (
+                ((confirmations or {}).get("custom_notes") or "").strip() + "\n" + "\n".join(fix_notes)
+            ).strip(),
+        }
+        try:
+            polished_raw = refine_resume(llm, model, cfg, resume, doc, row, polish_updates)
+            polished = clean_resume(polished_raw)
+            if confirmations and confirmations.get("strategy") == "hybrid_projects_first":
+                polished["layout"] = "projects_first"
+            polished_report = evaluate_tailor_quality(
+                resume, polished, audit=audit, confirmations=confirmations, row=row
+            )
+            old_score = (
+                report["coverage"]["after_pct"] or 0,
+                -len(report["unwoven_confirmed"]),
+                -report["verbatim_pct"],
+            )
+            new_score = (
+                polished_report["coverage"]["after_pct"] or 0,
+                -len(polished_report["unwoven_confirmed"]),
+                -polished_report["verbatim_pct"],
+            )
+            if new_score >= old_score:
+                doc = polished
+                report = polished_report
+                report["auto_polished"] = True
+        except Exception:
+            pass
+
+    return doc, report
 
 
 def clean_resume(data) -> dict:

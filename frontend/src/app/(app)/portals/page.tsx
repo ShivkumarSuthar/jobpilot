@@ -22,6 +22,7 @@ import {
   type SearchMode,
   type WorkMode,
 } from "@/lib/portals";
+import { Select } from "@/components/Select";
 
 type PortalView = PortalTier | "auto";
 
@@ -342,7 +343,7 @@ export default function PortalsPage() {
 
           <label className="block">
             <span className="mb-1.5 block text-xs font-medium text-muted">Posted within</span>
-            <select
+            <Select
               value={freshnessDays}
               onChange={(e) => setFreshnessDays(Number(e.target.value) as FreshnessDays)}
               className={inputCls}
@@ -350,12 +351,12 @@ export default function PortalsPage() {
               <option value={7}>Last 7 days (Recommended)</option>
               <option value={1}>Last 24 hours (Daily repeat)</option>
               <option value={30}>Last 30 days (Widest)</option>
-            </select>
+            </Select>
           </label>
 
           <label className="block">
             <span className="mb-1.5 block text-xs font-medium text-muted">Work mode</span>
-            <select
+            <Select
               value={workMode}
               onChange={(e) => setWorkMode(e.target.value as WorkMode)}
               className={inputCls}
@@ -363,7 +364,7 @@ export default function PortalsPage() {
               <option value="any">Any (Office / Hybrid / Remote)</option>
               <option value="remote">Remote / WFH only</option>
               <option value="hybrid">Hybrid</option>
-            </select>
+            </Select>
           </label>
         </div>
 

@@ -35,7 +35,7 @@ export function AnnouncementBanner() {
   }
   const external = a.link.startsWith("http");
   return (
-    <div className="mb-6 flex items-start gap-3 rounded-xl border border-foreground bg-surface px-4 py-3 text-sm" role="status">
+    <div className="mb-5 flex items-start gap-3 rounded-[16px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink)]" role="status">
       <Megaphone className="mt-0.5 h-4 w-4 shrink-0" />
       <p className="flex-1">
         {a.text}{" "}

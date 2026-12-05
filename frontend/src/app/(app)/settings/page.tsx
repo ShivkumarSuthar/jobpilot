@@ -1,19 +1,21 @@
 "use client";
 
-import { AlarmClock, Check, ClipboardList, CloudUpload, FileText, Pencil, Radar, RotateCcw, Search, User, X } from "lucide-react";
+import { Check, ClipboardList, CloudUpload, FileText, Pencil, Radar, RotateCcw, Search, User, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ApplyProfileCard } from "@/components/ApplyProfileCard";
 import { FilePreview } from "@/components/FilePreview";
+import { SettingsSkeleton } from "@/components/PageSkeletons";
 import { SavedAnswersCard } from "@/components/SavedAnswersCard";
 import { ResumeCheck } from "@/components/ResumeCheck";
 import { SourcesPanel } from "@/components/SourcesPanel";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Accordion } from "@/components/Accordion";
-import { Button, ErrorBox, PageHeader, Skeleton, Tabs } from "@/components/ui";
+import { Button, ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { AppConfig } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
+import { displayName, useUser } from "@/components/Nav";
 
 type SettingsTab = "profile" | "apply" | "search";
 
@@ -24,6 +26,7 @@ const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
 ];
 
 export default function SettingsPage() {
+  const me = useUser();
   const [cfg, setCfg] = useState<AppConfig | null>(null);
   const [savedCfg, setSavedCfg] = useState<AppConfig | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -107,236 +110,406 @@ export default function SettingsPage() {
   }
 
   if (!cfg) {
-    return error ? (
-      <ErrorBox message={error} />
-    ) : (
-      <div className="space-y-6">
-        <Skeleton className="h-8 w-40" />
-        {[0, 1, 2].map((i) => <Skeleton key={i} className="h-48 !rounded-2xl" />)}
-      </div>
-    );
+    return error ? <ErrorBox message={error} /> : <SettingsSkeleton />;
   }
 
   const setSources = (patch: Partial<AppConfig["sources"]>) =>
     (Object.entries(patch) as [keyof AppConfig["sources"], unknown][]).forEach(([k, v]) => update("sources", k, v));
 
+  const scoreMin = cfg.ai?.show_min_score ?? 60;
+
   return (
-    <div className="space-y-6">
-      <PageHeader title="Settings" subtitle="Manage your resume and job preferences." />
+    <div className="space-y-5 pb-20">
+      {/* Header matching 12_App_Settings */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="m-0 truncate text-[13px] text-[var(--grey)] sm:text-[16px]">
+            {me
+              ? [displayName(me.name, me.email), me.email].filter(Boolean).join(" · ")
+              : cfg.profile.name || "Your profile"}
+          </p>
+          <h1 className="mt-0.5 text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-[var(--ink)] sm:text-[30px] lg:text-[32px] min-[1440px]:text-[36px]">Settings</h1>
+        </div>
+        {dirty && (
+          <div className="flex items-center gap-2.5">
+            <Button variant="secondary" size="sm" onClick={discard} disabled={saving}>
+              <RotateCcw className="h-3.5 w-3.5" /> Cancel
+            </Button>
+            <Button variant="primary" size="sm" onClick={save} loading={saving}>
+              <Check className="h-3.5 w-3.5" /> Save changes
+            </Button>
+          </div>
+        )}
+      </div>
+
       <ErrorBox message={error} />
 
-      <Tabs label="Settings sections" tabs={TABS} value={tab} onChange={setTab} />
-
       {!cfg.meta?.search_reviewed && (
-        <div className="rounded-2xl border border-accent/30 bg-accent-soft/60 p-4 text-sm">
+        <div className="rounded-[18px] border border-[#3fa66b]/30 bg-[var(--mint)] p-4 text-[14px] text-[var(--ink)] dark:bg-accent-soft/60">
           {cfg.meta?.from_resume ? (
             <>
               <b>Your search was filled from your resume</b> (role, skills and experience). Check it under{" "}
               <button type="button" onClick={() => setTab("search")} className="font-semibold underline">
                 Job Search
               </button>
-              , add your cities, and press <b>Save</b>.
+              , add your cities, and press <b>Save changes</b>.
             </>
           ) : (
             <>
-              <b>These are starter settings.</b> Upload your resume below to auto-fill your role and skills, or adjust them
-              under{" "}
+              <b>These are starter settings.</b> Upload your resume under Profile &amp; Resume to auto-fill your role and skills, or adjust them under{" "}
               <button type="button" onClick={() => setTab("search")} className="font-semibold underline">
                 Job Search
               </button>{" "}
-              and press <b>Save</b>.
+              and press <b>Save changes</b>.
             </>
           )}
         </div>
       )}
 
-      {tab === "profile" && (
-        <div className="space-y-6">
-          <SafeSection name="Resume">
-            <ResumeCard
-              refreshKey={resumeVersion}
-              onUploaded={(personalized) => {
-                setResumeVersion((n) => n + 1);
-                if (personalized) {
-                  api.config().then(setCfg).catch(() => {});
-                  toast(`Search set from your resume: ${personalized.keywords.join(", ")}. Review under Job Search and save.`);
-                }
-              }}
-            />
-          </SafeSection>
-          <ResumeCheck refreshKey={resumeVersion} onResumeUpdated={() => setResumeVersion((n) => n + 1)} />
-
-          <Section defaultOpen icon={<User />} title="Profile" desc="Used by the AI to judge fit and write in your voice.">
-            <Grid>
-              <Field label="Full name">
-                <TextInput value={cfg.profile.name} onChange={(v) => update("profile", "name", v)} />
-              </Field>
-              <Field label="Experience" hint="years">
-                <TextInput
-                  type="number"
-                  value={cfg.profile.experience_years ?? ""}
-                  placeholder="Not set (AI reads it from your resume)"
-                  onChange={(v) => update("profile", "experience_years", v === "" ? null : Number(v))}
-                />
-              </Field>
-              <Field label="Minimum salary" hint="LPA">
-                <TextInput
-                  type="number"
-                  value={cfg.profile.min_salary_lpa ?? ""}
-                  placeholder="Not set"
-                  onChange={(v) => update("profile", "min_salary_lpa", v === "" ? null : Number(v))}
-                />
-              </Field>
-              <Field label="Notes for the AI">
-                <TextInput value={cfg.profile.notes ?? ""} onChange={(v) => update("profile", "notes", v)} placeholder="e.g. open to relocation" />
-              </Field>
-            </Grid>
-            <div className="mt-6 border-t border-border pt-5">
-              <p className="text-sm font-semibold">For referrals</p>
-              <p className="mb-4 text-sm text-muted">
-                On each job, ApplyAlter looks for alumni from your college and ex-colleagues who work there now.
-              </p>
-              <Grid>
-                <Field label="Your colleges">
-                  <TagInput
-                    value={cfg.profile.colleges ?? []}
-                    onChange={(v) => update("profile", "colleges", v.slice(0, 5))}
-                    placeholder="e.g. IIT Delhi"
-                  />
-                  <SuggestColleges
-                    current={cfg.profile.colleges ?? []}
-                    onAdd={(names) => update("profile", "colleges", [...(cfg.profile.colleges ?? []), ...names].slice(0, 5))}
-                  />
-                </Field>
-                <Field label="Past companies">
-                  <TagInput
-                    value={cfg.profile.past_companies ?? []}
-                    onChange={(v) => update("profile", "past_companies", v.slice(0, 5))}
-                    placeholder="e.g. Infosys"
-                  />
-                </Field>
-              </Grid>
-            </div>
-          </Section>
-        </div>
-      )}
-
-      {tab === "search" && (
-        <div className="space-y-6">
-          {cfg.search.keywords.length === 0 && cfg.search.skills.length === 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-border bg-surface p-4 sm:p-5">
-              <div className="min-w-0">
-                <p className="text-sm font-semibold">Your search is empty</p>
-                <p className="mt-0.5 text-sm text-muted">
-                  Upload your resume and ApplyAlter fills your role, skills and experience from it. Or type them below.
-                </p>
-              </div>
+      {/* 12-col Bento matching 12_App_Settings */}
+      <div className="grid grid-cols-12 gap-[14px]">
+        {/* Left s3 navigation card */}
+        <nav
+          aria-label="Settings sections"
+          className="col-span-12 flex gap-1.5 self-start overflow-x-auto rounded-[20px] bg-[var(--surface)] p-1.5 shadow-[0_0_0_1px_var(--line)] sm:rounded-[22px] sm:p-2 lg:sticky lg:top-0 lg:col-span-3 lg:block lg:p-5"
+        >
+          {TABS.map((t) => {
+            const active = tab === t.id;
+            return (
               <button
+                key={t.id}
                 type="button"
-                onClick={() => setTab("profile")}
-                className="focus-ring btn-press btn-press-fill inline-flex h-10 items-center rounded-xl px-4 text-sm font-bold"
+                onClick={() => setTab(t.id)}
+                className={`focus-ring block w-auto shrink-0 rounded-[12px] px-3 py-2 text-left text-[14px] whitespace-nowrap sm:py-2.5 sm:text-[15px] transition lg:w-full ${
+                  active
+                    ? "bg-[var(--mint)] font-bold text-[var(--deep)] dark:bg-accent-soft dark:text-accent"
+                    : "text-[#3f4c46] hover:bg-[var(--panel)] dark:text-[var(--grey)]"
+                }`}
               >
-                Upload resume
+                {t.label}
               </button>
-            </div>
-          )}
-          <Section defaultOpen icon={<Search />} title="What to search" desc="Roles, cities and filters for your daily search">
-            <div className="space-y-5">
-              <Field label="Search keywords">
-                <TagInput value={cfg.search.keywords} onChange={(v) => update("search", "keywords", v)} placeholder="e.g. frontend developer" />
-              </Field>
-              <Field label="Your skills" hint="jobs mentioning more of these rank higher">
-                <TagInput value={cfg.search.skills} onChange={(v) => update("search", "skills", v)} placeholder="e.g. react, sql, excel" />
-              </Field>
-              <Field label="Cities">
-                <TagInput value={cfg.search.locations} onChange={(v) => update("search", "locations", v)} placeholder="e.g. Jaipur (empty = anywhere)" />
-              </Field>
-              <Grid>
-                <Field label="Title must include one of" hint="leave empty to use your keywords">
-                  <TagInput value={cfg.search.title_must_include} onChange={(v) => update("search", "title_must_include", v)} placeholder="e.g. developer, analyst" />
-                </Field>
-                <Field label="Skip titles containing">
-                  <TagInput value={cfg.search.title_exclude} onChange={(v) => update("search", "title_exclude", v)} tone="bad" />
-                </Field>
-              </Grid>
-              <Grid>
-                <Field label="Only jobs posted in the last" hint="days">
-                  <TextInput type="number" value={cfg.search.max_job_age_days} onChange={(v) => update("search", "max_job_age_days", Number(v))} />
-                </Field>
-                <div className="flex flex-col justify-end gap-3 pb-2">
-                  <Switch label="Include remote jobs" checked={cfg.search.remote_ok} onChange={(v) => update("search", "remote_ok", v)} />
-                  <Switch
-                    label="Hide jobs above my experience"
-                    checked={cfg.search.seniority_filter ?? true}
-                    onChange={(v) => update("search", "seniority_filter", v)}
-                  />
-                </div>
-              </Grid>
-              {(cfg.search.seniority_filter ?? true) && cfg.profile.experience_years == null && (
-                <p className="text-xs text-amber-700 dark:text-amber-400">
-                  Add your years of experience under Profile &amp; Resume so Senior and Staff roles can be filtered accurately.
-                </p>
-              )}
-            </div>
-          </Section>
+            );
+          })}
+          <Link
+            href="/account#coins"
+            className="focus-ring block w-auto shrink-0 rounded-[12px] px-3 py-2 text-[14px] whitespace-nowrap sm:py-2.5 sm:text-[15px] text-[#3f4c46] transition hover:bg-[var(--panel)] lg:w-full dark:text-[var(--grey)]"
+          >
+            Coins &amp; billing
+          </Link>
+          <Link
+            href="/account"
+            className="focus-ring block w-auto shrink-0 rounded-[12px] px-3 py-2 text-[14px] whitespace-nowrap sm:py-2.5 sm:text-[15px] text-[#3f4c46] transition hover:bg-[var(--panel)] lg:w-full dark:text-[var(--grey)]"
+          >
+            Account &amp; data
+          </Link>
+        </nav>
 
-          <Section defaultOpen icon={<AlarmClock />} title="Daily search" desc="Your agent searches automatically every morning.">
-            <div className="space-y-4">
-              <Switch
-                label="Search for new jobs every morning"
-                checked={cfg.schedule?.daily_run ?? true}
-                onChange={(v) => setSchedule("daily_run", v)}
-              />
-              <Switch
-                label="Email me when it finds good new matches"
-                checked={cfg.schedule?.email_digest ?? true}
-                onChange={(v) => setSchedule("email_digest", v)}
-              />
-              <p className="text-xs text-muted">Accounts not opened for 14 days are paused automatically until you log in again.</p>
-            </div>
-          </Section>
-
-          <div>
-            <Section
-              id="sources"
-              icon={<Radar />}
-              title="Where your jobs come from"
-              desc="Every site ApplyAlter searches for you, with a link to each, and the sites it can't search. Open a group to see more."
-            >
-              <SafeSection name="Job sources">
-                <SourcesPanel
-                  cfg={cfg}
-                  set={setSources}
-                  tagInput={(value, onChange, placeholder) => (
-                    <TagInput value={value} onChange={onChange} placeholder={placeholder} />
-                  )}
+        {/* Right s9 main column */}
+        <div className="col-span-12 flex flex-col gap-[14px] lg:col-span-9">
+          {tab === "profile" && (
+            <div className="space-y-[14px]">
+              <SafeSection name="Resume">
+                <ResumeCard
+                  refreshKey={resumeVersion}
+                  onUploaded={(personalized) => {
+                    setResumeVersion((n) => n + 1);
+                    if (personalized) {
+                      api.config().then(setCfg).catch(() => {});
+                      toast(`Search set from your resume: ${personalized.keywords.join(", ")}. Review under Job Search and save.`);
+                    }
+                  }}
                 />
               </SafeSection>
-            </Section>
-          </div>
-        </div>
-      )}
+              <ResumeCheck refreshKey={resumeVersion} onResumeUpdated={() => setResumeVersion((n) => n + 1)} />
 
-      {tab === "apply" && (
-        <div className="space-y-6">
-          <SafeSection name="Apply profile">
-            <ApplyProfileCard />
-          </SafeSection>
-          <SafeSection name="Saved answers">
-            <SavedAnswersCard />
-          </SafeSection>
+              <Section defaultOpen icon={<User />} title="Profile" desc="Used by the AI to judge fit and write in your voice.">
+                <Grid>
+                  <Field label="Full name">
+                    <TextInput value={cfg.profile.name} onChange={(v) => update("profile", "name", v)} />
+                  </Field>
+                  <Field label="Experience" hint="years">
+                    <TextInput
+                      type="number"
+                      value={cfg.profile.experience_years ?? ""}
+                      placeholder="Not set (AI reads it from your resume)"
+                      onChange={(v) => update("profile", "experience_years", v === "" ? null : Number(v))}
+                    />
+                  </Field>
+                  <Field label="Minimum salary" hint="LPA">
+                    <TextInput
+                      type="number"
+                      value={cfg.profile.min_salary_lpa ?? ""}
+                      placeholder="Not set"
+                      onChange={(v) => update("profile", "min_salary_lpa", v === "" ? null : Number(v))}
+                    />
+                  </Field>
+                  <Field label="Notes for the AI">
+                    <TextInput value={cfg.profile.notes ?? ""} onChange={(v) => update("profile", "notes", v)} placeholder="e.g. open to relocation" />
+                  </Field>
+                </Grid>
+                <div className="mt-6 border-t border-[var(--line)] pt-5">
+                  <p className="text-[14px] font-semibold">For referrals</p>
+                  <p className="mb-4 text-[13px] text-[var(--grey)]">
+                    On each job, ApplyAlter looks for alumni from your college and ex-colleagues who work there now.
+                  </p>
+                  <Grid>
+                    <Field label="Your colleges">
+                      <TagInput
+                        value={cfg.profile.colleges ?? []}
+                        onChange={(v) => update("profile", "colleges", v.slice(0, 5))}
+                        placeholder="e.g. IIT Delhi"
+                      />
+                      <SuggestColleges
+                        current={cfg.profile.colleges ?? []}
+                        onAdd={(names) => update("profile", "colleges", [...(cfg.profile.colleges ?? []), ...names].slice(0, 5))}
+                      />
+                    </Field>
+                    <Field label="Past companies">
+                      <TagInput
+                        value={cfg.profile.past_companies ?? []}
+                        onChange={(v) => update("profile", "past_companies", v.slice(0, 5))}
+                        placeholder="e.g. Infosys"
+                      />
+                    </Field>
+                  </Grid>
+                </div>
+              </Section>
+            </div>
+          )}
+
+          {tab === "search" && (
+            <div className="space-y-[14px]">
+              {cfg.search.keywords.length === 0 && cfg.search.skills.length === 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[22px] border border-dashed border-[var(--line)] bg-[var(--surface)] p-5">
+                  <div className="min-w-0">
+                    <p className="text-[15px] font-semibold text-[var(--ink)]">Your search is empty</p>
+                    <p className="mt-0.5 text-[13px] text-[var(--grey)]">
+                      Upload your resume and ApplyAlter fills your role, skills and experience from it. Or type them below.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab("profile")}
+                    className="focus-ring btn-press btn-press-fill inline-flex min-h-[40px] items-center rounded-[12px] px-4 text-[14px] font-bold"
+                  >
+                    Upload resume
+                  </button>
+                </div>
+              )}
+
+              {/* Card 1: What you're looking for — exact 12_App_Settings */}
+              <section className="rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:rounded-[22px] sm:p-5">
+                <h2 className="m-0 text-[15px] font-semibold text-[var(--ink)] sm:text-[17px] lg:text-[16px] min-[1440px]:text-[17px]">What you&apos;re looking for</h2>
+                <p className="mt-1 text-[13px] text-[var(--grey)]">Your daily search and match scores use these.</p>
+                <div className="mt-1 grid gap-x-4 sm:grid-cols-2">
+                  <div className="mt-3.5 flex flex-col gap-1.5">
+                    <label className="text-[14px] font-semibold text-[var(--ink)]">Roles &amp; search keywords</label>
+                    <TagInput value={cfg.search.keywords} onChange={(v) => update("search", "keywords", v)} placeholder="e.g. Frontend Engineer, React Developer" />
+                  </div>
+                  <div className="mt-3.5 flex flex-col gap-1.5">
+                    <label className="text-[14px] font-semibold text-[var(--ink)]">Cities</label>
+                    <TagInput value={cfg.search.locations} onChange={(v) => update("search", "locations", v)} placeholder="e.g. Bengaluru, Pune, Remote" />
+                  </div>
+                  <div className="mt-3.5 flex flex-col gap-1.5">
+                    <label className="text-[14px] font-semibold text-[var(--ink)]">Experience (years)</label>
+                    <input
+                      type="number"
+                      value={cfg.profile.experience_years ?? ""}
+                      placeholder="e.g. 4"
+                      onChange={(e) => update("profile", "experience_years", e.target.value === "" ? null : Number(e.target.value))}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div className="mt-3.5 flex flex-col gap-1.5">
+                    <label className="text-[14px] font-semibold text-[var(--ink)]">Minimum salary (LPA)</label>
+                    <input
+                      type="number"
+                      value={cfg.profile.min_salary_lpa ?? ""}
+                      placeholder="e.g. 26"
+                      onChange={(e) => update("profile", "min_salary_lpa", e.target.value === "" ? null : Number(e.target.value))}
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-4 grid gap-x-4 sm:grid-cols-2">
+                  <div className="mt-2 flex flex-col gap-1.5 sm:col-span-2">
+                    <label className="text-[14px] font-semibold text-[var(--ink)]">
+                      Your skills <span className="font-normal text-[var(--grey)]">(jobs mentioning more rank higher)</span>
+                    </label>
+                    <TagInput value={cfg.search.skills} onChange={(v) => update("search", "skills", v)} placeholder="e.g. react, typescript, nextjs" />
+                  </div>
+                  <div className="mt-3.5 flex flex-col gap-1.5">
+                    <label className="text-[14px] font-semibold text-[var(--ink)]">Title must include one of</label>
+                    <TagInput value={cfg.search.title_must_include} onChange={(v) => update("search", "title_must_include", v)} placeholder="Leave empty to use roles" />
+                  </div>
+                  <div className="mt-3.5 flex flex-col gap-1.5">
+                    <label className="text-[14px] font-semibold text-[var(--ink)]">Skip titles containing</label>
+                    <TagInput value={cfg.search.title_exclude} onChange={(v) => update("search", "title_exclude", v)} tone="bad" />
+                  </div>
+                </div>
+
+                {/* Custom Soft Finance range bar */}
+                <div className="mt-5">
+                  <div className="flex items-baseline justify-between gap-2.5">
+                    <label htmlFor="min-match-range" className="text-[14px] font-semibold text-[var(--ink)]">
+                      Show jobs above this match
+                    </label>
+                    <span className="text-[22px] font-light tracking-[-0.03em] text-[var(--gdark)] tabular-nums">{scoreMin}</span>
+                  </div>
+                  <div className="relative mt-3.5 h-2 rounded-[6px] bg-[#e3ebe6] dark:bg-[var(--surface-2)]">
+                    <div className="absolute inset-y-0 left-0 rounded-[6px] bg-[#3fa66b]" style={{ width: `${scoreMin}%` }} />
+                    <div
+                      className="pointer-events-none absolute top-[-7px] h-[22px] w-[22px] -ml-[11px] rounded-full bg-white shadow-[0_0_0_2px_#3fa66b]"
+                      style={{ left: `${scoreMin}%` }}
+                    />
+                    <input
+                      id="min-match-range"
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={scoreMin}
+                      onChange={(e) => update("ai", "show_min_score", Number(e.target.value))}
+                      className="absolute inset-0 h-6 -top-2 w-full cursor-pointer opacity-0"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* Card 2: Daily search — exact 12_App_Settings */}
+              <section className="rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:rounded-[22px] sm:p-5">
+                <h2 className="m-0 text-[15px] font-semibold text-[var(--ink)] sm:text-[17px] lg:text-[16px] min-[1440px]:text-[17px]">Daily search</h2>
+                <div className="mt-2">
+                  <div className="flex items-center justify-between gap-4 py-3.5">
+                    <div>
+                      <b className="block text-[15px] font-semibold text-[var(--ink)]">Run every morning</b>
+                      <div className="text-[13px] text-[var(--grey)]">Fresh jobs ready when you wake up</div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="rounded-full border-[1.5px] border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-[13px] font-semibold text-[var(--deep)]">
+                        7:00 AM
+                      </span>
+                      <ToggleSwitch
+                        label="Run every morning"
+                        checked={cfg.schedule?.daily_run ?? true}
+                        onChange={(v) => setSchedule("daily_run", v)}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 border-t border-[var(--line)] py-3.5">
+                    <div>
+                      <b className="block text-[15px] font-semibold text-[var(--ink)]">Include remote jobs</b>
+                      <div className="text-[13px] text-[var(--grey)]">Remote listings matching your stack alongside city matches</div>
+                    </div>
+                    <ToggleSwitch
+                      label="Include remote jobs"
+                      checked={cfg.search.remote_ok}
+                      onChange={(v) => update("search", "remote_ok", v)}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-4 border-t border-[var(--line)] py-3.5">
+                    <div>
+                      <b className="block text-[15px] font-semibold text-[var(--ink)]">Hide jobs above my experience</b>
+                      <div className="text-[13px] text-[var(--grey)]">
+                        Filters out senior/staff roles above your years{(cfg.search.seniority_filter ?? true) && cfg.profile.experience_years == null ? " (add years above for accuracy)" : ""}
+                      </div>
+                    </div>
+                    <ToggleSwitch
+                      label="Hide jobs above my experience"
+                      checked={cfg.search.seniority_filter ?? true}
+                      onChange={(v) => update("search", "seniority_filter", v)}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-4 border-t border-[var(--line)] py-3.5">
+                    <div>
+                      <b className="block text-[15px] font-semibold text-[var(--ink)]">Only recent job posts (days)</b>
+                      <div className="text-[13px] text-[var(--grey)]">Skip stale listings older than this many days</div>
+                    </div>
+                    <input
+                      type="number"
+                      min={1}
+                      max={90}
+                      value={cfg.search.max_job_age_days}
+                      onChange={(e) => update("search", "max_job_age_days", Number(e.target.value))}
+                      className="focus-ring h-10 w-24 rounded-[12px] border-[1.5px] border-[#d6e2db] bg-[var(--surface)] px-3 text-center text-[15px] tabular-nums"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* Card 3: Notifications — exact 12_App_Settings */}
+              <section className="rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:rounded-[22px] sm:p-5">
+                <h2 className="m-0 text-[15px] font-semibold text-[var(--ink)] sm:text-[17px] lg:text-[16px] min-[1440px]:text-[17px]">Notifications</h2>
+                <div className="mt-2">
+                  <div className="flex items-center justify-between gap-4 py-3.5">
+                    <div>
+                      <b className="block text-[15px] font-semibold text-[var(--ink)]">Morning shortlist email</b>
+                      <div className="text-[13px] text-[var(--grey)]">When ApplyAlter finds strong new matches for you</div>
+                    </div>
+                    <ToggleSwitch
+                      label="Morning shortlist email"
+                      checked={cfg.schedule?.email_digest ?? true}
+                      onChange={(v) => setSchedule("email_digest", v)}
+                    />
+                  </div>
+                  <p className="border-t border-[var(--line)] pt-3 text-[12px] text-[var(--grey)]">
+                    Accounts not opened for 14 days are paused automatically until you log in again.
+                  </p>
+                </div>
+              </section>
+
+              {/* Job sources */}
+              <Section
+                id="sources"
+                icon={<Radar />}
+                title="Where your jobs come from"
+                desc="Every site ApplyAlter searches for you, with a link to each, and the sites it can't search. Open to configure."
+              >
+                <SafeSection name="Job sources">
+                  <SourcesPanel
+                    cfg={cfg}
+                    set={setSources}
+                    tagInput={(value, onChange, placeholder) => (
+                      <TagInput value={value} onChange={onChange} placeholder={placeholder} />
+                    )}
+                  />
+                </SafeSection>
+              </Section>
+
+              {/* Bottom right actions */}
+              <div className="flex justify-end gap-2.5 pt-1">
+                <Button variant="secondary" onClick={discard} disabled={!dirty || saving}>
+                  Cancel
+                </Button>
+                <Button variant="primary" onClick={save} loading={saving} disabled={!dirty}>
+                  Save changes
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {tab === "apply" && (
+            <div className="space-y-[14px]">
+              <SafeSection name="Apply profile">
+                <ApplyProfileCard />
+              </SafeSection>
+              <SafeSection name="Saved answers">
+                <SavedAnswersCard />
+              </SafeSection>
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       {/* sticky save bar */}
       <div
-        className={`fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 transition-all lg:right-8 lg:bottom-6 lg:left-[calc(16rem+2rem)] ${dirty ? "translate-y-0 opacity-100" : "pointer-events-none invisible translate-y-4 opacity-0"}`}
+        className={`fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 transition-all lg:right-8 lg:bottom-6 lg:left-[calc(6rem+2rem)] ${dirty ? "translate-y-0 opacity-100" : "pointer-events-none invisible translate-y-4 opacity-0"}`}
       >
-        <div className="card mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 px-5 py-3" style={{ boxShadow: "var(--shadow-lg)" }}>
-          <span className="text-sm text-muted">You have unsaved changes</span>
+        <div className="mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-[22px] bg-[var(--surface)] px-5 py-3 shadow-[0_12px_36px_rgba(18,55,42,0.16),0_0_0_1px_var(--line)]">
+          <span className="text-[14px] text-[var(--grey)]">You have unsaved changes</span>
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={discard} disabled={saving}>
-              <RotateCcw className="h-3.5 w-3.5" /> Discard
+            <Button variant="secondary" size="sm" onClick={discard} disabled={saving}>
+              <RotateCcw className="h-3.5 w-3.5" /> Cancel
             </Button>
             <Button variant="primary" onClick={save} loading={saving}>
               <Check className="h-4 w-4" /> Save changes
@@ -588,7 +761,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 }
 
 const inputCls =
-  "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3.5 text-sm transition placeholder:text-muted/70 focus:border-accent";
+  "focus-ring h-11 w-full rounded-[12px] border-[1.5px] border-[#d6e2db] bg-[var(--surface)] px-[13px] text-[15px] text-[var(--ink)] transition placeholder:text-[var(--grey)]/70 focus:border-[#3fa66b] dark:border-border";
 
 function TextInput({
   value,
@@ -666,15 +839,24 @@ function TagInput({
   );
 }
 
-function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+function ToggleSwitch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className="flex cursor-pointer items-center gap-3 text-sm">
-      <span className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${checked ? "gradient-accent" : "bg-border"}`}>
-        <span className={`inline-block h-5 w-5 rounded-full bg-surface shadow transition ${checked ? "translate-x-[22px]" : "translate-x-0.5"}`} />
-      </span>
-      <input type="checkbox" className="sr-only" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      {label}
-    </label>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`focus-ring relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors ${
+        checked ? "bg-[#3fa66b]" : "bg-[#d6e2db] dark:bg-[var(--border)]"
+      }`}
+    >
+      <span
+        className={`absolute top-[3px] h-5 w-5 rounded-full bg-white shadow transition-all ${
+          checked ? "left-[21px]" : "left-[3px]"
+        }`}
+      />
+    </button>
   );
 }
 

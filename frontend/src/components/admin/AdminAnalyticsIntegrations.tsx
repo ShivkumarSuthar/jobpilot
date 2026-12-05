@@ -14,6 +14,7 @@ import { useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { Ga4ReportResult, SearchConsoleStatusResult, SeoGlobalConfig } from "@/lib/types";
+import { Select } from "@/components/Select";
 
 const INPUT =
   "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
@@ -178,7 +179,7 @@ export function AdminAnalyticsIntegrations({
           icon={<BarChart3 className="h-4 w-4" />}
           aside={
             <div className="flex items-center gap-2">
-              <select
+              <Select
                 aria-label="Reporting Range"
                 className="focus-ring rounded-xl border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground"
                 value={ga4Days}
@@ -189,7 +190,7 @@ export function AdminAnalyticsIntegrations({
                 <option value={14}>Last 14 days</option>
                 <option value={30}>Last 30 days</option>
                 <option value={90}>Last 90 days</option>
-              </select>
+              </Select>
               <Button size="sm" variant="secondary" onClick={() => loadGa4(ga4Days)} loading={loadingGa4}>
                 <RefreshCw className="h-3.5 w-3.5" /> Refresh
               </Button>

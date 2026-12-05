@@ -33,6 +33,7 @@ import ReactMarkdown from "react-markdown";
 import { RESUME_TEMPLATES, ResumeAddControls, ResumeDocument, ScaledA4Preview, type ResumeTemplate } from "@/components/ResumeDocument";
 import { useToast } from "@/components/Toast";
 import { InterviewPrep } from "@/components/InterviewPrep";
+import { JobDetailSkeleton } from "@/components/PageSkeletons";
 import { hiringEmails, RecruiterCard } from "@/components/RecruiterCard";
 import { TRUST, TrustBadge, TrustPanel } from "@/components/Trust";
 import {
@@ -69,6 +70,7 @@ import { ExpandableText } from "@/components/ExpandableText";
 import { useUser } from "@/components/Nav";
 import { SafeSection } from "@/components/SafeSection";
 import { TailorReviewDiffPanel } from "@/components/TailorReviewDiffPanel";
+import { Select } from "@/components/Select";
 
 type DocKind = "resume" | "cover" | "email";
 type Tab = DocKind | "kit" | "overview" | "interview";
@@ -397,111 +399,196 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   }
 
   if (!job) {
-    return error ? <ErrorBox message={error} /> : <DetailSkeleton />;
+    return error ? <ErrorBox message={error} /> : <JobDetailSkeleton />;
   }
 
   const posted = job.posted ? new Date(job.posted) : null;
+  const totalSkills = job.matching.length + job.missing.length;
 
   return (
-    <div className="space-y-6">
-      <Link href="/jobs" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground">
-        <ArrowLeft className="h-4 w-4" /> Back to jobs
-      </Link>
+    <div className="space-y-5">
+      {/* Breadcrumb (.crumb) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 text-[14px] text-[var(--muted)]">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Link
+            href="/jobs"
+            aria-label="Back to jobs"
+            className="focus-ring flex h-[34px] w-[34px] items-center justify-center rounded-[10px] border-[1.5px] border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--mint)]"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          </Link>
+          <Link href="/jobs" className="font-semibold text-[var(--foreground)] hover:underline">
+            Jobs
+          </Link>
+          <span aria-hidden="true">/</span>
+          <span className="truncate">{job.title}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <StatusSelect status={job.status} onChange={changeStatus} />
+        </div>
+      </div>
 
-      {/* header */}
-      <Card>
-        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between xl:gap-6">
-          <div className="min-w-0 flex-1 space-y-3">
-            <div className="flex items-start gap-3.5 sm:gap-4">
-              <span className="shrink-0 sm:hidden">
-                <CompanyAvatar name={job.company} size={46} />
-              </span>
-              <span className="hidden shrink-0 sm:block">
-                <CompanyAvatar name={job.company} size={56} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <h1 className="text-lg leading-snug font-semibold tracking-tight sm:text-2xl">{job.title}</h1>
-                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted sm:text-[15px]">
-                  <span className="font-medium text-foreground/85">{job.company}</span>
-                  <span aria-hidden className="text-muted/50">·</span>
-                  <span className="inline-flex items-center gap-1">
-                    <MapPin className="h-3.5 w-3.5 shrink-0" />
-                    {job.location || "Location n/a"}
-                  </span>
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted sm:text-sm">
-              {job.salary && <Meta icon={<Wallet />}>{job.salary}</Meta>}
-              {posted && !isNaN(posted.getTime()) && <Meta icon={<Calendar />}>Posted {posted.toLocaleDateString()}</Meta>}
-              <Meta icon={<Globe />}>{job.source === "manual"
+      {/* Top Hero Bento: s8 Mint Hero + s4 Dark Match Card */}
+      <div className="grid grid-cols-1 gap-[14px] lg:grid-cols-12">
+        <div
+          className="rounded-[22px] border border-[var(--line)] p-5 sm:p-6 lg:col-span-8"
+          style={{ background: "linear-gradient(140deg, var(--mint) 0%, var(--surface) 65%)" }}
+        >
+          <div className="flex items-center gap-4">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[var(--mint)] text-[17px] font-bold text-[var(--foreground)] sm:h-14 sm:w-14 sm:rounded-[16px] sm:text-[20px]">
+              {(job.company || "?").trim().charAt(0).toUpperCase()}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[12.5px] text-[var(--muted)] sm:text-[14px]">
+                {job.company} ·{" "}
+                {job.source === "manual"
                   ? "Added by you"
                   : job.source === "curated"
-                    ? "Posted by the ApplyAlter team"
+                    ? "ApplyAlter curated"
                     : job.source === "alert"
-                      ? "From your job-alert email"
-                      : `via ${job.source}`}</Meta>
-              <TrustBadge job={job} full />
+                      ? "Job alert"
+                      : job.source}
+              </p>
+              <h1 className="mt-0.5 text-[22px] leading-[1.15] font-semibold tracking-[-0.03em] sm:text-[32px]">
+                {job.title}
+              </h1>
             </div>
           </div>
 
-          <div className="flex w-full shrink-0 items-center gap-2 xl:w-auto">
-            <StatusSelect status={job.status} onChange={changeStatus} />
+          <div className="mt-4 flex flex-wrap items-center gap-1.5">
+            {job.location && (
+              <span className="rounded-[6px] bg-[var(--mint)] px-2 py-0.5 text-[13px] font-semibold text-[var(--foreground)]">
+                {job.location}
+              </span>
+            )}
+            {job.salary && (
+              <span className="rounded-[6px] bg-[var(--mint)] px-2 py-0.5 text-[13px] font-semibold text-[var(--foreground)]">
+                {job.salary}
+              </span>
+            )}
+            {posted && !isNaN(posted.getTime()) && (
+              <span className="rounded-[6px] bg-[var(--mint)] px-2 py-0.5 text-[13px] font-semibold text-[var(--foreground)]">
+                Posted {posted.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+              </span>
+            )}
+            <TrustBadge job={job} full />
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center gap-2.5">
             <a
               href={job.url}
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => setApplyClicked(true)}
-              className={buttonClass("primary", "md", "flex-1 sm:flex-none")}
+              className={`${buttonClass("primary", "md")} w-full justify-center sm:w-auto`}
             >
-              Apply on site <ArrowUpRight className="h-4 w-4" />
+              {job.tailored_resume ? "Apply with tailored resume" : "Apply on site"}{" "}
+              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
             </a>
-          </div>
-        </div>
-        {applyClicked && !["applied", "interview", "offer", "rejected"].includes(job.status) && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-info-soft px-4 py-2.5 text-sm">
-            <span className="text-info">Did you send the application?</span>
-            <span className="flex items-center gap-3">
-              <button type="button" onClick={() => setApplyClicked(false)} className="text-[13px] font-medium text-muted hover:text-foreground">
-                Not yet
-              </button>
-              <Button size="sm" variant="primary" onClick={() => (changeStatus("applied"), setApplyClicked(false))}>
-                <CheckCircle2 className="h-3.5 w-3.5" /> Mark as applied
+            {job.status !== "shortlisted" && (
+              <Button variant="secondary" size="md" className="flex-1 justify-center sm:flex-none" onClick={() => changeStatus("shortlisted")}>
+                Save
               </Button>
-            </span>
+            )}
+            {job.status !== "skipped" && (
+              <Button variant="secondary" size="md" className="flex-1 justify-center sm:flex-none" onClick={() => changeStatus("skipped")}>
+                Not for me
+              </Button>
+            )}
           </div>
-        )}
-        <SafeSection name="Still open check"><StillOpen job={job} /></SafeSection>
-        {(job.trust?.level === "scam" || job.trust?.level === "ghost") && (
-          <div
-            className={`mt-5 flex items-start gap-3 rounded-xl px-4 py-3 text-sm ${
-              job.trust.level === "scam" ? "bg-danger-soft text-danger ring-1 ring-danger/25" : "bg-warning-soft text-warning ring-1 ring-warning/25"
-            }`}
-          >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <div>
-              <b>{TRUST[job.trust.level].label}:</b> {job.trust.reasons.filter((r) => r.kind === job.trust.level).map((r) => r.text).join("; ")}.{" "}
-              {TRUST[job.trust.level].hint}
+
+          {applyClicked && !["applied", "interview", "offer", "rejected"].includes(job.status) && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-[var(--surface)] px-4 py-2.5 text-sm shadow-[0_0_0_1px_var(--line)]">
+              <span className="font-medium text-[var(--foreground)]">Did you send the application?</span>
+              <span className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setApplyClicked(false)}
+                  className="text-[13px] font-medium text-[var(--muted)] hover:text-[var(--foreground)]"
+                >
+                  Not yet
+                </button>
+                <Button size="sm" variant="primary" onClick={() => (changeStatus("applied"), setApplyClicked(false))}>
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Mark as applied
+                </Button>
+              </span>
             </div>
+          )}
+
+          <SafeSection name="Still open check">
+            <StillOpen job={job} />
+          </SafeSection>
+          {(job.trust?.level === "scam" || job.trust?.level === "ghost") && (
+            <div
+              className={`mt-4 flex items-start gap-3 rounded-[14px] px-4 py-3 text-sm ${
+                job.trust.level === "scam"
+                  ? "bg-danger-soft text-danger ring-1 ring-danger/25"
+                  : "bg-warning-soft text-warning ring-1 ring-warning/25"
+              }`}
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <b>{TRUST[job.trust.level].label}:</b>{" "}
+                {job.trust.reasons
+                  .filter((r) => r.kind === job.trust.level)
+                  .map((r) => r.text)
+                  .join("; ")}
+                . {TRUST[job.trust.level].hint}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Dark Match Card (s4) */}
+        <div className="rounded-[22px] bg-[#12372a] p-5 text-white lg:col-span-4">
+          <div className="flex items-baseline justify-between gap-2.5 text-[13px] text-[#a9c7b8]">
+            <span>Match</span>
+            <span>{job.score !== null ? `Why ${job.score}` : "Not scored yet"}</span>
           </div>
-        )}
-      </Card>
+          {job.score !== null ? (
+            <div className="sm:grid sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center sm:gap-x-6 lg:block">
+              <p className="mt-2.5 text-[38px] leading-none font-light tracking-[-0.04em] text-white tabular-nums sm:text-[72px] lg:text-[48px] min-[1440px]:text-[54px]">
+                {job.score}
+              </p>
+              <div className="mt-3 divide-y divide-[#1d4a39] text-[14px]">
+                <div className="flex justify-between gap-2 py-2.5">
+                  <span>Skills</span>
+                  <span className="font-bold text-[#8fe0b0]">
+                    {totalSkills > 0 ? `${job.matching.length} of ${totalSkills}` : `${job.skill_matches.length} matched`}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 py-2.5">
+                  <span>Location</span>
+                  <span className="font-bold text-[#8fe0b0]">{job.location || "Flexible"}</span>
+                </div>
+                {job.salary && (
+                  <div className="flex justify-between gap-2 py-2.5">
+                    <span>Salary</span>
+                    <span className="font-bold text-[#8fe0b0]">{job.salary}</span>
+                  </div>
+                )}
+              </div>
+              {job.reason && <p className="mt-2 text-[13px] leading-relaxed text-[#cfe3d8] sm:col-span-2">{job.reason}</p>}
+            </div>
+          ) : (
+            <div className="mt-3">
+              <ScoreNow jobId={job.id} onScored={setJob} />
+            </div>
+          )}
+        </div>
+      </div>
 
       <ErrorBox message={error} />
 
-      {/* two columns only from xl: next to the 256px app sidebar a 320px column left the job too little room.
-          items-start: a short tab no longer stretches to the side column's height (a big empty card). */}
-      <div className="grid gap-6 xl:grid-cols-[1fr_320px] xl:items-start">
-        {/* the match score first on phones and tablets (on wide screens it is in the side column) */}
+      <div className="grid gap-[14px] xl:grid-cols-[1fr_320px] xl:items-start">
         <div className="xl:hidden">
           <SafeSection name="Match score"><ScoreCard job={job} onScored={setJob} /></SafeSection>
         </div>
         {/* main */}
-        <Card padded={false} className="overflow-hidden">
-          <div className="flex items-center justify-between gap-3 border-b border-border px-3 sm:px-4">
-            {/* phones: every tab visible in a grid (a sideways scroll hid Cover letter and Interview prep) */}
-            <div className="-mb-px grid flex-1 auto-cols-fr grid-flow-col sm:flex sm:flex-none sm:overflow-x-auto sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:hidden">
+        <div className="overflow-hidden rounded-[22px] border border-[var(--line)] bg-[var(--surface)]">
+          <div className="flex items-center justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
+            {/* Grey segmented tabs (design .tabs). Phones: every tab visible in a grid (a sideways scroll hid some). */}
+            <div className="grid flex-1 auto-cols-fr grid-flow-col gap-1 rounded-[11px] bg-[#eef2ef] p-[3px] sm:flex sm:flex-none sm:overflow-x-auto sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:hidden dark:bg-[var(--surface-2)]">
               <TabButton active={tab === "overview"} onClick={() => setTab("overview")}>
                 <FileText className="h-4 w-4" /> Overview
               </TabButton>
@@ -591,7 +678,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 />
                 <div>
                   <div className="mb-2.5 flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold tracking-wide text-muted uppercase">Job description</p>
+                    <h2 className="text-[17px] font-semibold">About the job</h2>
                     {!editingDesc && (
                       <button
                         type="button"
@@ -599,9 +686,9 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                           setDescDraft(job.description ?? "");
                           setEditingDesc(true);
                         }}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-foreground"
+                        className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--foreground)] hover:underline"
                       >
-                        <Pencil className="h-3 w-3" /> Edit JD
+                        <Pencil className="h-3 w-3" /> Edit
                       </button>
                     )}
                   </div>
@@ -698,16 +785,79 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               <p className="text-sm text-muted">Nothing here.</p>
             )}
           </div>
-        </Card>
+        </div>
 
-        {/* sidebar */}
-        <aside className="space-y-6">
+        {/* sidebar: on phone/tablet it comes before the tabs (actions first); tablet shows kit and trust side by side */}
+        <aside className="order-first space-y-4 sm:grid sm:grid-cols-2 sm:items-start sm:gap-4 sm:space-y-0 xl:order-none xl:block xl:space-y-4">
+          {/* Application kit checklist matching 08_App_Job_detail */}
+          <Card>
+            <h2 className="text-[17px] font-semibold">Application kit</h2>
+            <div className="mt-2 divide-y divide-[var(--line)] text-[14px]">
+              <button
+                type="button"
+                onClick={() => setTab("resume")}
+                className="grid w-full grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-2.5 py-2.5 text-left"
+              >
+                <span
+                  className={`flex h-[22px] w-[22px] items-center justify-center rounded-full text-[12px] font-bold ${
+                    job.tailored_resume
+                      ? "bg-[var(--green)] text-white"
+                      : "border-[1.5px] border-dashed border-[#b7c9bf] text-[var(--muted)]"
+                  }`}
+                >
+                  {job.tailored_resume ? "✓" : "1"}
+                </span>
+                <span>Tailored resume</span>
+                <span className="text-[13px] font-semibold text-[var(--foreground)]">
+                  {job.tailored_resume ? "Ready" : "Tailor"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("cover")}
+                className="grid w-full grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-2.5 py-2.5 text-left"
+              >
+                <span
+                  className={`flex h-[22px] w-[22px] items-center justify-center rounded-full text-[12px] font-bold ${
+                    job.cover_letter
+                      ? "bg-[var(--green)] text-white"
+                      : "border-[1.5px] border-dashed border-[#b7c9bf] text-[var(--muted)]"
+                  }`}
+                >
+                  {job.cover_letter ? "✓" : "2"}
+                </span>
+                <span>Cover letter</span>
+                <span className="text-[13px] font-semibold text-[var(--foreground)]">
+                  {job.cover_letter ? "Ready" : "Write"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("email")}
+                className="grid w-full grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-2.5 py-2.5 text-left"
+              >
+                <span
+                  className={`flex h-[22px] w-[22px] items-center justify-center rounded-full text-[12px] font-bold ${
+                    job.hr_email
+                      ? "bg-[var(--green)] text-white"
+                      : "border-[1.5px] border-dashed border-[#b7c9bf] text-[var(--muted)]"
+                  }`}
+                >
+                  {job.hr_email ? "✓" : "3"}
+                </span>
+                <span>Recruiter email</span>
+                <span className="text-[13px] font-semibold text-[var(--foreground)]">
+                  {job.hr_email ? "Ready" : "Write"}
+                </span>
+              </button>
+            </div>
+          </Card>
+
           <div className="hidden xl:block">
             <SafeSection name="Match score"><ScoreCard job={job} onScored={setJob} /></SafeSection>
           </div>
 
-          {/* the header already shows the trust badge (and a banner for scam/ghost): details and "report" fold away */}
-          <details className="card group px-5 py-4" open={job.trust?.level === "scam" || job.trust?.level === "ghost" || job.trust?.level === "caution"}>
+          <details className="card group bg-[var(--mint)] px-5 py-4" open={job.trust?.level === "scam" || job.trust?.level === "ghost" || job.trust?.level === "caution"}>
             <summary className="flex cursor-pointer list-none items-center justify-between text-[15px] font-semibold">
               Is this hiring real?
               <ChevronDown className="h-4 w-4 text-muted transition-transform group-open:rotate-180" />
@@ -1085,7 +1235,7 @@ function JobResumePanel({
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex min-w-0 items-center gap-2 text-[13px] text-muted">
           <span className="hidden sm:inline">Template</span>
-          <select
+          <Select
             value={template}
             onChange={(e) => setTemplate(e.target.value as ResumeTemplate)}
             aria-label="Resume template"
@@ -1096,7 +1246,7 @@ function JobResumePanel({
                 {t.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <span className="ml-auto flex flex-wrap items-center gap-2">
           <Button size="sm" variant="secondary" onClick={() => setReviewMode(true)}>
@@ -1344,7 +1494,7 @@ function StatusSelect({ status, onChange }: { status: JobStatus; onChange: (s: J
   };
   return (
     <span className="relative inline-flex">
-      <select
+      <Select
         value={status}
         onChange={(e) => onChange(e.target.value as JobStatus)}
         aria-label="Application status"
@@ -1357,7 +1507,7 @@ function StatusSelect({ status, onChange }: { status: JobStatus; onChange: (s: J
             {STATUS_LABEL[s]}
           </option>
         ))}
-      </select>
+      </Select>
       <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 opacity-70" />
     </span>
   );
@@ -1376,8 +1526,10 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   return (
     <button
       onClick={onClick}
-      className={`-mb-px flex shrink-0 flex-col items-center justify-center gap-1 border-b-2 px-1 py-2.5 text-center text-xs font-medium transition sm:flex-row sm:gap-1.5 sm:px-2.5 sm:py-4 sm:text-sm sm:whitespace-nowrap ${
-        active ? "border-accent text-foreground" : "border-transparent text-muted hover:text-foreground"
+      className={`flex shrink-0 flex-col items-center justify-center gap-1 rounded-[9px] px-1 py-1.5 text-center text-[12px] transition sm:flex-row sm:gap-1.5 sm:px-3 sm:text-[13px] sm:whitespace-nowrap ${
+        active
+          ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+          : "font-medium text-[var(--muted)] hover:text-[var(--foreground)]"
       }`}
     >
       {children}
@@ -1411,27 +1563,6 @@ function SkillList({
 }
 
 
-function DetailSkeleton() {
-  return (
-    <div className="space-y-6">
-      <Skeleton className="h-4 w-28" />
-      <div className="card flex gap-5 p-6">
-        <Skeleton className="h-16 w-16 !rounded-xl" />
-        <div className="flex-1 space-y-3">
-          <Skeleton className="h-6 w-1/2" />
-          <Skeleton className="h-4 w-1/4" />
-          <Skeleton className="h-4 w-2/3" />
-        </div>
-      </div>
-      <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
-        <Skeleton className="h-80 !rounded-2xl" />
-        <Skeleton className="h-80 !rounded-2xl" />
-      </div>
-    </div>
-  );
-}
-
-/* An unscored job (added by hand, or not reached by a run): score just this one. Counts toward the daily AI limit. */
 function ScoreCard({ job, onScored }: { job: Job; onScored: (j: Job) => void }) {
   return (
     <Card>

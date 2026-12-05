@@ -382,6 +382,20 @@ def admin_update_blog_post(
     return post
 
 
+@router.post("/api/admin/blog/posts/status")
+def admin_set_blog_posts_status(body: dict[str, Any], admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Bulk publish / move to draft. Body: {"ids": [1, 2], "status": "published" | "draft"}."""
+    ids = body.get("ids")
+    if not isinstance(ids, list):
+        raise HTTPException(400, "ids must be a list.")
+    try:
+        updated = cms_blog.set_posts_status(conn, ids, str(body.get("status") or ""))
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e)) from e
+    admin_api.audit(conn, admin_id, "cms_blog_status", detail=f"{updated} posts -> {body.get('status')}")
+    return {"updated": updated}
+
+
 @router.delete("/api/admin/blog/posts/{post_id}")
 def admin_delete_blog_post(post_id: int, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
     try:

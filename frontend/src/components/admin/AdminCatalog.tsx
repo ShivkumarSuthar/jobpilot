@@ -1,12 +1,14 @@
 "use client";
 
-import { Building2, ExternalLink, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Building2, ExternalLink, Pause, Play, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
 import type { CatalogCompany, CatalogResponse } from "@/lib/types";
+import { Select } from "@/components/Select";
+import { BulkPill, RowBox, SelectAllBox, SortTh, runEach, useClientSort, useSelection } from "@/components/admin/TableKit";
 
 /* The shared company catalog (backend agent/catalog.py): companies whose own career boards ApplyAlter reads once a
    day for every user, before the daily search. Add one by pasting its careers link; the system is recognised from
@@ -72,6 +74,41 @@ export function CatalogCard() {
       return true;
     });
   }, [data, q, systemFilter, healthFilter]);
+
+  const { sorted, sort, setSort } = useClientSort(
+    shown,
+    {
+      name: (c) => c.name.toLowerCase(),
+      system: (c) => SYSTEM_NAMES[c.system] ?? c.system,
+      jobs: (c) => c.last_india_jobs ?? c.last_jobs,
+      read: (c) => (c.last_fetched_at ? Date.parse(c.last_fetched_at) : null),
+    },
+    "name_asc",
+  );
+  const sel = useSelection(sorted, (c) => c.id);
+  const [bulkBusy, setBulkBusy] = useState<string | null>(null);
+
+  async function bulk(key: string, done: string, rows: CatalogCompany[], fn: (c: CatalogCompany) => Promise<unknown>) {
+    if (!rows.length) return;
+    setBulkBusy(key);
+    const failed = await runEach(rows, fn);
+    setBulkBusy(null);
+    load();
+    toast(failed ? `${rows.length - failed} done, ${failed} failed.` : `${done} · ${rows.length}`, failed ? "error" : "success");
+  }
+  async function bulkRemove() {
+    const rows = sel.picked;
+    const ok = await swalConfirm({
+      title: `Remove ${rows.length} ${rows.length === 1 ? "company" : "companies"}?`,
+      text: "Their jobs stop reaching users after a few days.",
+      confirmText: "Remove",
+    });
+    if (!ok) return;
+    await bulk("remove", "Removed", rows, (c) => api.admin.removeCatalog(c.id));
+    sel.clear();
+  }
+  const toPause = sel.picked.filter((c) => c.active);
+  const toResume = sel.picked.filter((c) => !c.active);
 
   async function add() {
     setAdding(true);
@@ -169,7 +206,7 @@ export function CatalogCard() {
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search companies" className={`${inputCls} pl-9`} />
           </div>
-          <select
+          <Select
             value={systemFilter}
             onChange={(e) => setSystemFilter(e.target.value)}
             aria-label="Filter by ATS board"
@@ -181,7 +218,7 @@ export function CatalogCard() {
                 {SYSTEM_NAMES[sys] ?? sys}
               </option>
             ))}
-          </select>
+          </Select>
           <div className="flex flex-wrap gap-1">
             {(
               [
@@ -207,16 +244,20 @@ export function CatalogCard() {
         <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
           <thead className="sticky top-0 bg-surface">
             <tr className="text-left text-xs text-muted">
-              <th className="px-3 py-2 font-medium">Company</th>
-              <th className="px-3 py-2 font-medium">System</th>
-              <th className="px-3 py-2 text-right font-medium">India / all</th>
-              <th className="px-3 py-2 font-medium">Last read</th>
+              <th className="w-8 py-2 pr-0 pl-3"><SelectAllBox sel={sel} label="Select all companies" /></th>
+              <SortTh label="Company" col="name" firstAsc sort={sort} onSort={setSort} className="px-3 py-2 font-medium" />
+              <SortTh label="System" col="system" firstAsc sort={sort} onSort={setSort} className="px-3 py-2 font-medium" />
+              <SortTh label="India / all" col="jobs" align="right" sort={sort} onSort={setSort} className="px-3 py-2 text-right font-medium" />
+              <SortTh label="Last read" col="read" sort={sort} onSort={setSort} className="px-3 py-2 font-medium" />
               <th className="px-3 py-2" />
             </tr>
           </thead>
           <tbody>
-            {shown.map((c) => (
+            {sorted.map((c) => (
               <tr key={c.id} className={`border-t border-border ${c.active ? "" : "opacity-50"}`}>
+                <td className="w-8 py-2 pr-0 pl-3">
+                  <RowBox checked={sel.has(c)} onChange={() => sel.toggle(c)} label={`Select ${c.name}`} />
+                </td>
                 <td className="rt-main px-3 py-2">
                   <a href={c.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium hover:underline">
                     {c.name} <ExternalLink className="h-3 w-3 text-muted" />
@@ -253,7 +294,7 @@ export function CatalogCard() {
             ))}
             {shown.length === 0 && (
               <tr>
-                <td colSpan={5} className="rt-empty px-3 py-4 text-sm text-muted">
+                <td colSpan={6} className="rt-empty px-3 py-4 text-sm text-muted">
                   No company matches.
                 </td>
               </tr>
@@ -261,6 +302,18 @@ export function CatalogCard() {
           </tbody>
         </table>
       </div>
+      <BulkPill
+        count={sel.picked.length}
+        busy={bulkBusy}
+        onClear={sel.clear}
+        actions={[
+          { key: "pause", label: "Pause", busyLabel: "Pausing...", icon: Pause, hidden: !toPause.length,
+            onClick: () => bulk("pause", "Paused", toPause, (c) => api.admin.setCatalogActive(c.id, false)) },
+          { key: "resume", label: "Resume", busyLabel: "Resuming...", icon: Play, hidden: !toResume.length,
+            onClick: () => bulk("resume", "Resumed", toResume, (c) => api.admin.setCatalogActive(c.id, true)) },
+          { key: "remove", label: "Remove", busyLabel: "Removing...", icon: Trash2, danger: true, onClick: bulkRemove },
+        ]}
+      />
     </Card>
   );
 }

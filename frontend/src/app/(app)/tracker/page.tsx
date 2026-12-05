@@ -1,14 +1,9 @@
 "use client";
 
 import {
-  AlarmClock,
   Bookmark,
-  Columns3,
   Download,
-  List,
   MailCheck,
-  MessagesSquare,
-  Plus,
   Search,
   Send,
   Trophy,
@@ -17,29 +12,38 @@ import {
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AddJob } from "@/components/AddJob";
 import { FollowUps } from "@/components/FollowUps";
 import { interviewTabHref } from "@/components/InterviewPrep";
 import { useUser } from "@/components/Nav";
-import { useToast } from "@/components/Toast";
 import { ResultsCard } from "@/components/ResultsCard";
-import { Button, buttonClass, CompanyAvatar, ErrorBox, PageHeader, ScoreRing, Skeleton } from "@/components/ui";
+import { useToast } from "@/components/Toast";
+import { Button, CompanyAvatar, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
-import type { Job, JobStatus } from "@/lib/types";
+import type { Funnel, Job, JobStatus } from "@/lib/types";
+import { Select } from "@/components/Select";
 
-const COLUMNS: { status: JobStatus; label: string; icon: ReactNode; bar: string }[] = [
-  { status: "shortlisted", label: "Saved", icon: <Bookmark />, bar: "bg-neutral-500" },
-  { status: "applied", label: "Applied", icon: <Send />, bar: "bg-neutral-500" },
-  { status: "interview", label: "Interview", icon: <Users />, bar: "bg-neutral-500" },
-  { status: "offer", label: "Offer", icon: <Trophy />, bar: "bg-foreground" },
-  { status: "rejected", label: "Rejected", icon: <XCircle />, bar: "bg-neutral-400" },
+type BoardColId = "shortlisted" | "applied" | "replied" | "interview" | "offer";
+
+const COLUMNS: { status: JobStatus; label: string; icon: ReactNode }[] = [
+  { status: "shortlisted", label: "Saved", icon: <Bookmark /> },
+  { status: "applied", label: "Applied", icon: <Send /> },
+  { status: "interview", label: "Interview", icon: <Users /> },
+  { status: "offer", label: "Offer", icon: <Trophy /> },
+  { status: "rejected", label: "Rejected", icon: <XCircle /> },
+];
+
+const BOARD_COLS: { id: BoardColId; label: string; emptyText: string }[] = [
+  { id: "shortlisted", label: "Saved", emptyText: "Bookmark jobs to save them here" },
+  { id: "applied", label: "Applied", emptyText: "Mark jobs applied when you submit" },
+  { id: "replied", label: "Replied", emptyText: "Mark Applied jobs when they reply" },
+  { id: "interview", label: "Interview", emptyText: "Interviews move here" },
+  { id: "offer", label: "Offer", emptyText: "Your first offer lands here" },
 ];
 
 const TRACKED_SET = new Set<JobStatus>(COLUMNS.map((c) => c.status));
-/** The board shows the live stages side by side; rejected applications sit in a fold below it. */
-const BOARD = COLUMNS.filter((c) => c.status !== "rejected");
 
 function daysSince(iso: string | null): number | null {
   if (!iso) return null;
@@ -48,22 +52,25 @@ function daysSince(iso: string | null): number | null {
 
 export default function TrackerPage() {
   const [jobs, setJobs] = useState<Job[] | null>(null);
+  const [funnel, setFunnel] = useState<Funnel | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
-  const [over, setOver] = useState<JobStatus | null>(null);
+  const [over, setOver] = useState<BoardColId | null>(null);
   const [due, setDue] = useState<Set<number>>(new Set());
   const [view, setView] = useState<"board" | "list">("board");
-  // phones show one board column at a time (four stacked columns made a very long page)
-  const [stage, setStage] = useState<JobStatus>("shortlisted");
+  const [stage, setStage] = useState<BoardColId>("shortlisted");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const followupsRef = useRef<HTMLDivElement>(null);
   const toast = useToast();
   const interviewPrepEnabled = Boolean(useUser()?.interview_prep_enabled);
 
   useEffect(() => {
     api.jobs().then(setJobs).catch((e) => (setError(e.message), setJobs([])));
+    api.funnel(0).then(setFunnel).catch(() => {});
   }, [refresh]);
+
   useEffect(() => {
     api
       .followups()
@@ -86,6 +93,26 @@ export default function TrackerPage() {
     }
   }
 
+  async function moveBoardCol(id: number, target: BoardColId) {
+    const job = jobs?.find((j) => j.id === id);
+    if (!job) return;
+    if (target === "replied") {
+      if (job.status !== "applied") await move(id, "applied");
+      if (!job.replied_at) {
+        const updated = await api.setReplied(id, true);
+        setJobs((js) => (js ?? []).map((j) => (j.id === id ? { ...j, status: "applied", replied_at: updated.replied_at } : j)));
+        toast("Moved to Replied");
+        setRefresh((n) => n + 1);
+      }
+      return;
+    }
+    if (target === "applied" && job.status === "applied" && job.replied_at) {
+      await toggleReplied(job);
+      return;
+    }
+    await move(id, target);
+  }
+
   async function toggleReplied(job: Job) {
     const on = !job.replied_at;
     try {
@@ -105,48 +132,94 @@ export default function TrackerPage() {
 
   const listItems = useMemo(() => filtered.filter((j) => TRACKED_SET.has(j.status)), [filtered]);
 
+  function itemsForCol(col: BoardColId): Job[] {
+    if (col === "applied") return filtered.filter((j) => j.status === "applied" && !j.replied_at);
+    if (col === "replied") return filtered.filter((j) => j.status === "applied" && !!j.replied_at);
+    return filtered.filter((j) => j.status === col);
+  }
+
+  const dueJobs = useMemo(() => filtered.filter((j) => due.has(j.id)), [filtered, due]);
+  const replyRate = funnel ? Math.round(funnel.rates.reply) : 0;
+  const avgReplyDays = funnel?.median_reply_days != null ? `${Math.round(funnel.median_reply_days)}d` : "—";
 
   return (
-    <div className="space-y-5 sm:space-y-6">
-      <PageHeader
-        title="Application tracker"
-        subtitle="Where every application stands, and what to do next on each."
-        actions={
-          <div className="flex items-center gap-2">
-            {listItems.length > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                title="Export CSV"
-                aria-label="Export CSV"
-                className="w-10 !px-0 sm:w-auto sm:!px-3"
-                onClick={() =>
-                  downloadCsv(
-                    "applyalter-applications.csv",
-                    ["Title", "Company", "Location", "Stage", "AI Score", "Updated", "Notes", "URL"],
-                    listItems.map((j) => [
-                      j.title,
-                      j.company,
-                      j.location,
-                      j.status,
-                      j.score ?? "",
-                      j.status_at ?? j.fetched_at ?? "",
-                      j.notes ?? "",
-                      j.url ?? "",
-                    ]),
-                  )
-                }
-              >
-                <Download className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                <span className="hidden sm:inline">Export CSV</span>
-              </Button>
-            )}
-            <Button variant="primary" size="sm" onClick={() => setAdding(true)}>
-              <Plus className="h-4 w-4" /> Add<span className="hidden sm:inline"> application</span>
-            </Button>
+    <div className="space-y-5">
+      {/* Header (.hd) */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[14px] text-[var(--muted)] sm:text-[16px]">
+            {listItems.length} tracked {listItems.length === 1 ? "application" : "applications"}
+          </p>
+          <h1 className="mt-0.5 text-[28px] leading-[1.1] font-semibold tracking-[-0.03em] sm:text-[30px] lg:text-[32px] min-[1440px]:text-[36px]">
+            Tracker
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="hidden items-center gap-1.5 sm:flex" role="group" aria-label="View mode">
+            <button
+              type="button"
+              onClick={() => setView("board")}
+              aria-pressed={view === "board"}
+              className={`focus-ring rounded-full border-[1.5px] px-3 py-[7px] text-[13px] font-semibold transition ${
+                view === "board"
+                  ? "border-[#12372a] bg-[#12372a] text-white"
+                  : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--mint)]"
+              }`}
+            >
+              Board
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("list")}
+              aria-pressed={view === "list"}
+              className={`focus-ring rounded-full border-[1.5px] px-3 py-[7px] text-[13px] font-semibold transition ${
+                view === "list"
+                  ? "border-[#12372a] bg-[#12372a] text-white"
+                  : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--mint)]"
+              }`}
+            >
+              List
+            </button>
           </div>
-        }
-      />
+
+          {listItems.length > 0 && (
+            <button
+              type="button"
+              title="Export CSV"
+              aria-label="Export CSV"
+              onClick={() =>
+                downloadCsv(
+                  "applyalter-applications.csv",
+                  ["Title", "Company", "Location", "Stage", "AI Score", "Updated", "Notes", "URL"],
+                  listItems.map((j) => [
+                    j.title,
+                    j.company,
+                    j.location,
+                    j.status,
+                    j.score ?? "",
+                    j.status_at ?? j.fetched_at ?? "",
+                    j.notes ?? "",
+                    j.url ?? "",
+                  ]),
+                )
+              }
+              className="btn-press focus-ring hidden items-center gap-1.5 rounded-[12px] px-3 py-[11px] text-[14px] font-bold sm:inline-flex"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" /> Export CSV
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="btn-press btn-press-fill focus-ring rounded-[12px] px-4 py-[11px] text-[14px] font-bold whitespace-nowrap"
+          >
+            + Add application
+          </button>
+        </div>
+      </div>
+
       {adding && (
         <AddJob
           onClose={() => {
@@ -156,268 +229,302 @@ export default function TrackerPage() {
         />
       )}
       <ErrorBox message={error} />
-      <FollowUps refreshKey={refresh} onSent={() => setRefresh((n) => n + 1)} />
 
-      <div className="flex items-center justify-between gap-2 sm:gap-3">
+      {/* Top Bento Strip: s8 Follow-ups banner + s2 Reply rate + s2 Avg reply */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-6 sm:gap-[14px] lg:grid-cols-12">
+        <div
+          className={`col-span-2 flex flex-col items-stretch gap-4 rounded-[20px] p-4 sm:col-span-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-5 sm:rounded-[22px] lg:col-span-8 ${
+            dueJobs.length > 0
+              ? "bg-[#fdf6e3] text-[#6b4e0a] dark:bg-[var(--warning-soft)] dark:text-[var(--warning)]"
+              : "bg-[var(--mint)] text-[var(--foreground)]"
+          }`}
+        >
+          <div>
+            <h2 className="text-[17px] font-semibold">
+              {dueJobs.length > 0
+                ? `${dueJobs.length} ${dueJobs.length === 1 ? "follow-up is" : "follow-ups are"} due`
+                : "Follow-ups caught up"}
+            </h2>
+            <p className="mt-1 text-[14px] opacity-90">
+              {dueJobs.length > 0
+                ? `${dueJobs
+                    .slice(0, 3)
+                    .map((j) => j.company)
+                    .join(", ")} haven’t replied in a week. Drafts are ready.`
+                : "When an application goes 7 days without a reply, a gentle nudge lands here."}
+            </p>
+          </div>
+          {dueJobs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => followupsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              className="focus-ring self-start rounded-[12px] bg-[#12372a] px-4 py-[11px] text-[14px] font-bold text-white transition hover:bg-[#194a39] sm:self-auto"
+            >
+              Review drafts
+            </button>
+          )}
+        </div>
+
+        <div className="col-span-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5 sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:col-span-2 lg:p-5">
+          <span className="text-[13px] text-[var(--muted)]">Reply rate</span>
+          <p className="mt-2 text-[30px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[34px] lg:text-[44px]">
+            {replyRate}%
+          </p>
+        </div>
+
+        <div className="col-span-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5 sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:col-span-2 lg:p-5">
+          <span className="text-[13px] text-[var(--muted)]">Avg. reply</span>
+          <p className="mt-2 text-[30px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[34px] lg:text-[44px]">
+            {avgReplyDays}
+          </p>
+        </div>
+      </div>
+
+      {/* Search bar */}
+      <div className="flex items-center justify-between gap-3">
         <div className="relative min-w-0 flex-1 sm:max-w-xs">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted" />
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--muted)]"
+            aria-hidden="true"
+          />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search company or role"
-            className="focus-ring h-10 w-full rounded-xl border border-border bg-surface pr-8 pl-9 text-sm placeholder:text-muted/70 sm:h-9"
+            aria-label="Search tracked jobs"
+            className="focus-ring w-full rounded-[12px] bg-[#eef2ef] py-2.5 pr-8 pl-9 text-[14px] text-[var(--ink)] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery("")}
               aria-label="Clear search"
-              className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-foreground"
+              className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--foreground)]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
-        <div className="flex h-10 shrink-0 items-center rounded-xl bg-surface-2 p-1 text-xs font-medium sm:h-9" role="group" aria-label="View">
-          {(
-            [
-              ["board", "Board", Columns3],
-              ["list", "List", List],
-            ] as const
-          ).map(([v, label, Icon]) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setView(v)}
-              aria-pressed={view === v}
-              title={label}
-              className={`flex h-full items-center gap-1.5 rounded-lg px-2.5 transition sm:px-3 ${
-                view === v ? "bg-surface text-foreground shadow-[var(--shadow)]" : "text-muted hover:text-foreground"
-              }`}
-            >
-              <Icon className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-              <span className="hidden sm:inline">{label}</span>
-            </button>
-          ))}
-        </div>
       </div>
-
-      {jobs && !jobs.some((j) => j.status !== "new" && j.status !== "skipped") && (
-        <div className="rounded-xl border border-border bg-surface-2/60 px-4 py-3 text-sm">
-          <b>Your tracker is empty.</b> Jobs land here when you <b>save</b> one (the bookmark) or mark it{" "}
-          <b>Applied</b> on a job page, or when you add one with <b>Add application</b>. Then move each card along as
-          things happen: Saved → Applied → Interview → Offer.
-        </div>
-      )}
 
       {view === "board" ? (
         <>
-        <div className="-mx-4 flex gap-5 overflow-x-auto border-b border-border px-4 [scrollbar-width:none] sm:hidden" role="tablist" aria-label="Stage">
-          {BOARD.map((col) => {
-            const on = stage === col.status;
-            return (
-              <button
-                key={col.status}
-                type="button"
-                role="tab"
-                aria-selected={on}
-                onClick={() => setStage(col.status)}
-                className={`focus-ring -mb-px flex h-11 shrink-0 items-center gap-1.5 border-b-2 text-sm font-medium transition ${
-                  on ? "border-foreground text-foreground" : "border-transparent text-muted"
-                }`}
-              >
-                {col.label}
-                <span
-                  className={`rounded-full px-1.5 py-px text-[11px] font-semibold tabular-nums ${
-                    on ? "bg-foreground text-background" : "bg-surface-2 text-muted"
+          {/* Mobile column selector */}
+          <div
+            className="flex gap-2 overflow-x-auto pb-1 sm:hidden"
+            role="tablist"
+            aria-label="Application stage"
+          >
+            {BOARD_COLS.map((col) => {
+              const cnt = itemsForCol(col.id).length;
+              const on = stage === col.id;
+              return (
+                <button
+                  key={col.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => setStage(col.id)}
+                  className={`focus-ring shrink-0 rounded-full border-[1.5px] px-3 py-2 text-[13px] font-semibold transition ${
+                    on
+                      ? "border-[#12372a] bg-[#12372a] text-white"
+                      : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)]"
                   }`}
                 >
-                  {jobs ? filtered.filter((j) => j.status === col.status).length : "–"}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {BOARD.map((col) => {
-            const items = filtered.filter((j) => j.status === col.status);
-            return (
-              <section
-                key={col.status}
-                onDragOver={(e) => (e.preventDefault(), setOver(col.status))}
-                onDragLeave={() => setOver(null)}
-                onDrop={() => {
-                  if (dragId !== null) move(dragId, col.status);
-                  setDragId(null);
-                  setOver(null);
-                }}
-                className={`min-w-0 flex-col rounded-2xl border bg-surface-2/60 transition sm:flex ${stage === col.status ? "flex" : "hidden"} ${
-                  over === col.status ? "border-accent bg-accent-soft/60" : "border-border"
-                }`}
-              >
-                <header className="flex items-center gap-2 px-4 pt-4 pb-3">
-                  <span className={`h-2.5 w-2.5 rounded-full ${col.bar}`} />
-                  <span className="text-sm font-semibold">{col.label}</span>
-                  <span className="ml-auto rounded-md bg-surface px-2 py-0.5 text-xs font-medium text-muted tabular-nums">
-                    {jobs ? items.length : "–"}
-                  </span>
-                </header>
+                  {col.label}{" "}
+                  <b className={`ml-0.5 font-bold tabular-nums ${on ? "text-[#a9c7b8]" : "text-[var(--muted)]"}`}>{jobs ? cnt : "–"}</b>
+                </button>
+              );
+            })}
+          </div>
 
-                <div className="flex min-h-40 flex-1 flex-col gap-2.5 px-3 pb-3">
-                  {jobs === null && <Skeleton className="h-24 !rounded-xl" />}
-                  {items.map((job) => {
-                    const days = daysSince(job.status_at);
-                    const followUp = due.has(job.id);
-                    return (
-                      <div
-                        key={job.id}
-                        draggable
-                        onDragStart={() => setDragId(job.id)}
-                        onDragEnd={() => setDragId(null)}
-                        className={`card cursor-grab p-3.5 transition active:cursor-grabbing hover:border-accent/40 ${
-                          dragId === job.id ? "opacity-40" : ""
-                        }`}
-                      >
-                        <div className="flex items-start gap-3">
-                          <CompanyAvatar name={job.company} size={32} />
-                          <div className="min-w-0 flex-1">
-                            <Link href={`/jobs/${job.id}`} className="line-clamp-2 text-sm leading-snug font-medium hover:text-accent" title={`${job.title} · ${job.company}`}>
-                              {job.title}
-                            </Link>
-                            <p className="mt-0.5 truncate text-xs text-muted">{job.company}</p>
-                          </div>
-                          <ScoreRing score={job.score} size={36} />
+          {/* 5-Column Kanban Board (.kan) */}
+          <div className="-mt-2 grid grid-cols-1 gap-3 sm:mt-0 sm:grid-cols-[repeat(5,212px)] sm:overflow-x-auto sm:pb-1.5 xl:grid-cols-5 xl:overflow-visible">
+            {BOARD_COLS.map((col) => {
+              const items = itemsForCol(col.id);
+              const isInterviewCol = col.id === "interview";
+              return (
+                <section
+                  key={col.id}
+                  onDragOver={(e) => (e.preventDefault(), setOver(col.id))}
+                  onDragLeave={() => setOver(null)}
+                  onDrop={() => {
+                    if (dragId !== null) moveBoardCol(dragId, col.id);
+                    setDragId(null);
+                    setOver(null);
+                  }}
+                  className={`min-w-0 flex-col rounded-[20px] transition sm:flex sm:p-3 ${
+                    stage === col.id ? "flex" : "hidden"
+                  } ${over === col.id ? "sm:bg-[var(--mint)]" : "sm:bg-[var(--panel)]"}`}
+                >
+                  <div className="hidden items-center justify-between px-1.5 pt-1 pb-2.5 font-semibold sm:flex">
+                    <span>{col.label}</span>
+                    <span className="rounded-full bg-[var(--surface)] px-[9px] py-[1px] text-[13px] font-bold tabular-nums">
+                      {jobs ? items.length : "–"}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-1 flex-col gap-2.5">
+                    {jobs === null &&
+                      [0, 1].map((k) => (
+                        <div
+                          key={k}
+                          className="space-y-2 rounded-[16px] bg-[var(--surface)] p-3.5 shadow-[0_0_0_1px_var(--line)]"
+                        >
+                          <Skeleton className="h-4 w-3/4" />
+                          <Skeleton className="h-3 w-1/2" />
                         </div>
-                        {job.notes && (
-                          <p className="mt-2 line-clamp-2 rounded-lg bg-surface-2/80 px-2.5 py-1.5 text-xs text-muted">
-                            {job.notes}
-                          </p>
-                        )}
-                        {days !== null && (
-                          <p
-                            className={`mt-2.5 flex items-center gap-1.5 text-xs ${
-                              followUp ? "font-medium text-foreground" : "text-muted"
+                      ))}
+                    {items.map((job) => {
+                      const days = daysSince(job.status_at);
+                      const followUp = due.has(job.id);
+                      const darkCard = isInterviewCol;
+                      return (
+                        <div
+                          key={job.id}
+                          draggable
+                          onDragStart={() => setDragId(job.id)}
+                          onDragEnd={() => setDragId(null)}
+                          className={`cursor-grab rounded-[16px] px-4 py-3.5 transition active:cursor-grabbing sm:p-3.5 ${
+                            darkCard
+                              ? "bg-[#12372a] text-white"
+                              : "bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)]"
+                          } ${dragId === job.id ? "opacity-40" : ""}`}
+                        >
+                          <Link
+                            href={`/jobs/${job.id}`}
+                            className={`block text-[14px] leading-snug font-bold hover:underline ${
+                              darkCard ? "text-white" : "text-[var(--ink)]"
                             }`}
                           >
-                            {followUp && <AlarmClock className="h-3.5 w-3.5" />}
-                            {followUp ? "Follow up due" : days === 0 ? "Moved today" : `${days}d in this stage`}
-                          </p>
-                        )}
-                        {job.status === "shortlisted" && (
-                          <div className="mt-2.5 flex gap-2">
-                            {job.url && (
-                              <a href={job.url} target="_blank" rel="noopener noreferrer" className={buttonClass("soft", "sm", "flex-1")}>
-                                Apply
-                              </a>
-                            )}
-                            <button onClick={() => move(job.id, "applied")} className={buttonClass("primary", "sm", "flex-1")}>
-                              Mark applied
-                            </button>
-                          </div>
-                        )}
-                        {job.status === "applied" && (
-                          <button
-                            onClick={() => toggleReplied(job)}
-                            aria-pressed={!!job.replied_at}
-                            className={buttonClass(job.replied_at ? "primary" : "soft", "sm", "mt-2.5 w-full")}
-                          >
-                            <MailCheck className="h-3.5 w-3.5" /> {job.replied_at ? "They replied" : "Got a reply?"}
-                          </button>
-                        )}
-                        {job.status === "interview" && (
-                          <Link
-                            href={interviewTabHref(job.id)}
-                            className={buttonClass("soft", "sm", `mt-2.5 w-full ${interviewPrepEnabled ? "" : "text-muted"}`)}
-                          >
-                            <MessagesSquare className="h-3.5 w-3.5" /> Interview prep
-                            {!interviewPrepEnabled && (
-                              <span className="rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium">Soon</span>
-                            )}
+                            {job.title}
                           </Link>
-                        )}
-                        <select
-                          value={job.status}
-                          onChange={(e) => move(job.id, e.target.value as JobStatus)}
-                          className="focus-ring mt-2.5 w-full rounded-lg border border-border bg-background px-2 py-1.5 text-xs text-muted hover:text-foreground"
-                          aria-label="Move to stage"
-                        >
-                          {COLUMNS.map((c) => (
-                            <option key={c.status} value={c.status}>
-                              {c.label}
-                            </option>
-                          ))}
-                          <option value="skipped">Skipped</option>
-                        </select>
+                          <span
+                            className={`mt-0.5 block truncate text-[13px] ${
+                              darkCard ? "text-[#a9c7b8]" : "text-[var(--muted)]"
+                            }`}
+                          >
+                            {job.company}
+                          </span>
+
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                            <span className={darkCard ? "text-[#cfe3d8]" : "text-[var(--muted)]"}>
+                              {(() => {
+                                const verb = { shortlisted: "Saved", applied: "Applied", replied: "Replied", interview: "Moved", offer: "Offer" }[col.id];
+                                return days === null ? verb : days === 0 ? `${verb} today` : col.id === "shortlisted" ? `${verb} ${days}d` : `${verb} ${days}d ago`;
+                              })()}
+                            </span>
+
+                            {col.id === "shortlisted" && (
+                              <Link
+                                href={`/jobs/${job.id}?tab=resume`}
+                                className="font-semibold text-[var(--foreground)] hover:underline"
+                              >
+                                {job.has_tailored_resume ? "Apply" : "Tailor"}
+                              </Link>
+                            )}
+                            {col.id === "applied" && (
+                              <button
+                                type="button"
+                                onClick={() => toggleReplied(job)}
+                                className={`rounded-full px-2.5 py-[3px] text-[12px] font-bold whitespace-nowrap ${
+                                  followUp
+                                    ? "bg-[#fdf1d6] text-[#7a4e00]"
+                                    : "!px-0 font-normal text-[var(--muted)] hover:text-[var(--foreground)]"
+                                }`}
+                              >
+                                {followUp ? "Follow up" : "Waiting"}
+                              </button>
+                            )}
+                            {col.id === "replied" && (
+                              <button
+                                type="button"
+                                onClick={() => move(job.id, "interview")}
+                                className="font-semibold text-[var(--foreground)] hover:underline"
+                              >
+                                Interview →
+                              </button>
+                            )}
+                            {col.id === "interview" && (
+                              <Link
+                                href={interviewTabHref(job.id)}
+                                className="font-bold text-[#8fe0b0] hover:underline"
+                              >
+                                {interviewPrepEnabled ? "Prep" : "Open"}
+                              </Link>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {jobs && items.length === 0 && (
+                      <div className="rounded-[16px] border-[1.5px] border-dashed border-[#c5d6cc] px-2.5 py-[22px] text-center text-[13px] text-[var(--muted)]">
+                        {col.emptyText}
                       </div>
-                    );
-                  })}
-                  {jobs && items.length === 0 && (
-                    <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border py-8 text-xs text-muted [&_svg]:mb-2 [&_svg]:h-5 [&_svg]:w-5">
-                      {col.icon}
-                      Drop jobs here
-                    </div>
-                  )}
-                </div>
-              </section>
+                    )}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+
+          {/* Rejected fold */}
+          {(() => {
+            const rejected = filtered.filter((j) => j.status === "rejected");
+            if (!rejected.length) return null;
+            return (
+              <details className="card px-5 py-3.5">
+                <summary className="cursor-pointer text-sm font-semibold">
+                  Rejected ({rejected.length}){" "}
+                  <span className="font-normal text-[var(--muted)]">· part of the process, keep going</span>
+                </summary>
+                <ul className="mt-3 divide-y divide-[var(--line)]">
+                  {rejected.map((job) => (
+                    <li key={job.id} className="flex items-center gap-3 py-2">
+                      <CompanyAvatar name={job.company} size={28} />
+                      <Link href={`/jobs/${job.id}`} className="min-w-0 flex-1 truncate text-sm hover:underline">
+                        {job.title} <span className="text-[var(--muted)]">· {job.company}</span>
+                      </Link>
+                      <Select
+                        value={job.status}
+                        onChange={(e) => move(job.id, e.target.value as JobStatus)}
+                        className="focus-ring h-8 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2 text-xs"
+                        aria-label="Move to stage"
+                      >
+                        {COLUMNS.map((c) => (
+                          <option key={c.status} value={c.status}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </li>
+                  ))}
+                </ul>
+              </details>
             );
-          })}
-        </div>
-        {(() => {
-          const rejected = filtered.filter((j) => j.status === "rejected");
-          if (!rejected.length) return null;
-          return (
-            <details className="card px-4 py-3">
-              <summary className="cursor-pointer text-sm font-medium">
-                Rejected ({rejected.length}) <span className="font-normal text-muted">: part of the process, keep going</span>
-              </summary>
-              <ul className="mt-3 divide-y divide-border">
-                {rejected.map((job) => (
-                  <li key={job.id} className="flex items-center gap-3 py-2">
-                    <CompanyAvatar name={job.company} size={28} />
-                    <Link href={`/jobs/${job.id}`} className="min-w-0 flex-1 truncate text-sm hover:underline">
-                      {job.title} <span className="text-muted">· {job.company}</span>
-                    </Link>
-                    <select
-                      value={job.status}
-                      onChange={(e) => move(job.id, e.target.value as JobStatus)}
-                      className="focus-ring h-8 rounded-lg border border-border bg-background px-2 text-xs"
-                      aria-label="Move to stage"
-                    >
-                      {COLUMNS.map((c) => (
-                        <option key={c.status} value={c.status}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          );
-        })()}
+          })()}
         </>
       ) : (
-        <div className="card divide-y divide-border overflow-hidden">
+        <div className="card divide-y divide-[var(--line)] overflow-hidden">
           {jobs === null ? (
             <div className="p-5">
               <Skeleton className="h-32" />
             </div>
           ) : listItems.length === 0 ? (
-            <p className="p-8 text-center text-sm text-muted">No applications in your tracker yet.</p>
+            <p className="p-8 text-center text-sm text-[var(--muted)]">No applications in your tracker yet.</p>
           ) : (
             listItems.map((job) => {
               const days = daysSince(job.status_at);
               return (
-                // phones: the job's details on top across the full width, its actions on their own row below
-                // (side by side, the buttons were drawn over the text). The stage select shows the status.
                 <div key={job.id} className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:px-5">
                   <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
-                    <CompanyAvatar name={job.company} size={36} />
+                    <CompanyAvatar name={job.company} size={38} />
                     <div className="min-w-0 flex-1">
-                      <Link href={`/jobs/${job.id}`} className="line-clamp-2 text-sm font-semibold hover:text-accent sm:line-clamp-1" title={job.title}>
+                      <Link href={`/jobs/${job.id}`} className="line-clamp-1 text-sm font-bold hover:underline">
                         {job.title}
                       </Link>
-                      <p className="mt-0.5 text-xs text-muted">
+                      <p className="mt-0.5 text-xs text-[var(--muted)]">
                         {job.company}
                         {job.location ? ` · ${job.location}` : ""}
                         {days !== null ? ` · ${days === 0 ? "today" : `${days}d ago`}` : ""}
@@ -426,22 +533,14 @@ export default function TrackerPage() {
                   </div>
                   <div className="flex items-center gap-2 sm:shrink-0">
                     {job.status === "applied" && (
-                      <Button size="sm" variant={job.replied_at ? "primary" : "soft"} className="flex-1 sm:flex-none" onClick={() => toggleReplied(job)}>
+                      <Button size="sm" variant={job.replied_at ? "primary" : "soft"} onClick={() => toggleReplied(job)}>
                         <MailCheck className="h-3.5 w-3.5" /> {job.replied_at ? "Replied" : "Got a reply?"}
                       </Button>
                     )}
-                    {job.status === "interview" && (
-                      <Link
-                        href={interviewTabHref(job.id)}
-                        className={buttonClass("soft", "sm", `flex-1 sm:flex-none ${interviewPrepEnabled ? "" : "text-muted"}`)}
-                      >
-                        <MessagesSquare className="h-3.5 w-3.5" /> {interviewPrepEnabled ? "Prep" : "Prep · Soon"}
-                      </Link>
-                    )}
-                    <select
+                    <Select
                       value={job.status}
                       onChange={(e) => move(job.id, e.target.value as JobStatus)}
-                      className="focus-ring h-10 flex-1 rounded-lg border border-border bg-background px-2 text-sm sm:h-8 sm:w-32 sm:flex-none sm:text-xs"
+                      className="focus-ring h-9 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-2.5 text-xs font-medium"
                       aria-label="Move to stage"
                     >
                       {COLUMNS.map((c) => (
@@ -450,7 +549,7 @@ export default function TrackerPage() {
                         </option>
                       ))}
                       <option value="skipped">Skipped</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
               );
@@ -459,7 +558,10 @@ export default function TrackerPage() {
         </div>
       )}
 
-      {/* reply / interview rates: moved here from the dashboard, next to the applications they describe */}
+      <div ref={followupsRef}>
+        <FollowUps refreshKey={refresh} onSent={() => setRefresh((n) => n + 1)} />
+      </div>
+
       <ResultsCard refreshKey={refresh} />
     </div>
   );

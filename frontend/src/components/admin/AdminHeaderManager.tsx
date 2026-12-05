@@ -9,6 +9,7 @@ import { showAdminTab } from "@/lib/adminTabs";
 import { api } from "@/lib/api";
 import type { CmsNavItem, CmsPage, SeoGlobalConfig } from "@/lib/types";
 import { swalConfirm } from "@/components/Toast";
+import { Select } from "@/components/Select";
 
 const INPUT =
   "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
@@ -195,37 +196,8 @@ export function AdminHeaderManager() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-[14px]">
       <ErrorBox message={error} />
-
-      <Card>
-        <SectionTitle
-          icon={<Sparkles className="h-4 w-4" />}
-          aside={
-            <Button variant="primary" size="sm" onClick={saveBrand} loading={savingBrand} disabled={!seo}>
-              <Check className="h-3.5 w-3.5" /> Save brand
-            </Button>
-          }
-        >
-          Header Logo &amp; Brand
-        </SectionTitle>
-        {!seo ? (
-          <Skeleton className="h-20 !rounded-xl" />
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block space-y-1.5">
-              <span className="block text-sm font-medium">Brand / Website Name</span>
-              <input className={INPUT} value={brandName} onChange={(e) => setBrandName(e.target.value)} maxLength={80} />
-              <span className="block text-xs text-muted">Shown in the header logo, footer, and metadata fallbacks.</span>
-            </label>
-            <label className="block space-y-1.5">
-              <span className="block text-sm font-medium">Logo Asset URL</span>
-              <input className={INPUT} value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="/icon.svg" />
-              <span className="block text-xs text-muted">Used in Organization structured data; header links always go to /.</span>
-            </label>
-          </div>
-        )}
-      </Card>
 
       {editing && (
         <Card>
@@ -255,7 +227,7 @@ export function AdminHeaderManager() {
             </label>
             <label className="block space-y-1.5">
               <span className="block text-sm font-medium">Menu group / submenu</span>
-              <select
+              <Select
                 className={INPUT}
                 value={editing.menu_group}
                 onChange={(e) => setEditing({ ...editing, menu_group: e.target.value as CmsNavItem["menu_group"] })}
@@ -263,23 +235,23 @@ export function AdminHeaderManager() {
                 {GROUPS.map((g) => (
                   <option key={g.id} value={g.id}>{g.label}</option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="block space-y-1.5">
               <span className="block text-sm font-medium">Link destination</span>
-              <select
+              <Select
                 className={INPUT}
                 value={editing.targetMode}
                 onChange={(e) => setEditing({ ...editing, targetMode: e.target.value as "page" | "url" })}
               >
                 <option value="page">Assigned CMS page (follows slug changes automatically)</option>
                 <option value="url">Custom anchor / external URL</option>
-              </select>
+              </Select>
             </label>
             {editing.targetMode === "page" ? (
               <label className="block space-y-1.5">
                 <span className="block text-sm font-medium">Assigned page</span>
-                <select
+                <Select
                   className={INPUT}
                   value={editing.page_id}
                   onChange={(e) => setEditing({ ...editing, page_id: e.target.value })}
@@ -290,7 +262,7 @@ export function AdminHeaderManager() {
                       {p.title} ({p.slug}) — {p.status}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             ) : (
               <label className="block space-y-1.5">
@@ -344,7 +316,7 @@ export function AdminHeaderManager() {
             </Button>
           }
         >
-          Navigation Menu Structure
+          Top navigation links
         </SectionTitle>
         <p className="-mt-2 mb-5 text-sm text-muted">
           Header navigation stays decoupled from Pages Management: hiding or removing a menu item never deletes a page
@@ -356,14 +328,14 @@ export function AdminHeaderManager() {
         ) : items.length === 0 ? (
           <EmptyState title="No navigation items">Add a header item to get started.</EmptyState>
         ) : (
-          <div className="space-y-6">
+          <div className="space-y-3">
             {GROUPS.map((g) => {
               const groupItems = items.filter((i) => i.menu_group === g.id);
               return (
-                <div key={g.id} className="rounded-xl border border-border bg-surface-2/25 p-4">
+                <div key={g.id} className="rounded-[16px] bg-[var(--panel)] p-4">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h3 className="text-sm font-semibold">{g.label}</h3>
+                      <h3 className="text-[15px] font-semibold">{g.label}</h3>
                       <p className="text-xs text-muted">{g.help}</p>
                     </div>
                     <Button size="sm" variant="secondary" onClick={() => startNew(g.id)}>
@@ -373,7 +345,7 @@ export function AdminHeaderManager() {
                   {groupItems.length === 0 ? (
                     <p className="text-xs text-muted">No items in this group.</p>
                   ) : (
-                    <div className="divide-y divide-border rounded-xl border border-border bg-surface">
+                    <div className="divide-y divide-[var(--line)] rounded-[14px] bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)]">
                       {groupItems.map((item, idx) => (
                         // phones: link details across the full width, the controls on their own row under them
                         <div key={item.id} className="flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
@@ -447,6 +419,35 @@ export function AdminHeaderManager() {
                 </div>
               );
             })}
+          </div>
+        )}
+      </Card>
+
+      <Card>
+        <SectionTitle
+          icon={<Sparkles className="h-4 w-4" />}
+          aside={
+            <Button variant="primary" size="sm" onClick={saveBrand} loading={savingBrand} disabled={!seo}>
+              <Check className="h-3.5 w-3.5" /> Save brand
+            </Button>
+          }
+        >
+          Logo &amp; brand
+        </SectionTitle>
+        {!seo ? (
+          <Skeleton className="h-20 !rounded-xl" />
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block space-y-1.5">
+              <span className="block text-sm font-medium">Brand / Website Name</span>
+              <input className={INPUT} value={brandName} onChange={(e) => setBrandName(e.target.value)} maxLength={80} />
+              <span className="block text-xs text-muted">Shown in the header logo, footer, and metadata fallbacks.</span>
+            </label>
+            <label className="block space-y-1.5">
+              <span className="block text-sm font-medium">Logo Asset URL</span>
+              <input className={INPUT} value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="/icon.svg" />
+              <span className="block text-xs text-muted">Used in Organization structured data; header links always go to /.</span>
+            </label>
           </div>
         )}
       </Card>

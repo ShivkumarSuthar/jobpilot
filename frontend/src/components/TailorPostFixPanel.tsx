@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowUpDown, Check, Plus, Sparkles } from "lucide-react"
 import { useState } from "react";
 import { Button } from "@/components/ui";
 import type { TailorAuditState, TailorConfirmations, TailoredResume } from "@/lib/types";
+import { Select } from "@/components/Select";
 
 type Placement = "experience" | "project" | "skills_only" | "learning";
 
@@ -123,7 +124,7 @@ export function TailorPostFixPanel({
           {pickedNames.map((skill) => (
             <div key={skill} className="grid items-center gap-2 sm:grid-cols-[110px_155px_1fr]">
               <span className="truncate text-xs font-semibold text-foreground">{skill}</span>
-              <select
+              <Select
                 value={picked[skill].placement}
                 onChange={(e) =>
                   setPicked((prev) => ({ ...prev, [skill]: { ...prev[skill], placement: e.target.value as Placement } }))
@@ -134,7 +135,7 @@ export function TailorPostFixPanel({
                 <option value="project">In Project bullet</option>
                 <option value="skills_only">Skills only</option>
                 <option value="learning">Learning (Summary)</option>
-              </select>
+              </Select>
               <input
                 type="text"
                 value={picked[skill].context}

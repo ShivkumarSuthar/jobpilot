@@ -34,3 +34,16 @@ export function todayKey(d = new Date()): string {
 export function isNewToday(job: Pick<Job, "fetched_at">): boolean {
   return !!job.fetched_at && job.fetched_at.slice(0, 10) === todayKey();
 }
+
+/** Short, human "posted" text for lists: "3h ago", "12d ago". Never shows a raw ISO timestamp. */
+export function postedShort(job: Pick<Job, "posted" | "source">, fallback = "—"): string {
+  if (!job.posted) return fallback;
+  const t = Date.parse(job.posted);
+  if (Number.isNaN(t)) return job.posted; // already human text from the source, e.g. "3 days ago"
+  if (UNRELIABLE_DATE.has(job.source)) return fallback;
+  const h = Math.max(0, (Date.now() - t) / 3_600_000);
+  if (h < 1) return "Just now";
+  if (h < 24) return `${Math.round(h)}h ago`;
+  const d = Math.round(h / 24);
+  return d < 60 ? `${d}d ago` : new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}

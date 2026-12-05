@@ -24,6 +24,8 @@ import { Button, Card, EmptyState, ErrorBox, SectionTitle, Skeleton } from "@/co
 import { CMS_EDIT_PAGE_EVENT, consumePendingCmsPageId } from "@/lib/adminTabs";
 import { api } from "@/lib/api";
 import type { CmsPage, SeoGlobalConfig, SeoIssue } from "@/lib/types";
+import { Select } from "@/components/Select";
+import { SortTh, useClientSort } from "./TableKit";
 
 const INPUT =
   "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
@@ -220,6 +222,11 @@ export function AdminPagesManager() {
       return true;
     });
   }, [pages, search, filter]);
+  const pageSort = useClientSort(
+    filtered,
+    { title: (p) => p.title.toLowerCase(), updated: (p) => Date.parse(p.updated_at) },
+    "updated",
+  );
 
   const currentAuditPage = useMemo(() => {
     if (!draft?.id || !pages) return null;
@@ -479,14 +486,14 @@ export function AdminPagesManager() {
 
               <label className="block space-y-1.5">
                 <span className="block text-sm font-medium">Publication Status</span>
-                <select
+                <Select
                   className={INPUT}
                   value={draft.status}
                   onChange={(e) => setDraft({ ...draft, status: e.target.value as "draft" | "published" })}
                 >
                   <option value="published">Published</option>
                   <option value="draft">Draft (hidden from visitors &amp; sitemap)</option>
-                </select>
+                </Select>
               </label>
 
               <div className="flex items-end pb-2">
@@ -621,26 +628,26 @@ export function AdminPagesManager() {
 
                   <label className="block space-y-1.5">
                     <span className="block text-sm font-medium">Robots Index</span>
-                    <select
+                    <Select
                       className={INPUT}
                       value={draft.robots_index ? "index" : "noindex"}
                       onChange={(e) => setDraft({ ...draft, robots_index: e.target.value === "index" })}
                     >
                       <option value="index">index (eligible for search &amp; sitemap)</option>
                       <option value="noindex">noindex (excluded from search &amp; sitemap)</option>
-                    </select>
+                    </Select>
                   </label>
 
                   <label className="block space-y-1.5">
                     <span className="block text-sm font-medium">Robots Follow</span>
-                    <select
+                    <Select
                       className={INPUT}
                       value={draft.robots_follow ? "follow" : "nofollow"}
                       onChange={(e) => setDraft({ ...draft, robots_follow: e.target.value === "follow" })}
                     >
                       <option value="follow">follow links</option>
                       <option value="nofollow">nofollow</option>
-                    </select>
+                    </Select>
                   </label>
 
                   <label className="block space-y-1.5">
@@ -656,7 +663,7 @@ export function AdminPagesManager() {
 
                   <label className="block space-y-1.5">
                     <span className="block text-sm font-medium">Structured Data Schema</span>
-                    <select
+                    <Select
                       className={INPUT}
                       value={draft.schema_type}
                       onChange={(e) => setDraft({ ...draft, schema_type: e.target.value })}
@@ -664,7 +671,7 @@ export function AdminPagesManager() {
                       {SCHEMA_TYPES.map((st) => (
                         <option key={st || "none"} value={st}>{st || "None"}</option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
 
                   <label className="block space-y-1.5 sm:col-span-2">
@@ -823,124 +830,132 @@ export function AdminPagesManager() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-[14px]">
       <ErrorBox message={error} />
 
-      <Card>
-        <SectionTitle
-          icon={<FileText className="h-4 w-4" />}
-          aside={
-            <Button size="sm" variant="primary" onClick={() => { setDraft(emptyDraft()); setEditorTab("content"); }}>
-              <Plus className="h-3.5 w-3.5" /> Create Page
-            </Button>
-          }
-        >
-          Pages Management
-        </SectionTitle>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="relative min-w-56 flex-1 sm:max-w-xs">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
+      <section className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="mr-2 flex items-center gap-2 text-[16px] font-semibold text-[var(--ink)] min-[1440px]:text-[17px]">
+            Pages
+            {pages && <span className="rounded-full bg-[var(--mint)] px-2 py-0.5 text-[12px] font-semibold tabular-nums">{pages.length}</span>}
+          </h2>
+          <div className="relative min-w-48 flex-1 sm:max-w-[260px]">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
             <input
-              className={`${INPUT} pl-9`}
+              className="focus-ring h-10 w-full rounded-[12px] bg-[#eef2ef] pr-3 pl-9 text-[14px] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search title or slug..."
+              placeholder="Search title or slug"
+              aria-label="Search pages"
             />
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {(["all", "published", "draft", "noindex", "issues"] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setFilter(f)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize transition ${
-                  filter === f ? "bg-foreground text-background" : "bg-surface-2 text-muted hover:text-foreground"
-                }`}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
+          <Select
+            value={filter}
+            onChange={(e) => setFilter(e.target.value as typeof filter)}
+            aria-label="Filter pages"
+            className={`focus-ring h-10 rounded-[12px] border-[1.5px] px-3 text-[14px] font-semibold ${
+              filter !== "all" ? "border-[#3fa66b] bg-[var(--mint)]" : "border-[var(--line)] bg-[var(--surface)]"
+            }`}
+          >
+            <option value="all">All pages</option>
+            <option value="published">Published</option>
+            <option value="draft">Draft</option>
+            <option value="noindex">Hidden from Google</option>
+            <option value="issues">Has SEO issues</option>
+          </Select>
+          <span className="flex-1" />
+          <Button size="sm" variant="primary" onClick={() => { setDraft(emptyDraft()); setEditorTab("content"); }}>
+            <Plus className="h-3.5 w-3.5" /> New page
+          </Button>
         </div>
 
         {!pages ? (
-          <Skeleton className="h-56 !rounded-xl" />
+          <Skeleton className="mt-4 h-56 !rounded-xl" />
         ) : filtered.length === 0 ? (
-          <EmptyState title="No matching pages">Adjust your search filter or create a new page.</EmptyState>
+          <div className="mt-4"><EmptyState title="No matching pages">Adjust your search filter or create a new page.</EmptyState></div>
         ) : (
-          <div className="divide-y divide-border rounded-xl border border-border">
-            {filtered.map((p) => {
-              const crit = p.audit?.counts.critical ?? 0;
-              const warn = p.audit?.counts.warning ?? 0;
-              return (
-                // phones: page details across the full width, the actions on their own row under them
-                <div key={p.id} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{p.title}</span>
-                      <code className="rounded bg-surface-2 px-1.5 py-0.5 text-xs text-muted">{p.slug}</code>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                          p.status === "published"
-                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                            : "bg-surface-2 text-muted"
-                        }`}
-                      >
-                        {p.status}
-                      </span>
-                      {!p.robots_index && (
-                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                          noindex
+          <div className="mt-3 overflow-x-auto">
+            <table className="rtable w-full min-w-[720px] text-[14px]">
+              <thead>
+                <tr className="border-b border-[var(--line)] text-left text-[13px] text-[var(--grey)]">
+                  <SortTh label="Title" col="title" firstAsc sort={pageSort.sort} onSort={pageSort.setSort} className="px-3 py-2.5 font-semibold" />
+                  <th className="px-3 py-2.5 font-semibold">Status</th>
+                  <SortTh label="Updated" col="updated" sort={pageSort.sort} onSort={pageSort.setSort} className="px-3 py-2.5 font-semibold" />
+                  <th className="px-3 py-2.5 font-semibold">SEO</th>
+                  <th className="px-3 py-2.5" />
+                </tr>
+              </thead>
+              <tbody>
+                {pageSort.sorted.map((p) => {
+                  const crit = p.audit?.counts.critical ?? 0;
+                  const warn = p.audit?.counts.warning ?? 0;
+                  return (
+                    <tr key={p.id} className="border-b border-[var(--line)] align-middle last:border-0">
+                      <td className="rt-main px-3 py-3.5">
+                        <b className="font-semibold">{p.title}</b>
+                        <span className="block truncate text-[13px] text-[var(--grey)]">
+                          {p.slug}
+                          {p.is_builtin ? " · Built-in" : ""}
                         </span>
-                      )}
-                      {p.is_builtin && (
-                        <span className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted">
-                          Built-in
+                      </td>
+                      <td data-label="Status" className="px-3 py-3.5 whitespace-nowrap">
+                        <span
+                          className={`rounded-full px-[9px] py-[3px] text-[12px] font-bold capitalize ${
+                            p.status === "published" ? "bg-[var(--mint)] text-[var(--gdark)]" : "bg-[#fdf1d6] text-[#7a4e00]"
+                          }`}
+                        >
+                          {p.status}
                         </span>
-                      )}
-                      {crit > 0 && (
-                        <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-medium text-red-600 dark:text-red-400">
-                          {crit} critical
-                        </span>
-                      )}
-                      {warn > 0 && (
-                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                          {warn} warning
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1 truncate text-xs text-muted">
-                      SEO: {p.effective_seo.title}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
-                    <Button size="sm" variant="ghost" onClick={() => quickTogglePublish(p)}>
-                      {p.status === "published" ? "Unpublish" : "Publish"}
-                    </Button>
-                    <Button size="sm" variant="secondary" onClick={() => { setDraft(toDraft(p)); setEditorTab("seo"); }}>
-                      Edit SEO
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => { setDraft(toDraft(p)); setEditorTab("content"); }}>
-                      Content
-                    </Button>
-                    {!p.is_builtin && (
-                      <button
-                        type="button"
-                        onClick={() => removePage(p)}
-                        title="Delete custom page"
-                        aria-label="Delete custom page"
-                        className="focus-ring flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-red-500/10 hover:text-red-500 sm:h-8 sm:w-8"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                        {!p.robots_index && (
+                          <span className="ml-1.5 rounded-full bg-[#eef2ef] px-[9px] py-[3px] text-[12px] font-bold text-[#55635c] dark:bg-[var(--surface-2)]">
+                            noindex
+                          </span>
+                        )}
+                      </td>
+                      <td data-label="Updated" className="px-3 py-3.5 whitespace-nowrap text-[13px] text-[var(--grey)]">
+                        {new Date(p.updated_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                      </td>
+                      <td data-label="SEO" className="px-3 py-3.5 whitespace-nowrap text-[13px]">
+                        {crit > 0 ? (
+                          <span className="font-semibold text-[#9b1c1c] dark:text-[var(--danger)]">{crit} critical</span>
+                        ) : warn > 0 ? (
+                          <span className="font-semibold text-[#7a4e00] dark:text-amber-300">{warn} {warn === 1 ? "warning" : "warnings"}</span>
+                        ) : (
+                          <span className="text-[var(--grey)]">Good</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3.5">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button size="sm" variant="ghost" onClick={() => quickTogglePublish(p)}>
+                            {p.status === "published" ? "Unpublish" : "Publish"}
+                          </Button>
+                          <Button size="sm" variant="secondary" onClick={() => { setDraft(toDraft(p)); setEditorTab("content"); }}>
+                            Edit
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => { setDraft(toDraft(p)); setEditorTab("seo"); }}>
+                            SEO
+                          </Button>
+                          {!p.is_builtin && (
+                            <button
+                              type="button"
+                              onClick={() => removePage(p)}
+                              title="Delete custom page"
+                              aria-label="Delete custom page"
+                              className="focus-ring flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-red-500/10 hover:text-red-500"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
-      </Card>
+      </section>
     </div>
   );
 }

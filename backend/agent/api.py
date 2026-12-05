@@ -47,8 +47,10 @@ from .writer import (
     clean_email,
     clean_resume,
     compute_jd_coverage,
+    evaluate_tailor_quality,
     refine_resume,
     tailor_resume,
+    tailor_resume_verified,
     write_application,
     write_connection_note,
     write_cover_letter,
@@ -1679,16 +1681,20 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
     )
     confirmations = body.confirmations if (body and isinstance(body.confirmations, dict) and body.confirmations) else None
     master_text = _best_master_resume_text(conn, uid, ctx.resume)
+    audit_obj = existing.get("audit") if isinstance(existing, dict) and isinstance(existing.get("audit"), dict) else None
+    quality_holder: dict = {}
 
     def _run_tailor(ai, _ctx, r):
-        raw = (
-            tailor_resume(ai.llm, ai.writing_model, _ctx.cfg, master_text, r, confirmations=confirmations)
-            if confirmations
-            else tailor_resume(ai.llm, ai.writing_model, _ctx.cfg, master_text, r)
+        cleaned, q_report = tailor_resume_verified(
+            ai.llm,
+            ai.writing_model,
+            _ctx.cfg,
+            master_text,
+            r,
+            audit=audit_obj,
+            confirmations=confirmations,
         )
-        cleaned = clean_resume(raw)
-        if confirmations and confirmations.get("strategy") == "hybrid_projects_first":
-            cleaned["layout"] = "projects_first"
+        quality_holder["report"] = q_report
         return cleaned
 
     if using_paid_session:
@@ -1713,12 +1719,16 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
     else:
         doc, cost = _create_doc(conn, uid, job_id, "resume", _run_tailor)
 
-    must_have = (existing.get("audit") or {}).get("must_have_skills") if isinstance(existing, dict) else None
-    coverage = compute_jd_coverage(master_text, doc, must_have, row)
+    must_have = audit_obj.get("must_have_skills") if audit_obj else None
+    quality = quality_holder.get("report") or evaluate_tailor_quality(
+        master_text, doc, audit=audit_obj, confirmations=confirmations, row=row
+    )
+    coverage = quality.get("coverage") or compute_jd_coverage(master_text, doc, must_have, row)
     updated_audit = dict(existing) if isinstance(existing, dict) else {"desc_hash": d_hash, "res_hash": r_hash}
     if using_paid_session:
         updated_audit["consumed"] = True
     updated_audit["coverage"] = coverage
+    updated_audit["quality"] = {k: v for k, v in quality.items() if k != "coverage"}
     updated_audit["refinements_left"] = 3
     db.save_job_doc(conn, uid, job_id, "tailor_audit", updated_audit)
     db.save_job_doc(conn, uid, job_id, "tailored_resume", doc)
@@ -1731,6 +1741,7 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
         "tailored_resume": doc,
         "master_resume": _best_master_resume_struct(conn, uid),
         "coverage": coverage,
+        "quality": updated_audit["quality"],
         "refinements_left": updated_audit["refinements_left"],
         "master_updated": master_updated,
         "master_changes": master_changes,

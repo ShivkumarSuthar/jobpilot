@@ -1,7 +1,7 @@
 "use client";
 
-import { Activity, AlarmClock, Briefcase, Bug, CheckCheck, Flag, Loader2, Mail, Play, Plus, Power, RefreshCw, Search, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Activity, AlarmClock, Briefcase, Bug, CheckCheck, Flag, Loader2, Mail, Play, Plus, Power, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AddJob } from "@/components/AddJob";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
 import type { AdminOverview, AppErrorRow, JobReportRow, PostedJob, SourceHealth, SourceQuota } from "@/lib/types";
 import { ADMIN_SETTINGS_EVENT, hourLabel } from "./AdminKeysAndSettings";
+import { BulkPill, RowBox, SelectAllBox, SortTh, runEach, useClientSort, useSelection } from "./TableKit";
 
 export function DailyRunCard({
   overview,
@@ -179,61 +180,65 @@ function LiveDailyRun({ live }: { live: NonNullable<AdminOverview["auto_run"]["l
       : live.active_tasks
     : [];
 
+  const filledSegs = Math.max(1, Math.min(10, Math.round((pct / 100) * 10)));
+
   return (
     <div
       role="status"
       aria-live="polite"
-      className="mt-4 rounded-xl border border-border bg-surface-2/60 p-4 text-xs"
+      className="mt-4 rounded-[18px] bg-[#12372a] p-5 text-white"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2 font-semibold text-foreground">
-          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-          <span className="truncate">{live?.phase || "Starting daily automatic search…"}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#a9c7b8]">
+        <div className="flex min-w-0 items-center gap-2 font-medium text-white">
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#8fe0b0]" />
+          <span className="truncate">{live?.phase || "Daily search · running now"}</span>
         </div>
-        <span className="shrink-0 font-mono text-[11px] text-muted tabular-nums">
-          {pct}% · {elapsedSec}s
-        </span>
+        <span className="shrink-0 tabular-nums">{elapsedSec}s elapsed</span>
       </div>
 
-      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
-        <div
-          className="h-full rounded-full bg-foreground transition-all duration-300 ease-out"
-          style={{ width: `${pct}%` }}
-        />
+      <p className="mt-3 text-[44px] font-light leading-none tracking-[-0.03em] tabular-nums">{pct}%</p>
+
+      <div className="mt-3.5 flex gap-1" aria-hidden="true">
+        {Array.from({ length: 10 }, (_, idx) => (
+          <span
+            key={idx}
+            className={`h-2 flex-1 rounded-[4px] ${idx < filledSegs ? "bg-[#3fa66b]" : "bg-[#1d4a39]"}`}
+          />
+        ))}
       </div>
 
       {live && (
         <>
-          <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-muted">
+          <div className="mt-3.5 flex flex-wrap gap-2 text-[12px] text-[#cfe3d8]">
             {live.catalog_total > 0 && (
-              <span className="rounded-md border border-border bg-surface px-2 py-0.5 tabular-nums">
-                Catalog: <b className="text-foreground">{live.catalog_done}/{live.catalog_total}</b>
+              <span className="rounded-lg bg-[#1d4a39] px-2.5 py-1 tabular-nums">
+                Catalog: <b className="text-white">{live.catalog_done}/{live.catalog_total}</b>
               </span>
             )}
-            <span className="rounded-md border border-border bg-surface px-2 py-0.5 tabular-nums">
-              Users: <b className="text-foreground">{live.users_done}/{live.users_total}</b>
+            <span className="rounded-lg bg-[#1d4a39] px-2.5 py-1 tabular-nums">
+              Users: <b className="text-white">{live.users_done}/{live.users_total}</b>
             </span>
-            <span className="rounded-md border border-border bg-surface px-2 py-0.5 tabular-nums">
-              Ran: <b className="text-foreground">{live.users_run}</b> · Skipped: {live.users_skipped}
+            <span className="rounded-lg bg-[#1d4a39] px-2.5 py-1 tabular-nums">
+              Ran: <b className="text-white">{live.users_run}</b> · Skipped: {live.users_skipped}
             </span>
-            <span className="rounded-md border border-border bg-surface px-2 py-0.5 tabular-nums">
-              Emails: <b className="text-foreground">{live.emails_sent}</b>
+            <span className="rounded-lg bg-[#1d4a39] px-2.5 py-1 tabular-nums">
+              Emails: <b className="text-white">{live.emails_sent}</b>
             </span>
             {live.errors_count > 0 && (
-              <span className="rounded-md border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-red-600 tabular-nums dark:text-red-400">
-                Errors: <b>{live.errors_count}</b>
+              <span className="rounded-lg bg-red-500/20 px-2.5 py-1 text-red-200 tabular-nums">
+                Errors: <b className="text-white">{live.errors_count}</b>
               </span>
             )}
           </div>
 
           {(currentItems.length > 0 || live.recent_done.length > 0) && (
-            <div className="mt-3 grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
+            <div className="mt-3.5 grid gap-3 border-t border-white/15 pt-3 text-[12px] sm:grid-cols-2">
               <div>
-                <p className="mb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">Doing right now</p>
+                <p className="mb-1 text-[11px] font-semibold tracking-wide text-[#a9c7b8] uppercase">Doing right now</p>
                 {currentItems.length === 0 ? (
-                  <p className="text-muted">Preparing next step…</p>
+                  <p className="text-[#a9c7b8]">Preparing next step…</p>
                 ) : (
-                  <ul className="space-y-1 text-foreground">
+                  <ul className="space-y-1 text-[#e8f7ef]">
                     {currentItems.map((item, idx) => (
                       <li key={idx} className="truncate font-mono text-[11px]">• {item}</li>
                     ))}
@@ -508,6 +513,34 @@ export function PostedJobsCard() {
     }
   }
 
+  const jobsSort = useClientSort(
+    filteredRows,
+    {
+      job: (r) => r.title.toLowerCase(),
+      posted: (r) => Date.parse(r.created_at),
+      delivered: (r) => r.delivered,
+      applied: (r) => r.applied,
+    },
+    "posted",
+  );
+  const jobSel = useSelection(jobsSort.sorted, (r) => r.id, (r) => !r.removed_at);
+  const [bulkBusy, setBulkBusy] = useState<string | null>(null);
+  async function bulkRemove() {
+    const picked = jobSel.picked;
+    const ok = await swalConfirm({
+      title: `Remove ${picked.length} posted ${picked.length === 1 ? "job" : "jobs"}?`,
+      text: "They disappear from every user's job list.",
+      confirmText: "Remove",
+    });
+    if (!ok) return;
+    setBulkBusy("remove");
+    const failed = await runEach(picked, (r) => api.admin.removePostedJob(r.id));
+    setBulkBusy(null);
+    jobSel.clear();
+    load();
+    toast(failed ? `${picked.length - failed} removed, ${failed} failed.` : `Removed · ${picked.length}`, failed ? "error" : "success");
+  }
+
   return (
     <div className="space-y-4">
       {open ? (
@@ -572,17 +605,21 @@ export function PostedJobsCard() {
               <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
                 <thead>
                   <tr className="border-b border-border text-left text-xs text-muted uppercase">
-                    <th className="px-6 py-3 font-medium">Job</th>
+                    <th className="w-8 py-3 pr-0 pl-6"><SelectAllBox sel={jobSel} label="Select all posted jobs" /></th>
+                    <SortTh label="Job" col="job" firstAsc sort={jobsSort.sort} onSort={jobsSort.setSort} className="px-3 py-3 font-medium" />
                     <th className="px-3 py-3 font-medium">For</th>
-                    <th className="px-3 py-3 font-medium">In lists</th>
-                    <th className="px-3 py-3 font-medium">Applied</th>
+                    <SortTh label="In lists" col="delivered" sort={jobsSort.sort} onSort={jobsSort.setSort} className="px-3 py-3 font-medium" />
+                    <SortTh label="Applied" col="applied" sort={jobsSort.sort} onSort={jobsSort.setSort} className="px-3 py-3 font-medium" />
                     <th className="px-6 py-3 font-medium" />
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredRows.map((r) => (
+                  {jobsSort.sorted.map((r) => (
                     <tr key={r.id} className={`border-b border-border last:border-0 ${r.removed_at ? "opacity-50" : ""}`}>
-                      <td className="rt-main px-6 py-3">
+                      <td className="w-8 py-3 pr-0 pl-6">
+                        {!r.removed_at && <RowBox checked={jobSel.has(r)} onChange={() => jobSel.toggle(r)} label={`Select ${r.title}`} />}
+                      </td>
+                      <td className="rt-main px-3 py-3">
                         {r.url ? (
                           <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
                             {r.title}
@@ -615,6 +652,12 @@ export function PostedJobsCard() {
           )}
         </Card>
       )}
+      <BulkPill
+        count={jobSel.picked.length}
+        busy={bulkBusy}
+        onClear={jobSel.clear}
+        actions={[{ key: "remove", label: "Remove", busyLabel: "Removing...", icon: Trash2, danger: true, onClick: bulkRemove }]}
+      />
     </div>
   );
 }
@@ -656,6 +699,18 @@ export function SourcesCard() {
     });
   }, [data, q, sourceFilter]);
 
+  const srcSort = useClientSort(
+    filteredSources,
+    {
+      source: (s) => (SOURCE_LABEL[s.source] ?? s.source).toLowerCase(),
+      today: (s) => s.jobs_today,
+      week: (s) => s.jobs_week,
+      errors: (s) => s.errors_week,
+      last: (s) => s.last_jobs_day,
+    },
+    "week",
+  );
+
   return (
     <Card padded={false}>
       <div className="p-5 pb-0 sm:p-6 sm:pb-0">
@@ -667,16 +722,22 @@ export function SourcesCard() {
             {data.quotas.map((q) => {
               const pct = q.limit ? Math.min(100, Math.round((q.used / q.limit) * 100)) : 0;
               return (
-                <div key={q.source} className={`rounded-xl border p-4 ${pct >= 80 ? "border-2 border-foreground" : "border-border"}`}>
+                <div
+                  key={q.source}
+                  className={`rounded-[16px] p-4 ${pct >= 80 ? "bg-[#fdf6e3] ring-1 ring-[#d9a441]" : "bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)]"}`}
+                >
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className="text-sm font-semibold">{SOURCE_LABEL[q.source] ?? q.source}</span>
-                    <span className="text-xs text-muted tabular-nums">
+                    <span className="text-[14px] font-semibold">{SOURCE_LABEL[q.source] ?? q.source}</span>
+                    <span className="text-[12px] text-[var(--grey)] tabular-nums">
                       {q.limit ? `${q.used} / ${q.limit}` : `${q.used}, no limit`} {q.period === "month" ? "this month" : "today"}
                     </span>
                   </div>
                   {q.limit > 0 && (
-                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                      <div className="h-full rounded-full bg-foreground" style={{ width: `${pct}%` }} />
+                    <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-[#eef2ef] dark:bg-surface-2">
+                      <div
+                        className={`h-full rounded-full ${pct >= 80 ? "bg-[#d9a441]" : "bg-[#3fa66b]"}`}
+                        style={{ width: `${pct}%` }}
+                      />
                     </div>
                   )}
                 </div>
@@ -740,15 +801,15 @@ export function SourcesCard() {
               <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
                 <thead>
                   <tr className="border-b border-border text-left text-xs text-muted uppercase">
-                    <th className="px-6 py-3 font-medium">Source</th>
-                    <th className="px-3 py-3 font-medium">Today</th>
-                    <th className="px-3 py-3 font-medium">Last 7 days</th>
-                    <th className="px-3 py-3 font-medium">Errors (7d)</th>
-                    <th className="px-6 py-3 font-medium">Last jobs</th>
+                    <SortTh label="Source" col="source" firstAsc sort={srcSort.sort} onSort={srcSort.setSort} className="px-6 py-3 font-medium" />
+                    <SortTh label="Today" col="today" sort={srcSort.sort} onSort={srcSort.setSort} className="px-3 py-3 font-medium" />
+                    <SortTh label="Last 7 days" col="week" sort={srcSort.sort} onSort={srcSort.setSort} className="px-3 py-3 font-medium" />
+                    <SortTh label="Errors (7d)" col="errors" sort={srcSort.sort} onSort={srcSort.setSort} className="px-3 py-3 font-medium" />
+                    <SortTh label="Last jobs" col="last" sort={srcSort.sort} onSort={srcSort.setSort} className="px-6 py-3 font-medium" />
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredSources.map((s) => {
+                  {srcSort.sorted.map((s) => {
                     const broken = s.errors_week > 0 && s.jobs_week === 0;
                     return (
                       <tr key={s.source} className="border-b border-border last:border-0">
@@ -798,6 +859,18 @@ export function ReportsCard() {
       return true;
     });
   }, [rows, q, riskOnly]);
+
+  const repSort = useClientSort(
+    filteredReports,
+    {
+      job: (r) => (r.title || r.job_key).toLowerCase(),
+      scam: (r) => r.scam,
+      not_hiring: (r) => r.not_hiring,
+      closed: (r) => r.closed,
+      last: (r) => Date.parse(r.last_at),
+    },
+    "last",
+  );
 
   return (
     <Card padded={false}>
@@ -861,15 +934,15 @@ export function ReportsCard() {
               <table className="rtable rtable-inset w-full min-w-[640px] text-sm">
                 <thead>
                   <tr className="border-b border-border text-left text-xs text-muted uppercase">
-                    <th className="px-6 py-3 font-medium">Job</th>
-                    <th className="px-3 py-3 font-medium">Scam</th>
-                    <th className="px-3 py-3 font-medium">Not hiring</th>
-                    <th className="px-3 py-3 font-medium">Closed</th>
-                    <th className="px-6 py-3 font-medium">Last report</th>
+                    <SortTh label="Job" col="job" firstAsc sort={repSort.sort} onSort={repSort.setSort} className="px-6 py-3 font-medium" />
+                    <SortTh label="Scam" col="scam" sort={repSort.sort} onSort={repSort.setSort} className="px-3 py-3 font-medium" />
+                    <SortTh label="Not hiring" col="not_hiring" sort={repSort.sort} onSort={repSort.setSort} className="px-3 py-3 font-medium" />
+                    <SortTh label="Closed" col="closed" sort={repSort.sort} onSort={repSort.setSort} className="px-3 py-3 font-medium" />
+                    <SortTh label="Last report" col="last" sort={repSort.sort} onSort={repSort.setSort} className="px-6 py-3 font-medium" />
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredReports.map((r) => (
+                  {repSort.sorted.map((r) => (
                     <tr key={r.job_key} className="border-b border-border last:border-0">
                       <td className="rt-main px-6 py-3">
                         {r.url ? (
@@ -894,5 +967,140 @@ export function ReportsCard() {
         </>
       )}
     </Card>
+  );
+}
+
+/** Top of Ops like the design: the daily search (dark card) and four health numbers. Each number opens its section below. */
+export function OpsSummary({ overview, onOpen }: { overview: AdminOverview; onOpen: (section: string) => void }) {
+  const [sources, setSources] = useState<SourceHealth[] | null>(null);
+  const [errors, setErrors] = useState<AppErrorRow[] | null>(null);
+  const [reports, setReports] = useState<JobReportRow[] | null>(null);
+  useEffect(() => {
+    api.admin.sources().then((d) => setSources(d.sources)).catch(() => setSources([]));
+    api.admin.errors().then(setErrors).catch(() => setErrors([]));
+    api.admin.reports().then(setReports).catch(() => setReports([]));
+  }, []);
+
+  const a = overview.auto_run;
+  const live = a.running ? a.live : null;
+  const pct = live
+    ? live.stage === "users" && live.users_total
+      ? Math.round((live.users_done / live.users_total) * 100)
+      : live.catalog_total
+        ? Math.round((live.catalog_done / live.catalog_total) * 50)
+        : 0
+    : null;
+  const filled = pct === null ? (a.last_report ? 10 : 0) : Math.round(pct / 10);
+  const weekAgo = Date.now() - 7 * 864e5;
+  const working = sources?.filter((s) => s.jobs_week > 0).length;
+  const jobsToday = sources?.reduce((n, s) => n + s.jobs_today, 0);
+  const reportsWeek = reports?.filter((r) => Date.parse(r.last_at) >= weekAgo).length;
+  const r = a.last_report;
+
+  const Num = ({ label, value, danger, section }: { label: string; value: ReactNode; danger?: boolean; section: string }) => (
+    <button type="button" onClick={() => onOpen(section)} className="focus-ring rounded-[14px] p-2 text-left transition hover:bg-[var(--panel)]">
+      <span className="text-[13px] text-[var(--grey)]">{label}</span>
+      <p className={`mt-2 text-[28px] font-light leading-none tracking-[-0.035em] tabular-nums min-[1440px]:text-[34px] ${danger ? "text-[#9b1c1c] dark:text-[var(--danger)]" : "text-[var(--ink)]"}`}>
+        {value ?? <Skeleton className="h-8 w-12" />}
+      </p>
+    </button>
+  );
+
+  return (
+    <div className="grid gap-[14px] xl:grid-cols-12">
+      <button
+        type="button"
+        onClick={() => onOpen("run")}
+        className="focus-ring rounded-[22px] bg-[#12372a] p-5 text-left text-white transition hover:bg-[#164233] xl:col-span-5"
+      >
+        <div className="flex items-baseline justify-between gap-2 text-[13px] text-[#a9c7b8]">
+          <span>{a.running ? "Daily search · doing right now" : a.enabled ? "Daily search" : "Daily search · paused"}</span>
+          <span>{live ? `started ${new Date(live.started_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : `runs at ${hourLabel(a.hour)}`}</span>
+        </div>
+        <p className="mt-3.5 text-[34px] font-light leading-none tracking-[-0.03em] tabular-nums min-[1440px]:text-[42px]">
+          {pct !== null ? `${pct}%` : r ? "Done" : "Not run yet"}
+        </p>
+        <div className="mt-3.5 flex gap-1" aria-hidden="true">
+          {Array.from({ length: 10 }, (_, i) => (
+            <span key={i} className={`h-2 flex-1 rounded-[4px] ${i < filled ? "bg-[#3fa66b]" : "bg-[#1d4a39]"}`} />
+          ))}
+        </div>
+        <p className="mt-3.5 text-[14px] text-[#cfe3d8]">
+          {live
+            ? live.stage === "users"
+              ? `Scoring jobs for ${live.users_done} of ${live.users_total} users`
+              : `Reading company boards · ${live.catalog_done} of ${live.catalog_total}`
+            : r
+              ? `Last run ${a.last_date ?? ""}: ${r.users_run} users · ${r.emails_sent} emails${r.errors.length ? ` · ${r.errors.length} errors` : ""}`
+              : "Open to start a run now."}
+        </p>
+      </button>
+      <div className="grid grid-cols-2 gap-2 rounded-[22px] bg-[var(--surface)] p-3 shadow-[0_0_0_1px_var(--line)] sm:grid-cols-4 xl:col-span-7 xl:p-4">
+        <Num
+          label="Sources working"
+          section="sources"
+          value={working === undefined ? undefined : (<>{working}<small className="text-[0.5em]"> / {sources?.length ?? 0}</small></>)}
+        />
+        <Num label="Open errors" section="errors" value={errors?.length} danger={!!errors?.length} />
+        <Num label="Jobs found today" section="sources" value={jobsToday?.toLocaleString("en-IN")} />
+        <Num label="Reports this week" section="reports" value={reportsWeek} />
+      </div>
+    </div>
+  );
+}
+
+/** Top of "AI & Job sources" like the design: how many sources find jobs, and which model scores. */
+export function AiSummary() {
+  const [sources, setSources] = useState<SourceHealth[] | null>(null);
+  const [model, setModel] = useState<{ provider: string; scoring: string; writing: string } | null>(null);
+  useEffect(() => {
+    api.admin.sources().then((d) => setSources(d.sources)).catch(() => setSources([]));
+    api.admin
+      .settings()
+      .then((s) => {
+        const gemini = s.ai_provider === "gemini";
+        setModel({
+          provider: gemini ? "Gemini" : "Claude",
+          scoring: gemini ? s.gemini_scoring_model : s.scoring_model,
+          writing: gemini ? s.gemini_writing_model : s.writing_model,
+        });
+      })
+      .catch(() => setModel(null));
+  }, []);
+  const working = sources?.filter((s) => s.jobs_week > 0).length ?? 0;
+  const idle = (sources?.length ?? 0) - working;
+  const tile = "rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]";
+  return (
+    <div className="grid gap-[14px] sm:grid-cols-2">
+      <div className={tile}>
+        <span className="text-[13px] text-[var(--grey)]">Active sources</span>
+        {sources === null ? (
+          <Skeleton className="mt-3 h-9 w-20" />
+        ) : (
+          <p className="mt-2.5 text-[34px] font-light leading-none tracking-[-0.035em] tabular-nums min-[1440px]:text-[40px]">
+            {working}
+            <small className="text-[0.5em] text-[var(--grey)]"> / {sources.length}</small>
+          </p>
+        )}
+        <span
+          className={`mt-2.5 inline-block rounded-full px-2 py-0.5 text-[12px] font-bold ${
+            idle > 0 ? "bg-[#fdf1d6] text-[#7a4e00]" : "bg-[var(--mint)] text-[var(--gdark)]"
+          }`}
+        >
+          {sources === null ? "Checking" : idle > 0 ? `${idle} found no jobs in 7 days` : "All finding jobs"}
+        </span>
+      </div>
+      <div className={tile}>
+        <span className="text-[13px] text-[var(--grey)]">Scoring model · {model?.provider ?? "…"}</span>
+        {model === null ? (
+          <Skeleton className="mt-3 h-6 w-40" />
+        ) : (
+          <p className="mt-2.5 truncate text-[16px] font-semibold text-[var(--ink)]">{model.scoring || "Default"}</p>
+        )}
+        <span className="mt-2.5 inline-block max-w-full truncate rounded-full bg-[#eef2ef] px-2 py-0.5 text-[12px] font-bold text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]">
+          Writing: {model?.writing || "Default"}
+        </span>
+      </div>
+    </div>
   );
 }

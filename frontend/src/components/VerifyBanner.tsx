@@ -31,14 +31,14 @@ export function VerifyBanner() {
   }
 
   return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-500/30 bg-neutral-500/5 px-4 py-3 text-sm">
-      <span className="flex items-center gap-2.5">
-        <MailWarning className="h-4 w-4 shrink-0 text-neutral-600 dark:text-neutral-400" />
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-sm">
+      <span className="flex items-center gap-2.5 text-[var(--ink)]">
+        <MailWarning className="h-4 w-4 shrink-0 text-[var(--gdark)]" />
         <span>
           <b>Confirm your email</b> to use the included AI and get daily match emails. We sent you a link.
         </span>
       </span>
-      <Button size="sm" onClick={resend} loading={sending}>
+      <Button size="sm" variant="secondary" onClick={resend} loading={sending}>
         Resend link
       </Button>
     </div>

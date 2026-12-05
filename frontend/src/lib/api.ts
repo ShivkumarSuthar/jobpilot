@@ -75,6 +75,8 @@ import type {
   WarmResponse,
 } from "./types";
 
+export type BulkUserAction = "grant_coins" | "disable" | "enable" | "verify" | "resend_verification" | "reset_password" | "delete";
+
 /** Fired (with the message as detail) when the backend says there are not enough coins (HTTP 402). */
 export const UPGRADE_EVENT = "applyalter:upgrade";
 /** The user chose to buy coins: opens the same coin-pack popup as UPGRADE_EVENT, without the "not enough" note. */
@@ -580,6 +582,11 @@ export const api = {
       request<{ ok: boolean; email_configured: boolean }>(`/admin/users/${id}/resend-verification`, { method: "POST" }),
     sendReset: (id: number) =>
       request<{ ok: boolean; email_configured: boolean }>(`/admin/users/${id}/reset-password`, { method: "POST" }),
+    bulkUsers: (body: { ids: number[]; action: BulkUserAction; coins?: number; note?: string; confirm?: string }) =>
+      request<{ done: number; skipped: { id: number; reason: string }[]; email_configured?: boolean }>(
+        "/admin/users/bulk",
+        json("POST", body),
+      ),
     deleteUser: (id: number, confirm_email: string) =>
       request<{ ok: boolean }>(`/admin/users/${id}`, json("DELETE", { confirm_email })),
     markRefunded: (orderId: string) =>
@@ -704,6 +711,8 @@ export const api = {
       request<{ created: number; skipped: number; slugs: string[] }>("/admin/blog/seed-guides", { method: "POST" }),
     updateBlogPost: (id: number, body: Partial<CmsPost> & { create_redirect_on_slug_change?: boolean }) =>
       request<CmsPost>(`/admin/blog/posts/${id}`, json("PUT", body)),
+    setBlogPostsStatus: (ids: number[], status: "draft" | "published") =>
+      request<{ updated: number }>("/admin/blog/posts/status", json("POST", { ids, status })),
     deleteBlogPost: (id: number) => request<{ ok: boolean }>(`/admin/blog/posts/${id}`, { method: "DELETE" }),
     aiBlogTopics: (body: { post_type: "blog" | "news"; audience: string; seed_topic: string; count?: number }) =>
       request<{ source: "ai" | "curated_template"; provider?: string; note?: string; topics: BlogAiTopic[] }>(

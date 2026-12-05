@@ -78,8 +78,8 @@ export function MarketScoreView({ s, extra }: { s: MarketScore; extra?: ReactNod
                     <span className="text-muted"> / {w}</span>
                   </span>
                 </div>
-                <div className="mt-1 h-2 overflow-hidden rounded-full bg-surface-2">
-                  <div className="h-full rounded-full bg-foreground" style={{ width: `${v === null ? 0 : (v / w) * 100}%` }} />
+                <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#e6ece8] dark:bg-surface-2">
+                  <div className="h-full rounded-full bg-[#3fa66b]" style={{ width: `${v === null ? 0 : (v / w) * 100}%` }} />
                 </div>
               </div>
             );
@@ -129,8 +129,8 @@ export function MarketScoreView({ s, extra }: { s: MarketScore; extra?: ReactNod
                   <span className={`min-w-0 flex-1 truncate ${d.have ? "font-medium" : "text-muted"}`}>{d.skill}</span>
                   <span className="shrink-0 text-xs text-muted tabular-nums">{d.pct}%</span>
                 </div>
-                <div className="mt-1 ml-6 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                  <div className={`h-full rounded-full ${d.have ? "bg-foreground" : "bg-muted"}`} style={{ width: `${d.pct}%` }} />
+                <div className="mt-1 ml-6 h-1.5 overflow-hidden rounded-full bg-[#e6ece8] dark:bg-surface-2">
+                  <div className={`h-full rounded-full ${d.have ? "bg-[#3fa66b]" : "bg-[#d9a441]"}`} style={{ width: `${d.pct}%` }} />
                 </div>
               </li>
             ))}

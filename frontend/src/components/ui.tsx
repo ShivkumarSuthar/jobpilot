@@ -15,7 +15,7 @@ export function Card({
   className?: string;
   padded?: boolean;
 }) {
-  return <div className={`card ${padded ? "p-5 sm:p-6" : ""} ${className}`}>{children}</div>;
+  return <div className={`card ${padded ? "p-5" : ""} ${className}`}>{children}</div>;
 }
 
 export function PageHeader({
@@ -28,12 +28,14 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 sm:items-end sm:gap-4">
+    <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="truncate text-[22px] font-semibold tracking-tight sm:text-[28px]">{title}</h1>
-        {subtitle && <p className="mt-1 hidden text-sm text-muted sm:block">{subtitle}</p>}
+        {subtitle && <p className="text-[15px] text-muted">{subtitle}</p>}
+        <h1 className="mt-0.5 truncate text-[28px] font-semibold tracking-[-0.03em] leading-[1.1] sm:text-[36px]">
+          {title}
+        </h1>
       </div>
-      {actions && <div className="shrink-0">{actions}</div>}
+      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div>}
     </div>
   );
 }
@@ -41,7 +43,7 @@ export function PageHeader({
 export function SectionTitle({ icon, children, aside }: { icon?: ReactNode; children: ReactNode; aside?: ReactNode }) {
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <h2 className="flex min-w-0 items-center gap-2 text-[15px] font-semibold">
+      <h2 className="flex min-w-0 items-center gap-2 text-[17px] font-semibold">
         {icon && <span className="text-accent">{icon}</span>}
         {children}
       </h2>
@@ -107,10 +109,10 @@ const VARIANTS: Record<Variant, string> = {
 };
 
 const SIZES: Record<Size, string> = {
-  // 40px tall on phones (a finger needs it), the compact 32px from sm up
-  sm: "h-10 px-3 text-sm sm:h-8 sm:text-xs rounded-lg btn-press-sm",
-  md: "h-10 px-4 text-sm rounded-lg",
-  lg: "h-12 px-6 text-[15px] rounded-xl",
+  // Use min-block-size (never fixed height) so text spacing / zoom never clips label content (WCAG 1.4.12).
+  sm: "min-h-10 px-3.5 py-2 text-sm sm:min-h-9 sm:py-1.5 sm:text-[13px] rounded-[10px] btn-press-sm",
+  md: "min-h-[42px] px-4 py-2.5 text-[14px] rounded-[12px]",
+  lg: "min-h-12 px-[22px] py-3.5 text-[16px] rounded-[12px]",
 };
 
 export function buttonClass(variant: Variant = "secondary", size: Size = "md", className = "") {
@@ -184,79 +186,78 @@ export function Chip({
 }
 
 function scoreColor(score: number) {
-  if (score >= 85) return { stroke: "var(--success)", text: "text-success", label: "Strong" };
-  if (score >= 65) return { stroke: "var(--success)", text: "text-foreground", label: "Good" };
-  if (score >= 40) return { stroke: "var(--warning)", text: "text-foreground", label: "Weak" };
-  return { stroke: "var(--danger)", text: "text-muted", label: "Low" };
+  if (score >= 85) return { text: "text-[var(--gdark)]", fill: "bg-[var(--green)]", label: "Strong" };
+  if (score >= 65) return { text: "text-[var(--gdark)]", fill: "bg-[var(--green)]", label: "Good" };
+  if (score >= 40) return { text: "text-[var(--warning)]", fill: "bg-[#d9a441]", label: "Weak" };
+  return { text: "text-[var(--danger)]", fill: "bg-[var(--danger)]", label: "Low" };
 }
 
+/**
+ * Brand System rule: "Score is a big number, not a ring — Rings and progress donuts are the template look."
+ * Renders a light-weight tabular big figure + optional 4-segment mini bar (like Dashboard `.sc` + `.mini`).
+ */
 export function ScoreRing({ score, size = 56 }: { score: number | null; size?: number }) {
-  const stroke = size >= 80 ? 7 : 5;
-  const r = (size - stroke) / 2;
-  const circ = 2 * Math.PI * r;
+  const large = size >= 80;
   if (score === null) {
     return (
       <div
-        className="flex shrink-0 items-center justify-center rounded-full border-2 border-dashed border-border text-[10px] font-medium text-muted"
-        style={{ width: size, height: size }}
+        className={`flex shrink-0 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-strong)] px-2.5 py-1.5 text-muted ${
+          large ? "min-w-[84px]" : "min-w-[52px]"
+        }`}
         title="Not scored by AI yet"
         aria-label="Not scored yet"
       >
-        {/* Not "NEW": that reads like a status, and the job may already be applied. */}
-        <span className="text-center leading-tight">{size >= 80 ? "NOT SCORED" : "—"}</span>
+        <span className={`font-light leading-none tabular-nums ${large ? "text-[24px]" : "text-[20px]"}`}>—</span>
+        {large && <span className="mt-1 text-[10px] font-semibold uppercase tracking-wide">Not scored</span>}
       </div>
     );
   }
   const c = scoreColor(score);
+  const segs = Math.max(1, Math.min(4, Math.round(score / 25)));
   return (
-    <div className="relative shrink-0" style={{ width: size, height: size }} title={`${c.label} match`}>
-      <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--border)" strokeWidth={stroke} />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke={c.stroke}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={circ}
-          strokeDashoffset={circ * (1 - score / 100)}
-          style={{ transition: "stroke-dashoffset 0.6s ease" }}
-        />
-      </svg>
-      <div className={`absolute inset-0 flex flex-col items-center justify-center ${c.text}`}>
-        <span className={`font-semibold tabular-nums leading-none ${size >= 80 ? "text-2xl" : "text-[15px]"}`}>{score}</span>
-        {size >= 80 && <span className="mt-1 text-[10px] font-medium uppercase tracking-wide">{c.label}</span>}
+    <div
+      className={`flex shrink-0 flex-col justify-center ${large ? "min-w-[84px]" : "min-w-[52px]"}`}
+      title={`${c.label} match (${score}/100)`}
+      aria-label={`${score} out of 100 — ${c.label} match`}
+    >
+      <span
+        className={`font-light leading-none tracking-[-0.03em] tabular-nums ${c.text} ${
+          large ? "text-[40px]" : "text-[26px]"
+        }`}
+      >
+        {score}
+      </span>
+      <div className="mt-1.5 flex gap-[3px]" aria-hidden="true">
+        {[1, 2, 3, 4].map((i) => (
+          <span
+            key={i}
+            className={`h-1 flex-1 rounded-[3px] ${i <= segs ? c.fill : "bg-[var(--line)]"}`}
+          />
+        ))}
       </div>
+      {large && <span className="mt-1.5 text-[11px] font-semibold text-muted">{c.label} match</span>}
     </div>
   );
 }
 
-/* A soft tinted square with the company's initials. The tint comes from the name, so the same company always
-   gets the same colour and a list reads as different companies (not a column of identical black blocks). */
-export function CompanyAvatar({ name, size = 40 }: { name: string; size?: number }) {
+/* Soft Finance monogram tile (.mono): pale mint (#e8f7ef) fill, deep green (#12372a) initials, 12px radius. */
+export function CompanyAvatar({ name, size = 44 }: { name: string; size?: number }) {
   const clean = (name || "?").trim();
   const initials = clean
     .split(/\s+/)
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase() ?? "")
     .join("");
-  let h = 0;
-  for (let i = 0; i < clean.length; i++) h = (h * 31 + clean.charCodeAt(i)) % 360;
   return (
     <div
-      className="flex shrink-0 items-center justify-center font-semibold"
+      className="flex shrink-0 items-center justify-center bg-[var(--mint)] font-bold text-[var(--foreground)]"
       style={{
         width: size,
         height: size,
-        fontSize: size * 0.36,
-        borderRadius: Math.round(size * 0.28),
-        background: `color-mix(in oklab, hsl(${h} 70% 50%) 14%, var(--surface))`,
-        color: `color-mix(in oklab, hsl(${h} 65% 38%) 75%, var(--foreground))`,
-        boxShadow: `inset 0 0 0 1px color-mix(in oklab, hsl(${h} 60% 50%) 18%, transparent)`,
+        fontSize: Math.max(12, Math.round(size * 0.36)),
+        borderRadius: Math.round(size * 0.27),
       }}
-      aria-hidden
+      aria-hidden="true"
     >
       {initials || "?"}
     </div>
@@ -344,25 +345,37 @@ export function EmptyState({
   );
 }
 
-export function Skeleton({ className = "" }: { className?: string }) {
-  return <div className={`skeleton ${className}`} />;
+export function Skeleton({
+  className = "",
+  tone = "default",
+}: {
+  className?: string;
+  tone?: "default" | "dark" | "mint";
+}) {
+  const base = tone === "dark" ? "skeleton-dark" : tone === "mint" ? "skeleton-mint" : "skeleton";
+  return <div className={`${base} ${className}`} />;
 }
 
 export function JobCardSkeleton() {
   return (
-    <div className="card flex gap-4 p-5">
-      <Skeleton className="h-12 w-12 !rounded-xl" />
-      <div className="flex-1 space-y-3">
-        <Skeleton className="h-4 w-2/3" />
-        <Skeleton className="h-3 w-1/3" />
-        <Skeleton className="h-3 w-full" />
-        <div className="flex gap-2">
-          <Skeleton className="h-5 w-16 !rounded-full" />
-          <Skeleton className="h-5 w-20 !rounded-full" />
-          <Skeleton className="h-5 w-14 !rounded-full" />
+    <div className="grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3 border-t border-[var(--line)] py-3.5 first:border-t-0 sm:grid-cols-[44px_minmax(0,1fr)_52px_auto]">
+      <Skeleton tone="mint" className="h-11 w-11 !rounded-[12px]" />
+      <div className="min-w-0 space-y-2">
+        <Skeleton className="h-4 w-3/5 max-w-[260px]" />
+        <Skeleton className="h-3 w-2/5 max-w-[190px]" />
+        <div className="flex gap-1.5 pt-0.5">
+          <Skeleton tone="mint" className="h-5 w-14 !rounded-[6px]" />
+          <Skeleton tone="mint" className="h-5 w-16 !rounded-[6px]" />
         </div>
       </div>
-      <Skeleton className="h-14 w-14 !rounded-full" />
+      {/* Phone: score + action sit on their own row under the title, like the real job card */}
+      <div className="col-span-2 flex items-center justify-between sm:contents">
+        <div className="space-y-1.5 sm:text-right">
+          <Skeleton className="h-6 w-9 sm:ml-auto" />
+          <Skeleton className="h-1 w-12 !rounded-full" />
+        </div>
+        <Skeleton className="h-8 w-20 !rounded-[10px]" />
+      </div>
     </div>
   );
 }

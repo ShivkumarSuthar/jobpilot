@@ -1,128 +1,489 @@
 "use client";
 
-import { FilePenLine, FileText, Gauge, RefreshCw, Upload } from "lucide-react";
+import { FilePenLine, FileText, Gauge, Sparkles, Upload, Download } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { LiveProgress } from "@/components/LiveProgress";
 import { MarketScoreView } from "@/components/MarketScoreView";
+import { ResumeSkeleton } from "@/components/PageSkeletons";
 import { ResumeBuilder } from "@/components/ResumeBuilder";
 import { ResumeCheck } from "@/components/ResumeCheck";
+import { ScaledA4Preview } from "@/components/ResumeDocument";
 import { SafeSection } from "@/components/SafeSection";
 import { useToast } from "@/components/Toast";
-import { Button, buttonClass, Card, ErrorBox, PageHeader, Skeleton, Tabs } from "@/components/ui";
+import { Button, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { MarketScore } from "@/lib/types";
+import type { Job, MarketScore, ResumeCheckResult, ResumeTemplateId, TailoredResume } from "@/lib/types";
 
-type ResumeTab = "builder" | "score";
+type TabId = "overview" | "builder" | "score";
 
-/* Unified Resume workspace: build an ATS-ready resume with 3 popular templates and check its Market Score +
-   AI deep review in one place. Both tabs share the same master resume. */
-export default function ScorePage() {
-  const [tab, setTab] = useState<ResumeTab>("builder");
+function hasBuilderContent(r: TailoredResume | null | undefined): r is TailoredResume {
+  if (!r) return false;
+  return Boolean(
+    r.name.trim() ||
+      r.summary.trim() ||
+      r.experience.some((e) => e.title.trim() || e.company.trim() || e.bullets.some((b) => b.trim())) ||
+      r.skills.some((g) => g.items.some((i) => i.trim())),
+  );
+}
+
+function relativeTime(iso?: string | null): string {
+  if (!iso) return "recent";
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return "recent";
+  const mins = Math.max(0, Math.round((Date.now() - ts) / 60000));
+  if (mins < 60) return "today";
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return "today";
+  const days = Math.round(hrs / 24);
+  return `${days}d ago`;
+}
+
+function ScorePageContent() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const rawTab = params.get("tab");
+  const urlTab: TabId = rawTab === "builder" ? "builder" : rawTab === "score" ? "score" : "overview";
+
+  const [tab, setTab] = useState<TabId>(urlTab);
   const [s, setS] = useState<MarketScore | null>(null);
+  const [resume, setResume] = useState<{ name: string | null; characters: number; preview: string; text?: string } | null>(null);
+  const [checks, setChecks] = useState<ResumeCheckResult | null>(null);
+  const [builderResume, setBuilderResume] = useState<TailoredResume | null>(null);
+  const [builderTemplate, setBuilderTemplate] = useState<ResumeTemplateId>("classic");
+  const [tailoredJobs, setTailoredJobs] = useState<Job[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [resume, setResume] = useState<{ name: string | null; characters: number } | null>(null);
-  const [scoreVersion, setScoreVersion] = useState(0);
-  const [builderVersion, setBuilderVersion] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  // phone: the sheet starts cropped so health and fixes stay near the top
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [version, setVersion] = useState(0);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const toast = useToast();
 
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get("tab");
-    if (q === "score" || q === "builder") setTab(q);
+    setTab(urlTab);
+  }, [urlTab]);
+
+  const loadAll = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    Promise.all([
+      api.resume().catch(() => null),
+      api.marketScore().catch((e) => {
+        if (e instanceof Error && !/no resume/i.test(e.message)) setError(e.message);
+        return null;
+      }),
+      api.resumeCheck().catch(() => null),
+      api.resumeBuilder().catch(() => null),
+      api.jobs().catch(() => [] as Job[]),
+    ])
+      .then(([resMeta, scoreRes, checkRes, builderRes, jobsRes]) => {
+        if (resMeta) setResume(resMeta);
+        setS(scoreRes);
+        setChecks(checkRes);
+        if (builderRes) {
+          setBuilderResume(builderRes.resume);
+          setBuilderTemplate(builderRes.template || "classic");
+        }
+        setTailoredJobs((jobsRes ?? []).filter((j) => j.has_tailored_resume).slice(0, 6));
+      })
+      .finally(() => setLoading(false));
   }, []);
 
-  function switchTab(next: ResumeTab) {
+  useEffect(() => {
+    loadAll();
+  }, [loadAll, version]);
+
+  function switchTab(next: TabId) {
     setTab(next);
-    const url = new URL(window.location.href);
-    url.searchParams.set("tab", next);
-    window.history.replaceState({}, "", url.toString());
+    router.replace(next === "overview" ? "/score" : `/score?tab=${next}`, { scroll: false });
   }
 
-  const loadScore = useCallback(async () => {
-    setBusy(true);
-    api.resume().then(setResume).catch(() => setResume(null));
+  async function onUploadFile(file: File) {
+    setUploading(true);
+    setError(null);
     try {
-      setS(await api.marketScore());
-      setError(null);
+      const r = await api.uploadResume(file);
+      toast(`Using ${r.saved_as} now. Scoring it again.`);
+      setVersion((v) => v + 1);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't score your resume");
+      setError(e instanceof Error ? e.message : "Couldn't read that file");
     } finally {
-      setBusy(false);
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
     }
-  }, []);
+  }
 
-  useEffect(() => {
-    loadScore();
-  }, [loadScore, scoreVersion]);
+  async function downloadPdf() {
+    if (!hasBuilderContent(builderResume)) {
+      toast("Open in builder once so we can format your PDF cleanly.", "info");
+      switchTab("builder");
+      return;
+    }
+    setDownloading(true);
+    try {
+      const { blob, filename } = await api.downloadResumePdf(builderResume, builderTemplate);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not download PDF", "error");
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  const scoreNum = s?.total ?? null;
+  const filledSegs = scoreNum === null ? 0 : Math.max(1, Math.min(10, Math.round((scoreNum / 100) * 10)));
+  const checkItems = checks?.checks.items ?? [];
+  const topMissingSkill = s?.market.demand.find((d) => !d.have);
+  const rawLines = (resume?.text || resume?.preview || "").trim();
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Resume Builder & Score"
-        subtitle="Build your resume using 3 ATS-safe templates, download PDFs, and check how it scores against real jobs."
-        actions={
-          tab === "score" &&
-          s && (
-            <Button variant="secondary" size="sm" loading={busy} onClick={loadScore}>
-              {!busy && <RefreshCw className="h-3.5 w-3.5" />} Recalculate
-            </Button>
-          )
-        }
-      />
+    <div className="space-y-5">
+      {/* Header matching 11_App_Resume */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="m-0 text-[13px] text-[var(--grey)] sm:text-[16px]">Your main resume and every tailored version</p>
+          <h1 className="mt-0.5 text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-[var(--ink)] sm:text-[30px] lg:text-[32px] min-[1440px]:text-[36px]">Resume</h1>
+        </div>
+        <div className="flex w-full flex-wrap items-center gap-[10px] sm:w-auto">
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".pdf,.txt,.md"
+            className="hidden"
+            onChange={(e) => e.target.files?.[0] && onUploadFile(e.target.files[0])}
+          />
+          <Button
+            variant="secondary"
+            loading={uploading}
+            onClick={() => fileRef.current?.click()}
+            className="flex-1 justify-center rounded-[12px] px-3.5 py-[10px] text-[14px] font-bold sm:flex-none sm:px-4 sm:py-[11px]"
+          >
+            {!uploading && <Upload className="h-4 w-4" />} Upload new
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => switchTab(tab === "builder" ? "overview" : "builder")}
+            className="hidden rounded-[12px] px-4 py-[11px] text-[14px] font-bold sm:inline-flex"
+          >
+            <FilePenLine className="h-4 w-4" /> {tab === "builder" ? "Back to preview" : "Open in builder"}
+          </Button>
+          <Button
+            variant="primary"
+            loading={downloading}
+            onClick={downloadPdf}
+            className="flex-1 justify-center rounded-[12px] px-3.5 py-[10px] text-[14px] font-bold sm:flex-none sm:px-4 sm:py-[11px]"
+          >
+            {!downloading && <Download className="h-4 w-4" />} Download PDF
+          </Button>
+        </div>
+      </div>
 
-      <Tabs
-        label="Resume tools"
-        value={tab}
-        onChange={switchTab}
-        tabs={[
-          { id: "builder", label: "Resume Builder", icon: <FilePenLine className="h-4 w-4" /> },
-          {
-            id: "score",
-            label: "Resume Score",
-            icon: <Gauge className="h-4 w-4" />,
-            badge: s ? (
-              <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-semibold text-foreground tabular-nums">{s.total}/100</span>
-            ) : undefined,
-          },
-        ]}
-      />
+      {/* Sub-view pill bar matching Soft Finance .tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap gap-1 rounded-[11px] bg-[#eef2ef] p-[3px] dark:bg-[var(--surface-2)]" role="tablist" aria-label="Resume sections">
+          {(
+            [
+              { id: "overview", label: "Overview", icon: FileText },
+              { id: "builder", label: "Resume Builder", icon: FilePenLine },
+              { id: "score", label: "Market score & AI review", icon: Gauge },
+            ] as const
+          ).map((t) => {
+            const Icon = t.icon;
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => switchTab(t.id)}
+                className={`focus-ring inline-flex min-h-[34px] items-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[13px] transition ${
+                  active
+                    ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+                    : "text-[var(--grey)] hover:text-[var(--ink)]"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+        {resume?.name && (
+          <span className="text-[13px] text-[var(--grey)]">
+            Active file: <b className="text-[var(--ink)]">{resume.name}</b>
+          </span>
+        )}
+      </div>
 
-      {tab === "builder" ? (
+      <LiveProgress
+        active={uploading}
+        compact
+        title="Uploading & reading your resume"
+        steps={["Reading document", "Extracting text", "Scoring against market"]}
+        intervalMs={1600}
+      />
+      <ErrorBox message={error} />
+
+      {/* OVERVIEW BENTO — exact 11_App_Resume */}
+      {tab === "overview" && (
+        <div className="grid grid-cols-12 gap-[14px]">
+          {/* Left s7: A4 stage (#eef2ef rounded-[22px] p-3 sm:p-7) */}
+          <div className="order-2 col-span-12 self-start rounded-[20px] bg-[#eef2ef] p-3 sm:order-none sm:rounded-[22px] sm:p-6 dark:bg-[var(--surface-2)] lg:col-span-7 lg:p-7">
+            <div className={`relative ${!sheetOpen && !loading && (hasBuilderContent(builderResume) || rawLines) ? "max-sm:max-h-[300px] max-sm:overflow-hidden" : ""}`}>
+            {loading ? (
+              <Skeleton className="h-[620px] !rounded-[6px]" />
+            ) : hasBuilderContent(builderResume) ? (
+              <div className="mx-auto w-full max-w-[680px] overflow-hidden rounded-[6px] bg-white shadow-[0_10px_30px_rgba(18,55,42,0.12),0_0_0_1px_var(--line)]">
+                <ScaledA4Preview resume={builderResume} template={builderTemplate} className="w-full" />
+              </div>
+            ) : rawLines ? (
+              <div className="rounded-[6px] bg-white px-5 py-6 text-[12px] leading-[1.55] text-[#1d2a25] shadow-[0_10px_30px_rgba(18,55,42,0.12),0_0_0_1px_var(--line)] sm:px-9 sm:py-8">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#e3ebe6] pb-3">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#12372a]">
+                    {resume?.name || "Uploaded resume"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => switchTab("builder")}
+                    className="text-[12px] font-semibold text-[#2a7f50] hover:underline"
+                  >
+                    Import into A4 builder →
+                  </button>
+                </div>
+                <pre className="whitespace-pre-wrap break-words font-sans text-[12.5px] leading-[1.6] text-[#1d2a25]">
+                  {rawLines}
+                </pre>
+              </div>
+            ) : (
+              <div className="rounded-[6px] bg-white px-6 py-12 text-center text-[#1d2a25] shadow-[0_10px_30px_rgba(18,55,42,0.12),0_0_0_1px_var(--line)]">
+                <p className="text-[17px] font-semibold text-[#12372a]">No resume uploaded yet</p>
+                <p className="mx-auto mt-2 max-w-md text-[14px] text-[#66736d]">
+                  Upload a PDF/TXT resume or start fresh in the Resume Builder to see your live A4 document and health score here.
+                </p>
+                <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+                  <Button variant="primary" onClick={() => fileRef.current?.click()}>
+                    <Upload className="h-4 w-4" /> Upload resume
+                  </Button>
+                  <Button variant="secondary" onClick={() => switchTab("builder")}>
+                    <Sparkles className="h-4 w-4" /> Build from scratch
+                  </Button>
+                </div>
+              </div>
+            )}
+            {!sheetOpen && !loading && (hasBuilderContent(builderResume) || rawLines) && (
+              <button
+                type="button"
+                onClick={() => setSheetOpen(true)}
+                className="absolute inset-x-0 bottom-0 flex h-[90px] items-end justify-center bg-gradient-to-b from-white/0 via-white/90 to-white pb-3.5 text-[13px] font-bold text-[#12372a] sm:hidden"
+              >
+                Tap to open full resume
+              </button>
+            )}
+            </div>
+          </div>
+
+          {/* Right s5: Resume health + Tailored versions. Tablet: side by side. Phone: health first, sheet, then versions */}
+          <div className="col-span-12 flex flex-col gap-[14px] max-sm:contents sm:grid sm:grid-cols-2 sm:items-start lg:col-span-5 lg:flex lg:flex-col">
+            {/* Resume health card */}
+            <section className="order-1 col-span-12 rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:order-none sm:rounded-[22px] sm:p-5">
+              <div className="flex items-baseline justify-between gap-2.5">
+                <h2 className="m-0 text-[15px] font-semibold text-[var(--ink)] sm:text-[17px] lg:text-[16px] min-[1440px]:text-[17px]">Resume health</h2>
+                <span className="text-[13px] text-[var(--grey)]">
+                  {s ? "Checked today" : resume?.name ? "Calculating" : "Waiting"}
+                </span>
+              </div>
+              <p className="mt-2.5 text-[38px] font-light leading-none tracking-[-0.04em] text-[var(--ink)] tabular-nums sm:text-[46px] lg:text-[54px]">
+                {scoreNum ?? "—"}
+                <span className="text-[20px] font-normal tracking-normal text-[var(--grey)]"> / 100</span>
+              </p>
+
+              {/* 10-segment bar */}
+              <div className="mt-3 flex gap-1" aria-hidden="true">
+                {Array.from({ length: 10 }, (_, idx) => (
+                  <span
+                    key={idx}
+                    className={`h-2 flex-1 rounded-[4px] ${
+                      idx < filledSegs ? "bg-[#3fa66b]" : "bg-[#e6ece8] dark:bg-[var(--surface-2)]"
+                    }`}
+                  />
+                ))}
+              </div>
+
+              {/* Health checks */}
+              <div className="mt-3">
+                {loading && checkItems.length === 0 ? (
+                  <Skeleton className="h-32" />
+                ) : checkItems.length > 0 ? (
+                  <>
+                    {checkItems.slice(0, 5).map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className={`grid grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-[10px] py-[11px] text-[13.5px] sm:text-[14px] ${
+                          idx > 0 ? "border-t border-[var(--line)]" : ""
+                        }`}
+                      >
+                        <span
+                          className={`flex h-[22px] w-[22px] items-center justify-center rounded-full text-[12px] font-bold ${
+                            item.ok
+                              ? "bg-[#3fa66b] text-white"
+                              : "border-[1.5px] border-dashed border-[#b7c9bf] text-[var(--grey)]"
+                          }`}
+                          aria-hidden="true"
+                        >
+                          {item.ok ? "✓" : "!"}
+                        </span>
+                        <span className="min-w-0 text-[var(--ink)]">{item.text}</span>
+                        {!item.ok ? (
+                          <button
+                            type="button"
+                            onClick={() => switchTab("builder")}
+                            className="shrink-0 text-[13px] font-semibold text-[var(--deep)] hover:underline dark:text-[#e8f7ef]"
+                          >
+                            Fix
+                          </button>
+                        ) : (
+                          <span />
+                        )}
+                      </div>
+                    ))}
+                    {topMissingSkill && (
+                      <div className="grid grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-[10px] border-t border-[var(--line)] py-[11px] text-[13.5px] sm:text-[14px]">
+                        <span
+                          className="flex h-[22px] w-[22px] items-center justify-center rounded-full border-[1.5px] border-dashed border-[#b7c9bf] text-[12px] font-bold text-[var(--grey)]"
+                          aria-hidden="true"
+                        >
+                          !
+                        </span>
+                        <span className="min-w-0 text-[var(--ink)]">
+                          {topMissingSkill.skill} asked in {topMissingSkill.pct}% of your matches
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => switchTab("builder")}
+                          className="shrink-0 text-[13px] font-semibold text-[var(--deep)] hover:underline dark:text-[#e8f7ef]"
+                        >
+                          Add if true
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="py-3 text-[13px] text-[var(--grey)]">
+                    Upload your resume or fill in the Builder to run ATS and bullet impact checks.
+                  </p>
+                )}
+              </div>
+
+              {s && (
+                <div className="mt-2 border-t border-[var(--line)] pt-3">
+                  <button
+                    type="button"
+                    onClick={() => switchTab("score")}
+                    className="text-[13px] font-semibold text-[var(--deep)] hover:underline dark:text-[#e8f7ef]"
+                  >
+                    See full market breakdown &amp; AI deep review →
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* Tailored versions card */}
+            <section className="order-3 col-span-12 rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:order-none sm:rounded-[22px] sm:p-5">
+              <div className="flex items-baseline justify-between gap-2.5">
+                <h2 className="m-0 text-[15px] font-semibold text-[var(--ink)] sm:text-[17px] lg:text-[16px] min-[1440px]:text-[17px]">Tailored versions</h2>
+                <span className="text-[13px] text-[var(--grey)] tabular-nums">{tailoredJobs.length}</span>
+              </div>
+
+              {loading && tailoredJobs.length === 0 ? (
+                <Skeleton className="mt-3 h-36" />
+              ) : tailoredJobs.length > 0 ? (
+                <div className="mt-2">
+                  {tailoredJobs.map((job, idx) => {
+                    const beforeScore = s?.total ?? job.score ?? 0;
+                    const afterScore = job.score ?? beforeScore;
+                    return (
+                      <div
+                        key={job.id}
+                        className={`grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3.5 py-3.5 ${
+                          idx > 0 ? "border-t border-[var(--line)]" : ""
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <b className="block truncate text-[14px] font-semibold text-[var(--ink)]">{job.company || "Company"}</b>
+                          <div className="truncate text-[13px] text-[var(--grey)]">
+                            {job.title} · {relativeTime(job.status_at || job.fetched_at)}
+                          </div>
+                        </div>
+                        <span className="text-[20px] font-light tracking-[-0.03em] text-[var(--gdark)] tabular-nums">
+                          {job.score != null
+                            ? beforeScore > 0 && beforeScore < afterScore
+                              ? `${beforeScore}→${afterScore}`
+                              : `${afterScore}%`
+                            : "Ready"}
+                        </span>
+                        <Link
+                          href={`/jobs/${job.id}`}
+                          className="text-[13px] font-semibold text-[var(--deep)] hover:underline dark:text-[#e8f7ef]"
+                        >
+                          Open
+                        </Link>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="mt-3 rounded-[14px] bg-[var(--panel)] p-4 text-[13px] text-[var(--grey)]">
+                  No tailored versions yet. Open any job in{" "}
+                  <Link href="/jobs" className="font-semibold text-[var(--deep)] underline dark:text-[#e8f7ef]">
+                    Jobs
+                  </Link>{" "}
+                  and generate a tailored resume in one click.
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
+
+      {/* BUILDER VIEW */}
+      {tab === "builder" && (
         <SafeSection name="Resume Builder">
           <ResumeBuilder
-            refreshKey={builderVersion}
-            onSaved={() => setScoreVersion((n) => n + 1)}
+            mode="app"
+            refreshKey={version}
+            onSaved={() => setVersion((v) => v + 1)}
             onOpenScore={() => switchTab("score")}
           />
         </SafeSection>
-      ) : (
-        <div className="space-y-6">
-          <ResumeUsed
-            resume={resume}
-            onUploaded={() => {
-              setScoreVersion((n) => n + 1);
-              setBuilderVersion((n) => n + 1);
-            }}
-            onOpenBuilder={() => switchTab("builder")}
-          />
+      )}
 
-          {error ? (
-            <Card>
-              <ErrorBox message={error} />
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button variant="primary" size="md" onClick={() => switchTab("builder")}>
-                  <FilePenLine className="h-4 w-4" /> Build resume now
-                </Button>
-                <Link href="/settings" className={buttonClass("secondary", "md")}>
-                  Go to Settings
-                </Link>
-              </div>
-            </Card>
+      {/* MARKET SCORE & AI DEEP REVIEW VIEW */}
+      {tab === "score" && (
+        <div className="space-y-6">
+          {!resume?.name && !loading ? (
+            <div className="rounded-[22px] bg-[var(--surface)] p-6 shadow-[0_0_0_1px_var(--line)]">
+              <p className="font-semibold text-[var(--ink)]">Add a resume first to get your market score.</p>
+              <p className="mt-1 text-[14px] text-[var(--grey)]">
+                Upload your resume using the button above, or build one directly in the Resume Builder.
+              </p>
+            </div>
           ) : !s ? (
             <div className="space-y-4">
               <LiveProgress
                 active
-                title={busy ? "Computing your market score" : "Loading your market score"}
+                title="Analyzing your market score"
                 steps={[
                   "Reading your current resume",
                   "Analyzing recent jobs in your target market",
@@ -131,7 +492,7 @@ export default function ScorePage() {
                 ]}
                 intervalMs={2000}
               />
-              <Skeleton className="h-72 !rounded-2xl" />
+              <Skeleton className="h-72 !rounded-[22px]" />
             </div>
           ) : (
             <MarketScoreView
@@ -141,32 +502,33 @@ export default function ScorePage() {
                   <Button variant="secondary" size="sm" onClick={() => switchTab("builder")}>
                     <FilePenLine className="h-3.5 w-3.5" /> Edit in Resume Builder
                   </Button>
-                  <Link href="/settings" className={buttonClass("ghost", "sm")}>
-                    Change role or years of experience
+                  <Link
+                    href="/settings"
+                    className="inline-flex min-h-[34px] items-center rounded-[10px] px-3 py-1.5 text-[13px] font-semibold text-[var(--deep)] hover:bg-[var(--panel)]"
+                  >
+                    Change role or experience
                   </Link>
                 </div>
               }
             />
           )}
+
           {resume?.name && (
             <SafeSection name="Resume mistakes">
               <ResumeCheck
-                refreshKey={scoreVersion}
+                refreshKey={version}
                 defaultOpen
                 onScorePage
-                onResumeUpdated={() => {
-                  setScoreVersion((n) => n + 1);
-                  setBuilderVersion((n) => n + 1);
-                }}
+                onResumeUpdated={() => setVersion((v) => v + 1)}
               />
             </SafeSection>
           )}
 
           {s && (
-            <p className="text-xs text-muted">
-              The role comes from your job-search keywords ({s.role || "not set"}) and your years of experience from your
-              profile. The &quot;market&quot; is the jobs ApplyAlter has seen in the last 60 days; each company counts at most 3
-              times so one big hirer can&apos;t skew it. It&apos;s a guide, not a recruiter&apos;s verdict.
+            <p className="text-[12px] text-[var(--grey)]">
+              Role comes from your job-search keywords ({s.role || "not set"}) and experience from your profile. The
+              &quot;market&quot; is recent jobs ApplyAlter has seen in the last 60 days; each company counts at most 3
+              times so one large hirer cannot skew results.
             </p>
           )}
         </div>
@@ -175,80 +537,10 @@ export default function ScorePage() {
   );
 }
 
-/* Which resume is being scored (the one used everywhere: scores, tailored resumes, letters), and a new one in a
-   click: upload it here and the score and checks run again. */
-function ResumeUsed({
-  resume,
-  onUploaded,
-  onOpenBuilder,
-}: {
-  resume: { name: string | null; characters: number } | null;
-  onUploaded: () => void;
-  onOpenBuilder: () => void;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const toast = useToast();
-
-  async function upload(file: File) {
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await api.uploadResume(file);
-      toast(`Using ${r.saved_as} now. Scoring it again.`);
-      onUploaded();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't read that file");
-    } finally {
-      setBusy(false);
-      if (input.current) input.current.value = "";
-    }
-  }
-
+export default function ScorePage() {
   return (
-    <Card>
-      <div className="flex flex-wrap items-center gap-4">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-2">
-          <FileText className="h-5 w-5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-xs text-muted">Resume being scored</p>
-          <p className="truncate text-[15px] font-semibold">
-            {resume?.name ? resume.name : "No resume uploaded yet"}
-            {resume?.name ? <span className="ml-2 text-xs font-normal text-muted">{resume.characters.toLocaleString("en-IN")} characters</span> : null}
-          </p>
-          <p className="text-xs text-muted">The same resume is used for match scores, tailored resumes and letters.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <input
-            ref={input}
-            type="file"
-            accept=".pdf,.txt,.md"
-            className="hidden"
-            onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
-          />
-          <Button variant="primary" size="sm" loading={busy} onClick={() => input.current?.click()}>
-            {!busy && <Upload className="h-3.5 w-3.5" />} {resume?.name ? "Upload a new version" : "Upload resume"}
-          </Button>
-          <Button variant="secondary" size="sm" onClick={onOpenBuilder}>
-            <FilePenLine className="h-3.5 w-3.5" /> Open in Builder
-          </Button>
-        </div>
-      </div>
-      <LiveProgress
-        active={busy}
-        compact
-        className="mt-3"
-        title="Uploading & reading your resume"
-        steps={["Reading document", "Extracting text", "Updating your profile"]}
-        intervalMs={1600}
-      />
-      {error && (
-        <div className="mt-3">
-          <ErrorBox message={error} />
-        </div>
-      )}
-    </Card>
+    <Suspense fallback={<ResumeSkeleton />}>
+      <ScorePageContent />
+    </Suspense>
   );
 }

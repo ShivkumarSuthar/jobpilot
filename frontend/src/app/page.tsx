@@ -1,40 +1,17 @@
-import {
-  AlarmClock,
-  ArrowRight,
-  BarChart3,
-  Check,
-  CircleCheck,
-  Clock,
-  FilePenLine,
-  Handshake,
-  Lock,
-  MapPin,
-  MessagesSquare,
-  Minus,
-  Plus,
-  Puzzle,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  Target,
-  UserRound,
-  X,
-} from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BlogCard } from "@/components/BlogCard";
-import { JsonLd } from "@/components/JsonLd";
 import type { ReactNode } from "react";
+import { BlogCard } from "@/components/BlogCard";
+import { BrandLogoIcon } from "@/components/BrandMark";
+import { JsonLd } from "@/components/JsonLd";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
-import { buttonClass } from "@/components/ui";
-import { fetchPublicBlogPage, fetchPublicBootstrap, buildRouteMetadata, buildSoftwareApplicationJsonLd } from "@/lib/seo";
-import { CHROME_STORE_URL } from "@/lib/site";
 import { loadLandingConfig } from "@/lib/landingConfig";
+import { buildRouteMetadata, buildSoftwareApplicationJsonLd, fetchPublicBlogPage, fetchPublicBootstrap } from "@/lib/seo";
+import { CHROME_STORE_URL } from "@/lib/site";
 
-/* Public home page for logged-out visitors. Every claim here must match what the product actually does:
-   no promised interview numbers, no invented testimonials or user counts, no "all jobs from everywhere".
-   The hero preview uses made-up example companies, labelled as an example. */
+/* Public home page for logged-out visitors, aligned pixel-for-pixel with ApplyAlter Brand Board
+   (04 Landing hero, 05 Why/How/What, 06 Extension/Pricing/FAQ/Footer). */
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/", {
@@ -44,80 +21,74 @@ export async function generateMetadata(): Promise<Metadata> {
   });
 }
 
-const SOURCES = [
-  "Google Jobs",
-  "Adzuna",
-  "Jooble",
-  "Greenhouse",
-  "Lever",
-  "Ashby",
-  "Recruitee",
-  "Remotive",
-  "RemoteOK",
-  "Himalayas",
-  "We Work Remotely",
-  "Company career pages",
-];
-
 const BEFORE_AFTER: { before: string; after: string }[] = [
   { before: "Scroll five job portals every morning", after: "One shortlist, ranked against your resume" },
-  { before: "Same resume sent to every job", after: "A resume rewritten around each job's skills" },
-  { before: "Type the same details into every application form", after: "Forms filled from your profile, the right resume attached" },
-  { before: "Apply and hope someone reads it", after: "Recruiters and alumni to message, drafts ready" },
-  { before: "Forget who you applied to last week", after: "A tracker with follow-up reminders" },
-  { before: "Fall for a fee-charging 'job'", after: "Scams, ghost jobs and closed posts flagged" },
+  { before: "Same resume sent to every job", after: "A resume rewritten for each job" },
+  { before: "Type the same details into every form", after: "Forms filled from your profile. You press Submit." },
+  { before: "Apply and hope someone reads it", after: "The recruiter and alumni to message, note ready" },
+  { before: "Forget who you applied to last week", after: "A tracker that reminds you to follow up" },
+  { before: "Fall for a fee-charging ‘job’", after: "Scams, ghost jobs and closed posts cut" },
 ];
 
-const STEPS = [
-  { n: "01", title: "Add your resume", body: "Upload it once and pick the roles and cities you want. About two minutes." },
-  { n: "02", title: "Get your best matches", body: "Every morning it searches job boards and career pages, drops scams and duplicates, and ranks the rest against you." },
-  { n: "03", title: "Apply with a way in", body: "A resume tailored to the job, the form filled for you to check and submit, and the recruiters and alumni who can refer you." },
-  { n: "04", title: "Follow up and improve", body: "Reminders when nobody replies, and your own numbers on what actually gets replies." },
+const MORNING_TIMELINE = [
+  {
+    time: "7:00 AM",
+    title: "It reads the market",
+    body: "Job boards, Google Jobs and company career pages. Duplicates, scams and closed posts cut.",
+    note: "38 read, 11 cut",
+  },
+  {
+    time: "7:05 AM",
+    title: "Your shortlist is ready",
+    body: "The jobs that fit your resume, best first, each with the skills you have and the ones you’re missing.",
+    note: "4 worth your time",
+  },
+  {
+    time: "9:30 AM",
+    title: "You apply to the good ones",
+    body: "Resume tailored, form filled by the Chrome extension, recruiter named. You check and press Submit.",
+    note: "about 30 minutes, not 3 hours",
+  },
+  {
+    time: "Day 7",
+    title: "You follow up",
+    body: "No reply in a week? A follow-up is drafted. Your tracker shows what is getting replies.",
+    note: "at most twice, then it lets go",
+  },
 ];
 
-const SMALL_FEATURES: { icon: ReactNode; title: string; body: string; badge?: string }[] = [
-  { icon: <ShieldAlert className="h-5 w-5" />, title: "Fake jobs flagged", body: "Fee requests, WhatsApp-only contacts, ghost jobs open for months, and posts that have already closed." },
-  { icon: <BarChart3 className="h-5 w-5" />, title: "Know what works", body: "Your reply and interview rate, and how tailoring, applying early, following up or the resume you sent changes it." },
-  { icon: <MessagesSquare className="h-5 w-5" />, title: "Interview coach", badge: "Coming soon", body: "Prep packs tailored to the job with STAR outlines, plus AI mock interviews with live scoring." },
-  { icon: <Puzzle className="h-5 w-5" />, title: "Save from any site", body: "Found a job on Naukri, LinkedIn or a career page? Save it with the Chrome extension in one click, or paste the link." },
+const EXTENSION_FIELDS = [
+  { label: "Full name", value: "Asha Rao" },
+  { label: "Phone", value: "+91 98765 43210" },
+  { label: "Notice period", value: "30 days" },
+  { label: "Current CTC", value: "₹14,00,000" },
+  { label: "Why do you want to join Lumen Health?", value: "I’ve built payment flows for 4 years and…" },
 ];
-
-// Pricing & config loaded via shared lib/landingConfig.ts helper.
 
 const FAQ: { q: string; a: ReactNode }[] = [
   {
     q: "Is it really free?",
-    a: "Yes. Job matches, the tracker and follow-ups are always free, and every new account gets free coins for AI match scores and tailored applications. When they run out, buy a coin pack with one UPI payment and use it at your own pace. Nothing renews automatically.",
+    a: "Matches, the tracker and follow-ups are always free. New accounts get 50 coins for AI work. After that, one UPI payment for a pack. Nothing renews.",
   },
   {
     q: "Does it cover Naukri and LinkedIn?",
-    a: "LinkedIn job listings arrive through Google Jobs. Naukri doesn't allow other apps to read its jobs, so for a job you find there (or on LinkedIn, Indeed or any career page), click the ApplyAlter Chrome extension while viewing it, or paste the link or description into the app. Either way you get the same score, tailored resume and recruiter search. A job-sites page lists every portal worth checking, with your search pre-filled.",
+    a: "LinkedIn jobs arrive through Google Jobs. For Naukri, open the job and click the extension, or paste the link.",
   },
   {
-    q: "What does the Chrome extension do?",
-    a: "It brings ApplyAlter to the job post. Click the icon on LinkedIn, Naukri, Indeed or a company's career page and a side panel opens: save the job and see your match score, tailor your resume, fill the job's application form, find recruiters and alumni with a note ready to copy, write the recruiter email or cover letter, prep for the interview, and track the application. It works only on the page you're on, when you use it, and never logs in, submits or sends messages for you.",
-  },
-  {
-    q: "Will it apply to jobs for me?",
-    a: "It does everything up to the Submit button, and you press it. On the application form it fills your details, attaches the resume and cover letter, and answers questions you've answered before; you check it and submit. Auto-apply bots get accounts flagged and recruiters ignore spray-and-pray applications, so the applications you send stay few, strong and yours.",
-  },
-  {
-    q: "Which application forms can it fill?",
-    a: "Greenhouse, Lever, Ashby, Recruitee, Workday, SuccessFactors, iCIMS, Taleo, LinkedIn Easy Apply, Indeed and most company career pages, including forms with several steps. It fills only empty fields: your name, contact details, address, experience, notice period, CTC and links from your Apply profile, attaches your tailored resume (or main resume) and cover letter as PDFs, and fills questions you've answered on earlier forms. Open questions like \"Why do you want to join?\" can be written with AI from your resume, 1 coin per answer. Personal questions (gender, category, date of birth) are always left for you.",
+    q: "Will it apply for me?",
+    a: "It does everything up to the Submit button. You press it. Auto-apply bots get accounts flagged.",
   },
   {
     q: "Does the tailored resume make things up?",
-    a: "No. It reorders and rewrites using only facts from your resume, putting the skills a job asks for first. You can edit every line before downloading the PDF.",
+    a: "No. It reorders and rewrites only facts from your resume, and you can edit every line.",
   },
   {
     q: "Who sees my resume?",
     a: (
       <>
-        Only you, until you choose to send it. It goes to the AI provider only to score jobs or write documents for you,
-        and an employer gets it only when you submit their application form. Never sold or shared. You can download or
-        delete everything any time. Details in the{" "}
-        <Link href="/privacy" className="font-medium text-foreground underline underline-offset-2">
-          Privacy Policy
+        Only you, until you submit an application. Never sold or shared. Delete everything any time. Details in{" "}
+        <Link href="/privacy" className="font-semibold text-[var(--foreground)] underline underline-offset-2">
+          Privacy
         </Link>
         .
       </>
@@ -125,374 +96,12 @@ const FAQ: { q: string; a: ReactNode }[] = [
   },
   {
     q: "Which jobs is it best for?",
-    a: "Tech and office roles in Indian cities, and remote roles, where job boards and career pages carry most openings.",
+    a: "Tech and office roles in Indian cities, and remote roles.",
   },
 ];
-
-/* ------------------------------------------------------------------ small pieces */
-
-function Eyebrow({ children }: { children: ReactNode }) {
-  return <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">{children}</p>;
-}
-
-function SectionHead({ eyebrow, title, body }: { eyebrow: string; title: ReactNode; body?: string }) {
-  return (
-    <div className="mx-auto max-w-2xl text-center">
-      <Eyebrow>{eyebrow}</Eyebrow>
-      <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">{title}</h2>
-      {body && <p className="mt-4 text-base leading-relaxed text-pretty text-muted sm:text-lg">{body}</p>}
-    </div>
-  );
-}
-
-function ScoreRing({ value, size = 44 }: { value: number; size?: number }) {
-  const r = 18;
-  const c = 2 * Math.PI * r;
-  return (
-    <span className="relative inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
-      <svg viewBox="0 0 44 44" className="absolute inset-0 -rotate-90" aria-hidden>
-        <circle cx="22" cy="22" r={r} fill="none" stroke="var(--border)" strokeWidth="4" />
-        <circle
-          cx="22"
-          cy="22"
-          r={r}
-          fill="none"
-          stroke="var(--foreground)"
-          strokeWidth="4"
-          strokeLinecap="round"
-          strokeDasharray={`${(value / 100) * c} ${c}`}
-        />
-      </svg>
-      <span className="text-[13px] font-bold tabular-nums">{value}</span>
-    </span>
-  );
-}
-
-const PREVIEW_JOBS = [
-  {
-    title: "Senior Frontend Engineer",
-    company: "Northwind Labs",
-    meta: "Bengaluru · Hybrid",
-    posted: "6h ago",
-    score: 92,
-    have: ["React", "TypeScript", "Next.js"],
-    miss: "GraphQL",
-    verified: true,
-    people: 3,
-  },
-  {
-    title: "Full Stack Developer (MERN)",
-    company: "Kestrel Pay",
-    meta: "Pune · On-site",
-    posted: "1d ago",
-    score: 84,
-    have: ["Node.js", "MongoDB", "React"],
-    miss: "AWS",
-    verified: true,
-    people: 2,
-  },
-];
-
-/* The hero visual: a static, illustrative slice of the dashboard. */
-function ProductPreview() {
-  return (
-    <div className="relative">
-      <div aria-hidden className="absolute -inset-6 -z-10 rounded-[2.5rem] bg-surface-2 blur-2xl sm:-inset-10" />
-      <div className="card overflow-hidden rounded-2xl text-left shadow-[var(--shadow-lg)]">
-        <div className="flex items-center gap-2 border-b border-border bg-surface-2 px-4 py-2.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-border" />
-          <span className="h-2.5 w-2.5 rounded-full bg-border" />
-          <span className="h-2.5 w-2.5 rounded-full bg-border" />
-          <span className="ml-3 truncate text-xs text-muted">Today&apos;s matches · example</span>
-        </div>
-
-        <div className="space-y-3 p-4 sm:p-5">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-semibold">Good morning. 14 new matches.</p>
-              <p className="text-xs text-muted">38 scanned · 9 duplicates and 2 scams removed</p>
-            </div>
-            <span className="hidden items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[11px] font-medium text-muted sm:inline-flex">
-              <Clock className="h-3 w-3" /> 7:00 AM run
-            </span>
-          </div>
-
-          {PREVIEW_JOBS.map((j, i) => (
-            <div key={j.title} className={`rounded-xl border border-border bg-surface p-3.5 ${i === 0 ? "ring-1 ring-foreground" : ""}`}>
-              <div className="flex items-start gap-3">
-                <ScoreRing value={j.score} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <p className="truncate text-sm font-semibold">{j.title}</p>
-                    {j.verified && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium ring-1 ring-border ring-inset">
-                        <ShieldCheck className="h-3 w-3" /> Verified
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
-                    {j.company}
-                    <span aria-hidden>·</span>
-                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                      <MapPin className="h-3 w-3" />
-                      {j.meta}
-                    </span>
-                    <span aria-hidden>·</span>
-                    {j.posted}
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {j.have.map((s) => (
-                      <span key={s} className="inline-flex items-center gap-1 rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium">
-                        <Check className="h-3 w-3" /> {s}
-                      </span>
-                    ))}
-                    <span className="inline-flex items-center gap-1 rounded-md border border-dashed border-border px-1.5 py-0.5 text-[11px] text-muted">
-                      <Minus className="h-3 w-3" /> {j.miss}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              {i === 0 && (
-                <div className="mt-3 grid grid-cols-2 gap-2 border-t border-border pt-3 text-[11px]">
-                  <span className="flex items-center gap-1.5 font-medium">
-                    <FilePenLine className="h-3.5 w-3.5" /> Tailored resume ready
-                  </span>
-                  <span className="flex items-center gap-1.5 font-medium">
-                    <UserRound className="h-3.5 w-3.5" /> {j.people} people to contact
-                  </span>
-                </div>
-              )}
-            </div>
-          ))}
-
-          <div className="flex items-center gap-3 rounded-xl border border-dashed border-border p-3 text-xs">
-            <AlarmClock className="h-4 w-4 shrink-0" />
-            <span className="min-w-0 flex-1 text-muted">
-              <span className="font-medium text-foreground">Follow up with Lumen Health?</span> No reply in 7 days.
-            </span>
-            <span className="rounded-md bg-foreground px-2 py-1 text-[11px] font-semibold text-background">Draft</span>
-          </div>
-        </div>
-      </div>
-
-      {/* floating chip */}
-      <div className="card absolute -bottom-5 -left-3 hidden items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium shadow-[var(--shadow-lg)] sm:flex">
-        <ShieldAlert className="h-4 w-4" /> &ldquo;Pay ₹2,000 registration fee&rdquo; flagged as scam
-      </div>
-    </div>
-  );
-}
-
-function ExtensionInstall() {
-  return (
-    <div className="mt-8 space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "lg")}>
-          <Puzzle className="h-4 w-4" aria-hidden /> Add to Chrome
-        </a>
-        <Link href="/chrome-extension" className={buttonClass("secondary", "lg")}>
-          See permissions &amp; details
-        </Link>
-      </div>
-      <p className="text-sm text-muted">Free on the Chrome Web Store · works on Chrome, Edge, and Brave</p>
-    </div>
-  );
-}
-
-/* The extension filling an application form (illustrative, example company): the form with outlined answers and
-   the side panel beside it. */
-function ExtensionPreview() {
-  const fields: { label: string; value: string; color: string }[] = [
-    { label: "Full name", value: "Asha Rao", color: "#16a34a" },
-    { label: "Phone", value: "+91 98765 43210", color: "#16a34a" },
-    { label: "Notice period", value: "30 days", color: "#16a34a" },
-    { label: "Open to night shifts?", value: "Yes", color: "#2563eb" },
-    { label: "Why do you want to join Lumen Health?", value: "I've built payment flows for 4 years and…", color: "#7c3aed" },
-  ];
-  return (
-    <div className="relative mx-auto w-full min-w-0 max-w-lg pb-8 sm:pb-14 lg:max-w-none">
-      <div className="card overflow-hidden rounded-2xl">
-        <div className="flex items-center gap-3 border-b border-border bg-surface-2 px-4 py-2.5">
-          <span className="flex gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-border" />
-            <span className="h-2.5 w-2.5 rounded-full bg-border" />
-            <span className="h-2.5 w-2.5 rounded-full bg-border" />
-          </span>
-          <span className="min-w-0 flex-1 truncate rounded-md bg-background px-3 py-1 text-[11px] text-muted">
-            lumenhealth.example.com/careers/backend-engineer/apply
-          </span>
-          <span className="gradient-accent flex h-6 w-6 shrink-0 items-center justify-center rounded-md ring-2 ring-foreground ring-offset-2 ring-offset-surface-2">
-            <Sparkles className="h-3.5 w-3.5" />
-          </span>
-        </div>
-        <div className="space-y-2.5 p-5 pr-5 sm:pr-[15.5rem]">
-          <p className="text-sm font-semibold">Apply: Backend Engineer, Payments</p>
-          {fields.map((f) => (
-            <div key={f.label}>
-              <p className="text-[10px] font-semibold tracking-wide text-muted">{f.label}</p>
-              <p className="truncate rounded-md bg-background px-2 py-1 text-xs" style={{ boxShadow: `inset 0 0 0 2px ${f.color}` }}>
-                {f.value}
-              </p>
-            </div>
-          ))}
-          <p className="truncate rounded-md border border-dashed border-border px-2 py-1 text-[11px] text-muted">
-            Resume: Asha_Rao_Resume_Lumen_Health.pdf ✓
-          </p>
-        </div>
-      </div>
-
-      <div className="card relative mx-auto mt-4 w-full max-w-[15rem] rounded-xl p-4 shadow-[var(--shadow-lg)] sm:absolute sm:top-14 sm:right-4 sm:mt-0 sm:w-[13rem]">
-        <div className="flex items-center gap-2">
-          <span className="gradient-accent flex h-6 w-6 items-center justify-center rounded-md">
-            <Sparkles className="h-3.5 w-3.5" />
-          </span>
-          <p className="text-sm font-semibold">Apply</p>
-        </div>
-        <p className="mt-2 text-[11px] leading-snug text-muted">Form found · 9 details · resume upload</p>
-        <div className="mt-2 grid grid-cols-2 gap-1 rounded-md bg-surface-2 p-0.5 text-[10px] font-medium">
-          <span className="rounded bg-background px-1.5 py-1 text-center shadow-sm">Tailored</span>
-          <span className="px-1.5 py-1 text-center text-muted">Main</span>
-        </div>
-        <span className="mt-3 flex h-8 items-center justify-center rounded-lg bg-foreground text-xs font-semibold text-background">
-          Fill this form
-        </span>
-        <p className="mt-2 text-[10px] leading-snug text-muted">You check it and press Submit.</p>
-      </div>
-      <p className="absolute bottom-0 left-1 text-[11px] text-muted">Example</p>
-    </div>
-  );
-}
-
-/* Mini visuals inside the big feature cards. */
-function MatchVisual() {
-  const have = ["React", "Node.js", "REST APIs", "MongoDB", "Git"];
-  const miss = ["Docker", "System design"];
-  return (
-    <div className="rounded-xl border border-border bg-background p-4">
-      <div className="flex items-center gap-3">
-        <ScoreRing value={88} size={52} />
-        <div>
-          <p className="text-sm font-semibold">Strong match</p>
-          <p className="text-xs text-muted">Fits your 4 years and the role&apos;s level</p>
-        </div>
-      </div>
-      <p className="mt-4 text-[11px] font-semibold tracking-wide text-muted uppercase">You have</p>
-      <div className="mt-1.5 flex flex-wrap gap-1.5">
-        {have.map((s) => (
-          <span key={s} className="inline-flex items-center gap-1 rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium">
-            <Check className="h-3 w-3" /> {s}
-          </span>
-        ))}
-      </div>
-      <p className="mt-3 text-[11px] font-semibold tracking-wide text-muted uppercase">Worth adding</p>
-      <div className="mt-1.5 flex flex-wrap gap-1.5">
-        {miss.map((s) => (
-          <span key={s} className="inline-flex items-center gap-1 rounded-md border border-dashed border-border px-1.5 py-0.5 text-[11px] text-muted">
-            <Minus className="h-3 w-3" /> {s}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function ResumeVisual() {
-  return (
-    <div className="space-y-2 rounded-xl border border-border bg-background p-4 font-mono text-[11.5px] leading-relaxed">
-      <p className="rounded-md bg-surface-2 px-2 py-1 text-muted line-through decoration-muted/60">
-        Worked on checkout page (40k monthly users)
-      </p>
-      <p className="rounded-md bg-surface-2 px-2 py-1 font-medium ring-1 ring-foreground ring-inset">
-        Built React + TypeScript checkout used by 40k monthly users
-      </p>
-      <p className="flex items-center gap-1.5 pt-1 font-sans text-[11px] text-muted">
-        <Lock className="h-3 w-3" /> Only facts already in your resume
-      </p>
-    </div>
-  );
-}
-
-function PeopleVisual() {
-  const people = [
-    { name: "Talent partner", note: "Recruiter at the company" },
-    { name: "Engineering manager", note: "Likely hiring manager" },
-    { name: "Alumni of your college", note: "Can refer you" },
-  ];
-  return (
-    <div className="divide-y divide-border rounded-xl border border-border bg-background">
-      {people.map((p) => (
-        <div key={p.name} className="flex items-center gap-3 px-4 py-2.5">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-2">
-            <UserRound className="h-3.5 w-3.5" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-xs font-semibold">{p.name}</span>
-            <span className="block truncate text-[11px] text-muted">{p.note}</span>
-          </span>
-          <span className="text-[11px] font-medium underline underline-offset-2">Message</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function FollowVisual() {
-  const steps = [
-    { day: "Day 0", text: "Applied with tailored resume", done: true },
-    { day: "Day 7", text: "Follow-up drafted for you", done: true },
-    { day: "Day 14", text: "Last nudge, then it lets go", done: false },
-  ];
-  return (
-    <ol className="space-y-3 rounded-xl border border-border bg-background p-4">
-      {steps.map((s) => (
-        <li key={s.day} className="flex items-center gap-3 text-xs">
-          <span
-            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${s.done ? "bg-foreground text-background" : "border border-dashed border-muted"
-              }`}
-          >
-            {s.done && <Check className="h-3 w-3" />}
-          </span>
-          <span className="w-12 shrink-0 font-semibold tabular-nums">{s.day}</span>
-          <span className="text-muted">{s.text}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-const BIG_FEATURES: { icon: ReactNode; title: string; body: string; visual: ReactNode; wide?: boolean; full?: boolean }[] = [
-  {
-    icon: <Target className="h-5 w-5" />,
-    title: "A match score with reasons",
-    body: "AI reads every job against your resume: a score, the skills you already have, and the ones you're missing. Jobs posted in the last two days come first.",
-    visual: <MatchVisual />,
-    wide: true,
-  },
-  {
-    icon: <FilePenLine className="h-5 w-5" />,
-    title: "A resume for each job",
-    body: "Rewritten around the job's skills. Edit any line and download a clean PDF.",
-    visual: <ResumeVisual />,
-  },
-  {
-    icon: <Handshake className="h-5 w-5" />,
-    title: "Recruiters and referrals",
-    body: "Who to contact at the company, with messages ready to copy and send yourself.",
-    visual: <PeopleVisual />,
-  },
-  {
-    icon: <AlarmClock className="h-5 w-5" />,
-    title: "Follow-ups that happen",
-    body: "A week with no reply? A ready follow-up, at most twice, then it lets go. Your tracker keeps every application in one place.",
-    visual: <FollowVisual />,
-    wide: true,
-  },
-];
-
-/* ------------------------------------------------------------------ page */
 
 export default async function WelcomePage() {
-  const [{ plans: PLANS, interviewPrepEnabled }, blog, boot] = await Promise.all([
+  const [{ billing, interviewPrepEnabled }, blog, boot] = await Promise.all([
     loadLandingConfig(),
     fetchPublicBlogPage({ perPage: 3 }),
     fetchPublicBootstrap(),
@@ -501,252 +110,560 @@ export default async function WelcomePage() {
   const homeSchema =
     boot?.pages.find((p) => p.slug === "/")?.structured_data ||
     buildSoftwareApplicationJsonLd({ baseUrl: boot?.global.resolved_base_url });
+
+  const r = billing.rates;
+  const perApp = Math.max(1, (r.score ?? 1) + (r.resume ?? 3) + (r.cover_letter ?? 2) + (r.email ?? 1));
+
+  const packTags: Record<string, string> = {
+    c99: "Try it out",
+    c199: "A focused job search",
+    c499: "Applying every day",
+  };
+
+  const pricingRows = [
+    {
+      name: "Free",
+      tag: "Every new account",
+      price: "₹0",
+      coins: String(billing.signup_coins ?? 50),
+      apps: String(Math.max(1, Math.floor((billing.signup_coins ?? 50) / perApp))),
+      cta: "Start free",
+      primary: true,
+    },
+    ...billing.packs.map((p) => ({
+      name: p.name,
+      tag: packTags[p.code] || "Coin pack",
+      price: `₹${p.price_inr.toLocaleString("en-IN")}`,
+      coins: p.coins.toLocaleString("en-IN"),
+      apps: String(Math.max(1, Math.floor(p.coins / perApp))),
+      cta: "Choose",
+      primary: false,
+    })),
+  ];
+
+  const smallFeatures = [
+    { t: "Fake jobs cut", b: "Fee requests, WhatsApp-only contacts, ghost jobs open for months." },
+    { t: "Your own numbers", b: "Reply rate by resume, by how early you applied, by follow-up." },
+    { t: "Save from any site", b: "Naukri, LinkedIn or a career page: one click in the extension." },
+    {
+      t: "Interview prep",
+      b: interviewPrepEnabled
+        ? "Prep packs and mock interviews tailored to the job."
+        : "Prep packs and mock interviews for the job. Coming soon.",
+    },
+  ];
+
   return (
-    <div className="flex min-h-screen flex-col overflow-x-clip">
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-[var(--background)] text-[var(--foreground)]">
       <JsonLd data={homeSchema} />
       <PublicHeader active="home" />
 
-      <main className="flex-1">
-        {/* hero */}
-        <section className="relative">
-          <div aria-hidden className="hero-grid pointer-events-none absolute inset-0 -z-10" />
-          <div className="mx-auto grid max-w-6xl items-center gap-14 px-5 pt-14 pb-20 sm:pt-20 lg:grid-cols-[1.05fr_1fr] lg:gap-12 lg:pt-24 lg:pb-28">
-            <div className="fade-up text-center lg:text-left">
-              <a
-                href="#extension"
-                className="group inline-flex items-center gap-2 rounded-full border border-border bg-surface py-1 pr-3 pl-1 text-xs font-medium text-muted transition hover:text-foreground"
+      <main id="main-content" className="flex-1">
+        {/* 04 · Hero */}
+        <section className="mx-auto max-w-[1240px] px-5 pt-10 sm:px-8 sm:pt-[56px]">
+          <h1 className="text-[clamp(44px,7.4vw,104px)] leading-[1.02] font-bold tracking-[-0.045em] text-balance">
+            Don’t get{" "}
+            <span className="relative inline-block text-[#97a69f]">
+              applied
+              <svg
+                viewBox="0 0 300 40"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+                className="pointer-events-none absolute top-[46%] -left-[2%] h-[18%] w-[104%]"
               >
-                <span className="rounded-full bg-foreground px-2 py-0.5 text-[11px] font-semibold text-background">New</span>
-                Application forms filled in a click
-                <ArrowRight className="h-3 w-3 transition group-hover:translate-x-0.5" />
-              </a>
-              <h1 className="mt-6 text-[2.6rem] leading-[1.05] font-semibold tracking-tight text-balance sm:text-6xl lg:text-[4.1rem]">
-                Get shortlisted,
-                <br />
-                <span className="text-muted">not just applied.</span>
-              </h1>
-              <p className="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-pretty text-muted lg:mx-0">
-                ApplyAlter finds fresh jobs that fit your resume, tailors your resume to each one, fills the application form
-                for you to check and submit, shows you who to contact for a referral, and reminds you to follow up. Thirty
-                focused minutes a day instead of hours of scrolling.
+                <path
+                  d="M4 26 C 80 14, 190 22, 296 12"
+                  fill="none"
+                  stroke="currentColor"
+                  className="text-[var(--foreground)]"
+                  strokeWidth="7"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </span>
+            <br />
+            get{" "}
+            <span className="relative inline-block">
+              shortlisted.
+              <svg
+                viewBox="0 0 40 30"
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-[0.32em] -left-[0.5em] h-[0.32em] w-[0.42em]"
+              >
+                <path
+                  d="M4 26 L20 6 L36 26"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
+          </h1>
+
+          <div className="mt-9 flex flex-wrap items-end justify-between gap-8 lg:gap-12">
+            <p className="max-w-[560px] text-[18px] leading-[1.55] text-pretty text-[var(--foreground)]/80 sm:text-[19px]">
+              ApplyAlter reads every fresh job against your resume, rewrites the resume for the ones worth it, fills the
+              form for you to check, and names the person who can refer you. Fewer applications. Better ones.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <Link
+                href="/signup"
+                className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--green)] px-6 py-4 text-[16px] font-semibold text-white transition hover:bg-[var(--gdark)] sm:text-[17px]"
+              >
+                Edit my first application
+              </Link>
+              <Link
+                href="/resume-score"
+                className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--surface)] px-6 py-4 text-[16px] font-semibold text-[var(--deep)] shadow-[inset_0_0_0_1.5px_#12372a] transition hover:bg-[var(--mint)] dark:text-[var(--foreground)] dark:shadow-[inset_0_0_0_1.5px_var(--border-strong)] sm:text-[17px]"
+              >
+                Score my resume, free
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        {/* 04 · Hero live editorial proof */}
+        <section
+          aria-label="Example resume edit and morning shortlist"
+          className="mx-auto mt-12 grid max-w-[1240px] grid-cols-1 items-stretch gap-6 px-5 pb-16 sm:mt-[56px] sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+        >
+          {/* Left: Edited resume + margin notes */}
+          <div className="relative grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-[minmax(0,1fr)_190px] sm:p-8 sm:px-9">
+            <div>
+              <p className="text-[13px] text-[var(--muted)]">Your resume, for Northwind Labs · Senior Frontend</p>
+              <p className="mt-[18px] text-[22px] font-bold tracking-[-0.02em]">Asha Rao</p>
+              <p className="mt-0.5 text-[14px] text-[var(--muted)]">Frontend engineer · 4 years · Bengaluru</p>
+
+              <p className="mt-[22px] mb-2 text-[13px] font-semibold">Experience</p>
+              <p className="aa-strike text-[15px] leading-[1.5]">Worked on checkout page for the website</p>
+              <p className="aa-highlight mt-1 inline-block text-[15px] leading-[1.5]">
+                Built React + TypeScript checkout used by 40k users a month
               </p>
-              <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row lg:justify-start">
-                <Link href="/signup" className={buttonClass("primary", "lg")}>
-                  Start free <ArrowRight className="h-4 w-4" />
-                </Link>
-                <Link href="/resume-builder" className={buttonClass("secondary", "lg")}>
-                  Build my resume
-                </Link>
-                <Link href="/resume-score" className={buttonClass("ghost", "lg")}>
-                  Score my resume
-                </Link>
+
+              <p className="aa-strike mt-3.5 text-[15px] leading-[1.5]">Helped team with performance</p>
+              <p className="aa-highlight mt-1 inline-block text-[15px] leading-[1.5]">
+                Cut page load from 4.1s to 1.6s with Next.js image and code splitting
+              </p>
+
+              <p className="mt-[22px] mb-2 text-[13px] font-semibold">Skills</p>
+              <p className="text-[15px] leading-[1.6]">
+                React · TypeScript · Next.js · Node.js ·{" "}
+                <span className="shadow-[inset_0_-2px_0_var(--foreground)]">GraphQL</span>
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-[18px] border-t border-dashed border-[var(--border-strong)] pt-4 font-mono text-[12.5px] leading-[1.45] text-[var(--foreground)]/80 sm:gap-[22px] sm:border-t-0 sm:border-l sm:pt-0 sm:pl-[18px]">
+              <p className="sm:mt-10">‸ the job asks for React + TS first. Moved up.</p>
+              <p>‸ added the number already in your old resume.</p>
+              <p>‸ only facts you gave. Nothing invented.</p>
+              <p>‸ GraphQL is in the job, not your resume. Worth learning.</p>
+            </div>
+          </div>
+
+          {/* Right: Dark shortlist card + 3 example rows */}
+          <div className="flex flex-col gap-3.5">
+            <div className="relative overflow-hidden rounded-[22px] bg-[#12372a] px-7 py-[26px] text-white">
+              <p className="text-[13px] text-[#a9c7b8]">This morning, 7:00 AM</p>
+              <p className="mt-2 max-w-[78%] text-[26px] leading-[1.1] font-bold tracking-[-0.03em] sm:text-[30px]">
+                38 jobs read. 4 worth your time.
+              </p>
+              <p className="mt-2.5 text-[14px] text-[#a9c7b8]">9 duplicates and 2 fee-charging scams removed</p>
+              <div
+                aria-hidden="true"
+                className="absolute top-[22px] right-[22px] -rotate-7 rounded-[6px] border-[2.5px] border-white px-2.5 py-[5px] text-[13px] font-extrabold tracking-[0.08em]"
+              >
+                SHORTLISTED
               </div>
-              <ul className="mt-7 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm text-muted lg:justify-start">
-                {["Free to start", "No card needed", "Made for India"].map((x) => (
-                  <li key={x} className="flex items-center gap-1.5">
-                    <CircleCheck className="h-4 w-4 text-foreground" /> {x}
-                  </li>
-                ))}
-              </ul>
             </div>
-            <div className="fade-up mx-auto w-full max-w-lg [animation-delay:120ms] lg:max-w-none">
-              <ProductPreview />
-            </div>
-          </div>
-        </section>
 
-        {/* sources */}
-        <section aria-label="Where jobs come from" className="border-y border-border bg-surface py-8">
-          <p className="px-5 text-center text-xs font-medium tracking-wide text-muted">
-            Searches every morning across job boards and the hiring systems companies post on
-          </p>
-          <div className="marquee mt-5">
-            <div className="marquee-track">
-              {[...SOURCES, ...SOURCES].map((s, i) => (
-                <span key={i} aria-hidden={i >= SOURCES.length} className="shrink-0 text-base font-semibold tracking-tight text-muted sm:text-lg">
-                  {s}
-                </span>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* before / after */}
-        <section className="mx-auto max-w-5xl px-5 py-14 sm:py-20">
-          <SectionHead
-            eyebrow="Why ApplyAlter"
-            title="Job hunting is a numbers game. Until it isn't."
-            body="Sending a hundred generic applications gets silence. A few well-aimed ones, with a referral and a follow-up, get calls."
-          />
-          <div className="mt-10 overflow-hidden rounded-2xl border border-border shadow-[var(--shadow)]">
-            <div className="grid grid-cols-2 border-b border-border text-[11px] font-semibold tracking-wider uppercase sm:text-xs">
-              <span className="bg-surface-2/60 px-3.5 py-3.5 text-muted sm:px-6">The usual way</span>
-              <span className="border-l border-border bg-surface px-3.5 py-3.5 text-foreground sm:px-6">
-                With ApplyAlter
+            <div className="flex items-center gap-[18px] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-[22px] py-[18px]">
+              <span className="w-[58px] shrink-0 text-[34px] leading-none font-light tracking-[-0.04em] tabular-nums">
+                92
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[16px] font-bold">Senior Frontend Engineer</p>
+                <p className="mt-0.5 truncate text-[14px] text-[var(--muted)]">Northwind Labs · Bengaluru · 6h ago</p>
+              </div>
+              <span className="shrink-0 rounded-[8px] bg-[var(--mint)] px-2.5 py-1.5 text-[13px] font-semibold text-[var(--foreground)]">
+                Resume edited
               </span>
             </div>
-            <div className="divide-y divide-border">
-              {BEFORE_AFTER.map((r) => (
-                <div key={r.before} className="grid grid-cols-2 text-xs leading-relaxed sm:text-sm">
-                  <span className="flex items-start gap-2 bg-surface-2/20 px-3.5 py-4 text-muted sm:gap-3 sm:px-6">
-                    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-red-500/10 text-red-600 dark:text-red-400 sm:h-5 sm:w-5">
-                      <X className="h-2.5 w-2.5 sm:h-3 sm:w-3" aria-hidden />
-                    </span>
-                    <span>{r.before}</span>
-                  </span>
-                  <span className="flex items-start gap-2 border-l border-border bg-surface px-3.5 py-4 font-medium text-foreground sm:gap-3 sm:px-6">
-                    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 sm:h-5 sm:w-5">
-                      <Check className="h-2.5 w-2.5 sm:h-3 sm:w-3" aria-hidden />
-                    </span>
-                    <span>{r.after}</span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
 
-        {/* how it works */}
-        <section id="how" className="scroll-mt-20 border-y border-border bg-surface">
-          <div className="mx-auto max-w-6xl px-5 py-14 sm:py-20">
-            <SectionHead eyebrow="How it works" title="Set it up once. Wake up to a shortlist." />
-            <ol className="relative mt-12 grid gap-10 sm:grid-cols-2 lg:grid-cols-4 lg:gap-6">
-              <span aria-hidden className="absolute top-5 right-[12%] left-[12%] hidden h-px bg-border lg:block" />
-              {STEPS.map((s) => (
-                <li key={s.n} className="relative text-center lg:px-2">
-                  <span className="relative mx-auto flex h-10 w-10 items-center justify-center rounded-full border-2 border-foreground bg-surface text-xs font-bold tabular-nums">
-                    {s.n}
-                  </span>
-                  <h3 className="mt-5 text-lg font-semibold">{s.title}</h3>
-                  <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-muted">{s.body}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-
-        {/* features */}
-        <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-14 sm:py-20">
-          <SectionHead
-            eyebrow="Features"
-            title={<>Everything between &ldquo;found a job&rdquo; and &ldquo;got the call&rdquo;</>}
-          />
-          <div className="mt-12 grid gap-5 md:grid-cols-5">
-            {BIG_FEATURES.map((f) => (
-              <div
-                key={f.title}
-                className={`card flex min-w-0 flex-col gap-6 p-6 sm:p-7 ${f.full ? "md:col-span-5" : f.wide ? "md:col-span-3" : "md:col-span-2"} ${f.wide || f.full ? "lg:flex-row lg:items-center" : ""
-                  }`}
-              >
-                <div className={f.wide || f.full ? "lg:flex-1" : ""}>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft">{f.icon}</span>
-                  <h3 className="mt-4 text-lg font-semibold">{f.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-muted">{f.body}</p>
-                </div>
-                <div className={`mt-auto ${f.full ? "lg:mt-0 lg:w-[46%] lg:shrink-0" : f.wide ? "lg:mt-0 lg:w-[52%] lg:shrink-0" : ""}`}>{f.visual}</div>
+            <div className="flex items-center gap-[18px] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-[22px] py-[18px]">
+              <span className="w-[58px] shrink-0 text-[34px] leading-none font-light tracking-[-0.04em] tabular-nums">
+                84
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[16px] font-bold">Full Stack Developer</p>
+                <p className="mt-0.5 truncate text-[14px] text-[var(--muted)]">Kestrel Pay · Pune · 1d ago</p>
               </div>
-            ))}
-          </div>
-          <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {SMALL_FEATURES.map((f) => {
-              const badge = f.badge && !(interviewPrepEnabled && f.title === "Interview coach") ? f.badge : undefined;
-              return (
-                <div key={f.title} className="rounded-2xl border border-border p-5 transition hover:border-foreground">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-soft">{f.icon}</span>
-                    {badge && (
-                      <span className="rounded-full border border-border bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted">
-                        {badge}
-                      </span>
-                    )}
-                  </div>
-                  <h3 className="mt-4 font-semibold">{f.title}</h3>
-                  <p className="mt-1.5 text-sm leading-relaxed text-muted">{f.body}</p>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* chrome extension */}
-        <section id="extension" className="scroll-mt-20 border-y border-border bg-surface">
-          <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-14 sm:py-20 lg:grid-cols-2 lg:gap-16">
-            <div className="min-w-0">
-              <Eyebrow>Chrome extension</Eyebrow>
-              <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
-                All of ApplyAlter, right next to the job post.
-              </h2>
-              <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">
-                On LinkedIn, Naukri, Indeed or any company&apos;s career page, click the ApplyAlter icon. A side panel opens
-                beside the job: save it, see your match, tailor your resume, fill the application form and reach the
-                recruiter without switching tabs. Pick another job in the list and the panel follows.
-              </p>
-              <ul className="mt-7 space-y-3 text-sm">
-                {[
-                  "Match score with the skills you have and the ones you're missing",
-                  "A resume tailored to the job, downloaded as a PDF",
-                  "Application forms filled from your profile, with your tailored resume and cover letter attached, step by step on multi-page forms",
-                  "Questions you answered before filled again; open questions written with AI if you want",
-                  "Recruiters, alumni and ex-colleagues, with a note or email ready to copy",
-                  interviewPrepEnabled
-                    ? "Interview prep pack, application status and follow-up reminders"
-                    : "Application status and follow-up reminders (interview prep coming soon)",
-                  "Works only on the page you're on, when you use it, and never submits or messages for you",
-                ].map((x) => (
-                  <li key={x} className="flex gap-2.5">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0" /> {x}
-                  </li>
-                ))}
-              </ul>
-              <ExtensionInstall />
+              <span className="shrink-0 rounded-[8px] px-2.5 py-1.5 text-[13px] font-semibold shadow-[inset_0_0_0_1.5px_var(--foreground)]">
+                2 people to ask
+              </span>
             </div>
-            <ExtensionPreview />
+
+            <div className="flex items-center gap-[18px] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-[22px] py-[18px] text-[#97a69f]">
+              <span className="w-[58px] shrink-0 text-[34px] leading-none font-light tracking-[-0.04em] line-through decoration-[var(--foreground)]">
+                —
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[16px] font-bold line-through decoration-[var(--foreground)]">
+                  Data Entry, work from home
+                </p>
+                <p className="mt-0.5 truncate text-[14px] text-[var(--muted)]">
+                  Asks ₹2,000 registration fee · removed
+                </p>
+              </div>
+            </div>
+
+            <p className="mt-0.5 text-[13px] text-[var(--muted)]">Example companies, for illustration.</p>
           </div>
         </section>
 
-        {/* pricing */}
-        <section id="pricing" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-14 sm:py-20">
-          <SectionHead
-            eyebrow="Pricing"
-            title="Start free. Pay only for what you use."
-            body="Every AI action costs a few coins; searching, tracking and follow-ups are free. One UPI payment, nothing that renews on its own. A full application is a match score, tailored resume, cover letter and recruiter email for one job."
-          />
-          <div className="mt-14 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-            {PLANS.map((p) => (
-              <div
-                key={p.name}
-                className={`relative flex flex-col rounded-2xl p-7 ${p.featured ? "border-2 border-foreground bg-surface shadow-[var(--shadow-lg)]" : "border border-border bg-surface"
-                  }`}
-              >
-                {p.featured && (
-                  <span className="absolute -top-3 left-7 rounded-full bg-foreground px-3 py-1 text-[11px] font-semibold text-background">
-                    Most popular
-                  </span>
-                )}
-                <div className="flex items-center gap-2">
-                  <h3 className="text-lg font-semibold">{p.name}</h3>
+        {/* 05 · Why ApplyAlter (Before / After strikes) */}
+        <section className="bg-[var(--surface)] px-5 py-16 sm:px-8 sm:py-[88px]">
+          <div className="mx-auto grid max-w-[1240px] grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-14">
+            <div>
+              <h2 className="text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
+                A hundred applications get silence. Four good ones get calls.
+              </h2>
+              <p className="mt-5 max-w-[460px] text-[18px] leading-[1.6] text-pretty text-[var(--foreground)]/80">
+                So we edited the job hunt itself. Here is what changes.
+              </p>
+            </div>
+            <div className="flex flex-col">
+              {BEFORE_AFTER.map((row) => (
+                <div key={row.before} className="border-b border-[var(--mint)] py-4">
+                  <p className="text-[15px] text-[#97a69f] line-through decoration-[var(--foreground)] decoration-[1.5px]">
+                    {row.before}
+                  </p>
+                  <p className="mt-1 text-[18px] font-semibold tracking-[-0.01em] sm:text-[19px]">
+                    <span aria-hidden="true">‸ </span>
+                    {row.after}
+                  </p>
                 </div>
-                <p className="mt-1 text-sm text-muted">{p.tag}</p>
-                <p className="mt-5 flex items-baseline gap-1.5">
-                  <span className="text-3xl font-semibold tracking-tight">{p.price}</span>
-                  <span className="text-sm text-muted">/ {p.per}</span>
-                </p>
-                <ul className="mt-6 flex-1 space-y-2.5 border-t border-border pt-6 text-sm">
-                  {p.points.map((pt) => (
-                    <li key={pt} className="flex gap-2.5">
-                      <Check className="mt-0.5 h-4 w-4 shrink-0" /> {pt}
-                    </li>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 05 · One morning with ApplyAlter */}
+        <section id="how" className="scroll-mt-20 px-5 py-16 sm:px-8 sm:py-[88px]">
+          <div className="mx-auto max-w-[1240px]">
+            <h2 className="max-w-[760px] text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
+              One morning with ApplyAlter
+            </h2>
+            <p className="mt-4 text-[18px] text-[var(--foreground)]/80">
+              Set up once, in about two minutes. Then every day looks like this.
+            </p>
+            <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4">
+              {MORNING_TIMELINE.map((step) => (
+                <div key={step.time} className="border-t-[2.5px] border-[var(--foreground)] pt-[18px]">
+                  <p className="text-[34px] font-bold tracking-[-0.04em] whitespace-nowrap sm:text-[40px]">
+                    {step.time}
+                  </p>
+                  <p className="mt-2.5 text-[19px] font-bold">{step.title}</p>
+                  <p className="mt-1.5 text-[15px] leading-[1.55] text-[var(--foreground)]/80">{step.body}</p>
+                  <p className="aa-margin-note mt-3.5 text-[12.5px] text-[var(--foreground)]/80">
+                    ‸ {step.note}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 05 · What happens to one job you pick */}
+        <section id="features" className="scroll-mt-20 px-5 pb-20 sm:px-8 sm:pb-24">
+          <div className="mx-auto max-w-[1240px]">
+            <h2 className="max-w-[820px] text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
+              What happens to one job you pick
+            </h2>
+
+            <div className="mt-10 grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {/* Card 1: Score */}
+              <div className="grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-2 sm:p-8">
+                <div>
+                  <h3 className="text-[22px] font-bold tracking-[-0.02em]">It scores the job against you</h3>
+                  <p className="mt-2 text-[15px] leading-[1.55] text-[var(--foreground)]/80">
+                    With the reasons, not just a number. Jobs from the last two days come first.
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[64px] leading-none font-light tracking-[-0.04em] tabular-nums">88</p>
+                  <p className="mt-1 mb-3.5 text-[14px] text-[var(--muted)]">Fits your 4 years and the role’s level</p>
+                  <div className="flex flex-wrap gap-1.5 text-[13px] font-semibold">
+                    {["React", "Node.js", "REST APIs", "MongoDB"].map((sk) => (
+                      <span key={sk} className="rounded-[6px] bg-[var(--mint)] px-2 py-1 text-[var(--foreground)]">
+                        {sk}
+                      </span>
+                    ))}
+                    <span className="rounded-[6px] border-[1.5px] border-dashed border-[var(--foreground)] px-2 py-1">
+                      + Docker
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Card 2: Rewrite */}
+              <div className="grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-2 sm:p-8">
+                <div>
+                  <h3 className="text-[22px] font-bold tracking-[-0.02em]">It rewrites your resume for it</h3>
+                  <p className="mt-2 text-[15px] leading-[1.55] text-[var(--foreground)]/80">
+                    Only from facts already in your resume. You can edit every line, then download the PDF.
+                  </p>
+                </div>
+                <div className="text-[14px] leading-[1.5]">
+                  <p className="aa-strike">Worked on checkout page</p>
+                  <p className="mt-1 rounded-[4px] bg-[var(--mint)] px-2 py-1 font-semibold text-[var(--foreground)]">
+                    Built React + TypeScript checkout used by 40k users a month
+                  </p>
+                  <p className="mt-3 font-mono text-[12.5px] text-[var(--foreground)]/80">
+                    ‸ the number was in your old resume
+                  </p>
+                </div>
+              </div>
+
+              {/* Card 3: Referrals */}
+              <div className="grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-2 sm:p-8">
+                <div>
+                  <h3 className="text-[22px] font-bold tracking-[-0.02em]">It names who can refer you</h3>
+                  <p className="mt-2 text-[15px] leading-[1.55] text-[var(--foreground)]/80">
+                    The recruiter, the likely hiring manager, alumni of your college. A note ready to copy. You send it.
+                  </p>
+                </div>
+                <div className="flex flex-col gap-2.5 text-[14px]">
+                  {[
+                    { role: "Talent partner", note: "Recruiter at the company" },
+                    { role: "Engineering manager", note: "Likely hiring manager" },
+                    { role: "Your college alumni", note: "Can refer you" },
+                  ].map((person, idx) => (
+                    <div
+                      key={person.role}
+                      className={`flex items-start justify-between gap-2 ${
+                        idx < 2 ? "border-b border-[var(--mint)] pb-2.5" : ""
+                      }`}
+                    >
+                      <span>
+                        <b className="font-semibold">{person.role}</b>
+                        <br />
+                        <span className="text-[var(--muted)]">{person.note}</span>
+                      </span>
+                      <Link href="/signup" className="shrink-0 font-semibold underline underline-offset-2">
+                        Copy note
+                      </Link>
+                    </div>
                   ))}
-                </ul>
-                <Link href="/signup" className={buttonClass(p.featured ? "primary" : "secondary", "lg", "mt-8 w-full")}>
-                  {p.cta}
+                </div>
+              </div>
+
+              {/* Card 4: Dark card — Follow up */}
+              <div className="grid grid-cols-1 gap-6 rounded-[22px] bg-[#12372a] p-6 text-white sm:grid-cols-2 sm:p-8">
+                <div>
+                  <h3 className="text-[22px] font-bold tracking-[-0.02em]">It makes sure you follow up</h3>
+                  <p className="mt-2 text-[15px] leading-[1.55] text-[#a9c7b8]">
+                    A week of silence? A follow-up drafted for you. Twice at most, then it lets go.
+                  </p>
+                </div>
+                <div className="flex flex-col gap-3.5 text-[14px]">
+                  <p>
+                    <b className="inline-block w-16 font-bold">Day 0</b>
+                    <span className="text-[#a9c7b8] line-through">Applied</span>
+                  </p>
+                  <p>
+                    <b className="inline-block w-16 font-bold">Day 7</b>Follow-up drafted
+                  </p>
+                  <p>
+                    <b className="inline-block w-16 font-bold">Day 14</b>
+                    <span className="text-[#a9c7b8]">Last nudge</span>
+                  </p>
+                  <p className="mt-1 inline-block self-start -rotate-6 rounded-[6px] border-2 border-white px-2 py-[3px] text-[12px] font-extrabold tracking-[0.08em]">
+                    INTERVIEW
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 4 small features */}
+            <div className="mt-10 grid grid-cols-1 gap-7 border-t border-[var(--border-strong)] pt-7 sm:grid-cols-2 lg:grid-cols-4">
+              {smallFeatures.map((s) => (
+                <div key={s.t}>
+                  <p className="text-[17px] font-bold">
+                    <span aria-hidden="true">‸ </span>
+                    {s.t}
+                  </p>
+                  <p className="mt-1.5 text-[15px] leading-[1.55] text-[var(--foreground)]/80">{s.b}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 06 · Chrome Extension (Mint full-bleed) */}
+        <section id="extension" className="scroll-mt-20 bg-[var(--mint)] px-5 py-20 sm:px-8 sm:py-24">
+          <div className="mx-auto grid max-w-[1240px] grid-cols-1 items-center gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-14">
+            <div>
+              <h2 className="text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
+                Found a job on Naukri? Edit the application right there.
+              </h2>
+              <p className="mt-5 text-[17px] leading-[1.6] text-pretty text-[var(--foreground)]/85 sm:text-[18px]">
+                Click the ApplyAlter icon on LinkedIn, Naukri, Indeed or any career page. A side panel opens next to the
+                job: score it, tailor your resume, fill the form, find the recruiter. It never logs in, submits or
+                sends anything for you.
+              </p>
+              <div className="mt-8 flex flex-wrap items-center gap-3">
+                <a
+                  href={CHROME_STORE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--green)] px-6 py-4 text-[16px] font-semibold text-white transition hover:bg-[var(--gdark)] sm:text-[17px]"
+                >
+                  Add to Chrome, free
+                </a>
+                <Link
+                  href="/chrome-extension"
+                  className="focus-ring inline-flex items-center justify-center rounded-[10px] px-2 py-4 text-[16px] font-semibold underline underline-offset-4"
+                >
+                  What it can access
                 </Link>
               </div>
-            ))}
+              <p className="mt-3.5 text-[14px] text-[var(--foreground)]/80">Works on Chrome, Edge and Brave.</p>
+            </div>
+
+            <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_230px]">
+              <div className="rounded-[20px] bg-[var(--surface)] p-6">
+                <p className="truncate text-[13px] text-[var(--muted)]">lumenhealth.example.com/careers/apply</p>
+                <p className="mt-2.5 mb-[18px] text-[18px] font-bold">Backend Engineer, Payments</p>
+                {EXTENSION_FIELDS.map((f) => (
+                  <div key={f.label} className="mb-3">
+                    <p className="mb-1 text-[13px] font-semibold">{f.label}</p>
+                    <p className="truncate rounded-[8px] bg-[var(--background)] px-2.5 py-2 text-[14px]">{f.value}</p>
+                  </div>
+                ))}
+                <p className="mt-1.5 truncate rounded-[8px] border-[1.5px] border-dashed border-[var(--border-strong)] px-2.5 py-2 text-[13px]">
+                  Asha_Rao_Lumen_Health.pdf attached
+                </p>
+              </div>
+
+              <div className="rounded-[20px] bg-[#12372a] p-5 text-white">
+                <div className="flex items-center gap-2">
+                  <BrandLogoIcon size={24} variant="dark" />
+                  <b className="text-[15px] font-bold tracking-[-0.02em]">applyalter</b>
+                </div>
+                <p className="mt-4 text-[40px] leading-none font-bold tracking-[-0.04em] tabular-nums">86</p>
+                <p className="mt-0.5 text-[13px] text-[#a9c7b8]">match for this job</p>
+                <p className="mt-4 font-mono text-[12px] leading-[1.5] text-[#cfe0d6]">
+                  ‸ 9 details filled
+                  <br />
+                  ‸ tailored resume attached
+                  <br />
+                  ‸ 1 answer written, check it
+                </p>
+                <p className="mt-4 rounded-[10px] bg-white px-2.5 py-2.5 text-center text-[14px] font-bold text-[#12372a]">
+                  Fill this form
+                </p>
+                <p className="mt-2.5 text-[12.5px] text-[#a9c7b8]">You check it and press Submit.</p>
+              </div>
+              <p className="text-[13px] text-[var(--foreground)]/80 sm:col-span-2">Example company, for illustration.</p>
+            </div>
           </div>
         </section>
 
-        {/* FAQ as structured data, for search engines and AI assistants (string answers only) */}
+        {/* 06 · Pricing table */}
+        <section id="pricing" className="scroll-mt-20 px-5 py-20 sm:px-8 sm:py-24">
+          <div className="mx-auto max-w-[1240px]">
+            <div className="flex flex-wrap items-end justify-between gap-6">
+              <h2 className="max-w-[640px] text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
+                Pay for the applications you send. Nothing else.
+              </h2>
+              <p className="max-w-[420px] text-[16px] leading-[1.55] text-[var(--foreground)]/80">
+                Searching, tracking and follow-up reminders are always free. AI work costs coins. One UPI payment,
+                nothing renews.
+              </p>
+            </div>
+
+            <div className="mt-10 overflow-x-auto rounded-[22px] border border-[var(--line)] bg-[var(--surface)]">
+              <table className="w-full min-w-[640px] border-collapse text-[16px]">
+                <thead>
+                  <tr className="text-left text-[14px] text-[var(--muted)]">
+                    <th scope="col" className="px-7 py-5 font-semibold">
+                      Pack
+                    </th>
+                    <th scope="col" className="px-4 py-5 text-right font-semibold">
+                      Price
+                    </th>
+                    <th scope="col" className="px-4 py-5 text-right font-semibold">
+                      Coins
+                    </th>
+                    <th scope="col" className="px-4 py-5 text-right font-semibold">
+                      Full applications
+                    </th>
+                    <th scope="col" className="px-7 py-5">
+                      <span className="visually-hidden">Action</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pricingRows.map((p) => (
+                    <tr key={p.name} className="border-t border-[var(--mint)]">
+                      <td className="px-7 py-[22px]">
+                        <b className="text-[19px] font-bold">{p.name}</b>
+                        <br />
+                        <span className="text-[14px] text-[var(--muted)]">{p.tag}</span>
+                      </td>
+                      <td className="px-4 py-[22px] text-right text-[28px] font-bold tracking-[-0.03em] whitespace-nowrap tabular-nums">
+                        {p.price}
+                      </td>
+                      <td className="px-4 py-[22px] text-right tabular-nums">{p.coins}</td>
+                      <td className="px-4 py-[22px] text-right tabular-nums">about {p.apps}</td>
+                      <td className="px-7 py-[22px] text-right">
+                        <Link
+                          href="/signup"
+                          className={`focus-ring inline-flex items-center justify-center rounded-[10px] px-4 py-[11px] text-[15px] font-semibold whitespace-nowrap transition ${
+                            p.primary
+                              ? "bg-[var(--green)] text-white hover:bg-[var(--gdark)]"
+                              : "bg-[var(--surface)] text-[var(--foreground)] shadow-[inset_0_0_0_1.5px_var(--foreground)] hover:bg-[var(--mint)]"
+                          }`}
+                        >
+                          {p.cta}
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <p className="mt-3.5 text-[14px] text-[var(--foreground)]/80">
+              A full application is {perApp} coins: match score {r.score ?? 1}, tailored resume {r.resume ?? 3}, cover
+              letter {r.cover_letter ?? 2}, recruiter email {r.email ?? 1}. Unused coins refundable within{" "}
+              {billing.refund_hours ?? 24} hours.
+            </p>
+          </div>
+        </section>
+
+        {/* Blog: latest 3 articles if published */}
+        {latestPosts.length > 0 && (
+          <section id="blog" className="mx-auto max-w-[1240px] scroll-mt-20 px-5 pb-20 sm:px-8 sm:pb-24">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-t border-[var(--border-strong)] pt-16">
+              <h2 className="text-[32px] leading-[1.05] font-bold tracking-[-0.035em] sm:text-[40px]">
+                Guides for your job search
+              </h2>
+              <Link href="/blog" className="focus-ring rounded text-[15px] font-semibold underline underline-offset-4">
+                See all articles →
+              </Link>
+            </div>
+            <div className="mt-10 grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+              {latestPosts.map((p) => (
+                <BlogCard key={p.id} post={p} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* FAQ structured data */}
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
@@ -761,79 +678,48 @@ export default async function WelcomePage() {
             }).replace(/</g, "\\u003c"),
           }}
         />
-        {/* blog: the three newest articles, the rest on /blog */}
-        {latestPosts.length > 0 && (
-          <section id="blog" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-14 sm:py-20">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <Eyebrow>From the blog</Eyebrow>
-                <h2 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Guides for your job search</h2>
-              </div>
-              <Link href="/blog" className="inline-flex items-center gap-1.5 text-sm font-semibold hover:underline">
-                See all articles <ArrowRight className="h-4 w-4" />
-              </Link>
-            </div>
-            <div className="mt-10 grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
-              {latestPosts.map((p) => (
-                <BlogCard key={p.id} post={p} />
-              ))}
-            </div>
-          </section>
-        )}
 
-        {/* faq */}
-        <section id="faq" className="scroll-mt-20 border-t border-border bg-surface">
-          <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:py-20 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
-            <div>
-              <Eyebrow>FAQ</Eyebrow>
-              <h2 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Questions, answered</h2>
-              <p className="mt-4 leading-relaxed text-muted">
+        {/* 06 · FAQ */}
+        <section id="faq" className="scroll-mt-20 px-5 pb-20 sm:px-8 sm:pb-24">
+          <div className="mx-auto flex max-w-[1240px] flex-wrap gap-10 border-t border-[var(--border-strong)] pt-16 lg:gap-14">
+            <div className="min-w-[240px] flex-[1_1_300px]">
+              <h2 className="text-[34px] leading-[1.05] font-bold tracking-[-0.035em] sm:text-[40px]">
+                Before you sign up
+              </h2>
+              <p className="mt-3.5 text-[16px] text-[var(--foreground)]/80">
                 Something else?{" "}
-                <Link href="/contact" className="font-medium text-foreground underline underline-offset-2">
-                  Get in touch
+                <Link href="/contact" className="font-semibold underline underline-offset-4">
+                  Write to us
                 </Link>
                 .
               </p>
             </div>
-            <div className="divide-y divide-border border-y border-border">
-              {FAQ.map((f, i) => (
-                <details key={f.q} name="faq" className="group py-5" open={i === 0}>
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-base font-medium [&::-webkit-details-marker]:hidden">
-                    {f.q}
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border transition group-open:rotate-45">
-                      <Plus className="h-3.5 w-3.5" />
-                    </span>
-                  </summary>
-                  <p className="mt-3 pr-10 text-sm leading-relaxed text-muted">{f.a}</p>
-                </details>
+            <div className="grid min-w-0 flex-[3_1_600px] grid-cols-1 gap-x-10 gap-y-8 sm:grid-cols-2">
+              {FAQ.map((item) => (
+                <div key={item.q}>
+                  <h3 className="text-[18px] font-bold">{item.q}</h3>
+                  <p className="mt-2 text-[15px] leading-[1.6] text-[var(--foreground)]/80">{item.a}</p>
+                </div>
               ))}
             </div>
           </div>
         </section>
 
-        {/* final cta */}
-        <section className="relative border-t border-border">
-          <div aria-hidden className="hero-grid pointer-events-none absolute inset-0 -z-10" />
-          <div className="mx-auto max-w-3xl px-5 py-16 text-center sm:py-20">
-            <h2 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">Your next job search, organised.</h2>
-            <p className="mx-auto mt-5 max-w-xl text-lg text-muted">
-              Two minutes to set up. Tomorrow morning, your first shortlist.
-            </p>
-            <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
-              <Link href="/signup" className={buttonClass("primary", "lg")}>
-                Create your free account <ArrowRight className="h-4 w-4" />
+        {/* 06 · Final CTA + Dark Green Footer */}
+        <section className="bg-[#12372a] px-5 pt-20 text-white sm:px-8 sm:pt-24">
+          <div className="mx-auto max-w-[1240px]">
+            <h2 className="max-w-[980px] text-[clamp(40px,6vw,84px)] leading-[1.02] font-bold tracking-[-0.045em] text-balance">
+              Tomorrow at 7 AM, your first shortlist.
+            </h2>
+            <div className="mt-9 flex flex-wrap items-center gap-3 pb-6">
+              <Link
+                href="/signup"
+                className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--green)] px-6 py-4 text-[16px] font-semibold text-white transition hover:bg-[var(--gdark)] sm:text-[17px]"
+              >
+                Upload my resume
               </Link>
-              <Link href="/login" className={buttonClass("secondary", "lg")}>
-                I have an account
-              </Link>
+              <span className="text-[15px] text-[#a9c7b8]">Two minutes. No card. Delete your data any time.</span>
             </div>
-            <ul className="mt-7 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-muted">
-              {["Free tier to start", "Nothing auto-renews", "Delete your data any time"].map((x) => (
-                <li key={x} className="flex items-center gap-1.5">
-                  <Check className="h-4 w-4 text-foreground" /> {x}
-                </li>
-              ))}
-            </ul>
           </div>
         </section>
       </main>

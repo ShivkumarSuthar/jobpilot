@@ -1,13 +1,15 @@
 "use client";
 
-import { Coins, Download, IndianRupee, RefreshCw, Search, Table2, TrendingUp, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Coins, Download, RefreshCw, Search, Table2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { MonthPicker } from "@/components/DatePicker";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
 import type { AdminPayments, AdminRevenue } from "@/lib/types";
+import { Select } from "@/components/Select";
+import { SortTh, useClientSort } from "./TableKit";
 
 /* Money in vs money out (backend /api/admin/revenue): this month's sales, refunds, Razorpay fees, AI cost and
    profit; what sold; conversion and renewals; and a 30-day chart of sales against AI cost. */
@@ -16,16 +18,6 @@ import type { AdminPayments, AdminRevenue } from "@/lib/types";
 export const EXPENSES_EVENT = "applyalter:expenses";
 
 export const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
-
-function Tile({ label, value, sub, strong }: { label: string; value: string; sub?: ReactNode; strong?: boolean }) {
-  return (
-    <div className={`rounded-xl border p-4 ${strong ? "border-foreground" : "border-border"}`}>
-      <p className="text-xs text-muted">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
-      {sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}
-    </div>
-  );
-}
 
 /* Two series on one rupee axis: sales (solid, ink) and AI cost (dashed, muted). The app is black and white, so
    the series differ by line style as well as tone, with a legend and a crosshair tooltip. */
@@ -45,16 +37,18 @@ function SalesChart({ series }: { series: AdminRevenue["series"] }) {
 
   return (
     <div>
-      <div className="mb-2 flex flex-wrap items-center gap-4 text-xs text-muted">
+      <div className="mb-3 flex flex-wrap items-center gap-4 text-[13px] text-[var(--grey)]">
         <span className="flex items-center gap-1.5">
-          <svg width="22" height="6" aria-hidden><line x1="0" y1="3" x2="22" y2="3" stroke="var(--foreground)" strokeWidth="2" /></svg>
+          <i className="inline-block h-2.5 w-2.5 rounded-[3px] bg-[#3fa66b]" aria-hidden />
           Sales
         </span>
         <span className="flex items-center gap-1.5">
-          <svg width="22" height="6" aria-hidden>
-            <line x1="0" y1="3" x2="22" y2="3" stroke="var(--muted)" strokeWidth="2" strokeDasharray="4 3" />
-          </svg>
+          <i className="inline-block h-2.5 w-2.5 rounded-[3px] bg-[#d9a441]" aria-hidden />
           AI cost
+        </span>
+        <span className="flex items-center gap-1.5">
+          <i className="inline-block h-2.5 w-2.5 rounded-[3px] bg-[#12372a]" aria-hidden />
+          Today
         </span>
       </div>
       <div className="relative">
@@ -73,28 +67,43 @@ function SalesChart({ series }: { series: AdminRevenue["series"] }) {
         >
           {ticks.map((t) => (
             <g key={t}>
-              <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--border)" strokeWidth="1" />
-              <text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="11" fill="var(--muted)">
+              <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeWidth="1" />
+              <text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="11" fill="var(--grey)">
                 {inr(t)}
               </text>
             </g>
           ))}
+          {series.map((d, i) => {
+            const barW = Math.max(4, (W - L - R) / Math.max(1, series.length) - 4);
+            const hBar = Math.max(2, H - B - y(d.revenue));
+            const isLast = i === series.length - 1;
+            return (
+              <rect
+                key={d.day}
+                x={x(i) - barW / 2}
+                y={y(d.revenue)}
+                width={barW}
+                height={hBar}
+                rx={3}
+                fill={isLast ? "#12372a" : "#3fa66b"}
+              />
+            );
+          })}
           {series.map((d, i) =>
             // every 7th day, plus the last one - but not when it would sit on top of the previous label
             (i % 7 === 0 && series.length - 1 - i >= 4) || i === series.length - 1 ? (
-              <text key={d.day} x={x(i)} y={H - 6} fontSize="11" fill="var(--muted)"
+              <text key={`lbl-${d.day}`} x={x(i)} y={H - 6} fontSize="11" fill="var(--grey)"
                 textAnchor={i === 0 ? "start" : i === series.length - 1 ? "end" : "middle"}>
                 {new Date(d.day).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
               </text>
             ) : null,
           )}
-          <path d={path("ai_cost")} fill="none" stroke="var(--muted)" strokeWidth="2" strokeDasharray="5 4" strokeLinejoin="round" />
-          <path d={path("revenue")} fill="none" stroke="var(--foreground)" strokeWidth="2" strokeLinejoin="round" />
+          <path d={path("ai_cost")} fill="none" stroke="#d9a441" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
           {hover !== null && h && (
             <g>
-              <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="var(--muted)" strokeWidth="1" />
-              <circle cx={x(hover)} cy={y(h.revenue)} r="4" fill="var(--foreground)" stroke="var(--surface)" strokeWidth="2" />
-              <circle cx={x(hover)} cy={y(h.ai_cost)} r="4" fill="var(--muted)" stroke="var(--surface)" strokeWidth="2" />
+              <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="#12372a" strokeOpacity={0.35} strokeWidth="1" />
+              <circle cx={x(hover)} cy={y(h.revenue)} r="4" fill="#3fa66b" stroke="var(--surface)" strokeWidth="2" />
+              <circle cx={x(hover)} cy={y(h.ai_cost)} r="4" fill="#d9a441" stroke="var(--surface)" strokeWidth="2" />
             </g>
           )}
         </svg>
@@ -115,16 +124,26 @@ function SalesChart({ series }: { series: AdminRevenue["series"] }) {
 }
 
 function SeriesTable({ series }: { series: AdminRevenue["series"] }) {
-  const rows = [...series].reverse().filter((d) => d.revenue || d.ai_cost || d.signups);
+  const rows = useMemo(() => [...series].reverse().filter((d) => d.revenue || d.ai_cost || d.signups), [series]);
+  const { sorted, sort, setSort } = useClientSort(
+    rows,
+    { day: (d) => d.day, sales: (d) => d.revenue, cost: (d) => d.ai_cost, signups: (d) => d.signups },
+    "day",
+  );
   if (!rows.length) return <p className="text-sm text-muted">No sales, AI use or sign-ups in this period.</p>;
   return (
     <div className="max-h-72 overflow-auto rounded-xl border border-border">
       <table className="rtable rtable-inset w-full text-sm">
         <thead className="sticky top-0 bg-surface-2 text-left text-xs text-muted uppercase">
-          <tr><th className="px-4 py-2 font-medium">Day</th><th className="px-4 py-2 text-right font-medium">Sales</th><th className="px-4 py-2 text-right font-medium">AI cost</th><th className="px-4 py-2 text-right font-medium">Sign-ups</th></tr>
+          <tr>
+            <SortTh label="Day" col="day" sort={sort} onSort={setSort} className="px-4 py-2 font-medium" />
+            <SortTh label="Sales" col="sales" align="right" sort={sort} onSort={setSort} className="px-4 py-2 text-right font-medium" />
+            <SortTh label="AI cost" col="cost" align="right" sort={sort} onSort={setSort} className="px-4 py-2 text-right font-medium" />
+            <SortTh label="Sign-ups" col="signups" align="right" sort={sort} onSort={setSort} className="px-4 py-2 text-right font-medium" />
+          </tr>
         </thead>
         <tbody>
-          {rows.map((d) => (
+          {sorted.map((d) => (
             <tr key={d.day} className="border-t border-border">
               <td className="rt-main px-4 py-2 font-medium">{d.day}</td>
               <td data-label="Sales" className="px-4 py-2 text-right tabular-nums">{inr(d.revenue)}</td>
@@ -172,108 +191,195 @@ export function RevenueCard() {
       ? "This month"
       : new Date(`${month}-01`).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 
+  const payments = r.by_item.reduce((a, it) => a + it.sold, 0);
+  const maxItem = Math.max(1, ...r.by_item.map((it) => it.revenue));
+  const outflows: [string, number, string][] = [
+    ["Refunds", m.refunds, "#e07a7a"],
+    ["Razorpay fees", m.razorpay_fees, "#c6d3cb"],
+    ["AI cost", m.ai_cost, "#d9a441"],
+    ["Other costs", m.expenses ?? 0, "#c6d3cb"],
+  ];
+  const pct = (n: number) => (m.sales > 0 ? Math.min(100, (n / m.sales) * 100) : 0);
+
   return (
-    <Card>
-      <SectionTitle
-        icon={<IndianRupee className="h-4 w-4" />}
-        aside={
-          <div className="flex flex-wrap items-center gap-2">
-            <MonthPicker
-              value={month}
-              maxMonth={thisMonth}
-              onChange={(m) => setMonth(m || thisMonth)}
-              ariaLabel="Filter revenue by month"
-            />
-            <div className="inline-flex rounded-lg border border-border bg-surface-2/60 p-0.5 text-xs">
-              {RANGE_OPTIONS.map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setDays(d)}
-                  className={`rounded-md px-2 py-1 font-medium transition ${
-                    days === d ? "bg-foreground text-background" : "text-muted hover:text-foreground"
-                  }`}
-                >
-                  {d}d
-                </button>
-              ))}
-            </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                downloadCsv(
-                  `applyalter-revenue-${month}-${days}d.csv`,
-                  ["Day", "Sales (INR)", "AI Cost (INR)", "Sign-ups"],
-                  r.series.map((s) => [s.day, s.revenue, s.ai_cost, s.signups]),
-                )
-              }
-            >
-              <Download className="h-3.5 w-3.5" /> CSV
-            </Button>
-            <Button size="sm" variant="ghost" onClick={load} aria-label="Refresh revenue">
-              <RefreshCw className="h-3.5 w-3.5" />
-            </Button>
+    <div className="space-y-[14px]">
+      {/* period controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[14px] font-semibold text-[var(--ink)]">{monthLabel}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <MonthPicker value={month} maxMonth={thisMonth} onChange={(m) => setMonth(m || thisMonth)} ariaLabel="Filter revenue by month" />
+          <div className="inline-flex gap-1 rounded-[11px] bg-[#eef2ef] p-[3px] text-[13px] dark:bg-[var(--surface-2)]">
+            {RANGE_OPTIONS.map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setDays(d)}
+                className={`rounded-[9px] px-3 py-1.5 transition ${
+                  days === d
+                    ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+                    : "text-[var(--grey)] hover:text-[var(--ink)]"
+                }`}
+              >
+                {d} days
+              </button>
+            ))}
           </div>
-        }
-      >
-        {monthLabel}
-      </SectionTitle>
-      {error && <div className="mb-3"><ErrorBox message={error} /></div>}
-      {/* both tile groups use the same 2 / 4 column grid so their edges line up; Profit gets its own full row */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <Tile label="Sales" value={inr(m.sales)} sub={`${m.payers} paying user${m.payers === 1 ? "" : "s"} · ARPU ${inr(m.arpu)}`} />
-        <Tile label="Refunds" value={inr(m.refunds)} sub="Full refunds this month" />
-        <Tile label="Razorpay fees" value={inr(m.razorpay_fees)} sub="2% + GST per payment" />
-        <Tile label="AI cost" value={inr(m.ai_cost)} sub={`At ₹${r.usd_to_inr} per $`} />
-        <div className="col-span-full xl:col-span-1">
-          <Tile label="Other costs" value={inr(m.expenses ?? 0)} sub="Domain, email, marketing… (Expenses below)" />
-        </div>
-        <div className="col-span-full xl:col-span-3">
-          <Tile label="Profit" value={inr(m.profit)} sub="Sales − fees − AI cost − other costs" strong />
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() =>
+              downloadCsv(
+                `applyalter-revenue-${month}-${days}d.csv`,
+                ["Day", "Sales (INR)", "AI Cost (INR)", "Sign-ups"],
+                r.series.map((s) => [s.day, s.revenue, s.ai_cost, s.signups]),
+              )
+            }
+          >
+            <Download className="h-3.5 w-3.5" /> CSV
+          </Button>
+          <Button size="sm" variant="secondary" onClick={load} aria-label="Refresh revenue">
+            <RefreshCw className="h-3.5 w-3.5" />
+          </Button>
         </div>
       </div>
-      <p className="mt-2 text-xs text-muted">{r.note}</p>
+      {error && <ErrorBox message={error} />}
 
-      <div className="mt-6 grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <Tile label="Coins spent this month" value={r.coins_spent_month.toLocaleString("en-IN")} sub={`${r.coins_outstanding.toLocaleString("en-IN")} coins unused in accounts`} />
-        <Tile label="New paying users" value={String(m.new_payers)} sub="First payment this month" />
-        <Tile label="Free → paid" value={`${r.conversion_pct}%`} sub={`${r.paying_ever} of ${r.users} users ever paid`} />
-        <Tile label="Renewal" value={`${r.renewal_pct}%`} sub="Payers who bought 2+ packs" />
-      </div>
+      {/* bento like the design */}
+      <div className="grid grid-cols-2 gap-[14px] xl:grid-cols-12">
+        <Kpi label="Sales" value={inr(m.sales)} sub={`${m.payers} paying user${m.payers === 1 ? "" : "s"}`} tone="up" />
+        <Kpi label="Profit" value={inr(m.profit)} sub={m.sales > 0 ? `${Math.round((m.profit / m.sales) * 100)}% of sales` : "No sales yet"} dark />
+        <Kpi label="Paying users" value={m.payers.toLocaleString("en-IN")} sub={`${m.new_payers} new`} tone="up" />
+        <Kpi label="Avg per payer" value={inr(m.arpu)} sub={`${payments} ${payments === 1 ? "payment" : "payments"}`} />
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1.6fr_1fr] xl:items-start">
-        <div>
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-semibold"><TrendingUp className="h-4 w-4" /> Last {days} days</h3>
+        <section className={`${CARD} col-span-2 xl:col-span-8`}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className={H2}>Sales and AI cost, last {days} days</h2>
             <Button size="sm" variant="ghost" onClick={() => setTable((v) => !v)}>
               <Table2 className="h-3.5 w-3.5" /> {table ? "Chart" : "Table"}
             </Button>
           </div>
           {table ? <SeriesTable series={r.series} /> : <SalesChart series={r.series} />}
-        </div>
-        <div>
-          <h3 className="mb-2 text-sm font-semibold">What sold this month</h3>
+        </section>
+
+        <section className={`${CARD} col-span-2 xl:col-span-4`}>
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className={H2}>Where the money went</h2>
+            <span className="text-[13px] text-[var(--grey)]">{monthLabel}</span>
+          </div>
+          <div className="mt-2">
+            <WfRow label="Sales" value={`+${inr(m.sales)}`} width={m.sales > 0 ? 100 : 0} color="#3fa66b" first />
+            {outflows.map(([label, n, color]) => (
+              <WfRow key={label} label={label} value={`−${inr(n)}`} width={pct(n)} color={color} />
+            ))}
+            <div className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t-[1.5px] border-[#12372a] pt-[13px] text-[14px] dark:border-[var(--line)]">
+              <b>Profit</b>
+              <b className={`text-[17px] tabular-nums ${m.profit >= 0 ? "text-[var(--gdark)]" : "text-[var(--danger)]"}`}>{inr(m.profit)}</b>
+            </div>
+          </div>
+        </section>
+
+        <section className={`${CARD} col-span-2 xl:col-span-5`}>
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className={H2}>What sold this month</h2>
+            <span className="text-[13px] text-[var(--grey)]">{payments} packs</span>
+          </div>
           {r.by_item.length === 0 ? (
-            <p className="text-sm text-muted">No sales yet this month.</p>
+            <p className="mt-3 text-[13px] text-[var(--grey)]">No sales yet this month.</p>
           ) : (
-            <ul className="divide-y divide-border rounded-xl border border-border text-sm">
+            <>
+              <div className="mt-1.5 grid grid-cols-[minmax(0,1fr)_64px_92px] gap-3 py-2 text-[13px] text-[var(--grey)]">
+                <span>Pack</span>
+                <span className="text-right">Sold</span>
+                <span className="text-right">Revenue</span>
+              </div>
               {r.by_item.map((it) => (
-                <li key={it.item} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                  <span className="flex items-center gap-2">
-                    {it.name}
-                    <Chip>{it.kind}</Chip>
-                  </span>
-                  <span className="tabular-nums text-muted">
-                    {it.sold} × · <b className="text-foreground">{inr(it.revenue)}</b>
-                  </span>
-                </li>
+                <div key={it.item} className="grid grid-cols-[minmax(0,1fr)_64px_92px] items-center gap-x-3 gap-y-1.5 border-t border-[var(--line)] py-3 text-[14px]">
+                  <b className="truncate">{it.name}</b>
+                  <span className="text-right tabular-nums">{it.sold}</span>
+                  <span className="text-right tabular-nums">{inr(it.revenue)}</span>
+                  <div className="col-span-3 h-1.5 rounded-[4px] bg-[#eef2ef] dark:bg-[var(--surface-2)]">
+                    <i className="block h-1.5 rounded-[4px] bg-[#3fa66b]" style={{ width: `${(it.revenue / maxItem) * 100}%` }} />
+                  </div>
+                </div>
               ))}
-            </ul>
+            </>
           )}
-        </div>
+        </section>
+
+        <section className="col-span-2 rounded-[22px] bg-[var(--mint)] p-5 xl:col-span-3">
+          <span className="text-[13px] text-[#2f5a47] dark:text-[var(--grey)]">Coins spent this month</span>
+          <p className={`${MONEY} text-[var(--deep)] dark:text-[var(--foreground)]`}>{r.coins_spent_month.toLocaleString("en-IN")}</p>
+          <p className="mt-3 border-t border-[#cfe7d9] pt-3 text-[13.5px] text-[#2f5a47] dark:border-[var(--line)] dark:text-[var(--grey)]">
+            {r.coins_outstanding.toLocaleString("en-IN")} coins bought but not used yet
+          </p>
+        </section>
+
+        <section className={`${CARD} col-span-2 xl:col-span-4`}>
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className={H2}>From sign-up to paying</h2>
+            <span className="text-[13px] text-[var(--grey)]">All time</span>
+          </div>
+          <div className="mt-3 flex flex-col gap-2 text-[14px]">
+            <div className="flex items-center justify-between rounded-[12px] bg-[var(--panel)] px-3.5 py-[11px]">
+              <span>Signed up</span>
+              <b className="text-[22px] font-light tabular-nums">{r.users.toLocaleString("en-IN")}</b>
+            </div>
+            <div className="mr-[14%] flex items-center justify-between rounded-[12px] bg-[var(--mint)] px-3.5 py-[11px]">
+              <span>Paid at least once</span>
+              <b className="text-[22px] font-light tabular-nums">{r.paying_ever.toLocaleString("en-IN")}</b>
+            </div>
+            <div className="mr-[28%] flex items-center justify-between rounded-[12px] bg-[#cdebd9] px-3.5 py-[11px] dark:bg-[var(--surface-2)]">
+              <span>Bought again</span>
+              <b className="text-[22px] font-light tabular-nums">{r.renewal_pct}%</b>
+            </div>
+          </div>
+          <p className="mt-2.5 text-[13px] text-[var(--grey)]">{r.conversion_pct}% of sign-ups pay</p>
+        </section>
       </div>
-    </Card>
+      <p className="text-xs text-muted">{r.note}</p>
+    </div>
+  );
+}
+
+const CARD = "rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]";
+const H2 = "text-[16px] font-semibold text-[var(--ink)] min-[1440px]:text-[17px]";
+const MONEY = "mt-2.5 text-[28px] font-light leading-none tracking-[-0.035em] tabular-nums whitespace-nowrap sm:text-[34px] min-[1440px]:text-[40px]";
+
+function Kpi({ label, value, sub, dark, tone }: { label: string; value: string; sub?: string; dark?: boolean; tone?: "up" }) {
+  return (
+    <div
+      className={`col-span-1 rounded-[22px] p-4 sm:p-5 xl:col-span-3 ${
+        dark ? "bg-[#12372a] text-white" : "bg-[var(--surface)] text-[var(--ink)] shadow-[0_0_0_1px_var(--line)]"
+      }`}
+    >
+      <span className={`text-[13px] ${dark ? "text-[#a9c7b8]" : "text-[var(--grey)]"}`}>{label}</span>
+      <p className={MONEY}>{value}</p>
+      {sub && (
+        <span
+          className={`mt-2.5 inline-block rounded-full px-2 py-0.5 text-[12px] font-bold ${
+            dark
+              ? "bg-[#1d4a39] text-[#8fe0b0]"
+              : tone === "up"
+                ? "bg-[var(--mint)] text-[var(--gdark)]"
+                : "bg-[#eef2ef] text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]"
+          }`}
+        >
+          {sub}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function WfRow({ label, value, width, color, first }: { label: string; value: string; width: number; color: string; first?: boolean }) {
+  return (
+    <div className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-[11px] text-[14px] ${first ? "" : "border-t border-[var(--line)]"}`}>
+      <span>{label}</span>
+      <b className="tabular-nums">{value}</b>
+      <div className="col-span-2 h-1.5 overflow-hidden rounded-[4px] bg-[#eef2ef] dark:bg-[var(--surface-2)]">
+        <i className="block h-1.5 rounded-[4px]" style={{ width: `${Math.max(width, width > 0 ? 1 : 0)}%`, background: color }} />
+      </div>
+    </div>
   );
 }
 
@@ -411,7 +517,7 @@ export function PaymentsCard() {
               </button>
             )}
           </div>
-          <select
+          <Select
             value={pack}
             onChange={(e) => setPack(e.target.value)}
             aria-label="Filter by pack"
@@ -422,8 +528,8 @@ export function PaymentsCard() {
                 {pk.label}
               </option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             value={days}
             onChange={(e) => setDays(Number(e.target.value))}
             aria-label="Filter by date window"
@@ -434,17 +540,21 @@ export function PaymentsCard() {
                 {d.label}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-1">
+          <div className="flex flex-wrap gap-1.5">
             {STATUSES.map((s) => (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => setStatus(s.id)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-medium ${status === s.id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2"}`}
+                className={`rounded-full px-3 py-1 text-[13px] font-semibold transition ${
+                  status === s.id
+                    ? "bg-[#12372a] text-white"
+                    : "bg-[var(--surface)] text-[var(--deep)] shadow-[inset_0_0_0_1.5px_var(--line)] hover:bg-[var(--mint)]"
+                }`}
               >
                 {s.label}
               </button>

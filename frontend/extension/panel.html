@@ -11,9 +11,12 @@
   <body>
     <header class="top">
       <div class="brand">
-        <img src="icons/icon-48.png" alt="" class="logo" />
+        <svg width="22" height="22" viewBox="0 0 64 64" class="logo-svg" aria-hidden="true">
+          <polygon points="32,6 4,58 22,58" fill="#e8f7ef"></polygon>
+          <polygon points="32,6 42,58 60,58" fill="#3fa66b"></polygon>
+        </svg>
         <div class="min0">
-          <h1>ApplyAlter</h1>
+          <h1>applyalter</h1>
           <p id="who" class="sub">Your job-hunting copilot</p>
         </div>
       </div>
@@ -27,34 +30,36 @@
       </div>
     </header>
 
-    <div id="coinbar" class="coinbar hidden" aria-live="polite"></div>
+    <div class="panel-body">
+      <div id="coinbar" class="coinbar hidden" aria-live="polite"></div>
 
-    <section id="settings-box" class="card settings hidden">
-      <label class="field">
-        <span>ApplyAlter site address</span>
-        <div class="row">
-          <input id="base-url" type="url" placeholder="https://applyalter.in" />
-          <button id="save-url" class="sec-btn" type="button">Save</button>
+      <section id="settings-box" class="card settings hidden">
+        <label class="field">
+          <span>ApplyAlter site address</span>
+          <div class="row">
+            <input id="base-url" type="url" placeholder="https://applyalter.in" />
+            <button id="save-url" class="sec-btn" type="button">Save</button>
+          </div>
+        </label>
+        <p class="hint">Only change this if you use ApplyAlter at a different address.</p>
+        <div class="field">
+          <span>Theme</span>
+          <div id="theme-picker" class="theme-picker" role="radiogroup" aria-label="Theme">
+            <button type="button" role="radio" data-theme="system" aria-checked="true">System</button>
+            <button type="button" role="radio" data-theme="light" aria-checked="false">Light</button>
+            <button type="button" role="radio" data-theme="dark" aria-checked="false">Dark</button>
+          </div>
         </div>
-      </label>
-      <p class="hint">Only change this if you use ApplyAlter at a different address.</p>
-      <div class="field">
-        <span>Theme</span>
-        <div id="theme-picker" class="theme-picker" role="radiogroup" aria-label="Theme">
-          <button type="button" role="radio" data-theme="system" aria-checked="true">System</button>
-          <button type="button" role="radio" data-theme="light" aria-checked="false">Light</button>
-          <button type="button" role="radio" data-theme="dark" aria-checked="false">Dark</button>
-        </div>
-      </div>
-    </section>
-
-    <main id="main">
-      <!-- every view is rendered by panel.js -->
-      <section class="card center">
-        <span class="spinner" aria-hidden="true"></span>
-        <p class="muted">Loading…</p>
       </section>
-    </main>
+
+      <main id="main">
+        <!-- every view is rendered by panel.js -->
+        <section class="card center">
+          <span class="spinner" aria-hidden="true"></span>
+          <p class="muted">Loading…</p>
+        </section>
+      </main>
+    </div>
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 

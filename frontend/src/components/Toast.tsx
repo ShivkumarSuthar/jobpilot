@@ -176,21 +176,25 @@ export async function swalPrompt({
 
 export async function swalGrantCoins(
   userName: string,
-  currentBalance = 0,
+  /** null = several users at once: no single balance, so add only and no balance line. */
+  currentBalance: number | null = 0,
   initialMode: "add" | "deduct" = "add",
 ): Promise<{ coins: number; note: string } | null> {
   if (typeof window === "undefined") return null;
-  let mode: "add" | "deduct" = initialMode;
-  const maxDeduct = Math.max(0, currentBalance);
+  const bulk = currentBalance === null;
+  let mode: "add" | "deduct" = bulk ? "add" : initialMode;
+  const maxDeduct = Math.max(0, currentBalance ?? 0);
   const res = await Swal.fire({
     title: `Adjust coins · ${userName}`,
     html:
       '<div class="space-y-3 text-left text-sm">' +
-      `<p class="text-xs opacity-75">Current balance: <b class="tabular-nums">${currentBalance.toLocaleString("en-IN")}</b> coins</p>` +
-      '<div class="grid grid-cols-2 gap-2">' +
-      `<button type="button" id="swal-mode-add" class="rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer">+ Add coins</button>` +
-      `<button type="button" id="swal-mode-deduct" class="rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer" ${maxDeduct === 0 ? "disabled style='opacity:0.45;cursor:not-allowed'" : ""}>− Deduct coins</button>` +
-      "</div>" +
+      (bulk
+        ? '<p class="text-xs opacity-75">Each selected user gets this many coins.</p>'
+        : `<p class="text-xs opacity-75">Current balance: <b class="tabular-nums">${(currentBalance ?? 0).toLocaleString("en-IN")}</b> coins</p>` +
+          '<div class="grid grid-cols-2 gap-2">' +
+          `<button type="button" id="swal-mode-add" class="rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer">+ Add coins</button>` +
+          `<button type="button" id="swal-mode-deduct" class="rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer" ${maxDeduct === 0 ? "disabled style='opacity:0.45;cursor:not-allowed'" : ""}>− Deduct coins</button>` +
+          "</div>") +
       '<label class="block"><span class="mb-1 block text-xs font-medium">Coins amount</span>' +
       `<input id="swal-coins-amt" type="number" min="1" value="${initialMode === "deduct" ? Math.min(100, maxDeduct || 100) : 500}" class="applyalter-swal-input m-0 w-full"></label>` +
       '<label class="block"><span class="mb-1 block text-xs font-medium">Note (shown to user, optional)</span>' +

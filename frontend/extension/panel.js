@@ -1887,7 +1887,6 @@ async function skipUnsavedJob(btn, errorSpot) {
 function renderJob() {
   const j = state.job;
   const score = typeof j.score === "number" ? Math.round(j.score) : null;
-  const ring = h("div", { class: `score${score === null ? " none" : ""}`, style: `--p:${score ?? 0}` }, h("span", { text: score === null ? "—" : String(score) }));
   const verdict = { strong: "Strong match", good: "Good match", weak: "Weak match", no: "Not a match" }[j.verdict] || (score === null ? "Not scored yet" : "");
   const t = j.trust;
   const trustBadge =
@@ -1902,15 +1901,17 @@ function renderJob() {
     { class: "card stack" },
     h(
       "div",
-      { class: "job-head" },
-      ring,
+      { class: "min0" },
+      h("p", { class: "muted small", text: "Job found on this page" }),
+      h("p", { class: "job-title", text: [j.title, j.company].filter(Boolean).join(" · ") }),
+      j.location ? h("p", { class: "muted small", text: j.location }) : null,
       h(
         "div",
-        { class: "min0 grow" },
-        h("p", { class: "title", text: j.title }),
-        h("p", { class: "muted small", text: [j.company, j.location].filter(Boolean).join(" · ") }),
-        h("div", { class: "row wrap", style: "margin-top:6px" }, verdict ? h("span", { class: "badge strong", text: verdict }) : null, trustBadge, liveBadge),
+        { class: "match-line" },
+        h("span", { class: `match-num${score === null ? " none" : ""}`, text: score === null ? "—" : String(score) }),
+        h("span", { class: "muted small", text: score === null ? "Not scored yet" : ["match", verdict].filter(Boolean).join(" · ") }),
       ),
+      trustBadge || liveBadge ? h("div", { class: "row wrap", style: "margin-top:8px" }, trustBadge, liveBadge) : null,
     ),
     statusPicker(),
     h(

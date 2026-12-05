@@ -8,6 +8,7 @@ import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { EmailChannel, EmailChannelStatus, EmailStatus, EmailTransport, PlatformKeyName, PlatformKeyStatus, PlatformSettings } from "@/lib/types";
+import { Select } from "@/components/Select";
 
 const CLAUDE_MODELS = [
   { id: "claude-haiku-5-5", label: "Haiku 5.5 — cheapest ($0.10 / $0.50 per 1M)" },
@@ -354,10 +355,10 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
           {section === "ai" && (
             <>
               <Labeled label="AI provider for the platform key">
-                <select className={INPUT} value={s.ai_provider} onChange={(e) => set("ai_provider", e.target.value as PlatformSettings["ai_provider"])}>
+                <Select className={INPUT} value={s.ai_provider} onChange={(e) => set("ai_provider", e.target.value as PlatformSettings["ai_provider"])}>
                   <option value="claude">Anthropic Claude</option>
                   <option value="gemini">Google Gemini</option>
-                </select>
+                </Select>
               </Labeled>
               <Labeled label="Daily AI budget for the whole site ($)" hint="0 = no cap. AI stops for the day when reached.">
                 <input type="number" min={0} className={INPUT} value={s.platform_daily_budget_usd} onChange={(e) => set("platform_daily_budget_usd", Number(e.target.value))} />
@@ -365,14 +366,14 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
               {s.ai_provider === "claude" ? (
                 <>
                   <Labeled label="Model for AI match scores" hint="Runs when a user checks a job">
-                    <select className={INPUT} value={s.scoring_model} onChange={(e) => set("scoring_model", e.target.value)}>
+                    <Select className={INPUT} value={s.scoring_model} onChange={(e) => set("scoring_model", e.target.value)}>
                       {CLAUDE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-                    </select>
+                    </Select>
                   </Labeled>
                   <Labeled label="Model for resumes, letters, mails, interview practice" hint="Only when a user asks">
-                    <select className={INPUT} value={s.writing_model} onChange={(e) => set("writing_model", e.target.value)}>
+                    <Select className={INPUT} value={s.writing_model} onChange={(e) => set("writing_model", e.target.value)}>
                       {CLAUDE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-                    </select>
+                    </Select>
                   </Labeled>
                   {pricey && (
                     <p className="rounded-xl border border-foreground px-4 py-3 text-sm sm:col-span-2">
@@ -385,20 +386,20 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
                 <p className="text-sm text-muted sm:col-span-2">Gemini models are picked automatically from what the key can use.</p>
               )}
               <Labeled label="Email verification">
-                <select className={INPUT} value={s.require_email_verification ? "on" : "off"} onChange={(e) => set("require_email_verification", e.target.value === "on")}>
+                <Select className={INPUT} value={s.require_email_verification ? "on" : "off"} onChange={(e) => set("require_email_verification", e.target.value === "on")}>
                   <option value="on">Required before using the AI</option>
                   <option value="off">Not required</option>
-                </select>
+                </Select>
               </Labeled>
               <Labeled label="Interview preparation" hint="Off = Coming soon for users; On = Live">
-                <select
+                <Select
                   className={INPUT}
                   value={s.interview_prep_enabled ? "on" : "off"}
                   onChange={(e) => set("interview_prep_enabled", e.target.value === "on")}
                 >
                   <option value="off">Off — Coming soon (not live yet)</option>
                   <option value="on">On — Live for all users</option>
-                </select>
+                </Select>
               </Labeled>
               <Labeled label="Min skill matches for a job to be listed" hint="0-20">
                 <input type="number" min={0} max={20} className={INPUT} value={s.min_skill_matches} onChange={(e) => set("min_skill_matches", Number(e.target.value))} />
@@ -423,19 +424,19 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
           )}
           {section === "payments" && (
             <Labeled label="Sell coins" hint="Needs Razorpay keys + webhook secret">
-              <select className={INPUT} value={s.billing_enabled ? "on" : "off"} onChange={(e) => set("billing_enabled", e.target.value === "on")}>
+              <Select className={INPUT} value={s.billing_enabled ? "on" : "off"} onChange={(e) => set("billing_enabled", e.target.value === "on")}>
                 <option value="off">Off</option>
                 <option value="on">On — users can buy coins</option>
-              </select>
+              </Select>
             </Labeled>
           )}
           {section === "site" && (
             <>
               <Labeled label="New signups" hint="Close when you only want existing users">
-                <select className={INPUT} value={s.signup_open ? "open" : "closed"} onChange={(e) => set("signup_open", e.target.value === "open")}>
+                <Select className={INPUT} value={s.signup_open ? "open" : "closed"} onChange={(e) => set("signup_open", e.target.value === "open")}>
                   <option value="open">Open — anyone can sign up</option>
                   <option value="closed">Closed — existing users only</option>
-                </select>
+                </Select>
               </Labeled>
               <Labeled label="Site operator name" hint="Shown on legal pages.">
                 <input className={INPUT} value={s.operator_name} maxLength={120} placeholder="e.g. Asha Labs" onChange={(e) => set("operator_name", e.target.value)} />
@@ -455,17 +456,17 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
           {section === "automation" && (
             <>
               <Labeled label="Daily automatic search">
-                <select className={INPUT} value={s.auto_run_enabled ? "on" : "off"} onChange={(e) => set("auto_run_enabled", e.target.value === "on")}>
+                <Select className={INPUT} value={s.auto_run_enabled ? "on" : "off"} onChange={(e) => set("auto_run_enabled", e.target.value === "on")}>
                   <option value="on">On — search for every active user each morning</option>
                   <option value="off">Off — users click &quot;Find jobs now&quot; themselves</option>
-                </select>
+                </Select>
               </Labeled>
               <Labeled label="Time of the daily search" hint="India time (IST)">
-                <select className={INPUT} value={s.auto_run_hour} onChange={(e) => set("auto_run_hour", Number(e.target.value))}>
+                <Select className={INPUT} value={s.auto_run_hour} onChange={(e) => set("auto_run_hour", Number(e.target.value))}>
                   {Array.from({ length: 24 }, (_, h) => (
                     <option key={h} value={h}>{hourLabel(h)}</option>
                   ))}
-                </select>
+                </Select>
               </Labeled>
               <Labeled label="Users searched at the same time" hint="1-16. Each one uses more server memory; keep 1-2 on a small server.">
                 <input type="number" min={1} max={16} className={INPUT} value={s.auto_run_parallel} onChange={(e) => set("auto_run_parallel", Number(e.target.value))} />

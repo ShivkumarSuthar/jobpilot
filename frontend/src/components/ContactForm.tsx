@@ -6,6 +6,7 @@ import { useLegalInfo } from "@/components/LegalPage";
 import { Button, ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
+import { Select } from "@/components/Select";
 
 const TOPICS = [
   { id: "account", label: "Account or login" },
@@ -80,13 +81,13 @@ export function ContactForm() {
       </label>
       <label className="flex flex-col gap-1.5 text-sm font-medium sm:col-span-2">
         About
-        <select className={INPUT} value={form.topic} onChange={set("topic")}>
+        <Select className={INPUT} value={form.topic} onChange={set("topic")}>
           {TOPICS.map((t) => (
             <option key={t.id} value={t.id}>
               {t.label}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <label className="flex flex-col gap-1.5 text-sm font-medium sm:col-span-2">
         Message

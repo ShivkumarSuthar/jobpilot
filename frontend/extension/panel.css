@@ -1,14 +1,19 @@
-/* Same black-and-white palette as the ApplyAlter site, light and dark. The panel is fluid (Chrome lets users resize it). */
+/* ApplyAlter Soft Finance palette for Chrome side panel (light & dark). */
 :root {
   color-scheme: light dark;
-  --bg: #f3f6f4;
-  --surface: #fafcfb;
-  --surface-2: #e5ecea;
-  --fg: #1c2624;
-  --muted: #4f615d;
-  --border: #d4dedb;
+  --deep: #12372a;
+  --green: #3fa66b;
+  --gdark: #2a7f50;
+  --mint: #e8f7ef;
+  --bg: #fafbf7;
+  --surface: #ffffff;
+  --surface-2: #eef2ef;
+  --fg: #12372a;
+  --ink: #0f241c;
+  --muted: #66736d;
+  --border: #e3ebe6;
   --on-fg: #ffffff;
-  --ring: rgba(52, 98, 87, 0.28);
+  --ring: rgba(63, 166, 107, 0.28);
 }
 
 :root:has(> head > meta[name="color-scheme"][content="dark"]) {
@@ -20,111 +25,139 @@
 }
 
 @media (prefers-color-scheme: dark) {
-    :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
-      --bg: #0a0a0a;
-      --surface: #141414;
-      --surface-2: #1f1f1f;
-      --fg: #fafafa;
-      --muted: #a3a3a3;
-      --border: #2a2a2a;
-      --on-fg: #0a0a0a;
-      --ring: rgba(255, 255, 255, 0.25);
-    }
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --deep: #0b221a;
+    --green: #3fa66b;
+    --gdark: #58c084;
+    --mint: #14382c;
+    --bg: #0a1f1a;
+    --surface: #0f2e28;
+    --surface-2: #163d34;
+    --fg: #e8f7ef;
+    --ink: #e8f7ef;
+    --muted: #9ebcb0;
+    --border: #1e4b40;
+    --on-fg: #ffffff;
+    --ring: rgba(63, 166, 107, 0.35);
   }
+}
 
-  @supports (color: light-dark(white, black)) {
-    :root {
-      --bg: light-dark(#f3f6f4, #0a0a0a);
-      --surface: light-dark(#fafcfb, #141414);
-      --surface-2: light-dark(#e5ecea, #1f1f1f);
-      --fg: light-dark(#1c2624, #fafafa);
-      --muted: light-dark(#4f615d, #a3a3a3);
-      --border: light-dark(#d4dedb, #2a2a2a);
-      --on-fg: light-dark(#ffffff, #0a0a0a);
-      --ring: light-dark(rgba(52, 98, 87, 0.28), rgba(255, 255, 255, 0.25));
-    }
+@supports (color: light-dark(white, black)) {
+  :root {
+    --bg: light-dark(#fafbf7, #0a1f1a);
+    --surface: light-dark(#ffffff, #0f2e28);
+    --surface-2: light-dark(#eef2ef, #163d34);
+    --fg: light-dark(#12372a, #e8f7ef);
+    --ink: light-dark(#0f241c, #e8f7ef);
+    --muted: light-dark(#66736d, #9ebcb0);
+    --border: light-dark(#e3ebe6, #1e4b40);
+    --on-fg: #ffffff;
+    --ring: light-dark(rgba(63, 166, 107, 0.28), rgba(63, 166, 107, 0.35));
   }
+}
 
-  * {
-    box-sizing: border-box;
-  }
+* {
+  box-sizing: border-box;
+}
 
-  html,
-  body {
-    margin: 0;
-    min-width: 300px;
-  }
+html,
+body {
+  margin: 0;
+  min-width: 300px;
+}
 
-  body {
-    background: var(--bg);
-    color: var(--fg);
-    font: 13px/1.45 "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    padding: 12px 12px 40px;
-  }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.45 "Satoshi", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  padding: 0 0 36px;
+}
 
-  p {
-    margin: 0;
-  }
+p {
+  margin: 0;
+}
 
-  h1,
-  h2,
-  h3 {
-    margin: 0;
-  }
+h1,
+h2,
+h3 {
+  margin: 0;
+}
 
-  a {
-    color: inherit;
-  }
+a {
+  color: inherit;
+}
 
-  /* header */
-  .top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 12px;
-  }
+/* Deep Green header bar matching 14_Chrome_extension_side_panel */
+.top {
+  background: #12372a;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px;
+}
 
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-  }
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
 
-  .logo {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    flex-shrink: 0;
-  }
+.logo-svg {
+  flex-shrink: 0;
+  display: block;
+}
 
-  .top h1 {
-    font-size: 14px;
-    font-weight: 650;
-  }
+.top h1 {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: #ffffff;
+}
 
-  .sub {
-    font-size: 11px;
-    color: var(--muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+.sub {
+  font-size: 11.5px;
+  color: #a9c7b8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-  .top-actions {
-    display: flex;
-    gap: 2px;
-    flex-shrink: 0;
-  }
+.top-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
 
-  /* building blocks */
-  .card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 12px;
-  }
+.top .icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: #1d4a39;
+  color: #e8f7ef;
+  border: 0;
+  padding: 0;
+}
+
+.top .icon-btn:hover {
+  background: #265c47;
+  color: #ffffff;
+}
+
+.panel-body {
+  padding: 14px 14px 0;
+}
+
+/* building blocks */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 16px;
+}
 
   .stack>*+* {
     margin-top: 10px;
@@ -276,12 +309,12 @@
   button,
   .btn {
     cursor: pointer;
-    border-radius: 8px;
+    border-radius: 12px;
     font: inherit;
-    font-size: 12.5px;
-    font-weight: 600;
-    padding: 7px 12px;
-    border: 1px solid var(--border);
+    font-size: 13px;
+    font-weight: 700;
+    padding: 9px 14px;
+    border: 1.5px solid var(--border);
     background: var(--surface);
     color: var(--fg);
     text-decoration: none;
@@ -294,7 +327,7 @@
 
   button:hover,
   .btn:hover {
-    border-color: var(--fg);
+    border-color: var(--green);
   }
 
   button:disabled {
@@ -303,13 +336,14 @@
   }
 
   .pri-btn {
-    background: var(--fg);
-    color: var(--on-fg);
-    border-color: var(--fg);
+    background: #3fa66b;
+    color: #ffffff;
+    border-color: #3fa66b;
   }
 
   .pri-btn:hover {
-    opacity: 0.9;
+    background: #2f8e57;
+    border-color: #2f8e57;
   }
 
   .sec-btn {
@@ -422,7 +456,7 @@
     border-radius: 50%;
     display: grid;
     place-items: center;
-    background: conic-gradient(var(--fg) calc(var(--p) * 1%), var(--border) 0);
+    background: conic-gradient(#3fa66b calc(var(--p) * 1%), var(--border) 0);
   }
 
   .score span {
@@ -432,8 +466,10 @@
     display: grid;
     place-items: center;
     background: var(--surface);
-    font-weight: 700;
-    font-size: 15px;
+    font-weight: 300;
+    font-size: 18px;
+    letter-spacing: -0.03em;
+    color: var(--gdark);
   }
 
   .score.none span {
@@ -530,15 +566,18 @@
 
   .chip {
     border-radius: 6px;
-    padding: 2px 7px;
-    font-size: 11.5px;
-    background: var(--surface-2);
+    padding: 2px 8px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--mint);
+    color: var(--fg);
   }
 
   .chip.miss {
     background: transparent;
-    border: 1px dashed var(--border);
+    border: 1px dashed #9db5a8;
     color: var(--muted);
+    font-weight: 500;
   }
 
   /* lists */
@@ -914,12 +953,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin: 0 0 10px;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  font-size: 12px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--mint);
+  color: var(--fg);
+  font-size: 13px;
 }
 .coinbar.low {
   border-color: var(--fg);
@@ -1029,4 +1069,47 @@
   width: 14px;
   height: 14px;
   accent-color: var(--fg);
+}
+
+/* Job card like the design: "Job found on this page", title · company, big match number */
+.job-title {
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.match-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: 10px;
+}
+.match-num {
+  font-size: 46px;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.match-num.none {
+  font-size: 30px;
+  color: var(--muted);
+}
+.match-line .small {
+  padding-bottom: 6px;
+}
+/* tabs: segmented pills like the app */
+.tabs {
+  gap: 4px;
+  border-radius: 11px;
+}
+.tabs button {
+  font-size: 13px;
+  border-radius: 9px;
+}
+.tabs button.on {
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }

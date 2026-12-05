@@ -13,9 +13,9 @@
 }
 
 /* ------------------------------------------------------------------ tokens */
-/* Bold product theme: near-black ink (#191A23), grey highlight (#e4e4e7), white cards with a solid ink edge.
-   Light: grey canvas, white cards, ink accent, grey chips outlined in ink. Dark: deep ink canvas, light-grey accent.
-   --accent stays readable as TEXT on the surface (ink in light, light grey in dark); --accent-soft is the highlight fill. */
+/* Soft Finance theme: deep green (#12372A), money green (#3FA66B), mint (#E8F7EF), off-white (#FAFBF7), grey text (#66736D).
+   Light: soft canvas, white cards, green accents. Dark: deep green canvas, light accents.
+   --accent stays readable as TEXT on the surface; --accent-soft is the highlight fill. */
 :root {
   color-scheme: light dark;
 
@@ -27,26 +27,38 @@
     color-scheme: light;
   }
 
-  --brand: #e4e4e7;
-  --ink: #191a23;
-  --background: #f4f4f5;
+  /* Soft Finance palette (exact Brand Board tokens) */
+  --deep: #12372a;
+  --green: #3fa66b;
+  --gdark: #2a7f50;
+  --mint: #e8f7ef;
+  --mint-mid: #cfe7d9;
+  --off: #fafbf7;
+  --canvas: #dbe6df;
+  --grey: #66736d;
+  --panel: #f1f5f2;
+  --line: #e3ebe6;
+
+  --brand: #3fa66b;
+  --ink: #0f241c;
+  --background: #fafbf7;
   --surface: #ffffff;
-  --surface-2: #ececee;
-  --sidebar: #ffffff;
-  --foreground: #191a23;
-  --muted: #5a5b66;
-  --border: #e4e4e7;
-  --border-strong: #d4d4d8;
-  --card-edge: #191a23;
-  --accent: #191a23;
-  --accent-2: #3b3c48;
-  --accent-3: #e4e4e7;
-  --accent-soft: #e4e4e7;
+  --surface-2: #f1f5f2;
+  --sidebar: #12372a;
+  --foreground: #12372a;
+  --muted: #66736d;
+  --border: #e3ebe6;
+  --border-strong: #cfe0d6;
+  --card-edge: #12372a;
+  --accent: #3fa66b;
+  --accent-2: #2a7f50;
+  --accent-3: #e8f7ef;
+  --accent-soft: #e8f7ef;
   --accent-fg: #ffffff;
-  --ring: rgba(25, 26, 35, 0.3);
-  --shadow: 0 1px 2px rgba(25, 26, 35, 0.06);
-  --shadow-lg: 0 12px 32px rgba(25, 26, 35, 0.14);
-  --btn-fill: #e4e4e7;
+  --ring: rgba(63, 166, 107, 0.35);
+  --shadow: 0 0 0 1px #e3ebe6;
+  --shadow-lg: 0 12px 32px rgba(18, 55, 42, 0.14);
+  --btn-fill: #e8f7ef;
   /* meaning colours (status, score, trust) — never used as brand decoration */
   --success: #15803d;
   --success-soft: #dcfce7;
@@ -56,92 +68,136 @@
   --danger-soft: #fee2e2;
   --info: #1d4ed8;
   --info-soft: #dbeafe;
+  --skel-a: #f2f6f3;
+  --skel-b: #e6ede8;
+  --skel-mint-a: #e2f3ea;
+  --skel-mint-b: #d5ecdf;
+  --skel-dark-a: rgba(255, 255, 255, 0.08);
+  --skel-dark-b: rgba(255, 255, 255, 0.15);
+  --anav-text: #3f4c46;
+  --anav-icon: #66736d;
+  --anav-hover-bg: rgba(255, 255, 255, 0.7);
+  --anav-on-bg: #ffffff;
+  --anav-on-text: #12372a;
 }
 
 :root:has(> head > meta[name="color-scheme"][content="dark"]) {
-  --background: #0f1015;
-  --surface: #191a23;
-  --surface-2: #23242f;
-  --sidebar: #14151c;
-  --foreground: #f3f3f3;
-  --muted: #a3a4ae;
-  --border: #2e2f3b;
-  --border-strong: #3f404c;
-  --card-edge: #3a3b48;
-  --accent: #d4d4d8;
-  --accent-2: #a1a1aa;
-  --accent-3: #d4d4d8;
-  --accent-soft: #27272a;
-  --accent-fg: #191a23;
-  --ring: rgba(212, 212, 216, 0.4);
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --deep: #12372a;
+  --green: #3fa66b;
+  --gdark: #5fb684;
+  --mint: #163b2d;
+  --mint-mid: #245744;
+  --off: #0a1f1a;
+  --canvas: #071612;
+  --grey: #96a89f;
+  --panel: #0e2821;
+  --line: #1d4a39;
+
+  --ink: #e8f7ef;
+  --background: #0a1f1a;
+  --surface: #0f2e28;
+  --surface-2: #14362e;
+  --sidebar: #081813;
+  --foreground: #e8f7ef;
+  --muted: #96a89f;
+  --border: #1d4a39;
+  --border-strong: #2f5f4c;
+  --card-edge: #2f5f4c;
+  --accent: #3fa66b;
+  --accent-2: #5fb684;
+  --accent-3: #3fa66b;
+  --accent-soft: #163b2d;
+  --accent-fg: #ffffff;
+  --ring: rgba(63, 166, 107, 0.45);
+  --shadow: 0 0 0 1px #1d4a39;
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
-  --btn-fill: #d4d4d8;
+  --btn-fill: #1d4a39;
   --success: #4ade80;
-  --success-soft: rgba(74, 222, 128, 0.13);
+  --success-soft: rgba(74, 222, 128, 0.14);
   --warning: #fbbf24;
-  --warning-soft: rgba(251, 191, 36, 0.13);
+  --warning-soft: rgba(251, 191, 36, 0.14);
   --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.14);
+  --danger-soft: rgba(248, 113, 113, 0.15);
   --info: #60a5fa;
-  --info-soft: rgba(96, 165, 250, 0.14);
+  --info-soft: rgba(96, 165, 250, 0.15);
+  --skel-a: rgba(232, 247, 239, 0.05);
+  --skel-b: rgba(232, 247, 239, 0.11);
+  --skel-mint-a: rgba(63, 166, 107, 0.10);
+  --skel-mint-b: rgba(63, 166, 107, 0.18);
+  --skel-dark-a: rgba(255, 255, 255, 0.06);
+  --skel-dark-b: rgba(255, 255, 255, 0.12);
+  --anav-text: #bfd6ca;
+  --anav-icon: #8bb09f;
+  --anav-hover-bg: rgba(255, 255, 255, 0.06);
+  --anav-on-bg: #143930;
+  --anav-on-text: #e8f7ef;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
-    --background: #0f1015;
-    --surface: #191a23;
-    --surface-2: #23242f;
-    --sidebar: #14151c;
-    --foreground: #f3f3f3;
-    --muted: #a3a4ae;
-    --border: #2e2f3b;
-    --border-strong: #3f404c;
-    --card-edge: #3a3b48;
-    --accent: #d4d4d8;
-    --accent-2: #a1a1aa;
-    --accent-3: #d4d4d8;
-    --accent-soft: #27272a;
-    --accent-fg: #191a23;
-    --ring: rgba(212, 212, 216, 0.4);
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
-    --btn-fill: #d4d4d8;
-    --success: #4ade80;
-    --success-soft: rgba(74, 222, 128, 0.13);
-    --warning: #fbbf24;
-    --warning-soft: rgba(251, 191, 36, 0.13);
-    --danger: #f87171;
-    --danger-soft: rgba(248, 113, 113, 0.14);
-    --info: #60a5fa;
-    --info-soft: rgba(96, 165, 250, 0.14);
-  }
-}
+    --deep: #12372a;
+    --green: #3fa66b;
+    --gdark: #5fb684;
+    --mint: #163b2d;
+    --mint-mid: #245744;
+    --off: #0a1f1a;
+    --canvas: #071612;
+    --grey: #96a89f;
+    --panel: #0e2821;
+    --line: #1d4a39;
 
-@supports (color: light-dark(white, black)) {
-  :root {
-    --background: light-dark(#f4f4f5, #0f1015);
-    --surface: light-dark(#ffffff, #191a23);
-    --surface-2: light-dark(#ececee, #23242f);
-    --sidebar: light-dark(#ffffff, #14151c);
-    --foreground: light-dark(#191a23, #f3f3f3);
-    --muted: light-dark(#5a5b66, #a3a4ae);
-    --border: light-dark(#e4e4e7, #2e2f3b);
-    --border-strong: light-dark(#d4d4d8, #3f404c);
-    --card-edge: light-dark(#191a23, #3a3b48);
-    --accent: light-dark(#191a23, #d4d4d8);
-    --accent-2: light-dark(#3b3c48, #a1a1aa);
-    --accent-3: #d4d4d8;
-    --accent-soft: light-dark(#e4e4e7, #27272a);
-    --accent-fg: light-dark(#ffffff, #191a23);
-    --ring: light-dark(rgba(25, 26, 35, 0.3), rgba(212, 212, 216, 0.4));
-    --shadow: 0 1px 2px light-dark(rgba(25, 26, 35, 0.06), rgba(0, 0, 0, 0.4));
-    --shadow-lg: 0 12px 32px light-dark(rgba(25, 26, 35, 0.14), rgba(0, 0, 0, 0.6));
-    --btn-fill: #d4d4d8;
+    --ink: #e8f7ef;
+    --background: #0a1f1a;
+    --surface: #0f2e28;
+    --surface-2: #14362e;
+    --sidebar: #081813;
+    --foreground: #e8f7ef;
+    --muted: #96a89f;
+    --border: #1d4a39;
+    --border-strong: #2f5f4c;
+    --card-edge: #2f5f4c;
+    --accent: #3fa66b;
+    --accent-2: #5fb684;
+    --accent-3: #3fa66b;
+    --accent-soft: #163b2d;
+    --accent-fg: #ffffff;
+    --ring: rgba(63, 166, 107, 0.45);
+    --shadow: 0 0 0 1px #1d4a39;
+    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
+    --btn-fill: #1d4a39;
+    --success: #4ade80;
+    --success-soft: rgba(74, 222, 128, 0.14);
+    --warning: #fbbf24;
+    --warning-soft: rgba(251, 191, 36, 0.14);
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, 0.15);
+    --info: #60a5fa;
+    --info-soft: rgba(96, 165, 250, 0.15);
+    --skel-a: rgba(232, 247, 239, 0.05);
+    --skel-b: rgba(232, 247, 239, 0.11);
+    --skel-mint-a: rgba(63, 166, 107, 0.10);
+    --skel-mint-b: rgba(63, 166, 107, 0.18);
+    --skel-dark-a: rgba(255, 255, 255, 0.06);
+    --skel-dark-b: rgba(255, 255, 255, 0.12);
+    --anav-text: #bfd6ca;
+    --anav-icon: #8bb09f;
+    --anav-hover-bg: rgba(255, 255, 255, 0.06);
+    --anav-on-bg: #143930;
+    --anav-on-text: #e8f7ef;
   }
 }
 
 @theme inline {
+  --color-deep: var(--deep);
+  --color-green: var(--green);
+  --color-gdark: var(--gdark);
+  --color-mint: var(--mint);
+  --color-mint-mid: var(--mint-mid);
+  --color-off: var(--off);
+  --color-canvas: var(--canvas);
+  --color-grey: var(--grey);
+  --color-panel: var(--panel);
+  --color-line: var(--line);
   --color-background: var(--background);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
@@ -195,27 +251,71 @@ input:disabled {
 }
 
 ::selection {
-  background: var(--brand);
-  color: var(--ink);
+  background: var(--mint);
+  color: var(--deep);
 }
 
-/* Grey chip behind a word or label, outlined in ink ("Services" style). */
-.highlight {
-  background: var(--brand);
-  box-shadow: inset 0 0 0 1px var(--card-edge);
-  color: var(--ink);
-  border-radius: 7px;
-  padding: 0 0.3em;
+/* Soft mint highlight chip behind a word or skill match ("ApplyAlter Highlight" mark). */
+.highlight,
+.aa-highlight {
+  background: var(--mint);
+  color: var(--foreground);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-weight: 600;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
 
+/* Five marks only ApplyAlter uses */
+.aa-strike {
+  color: #97a69f;
+  text-decoration: line-through;
+  text-decoration-color: var(--foreground);
+  text-decoration-thickness: 2px;
+}
+
+.aa-margin-note {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  border-inline-start: 1.5px dashed var(--border-strong);
+  padding-inline-start: 12px;
+  color: var(--foreground);
+}
+
+.aa-stamp {
+  display: inline-block;
+  transform: rotate(-7deg);
+  border: 2.5px solid var(--foreground);
+  border-radius: 6px;
+  padding: 4px 9px;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--foreground);
+}
+
+/* Visually hidden utility (accessible to screen readers; becomes visible on focus-within for skip links). */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
 /* ------------------------------------------------------------------ helpers */
+/* Flat paper on canvas: 22px radius, hairline border, no heavy embossed shadow. */
 .card {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
+  border-radius: 22px;
 }
 
 /* a card inside a card: no second frame-and-shadow, just a quiet edge */
@@ -231,58 +331,54 @@ input:disabled {
   background: transparent;
 }
 
-/* Solid fill: black with white text in light mode, white with black text in dark mode.
-   (Plain CSS outside Tailwind's layers, so this colour wins over a `text-white` class on the same element.) */
 .gradient-accent {
-  background: var(--accent);
-  color: var(--accent-fg);
+  background: var(--deep);
+  color: #ffffff;
 }
 
-/* Kept as a class name for emphasis; no colour in a black-and-white theme. */
 .text-gradient {
   color: var(--foreground);
 }
 
 /* ------------------------------------------------------------------ buttons
-   Flat: primary is a solid ink fill, the rest a thin outline. No raised offset shadow (it made every screen
-   look embossed). A small press-down on click. */
+   Soft Finance: primary is Money green (#3fa66b), secondary is white with 1.5px hairline (#e3ebe6). */
 .btn-press {
   cursor: pointer;
   background: var(--surface);
   color: var(--foreground);
-  border: 1px solid var(--border-strong);
-  box-shadow: var(--shadow);
+  border: 1.5px solid var(--line);
   transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
 }
 
 .btn-press:hover {
   background: var(--surface-2);
+  border-color: var(--border-strong);
 }
 
 .btn-press:active {
   transform: translateY(1px);
 }
 
-/* Primary: ink in light mode. In dark mode --accent (#d4d4d8), a soft light grey: pure white glared as a big
-   block on a dark phone screen. */
+/* Primary: Money green (#3fa66b) with white text. */
 .btn-press-fill {
-  background: var(--accent);
-  color: var(--accent-fg);
-  border-color: var(--accent);
+  background: var(--green);
+  color: #ffffff;
+  border-color: var(--green);
 }
 
 .btn-press-fill:hover {
-  background: color-mix(in srgb, var(--accent) 86%, var(--background));
+  background: var(--gdark);
+  border-color: var(--gdark);
 }
 
 .btn-soft {
-  background: var(--surface-2);
+  background: var(--mint);
+  color: var(--foreground);
   border-color: transparent;
-  box-shadow: none;
 }
 
 .btn-soft:hover {
-  background: var(--border);
+  background: var(--mint-mid);
 }
 
 /* disabled: the same button, faded, so it never looks like it disappeared */
@@ -293,8 +389,20 @@ input:disabled {
 }
 
 .focus-ring:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--ring);
+  outline: 2.5px solid var(--green);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .card,
+  .btn-press {
+    border: 1px solid CanvasText;
+  }
+
+  .focus-ring:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 @keyframes shimmer {
@@ -308,10 +416,32 @@ input:disabled {
 }
 
 .skeleton {
-  border-radius: 8px;
-  background: linear-gradient(90deg, var(--surface-2) 0%, var(--border) 50%, var(--surface-2) 100%);
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--skel-a) 0%, var(--skel-b) 50%, var(--skel-a) 100%);
   background-size: 800px 100%;
-  animation: shimmer 1.4s linear infinite;
+  animation: shimmer 2s ease-in-out infinite;
+}
+
+.skeleton-dark {
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--skel-dark-a) 0%, var(--skel-dark-b) 50%, var(--skel-dark-a) 100%);
+  background-size: 800px 100%;
+  animation: shimmer 2s ease-in-out infinite;
+}
+
+.skeleton-mint {
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--skel-mint-a) 0%, var(--skel-mint-b) 50%, var(--skel-mint-a) 100%);
+  background-size: 800px 100%;
+  animation: shimmer 2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .skeleton-dark,
+  .skeleton-mint {
+    animation: none;
+  }
 }
 
 @keyframes fade-up {
@@ -935,4 +1065,442 @@ html {
 [aria-busy="true"],
 [aria-busy="true"] * {
   cursor: progress !important;
+}
+
+/* ------------------------------------------------------------------ Soft Finance App Shell (full-viewport edge-to-edge) */
+.aa-app-bg {
+  min-block-size: 100dvh;
+  inline-size: 100%;
+  background: var(--off);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+}
+
+.aa-wrap {
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.aa-frame {
+  background: #12372a;
+  border-radius: 0;
+  padding: 0;
+  flex: 1;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.aa-top {
+  position: relative;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 14px 24px;
+  color: #bfd6ca;
+  overflow: visible;
+}
+
+.aa-top-nav {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex: 1;
+  min-inline-size: 0;
+  font-size: 15px;
+}
+
+.aa-top-nav a {
+  position: relative;
+  color: #bfd6ca;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.12s ease;
+}
+
+.aa-top-nav a:hover {
+  color: #ffffff;
+}
+
+.aa-top-nav a[aria-current="page"] {
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.aa-top-nav a[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: -8px;
+  block-size: 2px;
+  background: #3fa66b;
+  border-radius: 2px;
+}
+
+.aa-ib {
+  inline-size: 38px;
+  block-size: 38px;
+  border-radius: 11px;
+  background: #1d4a39;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  color: #e8f7ef;
+  position: relative;
+  flex-shrink: 0;
+  transition: background-color 0.12s ease;
+}
+
+.aa-ib:hover {
+  background: #255b46;
+}
+
+.aa-ib .aa-dot {
+  position: absolute;
+  top: 8px;
+  right: 9px;
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 99px;
+  background: #f59e0b;
+}
+
+.aa-av {
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 99px;
+  background: #f3d9c4;
+  color: #6b3a17;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.aa-inner {
+  background: var(--off);
+  border-radius: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+@media (min-width: 900px) {
+  .aa-app-bg {
+    block-size: 100dvh;
+    max-block-size: 100dvh;
+    overflow: hidden;
+  }
+
+  .aa-wrap,
+  .aa-frame {
+    overflow: hidden;
+  }
+
+  .aa-rail,
+  .aa-anav {
+    block-size: 100%;
+    min-block-size: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .aa-inner > main {
+    block-size: 100%;
+    min-block-size: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+}
+
+.aa-inner:has(> .aa-anav) {
+  grid-template-columns: 232px minmax(0, 1fr);
+}
+.aa-inner:has(> .aa-rail) {
+  grid-template-columns: 72px minmax(0, 1fr);
+}
+
+.aa-anav {
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  padding: 20px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aa-anav-group {
+  margin: 14px 10px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8a978f;
+}
+
+.aa-anav-group:first-child {
+  margin-top: 2px;
+}
+
+.aa-ai {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  font-size: 14.5px;
+  color: var(--anav-text);
+  text-decoration: none;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.aa-ai svg {
+  color: var(--anav-icon);
+  flex: none;
+}
+
+.aa-ai:hover {
+  background: var(--anav-hover-bg);
+  color: var(--foreground);
+}
+
+.aa-ai.on {
+  background: var(--anav-on-bg);
+  color: var(--anav-on-text);
+  font-weight: 700;
+  box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(18, 55, 42, 0.06);
+}
+
+.aa-ai.on svg {
+  color: var(--green);
+}
+
+.aa-inner:has(> .aa-anav) > .aa-dash-main .aa-page,
+.aa-inner:has(> .aa-anav) .aa-page {
+  padding: 24px 28px 32px;
+}
+
+.aa-rail {
+  padding: 24px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+
+.aa-rb {
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: 13px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--foreground);
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.aa-rb:hover {
+  background: var(--mint);
+}
+
+.aa-rb.on {
+  background: #12372a;
+  border-color: #12372a;
+  color: #ffffff;
+}
+
+.aa-page {
+  padding: 24px 24px 32px;
+}
+
+.aa-page:has(> .aa-dash-grid) {
+  padding: 0;
+}
+
+.aa-page:has(> .aa-dash-grid) > .aa-banners:not(:empty) {
+  padding: 20px 24px 0;
+}
+
+.aa-dash-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  min-block-size: 100%;
+}
+
+.aa-dash-main {
+  padding: 24px 24px 32px;
+}
+
+.aa-side {
+  background: var(--panel);
+  padding: 24px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border-inline-start: 1px solid var(--line);
+}
+
+/* Desktop 2-col Dashboard: keep .aa-banners in center column so .aa-side touches top edge */
+@media (min-width: 1181px) {
+  .aa-page:has(> .aa-dash-grid) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-block-size: 100%;
+  }
+
+  .aa-page:has(> .aa-dash-grid) > .aa-banners {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .aa-page:has(> .aa-dash-grid) > .aa-banners:not(:empty) {
+    padding: 20px 24px 0;
+  }
+
+  .aa-page:has(> .aa-dash-grid) > .aa-banners:not(:empty) ~ .aa-dash-grid .aa-dash-main {
+    padding-top: 16px;
+  }
+
+  .aa-page:has(> .aa-dash-grid) > .aa-banners > * {
+    margin-bottom: 0;
+  }
+
+  .aa-page:has(> .aa-dash-grid) > .aa-dash-grid {
+    display: contents;
+  }
+
+  .aa-page:has(> .aa-dash-grid) .aa-dash-main {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .aa-page:has(> .aa-dash-grid) .aa-side {
+    grid-column: 2;
+    grid-row: 1 / -1;
+  }
+}
+
+@media (min-width: 1181px) and (max-width: 1280px) {
+  .aa-page:has(> .aa-dash-grid) {
+    grid-template-columns: minmax(0, 1fr) 272px;
+  }
+}
+
+@media (max-width: 1280px) {
+  .aa-dash-grid {
+    grid-template-columns: minmax(0, 1fr) 272px;
+  }
+
+  .aa-side {
+    padding: 22px 16px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .aa-dash-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .aa-side {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
+}
+
+@media (max-width: 1023.98px) {
+  .aa-wrap {
+    padding: 0;
+  }
+
+  .aa-top {
+    gap: 18px;
+    padding: 14px 16px;
+  }
+
+  .aa-top-nav {
+    gap: 18px;
+  }
+}
+
+@media (max-width: 1279.98px) {
+  .aa-inner:has(> .aa-anav) {
+    grid-template-columns: 208px minmax(0, 1fr);
+  }
+
+  .aa-anav {
+    padding: 18px 10px;
+  }
+
+  .aa-ai {
+    font-size: 14px;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 899.98px) {
+  .aa-inner,
+  .aa-inner:has(> .aa-anav) {
+    grid-template-columns: 1fr;
+  }
+
+  .aa-rail,
+  .aa-anav {
+    display: none;
+  }
+
+  .aa-page,
+  .aa-dash-main {
+    padding: 20px;
+  }
+
+  .aa-page:has(> .aa-dash-grid) > .aa-banners:not(:empty) {
+    padding: 16px 20px 0;
+  }
+}
+
+@media (max-width: 639.98px) {
+  .aa-wrap {
+    padding: 0 0 calc(4.5rem + env(safe-area-inset-bottom));
+    max-inline-size: none;
+  }
+
+  .aa-frame {
+    border-radius: 0;
+    padding: 0;
+    min-block-size: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .aa-inner {
+    border-radius: 0;
+    flex: 1;
+  }
+
+  .aa-page,
+  .aa-dash-main {
+    padding: 20px 16px 24px;
+  }
+
+  .aa-page:has(> .aa-dash-grid) > .aa-banners:not(:empty) {
+    padding: 14px 16px 0;
+  }
 }

@@ -357,3 +357,26 @@ def test_blog_schedule_topics_and_pages(env):
     assert topic["total"] == 4 and all(p["category"] == "Resume Tips" for p in topic["posts"])
     # a scheduled post can't be opened before its time
     assert pub.get(f"/api/public/blog/posts/{later.json()['slug']}").status_code == 404
+
+
+def test_bulk_users_endpoint(env):
+    emails = [f"bulk{i}@x.com" for i in range(3)]
+    for e in emails:
+        make_user(e)
+    ids = [uid(e) for e in emails]
+    me = uid("boss@x.com")
+
+    r = env.post("/api/admin/users/bulk", json={"ids": ids, "action": "grant_coins", "coins": 50})
+    assert r.status_code == 200 and r.json()["done"] == 3
+
+    body = env.post("/api/admin/users/bulk", json={"ids": ids + [me], "action": "disable"}).json()
+    assert body["done"] == 3 and [s["id"] for s in body["skipped"]] == [me]
+    assert all(db.user_by_id(db.connect(), i)["disabled"] for i in ids)
+    assert env.post("/api/admin/users/bulk", json={"ids": ids, "action": "disable"}).json()["done"] == 0
+
+    assert env.post("/api/admin/users/bulk", json={"ids": ids, "action": "grant_coins"}).status_code == 400
+    assert env.post("/api/admin/users/bulk", json={"ids": ids, "action": "delete"}).status_code == 400
+    assert env.post("/api/admin/users/bulk", json={"ids": ids, "action": "delete", "confirm": "DELETE"}).json()["done"] == 3
+    assert all(db.user_by_id(db.connect(), i) is None for i in ids)
+
+    assert signup("plain@x.com").post("/api/admin/users/bulk", json={"ids": [me], "action": "verify"}).status_code == 403

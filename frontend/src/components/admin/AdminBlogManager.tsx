@@ -1,25 +1,6 @@
 "use client";
 
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Check,
-  CheckCircle2,
-  Copy,
-  ExternalLink,
-  Eye,
-  Image as ImageIcon,
-  Info,
-  Monitor,
-  Newspaper,
-  Plus,
-  Search,
-  Smartphone,
-  Sparkles,
-  Trash2,
-  Upload,
-  Wand2,
-} from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, Image as ImageIcon, Info, Monitor, Newspaper, Plus, Search, Send, Smartphone, Sparkles, Trash2, Upload, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BlogArticleView } from "@/components/BlogArticleView";
 import { TiptapBlogEditor } from "@/components/admin/TiptapBlogEditor";
@@ -27,6 +8,8 @@ import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, EmptyState, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { BlogAiTopic, CmsMediaItem, CmsPost, CmsPostFaq, SeoGlobalConfig } from "@/lib/types";
+import { Select } from "@/components/Select";
+import { BulkPill, RowBox, SelectAllBox, runEach, useSelection } from "./TableKit";
 
 const INPUT =
   "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
@@ -274,6 +257,45 @@ export function AdminBlogManager() {
     rows.sort((x, y) => val(x).localeCompare(val(y), undefined, { sensitivity: "base" }) * (sortDir === "asc" ? 1 : -1));
     return rows;
   }, [posts, stateFilter, search, sortKey, sortDir]);
+
+  const postSel = useSelection(sortedPosts, (p) => p.id);
+  const [bulkBusy, setBulkBusy] = useState<string | null>(null);
+  async function bulkPosts(key: string, done: string, rows: CmsPost[], fn: (p: CmsPost) => Promise<unknown>) {
+    if (!rows.length) return;
+    setBulkBusy(key);
+    const failed = await runEach(rows, fn);
+    setBulkBusy(null);
+    await loadAll();
+    toast(failed ? `${rows.length - failed} done, ${failed} failed.` : `${done} · ${rows.length}`, failed ? "error" : "success");
+  }
+  async function bulkDeletePosts() {
+    const rows = postSel.picked;
+    const ok = await swalConfirm({
+      title: `Delete ${rows.length} ${rows.length === 1 ? "post" : "posts"}?`,
+      text: "Their /blog pages are removed permanently.",
+      confirmText: "Delete",
+      icon: "warning",
+    });
+    if (!ok) return;
+    if (draft && rows.some((p) => p.id === draft.id)) setDraft(null);
+    await bulkPosts("delete", "Deleted", rows, (p) => api.admin.deleteBlogPost(p.id));
+    postSel.clear();
+  }
+  async function bulkStatus(key: string, done: string, rows: CmsPost[], status: CmsPost["status"]) {
+    if (!rows.length) return;
+    setBulkBusy(key);
+    try {
+      const res = await api.admin.setBlogPostsStatus(rows.map((p) => p.id), status);
+      toast(`${done} · ${res.updated}`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't change the status", "error");
+    } finally {
+      setBulkBusy(null);
+      await loadAll();
+    }
+  }
+  const toPublish = postSel.picked.filter((p) => p.status !== "published");
+  const toUnpublish = postSel.picked.filter((p) => p.status === "published");
 
   // Live SEO preview & checks for editor
   const liveSeo = useMemo(() => {
@@ -523,7 +545,7 @@ export function AdminBlogManager() {
             >
               <Eye className="h-3.5 w-3.5" /> {editorTab === "preview" ? "Back to Editor" : "Preview"}
             </Button>
-            <select
+            <Select
               aria-label="Post status"
               className="focus-ring h-9 rounded-xl border border-border bg-surface px-3 text-xs font-medium"
               value={draft.status}
@@ -531,7 +553,7 @@ export function AdminBlogManager() {
             >
               <option value="draft">Draft (hidden)</option>
               <option value="published">Published</option>
-            </select>
+            </Select>
             <label className="flex items-center gap-2 text-xs text-muted">
               Publish on
               <input
@@ -624,7 +646,7 @@ export function AdminBlogManager() {
                 </label>
                 <label className="block space-y-1.5 sm:col-span-4">
                   <span className="block text-sm font-medium">Type &amp; Schema</span>
-                  <select
+                  <Select
                     className={INPUT}
                     value={draft.post_type}
                     onChange={(e) => {
@@ -639,7 +661,7 @@ export function AdminBlogManager() {
                   >
                     <option value="blog">Blog Guide (BlogPosting)</option>
                     <option value="news">Latest News (NewsArticle)</option>
-                  </select>
+                  </Select>
                 </label>
 
                 <div className="block space-y-1.5 sm:col-span-5">
@@ -667,13 +689,13 @@ export function AdminBlogManager() {
                 </div>
                 <label className="block space-y-1.5 sm:col-span-4">
                   <span className="block text-sm font-medium">Category</span>
-                  <select className={INPUT} value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })}>
+                  <Select className={INPUT} value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })}>
                     {categories.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
                 <label className="block space-y-1.5 sm:col-span-3">
                   <span className="block text-sm font-medium">Author</span>
@@ -763,7 +785,7 @@ export function AdminBlogManager() {
                       <Upload className="h-3.5 w-3.5" /> Upload Cover Image
                     </Button>
                     {media.length > 0 && (
-                      <select
+                      <Select
                         aria-label="Pick from media library"
                         className="focus-ring h-9 rounded-xl border border-border bg-surface px-3 text-xs"
                         value=""
@@ -786,7 +808,7 @@ export function AdminBlogManager() {
                             {m.filename}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     )}
                   </div>
                   {draft.cover_image && (
@@ -1050,11 +1072,10 @@ export function AdminBlogManager() {
 
   // ---------------------------------------------------------------- Top Hub View
   return (
-    <div className="space-y-6">
-      {/* Sub-navigation */}
-      {/* phones: three equal tabs, the New button across the full width under them */}
-      <div className="flex flex-col gap-3 border-b border-border pb-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="grid grid-cols-3 gap-1.5 lg:flex lg:flex-wrap">
+    <div className="space-y-[14px]">
+      {/* Sub-navigation: segmented pills like the rest of the app */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="grid grid-cols-3 gap-1 rounded-[11px] bg-[#eef2ef] p-[3px] lg:inline-flex dark:bg-[var(--surface-2)]">
           {(
             [
               ["list", "All Blog & News Posts", Newspaper],
@@ -1066,8 +1087,10 @@ export function AdminBlogManager() {
               key={id}
               type="button"
               onClick={() => setView(id)}
-              className={`focus-ring inline-flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-center text-xs font-medium transition sm:text-sm lg:min-h-0 lg:flex-row lg:gap-1.5 lg:px-3.5 ${
-                view === id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2 hover:text-foreground"
+              className={`focus-ring inline-flex min-h-11 flex-col items-center justify-center gap-1 rounded-[9px] px-2 py-1.5 text-center text-[13px] transition lg:min-h-0 lg:flex-row lg:gap-1.5 lg:px-3 ${
+                view === id
+                  ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+                  : "text-[var(--grey)] hover:text-[var(--ink)]"
               }`}
             >
               <Icon className="h-4 w-4" />
@@ -1102,6 +1125,47 @@ export function AdminBlogManager() {
 
       <ErrorBox message={error} />
 
+      {/* Blog KPI row like the design */}
+      {view === "list" && posts && (() => {
+        const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+        const published = posts.filter((p) => postState(p) === "Published");
+        const newThisMonth = published.filter((p) => p.published_at && Date.parse(p.published_at) >= monthStart).length;
+        const drafts = posts.filter((p) => postState(p) === "Draft").length;
+        const scheduled = posts
+          .filter((p) => postState(p) === "Scheduled" && p.published_at)
+          .sort((a, b) => Date.parse(a.published_at!) - Date.parse(b.published_at!));
+        const last = [...posts].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))[0];
+        const tile = "rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]";
+        const big = "mt-2.5 text-[34px] font-light leading-none tracking-[-0.035em] tabular-nums min-[1440px]:text-[40px]";
+        const pill = "mt-2.5 inline-block rounded-full px-2 py-0.5 text-[12px] font-bold";
+        const grey = `${pill} bg-[#eef2ef] text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]`;
+        const fmt = (iso: string) => new Date(iso).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+        return (
+          <div className="grid grid-cols-2 gap-[14px] xl:grid-cols-4">
+            <div className={tile}>
+              <span className="text-[13px] text-[var(--grey)]">Published posts</span>
+              <p className={big}>{published.length}</p>
+              <span className={`${pill} bg-[var(--mint)] text-[var(--gdark)]`}>+{newThisMonth} this month</span>
+            </div>
+            <div className={tile}>
+              <span className="text-[13px] text-[var(--grey)]">Drafts</span>
+              <p className={big}>{drafts}</p>
+              <span className={grey}>In progress</span>
+            </div>
+            <div className={tile}>
+              <span className="text-[13px] text-[var(--grey)]">Last updated</span>
+              <p className="mt-2.5 truncate font-semibold">{last ? fmt(last.updated_at) : "—"}</p>
+              <span className={`${grey} max-w-full truncate`}>{last ? last.title : "No posts yet"}</span>
+            </div>
+            <div className={tile}>
+              <span className="text-[13px] text-[var(--grey)]">Next scheduled</span>
+              <p className="mt-2.5 truncate font-semibold">{scheduled[0] ? fmt(scheduled[0].published_at!) : "Nothing scheduled"}</p>
+              <span className={`${grey} max-w-full truncate`}>{scheduled[0] ? scheduled[0].title : "Set a publish date in a post"}</span>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* 1. Posts List */}
       {view === "list" && (
         <Card>
@@ -1112,7 +1176,7 @@ export function AdminBlogManager() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-            <select
+            <Select
               aria-label="Status"
               value={stateFilter}
               onChange={(e) => setStateFilter(e.target.value as "all" | PostState)}
@@ -1122,7 +1186,7 @@ export function AdminBlogManager() {
               <option value="Published">Published</option>
               <option value="Scheduled">Scheduled</option>
               <option value="Draft">Draft</option>
-            </select>
+            </Select>
             {posts && (
               <span className="ml-auto text-xs text-muted tabular-nums">
                 {sortedPosts.length} of {posts.length}
@@ -1141,6 +1205,9 @@ export function AdminBlogManager() {
               <table className="w-full min-w-[760px] text-sm">
                 <thead className="bg-surface-2/60 text-left text-xs text-muted">
                   <tr>
+                    <th className="w-8 py-2.5 pr-0 pl-4">
+                      <SelectAllBox sel={postSel} label="Select all posts" />
+                    </th>
                     {(
                       [
                         ["title", "Title"],
@@ -1187,6 +1254,9 @@ export function AdminBlogManager() {
                     };
                     return (
                       <tr key={p.id} className="hover:bg-surface-2/40">
+                        <td className="w-8 py-3 pr-0 pl-4">
+                          <RowBox checked={postSel.has(p)} onChange={() => postSel.toggle(p)} label={`Select ${p.title}`} />
+                        </td>
                         <td className="max-w-[320px] px-4 py-3">
                           <button type="button" onClick={edit} className="block max-w-full truncate text-left font-medium hover:underline" title={p.title}>
                             {p.title}
@@ -1240,6 +1310,18 @@ export function AdminBlogManager() {
               </table>
             </div>
           )}
+          <BulkPill
+            count={postSel.picked.length}
+            busy={bulkBusy}
+            onClear={postSel.clear}
+            actions={[
+              { key: "publish", label: "Publish", busyLabel: "Publishing...", icon: Send, hidden: !toPublish.length,
+                onClick: () => bulkStatus("publish", "Published", toPublish, "published") },
+              { key: "unpublish", label: "Move to draft", busyLabel: "Moving...", icon: EyeOff, hidden: !toUnpublish.length,
+                onClick: () => bulkStatus("unpublish", "Moved to draft", toUnpublish, "draft") },
+              { key: "delete", label: "Delete", busyLabel: "Deleting...", icon: Trash2, danger: true, onClick: bulkDeletePosts },
+            ]}
+          />
         </Card>
       )}
 
@@ -1258,14 +1340,14 @@ export function AdminBlogManager() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1">
                   <span className="text-xs font-medium text-muted">Content Type</span>
-                  <select
+                  <Select
                     className={INPUT}
                     value={aiPostType}
                     onChange={(e) => setAiPostType(e.target.value as "blog" | "news")}
                   >
                     <option value="blog">Evergreen Blog Guide</option>
                     <option value="news">Latest Hiring News / Update</option>
-                  </select>
+                  </Select>
                 </label>
                 <label className="block space-y-1">
                   <span className="text-xs font-medium text-muted">Target Audience</span>

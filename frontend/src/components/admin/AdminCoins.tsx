@@ -1,12 +1,15 @@
 "use client";
 
-import { Calculator, Check, ChevronDown, Coins, History, Megaphone, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { Calculator, Check, Download, Megaphone, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { swalConfirm, useToast } from "@/components/Toast";
-import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
+import { Button, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { downloadCsv } from "@/lib/csv";
 import type { AuditRow, CoinConfig } from "@/lib/types";
 import { CoinCalculatorModal, type PlanTarget } from "./CoinCalculatorModal";
+import { Select } from "@/components/Select";
+import { SortTh, useClientSort } from "./TableKit";
 
 /* Coin prices editor (what each AI action costs, coin packs, free coins, validity) with real AI cost vs. income per
    action, announcements, and the admin audit log. */
@@ -33,7 +36,7 @@ function NumField({ label, value, def, onChange }: { label: string; value: numbe
       <input
         type="number"
         min={0}
-        className={`${NUM} ${changed ? "border-foreground font-semibold" : ""}`}
+        className={`${NUM} ${changed ? "border-[#3fa66b] font-semibold" : ""}`}
         value={draft ?? String(value)}
         onChange={(e) => {
           const raw = e.target.value.replace(/^0+(?=\d)/, "");
@@ -115,43 +118,57 @@ export function CoinsEditor() {
     };
   }
 
+  // per-coin economics for the KPI row
+  const earned = cfg?.economics.net_per_coin_inr ?? 0;
+  const costPerCoin = cfg?.economics.avg_cost_per_coin_inr ?? null;
+  const worstPerCoin = cfg?.economics.worst_cost_per_coin_inr ?? null;
+  const marginPct = costPerCoin !== null && earned > 0 ? Math.round((100 * (earned - costPerCoin)) / earned) : null;
+  const rateOf = (k: string) => (cfg ? edits.rates[k] ?? cfg.rates.find((r) => r.kind === k)?.coins : undefined);
+  const fullApp = rateOf("kit") ?? (["score", "resume", "cover_letter", "email"] as const).reduce((a, k) => a + (rateOf(k) ?? 0), 0);
+
   return (
-    <Card>
-      <SectionTitle
-        icon={<Coins className="h-4 w-4" />}
-        aside={
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setCalcOpen(true)} disabled={!cfg}>
-              <Calculator className="h-3.5 w-3.5" /> Calculate
-            </Button>
-            <Button size="sm" variant="ghost" onClick={resetAll} disabled={saving}>
-              <RotateCcw className="h-3.5 w-3.5" /> Defaults
-            </Button>
-            <Button size="sm" variant="primary" onClick={() => save(edits, "Coin prices saved")} loading={saving} disabled={!dirty}>
-              <Check className="h-3.5 w-3.5" /> Save
-            </Button>
-          </div>
-        }
-      >
-        Coins &amp; prices
-      </SectionTitle>
-      <p className="-mt-2 mb-4 text-sm text-muted">
-        Changes apply to everyone at once: new action prices from the next action, new pack prices from the next order
-        (an order already started keeps its coins). A new validity applies to coins given from then on; coins already
-        given keep their expiry. The website, Account page and
-        legal pages all show these values.
-      </p>
+    <div className="space-y-[14px]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[14px] text-[var(--grey)]">Prices and coin rules. Changes apply to new purchases and actions only.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" onClick={() => setCalcOpen(true)} disabled={!cfg}>
+            <Calculator className="h-3.5 w-3.5" /> Calculate
+          </Button>
+          <Button size="sm" variant="secondary" onClick={resetAll} disabled={saving}>
+            <RotateCcw className="h-3.5 w-3.5" /> Reset to defaults
+          </Button>
+          <Button size="sm" variant="primary" onClick={() => save(edits, "Coin prices saved")} loading={saving} disabled={!dirty}>
+            <Check className="h-3.5 w-3.5" /> Save changes
+          </Button>
+        </div>
+      </div>
       <ErrorBox message={error} />
       {!cfg ? (
-        <Skeleton className="h-64 !rounded-xl" />
+        <Skeleton className="h-64 !rounded-[22px]" />
       ) : (
-        <div className="space-y-6">
-          {/* folded: open when you need to change a price; a thin margin still shows on the closed row */}
-          <details className="group rounded-xl border border-border px-4 py-3">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
+        <div className="space-y-[14px]">
+          <div className="grid grid-cols-2 gap-[14px] xl:grid-cols-4">
+            <CoinKpi label="Earned per coin" value={`₹${earned.toFixed(2)}`} sub="after GST and fees" />
+            <CoinKpi
+              label="AI cost per coin"
+              value={costPerCoin === null ? "—" : `₹${costPerCoin.toFixed(2)}`}
+              sub={worstPerCoin !== null ? `worst day ₹${worstPerCoin.toFixed(2)}` : `last ${cfg.economics.days} days`}
+              warn={worstPerCoin !== null}
+            />
+            <CoinKpi
+              label="Margin per coin"
+              value={marginPct === null ? "—" : `${marginPct}%`}
+              sub={marginPct === null ? "no AI use yet" : marginPct >= 40 ? "healthy" : marginPct >= 25 ? "thin" : "too low"}
+              dark
+            />
+            <CoinKpi label="Full application" value={`${fullApp} coins`} sub={rateOf("kit") !== undefined ? "application kit" : "score + resume + letter + email"} />
+          </div>
+
+          <section className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="min-w-0">
-                <span className="block text-sm font-semibold">What each AI action costs</span>
-                <span className="block text-xs text-muted">
+                <h2 className="text-[16px] font-semibold text-[var(--ink)] min-[1440px]:text-[17px]">What each action costs</h2>
+                <span className="block text-[13px] text-[var(--grey)]">
                   {(() => {
                     const low = cfg.rates.filter((r) => {
                       const cost = econ[r.kind]?.avg_cost_inr ?? null;
@@ -164,9 +181,9 @@ export function CoinsEditor() {
                   })()}
                 </span>
               </span>
-              <ChevronDown className="h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-180" />
-            </summary>
-            <p className="mt-3 text-xs text-muted">
+              <span className="text-[13px] text-[var(--grey)]">Last {cfg.economics.days} days</span>
+            </div>
+            <p className="mt-2 text-xs text-muted">
               Real cost is the average of the last {cfg.economics.days} days of AI calls (at ₹{cfg.economics.usd_to_inr}/$).
               Income is what the coins bring after GST and Razorpay: ₹{cfg.economics.net_per_coin_inr.toFixed(3)} a coin on
               the Popular pack.
@@ -199,8 +216,18 @@ export function CoinsEditor() {
                         <td data-label="Uses" className="py-1.5 text-right tabular-nums">{e?.uses ?? 0}</td>
                         <td data-label="Real AI cost" className="py-1.5 text-right tabular-nums">{inr(cost)}</td>
                         <td data-label="Income" className="py-1.5 text-right tabular-nums">{inr(income)}</td>
-                        <td data-label="Margin" className={`py-1.5 text-right font-semibold tabular-nums ${margin !== null && margin < 30 ? "underline" : ""}`}>
-                          {margin === null ? "-" : `${margin}%`}
+                        <td data-label="Margin" className="py-1.5 text-right tabular-nums">
+                          {margin === null ? (
+                            "-"
+                          ) : (
+                            <span
+                              className={`rounded-full px-[9px] py-[3px] text-[12px] font-bold ${
+                                margin < 30 ? "bg-[#fde8e8] text-[#9b1c1c] underline" : "bg-[var(--mint)] text-[var(--gdark)]"
+                              }`}
+                            >
+                              {margin}%
+                            </span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -211,11 +238,10 @@ export function CoinsEditor() {
             <p className="mt-1.5 text-xs text-muted">
               A margin under 30% is underlined: raise that action&apos;s coins, or switch its AI model to Haiku under AI settings.
             </p>
-          </details>
+          </section>
 
           <div>
-            <h3 className="text-sm font-semibold">Coin packs</h3>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-[14px] sm:grid-cols-2 xl:grid-cols-4">
               {cfg.packs.map((p) => {
                 const e = edits.packs[p.code] ?? {};
                 const price = e.price_inr ?? p.price_inr;
@@ -223,42 +249,50 @@ export function CoinsEditor() {
                 const set = (field: "price_inr" | "coins", n: number) =>
                   setEdits((x) => ({ ...x, packs: { ...x.packs, [p.code]: { ...x.packs[p.code], [field]: n } } }));
                 return (
-                  <div key={p.code} className="rounded-xl border border-border p-4">
-                    <p className="mb-3 text-sm font-semibold">{p.name}</p>
+                  <div key={p.code} className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <h2 className="text-[16px] font-semibold text-[var(--ink)] min-[1440px]:text-[17px]">{p.name}</h2>
+                      {p.code === "c199" && (
+                        <span className="rounded-full bg-[var(--mint)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--gdark)]">
+                          Most bought
+                        </span>
+                      )}
+                    </div>
                     <div className="grid grid-cols-2 gap-3">
                       <NumField label="Price ₹" value={price} def={p.default_price_inr} onChange={(n) => set("price_inr", n)} />
                       <NumField label="Coins" value={coins} def={p.default_coins} onChange={(n) => set("coins", n)} />
                     </div>
-                    <p className="mt-2 text-[11px] text-muted">₹{coins ? (price / coins).toFixed(3) : "-"} a coin</p>
+                    <p className="mt-3 text-[12px] text-[var(--grey)] tabular-nums">₹{coins ? (price / coins).toFixed(2) : "-"} per coin</p>
                   </div>
                 );
               })}
-            </div>
-          </div>
 
-          <div>
-            <h3 className="text-sm font-semibold">Free coins and validity</h3>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3 sm:items-end">
-              <NumField
-                label="Free coins at signup"
-                value={edits.signup_coins ?? cfg.signup_coins}
-                def={cfg.defaults.signup_coins}
-                onChange={(n) => setEdits((x) => ({ ...x, signup_coins: n }))}
-              />
-              <NumField
-                label="Free coins valid (days, 0 = never)"
-                value={edits.signup_days ?? cfg.signup_days}
-                def={cfg.defaults.signup_days}
-                onChange={(n) => setEdits((x) => ({ ...x, signup_days: n }))}
-              />
-              <NumField
-                label="Bought coins valid (days, 0 = never)"
-                value={edits.purchase_days ?? cfg.purchase_days}
-                def={cfg.defaults.purchase_days}
-                onChange={(n) => setEdits((x) => ({ ...x, purchase_days: n }))}
-              />
+              {/* Mint Free coins card matching 38_Admin_Coins */}
+              <div className="rounded-[22px] bg-[var(--mint)] p-5 dark:bg-accent-soft/60">
+                <h2 className="mb-3 text-[16px] font-semibold text-[var(--deep)] min-[1440px]:text-[17px] dark:text-[var(--ink)]">Free coins</h2>
+                <div className="space-y-2.5">
+                  <NumField
+                    label="On sign-up"
+                    value={edits.signup_coins ?? cfg.signup_coins}
+                    def={cfg.defaults.signup_coins}
+                    onChange={(n) => setEdits((x) => ({ ...x, signup_coins: n }))}
+                  />
+                  <NumField
+                    label="Free coins last (days, 0 = never)"
+                    value={edits.signup_days ?? cfg.signup_days}
+                    def={cfg.defaults.signup_days}
+                    onChange={(n) => setEdits((x) => ({ ...x, signup_days: n }))}
+                  />
+                  <NumField
+                    label="Bought coins last (days, 0 = never)"
+                    value={edits.purchase_days ?? cfg.purchase_days}
+                    def={cfg.defaults.purchase_days}
+                    onChange={(n) => setEdits((x) => ({ ...x, purchase_days: n }))}
+                  />
+                </div>
+              </div>
             </div>
-            <p className="mt-1.5 text-xs text-muted">
+            <p className="mt-3 text-xs text-[var(--grey)]">
               Free coins are given once, after the email is confirmed (problem-report bonus coins use the free coins&apos;
               validity; coins you give in Users never expire). Each batch keeps its own expiry, like a data pack: buying
               more doesn&apos;t change it. 0 days = never expire.
@@ -292,7 +326,29 @@ export function CoinsEditor() {
           />
         </div>
       )}
-    </Card>
+    </div>
+  );
+}
+
+function CoinKpi({ label, value, sub, dark, warn }: { label: string; value: string; sub?: string; dark?: boolean; warn?: boolean }) {
+  return (
+    <div className={`rounded-[22px] p-4 sm:p-5 ${dark ? "bg-[#12372a] text-white" : "bg-[var(--surface)] text-[var(--ink)] shadow-[0_0_0_1px_var(--line)]"}`}>
+      <span className={`text-[13px] ${dark ? "text-[#a9c7b8]" : "text-[var(--grey)]"}`}>{label}</span>
+      <p className="mt-2.5 text-[28px] font-light leading-none tracking-[-0.035em] whitespace-nowrap tabular-nums sm:text-[34px] min-[1440px]:text-[40px]">{value}</p>
+      {sub && (
+        <span
+          className={`mt-2.5 inline-block rounded-full px-2 py-0.5 text-[12px] font-bold ${
+            dark
+              ? "bg-[#1d4a39] text-[#8fe0b0]"
+              : warn
+                ? "bg-[#fdf1d6] text-[#7a4e00]"
+                : "bg-[#eef2ef] text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]"
+          }`}
+        >
+          {sub}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -306,7 +362,18 @@ export function AnnouncementCard() {
   const [email, setEmail] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [recent, setRecent] = useState<AuditRow[] | null>(null);
   const toast = useToast();
+
+  const loadRecent = useCallback(() => {
+    api.admin
+      .audit(200)
+      .then((rows) => setRecent(rows.filter((r) => r.action === "announce" || r.action === "announce_removed").slice(0, 8)))
+      .catch(() => setRecent([]));
+  }, []);
+  useEffect(() => {
+    loadRecent();
+  }, [loadRecent]);
 
   async function send() {
     if (email) {
@@ -328,6 +395,7 @@ export function AnnouncementCard() {
       );
       setText("");
       setSubject("");
+      loadRecent();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed");
     } finally {
@@ -338,42 +406,38 @@ export function AnnouncementCard() {
   async function clear() {
     await api.admin.clearAnnouncement();
     toast("Banner removed", "info");
+    loadRecent();
   }
 
-  const INPUT = "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3 text-sm";
+  const INPUT = "focus-ring h-10 w-full rounded-[10px] border-[1.5px] border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]";
+  const AUD: Record<string, string> = { all: "Everyone", free: "Never bought coins", paid: "Bought coins" };
   return (
-    <Card>
-      <SectionTitle
-        icon={<Megaphone className="h-4 w-4" />}
-        aside={
-          <Button size="sm" variant="ghost" onClick={clear}>
-            <Trash2 className="h-3.5 w-3.5" /> Remove banner
-          </Button>
-        }
-      >
-        Announcement
-      </SectionTitle>
-      <p className="-mt-2 mb-4 text-sm text-muted">
+    <div className="grid items-start gap-[14px] xl:grid-cols-2">
+    <section className="rounded-[22px] bg-[var(--mint)] p-5 dark:bg-accent-soft/60">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="text-[16px] font-semibold text-[var(--ink)] min-[1440px]:text-[17px]">New announcement</h2>
+      </div>
+      <p className="mt-1 mb-4 text-[13px] text-[#2f5a47] dark:text-[var(--grey)]">
         A banner at the top of the app, an email, or both. Emails go only to confirmed users who keep emails on.
       </p>
       <ErrorBox message={error} />
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block sm:col-span-2">
-          <span className="mb-1.5 block text-sm font-medium">Message <span className="text-xs font-normal text-muted">{text.length}/300</span></span>
+          <span className="mb-1.5 block text-[14px] font-semibold text-[var(--deep)] dark:text-[var(--ink)]">Message <span className="text-xs font-normal text-muted">{text.length}/300</span></span>
           <textarea className={`${INPUT} h-20 py-2`} maxLength={300} value={text} onChange={(e) => setText(e.target.value)}
             placeholder="Launch offer: Max Sprint for ₹449 until Sunday." />
         </label>
         <label className="block">
-          <span className="mb-1.5 block text-sm font-medium">Link <span className="text-xs font-normal text-muted">optional</span></span>
+          <span className="mb-1.5 block text-[14px] font-semibold text-[var(--deep)] dark:text-[var(--ink)]">Link <span className="text-xs font-normal text-muted">optional</span></span>
           <input className={INPUT} value={link} onChange={(e) => setLink(e.target.value)} placeholder="/account#coins" />
         </label>
         <label className="block">
-          <span className="mb-1.5 block text-sm font-medium">Who</span>
-          <select className={INPUT} value={audience} onChange={(e) => setAudience(e.target.value as typeof audience)}>
+          <span className="mb-1.5 block text-[14px] font-semibold text-[var(--deep)] dark:text-[var(--ink)]">Target users</span>
+          <Select className={INPUT} value={audience} onChange={(e) => setAudience(e.target.value as typeof audience)}>
             <option value="all">Everyone</option>
             <option value="free">Never bought coins</option>
             <option value="paid">Bought coins</option>
-          </select>
+          </Select>
         </label>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={banner} onChange={(e) => setBanner(e.target.checked)} /> Show a banner for
@@ -385,17 +449,54 @@ export function AnnouncementCard() {
         </label>
         {email && (
           <label className="block sm:col-span-2">
-            <span className="mb-1.5 block text-sm font-medium">Email subject</span>
+            <span className="mb-1.5 block text-[14px] font-semibold text-[var(--deep)] dark:text-[var(--ink)]">Email subject</span>
             <input className={INPUT} maxLength={150} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="A week of Max Sprint for ₹449" />
           </label>
         )}
       </div>
-      <div className="mt-4">
-        <Button variant="primary" onClick={send} loading={busy} disabled={text.trim().length < 3 || (!banner && !email)}>
-          <Megaphone className="h-4 w-4" /> Publish
+      <Button className="mt-4 w-full justify-center" variant="primary" onClick={send} loading={busy} disabled={text.trim().length < 3 || (!banner && !email)}>
+        <Megaphone className="h-4 w-4" /> Send now
+      </Button>
+    </section>
+
+    <section className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-[16px] font-semibold text-[var(--ink)] min-[1440px]:text-[17px]">Recent announcements</h2>
+        <Button size="sm" variant="ghost" onClick={clear}>
+          <Trash2 className="h-3.5 w-3.5" /> Remove live banner
         </Button>
       </div>
-    </Card>
+      {!recent ? (
+        <Skeleton className="mt-3 h-24 !rounded-xl" />
+      ) : recent.length === 0 ? (
+        <p className="mt-3 text-[13px] text-[var(--grey)]">Nothing sent yet.</p>
+      ) : (
+        <div className="mt-3 flex flex-col gap-3">
+          {recent.map((r) => {
+            const when = new Date(r.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+            if (r.action === "announce_removed")
+              return (
+                <p key={r.id} className="px-1 text-[13px] text-[var(--grey)]">
+                  Banner removed · {when}
+                </p>
+              );
+            // detail: "<audience> banner=<bool> email=<n>: <text>"
+            const m = /^(\w+) banner=(\w+) email=(\d+): ([\s\S]*)$/.exec(r.detail ?? "");
+            const msg = m ? m[4] : r.detail ?? "";
+            const parts = m
+              ? [AUD[m[1]] ?? m[1], m[2] === "True" || m[2] === "true" ? "banner" : null, Number(m[3]) ? `${m[3]} emails` : null]
+              : [];
+            return (
+              <div key={r.id} className="rounded-[12px] border border-[var(--line)] p-3">
+                <b className="mb-1 block line-clamp-2 text-[14px] font-semibold">{msg || "Announcement"}</b>
+                <p className="text-[13px] text-[var(--grey)]">{[...parts.filter(Boolean), when].join(" · ")}</p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+    </div>
   );
 }
 
@@ -446,91 +547,134 @@ export function AuditCard() {
       return true;
     });
   }, [rows, q, group]);
+  const audit = useClientSort(
+    filtered,
+    {
+      when: (a) => Date.parse(a.created_at),
+      admin: (a) => a.admin_email?.toLowerCase(),
+      action: (a) => a.action,
+      user: (a) => a.target_email?.toLowerCase(),
+    },
+    "when",
+  );
+
+  const exportCsv = () =>
+    downloadCsv(
+      "applyalter-audit-log.csv",
+      ["When", "Admin", "Action", "User", "Details"],
+      audit.sorted.map((a) => [a.created_at, a.admin_email ?? "", a.action, a.target_email ?? "", a.detail ?? ""]),
+    );
 
   return (
-    <Card>
-      <SectionTitle
-        icon={<History className="h-4 w-4" />}
-        aside={
-          <div className="flex items-center gap-2">
-            {rows && <span className="text-xs text-muted tabular-nums">{filtered.length}/{rows.length}</span>}
-            <Button size="sm" variant="ghost" onClick={load} aria-label="Refresh audit log">
-              <RefreshCw className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        }
-      >
-        Audit log
-      </SectionTitle>
-      <p className="-mt-2 mb-4 text-sm text-muted">Every admin action: coins given, prices changed, users disabled, settings and keys changed (never the key itself).</p>
-
-      {rows && rows.length > 0 && (
-        <div className="mb-4 space-y-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
+    <div className="space-y-[14px]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[14px] text-[var(--grey)]">Every admin action: coins, prices, users, settings and keys (never the key itself).</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-[260px]">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search admin, target user, action, or details…"
+              placeholder="Search activity"
               aria-label="Search audit log"
-              className="focus-ring h-9 w-full rounded-xl border border-border bg-background pr-8 pl-9 text-sm"
+              className="focus-ring h-10 w-full rounded-[12px] bg-[#eef2ef] pr-8 pl-9 text-[14px] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
             />
             {q && (
               <button
                 type="button"
                 onClick={() => setQ("")}
                 aria-label="Clear audit search"
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted hover:text-foreground"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--foreground)]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
-          <div className="flex flex-wrap gap-1">
+          <Select
+            value={group}
+            onChange={(e) => setGroup(e.target.value)}
+            aria-label="Filter by kind"
+            className={`focus-ring h-10 rounded-[12px] border-[1.5px] px-3 text-[14px] font-semibold ${
+              group !== "all" ? "border-[#3fa66b] bg-[var(--mint)]" : "border-[var(--line)] bg-[var(--surface)]"
+            }`}
+          >
             {AUDIT_GROUPS.map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                onClick={() => setGroup(g.id)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-medium ${group === g.id ? "bg-foreground text-background" : "text-muted hover:bg-surface-2"}`}
-              >
-                {g.label}
-              </button>
+              <option key={g.id} value={g.id}>
+                {g.id === "all" ? "All activity" : g.label}
+              </option>
             ))}
-          </div>
+          </Select>
+          <Button size="sm" variant="secondary" onClick={exportCsv} disabled={!audit.sorted.length}>
+            <Download className="h-3.5 w-3.5" /> Export CSV
+          </Button>
+          <Button size="sm" variant="secondary" onClick={load} aria-label="Refresh audit log">
+            <RefreshCw className="h-3.5 w-3.5" />
+          </Button>
         </div>
-      )}
+      </div>
 
-      {!rows ? (
-        <Skeleton className="h-32 !rounded-xl" />
-      ) : filtered.length === 0 ? (
-        <p className="text-sm text-muted">{rows.length === 0 ? "Nothing yet." : "No matching audit entries."}</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="rtable w-full min-w-[640px] text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-xs text-muted uppercase">
-                <th className="py-2 pr-3 font-medium">When</th>
-                <th className="py-2 pr-3 font-medium">Admin</th>
-                <th className="py-2 pr-3 font-medium">Action</th>
-                <th className="py-2 pr-3 font-medium">User</th>
-                <th className="py-2 font-medium">Details</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((a) => (
-                <tr key={a.id} className="border-b border-border last:border-0 align-top">
-                  <td data-label="When" className="py-2 pr-3 text-xs whitespace-nowrap text-muted">{new Date(a.created_at).toLocaleString()}</td>
-                  <td data-label="Admin" className="py-2 pr-3 text-xs break-all">{a.admin_email}</td>
-                  <td data-label="Action" className="py-2 pr-3 font-medium">{a.action.replaceAll("_", " ")}</td>
-                  <td data-label="User" className="py-2 pr-3 text-xs break-all">{a.target_email ?? "—"}</td>
-                  <td data-label="Details" className="py-2 text-xs break-all text-muted">{a.detail}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <section className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-[16px] font-semibold text-[var(--ink)] min-[1440px]:text-[17px]">Activity log</h2>
+          {rows && (
+            <span className="text-[13px] text-[var(--grey)] tabular-nums">
+              Latest {rows.length} · showing {filtered.length}
+            </span>
+          )}
         </div>
-      )}
-    </Card>
+        {!rows ? (
+          <Skeleton className="mt-3 h-32 !rounded-xl" />
+        ) : filtered.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">{rows.length === 0 ? "Nothing yet." : "No matching activity."}</p>
+        ) : (
+          <div className="mt-2 overflow-x-auto">
+            <table className="rtable w-full min-w-[640px] text-[14px]">
+              <thead>
+                <tr className="border-b border-[var(--line)] text-left text-[13px] text-[var(--grey)]">
+                  <SortTh label="Event" col="action" firstAsc sort={audit.sort} onSort={audit.setSort} className="px-3 py-2.5 font-semibold" />
+                  <th className="px-3 py-2.5 font-semibold">Details</th>
+                  <SortTh label="When" col="when" sort={audit.sort} onSort={audit.setSort} className="px-3 py-2.5 font-semibold" />
+                  <SortTh label="Who" col="admin" firstAsc sort={audit.sort} onSort={audit.setSort} className="px-3 py-2.5 font-semibold" />
+                </tr>
+              </thead>
+              <tbody>
+                {audit.sorted.map((a) => (
+                  <tr key={a.id} className="border-b border-[var(--line)] align-top last:border-0">
+                    <td data-label="Event" className="rt-main px-3 py-3.5 whitespace-nowrap text-[var(--grey)] first-letter:uppercase">
+                      {a.action.replaceAll("_", " ")}
+                    </td>
+                    <td data-label="Details" className="px-3 py-3.5 break-words">
+                      {a.target_email && <b className="font-semibold">{a.target_email}</b>}
+                      {a.target_email && a.detail ? " · " : ""}
+                      {a.detail}
+                      {!a.target_email && !a.detail && <span className="text-[var(--grey)]">—</span>}
+                    </td>
+                    <td data-label="When" className="px-3 py-3.5 whitespace-nowrap text-[13px] text-[var(--grey)]" title={new Date(a.created_at).toLocaleString()}>
+                      {ago(a.created_at)}
+                    </td>
+                    <td data-label="Who" className="px-3 py-3.5 text-[13px] break-all text-[var(--grey)]">{a.admin_email}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
   );
+}
+
+/** "2 min ago", "3 hours ago", "Yesterday", or a date. */
+function ago(iso: string) {
+  const ms = Date.now() - Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  const min = Math.round(ms / 60000);
+  if (min < 1) return "Just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} ${h === 1 ? "hour" : "hours"} ago`;
+  const d = Math.round(h / 24);
+  if (d === 1) return "Yesterday";
+  if (d < 7) return `${d} days ago`;
+  return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }

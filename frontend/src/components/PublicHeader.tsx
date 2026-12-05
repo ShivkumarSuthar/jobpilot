@@ -4,6 +4,7 @@ import { ChevronDown, FileCheck2, FilePenLine, Menu, Puzzle, X } from "lucide-re
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { BrandLockup } from "@/components/BrandMark";
 import { Portal } from "@/components/Portal";
 import { ThemeToggleButton } from "@/components/ThemeControl";
 import type { CmsNavItem } from "@/lib/types";
@@ -200,7 +201,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
   const isPagesActive =
     current === "legal" ||
     pageGroups.some((g) => g.items.some((item) => isItemActive(pathname, item)));
-  const containerCls = wide ? "max-w-[1440px] px-4 sm:px-6 lg:px-8" : "max-w-6xl px-5";
+  const containerCls = wide ? "max-w-[1440px] px-4 sm:px-6 lg:px-8" : "max-w-[1240px] px-5 sm:px-8";
 
   useEffect(() => {
     setOpenDropdown(null);
@@ -249,25 +250,23 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
   }
 
   const navTabCls = (isActive: boolean) =>
-    `focus-ring inline-flex cursor-pointer items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition ${isActive ? "bg-surface-2 text-foreground" : "text-muted hover:bg-surface-2/60 hover:text-foreground"
+    `focus-ring inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[15px] font-medium whitespace-nowrap transition ${
+      isActive ? "bg-[var(--mint)] text-[var(--foreground)] font-semibold" : "text-[var(--foreground)]/80 hover:text-[var(--foreground)] hover:bg-[var(--mint)]/50"
     }`;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border/80 bg-background/85 backdrop-blur-md supports-[backdrop-filter]:bg-background/75">
-      <div className={`mx-auto flex h-16 items-center justify-between gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] ${containerCls}`}>
+    <header className="sticky top-0 z-40 border-b border-[var(--line)]/80 bg-[var(--background)]/92 backdrop-blur-md supports-[backdrop-filter]:bg-[var(--background)]/85">
+      <div className={`mx-auto flex min-h-[78px] items-center justify-between gap-6 py-4 ${containerCls}`}>
         <Link
           href="/"
           onClick={handleLogoClick}
-          className="focus-ring flex shrink-0 items-center gap-2 justify-self-start rounded-lg transition hover:opacity-85 sm:gap-2.5"
+          className="focus-ring flex shrink-0 items-center rounded-lg transition hover:opacity-85"
           aria-label={`${brandName} home`}
         >
-          <span className="gradient-accent flex h-9 w-9 items-center justify-center rounded-xl text-lg leading-none font-bold" aria-hidden>
-            {(brandName || "A").trim().charAt(0).toUpperCase()}
-          </span>
-          <span className="text-base font-semibold tracking-tight sm:text-lg">{brandName}</span>
+          <BrandLockup brandName={brandName} variant="light" iconSize={34} textClassName="text-[20px] tracking-[-0.02em]" gapClassName="gap-2.5" />
         </Link>
 
-        <nav ref={navRef} aria-label="Main navigation" className="hidden items-center gap-1 justify-self-center lg:flex">
+        <nav ref={navRef} aria-label="Main navigation" className="hidden flex-1 items-center gap-[18px] lg:flex">
           {mainLinks.map((item) => {
             const activeMain = isItemActive(pathname, item) || (item.href === "/" && current === "home");
             return (
@@ -370,20 +369,20 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
           )}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-2 justify-self-end">
-          <div className="hidden lg:flex lg:items-center lg:gap-2.5">
+        <div className="flex shrink-0 items-center gap-2.5 justify-self-end">
+          <div className="hidden lg:flex lg:items-center lg:gap-4">
             <ThemeToggleButton variant="pill" />
             <Link
               href="/login"
-              className="focus-ring inline-flex h-9 items-center justify-center rounded-xl px-3.5 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-foreground"
+              className="focus-ring inline-flex items-center justify-center rounded-[10px] px-2.5 py-2 text-[15px] font-medium text-[var(--foreground)] transition hover:bg-[var(--mint)]/60"
             >
               Log in
             </Link>
             <Link
               href="/signup"
-              className="focus-ring inline-flex h-9 items-center justify-center rounded-xl bg-foreground px-4 text-sm font-semibold text-background transition hover:opacity-90"
+              className="focus-ring inline-flex items-center justify-center rounded-[10px] bg-[var(--green)] px-[18px] py-3 text-[15px] font-semibold text-white transition hover:bg-[var(--gdark)]"
             >
-              Sign up free
+              Start free
             </Link>
           </div>
           <button
@@ -545,16 +544,16 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
                     <Link
                       href="/login"
                       onClick={() => setMenuOpen(false)}
-                      className="focus-ring inline-flex h-10 items-center justify-center rounded-xl border border-border bg-surface text-sm font-medium text-foreground transition hover:bg-surface-2"
+                      className="focus-ring inline-flex min-h-[42px] items-center justify-center rounded-[12px] border-[1.5px] border-[var(--line)] bg-surface text-sm font-semibold text-foreground transition hover:bg-surface-2"
                     >
                       Log in
                     </Link>
                     <Link
                       href="/signup"
                       onClick={() => setMenuOpen(false)}
-                      className="focus-ring inline-flex h-10 items-center justify-center rounded-xl bg-foreground text-sm font-semibold text-background transition hover:opacity-90"
+                      className="focus-ring inline-flex min-h-[42px] items-center justify-center rounded-[12px] bg-[var(--green)] text-sm font-semibold text-white transition hover:bg-[var(--gdark)]"
                     >
-                      Sign up free
+                      Start free
                     </Link>
                   </div>
                 </div>

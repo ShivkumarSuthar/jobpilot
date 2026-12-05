@@ -1,250 +1,1046 @@
 "use client";
 
-import { ArrowRight, Check, Inbox, Send, Sparkles, Target } from "lucide-react";
+import { Clock, MapPin, Pencil, Plus, Search, Target } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { JobCard, JobList } from "@/components/JobCard";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AddJob } from "@/components/AddJob";
 import { JobDrawer } from "@/components/JobDrawer";
+import { DashboardBentoBody } from "@/components/PageSkeletons";
 import { QuickSetup } from "@/components/QuickSetup";
 import { RunPanel } from "@/components/RunPanel";
-import { ErrorBox, Skeleton, StatTile } from "@/components/ui";
+import { useToast } from "@/components/Toast";
+import { ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
-import { isFresh, isNewToday } from "@/lib/freshness";
-import type { AppConfig, Job, Stats } from "@/lib/types";
+import { isFresh, isNewToday, postedShort } from "@/lib/freshness";
+import type { AppConfig, FollowUp, Funnel, Job, MarketScore, Stats } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
 
 const DEFAULT_MIN_SCORE = 60;
-const SHOW_MATCHES = 5;
-const SHOW_TODAY = 8;
-const DEFAULT_WEEKLY_GOAL = 10; // applications a week for an active search; each user can change it
+const DEFAULT_WEEKLY_GOAL = 10;
 
 function greeting() {
   const h = new Date().getHours();
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
 
+function relativeTime(iso?: string | null): string {
+  if (!iso) return "";
+  const ms = Date.now() - Date.parse(iso);
+  if (Number.isNaN(ms) || ms < 0) return "today";
+  const mins = Math.floor(ms / 60_000);
+  if (mins < 60) return `${Math.max(1, mins)}m`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h`;
+  return `${Math.floor(hrs / 24)}d`;
+}
+
+function getInitials(name?: string | null) {
+  return (name || "A")
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join("");
+}
+
 export default function DashboardPage() {
+  const toast = useToast();
   const [stats, setStats] = useState<Stats | null>(null);
   const [config, setConfig] = useState<AppConfig | null>(null);
-  // Jobs to look at first: AI-scored at or above the threshold, then not-yet-scored jobs by how many of the
-  // user's skills they ask for (AI scores are checked one job at a time, so most jobs have none).
-  const [matches, setMatches] = useState<Job[] | null>(null);
-  // everything today's search brought in (not only the ones above the score bar), best first
-  const [todayJobs, setTodayJobs] = useState<Job[] | null>(null);
-  const [minScore, setMinScore] = useState(DEFAULT_MIN_SCORE);
-  const [name, setName] = useState("");
+  const [allJobs, setAllJobs] = useState<Job[]>([]);
+  const [followUps, setFollowUps] = useState<FollowUp[]>([]);
+  const [funnel, setFunnel] = useState<Funnel | null>(null);
+  const [market, setMarket] = useState<MarketScore | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [changes, setChanges] = useState(0); // re-checks follow-ups after a status change
-  const [followUps, setFollowUps] = useState(0);
   const [previewId, setPreviewId] = useState<number | null>(null);
-  const [appliedThisWeek, setAppliedThisWeek] = useState(0);
+  const [addingJob, setAddingJob] = useState(false);
+  const [showRunPanel, setShowRunPanel] = useState(false);
+  const [startingRun, setStartingRun] = useState(false);
+  const [matchTab, setMatchTab] = useState<"best" | "new" | "saved">("best");
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [goalInput, setGoalInput] = useState(String(DEFAULT_WEEKLY_GOAL));
+  const [savingGoal, setSavingGoal] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [s, cfg, all] = await Promise.all([api.stats(), api.config(), api.jobs()]);
-      const threshold = cfg.ai.show_min_score ?? DEFAULT_MIN_SCORE;
-      const scam = (j: Job) => j.trust?.level === "scam";
-      const toReview = (j: Job) => (j.status === "new" || j.status === "shortlisted") && !scam(j);
+      const [s, cfg, all, fups, fnl, mkt] = await Promise.all([
+        api.stats(),
+        api.config(),
+        api.jobs(),
+        api.followups().catch(() => [] as FollowUp[]),
+        api.funnel(30).catch(() => null),
+        api.marketScore().catch(() => null),
+      ]);
       setStats(s);
       setConfig(cfg);
-      setMinScore(threshold);
-      setName(cfg.profile.name?.split(" ")[0] ?? "");
-      // AI-checked good fits first, then unchecked jobs by skill match; fresh ones first within each group
-      // (applying in the first day or two gets noticed more). Jobs the AI scored low are left out.
-      const good = all.filter((j) => toReview(j) && j.score !== null && j.score >= threshold);
-      good.sort((a, b) => Number(isFresh(b)) - Number(isFresh(a)) || (b.score ?? 0) - (a.score ?? 0));
-      const unchecked = all.filter((j) => toReview(j) && j.score === null);
-      unchecked.sort(
-        (a, b) => b.skill_matches.length - a.skill_matches.length || Number(isFresh(b)) - Number(isFresh(a)) || b.id - a.id,
-      );
-      setMatches([...good, ...unchecked]);
-      const fromToday = all.filter((j) => isNewToday(j) && j.status !== "skipped" && !scam(j));
-      fromToday.sort(
-        (a, b) => (b.score ?? -1) - (a.score ?? -1) || b.skill_matches.length - a.skill_matches.length || b.id - a.id,
-      );
-      setTodayJobs(fromToday);
-      const monday = new Date();
-      monday.setHours(0, 0, 0, 0);
-      monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-      setAppliedThisWeek(all.filter((j) => j.applied_at && Date.parse(j.applied_at) >= monday.getTime()).length);
+      setAllJobs(all);
+      setFollowUps(fups);
+      setFunnel(fnl);
+      setMarket(mkt);
+      setGoalInput(String(cfg.profile.weekly_goal || DEFAULT_WEEKLY_GOAL));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load");
-      setMatches([]);
-      setTodayJobs([]);
     }
   }, []);
 
   useEffect(() => {
     load();
   }, [load]);
-  useEffect(() => {
-    api
-      .followups()
-      .then((f) => setFollowUps(f.length))
-      .catch(() => { });
-  }, [changes]);
 
-  // A card changed status: keep it only while it still needs review.
   function onJobChange(u: Job) {
-    const keep = (list: Job[]) =>
-      list.flatMap((x) => (x.id !== u.id ? [x] : ["new", "shortlisted"].includes(u.status) ? [u] : []));
-    setMatches((m) => keep(m ?? []));
-    setTodayJobs((t) => (t ?? []).flatMap((x) => (x.id !== u.id ? [x] : u.status === "skipped" ? [] : [u])));
-    api.stats().then(setStats).catch(() => { });
-    setChanges((n) => n + 1);
+    setAllJobs((prev) => prev.map((x) => (x.id === u.id ? u : x)));
+    api.stats().then(setStats).catch(() => {});
+    api.followups().then(setFollowUps).catch(() => {});
   }
 
+  async function handleFindJobsNow() {
+    setStartingRun(true);
+    setShowRunPanel(true);
+    try {
+      await api.startRun(false);
+      toast("Searching job boards for your roles…");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not start search");
+    } finally {
+      setStartingRun(false);
+    }
+  }
+
+  const threshold = config?.ai.show_min_score ?? DEFAULT_MIN_SCORE;
+  // Never greet with an email address: only a real name set in the profile.
+  const rawName = config?.profile.name?.trim() ?? "";
+  const firstName = rawName && !rawName.includes("@") ? rawName.split(" ")[0] : "";
+
+  const scamJobs = useMemo(() => allJobs.filter((j) => j.trust?.level === "scam"), [allJobs]);
+  const skippedJobs = useMemo(() => allJobs.filter((j) => j.status === "skipped"), [allJobs]);
+  const reviewable = useMemo(
+    () => allJobs.filter((j) => (j.status === "new" || j.status === "shortlisted") && j.trust?.level !== "scam"),
+    [allJobs],
+  );
+
+  const rankedMatches = useMemo(() => {
+    const good = reviewable.filter((j) => j.score !== null && j.score >= threshold);
+    good.sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || Number(isFresh(b)) - Number(isFresh(a)));
+    const unchecked = reviewable.filter((j) => j.score === null);
+    unchecked.sort(
+      (a, b) => b.skill_matches.length - a.skill_matches.length || Number(isFresh(b)) - Number(isFresh(a)) || b.id - a.id,
+    );
+    return [...good, ...unchecked];
+  }, [reviewable, threshold]);
+
+  const todayJobs = useMemo(() => {
+    const list = allJobs.filter((j) => isNewToday(j) && j.status !== "skipped" && j.trust?.level !== "scam");
+    list.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.skill_matches.length - a.skill_matches.length || b.id - a.id);
+    return list;
+  }, [allJobs]);
+
+  const savedJobs = useMemo(
+    () =>
+      allJobs
+        .filter((j) => j.status === "shortlisted" && j.trust?.level !== "scam")
+        .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.id - a.id),
+    [allJobs],
+  );
+
+  const bestMatch = rankedMatches[0] ?? todayJobs[0] ?? null;
+  const tabRows = useMemo(() => {
+    const src = matchTab === "best" ? rankedMatches : matchTab === "new" ? todayJobs : savedJobs;
+    return src.filter((j) => !bestMatch || j.id !== bestMatch.id || matchTab !== "best").slice(0, 3);
+  }, [matchTab, rankedMatches, todayJobs, savedJobs, bestMatch]);
+
+  const appliedThisWeek = useMemo(() => {
+    const monday = new Date();
+    monday.setHours(0, 0, 0, 0);
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    return allJobs.filter((j) => j.applied_at && Date.parse(j.applied_at) >= monday.getTime()).length;
+  }, [allJobs]);
+
+  const goal = config?.profile.weekly_goal || DEFAULT_WEEKLY_GOAL;
+  const appliedSegs = Math.min(10, Math.round((appliedThisWeek / Math.max(1, goal)) * 10));
+
+  const replyRate = funnel ? Math.round(funnel.rates.reply) : 0;
+  const interviewCount = stats?.counts.interview ?? 0;
+  const nextInterviewJob = useMemo(
+    () => allJobs.find((j) => j.status === "interview") ?? null,
+    [allJobs],
+  );
+
+  // Next 7 calendar days for the timeline / phone agenda
+  const weekDays = useMemo(() => {
+    const out: { label: string; iso: string }[] = [];
+    const base = new Date();
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(base);
+      d.setDate(base.getDate() + i);
+      const dayName = d.toLocaleDateString("en-IN", { weekday: "short" });
+      out.push({ label: `${dayName} ${d.getDate()}`, iso: d.toISOString().slice(0, 10) });
+    }
+    return out;
+  }, []);
+
+  const timelineEvents = useMemo(() => {
+    const items: { label: string; dayLabel: string; leftPct: number; widthPct: number; topPx: number; bg: string; color: string; href: string }[] = [];
+    if (bestMatch) {
+      items.push({
+        label: `Apply · ${bestMatch.company}`,
+        dayLabel: weekDays[0]?.label ?? "Today",
+        leftPct: 1.5,
+        widthPct: 26,
+        topPx: 40,
+        bg: "var(--mint)",
+        color: "var(--foreground)",
+        href: `/jobs/${bestMatch.id}`,
+      });
+    }
+    if (followUps.length > 0) {
+      items.push({
+        label: `Follow up · ${followUps[0].job.company}`,
+        dayLabel: weekDays[2]?.label ?? "In 2d",
+        leftPct: 29.5,
+        widthPct: 26,
+        topPx: 92,
+        bg: "#fdf1d6",
+        color: "#7a4e00",
+        href: "/tracker",
+      });
+    }
+    if (savedJobs.length > 0) {
+      items.push({
+        label: `Referrals · ${savedJobs[0].company}`,
+        dayLabel: weekDays[3]?.label ?? "Midweek",
+        leftPct: 44,
+        widthPct: 27,
+        topPx: 144,
+        bg: "var(--mint)",
+        color: "var(--foreground)",
+        href: `/jobs/${savedJobs[0].id}`,
+      });
+    }
+    if (nextInterviewJob) {
+      items.push({
+        label: `Interview · ${nextInterviewJob.company}`,
+        dayLabel: weekDays[5]?.label ?? "Upcoming",
+        leftPct: 72,
+        widthPct: 27,
+        topPx: 196,
+        bg: "#12372a",
+        color: "#ffffff",
+        href: `/jobs/${nextInterviewJob.id}`,
+      });
+    }
+    return items;
+  }, [bestMatch, followUps, savedJobs, nextInterviewJob, weekDays]);
+
+  // Skills in demand (prefer live marketScore demand, fallback to top_missing_skills + user skills)
+  const demandRows = useMemo(() => {
+    if (market?.market?.demand?.length) {
+      return market.market.demand.slice(0, 5).map((d) => ({
+        skill: d.skill,
+        pct: Math.round(d.pct),
+        have: d.have,
+      }));
+    }
+    const haveSkills = (config?.search.skills ?? []).slice(0, 3).map((s, i) => ({
+      skill: s,
+      pct: Math.max(30, 80 - i * 16),
+      have: true,
+    }));
+    const missing = (stats?.top_missing_skills ?? []).slice(0, 2).map((m, i) => ({
+      skill: m.skill,
+      pct: Math.max(15, 32 - i * 9),
+      have: false,
+    }));
+    return [...haveSkills, ...missing].slice(0, 5);
+  }, [market, config, stats]);
+
+  const missingSkillNames = useMemo(
+    () => demandRows.filter((d) => !d.have).map((d) => d.skill),
+    [demandRows],
+  );
+
+  // Recent activity items
+  const activityFeed = useMemo(() => {
+    const items: { dot: string; text: string; ago: string }[] = [];
+    const tailored = allJobs.find((j) => j.has_tailored_resume);
+    if (tailored) {
+      items.push({
+        dot: "var(--green)",
+        text: `Resume tailored for ${tailored.company}`,
+        ago: relativeTime(tailored.status_at || tailored.fetched_at),
+      });
+    }
+    if (nextInterviewJob) {
+      items.push({
+        dot: "#12372a",
+        text: `${nextInterviewJob.company} moved to Interview`,
+        ago: relativeTime(nextInterviewJob.interview_at || nextInterviewJob.status_at),
+      });
+    }
+    if (scamJobs[0]) {
+      items.push({
+        dot: "#dc2626",
+        text: `Scam flagged: “${scamJobs[0].title.slice(0, 24)}”`,
+        ago: relativeTime(scamJobs[0].fetched_at),
+      });
+    }
+    return items.slice(0, 3);
+  }, [allJobs, nextInterviewJob, scamJobs]);
+
   const needsOnboarding = !!stats && (!stats.resume_found || !stats.search_reviewed);
-  const showInsights = !!stats && (stats.total_jobs > 0 || !needsOnboarding);
-  const today = useMemo(() => (matches ?? []).filter(isNewToday), [matches]); // for Next steps
-  const todayShown = useMemo(() => (todayJobs ?? []).slice(0, SHOW_TODAY), [todayJobs]);
-  // Top matches: the best of the earlier days (today's jobs have their own section above)
-  const shown = useMemo(() => (matches ?? []).filter((j) => !isNewToday(j)).slice(0, SHOW_MATCHES), [matches]);
-  const previewList = useMemo(() => [...todayShown, ...shown], [todayShown, shown]);
+  const previewList = useMemo(() => {
+    const combined = bestMatch ? [bestMatch, ...tabRows.filter((j) => j.id !== bestMatch.id)] : tabRows;
+    return combined;
+  }, [bestMatch, tabRows]);
   const previewIdx = useMemo(
     () => (previewId === null ? -1 : previewList.findIndex((j) => j.id === previewId)),
     [previewId, previewList],
   );
 
-  const goal = config?.profile.weekly_goal || DEFAULT_WEEKLY_GOAL;
+  const coinsBalance = stats?.coins && !stats.coins.admin ? stats.coins.balance : null;
+  const perAppCost =
+    stats?.coins?.rates
+      ? Math.max(
+          1,
+          (stats.coins.rates.score ?? 1) +
+            (stats.coins.rates.resume ?? 3) +
+            (stats.coins.rates.cover_letter ?? 2) +
+            (stats.coins.rates.email ?? 1),
+        )
+      : 7;
+  const appsLeft = coinsBalance !== null ? Math.floor(coinsBalance / perAppCost) : 0;
+
+  const healthScore = market?.total ?? (stats?.resume_found ? 75 : 0);
+  const healthLabel = healthScore >= 80 ? "Strong" : healthScore >= 60 ? "Good" : healthScore > 0 ? "Needs work" : "Add resume";
+  const healthTip = market?.actions?.[0]?.title || (stats?.resume_found ? "Tailor bullets with metrics to boost match scores." : "Upload your resume to unlock your market score.");
+
+  async function saveGoal() {
+    const n = Math.round(Number(goalInput));
+    if (!(n >= 1 && n <= 100) || !config) return;
+    setSavingGoal(true);
+    try {
+      const fresh = await api.config();
+      setConfig(await api.saveConfig({ ...fresh, profile: { ...fresh.profile, weekly_goal: n } }));
+      setEditingGoal(false);
+    } finally {
+      setSavingGoal(false);
+    }
+  }
 
   return (
-    <div className="space-y-6">
-      <header>
-        <p className="text-[13px] font-medium text-muted">{todayLabel()}</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-[28px]">
-          {greeting()}
-          {name ? `, ${name}` : ""}
-        </h1>
-      </header>
+    <div className="aa-dash-grid">
+      {/* Main Bento Column */}
+      <div className="aa-dash-main">
+        {/* Header (.hd) */}
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-[14px] text-[var(--muted)] sm:text-[16px]">
+              {greeting()}
+              {firstName ? `, ${firstName}` : ""}
+            </p>
+            <h1 className="mt-0.5 text-[24px] leading-[1.1] font-semibold tracking-[-0.03em] sm:text-[30px] xl:text-[36px]">
+              Your job search today
+            </h1>
+          </div>
 
-      <ErrorBox message={error} />
+          <div className="hidden flex-wrap items-center gap-2.5 sm:flex">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event("applyalter:command"))}
+              className="focus-ring flex w-[200px] items-center gap-2 rounded-[12px] bg-[#eef2ef] px-3.5 py-2.5 text-left text-[14px] text-[var(--muted)] transition hover:bg-[var(--mint)] xl:w-[240px] dark:bg-[var(--surface-2)]"
+            >
+              <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">Search jobs, companies</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleFindJobsNow}
+              disabled={startingRun}
+              className="btn-press focus-ring rounded-[12px] px-4 py-[11px] text-[14px] font-bold whitespace-nowrap"
+            >
+              {startingRun ? "Starting…" : "Find jobs now"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddingJob(true)}
+              className="btn-press btn-press-fill focus-ring rounded-[12px] px-4 py-[11px] text-[14px] font-bold whitespace-nowrap"
+            >
+              + Add a job
+            </button>
+          </div>
+        </div>
 
-      {!stats && !error ? (
-        <DashboardSkeleton />
-      ) : (
-        <>
-          {needsOnboarding && config && (
-            <SafeSection name="Quick setup">
-              <QuickSetup stats={stats} config={config} onDone={load} />
-            </SafeSection>
-          )}
+        <div className="mt-4">
+          <ErrorBox message={error} />
+        </div>
 
-          {/* new users: the search is the first thing to set up, so it leads; afterwards it lives in the side column */}
-          {!showInsights && (
-            <SafeSection name="Job search">
-              <RunPanel onFinished={load} aiReady={!!stats?.ai_key_set} config={config} onConfigSaved={load} />
-            </SafeSection>
-          )}
-
-          {showInsights && (
-            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-border bg-border shadow-[var(--shadow)] lg:grid-cols-4">
-              <TileLink href="/jobs?today=1">
-                <StatTile
-                  label="New today"
-                  icon={<Sparkles className="h-4 w-4" />}
-                  value={todayJobs?.length ?? 0}
-                  hint={todayJobs?.length ? "Found by this morning's search" : "Nothing new yet"}
-                />
-              </TileLink>
-              <TileLink href="/jobs">
-                <StatTile
-                  label="To review"
-                  icon={<Inbox className="h-4 w-4" />}
-                  value={matches?.length ?? 0}
-                  hint="Good fits you haven't decided on"
-                />
-              </TileLink>
-              <TileLink href="/tracker">
-                <StatTile
-                  label="Follow-ups due"
-                  icon={<Send className="h-4 w-4" />}
-                  value={followUps}
-                  hint={followUps ? "No reply for a week" : "All caught up"}
-                />
-              </TileLink>
-              <div className="bg-surface p-4 sm:p-5">
-                <WeekTile
-                  applied={appliedThisWeek}
-                  goal={goal}
-                  onGoal={async (n) => {
-                    const fresh = await api.config();
-                    setConfig(await api.saveConfig({ ...fresh, profile: { ...fresh.profile, weekly_goal: n } }));
-                  }}
-                />
-              </div>
-            </div>
-          )}
-
-          {showInsights && (
-            <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-              {/* phones: what to do next comes before the lists */}
-              <aside className="order-first space-y-4 lg:sticky lg:top-8 lg:order-none lg:col-start-2 lg:row-start-1">
-                <SafeSection name="Next steps">
-                  <NextSteps
-                    today={today}
-                    matches={matches ?? []}
-                    minScore={minScore}
-                    followUps={followUps}
-                    rates={stats?.coins && !stats.coins.admin ? stats.coins.rates : null}
-                  />
+        {!stats && !error ? (
+          <DashboardBentoBody />
+        ) : (
+          <>
+            {needsOnboarding && config && (
+              <div className="mt-5">
+                <SafeSection name="Quick setup">
+                  <QuickSetup stats={stats!} config={config} onDone={load} />
                 </SafeSection>
+              </div>
+            )}
+
+            {(showRunPanel || !stats?.total_jobs) && (
+              <div className="mt-5">
                 <SafeSection name="Job search">
-                  <RunPanel onFinished={load} aiReady={!!stats?.ai_key_set} config={config} onConfigSaved={load} />
-                </SafeSection>
-              </aside>
-
-              <div className="min-w-0 space-y-8 lg:col-start-1 lg:row-start-1">
-                <section>
-                  <ListHeader
-                    title="Today's jobs"
-                    count={todayJobs?.length || 0}
-                    link={(todayJobs?.length ?? 0) > SHOW_TODAY ? { href: "/jobs?today=1", label: `See all ${todayJobs?.length}` } : undefined}
+                  <RunPanel
+                    onFinished={() => {
+                      load();
+                      setShowRunPanel(false);
+                    }}
+                    aiReady={!!stats?.ai_key_set}
+                    config={config}
+                    onConfigSaved={load}
                   />
-                  {todayJobs === null ? (
-                    <RowsSkeleton rows={3} />
-                  ) : todayJobs.length === 0 ? (
-                    <EmptyLine>
-                      No new jobs yet today. Your search runs every morning, or press{" "}
-                      <b className="font-semibold text-foreground">Find jobs now</b>.
-                    </EmptyLine>
-                  ) : (
-                    <JobList>
-                      {todayShown.map((j) => (
-                        <JobCard key={j.id} job={j} compact onPreview={(item) => setPreviewId(item.id)} onChange={onJobChange} />
-                      ))}
-                    </JobList>
-                  )}
-                </section>
+                </SafeSection>
+              </div>
+            )}
 
-                <section>
-                  <ListHeader title="Top matches" link={{ href: "/jobs", label: "All jobs" }} />
-                  {matches === null ? (
-                    <RowsSkeleton rows={3} />
-                  ) : shown.length === 0 ? (
-                    <EmptyLine>
-                      {(stats?.total_jobs ?? 0) === 0 ? (
-                        <>
-                          Press <b className="font-semibold text-foreground">Find jobs now</b> to search job boards for your roles. It&apos;s free.
-                        </>
-                      ) : (
-                        <>Nothing else waiting for review. Today&apos;s jobs are above.</>
-                      )}
-                    </EmptyLine>
-                  ) : (
-                    <JobList>
-                      {shown.map((j) => (
-                        <JobCard key={j.id} job={j} compact onPreview={(item) => setPreviewId(item.id)} onChange={onJobChange} />
+            {/* 12-Col Soft Finance Bento Grid */}
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-6 sm:gap-[14px] lg:grid-cols-12">
+              {/* 1. Best match today (s5 on desktop, full width on tablet/phone, hero mint gradient) */}
+              <div
+                className="col-span-2 rounded-[20px] border border-[var(--line)] p-4 sm:col-span-6 sm:rounded-[22px] sm:p-5 lg:col-span-5"
+                style={{ background: "linear-gradient(140deg, var(--mint) 0%, var(--surface) 65%)" }}
+              >
+                <div className="flex items-baseline justify-between gap-2.5">
+                  <h2 className="text-[15px] font-semibold sm:text-[17px]">Best match today</h2>
+                  <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">
+                    {bestMatch ? postedShort(bestMatch, "Fresh") : "Ready"}
+                  </span>
+                </div>
+
+                {bestMatch ? (
+                  <>
+                    {bestMatch.score != null && (
+                      <p className="mt-2.5 text-[42px] leading-none font-light tracking-[-0.04em] text-[var(--foreground)] tabular-nums sm:text-[54px]">
+                        {bestMatch.score}
+                      </p>
+                    )}
+                    <p className="mt-2.5 text-[18px] leading-snug font-semibold sm:text-[20px]">{bestMatch.title}</p>
+                    <p className="mt-0.5 text-[13px] text-[var(--muted)] sm:text-[14px]">
+                      {bestMatch.company}
+                      {bestMatch.location ? ` · ${bestMatch.location}` : ""}
+                      {bestMatch.salary ? ` · ${bestMatch.salary}` : ""}
+                    </p>
+
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {(bestMatch.matching.length ? bestMatch.matching : bestMatch.skill_matches)
+                        .slice(0, 4)
+                        .map((sk) => (
+                          <span
+                            key={sk}
+                            className="rounded-[6px] bg-[var(--mint)] px-2 py-0.5 text-[12px] font-semibold text-[var(--foreground)] sm:text-[13px]"
+                          >
+                            {sk}
+                          </span>
+                        ))}
+                      {bestMatch.missing.slice(0, 2).map((sk) => (
+                        <span
+                          key={sk}
+                          className="rounded-[6px] border border-dashed border-[#9db5a8] px-2 py-0.5 text-[12px] font-medium text-[var(--muted)] sm:text-[13px]"
+                        >
+                          + {sk}
+                        </span>
                       ))}
-                    </JobList>
+                    </div>
+
+                    <div className="mt-[18px] flex flex-wrap gap-2.5">
+                      <Link
+                        href={`/jobs/${bestMatch.id}`}
+                        className="btn-press btn-press-fill focus-ring rounded-[12px] px-4 py-[11px] text-[14px] font-bold"
+                      >
+                        Review &amp; apply
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewId(bestMatch.id)}
+                        className="btn-press focus-ring rounded-[12px] px-4 py-[11px] text-[14px] font-bold"
+                      >
+                        Quick preview
+                      </button>
+                    </div>
+                    <p className="mt-3 text-[12.5px] text-[var(--muted)] sm:text-[13px]">
+                      {bestMatch.has_tailored_resume
+                        ? "Resume already tailored for this job"
+                        : "Score and tailor your resume from one click"}
+                    </p>
+                  </>
+                ) : (
+                  <div className="py-6">
+                    <p className="text-[38px] leading-none font-light tracking-[-0.04em] text-[var(--muted)]">—</p>
+                    <p className="mt-3 text-[15px] text-[var(--muted)]">
+                      No jobs waiting yet. Press Find jobs now or add a job link directly.
+                    </p>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={handleFindJobsNow}
+                        className="btn-press btn-press-fill focus-ring rounded-[12px] px-4 py-2.5 text-[14px] font-bold"
+                      >
+                        Find jobs now
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAddingJob(true)}
+                        className="btn-press focus-ring rounded-[12px] px-4 py-2.5 text-[14px] font-bold"
+                      >
+                        + Add a job
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Next 7 days (s7) */}
+              <div className="col-span-2 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:col-span-6 sm:rounded-[22px] sm:p-5 lg:col-span-7">
+                <div className="flex items-baseline justify-between gap-2.5">
+                  <h2 className="text-[15px] font-semibold sm:text-[17px]">Next 7 days</h2>
+                  <Link href="/tracker" className="text-[13px] font-semibold text-[var(--foreground)] hover:underline">
+                    Open tracker
+                  </Link>
+                </div>
+
+                {/* Desktop / Tablet 7-col timeline */}
+                <div className="relative mt-3.5 hidden h-[210px] grid-cols-7 border-t border-[var(--line)] sm:grid lg:h-[250px]">
+                  {weekDays.map((d) => (
+                    <span
+                      key={d.iso}
+                      className="border-l border-[var(--line)] pt-1.5 pl-1.5 text-[13px] text-[var(--muted)] first:border-l-0"
+                    >
+                      {d.label}
+                    </span>
+                  ))}
+                  <div className="absolute top-0 bottom-0 left-[0.6%] w-[2px] bg-[var(--foreground)]">
+                    <b className="absolute -top-3 -left-0.5 rounded-[6px] bg-[var(--foreground)] px-1.5 py-[1px] text-[12px] text-[var(--surface)]">
+                      Today
+                    </b>
+                  </div>
+                  {timelineEvents.length > 0 ? (
+                    timelineEvents.map((ev) => (
+                      <Link
+                        key={ev.label}
+                        href={ev.href}
+                        className="focus-ring absolute truncate rounded-[10px] px-2.5 py-1.5 text-[12.5px] font-semibold transition hover:opacity-90 lg:text-[13px]"
+                        style={{
+                          left: `${ev.leftPct}%`,
+                          width: `${ev.widthPct}%`,
+                          top: `${ev.topPx}px`,
+                          background: ev.bg,
+                          color: ev.color,
+                        }}
+                      >
+                        {ev.label}
+                      </Link>
+                    ))
+                  ) : (
+                    <p className="col-span-7 self-center text-center text-[13px] text-[var(--muted)]">
+                      Your upcoming follow-ups and interviews will appear here.
+                    </p>
                   )}
-                </section>
+                </div>
+
+                {/* Phone agenda list */}
+                <div className="mt-2.5 sm:hidden">
+                  {timelineEvents.length > 0 ? (
+                    timelineEvents.map((ev, idx) => (
+                      <Link
+                        key={ev.label}
+                        href={ev.href}
+                        className={`grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2.5 py-2 ${
+                          idx > 0 ? "border-t border-[var(--line)]" : ""
+                        }`}
+                      >
+                        <span className="text-[12.5px] leading-tight text-[var(--muted)]">
+                          <b className="block text-[13px] text-[var(--foreground)]">{ev.dayLabel}</b>
+                        </span>
+                        <span
+                          className="truncate rounded-[10px] px-2.5 py-2 text-[14px] font-semibold"
+                          style={{ background: ev.bg, color: ev.color }}
+                        >
+                          {ev.label}
+                        </span>
+                      </Link>
+                    ))
+                  ) : (
+                    <p className="py-3 text-[13px] text-[var(--muted)]">
+                      No deadlines in the next 7 days.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* 3. KPI: New jobs today (s3) */}
+              <Link
+                href="/jobs?today=1"
+                className="focus-ring col-span-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 transition hover:border-[var(--border-strong)] sm:col-span-3 sm:rounded-[22px] sm:p-5"
+              >
+                <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">New jobs today</span>
+                <p className="mt-2.5 text-[38px] leading-none font-light tracking-[-0.04em] tabular-nums sm:text-[48px] xl:text-[54px]">
+                  {todayJobs.length}
+                </p>
+                <p className="mt-2.5 text-[12px] text-[var(--muted)] sm:text-[13px]">
+                  {scamJobs.length} scams flagged · {reviewable.length} to review
+                </p>
+              </Link>
+
+              {/* 4. KPI: Applied this week with 10-segment bar (s3) */}
+              <div className="col-span-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:col-span-3 sm:rounded-[22px] sm:p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">Applied this week</span>
+                  <button
+                    type="button"
+                    onClick={() => setEditingGoal((v) => !v)}
+                    aria-label="Edit weekly goal"
+                    title="Change weekly goal"
+                    className="focus-ring rounded p-1 text-[var(--muted)] hover:text-[var(--foreground)]"
+                  >
+                    <Target className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {editingGoal ? (
+                  <div className="mt-2.5 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={goalInput}
+                        onChange={(e) => setGoalInput(e.target.value)}
+                        onKeyDown={(e) => (e.key === "Enter" ? saveGoal() : e.key === "Escape" && setEditingGoal(false))}
+                        className="focus-ring h-9 w-16 rounded-lg border border-[var(--line)] bg-[var(--off)] px-2.5 text-sm tabular-nums"
+                        aria-label="Weekly application goal"
+                        autoFocus
+                      />
+                      <span className="text-xs text-[var(--muted)]">/ wk</span>
+                    </div>
+                    <div className="flex gap-2.5 text-xs font-semibold">
+                      <button type="button" onClick={saveGoal} disabled={savingGoal} className="underline">
+                        {savingGoal ? "Saving…" : "Save"}
+                      </button>
+                      <button type="button" onClick={() => setEditingGoal(false)} className="text-[var(--muted)]">
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <p className="mt-2.5 text-[38px] leading-none font-light tracking-[-0.04em] tabular-nums sm:text-[48px] xl:text-[54px]">
+                      {appliedThisWeek}
+                      <span className="text-[18px] text-[var(--muted)] sm:text-[22px]"> / {goal}</span>
+                    </p>
+                    <div className="mt-3 flex gap-1" aria-hidden="true">
+                      {Array.from({ length: 10 }, (_, i) => (
+                        <span
+                          key={i}
+                          className={`h-2 flex-1 rounded-[4px] ${
+                            i < appliedSegs ? "bg-[var(--green)]" : "bg-[#e6ece8] dark:bg-[var(--surface-2)]"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* 5. KPI: Reply rate (s3) */}
+              <Link
+                href="/tracker"
+                className="focus-ring col-span-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 transition hover:border-[var(--border-strong)] sm:col-span-3 sm:rounded-[22px] sm:p-5"
+              >
+                <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">Reply rate</span>
+                <p className="mt-2.5 text-[38px] leading-none font-light tracking-[-0.04em] tabular-nums sm:text-[48px] xl:text-[54px]">
+                  {replyRate}
+                  <span className="text-[18px] text-[var(--muted)] sm:text-[22px]">%</span>
+                </p>
+                <svg
+                  width="100%"
+                  height="26"
+                  viewBox="0 0 160 26"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                  className="mt-2"
+                >
+                  <polyline
+                    points={
+                      replyRate > 0
+                        ? "0,22 25,21 50,18 75,18 100,12 125,11 160,4"
+                        : "0,22 40,22 80,22 120,22 160,22"
+                    }
+                    fill="none"
+                    stroke="#3fa66b"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </Link>
+
+              {/* 6. KPI Dark Card: Next interview / Follow-ups (s3 dark) */}
+              <Link
+                href={nextInterviewJob ? `/jobs/${nextInterviewJob.id}` : "/tracker"}
+                className="focus-ring col-span-1 rounded-[20px] bg-[#12372a] p-4 text-white transition hover:bg-[#174434] sm:col-span-3 sm:rounded-[22px] sm:p-5"
+              >
+                <span className="text-[12.5px] text-[#a9c7b8] sm:text-[13px]">
+                  {nextInterviewJob ? "Interviews" : "Follow-ups due"}
+                </span>
+                <p className="mt-2.5 text-[32px] leading-none font-light tracking-[0.01em] tabular-nums sm:text-[38px] xl:text-[42px]">
+                  {nextInterviewJob ? `${interviewCount} active` : followUps.length}
+                </p>
+                <p className="mt-2.5 text-[13px] leading-snug text-[#cfe3d8] sm:text-[14px]">
+                  {nextInterviewJob ? (
+                    <>
+                      {nextInterviewJob.company}
+                      <br />
+                      {nextInterviewJob.has_interview_prep ? "Prep pack ready" : "Open interview prep"}
+                    </>
+                  ) : followUps.length > 0 ? (
+                    <>
+                      {followUps[0].job.company}
+                      <br />
+                      Draft ready to send
+                    </>
+                  ) : (
+                    <>
+                      All caught up
+                      <br />
+                      Open tracker
+                    </>
+                  )}
+                </p>
+              </Link>
+
+              {/* 7. Tabbed Matches List (s8) */}
+              <div className="col-span-2 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:col-span-6 sm:rounded-[22px] sm:p-5 lg:col-span-8">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex gap-1 overflow-x-auto rounded-[11px] bg-[#eef2ef] p-[3px] dark:bg-[var(--surface-2)]">
+                    {(
+                      [
+                        { id: "best", label: `Best matches ${rankedMatches.length}` },
+                        { id: "new", label: `All new ${todayJobs.length}` },
+                        { id: "saved", label: `Saved ${savedJobs.length}` },
+                      ] as const
+                    ).map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setMatchTab(t.id)}
+                        className={`focus-ring rounded-[9px] px-3 py-1.5 text-[13px] whitespace-nowrap transition ${
+                          matchTab === t.id
+                            ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+                            : "text-[var(--muted)] hover:text-[var(--foreground)]"
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                  <Link href="/jobs" className="text-[13px] font-semibold text-[var(--foreground)] hover:underline">
+                    View all
+                  </Link>
+                </div>
+
+                {tabRows.length === 0 ? (
+                  <p className="mt-4 border-t border-[var(--line)] py-6 text-center text-[14px] text-[var(--muted)]">
+                    No jobs in this tab yet.{" "}
+                    <Link href="/jobs" className="font-semibold text-[var(--foreground)] underline">
+                      Browse all jobs
+                    </Link>
+                  </p>
+                ) : (
+                  <div className="mt-1.5">
+                    {tabRows.map((job, idx) => {
+                      const mono = getInitials(job.company).slice(0, 1) || "?";
+                      const score = job.score;
+                      const segs = score !== null ? Math.max(1, Math.min(4, Math.round(score / 25))) : 0;
+                      const fresh = isFresh(job);
+                      const skills = (job.matching.length ? job.matching : job.skill_matches).slice(0, 3);
+                      return (
+                        <div
+                          key={job.id}
+                          className={`grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 py-3 sm:grid-cols-[44px_minmax(0,1fr)_52px_auto] sm:gap-3.5 sm:py-3.5 ${
+                            idx > 0 ? "border-t border-[var(--line)]" : ""
+                          }`}
+                        >
+                          <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-[var(--mint)] font-bold text-[var(--foreground)] sm:h-11 sm:w-11">
+                            {mono}
+                          </span>
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewId(job.id)}
+                              className="focus-ring text-left font-semibold hover:underline"
+                            >
+                              <span className="text-[15px]">{job.title}</span>
+                              {fresh && (
+                                <span className="ml-1.5 inline-block rounded-full bg-[var(--mint)] px-[7px] py-[1px] text-[12px] font-bold text-[var(--gdark)]">
+                                  {postedShort(job, "New")}
+                                </span>
+                              )}
+                            </button>
+                            <p className="truncate text-[13px] text-[var(--muted)] sm:text-[14px]">
+                              {job.company}
+                              {job.location ? ` · ${job.location}` : ""}
+                              {job.salary ? ` · ${job.salary}` : ""}
+                            </p>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {skills.map((s) => (
+                                <span
+                                  key={s}
+                                  className="rounded-[6px] bg-[var(--mint)] px-2 py-0.5 text-[12px] font-semibold text-[var(--foreground)]"
+                                >
+                                  {s}
+                                </span>
+                              ))}
+                              {job.missing.slice(0, 1).map((m) => (
+                                <span
+                                  key={m}
+                                  className="rounded-[6px] border border-dashed border-[#9db5a8] px-2 py-0.5 text-[12px] font-medium text-[var(--muted)]"
+                                >
+                                  + {m}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <span className="block text-[22px] leading-none font-light tracking-[-0.03em] text-[var(--gdark)] tabular-nums sm:text-[26px]">
+                              {score ?? "—"}
+                            </span>
+                            {score !== null && (
+                              <div className="mt-1.5 flex gap-[3px]" aria-hidden="true">
+                                {[1, 2, 3, 4].map((i) => (
+                                  <span
+                                    key={i}
+                                    className={`h-1 flex-1 rounded-[3px] ${
+                                      i <= segs ? "bg-[var(--green)]" : "bg-[#e1e8e4] dark:bg-[var(--line)]"
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          <Link
+                            href={`/jobs/${job.id}`}
+                            className={`focus-ring col-span-3 justify-self-start rounded-[12px] px-4 py-[11px] text-[14px] font-bold whitespace-nowrap sm:col-span-1 sm:justify-self-auto ${
+                              idx === 0 ? "btn-press btn-press-fill" : "btn-press"
+                            }`}
+                          >
+                            {job.has_tailored_resume ? "Review & apply" : "Tailor resume"}
+                          </Link>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <p className="mt-2 border-t border-[var(--line)] pt-3 text-[13px] text-[var(--muted)]">
+                  {scamJobs.length + skippedJobs.length} hidden: {skippedJobs.length} skipped, {scamJobs.length} scams
+                  flagged
+                </p>
+              </div>
+
+              {/* 8. Skills in demand (s4) */}
+              <div className="col-span-2 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:col-span-6 sm:rounded-[22px] sm:p-5 lg:col-span-4">
+                <div className="flex items-baseline justify-between gap-2.5">
+                  <h2 className="text-[15px] font-semibold sm:text-[17px]">Skills in demand</h2>
+                  <span className="text-[13px] text-[var(--muted)]">{stats?.total_jobs ?? 0} jobs</span>
+                </div>
+
+                {demandRows.length > 0 ? (
+                  <div className="mt-2">
+                    {demandRows.map((row) => (
+                      <div
+                        key={row.skill}
+                        className="mt-[11px] grid grid-cols-[86px_minmax(0,1fr)_40px] items-center gap-2.5 text-[14px]"
+                      >
+                        <b className={`truncate font-semibold ${row.have ? "" : "text-[#8a5a00] dark:text-[#fbbf24]"}`}>
+                          {row.skill}
+                        </b>
+                        <div className="h-2 overflow-hidden rounded-[6px] bg-[#eef2ef] dark:bg-[var(--surface-2)]">
+                          <i
+                            className="block h-2 rounded-[6px]"
+                            style={{
+                              width: `${Math.min(100, Math.max(8, row.pct))}%`,
+                              background: row.have ? "var(--green)" : "#d9a441",
+                            }}
+                          />
+                        </div>
+                        <span className="text-right text-[13px] text-[var(--muted)] tabular-nums">{row.pct}%</span>
+                      </div>
+                    ))}
+                    {missingSkillNames.length > 0 && (
+                      <p className="mt-3.5 rounded-[10px] bg-[#fdf6e3] px-3 py-2.5 text-[13px] text-[#6b4e0a] dark:bg-[var(--warning-soft)] dark:text-[var(--warning)]">
+                        {missingSkillNames.join(" and ")} {missingSkillNames.length === 1 ? "is" : "are"} missing from
+                        your resume.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-4 text-[13px] text-[var(--muted)]">
+                    Run a job search to see which skills appear most across matches.
+                  </p>
+                )}
               </div>
             </div>
-          )}
-        </>
-      )}
+
+            {/* Phone quick actions footer */}
+            <div className="mt-4 flex gap-2.5 sm:hidden">
+              <button
+                type="button"
+                onClick={handleFindJobsNow}
+                disabled={startingRun}
+                className="btn-press focus-ring flex-1 rounded-[12px] px-3.5 py-2.5 text-[14px] font-bold"
+              >
+                {startingRun ? "Searching…" : "Find jobs now"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddingJob(true)}
+                className="btn-press btn-press-fill focus-ring flex-1 rounded-[12px] px-3.5 py-2.5 text-[14px] font-bold"
+              >
+                <Plus className="mr-1 inline h-4 w-4" aria-hidden="true" />
+                Add a job
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Right Panel (.aa-side: 300px on desktop, 272px on laptop, grid below on tablet/phone) */}
+      <aside className="aa-side" aria-label="Account summary and pipeline">
+        {/* Your search: what we look for, where, and when (name already lives in the top bar) */}
+        <div className="rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-4">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="min-w-0">
+              <p className="text-[13px] text-[var(--muted)]">Searching for</p>
+              <b className="mt-0.5 block truncate text-[17px] font-semibold capitalize">
+                {market?.role || config?.search.keywords?.[0] || "Set your role"}
+              </b>
+              {config?.profile.experience_years != null && (
+                <span className="text-[13px] text-[var(--muted)]">{config.profile.experience_years} years experience</span>
+              )}
+            </div>
+            <Link
+              href="/settings"
+              aria-label="Edit search preferences"
+              className="focus-ring flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px] border border-[var(--line)] text-[var(--foreground)] transition hover:bg-[var(--mint)]"
+            >
+              <Pencil className="h-[14px] w-[14px]" aria-hidden="true" />
+            </Link>
+          </div>
+          <div className="mt-3 divide-y divide-[var(--line)] border-t border-[var(--line)] text-[14px]">
+            <div className="flex items-center gap-2.5 py-2.5">
+              <MapPin className="h-4 w-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+              <span className="truncate">
+                {[
+                  ...(config?.search.locations ?? []),
+                  ...(config?.search.remote_ok ? ["Remote"] : []),
+                ]
+                  .slice(0, 3)
+                  .join(", ") || "Set cities in Settings"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2.5 pt-2.5">
+              <Clock className="h-4 w-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+              <span className="truncate">
+                {config?.schedule?.daily_run ? "Next search tomorrow, 7:00 AM" : "Daily search off"}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Mint Coins card */}
+        {coinsBalance !== null && (
+          <div className="rounded-[22px] bg-[var(--mint)] p-5">
+            <div className="flex items-baseline justify-between gap-2.5">
+              <span className="text-[13px] text-[#2f5a47] dark:text-[#a9c7b8]">Coins</span>
+              <Link
+                href="/account#buy"
+                className="text-[13px] font-semibold text-[var(--foreground)] hover:underline"
+              >
+                Top up
+              </Link>
+            </div>
+            <p className="mt-2 text-[36px] leading-none font-light tracking-[-0.04em] text-[var(--foreground)] tabular-nums">
+              {coinsBalance.toLocaleString("en-IN")}
+            </p>
+            <p className="mt-1.5 text-[13px] text-[#2f5a47] dark:text-[#a9c7b8]">
+              About {appsLeft} full {appsLeft === 1 ? "application" : "applications"} left
+            </p>
+          </div>
+        )}
+
+        {/* Pipeline gradient cards */}
+        {/* Pipeline: compact 2x2 grid in one card */}
+        <div className="rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-4">
+          <div className="flex items-baseline justify-between gap-2.5">
+            <h2 className="text-[15px] font-semibold">Pipeline</h2>
+            <Link href="/tracker" className="text-[13px] font-semibold text-[var(--foreground)] hover:underline">
+              Open tracker
+            </Link>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            {[
+              { label: "Saved", count: stats?.counts.shortlisted ?? 0, bg: "var(--panel)" },
+              { label: "Applied", count: stats?.counts.applied ?? 0, bg: "var(--mint)" },
+              { label: "Replied", count: funnel?.totals.replied ?? 0, bg: "var(--mint-mid)" },
+              { label: "Interview", count: stats?.counts.interview ?? 0, bg: "var(--warning-soft)" },
+            ].map((p) => (
+              <Link
+                key={p.label}
+                href="/tracker"
+                className="focus-ring rounded-[14px] px-3 py-2.5 text-[var(--ink)] transition hover:opacity-85"
+                style={{ background: p.bg }}
+              >
+                <b className="block text-[24px] leading-none font-light tracking-[-0.03em] tabular-nums">{p.count}</b>
+                <span className="mt-1 block text-[12px] text-[var(--muted)]">{p.label}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        {/* Resume health */}
+        <div className="rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-5">
+          <div className="flex items-baseline justify-between gap-2.5">
+            <h2 className="text-[15px] font-semibold">Resume health</h2>
+            <Link href="/score" className="text-[13px] font-semibold text-[var(--foreground)] hover:underline">
+              Improve
+            </Link>
+          </div>
+          <p className="mt-2">
+            <span className="text-[34px] font-light tracking-[-0.03em] tabular-nums">{healthScore}</span>
+            <span className="text-[13px] text-[var(--muted)]"> / 100 · {healthLabel}</span>
+          </p>
+          <p className="mt-1.5 text-[13px] text-[var(--muted)]">{healthTip}</p>
+        </div>
+
+        {/* Recent activity */}
+        {activityFeed.length > 0 && (
+          <div>
+            <p className="my-1 text-[13px] text-[var(--muted)]">Recent activity</p>
+            {activityFeed.map((a) => (
+              <div
+                key={a.text}
+                className="grid grid-cols-[8px_minmax(0,1fr)_auto] items-start gap-2.5 py-[7px] text-[13px]"
+              >
+                <i className="mt-1.5 h-2 w-2 rounded-full" style={{ background: a.dot }} aria-hidden="true" />
+                <span className="min-w-0 truncate">{a.text}</span>
+                <span className="text-[12px] text-[var(--muted)] tabular-nums">{a.ago}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </aside>
+
+      {addingJob && <AddJob onClose={() => setAddingJob(false)} />}
 
       <SafeSection name="Job details">
         <JobDrawer
@@ -260,252 +1056,5 @@ export default function DashboardPage() {
         />
       </SafeSection>
     </div>
-  );
-}
-
-function todayLabel() {
-  return new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
-}
-
-function TileLink({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <Link href={href} className="focus-ring block bg-surface p-4 transition-colors hover:bg-surface-2/60 sm:p-5">
-      {children}
-    </Link>
-  );
-}
-
-function ListHeader({ title, count, link }: { title: string; count?: number; link?: { href: string; label: string } }) {
-  return (
-    <div className="mb-3 flex items-center justify-between gap-3">
-      <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
-        {title}
-        {!!count && (
-          <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-semibold text-muted tabular-nums">{count}</span>
-        )}
-      </h2>
-      {link && (
-        <Link href={link.href} className="inline-flex items-center gap-1 text-[13px] font-medium text-muted transition hover:text-foreground">
-          {link.label} <ArrowRight className="h-3.5 w-3.5" />
-        </Link>
-      )}
-    </div>
-  );
-}
-
-function EmptyLine({ children }: { children: ReactNode }) {
-  return <p className="card border-dashed px-5 py-6 text-center text-sm text-muted shadow-none">{children}</p>;
-}
-
-function RowsSkeleton({ rows }: { rows: number }) {
-  return (
-    <div className="card divide-y divide-border overflow-hidden" aria-busy="true" aria-label="Loading">
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex items-center gap-3 px-5 py-4">
-          <Skeleton className="h-10 w-10 shrink-0 !rounded-xl" />
-          <div className="flex-1 space-y-2">
-            <Skeleton className="h-4 w-1/2" />
-            <Skeleton className="h-3 w-1/3" />
-          </div>
-          <Skeleton className="hidden h-10 w-10 !rounded-full sm:block" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function DashboardSkeleton() {
-  return (
-    <div className="space-y-6" aria-busy="true" aria-label="Loading">
-      <Skeleton className="h-[76px] !rounded-2xl" />
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-border bg-border lg:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="space-y-3 bg-surface p-5">
-            <Skeleton className="h-3 w-20" />
-            <Skeleton className="h-7 w-12" />
-            <Skeleton className="h-3 w-28" />
-          </div>
-        ))}
-      </div>
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <RowsSkeleton rows={4} />
-        <Skeleton className="h-56 !rounded-2xl" />
-      </div>
-    </div>
-  );
-}
-
-/* What to do next, in order of payoff: the best match without a tailored resume, today's jobs without a score,
-   follow-ups due, a ready application not sent yet. At most four, each one click away. */
-function NextSteps({
-  today,
-  matches,
-  minScore,
-  followUps,
-  rates,
-}: {
-  today: Job[];
-  matches: Job[];
-  minScore: number;
-  followUps: number;
-  rates: Record<string, number> | null;
-}) {
-  const coins = (kind: string, each = false) =>
-    rates && rates[kind] ? ` · ${rates[kind]} coin${rates[kind] === 1 ? "" : "s"}${each ? " each" : ""}` : "";
-  const steps: { text: ReactNode; href: string; meta: string }[] = [];
-  const best = matches.find((j) => j.score !== null && j.score >= minScore && !j.has_tailored_resume);
-  if (best)
-    steps.push({
-      text: (
-        <>
-          Tailor your resume for <b>{best.title}</b> at {best.company} ({best.score} match)
-        </>
-      ),
-      href: `/jobs/${best.id}?tab=resume`,
-      meta: `Best match${coins("resume")}`,
-    });
-  const unscored = today.filter((j) => j.score === null);
-  if (unscored.length)
-    steps.push({
-      text: (
-        <>
-          Get AI scores for <b>{unscored.length}</b> new {unscored.length === 1 ? "job" : "jobs"} from today
-        </>
-      ),
-      href: `/jobs/${unscored[0].id}`,
-      meta: `Know which to apply to${coins("score", true)}`,
-    });
-  if (followUps)
-    steps.push({
-      text: (
-        <>
-          Send <b>{followUps}</b> follow-up{followUps > 1 ? "s" : ""}: no reply for a week
-        </>
-      ),
-      href: "/tracker",
-      meta: "Messages are written. Free",
-    });
-  const ready = matches.find((j) => j.has_tailored_resume && j.status !== "applied");
-  if (ready && ready.id !== best?.id)
-    steps.push({
-      text: (
-        <>
-          Apply to <b>{ready.title}</b> at {ready.company}: your resume is ready
-        </>
-      ),
-      href: `/jobs/${ready.id}`,
-      meta: "Then mark it Applied",
-    });
-
-  return (
-    <section className="card overflow-hidden">
-      <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-        <h2 className="text-[15px] font-semibold tracking-tight">Next steps</h2>
-        {steps.length > 0 && <span className="text-xs font-medium text-muted tabular-nums">{Math.min(4, steps.length)} to do</span>}
-      </div>
-      {steps.length === 0 ? (
-        <div className="flex flex-col items-center px-5 py-8 text-center">
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-success-soft text-success">
-            <Check className="h-5 w-5" />
-          </span>
-          <p className="mt-3 text-sm font-semibold">You&apos;re all caught up</p>
-          <p className="mt-1 text-[13px] text-muted">New jobs arrive every morning.</p>
-        </div>
-      ) : (
-        <ol className="divide-y divide-border">
-          {steps.slice(0, 4).map((st, i) => (
-            <li key={i}>
-              <Link href={st.href} className="group flex items-start gap-3 px-5 py-3.5 transition-colors hover:bg-surface-2/60">
-                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-2 text-[11px] font-semibold text-muted tabular-nums group-hover:bg-foreground group-hover:text-background">
-                  {i + 1}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[13.5px] leading-snug">{st.text}</span>
-                  <span className="mt-1 block text-xs text-muted">{st.meta}</span>
-                </span>
-                <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-muted/60 transition group-hover:translate-x-0.5 group-hover:text-foreground" />
-              </Link>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
-  );
-}
-
-/* This week's applications against the user's weekly goal (changeable here). */
-function WeekTile({ applied, goal, onGoal }: { applied: number; goal: number; onGoal: (n: number) => Promise<void> }) {
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState(String(goal));
-  const [saving, setSaving] = useState(false);
-  const pct = Math.min(100, Math.round((applied / goal) * 100));
-  async function save() {
-    const n = Math.round(Number(value));
-    if (!(n >= 1 && n <= 100)) return;
-    setSaving(true);
-    try {
-      await onGoal(n);
-      setEditing(false);
-    } finally {
-      setSaving(false);
-    }
-  }
-  if (editing)
-    return (
-      <div>
-        <p className="text-[13px] font-medium text-muted">Weekly goal</p>
-        <div className="mt-2 flex items-center gap-2">
-          <input
-            type="number"
-            min={1}
-            max={100}
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            onKeyDown={(e) => (e.key === "Enter" ? save() : e.key === "Escape" && setEditing(false))}
-            className="focus-ring h-9 w-16 rounded-lg border border-border bg-background px-2.5 text-sm tabular-nums"
-            aria-label="Applications a week"
-            autoFocus
-          />
-          <span className="text-xs text-muted">a week</span>
-        </div>
-        <div className="mt-2 flex gap-3 text-xs font-medium">
-          <button type="button" onClick={save} disabled={saving} className="text-foreground underline">
-            {saving ? "Saving..." : "Save"}
-          </button>
-          <button type="button" onClick={() => setEditing(false)} className="text-muted hover:text-foreground">
-            Cancel
-          </button>
-        </div>
-      </div>
-    );
-  return (
-    <StatTile
-      label="Applied this week"
-      icon={
-        <button
-          type="button"
-          onClick={() => (setValue(String(goal)), setEditing(true))}
-          className="focus-ring -m-1 rounded p-1 text-muted/70 hover:text-foreground"
-          title="Change weekly goal"
-          aria-label="Change weekly goal"
-        >
-          <Target className="h-4 w-4" />
-        </button>
-      }
-      value={
-        <>
-          {applied}
-          <span className="text-base font-medium text-muted"> / {goal}</span>
-        </>
-      }
-    >
-      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-2">
-        <div
-          className={`h-full rounded-full transition-all ${applied >= goal ? "bg-success" : "bg-foreground"}`}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-      <p className="mt-2 text-xs text-muted">{applied >= goal ? "Goal reached" : `${goal - applied} more to reach your goal`}</p>
-    </StatTile>
   );
 }

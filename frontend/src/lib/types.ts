@@ -517,6 +517,10 @@ export interface AdminOverview {
   disabled_users: number;
   active_today: number;
   new_users_today: number;
+  /** Optional until the backend with these counts is deployed. */
+  new_users_week?: number;
+  active_week?: number;
+  paying_users?: number;
   searches_today: number;
   ai_scores_today: number;
   ai_docs_today: number;
