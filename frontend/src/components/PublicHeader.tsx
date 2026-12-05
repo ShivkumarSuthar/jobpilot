@@ -256,7 +256,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
 
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--line)]/80 bg-[var(--background)]/92 backdrop-blur-md supports-[backdrop-filter]:bg-[var(--background)]/85">
-      <div className={`mx-auto flex min-h-[78px] items-center justify-between gap-6 py-4 ${containerCls}`}>
+      <div className={`mx-auto flex min-h-[60px] items-center justify-between gap-3 py-2.5 sm:min-h-[72px] sm:gap-6 sm:py-3.5 lg:min-h-[78px] lg:py-4 ${containerCls}`}>
         <Link
           href="/"
           onClick={handleLogoClick}
@@ -387,34 +387,47 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
           </div>
           <button
             type="button"
-            onClick={() => setMenuOpen((v) => !v)}
+            onClick={() => setMenuOpen(true)}
             aria-expanded={menuOpen}
-            aria-label={menuOpen ? "Close menu" : "Open menu"}
-            className="focus-ring inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-foreground lg:hidden"
+            aria-controls="public-drawer"
+            aria-label="Open menu"
+            className="focus-ring inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-[12px] text-[var(--foreground)] transition hover:bg-[var(--mint)]/60 lg:hidden"
           >
-            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            <Menu className="h-[22px] w-[22px]" />
           </button>
         </div>
       </div>
 
-      {menuOpen && (
-        <Portal>
+      <Portal>
+        <div className={`fixed inset-0 z-50 lg:hidden ${menuOpen ? "" : "pointer-events-none"}`} aria-hidden={!menuOpen}>
           <div
-            className="fixed inset-x-0 top-16 bottom-0 z-50 lg:hidden"
+            className={`absolute inset-0 bg-black/45 transition-opacity duration-300 ${menuOpen ? "opacity-100" : "opacity-0"}`}
+            onClick={() => setMenuOpen(false)}
+            aria-hidden
+          />
+          {/* Slides in from the right; width fits every phone (320px up) and tablets */}
+          <div
+            id="public-drawer"
             role="dialog"
             aria-modal="true"
-            aria-label="Mobile navigation"
+            aria-label="Menu"
+            inert={!menuOpen}
+            className={`absolute top-0 right-0 flex h-[100dvh] w-[min(86vw,380px)] flex-col bg-[var(--background)] shadow-2xl transition-transform duration-300 ease-out ${
+              menuOpen ? "translate-x-0" : "translate-x-full"
+            }`}
           >
-            {/* Backdrop below header */}
-            <div
-              className="fixed inset-x-0 top-16 bottom-0 bg-black/55 backdrop-blur-[2px] transition-opacity"
-              onClick={() => setMenuOpen(false)}
-              aria-hidden
-            />
-
-            {/* Compact full-width dropdown sheet (no empty bottom void) */}
-            <div className="relative max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-border bg-background shadow-2xl">
-              <nav aria-label="Mobile navigation" className="mx-auto max-w-2xl px-5 py-4">
+            <div className="flex min-h-[60px] shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] px-4 pt-[env(safe-area-inset-top)] sm:min-h-[72px] sm:px-5">
+              <BrandLockup brandName={brandName} variant="light" iconSize={30} textClassName="text-[18px] tracking-[-0.02em]" gapClassName="gap-2" />
+              <button
+                type="button"
+                onClick={() => setMenuOpen(false)}
+                aria-label="Close menu"
+                className="focus-ring inline-flex h-11 w-11 items-center justify-center rounded-[12px] text-[var(--foreground)] hover:bg-[var(--mint)]/60"
+              >
+                <X className="h-[22px] w-[22px]" />
+              </button>
+            </div>
+            <nav aria-label="Mobile navigation" className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4">
                 <div className="space-y-0.5">
                   {mainLinks.map((item) => {
                     const activeMain = isItemActive(pathname, item) || (item.href === "/" && current === "home");
@@ -426,7 +439,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
                         rel={item.newTab ? "noopener noreferrer" : undefined}
                         aria-current={activeMain ? "page" : undefined}
                         onClick={() => setMenuOpen(false)}
-                        className={`focus-ring flex items-center rounded-lg px-3 py-2 text-[15px] transition ${
+                        className={`focus-ring flex items-center min-h-[46px] rounded-[12px] px-3 py-2.5 text-[16px] transition ${
                           activeMain
                             ? "bg-surface-2/80 font-semibold text-foreground"
                             : "font-medium text-muted hover:bg-surface-2/50 hover:text-foreground"
@@ -535,7 +548,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
                 </div>
 
                 {/* Theme & Account CTA directly below links */}
-                <div className="mt-4 space-y-3 border-t border-border/70 pt-4">
+                <div className="mt-auto space-y-3 border-t border-border/70 pt-4">
                   <div className="flex items-center justify-between px-1">
                     <span className="text-xs font-medium text-muted">Appearance</span>
                     <ThemeToggleButton variant="pill" />
@@ -544,24 +557,23 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
                     <Link
                       href="/login"
                       onClick={() => setMenuOpen(false)}
-                      className="focus-ring inline-flex min-h-[42px] items-center justify-center rounded-[12px] border-[1.5px] border-[var(--line)] bg-surface text-sm font-semibold text-foreground transition hover:bg-surface-2"
+                      className="focus-ring inline-flex min-h-[48px] items-center justify-center rounded-[12px] border-[1.5px] border-[var(--line)] bg-surface text-sm font-semibold text-foreground transition hover:bg-surface-2"
                     >
                       Log in
                     </Link>
                     <Link
                       href="/signup"
                       onClick={() => setMenuOpen(false)}
-                      className="focus-ring inline-flex min-h-[42px] items-center justify-center rounded-[12px] bg-[var(--green)] text-sm font-semibold text-white transition hover:bg-[var(--gdark)]"
+                      className="focus-ring inline-flex min-h-[48px] items-center justify-center rounded-[12px] bg-[var(--green)] text-sm font-semibold text-white transition hover:bg-[var(--gdark)]"
                     >
                       Start free
                     </Link>
                   </div>
                 </div>
-              </nav>
-            </div>
+            </nav>
           </div>
-        </Portal>
-      )}
+        </div>
+      </Portal>
     </header>
   );
 }
