@@ -1396,12 +1396,11 @@ html {
 }
 
 .aa-side {
-  background: var(--panel);
-  padding: 24px 20px;
+  background: transparent;
+  padding: 24px 24px 32px 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  border-inline-start: 1px solid var(--line);
 }
 
 /* Desktop 2-col Dashboard: keep .aa-banners in center column so .aa-side touches top edge */
@@ -1457,7 +1456,7 @@ html {
   }
 
   .aa-side {
-    padding: 22px 16px;
+    padding: 22px 16px 28px 0;
   }
 }
 
@@ -1468,7 +1467,8 @@ html {
 
   .aa-side {
     border-inline-start: 0;
-    border-block-start: 1px solid var(--line);
+    border-block-start: 0;
+    padding: 0 24px 32px;
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   }
@@ -1528,6 +1528,10 @@ html {
     padding: 20px;
   }
 
+  .aa-side {
+    padding: 0 20px 24px;
+  }
+
   .aa-page:has(> .aa-dash-grid) > .aa-banners:not(:empty) {
     padding: 16px 20px 0;
   }
@@ -1555,6 +1559,10 @@ html {
   .aa-page,
   .aa-dash-main {
     padding: 20px 16px 24px;
+  }
+
+  .aa-side {
+    padding: 0 16px 24px;
   }
 
   .aa-page:has(> .aa-dash-grid) > .aa-banners:not(:empty) {

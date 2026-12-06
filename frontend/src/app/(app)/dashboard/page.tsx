@@ -917,7 +917,7 @@ export default function DashboardPage() {
       {/* Right Panel (.aa-side: 300px on desktop, 272px on laptop, grid below on tablet/phone) */}
       <aside className="aa-side" aria-label="Account summary and pipeline">
         {/* Your search: what we look for, where, and when (name already lives in the top bar) */}
-        <div className="rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-4">
+        <div className="card-hover rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-4">
           <div className="flex items-start justify-between gap-2.5">
             <div className="min-w-0">
               <p className="text-[13px] text-[var(--muted)]">Searching for</p>
@@ -959,7 +959,7 @@ export default function DashboardPage() {
 
         {/* Mint Coins card */}
         {coinsBalance !== null && (
-          <div className="rounded-[22px] bg-[var(--mint)] p-5">
+          <div className="card-hover rounded-[22px] border border-[var(--line)] bg-[var(--mint)] p-5">
             <div className="flex items-baseline justify-between gap-2.5">
               <span className="text-[13px] text-[#2f5a47] dark:text-[#a9c7b8]">Coins</span>
               <Link
@@ -995,7 +995,7 @@ export default function DashboardPage() {
             <Link
               key={p.label}
               href="/tracker"
-              className="focus-ring flex items-center justify-between rounded-[16px] px-4 py-2 text-[15px] text-[var(--foreground)] transition hover:opacity-85"
+              className="focus-ring card-hover flex items-center justify-between rounded-[16px] border border-[var(--line)] px-4 py-2 text-[15px] text-[var(--foreground)] transition hover:opacity-90"
               style={{ background: `linear-gradient(110deg, var(--surface), ${p.bg})` }}
             >
               <span>{p.label}</span>
@@ -1005,7 +1005,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Resume health */}
-        <div className="rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-5">
+        <div className="card-hover rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-5">
           <div className="flex items-baseline justify-between gap-2.5">
             <h2 className="text-[15px] font-semibold">Resume health</h2>
             <Link href="/score" className="text-[13px] font-semibold text-[var(--foreground)] hover:underline">
