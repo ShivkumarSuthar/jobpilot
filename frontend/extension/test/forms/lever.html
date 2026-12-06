@@ -1,0 +1,15 @@
+<!doctype html><html><body>
+<!-- Lever style: the question text sits next to the field, no <label for> -->
+<form class="application-form"><ul>
+  <li class="application-question"><div class="application-label">Full name ✱</div><div class="application-field"><input name="name" type="text" data-expect="Asha Verma"></div></li>
+  <li class="application-question"><div class="application-label">Email ✱</div><div class="application-field"><input name="email" type="email" data-expect="asha@example.com"></div></li>
+  <li class="application-question"><div class="application-label">Phone</div><div class="application-field"><input name="phone" type="text" data-expect="+91 98765 43210"></div></li>
+  <li class="application-question"><div class="application-label">Current company</div><div class="application-field"><input name="org" type="text" data-expect="Acme"></div></li>
+  <li class="application-question"><div class="application-label">LinkedIn URL</div><div class="application-field"><input name="urls[LinkedIn]" type="text" data-expect="https://linkedin.com/in/asha"></div></li>
+  <li class="application-question"><div class="application-label">GitHub URL</div><div class="application-field"><input name="urls[GitHub]" type="text" data-expect="https://github.com/asha"></div></li>
+  <li class="application-question"><div class="application-label">Preferred location</div><div class="application-field"><input name="cards[a][field0]" type="text" data-expect=""></div></li>
+  <li class="application-question"><div class="application-label">Do you have mobile development experience?</div><div class="application-field"><input name="cards[a][field1]" type="text" data-expect=""></div></li>
+  <li class="application-question" data-name="night shifts" data-expect="No"><div class="application-label">Are you comfortable with night shifts?</div>
+    <div class="application-field"><label><input type="radio" name="cards[a][field2]" value="Yes">Yes</label><label><input type="radio" name="cards[a][field2]" value="No">No</label></div></li>
+  <li class="application-question"><div class="application-label">Current location</div><div class="application-field"><input name="location" type="text" data-expect="Pune"></div></li>
+</ul></form></body></html>

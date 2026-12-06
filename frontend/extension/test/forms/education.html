@@ -1,0 +1,14 @@
+<!doctype html><html><body>
+<!-- Graduation month and dates, in the formats forms use -->
+<form>
+  <div><label for="fn">First name</label><input id="fn" type="text" data-expect="Asha"></div>
+  <div><label for="em">Email</label><input id="em" type="email" data-expect="asha@example.com"></div>
+  <h3>Education</h3><!-- a heading with no "Add" button: these stay normal profile fields -->
+  <div><label for="gm">Graduation month</label>
+    <select id="gm" data-expect="Jun"><option value="">Select</option><option>Jan</option><option>Feb</option><option>Mar</option><option>Apr</option><option>May</option><option>Jun</option><option>Jul</option><option>Aug</option><option>Sep</option><option>Oct</option><option>Nov</option><option>Dec</option></select></div>
+  <div><label for="gd">Graduation date</label><input id="gd" type="month" data-expect="2020-06"></div>
+  <div><label for="dp">Date of passing</label><input id="dp" type="text" placeholder="MM/YYYY" data-expect="06/2020"></div>
+  <div><label for="gy">Year of graduation</label><input id="gy" type="text" placeholder="YYYY" data-expect="2020"></div>
+  <div><label for="dc">Degree completion date</label><input id="dc" type="date" data-expect="2020-06-01"></div>
+  <div><label for="sd">Job start date (previous company)</label><input id="sd" type="date" data-expect=""></div>
+</form></body></html>

@@ -1,19 +1,22 @@
 "use client";
 
+import { ShareTag } from "@/components/ShareTag";
 import {
   Bookmark,
   Briefcase,
   CheckCircle2,
   Inbox,
+  Loader2,
   LayoutGrid,
   List,
+  RefreshCw,
   Search,
   SlidersHorizontal,
   X,
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AddJob } from "@/components/AddJob";
 import { JobCard, JobList } from "@/components/JobCard";
 import { JobDrawer } from "@/components/JobDrawer";
@@ -21,6 +24,7 @@ import { SafeSection } from "@/components/SafeSection";
 import { useToast } from "@/components/Toast";
 import { EmptyState, ErrorBox, JobCardSkeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { useFindJobs } from "@/lib/useFindJobs";
 import { isFresh, isNewToday, postedHoursAgo, postedShort } from "@/lib/freshness";
 import type { Job, JobStatus } from "@/lib/types";
 import { InfiniteSentinel } from "@/components/InfiniteSentinel";
@@ -116,7 +120,7 @@ export default function JobsPage() {
     if (q.get("today")) setOnlyToday(true);
   }, []);
 
-  useEffect(() => {
+  const loadJobs = useCallback(() => {
     api
       .jobs()
       .then(setAll)
@@ -125,6 +129,9 @@ export default function JobsPage() {
         setAll([]);
       });
   }, []);
+  useEffect(() => loadJobs(), [loadJobs]);
+  // Searching from this page too (before, the only button was on Today); the list reloads when the search ends.
+  const findJobs = useFindJobs(loadJobs);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: all?.length ?? 0 };
@@ -244,6 +251,15 @@ export default function JobsPage() {
             <Inbox className="h-4 w-4" aria-hidden="true" />
             Import alerts
           </Link>
+          <button
+            type="button"
+            onClick={() => void findJobs.start()}
+            disabled={findJobs.running}
+            className="btn-press focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-[12px] px-3.5 py-[11px] text-[14px] font-bold whitespace-nowrap disabled:opacity-70"
+          >
+            {findJobs.running ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
+            {findJobs.running ? "Searching…" : "Find jobs now"}
+          </button>
           <button
             type="button"
             onClick={() => setAdding(true)}
@@ -474,9 +490,25 @@ export default function JobsPage() {
           </div>
         ) : visible.length === 0 ? (
           <div className="mt-4">
-            <EmptyState icon={<Briefcase className="h-6 w-6" />} title="No jobs match these filters">
+            <EmptyState
+              icon={<Briefcase className="h-6 w-6" />}
+              title={all.length === 0 ? (findJobs.running ? "Searching job boards…" : "No jobs yet") : "No jobs match these filters"}
+              action={
+                all.length === 0 && !findJobs.running ? (
+                  <button
+                    type="button"
+                    onClick={() => void findJobs.start()}
+                    className="btn-press btn-press-fill focus-ring rounded-[12px] px-4 py-[11px] text-[14px] font-bold"
+                  >
+                    Find jobs now
+                  </button>
+                ) : undefined
+              }
+            >
               {all.length === 0
-                ? "Run a job search from Today or add a job link directly."
+                ? findJobs.running
+                  ? "New jobs for your roles will show here in a minute or two."
+                  : "Search job boards for your roles (free), or add a job link directly."
                 : "Try clearing a filter or lowering the minimum score."}
             </EmptyState>
           </div>
@@ -574,6 +606,7 @@ export default function JobsPage() {
                               {j.company}
                               <span className="lg:hidden">{j.location ? ` · ${j.location}` : ""}</span>
                             </div>
+                            <ShareTag job={j} className="mt-1" />
                           </div>
                         </div>
                       </td>

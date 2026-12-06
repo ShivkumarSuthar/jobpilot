@@ -1,0 +1,16 @@
+<!doctype html><html><body>
+<!-- Workday after it read the uploaded resume: a block exists already. No new block; only its empty fields are filled,
+     and what the site put in stays. -->
+<div data-automation-id="applyFlowPage">
+  <span data-expect-count="[id$='--jobTitle']=1"></span>
+  <div data-automation-id="workExperienceSection">
+    <h3>Work Experience</h3>
+    <div>
+      <label for="workExperience-7--jobTitle">Job Title</label><input id="workExperience-7--jobTitle" value="Sr. Frontend Dev" data-expect="Sr. Frontend Dev">
+      <label for="workExperience-7--companyName">Company</label><input id="workExperience-7--companyName" data-expect="Acme">
+      <label for="workExperience-7--roleDescription">Role Description</label><textarea id="workExperience-7--roleDescription" data-expect="Built React apps Led the move to Next.js"></textarea>
+    </div>
+    <button type="button">Add Another</button>
+  </div>
+  <div><label for="em">Email Address</label><input id="em" type="email" data-expect="asha@example.com"></div>
+</div></body></html>

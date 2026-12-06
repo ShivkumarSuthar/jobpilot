@@ -21,6 +21,7 @@ const DIST_ZIP = path.join(DIST_DIR, "applyalter-extension.zip");
 const PROD_BASE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://applyalter.in";
 
 const SKIP_FILES = new Set(["README.md", ".DS_Store", "Thumbs.db"]);
+const SKIP_DIRS = new Set(["test"]); // autofill tests and their sample forms stay out of the store package
 
 // Minimal ZIP writer using standard Node Buffer and CRC32 (zero external dependencies)
 const CRC_TABLE = (() => {
@@ -103,7 +104,7 @@ function collectFiles(dir, prefix = "") {
     const full = path.join(dir, entry.name);
 
     if (entry.isDirectory()) {
-      result.push(...collectFiles(full, rel));
+      if (!SKIP_DIRS.has(entry.name)) result.push(...collectFiles(full, rel));
     } else if (!SKIP_FILES.has(entry.name) && !entry.name.startsWith(".")) {
       let data = fs.readFileSync(full);
 

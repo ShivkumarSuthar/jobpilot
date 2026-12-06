@@ -4,7 +4,7 @@
    resume; for each one the resume doesn't show, the user ticks what they have done (where, how well, what they
    built). Answers go to the skill bank, so the next job doesn't ask again, and the tailor uses them. */
 
-import { AlertCircle, ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, Check, Copy, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -13,7 +13,7 @@ import { Button, ErrorBox, Skeleton } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { confirmCoinAction } from "@/lib/coinConfirm";
 import { runTask } from "@/lib/tasks";
-import type { Job, JdRequirement, JdRequirementsView, SkillLevel, SkillSource } from "@/lib/types";
+import type { Job, JdRequirement, JdRequirementsView, ResumeVersionMatch, SkillLevel, SkillSource } from "@/lib/types";
 
 type Draft = { has: boolean | null; source: SkillSource; place: string; level: SkillLevel; detail: string };
 
@@ -208,6 +208,8 @@ export default function TailorPage({ params }: { params: Promise<{ id: string }>
 
       <ErrorBox message={error} />
 
+      {job && !job.tailored_resume && <ReuseCard jobId={jobId} job={job} />}
+
       {ready === null ? (
         <Skeleton className="h-80 !rounded-[22px]" />
       ) : ready === false || !view ? (
@@ -383,6 +385,74 @@ export default function TailorPage({ params }: { params: Promise<{ id: string }>
         </div>
       )}
     </div>
+  );
+}
+
+/** An earlier tailored resume that fits this job too: reuse it as is (free) or adapt it (1 small AI pass). */
+function ReuseCard({ jobId, job }: { jobId: number; job: Job }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [best, setBest] = useState<ResumeVersionMatch | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.similarResumes(jobId).then((r) => setBest(r.items[0] ?? null)).catch(() => {});
+  }, [jobId]);
+
+  if (!best) return null;
+  const from = `${best.title}${best.company ? ` · ${best.company}` : ""}`;
+  const same = best.tier === "same";
+
+  async function useAsIs() {
+    setBusy(true);
+    try {
+      await api.reuseResume(jobId, best!.job_id, false);
+      toast(`Resume from ${best!.title} added to this job. 0 coins.`);
+      router.push(`/jobs/${jobId}?tab=resume`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not reuse that resume", "error");
+      setBusy(false);
+    }
+  }
+
+  async function adapt() {
+    const ok = await confirmCoinAction({ kinds: ["resume_update"], action: "resume update from an earlier version" });
+    if (!ok) return;
+    runTask(`job:${jobId}:resume`, () => api.reuseResume(jobId, best!.job_id, true), {
+      label: "resume update",
+      doneMessage: `Your resume for ${job.title} at ${job.company} is ready`,
+      href: `/jobs/${jobId}?tab=resume`,
+    }).catch(() => {});
+    router.push(`/jobs/${jobId}?tab=resume`);
+  }
+
+  return (
+    <section className="rounded-[20px] bg-[var(--mint)] p-4 sm:rounded-[22px] sm:p-5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-[16px] font-semibold text-[var(--deep)] dark:text-[var(--ink)]">
+            {same ? "You already have a resume for a job like this" : "You have a resume for a similar job"}
+          </h2>
+          <p className="mt-1 text-[14px] text-[var(--deep)]/80 dark:text-[var(--ink)]/80">
+            <b className="font-semibold">{from}</b> · {best.match}% alike.{" "}
+            {same
+              ? "Use it as is for free, or let AI adjust it to this job's words."
+              : "Let AI adjust it to this job instead of starting over. Cheaper than a fresh tailor."}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {same && (
+            <Button variant="secondary" onClick={useAsIs} loading={busy}>
+              <Copy className="h-3.5 w-3.5" /> Use as is · free
+            </Button>
+          )}
+          <Button variant={same ? "secondary" : "primary"} onClick={adapt} disabled={busy}>
+            <Sparkles className="h-3.5 w-3.5" /> Update it for this job
+          </Button>
+        </div>
+      </div>
+      <p className="mt-2 text-[12.5px] text-[var(--deep)]/70 dark:text-[var(--ink)]/70">Or tailor a fresh one below.</p>
+    </section>
   );
 }
 

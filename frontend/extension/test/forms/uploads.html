@@ -1,0 +1,12 @@
+<!doctype html><html><body>
+<!-- Hidden file boxes behind "Attach" buttons (new Greenhouse, Ashby): the resume goes in the resume box only -->
+<form>
+  <div><label for="fn">First Name *</label><input id="fn" type="text" data-expect="Asha"></div>
+  <div><label for="em">Email *</label><input id="em" type="email" data-expect="asha@example.com"></div>
+  <div class="file-upload" data-qa="photo-upload">Profile photo <button type="button">Attach</button>
+    <input type="file" accept="image/*" hidden data-name="photo" data-expect=""></div>
+  <div class="file-upload" data-qa="resume-upload">Resume/CV * <button type="button">Attach</button><button type="button">Dropbox</button>
+    <input type="file" hidden data-name="resume" data-expect="Asha_Verma_Resume.pdf"></div>
+  <div class="file-upload" data-qa="cover_letter-upload">Cover Letter <button type="button">Attach</button>
+    <input type="file" hidden data-name="cover letter" data-expect=""></div>
+</form></body></html>

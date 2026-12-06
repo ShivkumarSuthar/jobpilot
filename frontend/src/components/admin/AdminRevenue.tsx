@@ -553,7 +553,7 @@ export function PaymentsCard() {
                 className={`rounded-full px-3 py-1 text-[13px] font-semibold transition ${
                   status === s.id
                     ? "bg-[#12372a] text-white"
-                    : "bg-[var(--surface)] text-[var(--deep)] shadow-[inset_0_0_0_1.5px_var(--line)] hover:bg-[var(--mint)]"
+                    : "bg-[var(--surface)] text-[var(--ink)] shadow-[inset_0_0_0_1.5px_var(--line)] hover:bg-[var(--mint)]"
                 }`}
               >
                 {s.label}

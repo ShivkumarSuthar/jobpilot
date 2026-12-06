@@ -47,12 +47,23 @@ FIELDS: dict[str, tuple[str, str, int]] = {
     "degree": ("Highest degree", "text", 100),
     "college": ("College / university", "text", 150),
     "graduation_year": ("Graduation year", "number", 4),
+    "graduation_month": ("Graduation month", "number", 2),
+    # yes / no questions most forms ask: answered once here, filled on every form
+    "work_authorized": ("Authorized to work in India", "choice", 3),
+    "needs_sponsorship": ("Need visa sponsorship", "choice", 3),
+    "office_ok": ("OK to work from office / hybrid", "choice", 3),
+    "shifts_ok": ("OK with night / rotational shifts", "choice", 3),
+    "has_laptop": ("Have your own laptop", "choice", 3),
+    "bond_ok": ("OK with a service bond", "choice", 3),
 }
-CHOICES = {"relocate": ("", "yes", "no")}
+CHOICES = {k: ("", "yes", "no") for k, (_, kind, _) in FIELDS.items() if kind == "choice"}
+# Years per skill ("How many years of React experience?"), kept next to FIELDS as [{skill, years}].
+SKILL_YEARS_MAX, SKILL_NAME_MAX = 30, 40
 # What most application forms ask for: the panel nudges the user to fill these first.
 ESSENTIAL = ("first_name", "last_name", "email", "phone", "city", "experience_years", "notice_period_days")
 NUMBER_RANGES = {"experience_years": (0, 60), "notice_period_days": (0, 365), "current_ctc_lpa": (0, 1000),
-                 "expected_ctc_lpa": (0, 1000), "graduation_year": (1950, 2100)}
+                 "expected_ctc_lpa": (0, 1000), "graduation_year": (1950, 2100),
+                 "graduation_month": (1, 12)}
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_RE = re.compile(r"(?<![\w+])(\+?\d[\d\s().-]{8,16}\d)(?!\w)")
@@ -102,6 +113,32 @@ def clean(data: dict) -> dict:
         if kind == "choice" and value not in CHOICES[key]:
             raise ApplyError(f"{label}: choose yes or no.")
         out[key] = value
+    out["skill_years"] = _clean_skill_years(data.get("skill_years"))
+    return out
+
+
+def _clean_skill_years(raw) -> list[dict]:
+    out, seen = [], set()
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        skill = re.sub(r"\s+", " ", str(item.get("skill") or "")).strip()
+        if not skill:
+            continue
+        if len(skill) > SKILL_NAME_MAX:
+            raise ApplyError(f"Skill name \"{skill[:20]}...\" is too long.")
+        try:
+            years = float(str(item.get("years")).strip())
+        except ValueError:
+            raise ApplyError(f"Years for {skill} must be a number.") from None
+        if not 0 <= years <= 40:
+            raise ApplyError(f"Years for {skill} must be between 0 and 40.")
+        if skill.lower() in seen:
+            continue
+        seen.add(skill.lower())
+        out.append({"skill": skill, "years": int(years) if years == int(years) else round(years, 1)})
+    if len(out) > SKILL_YEARS_MAX:
+        raise ApplyError(f"Keep it to {SKILL_YEARS_MAX} skills.")
     return out
 
 
@@ -113,7 +150,9 @@ def get(conn, user_id: int) -> dict:
             saved = json.loads(row["data"]) or {}
         except ValueError:
             saved = {}
-    return {k: saved.get(k, "") for k in FIELDS}
+    out = {k: saved.get(k, "") for k in FIELDS}
+    out["skill_years"] = saved.get("skill_years") if isinstance(saved.get("skill_years"), list) else []
+    return out
 
 
 def save(conn, user_id: int, data: dict) -> dict:
@@ -129,9 +168,9 @@ def missing(profile: dict) -> list[str]:
     return [k for k in ESSENTIAL if profile.get(k) in ("", None)]
 
 
-def suggest(name: str, email: str, cfg: dict, resume: str) -> dict:
+def suggest(name: str, email: str, cfg: dict, resume: str, structured: dict | None = None) -> dict:
     """Starting values from what ApplyAlter already knows. Only fills; the user confirms before it's saved."""
-    out = {k: "" for k in FIELDS}
+    out: dict = {k: "" for k in FIELDS}
     parts = (name or "").strip().split()
     if parts:
         out["first_name"] = parts[0]
@@ -155,6 +194,140 @@ def suggest(name: str, email: str, cfg: dict, resume: str) -> dict:
     if cities:
         out["city"] = cities[0]
     out["country"] = "India"
+    skills = list(((cfg or {}).get("search") or {}).get("skills") or [])
+    if isinstance(structured, dict):
+        for g in structured.get("skills") or []:
+            if isinstance(g, dict):
+                skills += [str(x) for x in g.get("items") or []]
+    out["skill_years"] = skill_years_from_resume(structured, skills, out["experience_years"])
+    return out
+
+
+# ------------------------------------------------------------------ work history and education for repeat sections
+def _year_month(s: str) -> tuple[int | None, int | None]:
+    """(year, month) of a resume date; month None when only the year is written."""
+    s = (s or "").strip().lower()
+    y = re.search(r"(19|20)\d{2}", s)
+    if not y:
+        return None, None
+    m = re.search(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", s)
+    if m:
+        return int(y.group(0)), _MONTHS[m.group(1)]
+    n = re.search(r"(?<!\d)(0?[1-9]|1[0-2])\s*[/.-]\s*(19|20)\d{2}|(19|20)\d{2}\s*[/.-]\s*(0?[1-9]|1[0-2])(?!\d)", s)
+    return int(y.group(0)), int(n.group(1) or n.group(4)) if n else None
+
+
+_LEVELS = [(r"ph\.?\s?d|doctor", "Doctorate"), (r"m\.?\s?tech|m\.?\s?e\b|m\.?\s?sc|mca|mba|m\.?\s?com|master|\bm\.?a\b|pgdm|post ?grad", "Master"),
+           (r"b\.?\s?tech|b\.?\s?e\b|b\.?\s?sc|bca|bba|b\.?\s?com|bachelor|\bb\.?a\b|graduat", "Bachelor"),
+           (r"diploma|polytechnic", "Diploma"), (r"12th|hsc|higher secondary|intermediate", "High School"),
+           (r"10th|ssc|secondary|matric", "High School")]
+
+
+def work_history(structured: dict | None) -> dict:
+    """Jobs and education from a structured resume, in the shape form sections ask for (Workday's "Add work
+    experience" and "Add education"): month and year apart, "currently work here", the degree's level."""
+    if not isinstance(structured, dict):
+        return {"experience": [], "education": []}
+    exp = []
+    for e in (structured.get("experience") or [])[:6]:
+        if not isinstance(e, dict) or not (e.get("title") or e.get("company")):
+            continue
+        sy, sm = _year_month(str(e.get("start") or ""))
+        end = str(e.get("end") or "").strip()
+        current = not end or bool(re.search(r"present|current|now|till date|ongoing|today", end, re.I))
+        ey, em = (None, None) if current else _year_month(end)
+        bullets = [str(b).strip() for b in e.get("bullets") or [] if str(b).strip()]
+        exp.append({"title": str(e.get("title") or "").strip(), "company": str(e.get("company") or "").strip(),
+                    "location": str(e.get("location") or "").strip(), "start_year": sy, "start_month": sm,
+                    "end_year": ey, "end_month": em, "current": current, "description": "\n".join(bullets)[:2000]})
+    edu = []
+    for e in (structured.get("education") or [])[:4]:
+        if not isinstance(e, dict) or not (e.get("degree") or e.get("school")):
+            continue
+        degree = str(e.get("degree") or "").strip()
+        years = [int(y) for y in re.findall(r"(?:19|20)\d{2}", str(e.get("year") or ""))]
+        field = ""
+        m = re.search(r"\b(?:in|of)\s+([A-Za-z&,. ]{3,60})$", degree) or re.search(r"\(([A-Za-z&,. ]{3,60})\)", degree)
+        if m:
+            field = m.group(1).strip(" .,")
+        level = next((name for pat, name in _LEVELS if re.search(pat, degree, re.I)), "")
+        edu.append({"school": str(e.get("school") or "").strip(), "degree": degree, "level": level, "field": field,
+                    "start_year": years[0] if len(years) > 1 else None, "end_year": years[-1] if years else None})
+    return {"experience": exp, "education": edu}
+
+
+# ------------------------------------------------------------------ years per skill, from the resume's jobs
+_MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+
+
+def _month_index(s: str, now: datetime) -> int | None:
+    """A resume date as a month count ("Jan 2021", "01/2021", "2021-01", "2021", "Present")."""
+    s = (s or "").strip().lower()
+    if not s:
+        return None
+    if re.search(r"present|current|now|till date|ongoing|today", s):
+        return now.year * 12 + now.month - 1
+    y = re.search(r"(19|20)\d{2}", s)
+    if not y:
+        return None
+    year = int(y.group(0))
+    m = re.search(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", s)
+    if m:
+        return year * 12 + _MONTHS[m.group(1)] - 1
+    n = re.search(r"(?<!\d)(0?[1-9]|1[0-2])\s*[/.-]\s*(19|20)\d{2}|(19|20)\d{2}\s*[/.-]\s*(0?[1-9]|1[0-2])(?!\d)", s)
+    if n:
+        month = int(n.group(1) or n.group(4))
+        return year * 12 + month - 1
+    return year * 12  # a year alone: January
+
+
+def _skill_in(skill: str, text: str) -> bool:
+    k = re.sub(r"[^a-z0-9+#]+", " ", skill.lower()).strip()
+    k = re.sub(r"\s*(js)$", "", k).strip() if k.endswith("js") and len(k) > 3 else k
+    if not k:
+        return False
+    t = " " + re.sub(r"[^a-z0-9+#]+", " ", text.lower()) + " "
+    return any(f" {v} " in t for v in {k, k + "js", k + " js"})
+
+
+def skill_years_from_resume(structured: dict | None, skills: list[str], total=None, limit: int = 12) -> list[dict]:
+    """Years per skill: the time of each job whose title or bullets name the skill, overlaps counted once,
+    rounded to half years and never above the total experience. Only skills the resume shows in a job."""
+    if not isinstance(structured, dict):
+        return []
+    now = datetime.now()
+    jobs = []
+    for e in structured.get("experience") or []:
+        if not isinstance(e, dict):
+            continue
+        a, b = _month_index(str(e.get("start") or ""), now), _month_index(str(e.get("end") or "") or "present", now)
+        if a is None or b is None or b < a:
+            continue
+        text = " ".join([str(e.get("title") or "")] + [str(x) for x in e.get("bullets") or []])
+        jobs.append((a, b + 1, text))
+    out, seen = [], set()
+    for skill in skills:
+        name = str(skill or "").strip()
+        if not name or len(name) > SKILL_NAME_MAX or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        spans = sorted((a, b) for a, b, text in jobs if _skill_in(name, text))
+        months, end = 0, None
+        for a, b in spans:  # merge overlapping jobs
+            if end is not None and a < end:
+                a = end
+            if b > a:
+                months += b - a
+                end = b if end is None else max(end, b)
+        if months <= 0:
+            continue
+        years = round(months / 12 * 2) / 2
+        if isinstance(total, (int, float)) and total:
+            years = min(years, float(total))
+        years = max(years, 0.5)
+        out.append({"skill": name, "years": int(years) if years == int(years) else years})
+        if len(out) >= limit:
+            break
     return out
 
 
@@ -192,7 +365,7 @@ def record(conn, user_id: int, job_id: int, kind: str, snapshot: dict, name: str
 
 
 def report_fill(conn, user_id: int, app_id: int, fields: int, attached: bool, *, cover_letter: bool = False,
-                from_memory: int = 0, by_ai: int = 0) -> None:
+                from_memory: int = 0, by_ai: int = 0, left_empty: int | None = None) -> None:
     """What the extension managed to fill. Counts only go up: a multi-step form reports after every step."""
     values = {"fields_filled": max(0, min(int(fields), 500)), "resume_attached": int(bool(attached)),
               "cover_letter_attached": int(bool(cover_letter)), "from_memory": max(0, min(int(from_memory), 500)),
@@ -201,7 +374,43 @@ def report_fill(conn, user_id: int, app_id: int, fields: int, attached: bool, *,
     sets = ", ".join(f"{c} = CASE WHEN {c} > ? THEN {c} ELSE ? END" for c in values)
     params = [v for n in values.values() for v in (n, n)]
     conn.execute(f"UPDATE applications SET {sets} WHERE id = ? AND user_id = ?", (*params, app_id, user_id))
+    if left_empty is not None:  # what is still empty now (the latest step), not the most ever
+        conn.execute("UPDATE applications SET left_empty = ? WHERE id = ? AND user_id = ?",
+                     (max(0, min(int(left_empty), 500)), app_id, user_id))
     conn.commit()
+
+
+def fill_stats(conn, days: int = 30) -> dict:
+    """Autofill per application system over the last `days` days: how much of each form it filled, how often the
+    resume went in, how often the form was sent. Shows where autofill needs work."""
+    since = datetime.fromtimestamp(datetime.now().timestamp() - days * 86400).isoformat(timespec="seconds")
+    rows = conn.execute("SELECT site, fields_filled, from_memory, by_ai, left_empty, resume_attached, submitted_at "
+                        "FROM applications WHERE filled_at >= ?", (since,)).fetchall()
+    by: dict[str, dict] = {}
+    for r in rows:
+        name = ats_of(r["site"])
+        s = by.setdefault(name, {"ats": name, "forms": 0, "filled": 0, "left": 0, "from_memory": 0, "by_ai": 0,
+                                 "resume": 0, "submitted": 0, "nothing": 0})
+        filled = r["fields_filled"] + r["from_memory"] + r["by_ai"]
+        s["forms"] += 1
+        s["filled"] += filled
+        s["left"] += r["left_empty"]
+        s["from_memory"] += r["from_memory"]
+        s["by_ai"] += r["by_ai"]
+        s["resume"] += 1 if r["resume_attached"] else 0
+        s["submitted"] += 1 if r["submitted_at"] else 0
+        s["nothing"] += 1 if filled == 0 and not r["resume_attached"] else 0
+    items = []
+    for s in by.values():
+        total = s["filled"] + s["left"]
+        items.append({**s, "fill_rate": round(100 * s["filled"] / total) if total else None,
+                      "resume_rate": round(100 * s["resume"] / s["forms"]),
+                      "submit_rate": round(100 * s["submitted"] / s["forms"])})
+    items.sort(key=lambda x: (-x["forms"], x["ats"]))
+    filled = sum(x["filled"] for x in items)
+    left = sum(x["left"] for x in items)
+    return {"days": days, "forms": len(rows), "fill_rate": round(100 * filled / (filled + left)) if filled + left else None,
+            "items": items}
 
 
 def one(conn, user_id: int, job_id: int, app_id: int):
@@ -231,7 +440,7 @@ def cover_letter_name(resume_file_name: str) -> str:
 
 # ------------------------------------------------------------------ saved answers
 # Questions never saved or answered: personal and protected details, consent and legal declarations.
-SENSITIVE = re.compile(r"\b(gender|sex|race|ethnic\w*|veteran|disab\w*|caste|category|religio\w*|birth|dob|age|marital|"
+SENSITIVE = re.compile(r"\b(gender|sex|race|ethnic\w*|veteran|disab\w*|caste|(?<!job )(?<!role )(?<!position )(?<!product )(?<!skill )(?<!functional )category|religio\w*|birth|dob|age|marital|"
                        r"pronoun\w*|sexual\w*|nationality|passport|aadhaa?r|pan( card| number)?|ssn|social security|"
                        r"password|signature|i (hereby )?(certify|confirm|agree|declare|consent)|terms|privacy policy|"
                        r"criminal|convict\w*|medical|health condition)\b", re.I)
@@ -255,11 +464,23 @@ def _words(key: str) -> set[str]:
     return {w for w in key.split() if w not in _STOP and len(w) > 1}
 
 
+# Words a rewording may add or drop without changing what is asked. Any other extra word changes the subject:
+# "years of React experience" must not get the answer to "years of React Native experience".
+_FILLER = {"kindly", "mention", "enter", "provide", "specify", "state", "share", "tell", "us", "me", "number", "no",
+           "total", "approx", "approximately", "exact", "currently", "current", "many", "much", "long", "yrs", "years",
+           "year", "time", "describe", "briefly", "brief", "own", "really", "here", "below", "field", "answer",
+           "my", "it", "there", "which", "that", "these", "those", "has", "had", "does", "did", "was", "were", "been",
+           "able", "willing", "ok", "okay", "fine", "comfortable", "days", "months", "lpa", "inr",
+           "lakhs", "lakh", "rupees", "per", "annum"}
+
+
 def similar(a_key: str, b_key: str) -> float:
     if a_key == b_key:
         return 1.0
     a, b = _words(a_key), _words(b_key)
-    return len(a & b) / len(a | b) if a and b else 0.0
+    if not (a - _FILLER) or not (b - _FILLER) or (a ^ b) - _FILLER:
+        return 0.0
+    return 0.9  # the same question, reworded only with filler words
 
 
 def remember_on(conn, user_id: int) -> bool:

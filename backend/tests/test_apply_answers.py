@@ -209,3 +209,9 @@ def test_question_matching_rules():
     assert k("Are you open to Night Shifts? *") == k("are you open to night shifts (required)")
     assert apply.similar(k("How did you hear about us?"), k("How did you hear about this job?")) < apply.MATCH_AT
     assert apply.similar(k("Total years of React experience"), k("Total years of React experience?")) == 1.0
+    # a reworded question still matches; another subject never does
+    assert apply.similar(k("Notice period"), k("Kindly mention your notice period")) >= apply.MATCH_AT
+    assert apply.similar(k("Years of React experience"), k("Years of React Native experience")) < apply.MATCH_AT
+    assert apply.similar(k("Are you open to night shifts?"), k("Are you open to travel?")) < apply.MATCH_AT
+    # "Job category" is an ordinary question; the caste category stays personal
+    assert not apply.SENSITIVE.search("Job category") and apply.SENSITIVE.search("Category (SC/ST/OBC)")

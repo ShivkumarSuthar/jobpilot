@@ -32,7 +32,8 @@ from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Re
 from pydantic import BaseModel, Field
 
 from . import requirements as jd_reqs
-from . import account, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_public, runs, scheduler, security, seo_routes, trust
+from . import versions
+from . import account, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_public, runs, scheduler, security, seo_routes, trust
 from .account import AccountError
 from .config import ConfigError, search_ready
 from .deps import COOKIE, admin_cost_fields, current_user, get_conn
@@ -96,6 +97,7 @@ app = FastAPI(title="ApplyAlter - Job Search AI Agent", version="0.4.0", lifespa
 app.include_router(admin_api.router)
 app.include_router(routes_public.router)
 app.include_router(routes_apply.router)
+app.include_router(routes_mail.router)
 app.include_router(seo_routes.router)
 
 
@@ -795,6 +797,12 @@ def _jobs_out(conn, uid: int, rows, full: bool = False) -> list[dict]:
     """Job dicts with the fake-hiring check ("trust") added. The check reads the description,
     so it runs before list views drop the long fields."""
     out = trust.annotate(conn, uid, [_job_dict(r, full) for r in rows])
+    # Jobs this user added by hand: in review (only they see it), shared with everyone, or kept private.
+    shared = db.submission_states(conn, uid) if any(d.get("source") == "manual" for d in out) else {}
+    for d in out:
+        st = shared.get(d.get("id"))
+        d["share_status"] = st[0] if st else None
+        d["share_reason"] = st[1] if st else ""
     if not full:
         for d in out:
             for k in ("description", "kit", "tailored_resume", "tailor_audit", "cover_letter", "hr_email", "interview_prep", "mock_history"):
@@ -926,16 +934,22 @@ def add_manual_job(body: ManualJob, uid: int = Depends(current_user), conn=Depen
         return {"job": _jobs_out(conn, uid, [db.get(conn, uid, row["id"])])[0], "duplicate": True,
                 "scored": False, "note": "You already have this job saved."}
     db.set_status(conn, uid, job_id, "shortlisted")
+    # Only this user sees it for now; an admin checks it, and once approved it reaches others searching for it.
+    db.submit_job(conn, uid, job_id, job)
     if not body.score:
         return {"job": _jobs_out(conn, uid, [db.get(conn, uid, job_id)])[0], "duplicate": False,
-                "scored": False, "note": "Saved for later."}
+                "scored": False, "note": SUBMITTED_NOTE}
 
     try:
         scored, note = _score_one(conn, uid, job_id)
     except coins.NotEnoughCoins as e:
         scored, note = False, str(e)
     return {"job": _jobs_out(conn, uid, [db.get(conn, uid, job_id)])[0], "duplicate": False,
-            "scored": scored, "note": ("Saved and scored." if scored else f"Saved. {note}")}
+            "scored": scored, "note": (f"Saved and scored. {SUBMITTED_NOTE}" if scored else f"Saved. {note}")}
+
+
+SUBMITTED_NOTE = ("Only you can see it for now. We'll check it, and once approved, others looking for this role "
+                  "get it too.")
 
 
 def _score_one(conn, uid: int, job_id: int) -> tuple[bool, str]:
@@ -1912,6 +1926,77 @@ class RefineResumeBody(BaseModel):
     save_to_master: bool = True
 
 
+class ReuseResumeBody(BaseModel):
+    from_job_id: int
+    adapt: bool = False  # False: copy as is (free). True: one small AI pass for this job (resume_update coins).
+
+
+@app.get("/api/jobs/{job_id}/resume/similar")
+def similar_resumes(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The user's earlier tailored resumes that fit this job too (agent/versions.py). Free, no AI."""
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    return {"items": versions.similar(conn, uid, row)}
+
+
+@app.post("/api/jobs/{job_id}/resume/reuse")
+def reuse_resume(job_id: int, body: ReuseResumeBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Start this job's resume from an earlier tailored one: as is (free) or adapted in one small AI pass."""
+    ctx = account.context(conn, uid)
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    src = db.get(conn, uid, body.from_job_id) if body.from_job_id != job_id else None
+    if not src or not src["tailored_resume"]:
+        raise HTTPException(404, "That resume version is no longer there.")
+    if versions.closeness(versions.profile(row), versions.profile(src)) < versions.CLOSE:
+        raise HTTPException(400, "That resume was made for a different kind of job. Tailor a fresh one instead.")
+    try:
+        doc = clean_resume(json.loads(src["tailored_resume"]))
+    except (ValueError, json.JSONDecodeError) as e:
+        raise HTTPException(400, "Could not read that resume version.") from e
+    if not ctx.resume:
+        raise HTTPException(400, pipeline.NO_RESUME_MSG)
+    master_text = _best_master_resume_text(conn, uid, ctx.resume)
+
+    cost = {"cost_usd": 0.0, "cost_summary": "Reused your earlier resume (0 coins)"}
+    if body.adapt:
+        try:
+            ai = make_ai(ctx)
+        except LLMError as e:
+            raise HTTPException(400, str(e)) from e
+        charge = _charge(conn, ctx, "resume_update", job_id)
+        bank = jd_reqs.confirmations_from_bank(_read_requirements(row), db.skill_bank(conn, uid)) or {}
+        updates = {**bank, "custom_notes": (
+            f"This resume was tailored for '{src['title']}' at {src['company']}. Adapt it to the job above: the "
+            "headline, summary, skills order and the most relevant bullets, in this job's words. Keep every fact "
+            "true and change only what this job needs.")}
+        ok = False
+        try:
+            doc = clean_resume(refine_resume(ai.llm, ai.writing_model, ctx.cfg, master_text, doc, row, updates))
+            ok = True
+        except LLMError as e:
+            raise HTTPException(400, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+        finally:
+            db.record_usage(conn, uid, _counted("resume_update", ok), ai.billing, ai.provider, ai.writing_model,
+                            ai.llm.cost, job_id=job_id)
+            if not ok and charge is not None:
+                coins.refund(conn, charge)
+        cost = admin_cost_fields(conn, uid, ai.llm)
+
+    coverage = compute_jd_coverage(master_text, doc, None, row)
+    # no free refinements on a reused copy: otherwise "reuse + 3 free refines" would be a free tailor
+    db.save_job_doc(conn, uid, job_id, "tailor_audit", {"reused_from": src["id"], "adapted": body.adapt,
+                                                        "refinements_left": 0, "coverage": coverage})
+    db.save_job_doc(conn, uid, job_id, "tailored_resume", doc)
+    if row["status"] == "new":
+        db.set_status(conn, uid, job_id, "shortlisted")
+    return {"tailored_resume": doc, "coverage": coverage, "refinements_left": 0, **cost}
+
+
 @app.post("/api/jobs/{job_id}/resume/refine")
 def refine_job_resume(job_id: int, body: RefineResumeBody,
                       uid: int = Depends(current_user), conn=Depends(get_conn)):
@@ -2418,6 +2503,219 @@ def _top_missing(conn, uid: int, n: int = 8) -> list[tuple[str, int]]:
             missing[key] = missing.get(key, 0) + 1
             shown.setdefault(key, skill.strip())
     return [(shown[k], c) for k, c in sorted(missing.items(), key=lambda x: -x[1])[:n]]
+
+
+@app.get("/api/skill-gaps")
+def skill_gaps(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Skills the user's good matches (score 50+) ask for that the resume lacks, with how many jobs ask, a few of
+    those jobs, and what the user told us about the skill (skill bank: has it / doesn't). Plain SQL, no AI."""
+    rows = conn.execute("SELECT id, title, company, score, missing FROM jobs WHERE user_id = ? AND score >= 50 "
+                        "ORDER BY score DESC", (uid,)).fetchall()
+    bank = {r["skill_key"]: bool(r["has"]) for r in db.skill_bank(conn, uid) if r["kind"] == "skill"}
+    gaps: dict[str, dict] = {}
+    for r in rows:
+        seen: set[str] = set()
+        for skill in json.loads(r["missing"] or "[]"):
+            label = str(skill).strip()
+            key = jd_reqs.skill_key(label) if label else ""
+            if not key.strip(": ") or key in seen:
+                continue
+            seen.add(key)
+            g = gaps.setdefault(key, {"skill": label, "key": key, "count": 0, "jobs": []})
+            g["count"] += 1
+            if len(g["jobs"]) < 3:
+                g["jobs"].append({"id": r["id"], "title": r["title"], "company": r["company"]})
+    items = sorted(gaps.values(), key=lambda g: -g["count"])[:12]
+    for g in items:
+        g["has"] = bank.get(g["key"])  # True / False / None (not answered)
+    return {"total_jobs": len(rows), "items": items}
+
+
+_TITLE_NOISE = re.compile(r"\b(senior|sr|junior|jr|lead|principal|staff|intern|trainee|fresher|associate|"
+                          r"i{1,3}|iv|[0-9]+\+?\s*(?:yrs?|years?))\b\.?", re.I)
+
+
+_GENERIC_TITLE_WORDS = {"engineer", "developer", "manager", "analyst", "executive", "consultant", "specialist",
+                        "associate", "officer", "member", "staff", "programmer", "team"}
+
+
+def _clean_title(title: str) -> str:
+    """'Senior React Developer - Payments (Remote)' -> 'React Developer'."""
+    t = re.split(r"\s*[|–—/:,]\s*|\s+-\s+|\(|\[", title or "")[0]
+    t = _TITLE_NOISE.sub(" ", t)
+    return re.sub(r"\s+", " ", t).strip(" -–—,.")
+
+
+@app.get("/api/portal-titles")
+def portal_titles(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Job titles that keep coming up among the user's best matches (score 70+, or saved / applied), most frequent
+    first, for the portal searches: the words real posts use for this person's job. Plain SQL, no AI."""
+    rows = conn.execute("SELECT title FROM jobs WHERE user_id = ? AND (score >= 70 OR status IN "
+                        "('shortlisted', 'applied', 'interview', 'offer'))", (uid,)).fetchall()
+    count: dict[str, int] = {}
+    shown: dict[str, str] = {}
+    for (title,) in rows:
+        c = _clean_title(title)
+        if not (2 < len(c) <= 40) or len(c.split()) > 4 or not (set(c.lower().split()) - _GENERIC_TITLE_WORDS):
+            continue  # too long, or nothing but "Engineer" / "Developer" left: too broad to search for
+        k = c.lower()
+        count[k] = count.get(k, 0) + 1
+        shown.setdefault(k, c)
+    top = [shown[k] for k, n in sorted(count.items(), key=lambda x: -x[1]) if n >= 2][:4]
+    return {"titles": top, "from_jobs": len(rows)}
+
+
+class SearchTitleChoices(BaseModel):
+    removed: list[str] = Field(default_factory=list, max_length=60)
+    added: list[str] = Field(default_factory=list, max_length=30)
+
+
+@app.get("/api/search-titles")
+def get_search_titles(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The titles for the user's portal searches: AI titles for this profile (`stale` when the profile changed
+    since), and the titles the user switched off or added."""
+    from . import search_titles
+    cfg = account.context(conn, uid).cfg
+    switched = search_titles.auto_off(conn, uid, _skipped_titles(conn, uid, cfg))
+    data = search_titles.get(conn, uid)
+    return {**data, "auto_off": switched, "stale": data["ai"] is None or data["ai_for"] != search_titles.signature(cfg)}
+
+
+def _skipped_titles(conn, uid: int, cfg: dict) -> list[str]:
+    """Titles whose jobs the user skipped SKIP_AT+ times and never saved or applied to; never their own main roles."""
+    from . import search_titles
+    own = {str(k).strip().lower() for k in ((cfg.get("search") or {}).get("keywords") or [])}
+    skipped: dict[str, int] = {}
+    good: set[str] = set()
+    shown: dict[str, str] = {}
+    for r in conn.execute("SELECT title, status FROM jobs WHERE user_id = ? AND status IN "
+                          "('skipped', 'shortlisted', 'applied', 'interview', 'offer')", (uid,)):
+        c = _clean_title(r["title"])
+        if not (2 < len(c) <= 40) or not (set(c.lower().split()) - _GENERIC_TITLE_WORDS):
+            continue
+        k = c.lower()
+        shown.setdefault(k, c)
+        if r["status"] == "skipped":
+            skipped[k] = skipped.get(k, 0) + 1
+        else:
+            good.add(k)
+    return [shown[k] for k, n in sorted(skipped.items(), key=lambda x: -x[1])
+            if n >= search_titles.SKIP_AT and k not in good and k not in own][:10]
+
+
+@app.post("/api/search-titles/ai")
+def make_search_titles(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Ask the AI, once per profile, what employers call this person's job. Free (one small call); a few a day."""
+    from . import search_titles
+    from .providers import make_ai
+    ctx = account.context(conn, uid)
+    data = search_titles.get(conn, uid)
+    sig = search_titles.signature(ctx.cfg)
+    if data["ai"] is not None and data["ai_for"] == sig:
+        return {**data, "stale": False}
+    if not ((ctx.cfg.get("search") or {}).get("keywords") or (ctx.cfg.get("search") or {}).get("skills")):
+        raise HTTPException(400, "Add the job titles you want in Settings first.")
+    if search_titles.calls_today(conn, uid) >= search_titles.DAILY_LIMIT:
+        raise HTTPException(429, "Job titles were already worked out a few times today. Try again tomorrow.")
+    try:
+        ai = make_ai(ctx)
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    ok = False
+    try:
+        titles = search_titles.ask_ai(ai.llm, ai.scoring_model, ctx.cfg)
+        ok = True
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+    finally:
+        db.record_usage(conn, uid, "search_titles" if ok else "search_titles_failed", ai.billing, ai.provider,
+                        ai.scoring_model, ai.llm.cost)
+    return {**search_titles.store_ai(conn, uid, ctx.cfg, titles), "stale": False}
+
+
+@app.put("/api/search-titles")
+def put_search_titles(body: SearchTitleChoices, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    from . import search_titles
+    data = search_titles.save_choices(conn, uid, body.removed, body.added)
+    cfg = account.context(conn, uid).cfg
+    return {**data, "stale": data["ai"] is None or data["ai_for"] != search_titles.signature(cfg)}
+
+
+class PortalResult(BaseModel):
+    url: str = Field(min_length=8, max_length=2000)
+    cards: int = Field(ge=1, le=500)
+    avg_match: int = Field(ge=0, le=100)
+    good: int = Field(ge=0, le=500)
+
+
+@app.post("/api/portal-results")
+def portal_result(body: PortalResult, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The extension's match % summary of one job-board search page. The same page again within 12 hours updates
+    its row (scrolling loads more cards), so one search counts once."""
+    from urllib.parse import urlparse
+    host = (urlparse(body.url).hostname or "").lower().removeprefix("www.")
+    if not host:
+        raise HTTPException(400, "Not a web address")
+    good = min(body.good, body.cards)
+    since = (datetime.now() - timedelta(hours=12)).isoformat(timespec="seconds")
+    row = conn.execute("SELECT id FROM portal_results WHERE user_id = ? AND url = ? AND created_at >= ? ORDER BY id DESC",
+                       (uid, body.url[:2000], since)).fetchone()
+    if row:
+        conn.execute("UPDATE portal_results SET cards = ?, avg_match = ?, good = ? WHERE id = ?",
+                     (body.cards, body.avg_match, good, row["id"]))
+    else:
+        conn.execute("INSERT INTO portal_results (user_id, host, url, cards, avg_match, good, created_at) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?)", (uid, host, body.url[:2000], body.cards, body.avg_match, good,
+                                                      datetime.now().isoformat(timespec="seconds")))
+    conn.commit()
+    return {"ok": True}
+
+
+@app.get("/api/portal-stats")
+def portal_stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Per job site the user saved jobs from (by hand or with the extension): how many, how many they applied to,
+    and the average match score, so the Portals page can put the sites that work for them first. No AI."""
+    from urllib.parse import urlparse
+
+    out: dict[str, dict] = {}
+    for r in conn.execute("SELECT url, score, status, title FROM jobs WHERE user_id = ? AND source = 'manual' "
+                          "AND url IS NOT NULL AND url <> ''", (uid,)):
+        host = (urlparse(r["url"]).hostname or "").lower().removeprefix("www.")
+        if not host:
+            continue
+        s = out.setdefault(host, {"host": host, "saved": 0, "applied": 0, "scores": [], "titles": {}})
+        s["saved"] += 1
+        if r["status"] in ("applied", "interview", "offer"):
+            s["applied"] += 1
+        if r["score"] is not None:
+            s["scores"].append(int(r["score"]))
+        # the titles that worked on this site (saved and kept, applied, or a strong match): searched first there
+        if r["status"] in ("shortlisted", "applied", "interview", "offer") or (r["score"] or 0) >= 70:
+            c = _clean_title(r["title"] or "")
+            if 2 < len(c) <= 40 and len(c.split()) <= 4 and set(c.lower().split()) - _GENERIC_TITLE_WORDS:
+                s["titles"][c] = s["titles"].get(c, 0) + 1
+    items = [{"host": s["host"], "saved": s["saved"], "applied": s["applied"],
+              "avg_score": round(sum(s["scores"]) / len(s["scores"])) if s["scores"] else None,
+              "titles": [t for t, _ in sorted(s["titles"].items(), key=lambda x: -x[1])][:3]}
+             for s in out.values()]
+    # what the user's searches on each site showed over 30 days (the extension's match %), weighted by cards
+    since = (datetime.now() - timedelta(days=30)).isoformat(timespec="seconds")
+    by_host = {i["host"]: i for i in items}
+    for r in conn.execute("SELECT host, COUNT(*) AS n, SUM(cards) AS cards, SUM(avg_match * cards) AS pts, SUM(good) AS good "
+                          "FROM portal_results WHERE user_id = ? AND created_at >= ? GROUP BY host", (uid, since)):
+        i = by_host.get(r["host"])
+        if not i:
+            i = {"host": r["host"], "saved": 0, "applied": 0, "avg_score": None, "titles": []}
+            items.append(i)
+            by_host[r["host"]] = i
+        cards = int(r["cards"] or 0)
+        i["searches"] = int(r["n"])
+        i["results_match"] = round(int(r["pts"] or 0) / cards) if cards else None
+        i["results_good"] = int(r["good"] or 0)
+        i["results_cards"] = cards
+    return {"items": sorted(items, key=lambda x: -x["saved"])}
 
 
 @app.get("/api/announcement")

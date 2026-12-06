@@ -25,6 +25,8 @@ export type Portal = {
   /** Monogram + accent hex for clean card badges. */
   logo?: string;
   color?: string;
+  /** Google search limited to this site's job pages, for sites without a search URL we can trust. */
+  xray?: string;
   /** Plain single-keyword fallback search URL (used by basic links & SourcesPanel/tests). */
   search?: (kw: string, city: string) => string;
 };
@@ -41,6 +43,104 @@ export const slug = (s: string) =>
     .replace(/^-+|-+$/g, "");
 
 const inCity = (kw: string, city: string) => `${slug(kw)}-jobs${city ? `-in-${slug(city)}` : ""}`;
+
+/** Naukri's own city slugs (its pages use the older names). */
+const NAUKRI_CITY: Record<string, string> = {
+  bengaluru: "bangalore",
+  gurugram: "gurgaon",
+  "new delhi": "delhi",
+  "delhi ncr": "delhi-ncr",
+  mumbai: "mumbai",
+  "navi mumbai": "navi-mumbai",
+  thiruvananthapuram: "trivandrum",
+  kochi: "cochin",
+  mysuru: "mysore",
+  vadodara: "baroda",
+};
+const naukriCity = (city: string) => NAUKRI_CITY[city.trim().toLowerCase()] ?? slug(city);
+const naukriPath = (kw: string, city: string) => `${slug(kw)}-jobs${city ? `-in-${naukriCity(city)}` : ""}`;
+
+/** Google's freshness filter (date Google first saw the page, close to the posting date for job pages). */
+/** Cities with two names in use: search both so pages written either way are found. */
+const CITY_ALSO: Record<string, string> = {
+  bengaluru: "Bangalore", bangalore: "Bengaluru", gurugram: "Gurgaon", gurgaon: "Gurugram",
+  kochi: "Cochin", cochin: "Kochi", mysuru: "Mysore", mysore: "Mysuru", vadodara: "Baroda",
+  thiruvananthapuram: "Trivandrum", puducherry: "Pondicherry",
+};
+/* Cities whose jobs are often posted under a neighbouring city's name (one job market, several city names).
+   Searched together when "nearby areas" is on. Most important first: Google queries take the first few. */
+const NEARBY: Record<string, string[]> = {
+  delhi: ["Gurgaon", "Noida", "Ghaziabad", "Faridabad"], "new delhi": ["Gurgaon", "Noida", "Ghaziabad", "Faridabad"],
+  "delhi ncr": ["Delhi", "Gurgaon", "Noida", "Ghaziabad"], ncr: ["Delhi", "Gurgaon", "Noida", "Ghaziabad"],
+  gurgaon: ["Delhi", "Noida", "Faridabad"], gurugram: ["Delhi", "Noida", "Faridabad"],
+  noida: ["Delhi", "Greater Noida", "Ghaziabad", "Gurgaon"], "greater noida": ["Noida", "Delhi", "Ghaziabad"],
+  ghaziabad: ["Noida", "Delhi"], faridabad: ["Delhi", "Gurgaon"],
+  mumbai: ["Navi Mumbai", "Thane"], "navi mumbai": ["Mumbai", "Thane"], thane: ["Mumbai", "Navi Mumbai"],
+  pune: ["Pimpri-Chinchwad"], "pimpri-chinchwad": ["Pune"],
+  hyderabad: ["Secunderabad"], secunderabad: ["Hyderabad"],
+  chandigarh: ["Mohali", "Panchkula"], mohali: ["Chandigarh", "Panchkula"], panchkula: ["Chandigarh", "Mohali"],
+  ahmedabad: ["Gandhinagar"], gandhinagar: ["Ahmedabad"],
+  kolkata: ["Howrah"], kochi: ["Ernakulam"], cochin: ["Ernakulam"],
+};
+/** The neighbouring cities searched with `city` (empty when it has none). */
+export const nearbyOf = (city: string): string[] => NEARBY[city.trim().toLowerCase()] ?? [];
+
+/** A city for a Google query: "Pune", or ("Bengaluru" OR "Bangalore"), plus extra places to OR in. */
+const googlePlace = (city: string, extra: string[] = []) => {
+  const names = [city, CITY_ALSO[city.trim().toLowerCase()], ...extra].filter(Boolean) as string[];
+  return names.length === 1 ? `"${names[0]}"` : `(${names.map((n) => `"${n}"`).join(" OR ")})`;
+};
+
+const googleAge = (days: number) => (days <= 1 ? "qdr:d" : days <= 7 ? "qdr:w" : "qdr:m");
+/** Google reads only the first 32 words of a query; count the way it does (operators and OR included). */
+const googleWords = (q: string) => q.replace(/[()]/g, " ").split(/\s+/).filter(Boolean).length;
+const GOOGLE_MAX_WORDS = 32;
+/** "-word" / -"two words", optionally limited to the title ("-intitle:senior" on Google, "-title:senior" on Indeed). */
+const minusTerm = (e: string, field = "") => {
+  const clean = e.replace(/"/g, "").trim();
+  return `-${field}${/\s/.test(clean) ? `"${clean}"` : clean}`;
+};
+
+/** A Google query that fits in 32 words: drops exclusions first (last = least important), then skills, then
+    titles. `excludes` are ready tokens such as -intitle:senior. */
+export function fitGoogleQuery(site: string, terms: string[], skills: string[], place: string, excludes: string[]): string {
+  let t = terms.slice(0, 5);
+  const s = [...skills];
+  const e = [...excludes];
+  for (;;) {
+    const q = [
+      site,
+      `(${t.map(qTerm).join(" OR ")})`,
+      s.length ? `(${s.map(qTerm).join(" OR ")})` : "",
+      place,
+      e.join(" "),
+    ]
+      .filter(Boolean)
+      .join(" ");
+    if (googleWords(q) <= GOOGLE_MAX_WORDS) return q;
+    if (e.length) e.pop();
+    else if (s.length) s.pop();
+    else if (t.length > 1) t = t.slice(0, -1);
+    else return q;
+  }
+}
+
+const xraySearch = (site: string) => (kw: string, city: string) =>
+  `https://www.google.com/search?q=${enc(fitGoogleQuery(site, [kw], [], city ? googlePlace(city) : "", []))}&tbs=qdr:w`;
+
+/** Wellfound only has fixed role pages: map a title to the closest one (checked: frontend-engineer). */
+const WELLFOUND_ROLES: [RegExp, string][] = [
+  [/full[\s-]?stack|\bmern\b|\bmean\b/i, "full-stack-engineer"],
+  [/front[\s-]?end|\breact\b|angular|\bvue|next\.?js|\bui developer/i, "frontend-engineer"],
+  [/back[\s-]?end|node|\bjava\b|python|golang|django|spring/i, "backend-engineer"],
+  [/devops|site reliability|\bsre\b|platform engineer|cloud engineer/i, "devops-engineer"],
+  [/machine learning|\bml\b|\bai engineer/i, "machine-learning-engineer"],
+  [/data scien/i, "data-scientist"],
+  [/product manager|\bapm\b|product owner/i, "product-manager"],
+  [/designer|ui\/ux|\bux\b/i, "product-designer"],
+  [/android|\bios\b|flutter|react native|mobile/i, "mobile-engineer"],
+];
+export const wellfoundRole = (kw: string) => WELLFOUND_ROLES.find(([rx]) => rx.test(kw))?.[1] ?? "software-engineer";
 
 export const PORTAL_GROUPS: PortalGroup[] = [
   {
@@ -68,8 +168,8 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         tier: "precision",
         logo: "N",
         color: "#275df5",
-        note: "Supports freshness/WFH URL filters + copyable Boolean string to paste inside Naukri.",
-        search: (kw, city) => `https://www.naukri.com/${inCity(kw, city)}?jobAge=7`,
+        note: "Freshness, experience and WFH filters in the link, plus the titles to paste into Naukri's search box.",
+        search: (kw, city) => `https://www.naukri.com/${naukriPath(kw, city)}?jobAge=7`,
       },
       {
         id: "indeed",
@@ -79,7 +179,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         tier: "precision",
         logo: "i",
         color: "#2557a7",
-        note: "Supports Boolean OR terms, -exclusions, date sorting & freshness.",
+        note: "Supports OR terms, -exclusions, date sorting & freshness (up to 14 days).",
         search: (kw, city) => `https://in.indeed.com/jobs?q=${enc(kw)}&l=${enc(city || "India")}&fromage=7&sort=date`,
       },
       {
@@ -132,22 +232,24 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         name: "Apna",
         home: "https://apna.co/jobs",
         coverage: "partly",
-        tier: "basic",
+        tier: "precision",
         logo: "A",
         color: "#0d9488",
-        note: "Entry-level and non-tech roles. Filter city & salary inside Apna.",
-        search: (kw) => `https://apna.co/jobs?text=${enc(kw)}`,
+        note: "Apna has no keyword search link, so this searches Apna's job pages through Google.",
+        xray: "site:apna.co/job",
+        search: xraySearch("site:apna.co/job"),
       },
       {
         id: "simplyhired",
         name: "SimplyHired",
         home: "https://www.simplyhired.co.in",
         coverage: "partly",
-        tier: "basic",
+        tier: "precision",
         logo: "SH",
         color: "#4f46e5",
-        note: "Simple keyword + city search.",
-        search: (kw, city) => `https://www.simplyhired.co.in/search?q=${enc(kw)}&l=${enc(city)}`,
+        note: "Searches SimplyHired's job pages through Google.",
+        xray: "site:simplyhired.co.in",
+        search: xraySearch("site:simplyhired.co.in"),
       },
       {
         id: "workindia",
@@ -204,11 +306,12 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         name: "Hirist",
         home: "https://www.hirist.tech",
         coverage: "no",
-        tier: "basic",
+        tier: "precision",
         logo: "H",
         color: "#0369a1",
-        note: "Tech-only portal using category/skill slugs.",
-        search: (kw, city) => `https://www.hirist.tech/search/${inCity(kw, city)}`,
+        note: "Tech-only portal. Searches Hirist's job pages through Google (Hirist has no search link).",
+        xray: "site:hirist.tech/j",
+        search: xraySearch("site:hirist.tech/j"),
       },
       {
         id: "instahyre",
@@ -225,23 +328,23 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         name: "Cutshort",
         home: "https://cutshort.io/jobs",
         coverage: "no",
-        tier: "onsite",
+        tier: "precision",
         logo: "C",
         color: "#7c3aed",
-        note: "Startup skill slugs + logged-in AI matching.",
-        search: (kw, city) => `https://cutshort.io/jobs/${inCity(kw, city)}`,
+        note: "Startup jobs. Searches Cutshort's job pages through Google; log in there for its own matching.",
+        xray: "site:cutshort.io/job",
+        search: xraySearch("site:cutshort.io/job"),
       },
       {
         id: "wellfound",
         name: "Wellfound (AngelList)",
         home: "https://wellfound.com/jobs",
         coverage: "no",
-        tier: "onsite",
+        tier: "basic",
         logo: "Wf",
         color: "#18181b",
-        note: "Uses preset role slugs & logged-in filters rather than query params.",
-        search: (kw, city) =>
-          city ? `https://wellfound.com/role/l/${slug(kw)}/${slug(city)}` : `https://wellfound.com/role/r/${slug(kw)}`,
+        note: "Opens Wellfound's closest role page (India or remote). It has fixed role pages, not keyword search.",
+        search: (kw) => `https://wellfound.com/role/l/${wellfoundRole(kw)}/india`,
       },
       {
         id: "hn",
@@ -267,33 +370,36 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         name: "Unstop",
         home: "https://unstop.com/jobs",
         coverage: "no",
-        tier: "basic",
+        tier: "precision",
         logo: "U",
         color: "#1d4ed8",
-        note: "Keyword entry; apply eligibility & work-mode filters inside Unstop.",
-        search: (kw) => `https://unstop.com/jobs?search=${enc(kw)}`,
+        note: "Fresher jobs. Searches Unstop's job pages through Google (Unstop has no search link).",
+        xray: "site:unstop.com/jobs",
+        search: xraySearch("site:unstop.com/jobs"),
       },
       {
         id: "iimjobs",
         name: "iimjobs",
         home: "https://www.iimjobs.com",
         coverage: "no",
-        tier: "basic",
+        tier: "precision",
         logo: "I",
         color: "#334155",
-        note: "Management, product, finance & marketing roles.",
-        search: (kw) => `https://www.iimjobs.com/search/${slug(kw)}-jobs`,
+        note: "Management, product, finance & marketing roles. Searches iimjobs' job pages through Google.",
+        xray: "site:iimjobs.com/j",
+        search: xraySearch("site:iimjobs.com/j"),
       },
       {
         id: "freshersworld",
         name: "Freshersworld",
         home: "https://www.freshersworld.com/jobs",
         coverage: "no",
-        tier: "basic",
+        tier: "precision",
         logo: "FW",
         color: "#4338ca",
-        note: "Fresher jobs via category/city slugs.",
-        search: (kw) => `https://www.freshersworld.com/${slug(kw)}-jobs`,
+        note: "Fresher jobs. Searches Freshersworld through Google.",
+        xray: "site:freshersworld.com",
+        search: xraySearch("site:freshersworld.com"),
       },
       {
         id: "internshala",
@@ -342,11 +448,12 @@ export const PORTAL_GROUPS: PortalGroup[] = [
         name: "Working Nomads",
         home: "https://www.workingnomads.com/jobs",
         coverage: "no",
-        tier: "basic",
+        tier: "precision",
         logo: "WN",
         color: "#0f766e",
-        note: "Category slug links for remote roles.",
-        search: (kw) => `https://www.workingnomads.com/remote-${slug(kw)}-jobs`,
+        note: "Remote roles. Searches Working Nomads' job pages through Google.",
+        xray: "site:workingnomads.com/jobs",
+        search: xraySearch("site:workingnomads.com/jobs"),
       },
     ],
   },
@@ -470,28 +577,42 @@ export function effectiveCoverage(p: Portal, active: ActiveFeeds | null): Covera
 
 /* ------------------------------------------------------------------ Precision Search Query Engine */
 
-const SYNONYM_CLUSTERS: string[][] = [
-  ["React", "ReactJS", "React.js", "React JS", "Frontend Developer", "Frontend Engineer", "UI Developer"],
-  ["Next.js", "NextJS", "React", "Frontend Developer", "Frontend Engineer"],
-  ["Frontend", "Front End", "Frontend Developer", "Frontend Engineer", "React", "UI Developer"],
-  ["Angular", "AngularJS", "Frontend Developer", "UI Developer"],
-  ["Vue", "Vue.js", "VueJS", "Frontend Developer", "Frontend Engineer"],
-  ["Node.js", "NodeJS", "Node JS", "Backend Developer", "Backend Engineer", "Express"],
-  ["Python", "Python Developer", "Backend Developer", "Backend Engineer", "FastAPI", "Django", "Flask"],
-  ["Java", "Java Developer", "Spring Boot", "Backend Developer", "Backend Engineer"],
-  ["Full Stack", "Fullstack", "Full-Stack", "Full Stack Developer", "MERN", "Software Engineer"],
-  ["Software Engineer", "Software Developer", "SDE", "Backend Developer", "Full Stack Developer"],
-  ["Data Analyst", "Business Analyst", "Analytics", "BI Analyst", "SQL Analyst"],
-  ["Data Scientist", "Machine Learning", "ML Engineer", "AI Engineer", "Data Science"],
-  ["DevOps", "Site Reliability", "SRE", "Cloud Engineer", "Platform Engineer", "AWS"],
-  ["Android", "Kotlin", "Android Developer", "Mobile Developer"],
-  ["Flutter", "React Native", "Mobile Developer", "iOS Developer"],
-  ["QA", "SDET", "Quality Assurance", "Automation Testing", "Test Engineer"],
-  ["UI/UX", "Product Designer", "UX Designer", "UI Designer", "Figma"],
-  ["Product Manager", "Associate Product Manager", "APM", "Product Owner"],
-  ["Digital Marketing", "Growth Marketing", "Performance Marketing", "Marketing Associate", "SEO"],
-  ["Content Writer", "Copywriter", "Content Marketing", "Technical Writer"],
-  ["HR", "Talent Acquisition", "Recruiter", "People Operations"],
+/* Role families: `match` = how a title or skill can be written (matched as whole words, so "Java" never matches
+   "JavaScript" and "HR" never matches "Chrome"); `variants` = the same job under other names. A family never pulls in
+   a different technology (a "Frontend Developer" search doesn't add React or Vue). */
+const ROLE_FAMILIES: { match: string[]; variants: string[] }[] = [
+  { match: ["react", "reactjs", "react.js", "react js", "react developer"], variants: ["React Developer", "ReactJS Developer", "React.js Developer", "Frontend Developer", "Frontend Engineer"] },
+  { match: ["react native"], variants: ["React Native Developer", "React Native Engineer", "Mobile App Developer"] },
+  { match: ["mobile developer", "mobile app developer", "mobile application developer", "app developer"], variants: ["Mobile App Developer", "Mobile Developer", "Mobile Application Developer"] },
+  { match: ["next.js", "nextjs", "next js"], variants: ["Next.js Developer", "React Developer", "Frontend Developer"] },
+  { match: ["angular", "angularjs", "angular developer"], variants: ["Angular Developer", "AngularJS Developer", "Frontend Developer"] },
+  { match: ["vue", "vue.js", "vuejs", "vue developer"], variants: ["Vue.js Developer", "VueJS Developer", "Frontend Developer"] },
+  { match: ["frontend", "front end", "front-end", "ui developer"], variants: ["Frontend Developer", "Front End Developer", "Frontend Engineer", "UI Developer"] },
+  { match: ["javascript", "javascript developer"], variants: ["JavaScript Developer", "Frontend Developer", "Full Stack Developer"] },
+  { match: ["node", "node.js", "nodejs", "node js"], variants: ["Node.js Developer", "NodeJS Developer", "Backend Developer", "Backend Engineer"] },
+  { match: ["backend", "back end", "back-end"], variants: ["Backend Developer", "Backend Engineer", "Back End Developer"] },
+  { match: ["python", "python developer", "django", "fastapi", "flask"], variants: ["Python Developer", "Python Engineer", "Backend Developer"] },
+  { match: ["java", "java developer", "spring boot", "spring"], variants: ["Java Developer", "Java Engineer", "Spring Boot Developer", "Backend Developer"] },
+  { match: ["mern", "mern stack"], variants: ["MERN Stack Developer", "MERN Developer", "Full Stack Developer"] },
+  { match: ["full stack", "fullstack", "full-stack"], variants: ["Full Stack Developer", "Fullstack Developer", "Full Stack Engineer"] },
+  { match: ["software engineer", "software developer", "sde"], variants: ["Software Engineer", "Software Developer", "SDE"] },
+  { match: ["data analyst", "data analytics"], variants: ["Data Analyst", "BI Analyst", "Business Intelligence Analyst"] },
+  { match: ["business analyst"], variants: ["Business Analyst"] },
+  { match: ["data scientist", "data science"], variants: ["Data Scientist", "Data Science"] },
+  { match: ["machine learning", "ml engineer", "ai engineer", "ai/ml"], variants: ["Machine Learning Engineer", "ML Engineer", "AI Engineer", "AI/ML Engineer"] },
+  { match: ["devops", "dev ops", "sre", "site reliability"], variants: ["DevOps Engineer", "Site Reliability Engineer", "SRE", "Platform Engineer"] },
+  { match: ["cloud engineer", "aws engineer"], variants: ["Cloud Engineer", "AWS Engineer", "DevOps Engineer"] },
+  { match: ["android", "kotlin"], variants: ["Android Developer", "Android Engineer", "Kotlin Developer"] },
+  { match: ["ios", "swift", "swiftui"], variants: ["iOS Developer", "iOS Engineer", "Swift Developer"] },
+  { match: ["flutter"], variants: ["Flutter Developer", "Flutter Engineer", "Mobile App Developer"] },
+  { match: ["qa", "sdet", "quality assurance", "test engineer", "automation testing", "tester"], variants: ["QA Engineer", "SDET", "Quality Assurance Engineer", "Automation Test Engineer", "Software Tester"] },
+  { match: ["ui/ux", "ux", "ui ux", "ux designer", "ui designer", "product designer"], variants: ["UI/UX Designer", "UX Designer", "UI Designer", "Product Designer"] },
+  { match: ["product manager", "apm", "associate product manager", "product owner"], variants: ["Product Manager", "Associate Product Manager", "APM", "Product Owner"] },
+  { match: ["digital marketing", "performance marketing", "growth marketing"], variants: ["Digital Marketing Executive", "Digital Marketing Specialist", "Performance Marketing Executive"] },
+  { match: ["seo"], variants: ["SEO Specialist", "SEO Executive", "SEO Analyst"] },
+  { match: ["content writer", "copywriter", "content marketing"], variants: ["Content Writer", "Copywriter", "Content Specialist"] },
+  { match: ["technical writer"], variants: ["Technical Writer", "Documentation Writer"] },
+  { match: ["hr", "human resources", "talent acquisition", "recruiter", "people operations"], variants: ["HR Executive", "HR Generalist", "Talent Acquisition", "Recruiter"] },
 ];
 
 const qTerm = (s: string) => {
@@ -499,34 +620,170 @@ const qTerm = (s: string) => {
   return clean ? `"${clean}"` : "";
 };
 
-/** Expand a role/keyword into spelling variants & closely equivalent titles so manual wording never hides jobs. */
-export function expandRoleVariants(primaryRole: string, extraKeywords: string[] = []): string[] {
-  const seed = primaryRole.trim();
+const norm = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9+#./]+/g, " ").trim()} `;
+/** `term` appears in `text` as whole words ("java" is not in "javascript", "hr" is not in "chrome"). */
+const hasWords = (text: string, term: string) => norm(text).includes(norm(term));
+
+/** The role families a title belongs to; a longer match wins over a shorter one inside it ("react native" over "react"). */
+function familiesFor(title: string) {
+  const hits = ROLE_FAMILIES.flatMap((f) => f.match.filter((m) => hasWords(title, m)).map((m) => ({ f, m })));
+  return hits
+    .filter((h) => !hits.some((o) => o.m.length > h.m.length && hasWords(o.m, h.m)))
+    .map((h) => h.f)
+    .filter((f, i, all) => all.indexOf(f) === i);
+}
+
+/* A job is often posted under a skill's name instead of the broad role: "React Developer" is a frontend job,
+   "Tally Accountant" an accounts job, "Selenium Automation Tester" a QA job. So a role gets the skill titles of
+   its own area, but only for skills the user has: a frontend developer who knows React gets "React Developer",
+   never "Angular Developer". Add a role in ROLE_AREAS or a skill in SKILL_TITLES to cover more jobs.
+   `need`: every group must be among the skills (any word of a group). STACK-DATA-START */
+const ROLE_AREAS = [
+  { areas: ["fe"], roles: ["frontend", "front end", "front-end", "ui developer", "ui engineer"] },
+  { areas: ["be"], roles: ["backend", "back end", "back-end", "api developer", "server side"] },
+  { areas: ["fs", "fe", "be"], roles: ["full stack", "fullstack", "full-stack", "mern", "mean"] },
+  { areas: ["be", "fe", "fs", "mob", "crm"], roles: ["software engineer", "software developer", "sde", "programmer", "web developer", "application developer", "it developer"] },
+  { areas: ["mob"], roles: ["mobile", "app developer", "android", "ios"] },
+  { areas: ["bi"], roles: ["data analyst", "business analyst", "bi analyst", "bi developer", "mis", "reporting analyst", "analytics"] },
+  { areas: ["ds"], roles: ["data scientist", "machine learning", "ml engineer", "ai engineer", "ai/ml", "nlp", "deep learning"] },
+  { areas: ["de"], roles: ["data engineer", "etl", "big data"] },
+  { areas: ["ops"], roles: ["devops", "dev ops", "cloud engineer", "sre", "site reliability", "platform engineer", "system administrator", "sysadmin", "infrastructure"] },
+  { areas: ["qa"], roles: ["qa", "sdet", "tester", "test engineer", "testing", "quality assurance", "quality analyst"] },
+  { areas: ["des"], roles: ["designer", "ui/ux", "ux", "graphic design", "video editor", "motion graphics"] },
+  { areas: ["mkt"], roles: ["marketing", "seo", "growth", "social media", "content writer", "copywriter"] },
+  { areas: ["acc"], roles: ["accountant", "accounts", "accounting", "finance executive", "bookkeeper", "audit", "taxation"] },
+  { areas: ["hr"], roles: ["hr", "human resources", "recruiter", "talent acquisition", "payroll"] },
+  { areas: ["crm"], roles: ["crm", "erp", "sap", "salesforce", "servicenow", "dynamics"] },
+];
+const SKILL_TITLES = [
+  // frontend
+  { title: "React Developer", areas: ["fe"], need: [["react", "reactjs", "react.js"]] },
+  { title: "Next.js Developer", areas: ["fe"], need: [["next.js", "nextjs"]] },
+  { title: "Angular Developer", areas: ["fe"], need: [["angular", "angularjs"]] },
+  { title: "Vue.js Developer", areas: ["fe"], need: [["vue", "vue.js", "vuejs", "nuxt"]] },
+  { title: "JavaScript Developer", areas: ["fe"], need: [["javascript"]] },
+  { title: "Shopify Developer", areas: ["fe", "fs"], need: [["shopify", "liquid"]] },
+  { title: "WordPress Developer", areas: ["fe", "fs", "be"], need: [["wordpress"]] },
+  // full stack
+  { title: "MERN Stack Developer", areas: ["fs"], need: [["mern"]] },
+  { title: "MERN Stack Developer", areas: ["fs"], need: [["react", "reactjs", "react.js"], ["node", "node.js", "nodejs", "express"]] },
+  { title: "MEAN Stack Developer", areas: ["fs"], need: [["mean"]] },
+  { title: "MEAN Stack Developer", areas: ["fs"], need: [["angular", "angularjs"], ["node", "node.js", "nodejs", "express"]] },
+  { title: "Java Full Stack Developer", areas: ["fs"], need: [["java", "spring boot", "spring"], ["react", "reactjs", "react.js", "angular", "angularjs", "vue", "javascript", "html", "typescript"]] },
+  { title: "Python Full Stack Developer", areas: ["fs"], need: [["python", "django", "flask", "fastapi"], ["react", "reactjs", "react.js", "angular", "angularjs", "vue", "javascript", "html", "typescript"]] },
+  { title: ".NET Full Stack Developer", areas: ["fs"], need: [[".net", "c#", "asp.net"], ["react", "reactjs", "react.js", "angular", "angularjs", "vue", "javascript", "html", "typescript"]] },
+  // backend
+  { title: "Node.js Developer", areas: ["be"], need: [["node", "node.js", "nodejs", "express", "nestjs"]] },
+  { title: "Java Developer", areas: ["be"], need: [["java", "spring boot", "spring"]] },
+  { title: "Python Developer", areas: ["be", "ds", "de"], need: [["python", "django", "flask", "fastapi"]] },
+  { title: "Golang Developer", areas: ["be"], need: [["go", "golang"]] },
+  { title: "PHP Developer", areas: ["be"], need: [["php"]] },
+  { title: "Laravel Developer", areas: ["be"], need: [["laravel"]] },
+  { title: ".NET Developer", areas: ["be"], need: [[".net", "c#", "asp.net"]] },
+  { title: "Ruby on Rails Developer", areas: ["be"], need: [["ruby", "rails", "ruby on rails"]] },
+  { title: "C++ Developer", areas: ["be"], need: [["c++"]] },
+  // mobile
+  { title: "Android Developer", areas: ["mob"], need: [["android", "kotlin"]] },
+  { title: "iOS Developer", areas: ["mob"], need: [["ios", "swift", "swiftui"]] },
+  { title: "Flutter Developer", areas: ["mob"], need: [["flutter", "dart"]] },
+  { title: "React Native Developer", areas: ["mob"], need: [["react native"]] },
+  // data analysis / BI
+  { title: "Power BI Developer", areas: ["bi"], need: [["power bi", "powerbi"]] },
+  { title: "Tableau Developer", areas: ["bi"], need: [["tableau"]] },
+  { title: "SQL Developer", areas: ["de"], need: [["sql", "pl/sql", "t-sql"]] },
+  { title: "MIS Executive", areas: ["bi"], need: [["advanced excel", "mis", "vba"]] },
+  // data science / AI
+  { title: "Generative AI Engineer", areas: ["ds"], need: [["generative ai", "genai", "llm", "llms", "langchain", "rag"]] },
+  { title: "NLP Engineer", areas: ["ds"], need: [["nlp", "natural language processing"]] },
+  { title: "Computer Vision Engineer", areas: ["ds"], need: [["computer vision", "opencv"]] },
+  // data engineering
+  { title: "PySpark Developer", areas: ["de"], need: [["pyspark", "spark", "apache spark"]] },
+  { title: "Snowflake Developer", areas: ["de"], need: [["snowflake"]] },
+  { title: "Databricks Engineer", areas: ["de"], need: [["databricks"]] },
+  { title: "Azure Data Engineer", areas: ["de"], need: [["azure", "azure data factory", "adf"]] },
+  { title: "AWS Data Engineer", areas: ["de"], need: [["aws", "glue", "redshift"]] },
+  // devops / cloud
+  { title: "AWS DevOps Engineer", areas: ["ops"], need: [["aws"]] },
+  { title: "Azure DevOps Engineer", areas: ["ops"], need: [["azure"]] },
+  { title: "GCP Cloud Engineer", areas: ["ops"], need: [["gcp", "google cloud"]] },
+  { title: "Kubernetes Engineer", areas: ["ops"], need: [["kubernetes", "k8s"]] },
+  { title: "Linux Administrator", areas: ["ops"], need: [["linux"]] },
+  // QA
+  { title: "Selenium Automation Tester", areas: ["qa"], need: [["selenium"]] },
+  { title: "Playwright Automation Engineer", areas: ["qa"], need: [["playwright"]] },
+  { title: "Cypress Automation Engineer", areas: ["qa"], need: [["cypress"]] },
+  { title: "Mobile Automation Tester", areas: ["qa"], need: [["appium"]] },
+  { title: "API Tester", areas: ["qa"], need: [["postman", "rest assured", "api testing"]] },
+  { title: "Performance Tester", areas: ["qa"], need: [["jmeter", "loadrunner", "performance testing"]] },
+  { title: "Manual Tester", areas: ["qa"], need: [["manual testing"]] },
+  // design
+  { title: "Motion Graphic Designer", areas: ["des"], need: [["after effects", "motion graphics"]] },
+  { title: "Video Editor", areas: ["des"], need: [["premiere pro", "video editing", "final cut pro", "davinci resolve"]] },
+  // marketing
+  { title: "SEO Executive", areas: ["mkt"], need: [["seo"]] },
+  { title: "PPC Executive", areas: ["mkt"], need: [["google ads", "ppc", "sem"]] },
+  { title: "Performance Marketing Executive", areas: ["mkt"], need: [["performance marketing", "meta ads", "facebook ads"]] },
+  { title: "Social Media Executive", areas: ["mkt"], need: [["social media marketing", "social media", "smm"]] },
+  { title: "Email Marketing Executive", areas: ["mkt"], need: [["email marketing"]] },
+  { title: "Content Writer", areas: ["mkt"], need: [["content writing", "copywriting"]] },
+  // accounts / finance
+  { title: "Tally Accountant", areas: ["acc"], need: [["tally", "tally erp", "tally prime"]] },
+  { title: "GST Accountant", areas: ["acc"], need: [["gst"]] },
+  { title: "Tax Accountant", areas: ["acc"], need: [["taxation", "income tax", "tds"]] },
+  { title: "Payroll Executive", areas: ["acc", "hr"], need: [["payroll"]] },
+  // HR
+  { title: "IT Recruiter", areas: ["hr"], need: [["it recruitment", "technical recruitment", "tech hiring"]] },
+  // CRM / ERP platforms
+  { title: "Salesforce Developer", areas: ["crm"], need: [["salesforce", "apex"]] },
+  { title: "SAP ABAP Developer", areas: ["crm"], need: [["abap", "sap abap"]] },
+  { title: "SAP FICO Consultant", areas: ["crm", "acc"], need: [["sap fico", "fico"]] },
+  { title: "ServiceNow Developer", areas: ["crm"], need: [["servicenow"]] },
+  { title: "Dynamics 365 Developer", areas: ["crm"], need: [["dynamics 365", "d365"]] },
+];
+/* STACK-DATA-END */
+
+/** Skill titles of the role's area, for skills the user has, in the user's skill order (first = strongest).
+    Titles of the role's own main area come first: a full stack developer with React and Node gets MERN first. */
+function stackTitles(role: string, skills: string[]): string[] {
+  const picked = ROLE_AREAS.filter((r) => r.roles.some((p) => hasWords(role, p)));
+  if (!picked.length) return [];
+  const main = picked[0].areas[0];
+  const areas = new Set(picked.flatMap((r) => r.areas));
+  const at = (group: string[]) => skills.findIndex((s) => group.some((w) => hasWords(s, w)));
+  const out: { title: string; at: number; main: boolean }[] = [];
+  for (const st of SKILL_TITLES) {
+    if (!st.areas.some((a) => areas.has(a))) continue;
+    const where = st.need.map(at);
+    if (where.every((i) => i >= 0)) out.push({ title: st.title, at: Math.max(...where), main: st.areas[0] === main });
+  }
+  out.sort((a, b) => Number(b.main) - Number(a.main) || a.at - b.at);
+  return [...new Set(out.map((x) => x.title))];
+}
+
+/** Expand a role into spelling variants & the same job under other names, so one wording never hides jobs.
+    `skills` adds the stack titles of a broad role ("Frontend Developer" + React -> "React Developer"). */
+export function expandRoleVariants(primaryRole: string, extraKeywords: string[] = [], skills: string[] = []): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   const add = (v: string) => {
     const t = v.trim();
-    const low = t.toLowerCase();
+    const low = norm(t);
     if (t && !seen.has(low)) {
       seen.add(low);
       out.push(t);
     }
   };
-
-  if (seed) add(seed);
-  const seedLow = seed.toLowerCase();
-
-  for (const cluster of SYNONYM_CLUSTERS) {
-    if (seedLow && cluster.some((item) => item.toLowerCase() === seedLow || seedLow.includes(item.toLowerCase()) || item.toLowerCase().includes(seedLow))) {
-      for (const item of cluster) add(item);
-    }
-  }
-
-  for (const extra of extraKeywords) {
-    if (out.length >= 8) break;
-    add(extra);
-  }
-
+  const families = familiesFor(primaryRole);
+  // a bare skill ("React", "Java") matches any post that mentions it anywhere: use its job titles instead
+  const bareSkill = families.some((f) => f.match.some((m) => norm(m) === norm(primaryRole)) && !f.variants.some((v) => norm(v) === norm(primaryRole)));
+  if (!bareSkill) add(primaryRole);
+  const stacks = stackTitles(primaryRole, skills);
+  // two stack titles first (the user's real stack), then the other names of the role, then the rest
+  stacks.slice(0, 2).forEach(add);
+  for (const f of families) f.variants.forEach(add);
+  stacks.slice(2).forEach(add);
+  // the user's other search keywords are their own choice: keep them as they wrote them
+  for (const extra of extraKeywords) add(extra);
   return out.slice(0, 8);
 }
 
@@ -541,6 +798,11 @@ export type PrecisionInput = {
   customExcludes?: string[];
   experienceYears?: number | null;
   useExperienceFilter?: boolean;
+  /** also search the city's neighbours (Delhi with Gurgaon, Noida...) */
+  nearby?: boolean;
+  /** more cities searched with `city` ("All my cities"): one query where the site takes several places, else a
+      link per city */
+  cities?: string[];
 };
 
 export type PrecisionResult = {
@@ -550,28 +812,39 @@ export type PrecisionResult = {
   variantLinks?: { label: string; url: string }[];
 };
 
+/** LinkedIn's f_E levels: 1 internship, 2 entry, 3 associate, 4 mid-senior, 5 director. Interns are excluded
+    elsewhere, so a fresher gets "entry" only; directors only from 12+ years. */
 function linkedinExperienceCode(years: number | null | undefined): string {
   if (years === null || years === undefined || Number.isNaN(years)) return "";
-  if (years <= 1) return "1,2";
+  if (years <= 1) return "2";
   if (years <= 3) return "2,3";
-  if (years <= 6) return "3,4";
+  if (years <= 7) return "3,4";
+  if (years < 12) return "4";
   return "4,5";
 }
 
-export function buildDefaultExcludes(experienceYears: number | null | undefined, customExcludes: string[] = []): string[] {
-  const list = [...customExcludes.map((x) => x.trim()).filter(Boolean)];
-  const lowSet = new Set(list.map((x) => x.toLowerCase()));
-  const defaults =
-    experienceYears !== null && experienceYears !== undefined && experienceYears <= 1
-      ? ["Unpaid", "Director", "Principal", "VP"]
-      : ["Intern", "Internship", "Unpaid", "Training"];
-  for (const d of defaults) {
-    if (!lowSet.has(d.toLowerCase())) {
-      lowSet.add(d.toLowerCase());
-      list.push(d);
-    }
-  }
-  return list.slice(0, 5);
+/** Title words that mark the wrong level for this much experience, most important first. Used on job titles only:
+    in a description "senior" or "intern" says nothing about the job ("you'll work with senior engineers").
+    A word in the user's own target titles is never excluded ("Senior Frontend Developer", "Engineering Manager"). */
+export function levelExcludes(years: number | null | undefined, terms: string[] = []): string[] {
+  const list =
+    years === null || years === undefined || Number.isNaN(years)
+      ? ["Intern", "Internship", "Trainee", "Unpaid"]
+      : years <= 2
+        ? ["Senior", "Lead", "Sr", "Principal", "Staff", "Manager", "Director", "Architect", "Head", "Unpaid"]
+        : years <= 5
+          ? ["Intern", "Internship", "Fresher", "Trainee", "Principal", "Director", "Head", "Unpaid"]
+          : ["Intern", "Internship", "Fresher", "Trainee", "Junior", "Jr", "Unpaid"];
+  return list.filter((w) => !terms.some((t) => hasWords(t, w)));
+}
+
+/** The user's own exclusions (Settings: title must not include), cleaned and de-duplicated. */
+export function customExcludesOf(custom: string[] = [], terms: string[] = []): string[] {
+  const seen = new Set<string>();
+  return custom
+    .map((x) => x.trim())
+    .filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()) && !terms.some((t) => hasWords(t, x)))
+    .slice(0, 6);
 }
 
 /** Generate portal-specific precision query & URL for any supported portal id. */
@@ -584,15 +857,30 @@ export function buildPortalPrecision(portal: Portal, input: PrecisionInput): Pre
     .map((s) => s.trim())
     .filter((s) => s && !terms.some((t) => t.toLowerCase() === s.toLowerCase()))
     .slice(0, 3);
-  const excludes = input.excludeNoise || input.mode === "focused" ? buildDefaultExcludes(input.experienceYears, input.customExcludes) : [];
+  const filtering = input.excludeNoise || input.mode === "focused";
+  const custom = filtering ? customExcludesOf(input.customExcludes, terms) : [];
+  const level = filtering ? levelExcludes(input.experienceYears, terms) : [];
+  // title-only exclusions where the site supports it (the user's own words first: they matter most)
+  const googleNot = [...custom, ...level].map((w) => minusTerm(w, "intitle:"));
+  const indeedNot = [...custom, ...level].map((w) => minusTerm(w, "title:")).join(" ");
 
   const orTerms = `(${terms.map(qTerm).filter(Boolean).join(" OR ")})`;
   const skillOr = input.mode === "focused" && skills.length > 0 ? `(${skills.map(qTerm).join(" OR ")})` : "";
-  const negUpper = excludes.length > 0 ? `NOT (${excludes.map(qTerm).join(" OR ")})` : "";
-  const negMinus = excludes.length > 0 ? excludes.map((e) => `-${/\s/.test(e) ? qTerm(e) : e}`).join(" ") : "";
+  // LinkedIn has no title-only search: NOT would also drop posts that merely mention the word, so only the user's
+  // own exclusions go there and the level comes from LinkedIn's experience filter
+  const negUpper = custom.length > 0 ? `NOT (${custom.map(qTerm).join(" OR ")})` : "";
 
+  const near = input.nearby && city && input.workMode !== "remote" ? nearbyOf(city) : [];
+  const more =
+    city && input.workMode !== "remote"
+      ? [...new Set((input.cities ?? []).map((c) => c.trim()).filter((c) => c && c.toLowerCase() !== city.toLowerCase() && c.toLowerCase() !== "remote"))].slice(0, 4)
+      : [];
+  // places OR'ed into Google queries: the other cities first, then neighbours, at most 5 besides the city
+  const orPlaces = (room: number) => [...more, ...near.filter((n) => !more.some((m) => m.toLowerCase() === n.toLowerCase()))].slice(0, room);
   const ageLabel = input.freshnessDays === 1 ? "Last 24h" : input.freshnessDays === 7 ? "Last 7 days" : "Last 30 days";
-  const placeLabel = city || (input.workMode === "remote" ? "Remote" : "India");
+  const placeLabel =
+    (city && (more.length ? `${city} + ${more.length} more cit${more.length === 1 ? "y" : "ies"}` : near.length ? `${city} + nearby` : city)) ||
+    (input.workMode === "remote" ? "Remote" : "India");
 
   if (portal.id === "linkedin") {
     let kw = orTerms;
@@ -600,12 +888,14 @@ export function buildPortalPrecision(portal: Portal, input: PrecisionInput): Pre
     if (negUpper) kw = `${kw} ${negUpper}`;
     const tpr = input.freshnessDays === 1 ? "r86400" : input.freshnessDays === 7 ? "r604800" : "r2592000";
     const wt = input.workMode === "remote" ? "&f_WT=2" : input.workMode === "hybrid" ? "&f_WT=3" : "";
-    const expCode = input.useExperienceFilter ? linkedinExperienceCode(input.experienceYears) : "";
+    const expCode = input.useExperienceFilter || filtering ? linkedinExperienceCode(input.experienceYears) : "";
     const expParam = expCode ? `&f_E=${expCode}` : "";
+    const at = (place: string) => `https://www.linkedin.com/jobs/search/?keywords=${enc(kw)}&location=${enc(place)}&f_TPR=${tpr}${wt}${expParam}&sortBy=DD`;
     return {
-      url: `https://www.linkedin.com/jobs/search/?keywords=${enc(kw)}&location=${enc(city || "India")}&f_TPR=${tpr}${wt}${expParam}&sortBy=DD`,
+      url: at(city || "India"),
       query: kw,
       paramsSummary: [`${terms.length} variants`, placeLabel, ageLabel, "Newest first"],
+      variantLinks: more.length ? more.map((c) => ({ label: `in ${c}`, url: at(c) })) : undefined,
     };
   }
 
@@ -613,7 +903,7 @@ export function buildPortalPrecision(portal: Portal, input: PrecisionInput): Pre
     const shortOr = `(${terms.slice(0, 4).map(qTerm).join(" OR ")})`;
     let kw = `("hiring" OR "looking for") AND ${shortOr}`;
     if (city) kw += ` AND ${qTerm(city)}`;
-    if (excludes.length) kw += ` NOT (${excludes.slice(0, 3).map(qTerm).join(" OR ")})`;
+    if (custom.length) kw += ` NOT (${custom.slice(0, 3).map(qTerm).join(" OR ")})`;
     const dp = input.freshnessDays === 1 ? '"past-24h"' : '"past-week"';
     return {
       url: `https://www.linkedin.com/search/results/content/?keywords=${enc(kw)}&datePosted=${enc(dp)}&sortBy=${enc('"date_posted"')}`,
@@ -625,12 +915,17 @@ export function buildPortalPrecision(portal: Portal, input: PrecisionInput): Pre
   if (portal.id === "indeed") {
     let q = orTerms;
     if (skillOr) q = `${q} ${skillOr}`;
-    if (negMinus) q = `${q} ${negMinus}`;
-    const remoteParam = input.workMode === "remote" ? "&sc=0kf%3Aattr(DSQF7)%3B" : "";
+    if (indeedNot) q = `${q} ${indeedNot}`;
+    // Indeed's date filter only has 1, 3, 7 and 14 days; "Remote" as the place is its own remote search
+    const days = Math.min(input.freshnessDays, 14);
     return {
-      url: `https://in.indeed.com/jobs?q=${enc(q)}&l=${enc(city || (input.workMode === "remote" ? "Remote" : "India"))}&fromage=${input.freshnessDays}&sort=date${remoteParam}`,
+      // radius (km) takes in the neighbouring cities
+      url: `https://in.indeed.com/jobs?q=${enc(q)}&l=${enc(input.workMode === "remote" ? "Remote" : city || "India")}&fromage=${days}&sort=date${near.length ? "&radius=50" : ""}`,
+      variantLinks: more.length
+        ? more.map((c) => ({ label: `in ${c}`, url: `https://in.indeed.com/jobs?q=${enc(q)}&l=${enc(c)}&fromage=${days}&sort=date${nearbyOf(c).length && input.nearby ? "&radius=50" : ""}` }))
+        : undefined,
       query: q,
-      paramsSummary: [`${terms.length} variants`, placeLabel, ageLabel],
+      paramsSummary: [`${terms.length} variants`, placeLabel, days === 14 ? "Last 14 days" : ageLabel],
     };
   }
 
@@ -639,22 +934,22 @@ export function buildPortalPrecision(portal: Portal, input: PrecisionInput): Pre
       input.useExperienceFilter && typeof input.experienceYears === "number" && input.experienceYears >= 0
         ? `&experience=${Math.min(30, Math.round(input.experienceYears))}`
         : "";
+    // wfhType: 0 office, 2 remote, 3 hybrid. Naukri's search box takes comma-separated titles (no OR / NOT).
     const wfhParam = input.workMode === "remote" ? "&wfhType=2" : input.workMode === "hybrid" ? "&wfhType=3" : "";
-    const boolStr = `${terms.slice(0, 5).map(qTerm).join(" OR ")}${skillOr ? ` AND ${skillOr}` : ""}${negUpper ? ` ${negUpper}` : ""}`;
+    const link = (kw: string) => `https://www.naukri.com/${naukriPath(kw, city)}?jobAge=${input.freshnessDays}${expParam}${wfhParam}`;
     return {
-      url: `https://www.naukri.com/${inCity(terms[0], city)}?jobAge=${input.freshnessDays}${expParam}${wfhParam}`,
-      query: boolStr,
-      paramsSummary: [placeLabel, ageLabel, input.workMode === "remote" ? "WFH filter" : "Copy Boolean option"],
-      variantLinks: terms.slice(0, 4).map((t) => ({
-        label: t,
-        url: `https://www.naukri.com/${inCity(t, city)}?jobAge=${input.freshnessDays}${expParam}${wfhParam}`,
-      })),
+      url: link(terms[0]),
+      query: terms.slice(0, 5).join(", "),
+      paramsSummary: [placeLabel, ageLabel, input.workMode === "remote" ? "WFH filter" : "Titles to paste in Naukri"],
+      variantLinks: [
+        ...terms.slice(0, 4).map((t) => ({ label: t, url: link(t) })),
+        ...orPlaces(4).map((c) => ({ label: `${terms[0]} in ${c}`, url: `https://www.naukri.com/${naukriPath(terms[0], c)}?jobAge=${input.freshnessDays}${expParam}${wfhParam}` })),
+      ],
     };
   }
 
   if (portal.id === "google") {
-    const gTerms = terms.slice(0, 4).map(qTerm).join(" OR ");
-    const q = `(${gTerms}) jobs ${city ? `"${city}"` : '"India"'}${negMinus ? ` ${negMinus}` : ""}`;
+    const q = fitGoogleQuery("", terms.slice(0, 4), [], `jobs ${city ? googlePlace(city, orPlaces(4)) : '"India"'}`, googleNot);
     return {
       url: `https://www.google.com/search?q=${enc(q)}&udm=8`,
       query: q,
@@ -669,19 +964,37 @@ export function buildPortalPrecision(portal: Portal, input: PrecisionInput): Pre
       smartrecruiters: "site:jobs.smartrecruiters.com",
       darwinbox: "(site:darwinbox.in OR site:keka.com)",
     };
-    const tPart = `(${terms.slice(0, 4).map(qTerm).join(" OR ")})`;
-    const placePart = input.workMode === "remote" ? '"Remote"' : city ? `("${city}" OR "Remote")` : '("India" OR "Remote")';
-    const q = `${siteExpr[portal.id]} ${tPart}${skillOr ? ` ${skillOr}` : ""} ${placePart}${negMinus ? ` ${negMinus}` : ""}`;
-    const tbs = input.freshnessDays === 1 ? "qdr:d" : input.freshnessDays === 7 ? "qdr:w" : "qdr:m";
+    const placePart = input.workMode === "remote" ? '"Remote"' : city ? googlePlace(city, [...orPlaces(3), "Remote"]) : '("India" OR "Remote")';
+    const q = fitGoogleQuery(siteExpr[portal.id], terms.slice(0, 4), input.mode === "focused" ? skills : [], placePart, googleNot);
     return {
-      url: `https://www.google.com/search?q=${enc(q)}&tbs=${tbs}`,
+      url: `https://www.google.com/search?q=${enc(q)}&tbs=${googleAge(input.freshnessDays)}`,
       query: q,
       paramsSummary: ["Direct ATS", placeLabel, ageLabel],
     };
   }
 
+  // job boards without a search link we can trust: Google, limited to their job pages
+  if (portal.xray) {
+    const placePart = input.workMode === "remote" ? '"Remote"' : city ? googlePlace(city, orPlaces(3)) : "";
+    const q = fitGoogleQuery(portal.xray, terms.slice(0, 4), input.mode === "focused" ? skills : [], placePart, googleNot);
+    return {
+      url: `https://www.google.com/search?q=${enc(q)}&tbs=${googleAge(input.freshnessDays)}`,
+      query: q,
+      paramsSummary: ["Via Google", placeLabel, ageLabel],
+    };
+  }
+
+  if (portal.id === "wellfound") {
+    const role = wellfoundRole(terms[0]);
+    return {
+      url: input.workMode === "remote" ? `https://wellfound.com/role/r/${role}` : `https://wellfound.com/role/l/${role}/india`,
+      query: role.replace(/-/g, " "),
+      paramsSummary: ["Closest role page", input.workMode === "remote" ? "Remote" : "India"],
+    };
+  }
+
   if (portal.id === "x") {
-    const q = `hiring (${terms.slice(0, 3).map(qTerm).join(" OR ")}) ("${city || "India"}" OR "Remote") -intern`;
+    const q = `hiring (${terms.slice(0, 3).map(qTerm).join(" OR ")}) (${[city || "India", ...more.slice(0, 2), "Remote"].map((c) => `"${c}"`).join(" OR ")}) -intern`;
     return {
       url: `https://x.com/search?q=${enc(q)}&f=live`,
       query: q,
@@ -704,10 +1017,10 @@ export function buildPortalPrecision(portal: Portal, input: PrecisionInput): Pre
       url: portal.search(terms[0], city),
       query: terms[0],
       paramsSummary: [placeLabel],
-      variantLinks: terms.slice(0, 3).map((t) => ({
-        label: t,
-        url: portal.search!(t, city),
-      })),
+      variantLinks: [
+        ...terms.slice(0, 3).map((t) => ({ label: t, url: portal.search!(t, city) })),
+        ...more.slice(0, 3).map((c) => ({ label: `${terms[0]} in ${c}`, url: portal.search!(terms[0], c) })),
+      ],
     };
   }
 

@@ -14,6 +14,10 @@ export interface Job {
   id: number;
   job_key: string;
   source: string;
+  /** A job this user added by hand: "pending" = only they see it until an admin checks it; "approved" = shared
+   *  with users whose search fits; "rejected" = stays private (share_reason says why). null for other jobs. */
+  share_status?: "pending" | "approved" | "rejected" | null;
+  share_reason?: string;
   title: string;
   company: string;
   location: string;
@@ -104,6 +108,23 @@ export interface JobReportRow {
 export interface HrEmail {
   subject: string;
   body: string;
+}
+
+/** A recruiter mail sent from the user's own Gmail. */
+export interface MailSent {
+  from: string;
+  to: string[];
+  subject?: string;
+  attachments: string[];
+  sent_at: string;
+}
+
+export interface MailAccountInfo {
+  available: boolean; // the site has Google set up, so Gmail can be connected
+  account: { provider: string; email: string; connected_at: string } | null;
+  sent: MailSent | null; // the last mail sent for this job
+  sent_today: number;
+  daily_limit: number;
 }
 
 export type ResumeTemplateId = "classic" | "modern" | "compact";
@@ -234,6 +255,25 @@ export interface SkillBankItem extends SkillAnswer {
   updated_at: string;
 }
 
+export interface ResumeVersionMatch {
+  job_id: number;
+  title: string;
+  company: string;
+  /** 0-100, how alike the two jobs are */
+  match: number;
+  tier: "same" | "close";
+}
+
+export interface SkillGap {
+  skill: string;
+  key: string;
+  /** how many of the user's good matches ask for it */
+  count: number;
+  jobs: { id: number; title: string; company: string }[];
+  /** the user's answer in the skill bank: has it, doesn't, or not answered */
+  has: boolean | null;
+}
+
 export interface ResumeBuilderResponse {
   resume: TailoredResume;
   template: ResumeTemplateId;
@@ -267,6 +307,7 @@ export type CoinKind =
   | "social_post"
   | "form_answer"
   | "resume_bullet"
+  | "resume_update"
   | "resume_summary"
   | "resume_import"
   | "cover_letter"
@@ -514,6 +555,7 @@ export interface PlatformSettings {
 export type PlatformKeyName =
   | "anthropic_key"
   | "gemini_key"
+  | "anthropic_admin_key"
   | "adzuna_app_id"
   | "adzuna_app_key"
   | "jooble_key"
@@ -707,6 +749,8 @@ export interface CoinConfig {
   defaults: { signup_coins: number; signup_days: number; purchase_days: number };
   economics: {
     days: number;
+    /** Claude's real bill / our own figure; costs are already scaled by it when set */
+    bill_factor?: number | null;
     net_per_coin_inr: number;
     gross_per_coin_inr: number;
     avg_cost_per_coin_inr?: number | null;
@@ -1037,19 +1081,32 @@ export interface ApplyProfile {
   notice_period_days: number | "";
   current_ctc_lpa: number | "";
   expected_ctc_lpa: number | "";
-  relocate: "" | "yes" | "no";
+  relocate: YesNo;
   degree: string;
   college: string;
   graduation_year: number | "";
+  /** 1-12: with the year, fills "graduation date" boxes */
+  graduation_month: number | "";
+  work_authorized: YesNo;
+  needs_sponsorship: YesNo;
+  office_ok: YesNo;
+  shifts_ok: YesNo;
+  has_laptop: YesNo;
+  bond_ok: YesNo;
+  /** Years per skill, for "How many years of React experience?" */
+  skill_years: { skill: string; years: number | "" }[];
 }
+
+export type YesNo = "" | "yes" | "no";
+export type ApplyFieldKey = Exclude<keyof ApplyProfile, "skill_years">;
 
 export interface ApplyProfileResponse {
   profile: ApplyProfile;
   suggested: ApplyProfile;
   saved: boolean;
-  missing: (keyof ApplyProfile)[];
-  fields: Record<keyof ApplyProfile, { label: string; kind: string }>;
-  essential: (keyof ApplyProfile)[];
+  missing: ApplyFieldKey[];
+  fields: Record<ApplyFieldKey, { label: string; kind: string }>;
+  essential: ApplyFieldKey[];
   remember_answers: boolean;
 }
 
@@ -1426,4 +1483,87 @@ export interface BlogExtractSeoResult {
   word_count: number;
   faqs: CmsPostFaq[];
   schema_type: "BlogPosting" | "NewsArticle";
+}
+
+/** A job a user added by hand, waiting for (or after) admin review. */
+export interface AdminJobRequest {
+  id: number;
+  title: string;
+  company: string;
+  location: string;
+  url: string;
+  description: string;
+  posted: string;
+  status: "pending" | "approved" | "rejected";
+  reason: string;
+  created_at: string;
+  reviewed_at: string | null;
+  curated_id: number | null;
+  user_email: string;
+  user_name: string;
+  /** Other pending requests for the same job (same link, or same title and company). */
+  same_pending: number;
+}
+
+/** Claude's real daily cost (Anthropic Usage and Cost API) next to our own figure (admin). */
+export interface ClaudeBill {
+  connected: boolean;
+  error?: string | null;
+  fetched_at?: string;
+  days_requested?: number;
+  days?: { date: string; real_usd: number; ours_usd: number }[];
+  real_total_usd?: number;
+  ours_total_usd?: number;
+  compared_real_usd?: number;
+  compared_ours_usd?: number;
+  factor?: number | null;
+  usd_to_inr: number;
+}
+
+/** Admin: autofill per application system (Workday, Greenhouse, LinkedIn Easy Apply...). */
+export interface AutofillStatRow {
+  ats: string;
+  forms: number;
+  filled: number;
+  left: number;
+  from_memory: number;
+  by_ai: number;
+  resume: number;
+  submitted: number;
+  nothing: number;
+  fill_rate: number | null;
+  resume_rate: number;
+  submit_rate: number;
+}
+export interface AutofillStats {
+  days: number;
+  forms: number;
+  fill_rate: number | null;
+  items: AutofillStatRow[];
+}
+
+/** Titles for the Portals searches: AI titles for this profile, and the user's own switches. */
+export interface SearchTitles {
+  ai: string[] | null;
+  ai_for: string;
+  ai_at: string;
+  removed: string[];
+  added: string[];
+  /** the profile changed since the AI titles were made (or there are none yet) */
+  stale: boolean;
+  /** titles switched off just now: the user keeps skipping their jobs */
+  auto_off?: string[];
+}
+
+/** Per job site: jobs the user saved from it, and what their searches there showed (the extension's match %). */
+export interface PortalUsage {
+  host: string;
+  saved: number;
+  applied: number;
+  avg_score: number | null;
+  titles: string[];
+  searches?: number;
+  results_match?: number | null;
+  results_good?: number;
+  results_cards?: number;
 }

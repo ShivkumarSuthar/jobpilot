@@ -1,0 +1,26 @@
+<!doctype html><html><body>
+<!-- Workday style: inputs with data-automation-id, and "Select One" buttons that open a list -->
+<div data-automation-id="applyFlowPage">
+  <div><label for="fn">Given Name(s)</label><input id="fn" data-automation-id="legalNameSection_firstName" type="text" data-expect="Asha"></div>
+  <div><label for="ln">Family Name</label><input id="ln" data-automation-id="legalNameSection_lastName" type="text" data-expect="Verma"></div>
+  <div><label for="ad">Address Line 1</label><input id="ad" data-automation-id="addressSection_addressLine1" type="text" data-expect="Flat 12, MG Road"></div>
+  <div><label for="ci">City</label><input id="ci" data-automation-id="addressSection_city" type="text" data-expect="Pune"></div>
+  <div><label for="pc">Postal Code</label><input id="pc" data-automation-id="addressSection_postalCode" type="text" data-expect="411038"></div>
+  <div><label for="auth">Are you legally authorized to work in India?</label>
+    <button id="auth" type="button" aria-haspopup="listbox" aria-controls="auth-list" data-expect="Yes">Select One</button>
+    <ul id="auth-list" role="listbox"><li role="option" data-for="auth">Yes</li><li role="option" data-for="auth">No</li></ul></div>
+  <div><label for="spon">Will you require sponsorship to work here?</label>
+    <button id="spon" type="button" aria-haspopup="listbox" aria-controls="spon-list" data-expect="No">Select One</button>
+    <ul id="spon-list" role="listbox"><li role="option" data-for="spon">Yes</li><li role="option" data-for="spon">No</li></ul></div>
+  <div><label for="hear">How did you hear about us?</label>
+    <button id="hear" type="button" aria-haspopup="listbox" aria-controls="hear-list" data-expect="">Select One</button>
+    <ul id="hear-list" role="listbox"><li role="option" data-for="hear">LinkedIn</li><li role="option" data-for="hear">Referral</li></ul></div>
+</div>
+<script>
+  // a chosen option becomes the button's text, as on Workday
+  document.addEventListener("click", (e) => {
+    const o = e.target.closest && e.target.closest("[role=option]");
+    if (o) document.getElementById(o.dataset.for).textContent = o.textContent;
+  });
+</script>
+</body></html>

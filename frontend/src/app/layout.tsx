@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Cal_Sans, Golos_Text } from "next/font/google";
 import localFont from "next/font/local";
 import { AnalyticsScripts } from "@/components/AnalyticsScripts";
 import { Suspense } from "react";
@@ -9,11 +10,18 @@ import { fetchPublicBootstrap, serializeJsonLd } from "@/lib/seo";
 import { SITE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
-const satoshi = localFont({
-  src: "./fonts/satoshi-variable.woff2",
+// Body text: Golos Text. Headings: Cal Sans (one weight only). Both are self-hosted by next/font at build time.
+const golos = Golos_Text({
+  subsets: ["latin", "latin-ext"],
   variable: "--font-sans-loaded",
-  weight: "300 900",
-  style: "normal",
+  display: "swap",
+  fallback: ["ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
+});
+
+const calSans = Cal_Sans({
+  weight: "400",
+  subsets: ["latin", "latin-ext"],
+  variable: "--font-display-loaded",
   display: "swap",
   fallback: ["ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
 });
@@ -122,7 +130,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   return (
     <html
       lang={g?.default_language?.split("-")[0] || "en"}
-      className={`${satoshi.variable} ${jetBrainsMono.variable}`}
+      className={`${golos.variable} ${calSans.variable} ${jetBrainsMono.variable}`}
     >
       <body>
         <a

@@ -384,9 +384,9 @@ export function Sidebar() {
         </Link>
 
         {adminMode ? (
-          <div className="flex flex-1 items-center justify-end gap-2.5">
-            <ModeSwitch variant="topbar" />
-          </div>
+          // "Open user app" lives in the profile menu; the top bar keeps only search, alerts and profile.
+          <span className="flex-1" />
+
         ) : (
           <nav aria-label="Primary navigation" className="aa-top-nav">
             {topLinks.map((item) => {
@@ -436,7 +436,7 @@ export function Sidebar() {
 /** Left 72px icon rail inside `.aa-inner` (visible from 900px up). */
 const ADMIN_GROUPS: { group: string; ids: AdminTab[] }[] = [
   { group: "Business", ids: ["revenue", "users", "plans"] },
-  { group: "Product", ids: ["ai", "ops", "audit"] },
+  { group: "Product", ids: ["ai", "requests", "ops", "audit"] },
   { group: "Website", ids: ["site", "header", "pages", "blog", "seo", "announce"] },
 ];
 

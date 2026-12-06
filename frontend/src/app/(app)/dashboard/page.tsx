@@ -380,7 +380,7 @@ export default function DashboardPage() {
             {needsOnboarding && config && (
               <div className="mt-5">
                 <SafeSection name="Quick setup">
-                  <QuickSetup stats={stats!} config={config} onDone={load} />
+                  <QuickSetup stats={stats!} config={config} onDone={load} onSearchReady={() => void handleFindJobsNow()} />
                 </SafeSection>
               </div>
             )}

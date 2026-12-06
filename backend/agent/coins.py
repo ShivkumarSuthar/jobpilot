@@ -39,6 +39,7 @@ DEFAULT_RATES: dict[str, int] = {
     "cover_letter": 2,
     "resume_review": 2,    # AI review of the base resume
     "resume": 3,           # resume tailored to one job
+    "resume_update": 1,    # an earlier tailored resume adapted to a similar job (one small AI pass)
     "kit": 3,              # application kit (resume points + cover letter + message in one call)
     "interview_prep": 3,   # interview prep pack
     "people": 3,           # recruiter / hiring-manager search for one company (saved results are free)
@@ -50,7 +51,7 @@ LABELS: dict[str, str] = {
     "social_post": "Open-to-work post", "form_answer": "Application answer",
     "resume_bullet": "Builder: rewrite bullet", "resume_summary": "Builder: write summary",
     "resume_import": "Builder: AI resume import", "cover_letter": "Cover letter", "resume_review": "Resume review",
-    "resume": "Tailored resume", "kit": "Application kit", "interview_prep": "Interview prep",
+    "resume": "Tailored resume", "resume_update": "Resume reused and updated", "kit": "Application kit", "interview_prep": "Interview prep",
     "people": "Recruiter search", "warm": "Alumni & ex-colleague search", "mock_interview": "Mock interview",
     "signup": "Welcome coins", "purchase": "Coins bought", "admin": "Coins from ApplyAlter",
     "admin_deduct": "Coins adjusted by ApplyAlter",
@@ -478,9 +479,10 @@ def history(conn, uid: int, limit: int = 100) -> list[dict]:
 
 
 # ------------------------------------------------------------------ admin: cost vs. price
-def economics(conn, days: int = 30) -> dict:
+def economics(conn, days: int = 30, factor: float | None = None) -> dict:
     """For the admin: per AI action, the real average AI cost (from usage), the coin price, and the margin.
-    Net per coin uses the Popular pack, after GST and Razorpay's fee."""
+    Net per coin uses the Popular pack, after GST and Razorpay's fee. `factor` (claude_bill.factor): real bill /
+    our own figure; when set, every cost is scaled by it so the margins follow what Claude actually charged."""
     from .llm import USD_TO_INR
 
     cfg = config(conn)
@@ -501,11 +503,14 @@ def economics(conn, days: int = 30) -> dict:
                 if starts else None
         else:
             avg = r.get("avg_usd")
+        scale = factor or 1.0
+        if avg is not None:
+            avg *= scale
         avg_inr = round(avg * USD_TO_INR, 3) if avg is not None else None
         income = round(coins_ * net_per_coin, 3)
         rows.append({"kind": kind, "label": LABELS[kind], "coins": coins_, "uses": r.get("n") or 0,
                      "avg_cost_inr": avg_inr,
-                     "max_cost_inr": round((r.get("max_usd") or 0) * USD_TO_INR, 3) if r else None,
+                     "max_cost_inr": round((r.get("max_usd") or 0) * scale * USD_TO_INR, 3) if r else None,
                      "income_inr": income,
                      "margin_pct": round(100 * (income - avg_inr) / income, 1) if avg_inr is not None and income else None})
     total_cost_inr = 0.0
@@ -527,6 +532,6 @@ def economics(conn, days: int = 30) -> dict:
             "worst_cost_per_coin_inr": round(worst_per_coin, 4) if worst_per_coin is not None else None,
             "monthly_signups": int(monthly_signups),
             "gst_rate": GST_RATE, "razorpay_fee": RAZORPAY_FEE,
-            "usd_to_inr": USD_TO_INR, "rows": rows,
+            "usd_to_inr": USD_TO_INR, "rows": rows, "bill_factor": factor,
             "note": "Net per coin = Popular pack price / coins, after 18% GST (if you charge it) and Razorpay's fee. "
                     "Average AI cost comes from the last calls of each kind."}

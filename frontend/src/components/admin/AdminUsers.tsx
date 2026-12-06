@@ -53,14 +53,6 @@ export function UsersTable() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState<string | null>(null);
   const toast = useToast();
-  const [wide, setWide] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 1280px)");
-    const on = () => setWide(mq.matches);
-    on();
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
 
   const load = useCallback(() => {
     api.admin
@@ -162,12 +154,8 @@ export function UsersTable() {
   const active = picked().filter((u) => !u.disabled);
   const anyDisabled = picked().some((u) => u.disabled);
 
-  // laptop+: the clicked user (or the first one) shows in the side panel; smaller screens open the drawer
-  const shownId = open ?? data?.users[0]?.id ?? null;
-  const shownRow = data?.users.find((u) => u.id === shownId);
-
+  // Clicking a user opens their details in a slide-over from the right, so the table keeps the full width.
   return (
-    <div className="grid gap-[14px] xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start min-[1440px]:grid-cols-[minmax(0,1fr)_400px]">
     <Card padded={false} className="min-w-0">
       <div className="space-y-3 p-5 pb-3 sm:p-6 sm:pb-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -296,7 +284,7 @@ export function UsersTable() {
                 </th>
                 <SortTh label="User" col="name" firstAsc sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
                 <SortTh label="Coins" col="coins" sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
-                <th className="hidden px-3 py-3 font-medium min-[1440px]:table-cell">Today</th>
+                <th className="hidden px-3 py-3 font-medium xl:table-cell">Today</th>
                 <SortTh label="AI cost (month)" col="cost" sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
                 <SortTh label="Paid" col="paid" sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
                 <SortTh label="Joined" col="joined" defaultCol="joined" sort={sort} onSort={sortBy} className="px-6 py-3 font-medium" />
@@ -304,7 +292,7 @@ export function UsersTable() {
             </thead>
             <tbody>
               {data.users.map((u) => {
-                const sel = wide && u.id === shownId;
+                const sel = u.id === open;
                 return (
                 <tr
                   key={u.id}
@@ -331,7 +319,7 @@ export function UsersTable() {
                   <td className="rt-main px-3 py-3">
                     <div className="flex items-center gap-2.5">
                       <span
-                        className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-[var(--mint)] text-[12px] font-bold text-[#12372a]"
+                        className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-[var(--mint)] text-[12px] font-bold text-[#12372a] dark:text-[#cfe3d8]"
                         aria-hidden="true"
                       >
                         {(u.name || u.email || "?").slice(0, 2).toUpperCase()}
@@ -351,7 +339,7 @@ export function UsersTable() {
                     <b className="tabular-nums">{u.role === "admin" ? "-" : u.coins.toLocaleString("en-IN")}</b>
                     <span className="block text-muted">{u.paid ? "bought" : "free only"} · {u.coins_spent_month} spent this month</span>
                   </td>
-                  <td data-label="Today" className="hidden px-3 py-3 text-xs min-[1440px]:table-cell text-muted tabular-nums">{u.scores_today} scores · {u.docs_today} docs</td>
+                  <td data-label="Today" className="hidden px-3 py-3 text-xs xl:table-cell text-muted tabular-nums">{u.scores_today} scores · {u.docs_today} docs</td>
                   <td data-label="AI cost (month)" className="px-3 py-3 whitespace-nowrap tabular-nums">{money(u.platform_cost_month)}</td>
                   <td data-label="Paid in total" className="px-3 py-3 whitespace-nowrap tabular-nums">₹{(u.paid_total_paise / 100).toLocaleString("en-IN")}</td>
                   <td data-label="Joined" className="px-6 py-3 text-xs whitespace-nowrap text-muted">{day(u.created_at)}</td>
@@ -374,23 +362,10 @@ export function UsersTable() {
           )}
         </div>
       )}
-      {!wide && open !== null && (
-        <UserDrawer id={open} row={data?.users.find((u) => u.id === open)} onClose={() => setOpen(null)} onChanged={load} />
+      {open !== null && (
+        <UserDrawer key={open} id={open} row={data?.users.find((u) => u.id === open)} onClose={() => setOpen(null)} onChanged={load} />
       )}
     </Card>
-    {wide && (
-      <aside
-        aria-label="Selected user"
-        className="sticky top-4 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]"
-      >
-        {shownId === null ? (
-          <p className="text-[14px] text-[var(--grey)]">{data ? "No user to show." : "Loading…"}</p>
-        ) : (
-          <UserDetail key={shownId} id={shownId} row={shownRow} onClose={() => setOpen(null)} onChanged={load} />
-        )}
-      </aside>
-    )}
-    </div>
   );
 }
 
@@ -405,7 +380,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 type DetailProps = { id: number; row?: AdminUser; onClose: () => void; onChanged: () => void };
 
-/** Small screens: the user detail in a slide-over drawer. */
+/** The user detail in a slide-over drawer from the right. */
 function UserDrawer(props: DetailProps) {
   const { onClose } = props;
   useEffect(() => {
@@ -415,8 +390,9 @@ function UserDrawer(props: DetailProps) {
   }, [onClose]);
   return (
     <Portal>
-      <div className="fixed inset-0 z-50 flex justify-end bg-black/45" onClick={onClose} role="dialog" aria-modal="true" aria-label="User details">
-        <div className="h-full w-full max-w-xl overflow-y-auto bg-surface p-6 shadow-[var(--shadow-lg)]" onClick={(e) => e.stopPropagation()}>
+      <div className="fixed inset-0 z-50 flex justify-end bg-black/45 p-3 sm:p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label="User details">
+        {/* Same look as the app's panels: a rounded card floating inside the screen, not a flat full-height sheet */}
+        <div className="drawer-in h-full w-full max-w-[440px] overflow-y-auto rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line),0_24px_60px_rgba(0,0,0,0.25)]" onClick={(e) => e.stopPropagation()}>
           <UserDetail {...props} closable />
         </div>
       </div>
@@ -488,7 +464,7 @@ function UserDetail({ id, row, onClose, onChanged, closable }: DetailProps & { c
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <span
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--mint)] text-[15px] font-bold text-[#12372a]"
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--mint)] text-[15px] font-bold text-[#12372a] dark:text-[#cfe3d8]"
               aria-hidden="true"
             >
               {(name || email || "?").slice(0, 2).toUpperCase()}

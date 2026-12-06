@@ -220,6 +220,7 @@
   --color-info-soft: var(--info-soft);
   --font-sans: var(--font-sans-loaded), ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-mono-loaded), ui-monospace, monospace;
+  --font-display: var(--font-display-loaded), var(--font-sans-loaded), ui-sans-serif, system-ui, sans-serif;
 }
 
 body {
@@ -228,6 +229,16 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* Page titles and the public site's section headings use the display font; small card titles inside the app
+   (h2 in .aa-inner) stay in the body font, where Cal Sans looked heavy. Cal Sans has one weight: no fake bold. */
+h1,
+h2:not(.aa-inner h2) {
+  font-family: var(--font-display);
+  font-synthesis-weight: none;
+  /* The tracking-* classes on headings were tuned for the old font and squeezed Cal Sans words together */
+  letter-spacing: -0.015em;
 }
 
 /* Global cursor fixes: ensure buttons, interactive triggers, and links always show pointer cursor */
@@ -250,9 +261,19 @@ input:disabled {
   cursor: not-allowed;
 }
 
+/* Scrollbars follow the theme everywhere (scrollbar-color is inherited); side-scrolling tables get a thin one.
+   A default white track looked broken in dark mode. */
+html {
+  scrollbar-color: color-mix(in srgb, var(--foreground) 22%, transparent) transparent;
+}
+.overflow-x-auto {
+  scrollbar-width: thin;
+}
+
+/* Fixed colours, not theme variables: in dark mode --mint turns dark and selected text became unreadable. */
 ::selection {
-  background: var(--mint);
-  color: var(--deep);
+  background: #cdebd9;
+  color: #12372a;
 }
 
 /* Soft mint highlight chip behind a word or skill match ("ApplyAlter Highlight" mark). */
@@ -442,6 +463,18 @@ input:disabled {
   .skeleton-mint {
     animation: none;
   }
+}
+
+/* Side drawers slide in from the right */
+@keyframes drawer-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.drawer-in {
+  animation: drawer-in 0.2s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer-in { animation: none; }
 }
 
 @keyframes fade-up {
@@ -1136,18 +1169,15 @@ html {
   font-weight: 700;
 }
 
-/* Active link: a small off-white diamond under it, pointing at the page (design board) */
+/* Active link: a green bar under it */
 .aa-top-nav a[aria-current="page"]::after {
   content: "";
   position: absolute;
-  left: 50%;
-  bottom: -14px;
-  inline-size: 7px;
-  block-size: 7px;
-  margin-left: -3.5px;
-  background: #f5f7f6;
+  inset-inline: 0;
+  bottom: -8px;
+  block-size: 2px;
+  background: #3fa66b;
   border-radius: 2px;
-  transform: rotate(45deg);
 }
 
 .aa-ib {
@@ -1228,6 +1258,13 @@ html {
     min-block-size: 0;
     overflow-y: auto;
     overscroll-behavior-y: contain;
+  }
+
+  /* Inside the rounded panel a full white scrollbar track broke the corner: keep only a thin, soft thumb. */
+  .aa-inner > main,
+  .aa-anav {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--foreground) 18%, transparent) transparent;
   }
 }
 

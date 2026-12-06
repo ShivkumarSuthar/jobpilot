@@ -3,6 +3,7 @@ import {
   FileText,
   Globe,
   History,
+  Inbox,
   IndianRupee,
   Megaphone,
   Newspaper,
@@ -27,22 +28,24 @@ export type AdminTab =
   | "blog"
   | "seo"
   | "announce"
+  | "requests"
   | "ops"
   | "audit";
 
-export const ADMIN_TABS: { id: AdminTab; label: string; icon: LucideIcon }[] = [
+export const ADMIN_TABS: { id: AdminTab; label: string; icon: LucideIcon; sub?: string }[] = [
   { id: "revenue", label: "Revenue", icon: IndianRupee },
   { id: "users", label: "Users", icon: Users },
-  { id: "plans", label: "Coins & Payments", icon: Tags },
-  { id: "ai", label: "AI & Job sources", icon: Bot },
-  { id: "site", label: "Email & site", icon: Globe },
-  { id: "header", label: "Header", icon: PanelTop },
-  { id: "pages", label: "Pages", icon: FileText },
-  { id: "blog", label: "Blog & News", icon: Newspaper },
-  { id: "seo", label: "SEO", icon: SearchCheck },
-  { id: "announce", label: "Announce", icon: Megaphone },
-  { id: "ops", label: "Ops & Health", icon: Wrench },
-  { id: "audit", label: "Audit log", icon: History },
+  { id: "plans", label: "Coins & Payments", icon: Tags, sub: "Prices and coin rules. Changes apply to new purchases and actions only." },
+  { id: "ai", label: "AI & Job sources", icon: Bot, sub: "Job sources and AI scoring settings" },
+  { id: "site", label: "Email & site", icon: Globe, sub: "Email settings and site configuration" },
+  { id: "header", label: "Header", icon: PanelTop, sub: "Navigation header and branding" },
+  { id: "pages", label: "Pages", icon: FileText, sub: "Manage static pages" },
+  { id: "blog", label: "Blog & News", icon: Newspaper, sub: "Publish job search guides and tips" },
+  { id: "seo", label: "SEO", icon: SearchCheck, sub: "Search engine optimization settings" },
+  { id: "announce", label: "Announce", icon: Megaphone, sub: "Send announcements to users" },
+  { id: "requests", label: "Job requests", icon: Inbox, sub: "Jobs users added, waiting for your check" },
+  { id: "ops", label: "Ops & Health", icon: Wrench, sub: "Everything that runs in the background" },
+  { id: "audit", label: "Audit log", icon: History, sub: "Every admin change, newest first" },
 ];
 
 /** The tab named in the address (#users), or the first one. "#errors" is an old link to Ops. */

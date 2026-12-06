@@ -99,6 +99,7 @@ BOOLS = ("signup_open", "require_email_verification", "auto_run_enabled", "billi
 KEY_ENV = {
     "anthropic_key": "PLATFORM_ANTHROPIC_API_KEY",
     "gemini_key": "PLATFORM_GEMINI_API_KEY",
+    "anthropic_admin_key": "PLATFORM_ANTHROPIC_ADMIN_KEY",  # read-only bill (agent/claude_bill.py), sk-ant-admin...
     "adzuna_app_id": "PLATFORM_ADZUNA_APP_ID",
     "adzuna_app_key": "PLATFORM_ADZUNA_APP_KEY",
     "jooble_key": "PLATFORM_JOOBLE_API_KEY",

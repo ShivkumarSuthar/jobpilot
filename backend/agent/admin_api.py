@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 import threading
 
 from . import account, catalog, coins, curated, db, errors, mailer, platform_settings, scheduler
+from . import claude_bill
 from .llm import USD_TO_INR
 from .deps import get_conn, require_admin
 from .llm import LLMError
@@ -97,7 +98,7 @@ def overview(_: int = Depends(require_admin), conn=Depends(get_conn)):
 
 
 DOC_KINDS = ("kit", "resume", "cover_letter", "email", "linkedin_note", "resume_review", "resume_bullet",
-             "resume_summary", "resume_import", "social_post", "interview_prep", "mock_interview")
+             "resume_summary", "resume_import", "social_post", "interview_prep", "mock_interview", "resume_update")
 
 
 def setup_warnings(conn, mail: dict | None = None) -> list[str]:
@@ -388,6 +389,7 @@ def put_settings(patch: dict, admin_id: int = Depends(require_admin), conn=Depen
 class PlatformKeys(BaseModel):
     anthropic_key: str | None = Field(default=None, max_length=300)
     gemini_key: str | None = Field(default=None, max_length=300)
+    anthropic_admin_key: str | None = Field(default=None, max_length=300)
     adzuna_app_id: str | None = Field(default=None, max_length=100)
     adzuna_app_key: str | None = Field(default=None, max_length=100)
     jooble_key: str | None = Field(default=None, max_length=200)
@@ -410,6 +412,14 @@ class PlatformKeys(BaseModel):
     google_service_account_json: str | None = Field(default=None, max_length=12000)
 
 
+@router.get("/claude-bill")
+def get_claude_bill(days: int = 30, refresh: bool = False, _: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Claude's real daily cost (Anthropic Usage and Cost API) next to our own figure for the same days."""
+    days = max(7, min(days, 90))
+    key = platform_settings.keys(conn).get("anthropic_admin_key")
+    return {**claude_bill.refresh(conn, key, days=days, force=refresh), "usd_to_inr": USD_TO_INR}
+
+
 @router.get("/keys")
 def get_platform_keys(_: int = Depends(require_admin), conn=Depends(get_conn)):
     return platform_settings.key_status(conn)
@@ -426,6 +436,8 @@ def put_platform_keys(body: PlatformKeys, admin_id: int = Depends(require_admin)
     if "adzuna_app_id" in sent or "adzuna_app_key" in sent:
         if bool(sent.get("adzuna_app_id", "").strip()) != bool(sent.get("adzuna_app_key", "").strip()):
             raise HTTPException(400, "Enter both the Adzuna App ID and App Key.")
+    if sent.get("anthropic_admin_key", "").strip() and not sent["anthropic_admin_key"].strip().startswith("sk-ant-admin"):
+        raise HTTPException(400, "An Admin API key starts with sk-ant-admin. Make one in the Claude Console under Admin keys.")
     if sent.get("resend_api_key", "").strip() and not sent["resend_api_key"].strip().startswith("re_"):
         raise HTTPException(400, "A Resend API key starts with re_.")
     if sent.get("brevo_api_key", "").strip() and not sent["brevo_api_key"].strip().startswith("xkeysib-"):
@@ -448,6 +460,8 @@ def put_platform_keys(body: PlatformKeys, admin_id: int = Depends(require_admin)
             except LLMError as e:
                 raise HTTPException(400, str(e)) from e
         platform_settings.set_key(conn, field, value or None)
+        if field == "anthropic_admin_key":
+            db.set_setting(conn, claude_bill.SETTING, None)
         audit(conn, admin_id, "key_set" if value else "key_removed", None, field)  # never the key itself
     return platform_settings.key_status(conn)
 
@@ -614,6 +628,73 @@ def list_posted_jobs(_: int = Depends(require_admin), conn=Depends(get_conn)):
                   (SELECT COUNT(*) FROM jobs j WHERE j.job_key = 'curated:' || c.id AND j.applied_at IS NOT NULL) AS applied
            FROM curated_jobs c ORDER BY c.id DESC LIMIT 200""").fetchall()
     return [dict(r) for r in rows]
+
+
+# ------------------------------------------------------------------ jobs users added, waiting for review
+class JobRequestReview(BaseModel):
+    approve: bool
+    reason: str = Field(default="", max_length=300)        # shown to the user when rejected
+    audience: Literal["match", "all"] = "match"
+
+
+@router.get("/autofill")
+def autofill_stats(days: int = 30, _: int = Depends(require_admin), conn=Depends(get_conn)):
+    from . import apply
+    return apply.fill_stats(conn, max(1, min(days, 365)))
+
+
+@router.get("/job-requests")
+def job_requests(status: Literal["pending", "approved", "rejected"] = "pending",
+                 _: int = Depends(require_admin), conn=Depends(get_conn)):
+    rows = conn.execute(
+        """SELECT s.id, s.title, s.company, s.location, s.url, s.description, s.posted, s.status, s.reason,
+                  s.created_at, s.reviewed_at, s.curated_id, u.email AS user_email, u.name AS user_name,
+                  (SELECT COUNT(*) FROM job_submissions o WHERE o.status = 'pending' AND o.id <> s.id
+                     AND ((o.url <> '' AND o.url = s.url)
+                          OR (LOWER(o.title) = LOWER(s.title) AND LOWER(o.company) = LOWER(s.company)))) AS same_pending
+           FROM job_submissions s JOIN users u ON u.id = s.user_id
+           WHERE s.status = ? ORDER BY s.id DESC LIMIT 200""", (status,)).fetchall()
+    counts = {r["status"]: r["n"] for r in conn.execute(
+        "SELECT status, COUNT(*) AS n FROM job_submissions GROUP BY status")}
+    return {"items": [dict(r) for r in rows],
+            "counts": {k: counts.get(k, 0) for k in ("pending", "approved", "rejected")}}
+
+
+@router.post("/job-requests/{req_id}")
+def review_job_request(req_id: int, body: JobRequestReview, uid: int = Depends(require_admin),
+                       conn=Depends(get_conn)):
+    """Approve: the job becomes a curated post and reaches every user whose search fits (the one who added it
+    already has it). Reject: it stays private to the user, with the reason shown on their copy."""
+    from datetime import datetime
+
+    row = conn.execute("SELECT * FROM job_submissions WHERE id = ?", (req_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Request not found")
+    if row["status"] != "pending":
+        raise HTTPException(409, f"Already {row['status']}.")
+    now = datetime.now().isoformat(timespec="seconds")
+    if not body.approve:
+        conn.execute("UPDATE job_submissions SET status = 'rejected', reason = ?, reviewed_at = ?, reviewed_by = ? "
+                     "WHERE id = ?", (body.reason.strip(), now, uid, req_id))
+        conn.commit()
+        audit(conn, uid, "job_request_reject", row["user_id"], f"{row['title']} at {row['company']}"[:200])
+        return {"ok": True, "status": "rejected"}
+    if len((row["description"] or "").strip()) < 80:
+        raise HTTPException(400, "The description is too short to match it to people's searches. Reject it, or "
+                                 "post it yourself under Posted jobs with a fuller description.")
+    cur = conn.execute(
+        """INSERT INTO curated_jobs (title, company, location, url, description, posted, audience, created_at,
+                                     created_by) VALUES (?,?,?,?,?,?,?,?,?)""",
+        (row["title"], row["company"], row["location"], row["url"], row["description"], row["posted"],
+         body.audience, now, uid))
+    curated_id = cur.lastrowid
+    conn.execute("UPDATE job_submissions SET status = 'approved', reason = '', curated_id = ?, reviewed_at = ?, "
+                 "reviewed_by = ? WHERE id = ?", (curated_id, now, uid, req_id))
+    conn.commit()
+    post = conn.execute("SELECT * FROM curated_jobs WHERE id = ?", (curated_id,)).fetchone()
+    reach = curated.deliver_all(conn, post)
+    audit(conn, uid, "job_request_approve", row["user_id"], f"{row['title']} at {row['company']}"[:200])
+    return {"ok": True, "status": "approved", **reach}
 
 
 @router.delete("/jobs/{post_id}")
@@ -967,7 +1048,7 @@ def _coin_config(conn) -> dict:
         "purchase_days": cfg["purchase_days"],
         "defaults": {"signup_coins": coins.DEFAULT_SIGNUP_COINS, "signup_days": coins.DEFAULT_SIGNUP_DAYS,
                      "purchase_days": coins.DEFAULT_PURCHASE_DAYS},
-        "economics": coins.economics(conn),
+        "economics": coins.economics(conn, factor=claude_bill.factor(conn)),
     }
 
 

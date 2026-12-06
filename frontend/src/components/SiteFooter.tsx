@@ -5,14 +5,21 @@ const PRODUCT_LINKS: [string, string][] = [
   ["/features", "Features"],
   ["/chrome-extension", "Chrome extension"],
   ["/pricing", "Pricing"],
-  ["/guides", "Guides"],
+  ["/status", "Status"],
 ];
 
 const FREE_TOOL_LINKS: [string, string][] = [
   ["/resume-builder", "Resume builder"],
   ["/resume-score", "Resume score"],
+];
+
+// Guides that answer one search each; linked here so people and search engines can reach them from every page.
+const GUIDE_LINKS: [string, string][] = [
+  ["/ai-resume-tailoring", "AI resume tailoring"],
+  ["/ai-resume-job-matching", "AI job matching"],
+  ["/job-application-tracker", "Job application tracker"],
+  ["/guides", "All guides"],
   ["/blog", "Blog"],
-  ["/status", "Status"],
 ];
 
 const COMPANY_LINKS: [string, string][] = [
@@ -34,18 +41,19 @@ export function SiteFooter({ wide = false }: { wide?: boolean }) {
   return (
     <footer className="bg-[#12372a] text-white">
       <div
-        className={`mx-auto grid gap-8 py-12 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1fr] ${containerCls}`}
+        className={`mx-auto grid gap-8 py-12 sm:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1.2fr_1fr_1fr] ${containerCls}`}
       >
         <div>
           <Link href="/" className="focus-ring inline-flex items-center rounded-md transition hover:opacity-85">
             <BrandLockup variant="dark" iconSize={28} textClassName="text-[18px]" gapClassName="gap-2.5" />
           </Link>
           <p className="mt-3 max-w-xs text-[15px] leading-[1.5] text-[#a9c7b8]">
-            The editor for your job hunt. Made in India.
+            Apply smart. Learn more. Made in India.
           </p>
         </div>
         <FooterCol title="Product" links={PRODUCT_LINKS} />
         <FooterCol title="Free tools" links={FREE_TOOL_LINKS} />
+        <FooterCol title="Guides" links={GUIDE_LINKS} />
         <FooterCol title="Company" links={COMPANY_LINKS} />
         <FooterCol title="Legal" links={LEGAL_LINKS} />
       </div>

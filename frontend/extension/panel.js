@@ -33,12 +33,14 @@ const state = {
   askSubmit: null, // {jobId, appId}: ask "Did your application go through?"
   marked: null, // {jobId, appId, previous}: just marked applied (Undo)
   applySession: null, // the form being filled: payload for the next steps, totals, questions left
+  profileOffer: null, // {jobId, changes}: values the user changed on a submitted form, offered for the Apply profile
   pendingAnswers: {}, // appId -> {jobId, answers}: the user's answers, saved once the form is submitted
   lastJob: null, // {id, at}: the last saved job opened, for an apply page on another site (Indeed, Workday...)
   applyContext: null, // {jobId, url}: this page was taken as that job's application form
   dismissedContexts: new Set(), // pages the user said aren't that job's form
   savedJobs: [], // cached [{ id, url, title, company, status }] from /api/jobs
-  searchTracker: { active: false, hideTracked: false, matched: 0, total: 0 },
+  searchTracker: { active: false, hideTracked: false, hideWeak: false, matched: 0, total: 0, weak: 0 },
+  matchProfile: null, // what the user is looking for, for the local match % on search pages (from /api/config)
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -665,39 +667,44 @@ async function extractFromPage() {
    Never submits, never presses Next, never answers personal questions (gender, caste, disability, birth date...).
    Inside an open dialog (LinkedIn / Indeed Easy Apply) only the dialog is read. */
 async function applyForm(mode, payload) {
-  const SENSITIVE = /\b(gender|sex|race|ethnic\w*|veteran|disab\w*|caste|category|religio\w*|birth|dob|age|marital|pronoun\w*|sexual\w*|nationality|passport|aadhaa?r|pan (card|number)|ssn|social security|password|signature|i (hereby )?(certify|confirm|agree|declare|consent)|terms|privacy policy|criminal|convict\w*|medical|health condition)\b/i;
+  const SENSITIVE = /\b(gender|sex|race|ethnic\w*|veteran|disab\w*|caste|(?<!(job|role|position|product|skill|functional) )category|religio\w*|birth|dob|age|marital|pronoun\w*|sexual\w*|nationality|passport|aadhaa?r|pan (card|number)|ssn|social security|password|signature|i (hereby )?(certify|confirm|agree|declare|consent)|terms|privacy policy|criminal|convict\w*|medical|health condition)\b/i;
   const RULES = [
     ["expected_ctc_lpa", /expected\s*(ctc|salary|compensation|pay|annual)|salary expectation|desired (salary|compensation|ctc)/i],
     ["current_ctc_lpa", /current\s*(ctc|salary|compensation|annual|fixed)|present ctc|\bctc\b/i],
     ["notice_period_days", /notice\s*period|how soon can you (join|start)|joining (time|period)|days to join|earliest start/i],
-    ["experience_years", /total\s*(work\s*)?experience|years of (\w+ )?experience|experience\s*\(?(in )?years|how many years/i],
+    ["experience_years", /total\s*(work\s*|professional\s*|it\s*)?experience|years of (total |work |professional |overall |relevant )?experience|^\s*experience\s*\(?(in )?(years|yrs)|^\s*(how many years|years of experience)\s*[*✱?]?\s*$|^\s*(work|total|overall|relevant|professional)?\s*experience\s*(\(?\s*(in )?(years|yrs)\s*\)?)?\s*[*✱]?\s*$/i],
     ["first_name", /first[\s_-]?name|given[\s_-]?name|\bfname\b|forename/i],
     ["last_name", /last[\s_-]?name|surname|family[\s_-]?name|\blname\b/i],
     ["email", /e-?mail/i],
     ["phone_country", /country\s*(phone\s*)?code|phone\s*(country\s*)?code|dial(l)?ing code|calling code|country.*phone.*code/i],
     ["phone_type", /phone\s*(device\s*)?type|type of phone/i],
-    ["phone", /phone|mobile|contact\s*(number|no)|whatsapp/i],
+    ["phone", /\bphone\b|mobile\s*(no|number|phone)|^\s*mobile\s*[*✱]?\s*$|contact\s*(number|no)|whatsapp/i],
     ["linkedin", /linked\s?in/i],
     ["github", /git\s?hub/i],
     ["portfolio", /portfolio|personal\s*(web)?site|\bwebsite\b|\bblog\b|other (link|url|website)/i],
     ["current_company", /current\s*(company|employer|organi[sz]ation)|present\s*(company|employer)|(latest|most recent)\s*(company|employer)/i],
     ["current_title", /current\s*(job\s*)?(title|role|designation|position)|present designation/i],
+    ["graduation_month", /(graduation|passing|completion)\s*month|month of (graduation|passing|completion)/i],
     ["graduation_year", /graduation\s*(year|date)|year of (graduation|passing)|passing year/i],
-    ["college", /college|university|\bschool\b|institute/i],
+    ["college", /college|university|(?<!high |secondary )\bschool\b|institute/i],
     ["degree", /\bdegree\b|highest qualification|education level|\bqualification\b/i],
     ["relocate", /relocat/i],
     ["postal_code", /postal|pin\s*code|\bpin\b|\bzip\b/i],
     ["address_line", /address\s*(line)?\s*1\b|street|^\s*address\s*[*✱]?\s*$|residential address|current address|^address line/i],
     ["state", /\bstate\b|province|\bregion\b/i],
-    ["city", /current\s*(city|location)|\bcity\b|\blocation\b|where are you (based|located)|residen/i],
+    ["city", /current\s*(city|location)|^(?!.*\b(preferred|desired|willing|open to|comfortable|job|work|office)\b).*(\bcity\b|\blocation\b)|where are you (based|located)|residen/i],
     ["country", /\bcountry\b/i],
     ["full_name", /full[\s_-]?name|^\s*name\s*\*?\s*$|^your name|candidate name|legal name/i],
   ];
   // "How many years of experience do you have with React?" is about one skill, not total experience.
-  const SKILL_YEARS = /years?\b.*\bexperience\b.*\b(with|in|using|on|working with)\b\s*\S|experience (with|in|using) .+ years?/i;
+  const SKILL_YEARS = /years?\b.*\bexperience\b.*\b(with|in|using|on|working with)\b\s*\S|experience (with|in|using) .+ years?|years of (?!(total|work|professional|overall|relevant|it)\b)\S+ experience|\b(?!(total|work|professional|overall|relevant|it)\b)\w+ experience\s*\(?(in )?(years|yrs)/i;
   const AUTOCOMPLETE = { "given-name": "first_name", "family-name": "last_name", email: "email", tel: "phone", name: "full_name",
     "address-level2": "city", "country-name": "country", organization: "current_company", "organization-title": "current_title" };
-  const TEXTLIKE = /^(text|email|tel|url|number|search|)$/;
+  const TEXTLIKE = /^(text|email|tel|url|number|search|date|month|)$/;
+  const JOIN_DATE = /date of joining|joining date|(expected |earliest |possible )?start(ing)? date|available (from|to (start|join))|availability date|earliest (start|joining)|when can you (start|join)|date you can (start|join)/i;
+  // A field that wants a date: a date box, or a text box whose label / placeholder says date or shows a format.
+  const GRAD_DATE = /graduat|date of passing|passing (date|month)|(course|degree) (completion|end)|completion date/i;
+  const isDateField = (el) => el.type === "date" || el.type === "month" || /\b(dd|mm|yyyy)\b|\bdate\b/i.test(`${el.placeholder || ""} ${labelOf(el)}`);
   const COVER = /cover\s*letter|covering letter|motivation letter/i;
   const DONE = /thank(s| you) for (applying|your (application|interest))|application (was |has been )?(successfully )?(submitted|received|sent)|your application was sent|we('ve| have) received your application|successfully (submitted|applied)|you('ve| have) (successfully )?applied|application submitted/i;
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
@@ -731,12 +738,39 @@ async function applyForm(mode, payload) {
   function groupQuestion(el) {
     const set = el.closest("fieldset, [role=radiogroup], [role=group]");
     const legend = set?.querySelector("legend, [role=heading]")?.textContent || set?.getAttribute("aria-label");
-    return clean(legend || (set ? labelOf(set) : "") || labelOf(el)).slice(0, 300);
+    if (legend || set) return clean(legend || labelOf(set) || labelOf(el)).slice(0, 300);
+    // No fieldset (Lever): the closest box holding the whole group and nothing else; its text minus the options.
+    const name = el.name || el.id;
+    const mates = name ? [...document.querySelectorAll(`input[name="${CSS.escape(name)}"]`)] : [el];
+    let box = el.parentElement;
+    while (box && !mates.every((m) => box.contains(m))) box = box.parentElement;
+    for (let i = 0; box && i < 3; i++, box = box.parentElement) {
+      if (box.querySelectorAll("input:not([type=hidden]),select,textarea").length > mates.length) break;
+      let text = box.textContent;
+      for (const m of mates) {
+        const opt = m.closest("label")?.textContent || m.labels?.[0]?.textContent || "";
+        if (opt) text = text.replace(opt, " ");
+      }
+      if (clean(text)) return clean(text).slice(0, 300);
+    }
+    return clean(labelOf(el)).slice(0, 300);
   }
   function describe(el) {
     return clean([labelOf(el), el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.getAttribute("data-automation-id")].filter(Boolean).join(" | "));
   }
+  // Someone else's details ("Email of your reference", "Manager's phone"): never the user's own.
+  const OTHER_PERSON = /\b(reference|referee|referrer|referred by|manager'?s?|supervisor|emergency|alternate|alternative|secondary|father|mother|spouse|guardian|parent)\b/i;
+  const PERSONAL_KEYS = /^(email|phone|phone_country|phone_type|full_name|first_name|last_name)$/;
   function keyFor(el, desc) {
+    const k = keyForRaw(el, desc);
+    return k && PERSONAL_KEYS.test(k) && OTHER_PERSON.test(labelOf(el) || desc) ? null : k;
+  }
+  function keyForRaw(el, desc) {
+    if (isDateField(el)) {
+      const l = labelOf(el) || desc;
+      if (/previous|past|former|last (job|company|employer)|current (job|company|employer|role)|employment|internship|project|course start/i.test(l)) return null; // work history dates: the user's
+      return JOIN_DATE.test(l) ? "join_date" : GRAD_DATE.test(l) && !/\b(year)\b/i.test(l) ? "graduation_date" : GRAD_DATE.test(l) && el.type !== "date" ? "graduation_year" : null; // other dates: the user's
+    }
     const ac = (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).pop();
     if (AUTOCOMPLETE[ac]) return AUTOCOMPLETE[ac];
     if (el.type === "email") return "email";
@@ -747,6 +781,44 @@ async function applyForm(mode, payload) {
     if (!labelOf(el)) for (const [key, re] of RULES) if (re.test(desc)) return key;
     return null;
   }
+  // Yes / no questions answered once in the Apply profile. Sponsorship before "authorized": "authorized to work
+  // without sponsorship?" asks about authorization, "will you require sponsorship?" about sponsorship.
+  const YES_NO = [
+    ["needs_sponsorship", /\b(require|need)s?\b.*\bsponsor|\bsponsorship\b(?!.*\bwithout\b)/i],
+    ["work_authorized", /(legally )?(authori[sz]ed|eligible|permitted|right) to work|work (authori[sz]ation|permit)\b/i],
+    ["relocate", /relocat/i],
+    ["office_ok", /work(ing)? from (the |our )?office|\bwfo\b|\bhybrid\b|on-?site|in[- ]office|(come|commute|report) to (the |our )?office|days? a week (in|at|from) (the )?office/i],
+    ["shifts_ok", /night shifts?|rotational shifts?|\b(us|uk) shifts?\b|\bshifts?\b.*\b(ok|okay|comfortable|willing|fine)\b|\b(ok|okay|comfortable|willing|fine)\b.*\bshifts?\b/i],
+    ["has_laptop", /\blaptop\b|own (computer|system|pc|device)/i],
+    ["bond_ok", /\bbond\b|service agreement|employment agreement of/i],
+  ];
+  const prof = payload?.profile || null;
+  const haveAnswer = (k) => !prof || prof[k] === "yes" || prof[k] === "no"; // scan: count it as known
+  const yesNoKey = (q) => {
+    if (!/\?|^\s*(are|do|does|is|will|would|can|have|has)\b/i.test(q) && !/\b(yes|no)\b/i.test(q)) return null;
+    const hit = YES_NO.find(([, re]) => re.test(q));
+    return hit && haveAnswer(hit[0]) ? hit[0] : null;
+  };
+  const yesNoOptions = (opts) => opts.some((o) => /^\s*yes\b/i.test(o)) && opts.some((o) => /^\s*no\b/i.test(o));
+  // "How many years of React experience?": the skill named in the question, from the Apply profile's list.
+  const normSkill = (s) => ` ${(s || "").toLowerCase().replace(/[^a-z0-9+#]+/g, " ").trim()} `;
+  const skillYearsFor = (q) => {
+    const list = Array.isArray(prof?.skill_years) ? prof.skill_years : [];
+    const text = normSkill(q);
+    let best = null;
+    for (const r of list) {
+      const base = normSkill(r.skill).trim().replace(/ ?js$/, "");
+      if (!base) continue;
+      for (const v of new Set([base, `${base}js`, `${base} js`])) {
+        const i = text.indexOf(` ${v} `);
+        if (i < 0) continue;
+        const after = text.slice(i + v.length + 2).split(" ")[0];
+        if (after === "native" && !/native/.test(base)) continue; // "React Native" is not "React"
+        if (!best || v.length > best.len) best = { len: v.length, years: r.years };
+      }
+    }
+    return best ? String(best.years) : null;
+  };
   const isEmpty = (el) => (el.tagName === "SELECT" ? !el.value || el.selectedIndex <= 0 : !clean(el.value));
   const optionText = (sel) => [...sel.options].filter((o) => o.value !== "" && !o.disabled).map((o) => clean(o.textContent)).filter(Boolean);
   const radioLabel = (r) => clean(r.labels?.[0]?.textContent || r.closest("label")?.textContent || r.value);
@@ -757,6 +829,7 @@ async function applyForm(mode, payload) {
     (el) => visible(el) && !el.disabled && !el.readOnly,
   );
   const comboSet = new Set(comboInputs);
+  // (repeat-section fields are taken out of comboInputs / listButtons below, once the sections are known)
   const listButtons = [...root.querySelectorAll('button[aria-haspopup="listbox"], [role="button"][aria-haspopup="listbox"], [role="combobox"]:not(input)')].filter(
     (el) => visible(el) && !el.disabled && el.getAttribute("aria-disabled") !== "true" && !el.querySelector("input"),
   );
@@ -771,18 +844,57 @@ async function applyForm(mode, payload) {
     return EMPTY_TEXT.test(t) ? "" : t;
   };
 
+  // ---- Work history / education sections that repeat a block per job ("Add" / "Add another", as on Workday).
+  // Their fields are filled from the resume's jobs (fillHistory), never as the user's own current details.
+  const HIST_ID = /^((workExperience|education)-\d+)--/i;
+  const ADD_BTN = /^\s*(\+\s*)?add( another| more| new)?\s*(work experience|experience|employment|education|job|degree)?\s*$/i;
+  const addButtonIn = (box) => [...box.querySelectorAll('button, [role="button"]')].find((b) => visible(b) && (ADD_BTN.test(clean(b.textContent)) || /^add\b/i.test(b.getAttribute("aria-label") || "")));
+  const HEADS = {
+    work: /^(work experience|employment( history)?|experience|work history|professional experience)\s*[*✱]?$/i,
+    edu: /^(education|educational (details|qualifications?)|academics?)\s*[*✱]?$/i,
+  };
+  const HEADING = 'h2, h3, h4, h5, legend, [role="heading"], [data-automation-id*="sectionHeader" i]';
+  const sectionFor = (kind) => {
+    for (const h of root.querySelectorAll(HEADING)) {
+      if (!HEADS[kind].test(clean(h.textContent))) continue;
+      let box = h.parentElement;
+      for (let i = 0; box && i < 4; i++, box = box.parentElement) {
+        // never a box that also holds another section, or the user's own contact fields
+        const otherHead = [...box.querySelectorAll(HEADING)].some((x) => x !== h && !h.contains(x) && (HEADS.work.test(clean(x.textContent)) || HEADS.edu.test(clean(x.textContent))));
+        const contact = [...box.querySelectorAll("input")].some((x) => x.type === "email" || /e-?mail|first[\s_-]?name|given[\s_-]?name/i.test(`${x.id} ${x.name} ${x.getAttribute("autocomplete") || ""}`));
+        if (otherHead || contact) break;
+        if (addButtonIn(box)) return box;
+      }
+    }
+    return null;
+  };
+  const histSections = { work: sectionFor("work"), edu: sectionFor("edu") };
+  const inHistory = (el) => HIST_ID.test(el.id || "") || Object.values(histSections).some((s) => s && s.contains(el));
+
   const all = [...root.querySelectorAll("input, select, textarea")];
   const fields = all.filter((el) => {
-    if (el.disabled || el.readOnly || comboSet.has(el)) return false;
+    if (el.disabled || el.readOnly || comboSet.has(el) || inHistory(el)) return false;
     if (el.tagName === "INPUT" && !TEXTLIKE.test((el.getAttribute("type") || "").toLowerCase()) && !/^(radio|checkbox)$/.test(el.type)) return false;
     return visible(el) || (/^(radio|checkbox)$/.test(el.type) && visible(el.closest("label, fieldset, div") || el));
   });
   const files = [...root.querySelectorAll('input[type="file"]')].filter((el) => !el.disabled);
-  const isCoverInput = (f) => COVER.test(describe(f));
+  // File boxes are often hidden behind an "Attach" button or a drop area: read their text from around them too.
+  const fileDesc = (f) => {
+    const box = f.closest('[data-qa], [data-testid], [data-automation-id], [class*="upload" i], [class*="drop" i], [class*="attach" i], [class*="file" i]');
+    return clean([describe(f), f.getAttribute("data-qa"), f.getAttribute("data-testid"), box && box.querySelectorAll('input[type="file"]').length === 1 ? box.textContent : "",
+      box?.getAttribute("data-qa"), box?.getAttribute("data-testid"), box?.getAttribute("data-automation-id")].filter(Boolean).join(" | ")).slice(0, 400);
+  };
+  const isCoverInput = (f) => COVER.test(fileDesc(f));
+  const OTHER_DOC = /photo|picture|headshot|image|transcript|certificate|mark ?sheet|id proof|identity|aadhaa?r|\bpan\b|passport|work sample|additional|supporting|other (doc|file)/i;
+  const takesPdf = (f) => !f.accept || /pdf|application\/|\*|\.docx?/i.test(f.accept);
   const resumeInput =
-    files.find((f) => /resume|\bcv\b|curriculum/i.test(describe(f)) && !isCoverInput(f)) ||
-    (files.filter((f) => !isCoverInput(f)).length === 1 ? files.find((f) => !isCoverInput(f)) : null);
-  const coverInput = files.find((f) => f !== resumeInput && isCoverInput(f)) || null;
+    files.find((f) => /resume|\bcv\b|curriculum|bio ?data/i.test(fileDesc(f)) && !isCoverInput(f) && takesPdf(f)) ||
+    files.find((f) => !isCoverInput(f) && !OTHER_DOC.test(fileDesc(f)) && takesPdf(f)) || null;
+  // No file box at all, only a drop area (some career sites): the file is dropped on it.
+  const dropZone = !files.length
+    ? [...root.querySelectorAll('[class*="dropzone" i], [data-testid*="drop" i], [class*="file-drop" i], [class*="drop-zone" i]')].find((z) => visible(z) && /resume|\bcv\b|upload|drag/i.test(z.textContent))
+    : null;
+  const coverInput = files.find((f) => f !== resumeInput && isCoverInput(f) && takesPdf(f)) || null;
 
   // Sort every field: known profile fields, the cover-letter box, sensitive ones, and other questions.
   const known = [];
@@ -810,6 +922,9 @@ async function applyForm(mode, payload) {
     }
     const key = el.tagName === "TEXTAREA" ? null : keyFor(el, desc);
     if (key) known.push({ el, key });
+    else if (el.type === "date" || el.type === "month") continue;
+    else if (el.tagName !== "TEXTAREA" && SKILL_YEARS.test(label) && (!prof || skillYearsFor(label))) known.push({ el, key: "skill_years", value: prof ? skillYearsFor(label) : "" });
+    else if (el.tagName === "SELECT" && yesNoKey(label) && yesNoOptions(optionText(el))) known.push({ el, key: yesNoKey(label) });
     else if (label) others.push({ el, question: label });
   }
   for (const [name, els] of groups) {
@@ -819,10 +934,12 @@ async function applyForm(mode, payload) {
       sensitive++;
       continue;
     }
-    if (/relocat/i.test(q) && els[0].type === "radio") known.push({ el: els[0], key: "relocate", group: els });
+    const yn = els[0].type === "radio" ? yesNoKey(q) : null;
+    if (yn && yesNoOptions(els.map(radioLabel))) known.push({ el: els[0], key: yn, group: els, label: q });
     else others.push({ el: els[0], question: q, group: els, name });
   }
   for (const el of [...listButtons, ...comboInputs]) {
+    if (inHistory(el)) continue;
     const label = clean(labelOf(el) || el.getAttribute("aria-label") || "").replace(/\b(select one|required)\b/gi, "").trim();
     if (!label) continue;
     if (SENSITIVE.test(label)) {
@@ -834,13 +951,16 @@ async function applyForm(mode, payload) {
       key = k;
       break;
     }
-    if (key) known.push({ el, key, custom: true, label });
+    if (!key && SKILL_YEARS.test(label) && (!prof || skillYearsFor(label))) known.push({ el, key: "skill_years", custom: true, label, value: prof ? skillYearsFor(label) : "" });
+    else if (!key && yesNoKey(label)) known.push({ el, key: yesNoKey(label), custom: true, label });
+    else if (key) known.push({ el, key, custom: true, label });
     else others.push({ el, question: label, custom: true });
   }
-  const hasForm = known.length >= 2 || (!!resumeInput && known.length >= 1) || (dialogs.length > 0 && (known.length + others.length > 0 || !!resumeInput));
+  const historyCount = (histSections.work ? 1 : 0) + (histSections.edu ? 1 : 0);
+  const hasForm = known.length + historyCount >= 2 || ((!!resumeInput || !!dropZone) && known.length + historyCount >= 1) || (dialogs.length > 0 && (known.length + others.length > 0 || !!resumeInput));
 
   if (mode === "scan") {
-    return { found: hasForm, fields: known.length, questions: others.length, resumeUpload: !!resumeInput, coverUpload: !!coverInput || !!coverBox, url: location.href };
+    return { found: hasForm, fields: known.length + historyCount, questions: others.length, resumeUpload: !!resumeInput || !!dropZone, coverUpload: !!coverInput || !!coverBox, url: location.href };
   }
 
   const setValue = (el, v) => {
@@ -856,22 +976,37 @@ async function applyForm(mode, payload) {
     el.dispatchEvent(new Event("change", { bubbles: true }));
     el.dispatchEvent(new Event("blur", { bubbles: true }));
   };
+  const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const nums = (s) => (s.match(/\d+(\.\d+)?/g) || []).map(Number);
+  // "no" starts "No, I don't" but not "Not applicable"
+  const startsWord = (t, want) => t.startsWith(want) && !/[a-z0-9]/i.test(t.charAt(want.length));
   // The option for a value: exact text, then starts-with, then a number inside a range ("3-5 years"), then contains.
   const pickFrom = (opts, textOf, key, v) => {
     const want = String(v).toLowerCase().trim();
-    let hit = opts.find((o) => textOf(o).toLowerCase() === want) || opts.find((o) => textOf(o).toLowerCase().startsWith(want));
+    if (key === "graduation_month") {
+      const i = MONTH_NAMES.findIndex((m) => m.toLowerCase() === want);
+      if (i >= 0) {
+        const n = String(i + 1);
+        return opts.find((o) => { const t = textOf(o).toLowerCase(); return t.startsWith(want.slice(0, 3)) || t === n || t === n.padStart(2, "0"); }) || null;
+      }
+    }
+    let hit = opts.find((o) => textOf(o).toLowerCase() === want) || opts.find((o) => startsWord(textOf(o).toLowerCase(), want));
     if (!hit && /^(experience_years|notice_period_days)$/.test(key) && !isNaN(Number(v))) {
-      // "3-5 years", "15 days or less", "10+ years": the option whose range holds the number
+      // "3-5 years", "15 days or less", "1 month", "10+ years", "Immediate": the option whose range holds the number
       const n = Number(v);
+      const days = key === "notice_period_days";
       hit = opts.find((o) => {
         const t = textOf(o).toLowerCase();
-        const [a, b] = nums(t);
-        if (a === undefined) return false;
+        if (days && /immediate|serving|already/.test(t)) return n === 0 && /immediate/.test(t);
+        const unit = days && /month/.test(t) ? 30 : days && /week/.test(t) ? 7 : 1;
+        const [a0, b0] = nums(t);
+        if (a0 === undefined) return false;
+        const a = a0 * unit;
+        const b = b0 === undefined ? undefined : b0 * unit;
         if (b !== undefined) return n >= a && n <= b;
-        if (/\+|more|above|over/.test(t)) return n >= a;
+        if (/\+|more|above|over|greater/.test(t)) return n >= a;
         if (/less|under|below|within|upto|up to/.test(t)) return n <= a;
-        return n === a;
+        return days ? n === a : n >= a && n < a + 1;
       });
     }
     if (!hit && want.length >= 3) hit = opts.find((o) => textOf(o).toLowerCase().includes(want));
@@ -962,7 +1097,7 @@ async function applyForm(mode, payload) {
         return true;
       }
       const want = v.toLowerCase();
-      const hit = group.find((r) => radioLabel(r).toLowerCase() === want) || group.find((r) => radioLabel(r).toLowerCase().startsWith(want));
+      const hit = group.find((r) => radioLabel(r).toLowerCase() === want) || group.find((r) => startsWord(radioLabel(r).toLowerCase(), want));
       if (!hit) return false;
       hit.click();
       mark(hit, how);
@@ -980,14 +1115,29 @@ async function applyForm(mode, payload) {
     mark(el, how);
     return true;
   };
+  const pdfFile = (f) => {
+    const bin = atob(f.b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new File([bytes], f.name, { type: "application/pdf", lastModified: Date.now() });
+  };
+  const dropFile = (zone, f) => {
+    if (!zone || !f || !f.b64) return false;
+    try {
+      const dt = new DataTransfer();
+      dt.items.add(pdfFile(f));
+      for (const type of ["dragenter", "dragover", "drop"]) zone.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+      mark(zone);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const attachFile = (input, f) => {
     if (!input || !f || !f.b64) return false;
     try {
-      const bin = atob(f.b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       const dt = new DataTransfer();
-      dt.items.add(new File([bytes], f.name, { type: "application/pdf", lastModified: Date.now() }));
+      dt.items.add(pdfFile(f));
       input.files = dt.files;
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -1010,6 +1160,51 @@ async function applyForm(mode, payload) {
     }
     return r;
   };
+
+  // Required fields still empty right now (after the user's own edits), each with a ref to jump to.
+  if (mode === "check") {
+    const out = [];
+    const seenGroups = new Set();
+    const starred = (el) => /[*✱]\s*$/.test(labelOf(el)) || / required\b/i.test(el.getAttribute("aria-label") || "");
+    for (const el of root.querySelectorAll("input:not([type=hidden]), select, textarea")) {
+      if (el.disabled || el.readOnly) continue;
+      const required = el.required || el.getAttribute("aria-required") === "true" || starred(el);
+      if (!required) continue;
+      if (el.type === "radio" || el.type === "checkbox") {
+        const name = el.name || el.id;
+        if (!name || seenGroups.has(name)) continue;
+        seenGroups.add(name);
+        const group = [...document.querySelectorAll(`input[name="${CSS.escape(name)}"]`)];
+        if (!group.some((r) => r.checked)) out.push({ ref: refOf(group[0]), label: groupQuestion(el) });
+        continue;
+      }
+      if (el.type === "file") {
+        if (!el.files?.length) out.push({ ref: refOf(el), label: labelOf(el) || "A file upload" });
+        continue;
+      }
+      if (comboSet.has(el) ? !customValue(el) : visible(el) && isEmpty(el)) out.push({ ref: refOf(el), label: labelOf(el) || el.name || "A required field" });
+    }
+    for (const el of listButtons) {
+      if ((el.getAttribute("aria-required") === "true" || starred(el)) && !customValue(el)) out.push({ ref: refOf(el), label: labelOf(el) || "A choice" });
+    }
+    return { empty: out.map((x) => ({ ...x, label: x.label.replace(/\s*[*✱]\s*$/, "").slice(0, 90) })), url: location.href };
+  }
+  if (mode === "focus") {
+    const el = document.querySelector(`[data-applyalter-ref="${CSS.escape(payload.ref)}"]`);
+    if (!el) return { found: false };
+    const box = /^(radio|checkbox)$/.test(el.type) ? el.closest("fieldset, [role=radiogroup], li, div") || el : el;
+    box.scrollIntoView({ block: "center", behavior: "smooth" });
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      /* ignore */
+    }
+    const before = box.style.outline;
+    box.style.outline = "3px solid #f59e0b";
+    box.style.outlineOffset = "2px";
+    setTimeout(() => (box.style.outline = before), 2500);
+    return { found: true };
+  }
 
   if (mode === "answer") {
     const filled = [];
@@ -1043,23 +1238,64 @@ async function applyForm(mode, payload) {
     if (key === "full_name") return [p.first_name, p.last_name].filter(Boolean).join(" ");
     if (key === "phone_country") return p.phone || p.country ? p.country || "India" : "";
     if (key === "phone_type") return p.phone ? "Mobile" : "";
+    if (key === "graduation_month") return p.graduation_month ? MONTH_NAMES[Number(p.graduation_month) - 1] || "" : "";
+    if (key === "graduation_date") {
+      if (!p.graduation_year || !p.graduation_month) return ""; // no month: never guessed
+      return `${p.graduation_year}-${String(p.graduation_month).padStart(2, "0")}-01`;
+    }
+    if (key === "join_date") {
+      if (p.notice_period_days === "" || p.notice_period_days === undefined || p.notice_period_days === null) return "";
+      const d = new Date();
+      d.setDate(d.getDate() + Number(p.notice_period_days));
+      return d.toISOString().slice(0, 10); // yyyy-mm-dd, put in the field's own format by fitValue
+    }
     if (key === "phone" && hasPhoneCode) return String(p.phone || "").replace(/^\+\d{1,3}[\s-]*/, "").replace(/[\s-]/g, "");
-    if (key === "relocate") return p.relocate === "yes" ? "Yes" : p.relocate === "no" ? "No" : "";
+    if (YES_NO.some(([k]) => k === key)) return p[key] === "yes" ? "Yes" : p[key] === "no" ? "No" : "";
     const v = p[key];
     return v === undefined || v === null ? "" : String(v);
   };
+  // The profile keeps CTC in lakhs per year. A box that asks for rupees ("in INR", "per annum") or a monthly figure
+  // gets it in that unit, so "6" never goes into a rupee field.
+  const fitValue = (el, key, v) => {
+    if (!v) return v;
+    const label = `${labelOf(el)} ${el.placeholder || ""}`.toLowerCase();
+    if (/_ctc_lpa$/.test(key) && !isNaN(Number(v))) {
+      const lakhs = Number(v);
+      const monthly = /per month|monthly|\/\s*month|p\.?m\b/.test(label);
+      const rupees = /\binr\b|rupee|₹|\brs\.?\b|in numbers|absolute|amount/.test(label) && !/lakh|lac|\blpa\b/.test(label);
+      if (monthly) return String(Math.round((lakhs * 100000) / 12));
+      if (rupees) return String(Math.round(lakhs * 100000));
+      return v;
+    }
+    if (el.type === "number" && key === "phone") return v.replace(/\D/g, "").slice(-10);
+    if (key === "join_date" || key === "graduation_date") {
+      if (el.type === "date") return v;
+      if (el.type === "month") return v.slice(0, 7);
+      const [y, m, d] = v.split("-");
+      if (/^\s*yyyy\s*$/i.test(el.placeholder || "")) return y;
+      const fmt = ((el.placeholder || "").match(/(dd|mm|yyyy|yy)[^a-z0-9]?(dd|mm|yyyy|yy)(?:[^a-z0-9]?(dd|mm|yyyy|yy))?/i) || [])[0];
+      if (!fmt) return key === "graduation_date" ? `${m}/${y}` : `${d}/${m}/${y}`; // Indian forms: dd/mm/yyyy
+      return fmt.replace(/yyyy/i, y).replace(/yy/i, y.slice(2)).replace(/mm/i, m).replace(/dd/i, d);
+    }
+    if (/^(experience_years|skill_years)$/.test(key) && /\bmonths?\b/.test(label) && !/\byears?\b/.test(label) && !isNaN(Number(v))) return String(Math.round(Number(v) * 12));
+    if (key === "notice_period_days" && /month/.test(label) && !isNaN(Number(v))) return String(Math.round((Number(v) / 30) * 10) / 10);
+    return v;
+  };
+  const LEARN = /^(city|state|address_line|postal_code|current_company|current_title|experience_years|notice_period_days|current_ctc_lpa|expected_ctc_lpa|linkedin|github|portfolio)$/;
   const filled = [];
   let alreadyFilled = 0;
   const seen = new Set();
-  for (const { el, key, group, custom, label } of known) {
+  for (const { el, key, group, custom, label, value } of known) {
+    const valueOf = () => (key === "skill_years" ? value || "" : valueFor(key));
+    const rangeKey = key === "skill_years" ? "experience_years" : key;
     if (custom) {
       if (customValue(el)) {
         alreadyFilled++;
         continue;
       }
       if (key === "full_name" || ((key === "first_name" || key === "last_name") && seen.has("full_name"))) continue;
-      const v = valueFor(key);
-      if (v && (await chooseCustom(el, key, v))) {
+      const v = valueOf();
+      if (v && (await chooseCustom(el, rangeKey, v))) {
         seen.add(key);
         mark(el);
         filled.push(label || key);
@@ -1071,8 +1307,8 @@ async function applyForm(mode, payload) {
         alreadyFilled++;
         continue;
       }
-      const v = valueFor(key);
-      if (v && putAnswer(el, group, v, "profile")) filled.push("Willing to relocate");
+      const v = valueOf();
+      if (v && putAnswer(el, group, v, "profile")) filled.push(label || key);
       continue;
     }
     if (!isEmpty(el)) {
@@ -1080,10 +1316,10 @@ async function applyForm(mode, payload) {
       continue;
     }
     if ((key === "first_name" || key === "last_name") && seen.has("full_name")) continue;
-    const v = valueFor(key);
+    const v = fitValue(el, key, valueOf());
     if (!v) continue;
     if (el.tagName === "SELECT") {
-      const opt = pickOption(el, key, v);
+      const opt = pickOption(el, rangeKey, v);
       if (!opt) continue;
       setValue(el, opt.value);
     } else {
@@ -1091,10 +1327,131 @@ async function applyForm(mode, payload) {
     }
     seen.add(key);
     mark(el);
+    // What went in, so a change the user makes can be offered for the Apply profile (only values put in as is).
+    if (el.tagName !== "SELECT" && LEARN.test(key) && v === valueOf()) {
+      el.setAttribute("data-applyalter-key", key);
+      el.setAttribute("data-applyalter-val", v);
+    }
     filled.push(labelOf(el) || key);
   }
 
-  const attached = resumeInput && !resumeInput.files?.length ? attachFile(resumeInput, payload.file) : !!resumeInput?.files?.length;
+  // ---- work history and education blocks
+  const H = payload.history || {};
+  const sig = (el) => `${el.id || ""} ${el.getAttribute("data-automation-id") || ""} ${el.name || ""} ${labelOf(el) || el.getAttribute("aria-label") || ""}`.toLowerCase();
+  const blockFields = (box) => [...box.querySelectorAll('input:not([type=hidden]):not([type=file]), select, textarea, button[aria-haspopup="listbox"], [role="combobox"]:not(input)')].filter((el) => !el.disabled);
+  const blocksIn = (sec) => {
+    // Workday: fields named "workExperience-3--jobTitle": one block per number
+    const byId = new Map();
+    for (const el of blockFields(sec)) {
+      const m = (el.id || "").match(HIST_ID);
+      if (m) {
+        if (!byId.has(m[1])) byId.set(m[1], []);
+        byId.get(m[1]).push(el);
+      }
+    }
+    if (byId.size) return [...byId.values()];
+    // elsewhere: each fieldset / group in the section that holds fields and no smaller group
+    const groups = [...sec.querySelectorAll('fieldset, [role="group"]')].filter((g) => blockFields(g).length && !g.querySelector('fieldset, [role="group"]'));
+    if (groups.length) return groups.map(blockFields);
+    const own = blockFields(sec);
+    return own.length >= 2 ? [own] : [];
+  };
+  const waitFor = async (ok, ms) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (ok()) return true;
+      await sleep(100);
+    }
+    return ok();
+  };
+  const putText = (el, v) => {
+    if (v === null || v === undefined || v === "" || !isEmpty(el)) return false;
+    if (el.tagName === "SELECT") {
+      const opt = pickOption(el, "", String(v));
+      if (!opt) return false;
+      setValue(el, opt.value);
+    } else setValue(el, el.maxLength > 0 ? String(v).slice(0, el.maxLength) : String(v));
+    mark(el);
+    return true;
+  };
+  const putChoice = async (el, values) => {
+    if (customValue(el)) return false;
+    if (el.tagName === "INPUT") comboSet.add(el);
+    else if (!listButtons.includes(el)) listButtons.push(el);
+    for (const v of values.filter(Boolean)) {
+      if (await chooseCustom(el, "", v)) {
+        mark(el);
+        return true;
+      }
+    }
+    return false;
+  };
+  const pad2 = (n) => String(n).padStart(2, "0");
+  // A date in the block: separate month / year boxes, or one box ("MM/YYYY")
+  const putDate = (el, s, year, month) => {
+    if (!year) return false;
+    if (/month/.test(s) && !/year/.test(s)) return month ? putText(el, pad2(month)) : false;
+    if (/year/.test(s) && !/month/.test(s)) return putText(el, String(year));
+    if (el.type === "month") return month ? putText(el, `${year}-${pad2(month)}`) : false;
+    if (el.type === "date") return false; // a full date needs a day the resume doesn't have
+    return putText(el, month ? `${pad2(month)}/${year}` : String(year));
+  };
+  const fillBlock = async (els, kind, e) => {
+    let n = 0;
+    for (const el of els) {
+      const s = sig(el);
+      const custom = el.tagName !== "INPUT" && el.tagName !== "SELECT" && el.tagName !== "TEXTAREA" || el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") === "list" || el.getAttribute("data-automation-id") === "searchBox";
+      let ok = false;
+      if (kind === "work") {
+        if (el.type === "checkbox") {
+          if (/currently|current(ly)? work|present|still work/.test(s) && e.current && !el.checked) {
+            el.click();
+            mark(el);
+            ok = true;
+          }
+        } else if (/description|responsibilit|summary|duties|achievements/.test(s)) ok = putText(el, e.description);
+        else if (/start|from/.test(s) && /date|month|year/.test(s)) ok = putDate(el, s, e.start_year, e.start_month);
+        else if (/end|\bto\b/.test(s) && /date|month|year/.test(s)) ok = e.current ? false : putDate(el, s, e.end_year, e.end_month);
+        else if (/job ?title|jobtitle|designation|position|\btitle\b|\brole\b/.test(s)) ok = custom ? await putChoice(el, [e.title]) : putText(el, e.title);
+        else if (/company|employer|organi[sz]ation/.test(s)) ok = custom ? await putChoice(el, [e.company]) : putText(el, e.company);
+        else if (/location|city/.test(s)) ok = custom ? await putChoice(el, [e.location]) : putText(el, e.location);
+      } else {
+        if (/grade|gpa|cgpa|percentage|marks|score/.test(s)) continue;
+        if (/field ?of ?study|fieldofstudy|major|speciali[sz]|discipline|branch|stream/.test(s)) ok = custom ? await putChoice(el, [e.field]) : putText(el, e.field);
+        else if (/degree|qualification|course|education level/.test(s)) ok = custom || el.tagName === "SELECT" ? (custom ? await putChoice(el, [e.degree, e.level]) : putText(el, e.degree) || putText(el, e.level)) : putText(el, e.degree);
+        else if (/school|universit|institut|college/.test(s)) ok = custom ? await putChoice(el, [e.school]) : putText(el, e.school);
+        else if (/first ?year|from|start/.test(s) && /date|year|attended/.test(s)) ok = putDate(el, s, e.start_year, null);
+        else if (/last ?year|\bto\b|end|graduat|passing|completion/.test(s) && /date|year|attended|graduat|passing/.test(s)) ok = putDate(el, s, e.end_year, null);
+      }
+      if (ok) n++;
+    }
+    return n;
+  };
+  const historyFilled = [];
+  for (const [kind, list, cap] of [["work", H.experience || [], 5], ["edu", H.education || [], 3]]) {
+    const sec = histSections[kind];
+    if (!sec || !list.length) continue;
+    let blocks = blocksIn(sec);
+    // Only an empty section gets new blocks: when the site already made some (from the resume it read), those are filled.
+    if (!blocks.length) {
+      for (let i = 0; i < Math.min(list.length, cap); i++) {
+        const add = addButtonIn(sec);
+        if (!add) break;
+        const before = blocksIn(sec).length;
+        press(add);
+        if (!(await waitFor(() => blocksIn(sec).length > before, 2500))) break;
+      }
+      blocks = blocksIn(sec);
+    }
+    for (let i = 0; i < blocks.length && i < list.length; i++) {
+      if (await fillBlock(blocks[i], kind, list[i])) historyFilled.push(kind === "work" ? `Work experience ${i + 1}` : `Education ${i + 1}`);
+    }
+  }
+  filled.push(...historyFilled);
+
+  const attached = resumeInput
+    ? !resumeInput.files?.length ? attachFile(resumeInput, payload.file) : true
+    : dropZone && !dropZone.hasAttribute("data-applyalter") ? dropFile(dropZone, payload.file) : !!dropZone;
   let coverAttached = false;
   if (payload.coverLetter) {
     if (coverInput && !coverInput.files?.length) coverAttached = attachFile(coverInput, payload.coverLetter);
@@ -1150,7 +1507,7 @@ async function applyForm(mode, payload) {
   };
   // The fields of the steps already seen, so only a new step is reported.
   window.__applyalterSeen = window.__applyalterSeen || new WeakSet();
-  for (const el of all) window.__applyalterSeen.add(el);
+  for (const el of root.querySelectorAll("input, select, textarea")) window.__applyalterSeen.add(el);
   if (!window.__applyalterWatch) {
     window.__applyalterWatch = true;
     // The whole watcher ends after 30 minutes (privacy page: "until you leave it, at most 30 minutes").
@@ -1158,13 +1515,29 @@ async function applyForm(mode, payload) {
     const live = () => Date.now() < until;
     const before = DONE.test(document.body?.innerText || "");
     const answers = new Map(); // question -> {answer, kind}: what the user answered, across steps
+    const changes = new Map(); // profile key -> {key, label, was, value}: filled values the user changed
+    const NUMBER_KEY = /^(experience_years|notice_period_days|current_ctc_lpa|expected_ctc_lpa)$/;
     const collect = () => {
       const scope = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open]')].filter(visible).pop() || document;
       const doneGroups = new Set();
       for (const el of scope.querySelectorAll("input, select, textarea")) {
         if (el.disabled || el.type === "hidden" || el.type === "file" || el.type === "password") continue;
+        if (inHistory(el)) continue; // one job's details, not an answer to reuse
         const how = el.getAttribute("data-applyalter");
-        if (how === "profile") continue; // profile fields are already saved in the Apply profile
+        if (how === "profile") {
+          // profile fields are saved in the Apply profile already; a value the user changed is offered for it
+          const k = el.getAttribute("data-applyalter-key");
+          const was = el.getAttribute("data-applyalter-val");
+          let now = clean(el.value);
+          if (!k || !now || now === was) continue;
+          if (NUMBER_KEY.test(k)) {
+            if (!/^\s*[\d.,]+\s*(lpa|lakhs?|lacs?|days?|years?|yrs)?\s*$/i.test(now)) continue;
+            now = String(Number(now.replace(/,/g, "").match(/\d+(\.\d+)?/)[0]));
+            if (now === was) continue;
+          }
+          changes.set(k, { key: k, label: labelOf(el).replace(/\s*[*✱]\s*$/, "").slice(0, 80) || k, was, value: now.slice(0, 200) });
+          continue;
+        }
         let q = "";
         let a = "";
         let kind = "text";
@@ -1192,7 +1565,7 @@ async function applyForm(mode, payload) {
       }
       // Custom dropdowns (Workday...): the chosen option is the button's text.
       for (const el of scope.querySelectorAll('button[aria-haspopup="listbox"], [role="button"][aria-haspopup="listbox"], [role="combobox"]:not(input)')) {
-        if (el.getAttribute("data-applyalter") === "profile") continue;
+        if (el.getAttribute("data-applyalter") === "profile" || inHistory(el)) continue;
         const a = clean(el.textContent);
         const q = clean(labelOf(el) || el.getAttribute("aria-label") || "").replace(/\b(select one|required)\b/gi, "").replace(/\s*[*✱]\s*$/, "").trim();
         if (!q || !a || EMPTY_TEXT.test(a) || SENSITIVE.test(q) || RULES.some(([, re]) => re.test(q))) continue;
@@ -1212,12 +1585,12 @@ async function applyForm(mode, payload) {
           clearInterval(t);
           watching = false;
           stopSteps();
-          send({ type: "applyalter-answers", answers: [...answers.values()] });
+          send({ type: "applyalter-answers", answers: [...answers.values()], changes: [...changes.values()] });
           send({ type: "applyalter-submit", state: "confirmed" });
         } else if (n >= 15) {
           clearInterval(t);
           watching = false;
-          send({ type: "applyalter-submit", state: "unsure", answers: [...answers.values()] });
+          send({ type: "applyalter-submit", state: "unsure", answers: [...answers.values()], changes: [...changes.values()] });
         }
       }, 1000);
     };
@@ -1236,7 +1609,7 @@ async function applyForm(mode, payload) {
     window.addEventListener("pagehide", () => {
       if (!live()) return;
       collect();
-      if (answers.size) send({ type: "applyalter-answers", answers: [...answers.values()], partial: !watching });
+      if (answers.size || changes.size) send({ type: "applyalter-answers", answers: [...answers.values()], changes: [...changes.values()], partial: !watching });
       if (watching) send({ type: "applyalter-submit", state: "left" });
     });
 
@@ -1264,7 +1637,7 @@ async function applyForm(mode, payload) {
     filled,
     alreadyFilled,
     attached,
-    resumeUpload: !!resumeInput,
+    resumeUpload: !!resumeInput || !!dropZone,
     coverAttached,
     coverUpload: !!coverInput || !!coverBox,
     questions,
@@ -1318,7 +1691,7 @@ function isSearchResultsUrl(u) {
 
 /* Annotates visible job cards on LinkedIn, Naukri, Indeed or Foundit with ApplyAlter tracker badges.
    Runs purely locally in the active tab; nothing from the page is uploaded. */
-function annotateSearchCardsInTab({ jobs, hideTracked, clear }) {
+function annotateSearchCardsInTab({ jobs, hideTracked, clear, profile, hideWeak }) {
   const normText = (s) => (s || "").toLowerCase().replace(/\s+/g, " ").trim();
   const extractKey = (rawUrl) => {
     if (!rawUrl) return "";
@@ -1366,7 +1739,7 @@ function annotateSearchCardsInTab({ jobs, hideTracked, clear }) {
   }
 
   if (clear) {
-    for (const b of document.querySelectorAll("[data-applyalter-badge]")) b.remove();
+    for (const b of document.querySelectorAll("[data-applyalter-badge], [data-applyalter-match]")) b.remove();
     for (const c of cards) {
       c.style.opacity = "";
       c.style.display = "";
@@ -1393,11 +1766,81 @@ function annotateSearchCardsInTab({ jobs, hideTracked, clear }) {
     skipped: ["Skipped", "#52525b", "#f4f4f5"],
   };
 
+  /* Local match % (no AI, nothing leaves the page): title 50 + skills 25 + level 25.
+     Words are matched whole ("java" is not in "javascript"). */
+  const words = (s) => ` ${normText(s).replace(/[^a-z0-9+#./]+/g, " ").trim()} `;
+  const has = (text, term) => term && words(text).includes(words(term));
+  const GENERIC = new Set(["developer", "engineer", "software", "sde", "senior", "junior", "lead", "and", "of", "the", "jr", "sr", "i", "ii", "iii"]);
+  const cores = profile
+    ? [...new Set(profile.titles.flatMap((t) => words(t).trim().split(" ")).filter((w) => w.length > 1 && !GENERIC.has(w)))]
+    : [];
+  const AGENCY = /consultan|placement|staffing|manpower|recruitment|recruiters|hr services|hiring for (a |an |our )?(client|top|leading|mnc)/i;
+  function matchOf(card) {
+    const titleEl = card.querySelector("h2, h3, a.title, .job-card-list__title, .job-card-list__title--link, .jobTitle span[title], [class*='jobTitle'], a[class*='title']");
+    const title = (titleEl?.textContent || "").trim();
+    const text = card.textContent || "";
+    if (!title) return null;
+    const why = [];
+    let score = 0;
+    // title
+    const full = profile.titles.find((t) => has(title, t));
+    const core = cores.find((c) => has(title, c));
+    const skillInTitle = profile.skills.find((s) => has(title, s));
+    if (full) (score += 50), why.push(`title matches "${full}"`);
+    else if (core) (score += 38), why.push(`title has "${core}"`);
+    else if (skillInTitle) (score += 25), why.push(`title has ${skillInTitle}`);
+    else why.push("title is a different role");
+    // skills shown on the card (Naukri and Foundit show them; LinkedIn cards mostly don't)
+    // (a card without a skills list, like most LinkedIn cards, isn't marked down when its title already fits)
+    const found = profile.skills.filter((s) => has(text, s));
+    if (found.length >= 2) {
+      score += Math.min(25, Math.round((found.length / Math.min(3, profile.skills.length)) * 25));
+      why.push(`${found.length} of your skills`);
+    } else if (full || core) score += 15;
+    else score += found.length * 8;
+    // level: wrong-level title word, or the "2-5 Yrs" range the card shows
+    const badWord = profile.levelBad.find((w) => has(title, w));
+    const yrs = text.match(/(\d{1,2})\s*(?:-|–|to)\s*(\d{1,2})\s*(?:yrs?|years?)/i);
+    if (badWord) why.push(`"${badWord}" level`);
+    else if (yrs && typeof profile.years === "number") {
+      const lo = Number(yrs[1]), hi = Number(yrs[2]);
+      if (profile.years >= lo - 1 && profile.years <= hi + 1) (score += 25), why.push(`${lo}-${hi} yrs fits`);
+      else (score += 3), why.push(`asks ${lo}-${hi} yrs`);
+    } else score += 18;
+    const excluded = profile.excludes.find((w) => has(title, w));
+    if (excluded) (score = Math.min(score, 10)), why.push(`has "${excluded}"`);
+    if (badWord) score = Math.min(score, 30);
+    const agency = AGENCY.test(text);
+    if (agency) (score = Math.max(0, score - 10)), why.push("posted by an agency");
+    return { score: Math.max(0, Math.min(100, score)), why, agency };
+  }
+
   let matched = 0;
+  let weak = 0;
+  const scores = [];
   for (const card of cards) {
-    for (const old of card.querySelectorAll("[data-applyalter-badge]")) old.remove();
+    for (const old of card.querySelectorAll("[data-applyalter-badge], [data-applyalter-match]")) old.remove();
     card.style.opacity = "";
     card.style.display = "";
+
+    const m = profile ? matchOf(card) : null;
+    if (m) {
+      scores.push(m.score);
+      const tone = m.score >= 70 ? ["#14532d", "#dcfce7"] : m.score >= 45 ? ["#7a4e00", "#fdf1d6"] : ["#52525b", "#f4f4f5"];
+      const tag = document.createElement("span");
+      tag.setAttribute("data-applyalter-match", "1");
+      tag.textContent = `${m.score}% match${m.agency ? " · Agency" : ""}`;
+      tag.title = `ApplyAlter (on this page only, no AI): ${m.why.join(", ")}`;
+      tag.style.cssText = `display:inline-flex;align-items:center;margin:4px 6px 2px 0;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;line-height:1.4;color:${tone[0]};background:${tone[1]};border:1px solid ${tone[0]}33;z-index:2;`;
+      const at = card.querySelector("h2, h3, .job-card-list__title, a.title, .jobTitle") || card.firstElementChild;
+      if (at && at.parentNode) at.parentNode.insertBefore(tag, at.nextSibling);
+      else card.prepend(tag);
+      if (m.score < 45) {
+        weak++;
+        if (hideWeak) card.style.display = "none";
+        else card.style.opacity = "0.55";
+      }
+    }
 
     const liId = card.getAttribute("data-occludable-job-id") || card.getAttribute("data-job-id");
     const link = card.querySelector("a[href]");
@@ -1436,7 +1879,247 @@ function annotateSearchCardsInTab({ jobs, hideTracked, clear }) {
       else card.style.opacity = "0.48";
     }
   }
-  return { total: cards.length, matched };
+  const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
+  return { total: cards.length, matched, weak, scored: scores.length, avg, good: scores.filter((s) => s >= 70).length };
+}
+
+/* The same job under other names: kept in step with ROLE_FAMILIES in the web app (src/lib/portals.ts). */
+const ROLE_FAMILIES = [
+  { match: ["react", "reactjs", "react.js", "react js", "react developer"], variants: ["React Developer", "ReactJS Developer", "React.js Developer", "Frontend Developer", "Frontend Engineer"] },
+  { match: ["react native"], variants: ["React Native Developer", "React Native Engineer", "Mobile App Developer"] },
+  { match: ["mobile developer", "mobile app developer", "mobile application developer", "app developer"], variants: ["Mobile App Developer", "Mobile Developer", "Mobile Application Developer"] },
+  { match: ["next.js", "nextjs", "next js"], variants: ["Next.js Developer", "React Developer", "Frontend Developer"] },
+  { match: ["angular", "angularjs", "angular developer"], variants: ["Angular Developer", "AngularJS Developer", "Frontend Developer"] },
+  { match: ["vue", "vue.js", "vuejs", "vue developer"], variants: ["Vue.js Developer", "VueJS Developer", "Frontend Developer"] },
+  { match: ["frontend", "front end", "front-end", "ui developer"], variants: ["Frontend Developer", "Front End Developer", "Frontend Engineer", "UI Developer"] },
+  { match: ["javascript", "javascript developer"], variants: ["JavaScript Developer", "Frontend Developer", "Full Stack Developer"] },
+  { match: ["node", "node.js", "nodejs", "node js"], variants: ["Node.js Developer", "NodeJS Developer", "Backend Developer", "Backend Engineer"] },
+  { match: ["backend", "back end", "back-end"], variants: ["Backend Developer", "Backend Engineer", "Back End Developer"] },
+  { match: ["python", "python developer", "django", "fastapi", "flask"], variants: ["Python Developer", "Python Engineer", "Backend Developer"] },
+  { match: ["java", "java developer", "spring boot", "spring"], variants: ["Java Developer", "Java Engineer", "Spring Boot Developer", "Backend Developer"] },
+  { match: ["mern", "mern stack"], variants: ["MERN Stack Developer", "MERN Developer", "Full Stack Developer"] },
+  { match: ["full stack", "fullstack", "full-stack"], variants: ["Full Stack Developer", "Fullstack Developer", "Full Stack Engineer"] },
+  { match: ["software engineer", "software developer", "sde"], variants: ["Software Engineer", "Software Developer", "SDE"] },
+  { match: ["data analyst", "data analytics"], variants: ["Data Analyst", "BI Analyst", "Business Intelligence Analyst"] },
+  { match: ["business analyst"], variants: ["Business Analyst"] },
+  { match: ["data scientist", "data science"], variants: ["Data Scientist", "Data Science"] },
+  { match: ["machine learning", "ml engineer", "ai engineer", "ai/ml"], variants: ["Machine Learning Engineer", "ML Engineer", "AI Engineer", "AI/ML Engineer"] },
+  { match: ["devops", "dev ops", "sre", "site reliability"], variants: ["DevOps Engineer", "Site Reliability Engineer", "SRE", "Platform Engineer"] },
+  { match: ["cloud engineer", "aws engineer"], variants: ["Cloud Engineer", "AWS Engineer", "DevOps Engineer"] },
+  { match: ["android", "kotlin"], variants: ["Android Developer", "Android Engineer", "Kotlin Developer"] },
+  { match: ["ios", "swift", "swiftui"], variants: ["iOS Developer", "iOS Engineer", "Swift Developer"] },
+  { match: ["flutter"], variants: ["Flutter Developer", "Flutter Engineer", "Mobile App Developer"] },
+  { match: ["qa", "sdet", "quality assurance", "test engineer", "automation testing", "tester"], variants: ["QA Engineer", "SDET", "Quality Assurance Engineer", "Automation Test Engineer", "Software Tester"] },
+  { match: ["ui/ux", "ux", "ui ux", "ux designer", "ui designer", "product designer"], variants: ["UI/UX Designer", "UX Designer", "UI Designer", "Product Designer"] },
+  { match: ["product manager", "apm", "associate product manager", "product owner"], variants: ["Product Manager", "Associate Product Manager", "APM", "Product Owner"] },
+  { match: ["digital marketing", "performance marketing", "growth marketing"], variants: ["Digital Marketing Executive", "Digital Marketing Specialist", "Performance Marketing Executive"] },
+  { match: ["seo"], variants: ["SEO Specialist", "SEO Executive", "SEO Analyst"] },
+  { match: ["content writer", "copywriter", "content marketing"], variants: ["Content Writer", "Copywriter", "Content Specialist"] },
+  { match: ["technical writer"], variants: ["Technical Writer", "Documentation Writer"] },
+  { match: ["hr", "human resources", "talent acquisition", "recruiter", "people operations"], variants: ["HR Executive", "HR Generalist", "Talent Acquisition", "Recruiter"] },
+];
+
+/* Copied from src/lib/portals.ts (ROLE_AREAS, SKILL_TITLES): a broad role also covers the skill titles of its
+   area the user has ("Frontend Developer" + React -> "React Developer"). Keep both copies the same. */
+const ROLE_AREAS = [
+  { areas: ["fe"], roles: ["frontend", "front end", "front-end", "ui developer", "ui engineer"] },
+  { areas: ["be"], roles: ["backend", "back end", "back-end", "api developer", "server side"] },
+  { areas: ["fs", "fe", "be"], roles: ["full stack", "fullstack", "full-stack", "mern", "mean"] },
+  { areas: ["be", "fe", "fs", "mob", "crm"], roles: ["software engineer", "software developer", "sde", "programmer", "web developer", "application developer", "it developer"] },
+  { areas: ["mob"], roles: ["mobile", "app developer", "android", "ios"] },
+  { areas: ["bi"], roles: ["data analyst", "business analyst", "bi analyst", "bi developer", "mis", "reporting analyst", "analytics"] },
+  { areas: ["ds"], roles: ["data scientist", "machine learning", "ml engineer", "ai engineer", "ai/ml", "nlp", "deep learning"] },
+  { areas: ["de"], roles: ["data engineer", "etl", "big data"] },
+  { areas: ["ops"], roles: ["devops", "dev ops", "cloud engineer", "sre", "site reliability", "platform engineer", "system administrator", "sysadmin", "infrastructure"] },
+  { areas: ["qa"], roles: ["qa", "sdet", "tester", "test engineer", "testing", "quality assurance", "quality analyst"] },
+  { areas: ["des"], roles: ["designer", "ui/ux", "ux", "graphic design", "video editor", "motion graphics"] },
+  { areas: ["mkt"], roles: ["marketing", "seo", "growth", "social media", "content writer", "copywriter"] },
+  { areas: ["acc"], roles: ["accountant", "accounts", "accounting", "finance executive", "bookkeeper", "audit", "taxation"] },
+  { areas: ["hr"], roles: ["hr", "human resources", "recruiter", "talent acquisition", "payroll"] },
+  { areas: ["crm"], roles: ["crm", "erp", "sap", "salesforce", "servicenow", "dynamics"] },
+];
+const SKILL_TITLES = [
+  // frontend
+  { title: "React Developer", areas: ["fe"], need: [["react", "reactjs", "react.js"]] },
+  { title: "Next.js Developer", areas: ["fe"], need: [["next.js", "nextjs"]] },
+  { title: "Angular Developer", areas: ["fe"], need: [["angular", "angularjs"]] },
+  { title: "Vue.js Developer", areas: ["fe"], need: [["vue", "vue.js", "vuejs", "nuxt"]] },
+  { title: "JavaScript Developer", areas: ["fe"], need: [["javascript"]] },
+  { title: "Shopify Developer", areas: ["fe", "fs"], need: [["shopify", "liquid"]] },
+  { title: "WordPress Developer", areas: ["fe", "fs", "be"], need: [["wordpress"]] },
+  // full stack
+  { title: "MERN Stack Developer", areas: ["fs"], need: [["mern"]] },
+  { title: "MERN Stack Developer", areas: ["fs"], need: [["react", "reactjs", "react.js"], ["node", "node.js", "nodejs", "express"]] },
+  { title: "MEAN Stack Developer", areas: ["fs"], need: [["mean"]] },
+  { title: "MEAN Stack Developer", areas: ["fs"], need: [["angular", "angularjs"], ["node", "node.js", "nodejs", "express"]] },
+  { title: "Java Full Stack Developer", areas: ["fs"], need: [["java", "spring boot", "spring"], ["react", "reactjs", "react.js", "angular", "angularjs", "vue", "javascript", "html", "typescript"]] },
+  { title: "Python Full Stack Developer", areas: ["fs"], need: [["python", "django", "flask", "fastapi"], ["react", "reactjs", "react.js", "angular", "angularjs", "vue", "javascript", "html", "typescript"]] },
+  { title: ".NET Full Stack Developer", areas: ["fs"], need: [[".net", "c#", "asp.net"], ["react", "reactjs", "react.js", "angular", "angularjs", "vue", "javascript", "html", "typescript"]] },
+  // backend
+  { title: "Node.js Developer", areas: ["be"], need: [["node", "node.js", "nodejs", "express", "nestjs"]] },
+  { title: "Java Developer", areas: ["be"], need: [["java", "spring boot", "spring"]] },
+  { title: "Python Developer", areas: ["be", "ds", "de"], need: [["python", "django", "flask", "fastapi"]] },
+  { title: "Golang Developer", areas: ["be"], need: [["go", "golang"]] },
+  { title: "PHP Developer", areas: ["be"], need: [["php"]] },
+  { title: "Laravel Developer", areas: ["be"], need: [["laravel"]] },
+  { title: ".NET Developer", areas: ["be"], need: [[".net", "c#", "asp.net"]] },
+  { title: "Ruby on Rails Developer", areas: ["be"], need: [["ruby", "rails", "ruby on rails"]] },
+  { title: "C++ Developer", areas: ["be"], need: [["c++"]] },
+  // mobile
+  { title: "Android Developer", areas: ["mob"], need: [["android", "kotlin"]] },
+  { title: "iOS Developer", areas: ["mob"], need: [["ios", "swift", "swiftui"]] },
+  { title: "Flutter Developer", areas: ["mob"], need: [["flutter", "dart"]] },
+  { title: "React Native Developer", areas: ["mob"], need: [["react native"]] },
+  // data analysis / BI
+  { title: "Power BI Developer", areas: ["bi"], need: [["power bi", "powerbi"]] },
+  { title: "Tableau Developer", areas: ["bi"], need: [["tableau"]] },
+  { title: "SQL Developer", areas: ["de"], need: [["sql", "pl/sql", "t-sql"]] },
+  { title: "MIS Executive", areas: ["bi"], need: [["advanced excel", "mis", "vba"]] },
+  // data science / AI
+  { title: "Generative AI Engineer", areas: ["ds"], need: [["generative ai", "genai", "llm", "llms", "langchain", "rag"]] },
+  { title: "NLP Engineer", areas: ["ds"], need: [["nlp", "natural language processing"]] },
+  { title: "Computer Vision Engineer", areas: ["ds"], need: [["computer vision", "opencv"]] },
+  // data engineering
+  { title: "PySpark Developer", areas: ["de"], need: [["pyspark", "spark", "apache spark"]] },
+  { title: "Snowflake Developer", areas: ["de"], need: [["snowflake"]] },
+  { title: "Databricks Engineer", areas: ["de"], need: [["databricks"]] },
+  { title: "Azure Data Engineer", areas: ["de"], need: [["azure", "azure data factory", "adf"]] },
+  { title: "AWS Data Engineer", areas: ["de"], need: [["aws", "glue", "redshift"]] },
+  // devops / cloud
+  { title: "AWS DevOps Engineer", areas: ["ops"], need: [["aws"]] },
+  { title: "Azure DevOps Engineer", areas: ["ops"], need: [["azure"]] },
+  { title: "GCP Cloud Engineer", areas: ["ops"], need: [["gcp", "google cloud"]] },
+  { title: "Kubernetes Engineer", areas: ["ops"], need: [["kubernetes", "k8s"]] },
+  { title: "Linux Administrator", areas: ["ops"], need: [["linux"]] },
+  // QA
+  { title: "Selenium Automation Tester", areas: ["qa"], need: [["selenium"]] },
+  { title: "Playwright Automation Engineer", areas: ["qa"], need: [["playwright"]] },
+  { title: "Cypress Automation Engineer", areas: ["qa"], need: [["cypress"]] },
+  { title: "Mobile Automation Tester", areas: ["qa"], need: [["appium"]] },
+  { title: "API Tester", areas: ["qa"], need: [["postman", "rest assured", "api testing"]] },
+  { title: "Performance Tester", areas: ["qa"], need: [["jmeter", "loadrunner", "performance testing"]] },
+  { title: "Manual Tester", areas: ["qa"], need: [["manual testing"]] },
+  // design
+  { title: "Motion Graphic Designer", areas: ["des"], need: [["after effects", "motion graphics"]] },
+  { title: "Video Editor", areas: ["des"], need: [["premiere pro", "video editing", "final cut pro", "davinci resolve"]] },
+  // marketing
+  { title: "SEO Executive", areas: ["mkt"], need: [["seo"]] },
+  { title: "PPC Executive", areas: ["mkt"], need: [["google ads", "ppc", "sem"]] },
+  { title: "Performance Marketing Executive", areas: ["mkt"], need: [["performance marketing", "meta ads", "facebook ads"]] },
+  { title: "Social Media Executive", areas: ["mkt"], need: [["social media marketing", "social media", "smm"]] },
+  { title: "Email Marketing Executive", areas: ["mkt"], need: [["email marketing"]] },
+  { title: "Content Writer", areas: ["mkt"], need: [["content writing", "copywriting"]] },
+  // accounts / finance
+  { title: "Tally Accountant", areas: ["acc"], need: [["tally", "tally erp", "tally prime"]] },
+  { title: "GST Accountant", areas: ["acc"], need: [["gst"]] },
+  { title: "Tax Accountant", areas: ["acc"], need: [["taxation", "income tax", "tds"]] },
+  { title: "Payroll Executive", areas: ["acc", "hr"], need: [["payroll"]] },
+  // HR
+  { title: "IT Recruiter", areas: ["hr"], need: [["it recruitment", "technical recruitment", "tech hiring"]] },
+  // CRM / ERP platforms
+  { title: "Salesforce Developer", areas: ["crm"], need: [["salesforce", "apex"]] },
+  { title: "SAP ABAP Developer", areas: ["crm"], need: [["abap", "sap abap"]] },
+  { title: "SAP FICO Consultant", areas: ["crm", "acc"], need: [["sap fico", "fico"]] },
+  { title: "ServiceNow Developer", areas: ["crm"], need: [["servicenow"]] },
+  { title: "Dynamics 365 Developer", areas: ["crm"], need: [["dynamics 365", "d365"]] },
+];
+/* STACK-DATA-END */
+
+function stackTitles(role, skills) {
+  const w = (s) => ` ${(s || "").toLowerCase().replace(/[^a-z0-9+#./]+/g, " ").trim()} `;
+  const picked = ROLE_AREAS.filter((r) => r.roles.some((p) => w(role).includes(w(p))));
+  if (!picked.length) return [];
+  const main = picked[0].areas[0];
+  const areas = new Set(picked.flatMap((r) => r.areas));
+  const at = (group) => skills.findIndex((s) => group.some((x) => w(s).includes(w(x))));
+  const out = [];
+  for (const st of SKILL_TITLES) {
+    if (!st.areas.some((x) => areas.has(x))) continue;
+    const where = st.need.map(at);
+    if (where.every((i) => i >= 0)) out.push({ title: st.title, at: Math.max(...where), main: st.areas[0] === main });
+  }
+  out.sort((x, y) => Number(y.main) - Number(x.main) || x.at - y.at);
+  return [...new Set(out.map((x) => x.title))];
+}
+
+/** The user's titles plus the other names of the same jobs ("Frontend Developer" also matches "UI Developer"). */
+function expandTitles(titles, skills = []) {
+  const w = (s) => ` ${(s || "").toLowerCase().replace(/[^a-z0-9+#./]+/g, " ").trim()} `;
+  const out = new Map(titles.map((x) => [w(x), x]));
+  for (const t of titles) {
+    const hits = ROLE_FAMILIES.flatMap((f) => f.match.filter((m) => w(t).includes(w(m))).map((m) => ({ f, m })));
+    for (const { f, m } of hits) {
+      if (hits.some((o) => o.m.length > m.length && w(o.m).includes(w(m)))) continue; // "react native" beats "react"
+      for (const v of f.variants) if (!out.has(w(v))) out.set(w(v), v);
+    }
+  }
+  for (const t of titles) for (const v of stackTitles(t, skills)) if (!out.has(w(v))) out.set(w(v), v);
+  return [...out.values()];
+}
+
+/** Title words that mark the wrong level (same rule as the web app's Portals page), minus the user's own titles. */
+function levelWords(years, titles) {
+  const list =
+    typeof years !== "number"
+      ? ["Intern", "Internship", "Trainee", "Unpaid"]
+      : years <= 2
+        ? ["Senior", "Lead", "Sr", "Principal", "Staff", "Manager", "Director", "Architect", "Head", "Unpaid"]
+        : years <= 5
+          ? ["Intern", "Internship", "Fresher", "Trainee", "Principal", "Director", "Head", "Unpaid"]
+          : ["Intern", "Internship", "Fresher", "Trainee", "Junior", "Jr", "Unpaid"];
+  const own = titles.join(" ").toLowerCase().split(/[^a-z]+/);
+  return list.filter((w) => !own.includes(w.toLowerCase()));
+}
+
+async function loadMatchProfile() {
+  if (state.matchProfile) return state.matchProfile;
+  try {
+    const cfg = await api("/api/config");
+    const s = cfg?.search || {};
+    const titles = [...(s.keywords || []), ...(s.title_must_include || [])].filter(Boolean);
+    const years = cfg?.profile?.experience_years;
+    // the same titles the Portals page searches: AI titles for the profile, minus the ones switched off, plus own
+    let picked = { ai: [], removed: [], added: [] };
+    try {
+      const st = await api("/api/search-titles");
+      picked = { ai: st.ai || [], removed: st.removed || [], added: st.added || [] };
+    } catch {
+      /* the built-in titles are enough */
+    }
+    const off = new Set(picked.removed.map((x) => x.toLowerCase()));
+    const own = [...picked.ai, ...picked.added];
+    const matchTitles = [...expandTitles(titles, (s.skills || []).filter(Boolean)), ...own].filter((x, i, a) => !off.has(x.toLowerCase()) && a.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i);
+    state.matchProfile = titles.length
+      ? { titles: matchTitles.length ? matchTitles : titles, skills: (s.skills || []).filter(Boolean), excludes: (s.title_exclude || []).filter(Boolean), years: typeof years === "number" ? years : null, levelBad: levelWords(years, titles) }
+      : null;
+  } catch {
+    state.matchProfile = null;
+  }
+  return state.matchProfile;
+}
+
+/** A broader version of this search page: drops the experience filter, skills/NOT parts and title exclusions. */
+function broaderSearchUrl(u) {
+  try {
+    const url = new URL(u);
+    if (/(^|\.)linkedin\.com$/.test(url.hostname)) {
+      const kw = url.searchParams.get("keywords") || "";
+      url.searchParams.set("keywords", kw.replace(/\s+NOT\s*\(.*?\)\s*$/i, "").replace(/\s+AND\s*\(.*?\)/i, "").trim());
+      url.searchParams.delete("f_E");
+      url.searchParams.set("f_TPR", "r2592000");
+    } else if (/indeed\./.test(url.hostname)) {
+      const q = url.searchParams.get("q") || "";
+      url.searchParams.set("q", q.replace(/\s-title:("[^"]*"|\S+)/g, "").replace(/\)\s+\(.*?\)/, ")").trim());
+      url.searchParams.set("fromage", "14");
+    } else if (/naukri\.com$/.test(url.hostname)) {
+      url.searchParams.delete("experience");
+      url.searchParams.delete("wfhType");
+      url.searchParams.set("jobAge", "30");
+    } else return "";
+    return url.toString() === u ? "" : url.toString();
+  } catch {
+    return "";
+  }
 }
 
 async function runSearchHighlight(clear = false) {
@@ -1460,16 +2143,36 @@ async function runSearchHighlight(clear = false) {
     const res = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       func: annotateSearchCardsInTab,
-      args: [{ jobs: compactJobs, hideTracked: state.searchTracker.hideTracked, clear }],
+      args: [
+        {
+          jobs: compactJobs,
+          hideTracked: state.searchTracker.hideTracked,
+          hideWeak: state.searchTracker.hideWeak,
+          clear,
+          profile: clear ? null : await loadMatchProfile(),
+        },
+      ],
     });
     const out = res?.[0]?.result || { total: 0, matched: 0 };
     state.searchTracker.active = !clear;
     state.searchTracker.matched = out.matched || 0;
     state.searchTracker.total = out.total || 0;
+    state.searchTracker.weak = out.weak || 0;
+    if (!clear) reportSearchResults(tab.url, out);
     render();
   } catch {
     toast("Couldn't inspect search cards on this tab");
   }
+}
+
+/* How good this search page's results were for the user (match % of its cards), for the Portals page to rank the
+   sites whose searches work. Once per page and size: scrolling that loads more cards updates it. */
+function reportSearchResults(url, out) {
+  if (!out || !out.scored || out.scored < 3 || out.avg === null) return;
+  state.reportedSearches = state.reportedSearches || new Map();
+  if (state.reportedSearches.get(url) === out.scored) return;
+  state.reportedSearches.set(url, out.scored);
+  api("/api/portal-results", { method: "POST", body: { url: url.slice(0, 2000), cards: out.scored, avg_match: out.avg, good: out.good } }).catch(() => {});
 }
 
 function searchTrackerBanner() {
@@ -1477,6 +2180,14 @@ function searchTrackerBanner() {
   if (!isSearchResultsUrl(tabUrl)) return null;
   const st = state.searchTracker;
   const hideBox = h("input", { type: "checkbox", checked: !!st.hideTracked });
+  const weakBox = h("input", { type: "checkbox", checked: !!st.hideWeak });
+  weakBox.addEventListener("change", () => {
+    state.searchTracker.hideWeak = weakBox.checked;
+    if (state.searchTracker.active) runSearchHighlight(false);
+    else render();
+  });
+  // too few results: offer the same search without the narrowing filters
+  const broader = st.active && st.total < 5 ? broaderSearchUrl(tabUrl) : "";
   hideBox.addEventListener("change", () => {
     state.searchTracker.hideTracked = hideBox.checked;
     if (state.searchTracker.active) runSearchHighlight(false);
@@ -1489,10 +2200,10 @@ function searchTrackerBanner() {
     h(
       "div",
       { class: "row between" },
-      h("strong", { text: "Search page tracker" }),
+      h("strong", { text: "Match % on this page" }),
       st.active
-        ? h("span", { class: "badge strong", text: `${st.matched}/${st.total} tracked` })
-        : h("span", { class: "muted small", text: "Spot Applied & Skipped jobs" }),
+        ? h("span", { class: "badge strong", text: `${st.total - st.weak}/${st.total} good · ${st.matched} tracked` })
+        : h("span", { class: "muted small", text: "Free, no AI. Nothing leaves this page." }),
     ),
     h(
       "div",
@@ -1504,7 +2215,7 @@ function searchTrackerBanner() {
           type: "button",
           onclick: () => runSearchHighlight(false),
         },
-        st.active ? "Refresh badges" : "Highlight tracked jobs",
+        st.active ? "Refresh (after scrolling)" : "Show match % & tracked jobs",
       ),
       st.active
         ? h(
@@ -1517,8 +2228,21 @@ function searchTrackerBanner() {
             "Clear",
           )
         : null,
+      h("label", { class: "tracker-check" }, weakBox, h("span", null, "Hide weak matches")),
       h("label", { class: "tracker-check" }, hideBox, h("span", null, "Hide Applied & Skipped")),
     ),
+    broader
+      ? h(
+          "div",
+          { class: "row between wrap" },
+          h("span", { class: "muted small", text: st.total ? `Only ${st.total} jobs here.` : "No jobs on this search." }),
+          h(
+            "button",
+            { class: "sec-btn sm", type: "button", onclick: () => chrome.tabs.update({ url: broader }) },
+            "Search wider",
+          ),
+        )
+      : null,
   );
 }
 
@@ -2274,11 +2998,26 @@ async function fillPass(s) {
 function reportFill(s) {
   api(`/api/jobs/${s.jobId}/applications/${s.appId}/filled`, {
     method: "POST",
-    body: { fields: s.filled.length, resume_attached: s.attached, cover_letter_attached: s.coverAttached, from_memory: s.fromMemory, by_ai: s.byAi },
+    body: { fields: s.filled.length, resume_attached: s.attached, cover_letter_attached: s.coverAttached, from_memory: s.fromMemory, by_ai: s.byAi, left_empty: Math.min(500, s.questions.length + s.missing.length) },
   }).catch(() => {});
 }
 
 const openQuestion = (q) => q.kind === "text" || q.kind === "textarea";
+
+/* Required fields still empty on the page now, frame by frame: [{key: "frameId|ref", label}]. */
+async function checkRequired() {
+  const tabId = await activeTabId();
+  if (!tabId) throw new Error("Open the application form in this tab first.");
+  const results = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: applyForm, args: ["check", null] });
+  return results.flatMap((r) => (r.result?.empty || []).map((x) => ({ key: `${r.frameId}|${x.ref}`, label: x.label })));
+}
+
+async function focusField(key) {
+  const tabId = await activeTabId();
+  if (!tabId) return;
+  const [frameId, ref] = key.split("|");
+  await chrome.scripting.executeScript({ target: { tabId, frameIds: [Number(frameId)] }, func: applyForm, args: ["focus", { ref }] }).catch(() => {});
+}
 
 /* AI answers for the open questions still empty (coins per answer written). */
 async function answerWithAI(s) {
@@ -2302,7 +3041,12 @@ async function answerWithAI(s) {
 async function saveAnswers(appId) {
   const p = state.pendingAnswers[appId];
   delete state.pendingAnswers[appId];
-  if (!p || !p.answers || !p.answers.length) return;
+  if (!p) return;
+  if (p.changes && p.changes.length) {
+    state.profileOffer = { jobId: p.jobId, changes: p.changes };
+    if (state.job && state.job.id === p.jobId) renderJob();
+  }
+  if (!p.answers || !p.answers.length) return;
   try {
     const r = await api(`/api/jobs/${p.jobId}/apply/remember`, { method: "POST", body: { items: p.answers.slice(0, 80) } });
     if (r.saved) toast(`Saved ${r.saved} answer${r.saved === 1 ? "" : "s"} for your next applications`);
@@ -2382,7 +3126,34 @@ function submitBanner() {
     undo.addEventListener("click", () => act(undo, "Undoing…", undoSubmitted));
     parts.push(h("div", { class: "detect row between" }, h("span", null, h("b", { text: "Marked as applied" }), " after you submitted the form."), undo));
   }
+  if (state.profileOffer && state.profileOffer.jobId === j.id) parts.push(profileOfferBox(state.profileOffer));
   return parts.length ? h("div", { class: "stack" }, ...parts) : null;
+}
+
+/* "You changed these on the form: update your Apply profile too?" Nothing changes unless the user says yes. */
+function profileOfferBox(offer) {
+  const err = h("div");
+  const yes = h("button", { class: "pri-btn sm", type: "button" }, "Update my Apply profile");
+  yes.addEventListener("click", () =>
+    act(yes, "Saving…", async () => {
+      const r = await api("/api/apply/profile");
+      const next = { ...r.profile };
+      for (const c of offer.changes) next[c.key] = c.value;
+      await api("/api/apply/profile", { method: "PUT", body: next });
+      state.profileOffer = null;
+      if (state.apply) state.apply.profile = undefined;
+      renderJob();
+      toast("Apply profile updated");
+    }, err),
+  );
+  return h(
+    "div",
+    { class: "status stack" },
+    h("p", { text: "You changed these on the form. Update your Apply profile too, for next time?" }),
+    h("ul", { class: "bullets small" }, offer.changes.map((c) => h("li", null, `${c.label}: `, h("s", { class: "muted", text: c.was || "empty" }), " → ", h("b", { text: c.value })))),
+    h("div", { class: "row wrap" }, yes, h("button", { class: "sec-btn sm", type: "button", onclick: () => { state.profileOffer = null; renderJob(); } }, "Keep it as it is")),
+    err,
+  );
 }
 
 function fmtWhen(iso) {
@@ -2395,6 +3166,37 @@ function fmtWhen(iso) {
 
 function legendDot(color, text) {
   return h("span", { class: "small muted", style: "display:inline-flex;align-items:center;gap:4px;margin-right:10px" }, h("span", { style: `width:9px;height:9px;border-radius:3px;border:2px solid ${color};display:inline-block` }), text);
+}
+
+/* "Check before you submit": the required fields still empty right now; each one jumps to its field. */
+function checkBox(s) {
+  const box = h("div", { class: "stack" });
+  const err = h("div");
+  const btn = h("button", { class: "sec-btn full", type: "button" }, s.check ? "Check again" : "Check before you submit");
+  btn.addEventListener("click", () =>
+    act(btn, "Checking…", async () => {
+      s.check = await checkRequired();
+      renderJob();
+    }, err),
+  );
+  box.append(btn, err);
+  if (s.check) {
+    box.append(
+      s.check.length
+        ? h(
+            "div",
+            { class: "status stack" },
+            h("p", { text: `${s.check.length} required field${s.check.length === 1 ? " is" : "s are"} still empty:` }),
+            h(
+              "ul",
+              { class: "bullets small" },
+              s.check.slice(0, 20).map((x) => h("li", null, h("button", { class: "link", type: "button", onclick: () => focusField(x.key) }, x.label))),
+            ),
+          )
+        : h("div", { class: "detect" }, h("b", { text: "All required fields on this step have an answer." }), " Read them once, then press Submit on the page."),
+    );
+  }
+  return box;
 }
 
 function applyTab() {
@@ -2563,6 +3365,7 @@ function applyTab() {
           profile: res.profile,
           file: { name: res.resume.file_name, b64: res.resume.pdf_base64 },
           coverLetter: res.cover_letter ? { name: res.cover_letter.file_name, b64: res.cover_letter.pdf_base64, text: res.cover_letter.text } : null,
+          history: res.history || null,
           appId: res.application_id,
           jobId: j.id,
         },
@@ -2646,6 +3449,7 @@ function applyTab() {
               h("ul", { class: "bullets small" }, [...choice.map((q) => q.question), ...s.missing].slice(0, 15).map((t) => h("li", { text: t }))),
             )
           : null,
+        checkBox(s),
         h("p", { class: "small muted", text: "On forms with several steps (LinkedIn, Indeed, Workday), each new step is filled as it opens. Press Next and Submit yourself; ApplyAlter marks the job as applied when the page confirms it." }),
       ),
     );
@@ -3072,7 +3876,9 @@ async function init() {
     if (!msg || !/^applyalter-(submit|answers|step)$/.test(msg.type || "") || !msg.jobId || !msg.appId) return;
     if (state.windowId !== null && sender.tab && sender.tab.windowId !== state.windowId) return;
     if (msg.type === "applyalter-answers" || (msg.type === "applyalter-submit" && msg.answers)) {
-      if (Array.isArray(msg.answers) && msg.answers.length) state.pendingAnswers[msg.appId] = { jobId: msg.jobId, answers: msg.answers };
+      const answers = Array.isArray(msg.answers) ? msg.answers : [];
+      const changes = Array.isArray(msg.changes) ? msg.changes.slice(0, 15) : [];
+      if (answers.length || changes.length) state.pendingAnswers[msg.appId] = { jobId: msg.jobId, answers, changes };
       if (msg.type === "applyalter-answers") return;
     }
     if (msg.type === "applyalter-step") {

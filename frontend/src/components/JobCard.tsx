@@ -1,5 +1,6 @@
 "use client";
 
+import { ShareTag } from "@/components/ShareTag";
 import { ArrowUpRight, Bookmark, ChevronRight, Clock, Eye, MapPin, ThumbsDown, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -166,6 +167,7 @@ export function JobCard({
                 <span className="hidden shrink-0 sm:inline-flex">
                   <NewToday job={job} />
                 </span>
+                <ShareTag job={job} className="relative z-[1]" />
               </div>
               <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] text-muted">
                 <span className="truncate font-medium text-foreground/80">{job.company}</span>

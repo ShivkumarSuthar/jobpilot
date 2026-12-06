@@ -1,0 +1,19 @@
+<!doctype html><html><body>
+<main><input type="text" placeholder="Search jobs" name="keywords" data-expect=""></main>
+<!-- LinkedIn Easy Apply: the form is an open dialog; the page behind it is not touched -->
+<div role="dialog" aria-modal="true" class="jobs-easy-apply-modal">
+  <div><label for="cc">Phone country code</label>
+    <select id="cc" data-expect="India (+91)"><option value="">Select an option</option><option>United States (+1)</option><option>India (+91)</option></select></div>
+  <div><label for="ph">Mobile phone number</label><input id="ph" type="text" data-expect="9876543210"></div>
+  <div><label for="ts">How many years of work experience do you have with TypeScript?</label><input id="ts" type="text" data-expect="3"></div>
+  <div><label for="rn">How many years of experience do you have with React Native?</label><input id="rn" type="text" data-expect=""></div>
+  <div><label for="tot">Total experience (years)</label><input id="tot" type="text" data-expect="4.5"></div>
+  <fieldset data-name="office" data-expect="Yes"><legend>Are you comfortable working from office 5 days a week?</legend>
+    <label><input type="radio" name="wfo" value="Yes">Yes</label><label><input type="radio" name="wfo" value="No">No</label></fieldset>
+  <div><label for="np">Notice period</label>
+    <select id="np" data-expect="1 month"><option value="">Select an option</option><option>Immediate</option><option>15 days or less</option><option>1 month</option><option>2 months</option><option>3 months</option></select></div>
+  <div><label for="ectc">Expected CTC (in INR)</label><input id="ectc" type="text" data-expect="1600000"></div>
+  <div><label for="cctc">Current CTC (LPA)</label><input id="cctc" type="text" data-expect="12"></div>
+  <fieldset data-name="relocate" data-expect="Yes"><legend>Are you willing to relocate to Bengaluru?</legend>
+    <label><input type="radio" name="rel" value="Yes">Yes</label><label><input type="radio" name="rel" value="No">No</label></fieldset>
+</div></body></html>

@@ -3,6 +3,9 @@ import type {
   JdRequirementsView,
   SkillAnswer,
   SkillBankItem,
+  SkillGap,
+  ClaudeBill,
+  ResumeVersionMatch,
   ExpenseMonth,
   EmailChannel,
   EmailStatus,
@@ -26,6 +29,10 @@ import type {
   ApplicationRecord,
   ApplyProfile,
   ApplyProfileResponse,
+  ApplyFieldKey,
+  SearchTitles,
+  PortalUsage,
+  AutofillStats,
   SavedAnswer,
   AppErrorRow,
   FollowUp,
@@ -40,6 +47,7 @@ import type {
   PlatformKeyStatus,
   PlatformSettings,
   PostedJob,
+  AdminJobRequest,
   ReportReason,
   ResumeCheckResult,
   SocialPosts,
@@ -48,6 +56,8 @@ import type {
   RunState,
   Stats,
   HrEmail,
+  MailAccountInfo,
+  MailSent,
   InterviewPrepPack,
   InterviewPrompts,
   MockStepResponse,
@@ -442,6 +452,13 @@ export const api = {
     request<JdRequirementsView>(`/jobs/${id}/requirements`, json("POST", { refresh })),
   answerJobRequirements: (id: number, answers: ({ id: string; has: boolean } & Partial<Omit<SkillAnswer, "has" | "id">>)[]) =>
     request<JdRequirementsView>(`/jobs/${id}/requirements/answers`, json("POST", { answers })),
+  portalStats: () =>
+    request<{ items: PortalUsage[] }>("/portal-stats"),
+  portalTitles: () => request<{ titles: string[]; from_jobs: number }>("/portal-titles"),
+  searchTitles: () => request<SearchTitles>("/search-titles"),
+  makeSearchTitles: () => request<SearchTitles>("/search-titles/ai", { method: "POST" }),
+  saveSearchTitles: (removed: string[], added: string[]) => request<SearchTitles>("/search-titles", json("PUT", { removed, added })),
+  skillGaps: () => request<{ total_jobs: number; items: SkillGap[] }>("/skill-gaps"),
   skillBank: () => request<{ items: SkillBankItem[] }>("/skill-bank"),
   saveSkill: (body: { label: string; kind?: string; has: boolean } & Partial<Omit<SkillAnswer, "has" | "id">>) =>
     request<{ items: SkillBankItem[] }>("/skill-bank", json("PUT", body)),
@@ -476,6 +493,12 @@ export const api = {
       cost_usd: number;
       cost_summary: string;
     }>(`/jobs/${id}/resume/refine`, json("POST", body)),
+  similarResumes: (id: number) => request<{ items: ResumeVersionMatch[] }>(`/jobs/${id}/resume/similar`),
+  reuseResume: (id: number, fromJobId: number, adapt: boolean) =>
+    request<{ tailored_resume: TailoredResume; coverage?: TailorCoverage; refinements_left?: number; cost_usd: number; cost_summary: string }>(
+      `/jobs/${id}/resume/reuse`,
+      json("POST", { from_job_id: fromJobId, adapt }),
+    ),
   saveJobResume: (id: number, resume: TailoredResume) =>
     request<{ tailored_resume: TailoredResume }>(`/jobs/${id}/resume`, json("PUT", resume)),
   createCoverLetter: (id: number) =>
@@ -485,11 +508,26 @@ export const api = {
   createHrEmail: (id: number) =>
     request<{ hr_email: HrEmail; cost_summary: string }>(`/jobs/${id}/email`, { method: "POST" }),
   saveHrEmail: (id: number, email: HrEmail) => request<{ hr_email: HrEmail }>(`/jobs/${id}/email`, json("PUT", email)),
+  // Send the recruiter mail from the user's own Gmail, resume attached
+  mailAccount: (jobId?: number) => request<MailAccountInfo>(`/mail/account${jobId ? `?job_id=${jobId}` : ""}`),
+  disconnectMail: () => request<{ ok: boolean }>("/mail/account", { method: "DELETE" }),
+  mailConnectUrl: (next: string) => `/api/mail/google/start?next=${encodeURIComponent(next)}`,
+  sendHrEmail: (
+    id: number,
+    body: {
+      to: string[];
+      subject: string;
+      body: string;
+      resume: "tailored" | "version" | "master" | "none";
+      from_job_id?: number;
+      cover_letter: boolean;
+    },
+  ) => request<{ sent: MailSent; status: JobStatus; hr_email: HrEmail }>(`/jobs/${id}/email/send`, json("POST", body)),
 
   // Apply profile (filled into application forms by the extension) and the forms filled for a job
   applyProfile: () => request<ApplyProfileResponse>("/apply/profile"),
   saveApplyProfile: (p: ApplyProfile) =>
-    request<{ profile: ApplyProfile; saved: boolean; missing: (keyof ApplyProfile)[] }>("/apply/profile", json("PUT", p)),
+    request<{ profile: ApplyProfile; saved: boolean; missing: ApplyFieldKey[] }>("/apply/profile", json("PUT", p)),
   applications: (jobId: number) => request<ApplicationRecord[]>(`/jobs/${jobId}/applications`),
   savedAnswers: () => request<{ answers: SavedAnswer[]; remember_answers: boolean }>("/apply/answers"),
   editSavedAnswer: (id: number, answer: string) => request<{ ok: boolean }>(`/apply/answers/${id}`, json("PATCH", { answer })),
@@ -642,6 +680,8 @@ export const api = {
     ) => request<AdminUser>(`/admin/users/${id}`, json("PATCH", patch)),
     settings: () => request<PlatformSettings>("/admin/settings"),
     saveSettings: (patch: Partial<PlatformSettings>) => request<PlatformSettings>("/admin/settings", json("PUT", patch)),
+    autofill: (days = 30) => request<AutofillStats>(`/admin/autofill?days=${days}`),
+    claudeBill: (refresh = false) => request<ClaudeBill>(`/admin/claude-bill${refresh ? "?refresh=true" : ""}`),
     keys: () => request<PlatformKeyStatus>("/admin/keys"),
     reports: () => request<JobReportRow[]>("/admin/reports"),
     sources: () => request<{ sources: SourceHealth[]; quotas: SourceQuota[] }>("/admin/sources"),
@@ -663,6 +703,15 @@ export const api = {
       audience: "match" | "all";
     }) => request<{ id: number; users: number; delivered: number }>("/admin/jobs", json("POST", body)),
     postedJobs: () => request<PostedJob[]>("/admin/jobs"),
+    jobRequests: (status: AdminJobRequest["status"] = "pending") =>
+      request<{ items: AdminJobRequest[]; counts: Record<AdminJobRequest["status"], number> }>(
+        `/admin/job-requests?status=${status}`,
+      ),
+    reviewJobRequest: (id: number, body: { approve: boolean; reason?: string; audience?: "match" | "all" }) =>
+      request<{ ok: boolean; status: string; users?: number; delivered?: number }>(
+        `/admin/job-requests/${id}`,
+        json("POST", body),
+      ),
     errors: () => request<AppErrorRow[]>("/admin/errors"),
     payments: (status = "", opts: { q?: string; pack?: string; days?: number } = {}) => {
       const sp = new URLSearchParams();

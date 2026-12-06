@@ -386,7 +386,7 @@ export default function SettingsPage() {
                       <div className="text-[13px] text-[var(--grey)]">Fresh jobs ready when you wake up</div>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className="rounded-full border-[1.5px] border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-[13px] font-semibold text-[var(--deep)]">
+                      <span className="rounded-full border-[1.5px] border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-[13px] font-semibold text-[var(--ink)]">
                         7:00 AM
                       </span>
                       <ToggleSwitch

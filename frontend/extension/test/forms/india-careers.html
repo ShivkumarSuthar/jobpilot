@@ -1,0 +1,24 @@
+<!doctype html><html><body>
+<!-- Indian career page / Keka / Darwinbox style -->
+<form>
+  <div><label for="nm">Candidate Name *</label><input id="nm" type="text" data-expect="Asha Verma"></div>
+  <div><label for="em">Email ID *</label><input id="em" type="email" data-expect="asha@example.com"></div>
+  <div><label for="mo">Mobile No. *</label><input id="mo" type="tel" data-expect="+91 98765 43210"></div>
+  <div><label for="ex">Total Experience *</label>
+    <select id="ex" data-expect="3-5 years"><option value="">Select</option><option>0-1 years</option><option>1-3 years</option><option>3-5 years</option><option>5+ years</option></select></div>
+  <div><label for="cm">Current CTC (per month)</label><input id="cm" type="text" data-expect="100000"></div>
+  <div><label for="npm">Notice Period (in months)</label><input id="npm" type="text" data-expect="1"></div>
+  <div><label for="hs">High School Name</label><input id="hs" type="text" data-expect=""></div>
+  <div><label for="un">University</label><input id="un" type="text" data-expect="Pune University"></div>
+  <div><label for="gy">Year of passing</label><input id="gy" type="text" data-expect="2020"></div>
+  <div><label for="ct">Category</label>
+    <select id="ct" data-expect=""><option value="">Select</option><option>General</option><option>OBC</option><option>SC</option><option>ST</option></select></div>
+  <div><label for="jc">Job category</label><input id="jc" type="text" data-expect=""></div>
+  <div><label for="cy">Current City</label><input id="cy" type="text" data-expect="Pune"></div>
+  <div><label for="pin">PIN Code</label><input id="pin" type="text" data-expect="411038"></div>
+  <fieldset data-name="laptop" data-expect="Yes"><legend>Do you have your own laptop?</legend>
+    <label><input type="radio" name="lap" value="y">Yes</label><label><input type="radio" name="lap" value="n">No</label></fieldset>
+  <fieldset data-name="bond" data-expect="No"><legend>Are you ok with a 1 year service bond?</legend>
+    <label><input type="radio" name="bond" value="y">Yes</label><label><input type="radio" name="bond" value="n">No</label></fieldset>
+  <div><label for="em2">Emergency contact number</label><input id="em2" type="text" data-expect=""></div>
+</form></body></html>

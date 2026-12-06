@@ -16,10 +16,13 @@ export function QuickSetup({
   stats,
   config,
   onDone,
+  onSearchReady,
 }: {
   stats: Stats;
   config: AppConfig;
   onDone: () => void;
+  /** Called once the search settings are saved, to start the first search right away. */
+  onSearchReady?: () => void;
 }) {
   const [uploading, setUploading] = useState(false);
   const [pasteMode, setPasteMode] = useState(false);
@@ -105,8 +108,10 @@ export function QuickSetup({
           remote_ok: remoteOk,
         },
       });
-      toast("Search preferences saved — you're ready to find jobs");
       onDone();
+      // A new account had no jobs until the next morning's run: start the first search now.
+      if (onSearchReady) onSearchReady();
+      else toast("Search preferences saved — you're ready to find jobs");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not save search settings", "error");
     } finally {

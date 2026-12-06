@@ -10,6 +10,7 @@ const DEFAULT_COIN_COSTS: Record<CoinKind, number> = {
   social_post: 1,
   form_answer: 1,
   resume_bullet: 1,
+  resume_update: 1,
   resume_summary: 1,
   resume_import: 1,
   cover_letter: 2,

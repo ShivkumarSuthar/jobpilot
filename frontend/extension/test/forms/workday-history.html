@@ -1,0 +1,64 @@
+<!doctype html><html><body>
+<!-- Workday "My Experience": Work Experience and Education start empty with an "Add" button; each Add makes a
+     block whose fields are named workExperience-N--jobTitle and so on. Two jobs and one degree should go in. -->
+<div data-automation-id="applyFlowPage">
+  <h2>My Experience</h2>
+  <span data-expect-count="[id$='--jobTitle']=2"></span>
+  <span data-expect-count="[id$='--schoolName']=1"></span>
+  <div data-automation-id="workExperienceSection">
+    <h3>Work Experience</h3>
+    <div id="work-blocks"></div>
+    <button type="button" data-automation-id="add-work" id="add-work">Add</button>
+  </div>
+  <div data-automation-id="educationSection">
+    <h3>Education</h3>
+    <div id="edu-blocks"></div>
+    <button type="button" data-automation-id="add-edu" id="add-edu">Add</button>
+  </div>
+  <div><label for="web">LinkedIn</label><input id="web" type="text" data-expect="https://linkedin.com/in/asha"></div>
+</div>
+<script>
+  // what Workday does on Add: a new block, and the button becomes "Add Another"
+  const expectWork = [
+    { t: "Frontend Developer", c: "Acme", l: "Pune", sm: "01", sy: "2021", em: "", ey: "", cur: true, d: "Built React apps\nLed the move to Next.js" },
+    { t: "Web Developer", c: "Globex", l: "Mumbai", sm: "06", sy: "2019", em: "12", ey: "2020", cur: false, d: "Built jQuery pages" },
+  ];
+  let w = 0, e = 0;
+  document.getElementById("add-work").addEventListener("click", (ev) => {
+    w++;
+    const x = expectWork[w - 1] || {};
+    const p = `workExperience-${w}--`;
+    const div = document.createElement("div");
+    div.innerHTML = `<h4>Work Experience ${w}</h4>
+      <label for="${p}jobTitle">Job Title</label><input id="${p}jobTitle" data-expect="${x.t || ""}">
+      <label for="${p}companyName">Company</label><input id="${p}companyName" data-expect="${x.c || ""}">
+      <label for="${p}location">Location</label><input id="${p}location" data-expect="${x.l || ""}">
+      <label><input type="checkbox" id="${p}currentlyWorkHere" data-name="${p}current" data-expect-checked="${x.cur}">I currently work here</label>
+      <label for="${p}startDate-dateSectionMonth-input">From month</label><input id="${p}startDate-dateSectionMonth-input" data-expect="${x.sm || ""}">
+      <label for="${p}startDate-dateSectionYear-input">From year</label><input id="${p}startDate-dateSectionYear-input" data-expect="${x.sy || ""}">
+      <label for="${p}endDate-dateSectionMonth-input">To month</label><input id="${p}endDate-dateSectionMonth-input" data-expect="${x.em || ""}">
+      <label for="${p}endDate-dateSectionYear-input">To year</label><input id="${p}endDate-dateSectionYear-input" data-expect="${x.ey || ""}">
+      <label for="${p}roleDescription">Role Description</label><textarea id="${p}roleDescription"></textarea>`;
+    div.querySelector("textarea").setAttribute("data-expect", (x.d || "").replace(/\n/g, " "));
+    document.getElementById("work-blocks").append(div);
+    ev.currentTarget.textContent = "Add Another";
+  });
+  document.getElementById("add-edu").addEventListener("click", (ev) => {
+    e++;
+    const p = `education-${e}--`;
+    const div = document.createElement("div");
+    div.innerHTML = `<h4>Education ${e}</h4>
+      <label for="${p}schoolName">School or University</label><input id="${p}schoolName" data-expect="Pune University">
+      <label for="${p}degree">Degree</label>
+      <button type="button" id="${p}degree" aria-haspopup="listbox" aria-controls="${p}degree-list" data-expect="Bachelor's Degree">Select One</button>
+      <ul id="${p}degree-list" role="listbox"><li role="option">High School Diploma</li><li role="option">Bachelor's Degree</li><li role="option">Master's Degree</li></ul>
+      <label for="${p}fieldOfStudy">Field of Study</label><input id="${p}fieldOfStudy" data-expect="Computer Science">
+      <label for="${p}gradeAverage">Overall Result (GPA)</label><input id="${p}gradeAverage" data-expect="">
+      <label for="${p}firstYearAttended-dateSectionYear-input">From</label><input id="${p}firstYearAttended-dateSectionYear-input" data-expect="2016">
+      <label for="${p}lastYearAttended-dateSectionYear-input">To (Actual or Expected)</label><input id="${p}lastYearAttended-dateSectionYear-input" data-expect="2020">`;
+    div.querySelectorAll("[role=option]").forEach((o) => o.addEventListener("click", () => (div.querySelector(`#${CSS.escape(p)}degree`).textContent = o.textContent)));
+    document.getElementById("edu-blocks").append(div);
+    ev.currentTarget.textContent = "Add Another";
+  });
+</script>
+</body></html>

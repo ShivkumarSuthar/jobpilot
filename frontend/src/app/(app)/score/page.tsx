@@ -11,6 +11,7 @@ import { ResumeBuilder } from "@/components/ResumeBuilder";
 import { ResumeCheck } from "@/components/ResumeCheck";
 import { ScaledA4Preview } from "@/components/ResumeDocument";
 import { SafeSection } from "@/components/SafeSection";
+import { SkillGaps } from "@/components/SkillGaps";
 import { useToast } from "@/components/Toast";
 import { Button, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -454,6 +455,9 @@ function ScorePageContent() {
               )}
             </section>
           </div>
+          <div className="order-3 col-span-12">
+            <SafeSection name="Skill gaps"><SkillGaps /></SafeSection>
+          </div>
         </div>
       )}
 
@@ -504,7 +508,7 @@ function ScorePageContent() {
                   </Button>
                   <Link
                     href="/settings"
-                    className="inline-flex min-h-[34px] items-center rounded-[10px] px-3 py-1.5 text-[13px] font-semibold text-[var(--deep)] hover:bg-[var(--panel)]"
+                    className="inline-flex min-h-[34px] items-center rounded-[10px] px-3 py-1.5 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--panel)]"
                   >
                     Change role or experience
                   </Link>

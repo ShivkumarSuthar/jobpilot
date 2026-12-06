@@ -1,5 +1,6 @@
 "use client";
 
+import { ShareTag } from "@/components/ShareTag";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -23,6 +24,7 @@ import {
   Globe,
   MapPin,
   RefreshCw,
+  Send,
   Sparkles,
   Wallet,
   X,
@@ -32,7 +34,7 @@ import { useRouter } from "next/navigation";
 import { use, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { RESUME_TEMPLATES, ResumeAddControls, ResumeDocument, ScaledA4Preview, type ResumeTemplate } from "@/components/ResumeDocument";
-import { useToast } from "@/components/Toast";
+import { swalConfirm, useToast } from "@/components/Toast";
 import { InterviewPrep } from "@/components/InterviewPrep";
 import { JobDetailSkeleton } from "@/components/PageSkeletons";
 import { hiringEmails, RecruiterCard } from "@/components/RecruiterCard";
@@ -49,7 +51,7 @@ import {
   Skeleton,
   STATUS_LABEL,
 } from "@/components/ui";
-import { api, COINS_EVENT } from "@/lib/api";
+import { api, ApiError, COINS_EVENT } from "@/lib/api";
 import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
 import {
@@ -58,6 +60,8 @@ import {
   type CoinKind,
   type HrEmail,
   type Job,
+  type MailAccountInfo,
+  type ResumeVersionMatch,
   type JobStatus,
   type CoinSummary,
   type LiveCheck,
@@ -202,6 +206,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
     hr_email?: HrEmail;
     cost_summary?: string;
   };
+  const bundleFrom = useRef<"resume" | "email">("resume"); // the tab that started it, to land back on
   const bundleTask = useTask<Bundle>(`job:${jobId}:bundle`, {
     onDone: (res, late) => {
       setJob((j) =>
@@ -215,8 +220,14 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
             }
           : j,
       );
-      if (res.tailored_resume) setReviewMode(true);
       if (res.cost_summary) setCostNote(res.cost_summary);
+      if (bundleFrom.current === "email") {
+        // started from the Mail tab: stay there, everything filled and the new resume attached
+        setTab("email");
+        if (!late) toast("Resume and mail ready. Check the mail, then Send.");
+        return;
+      }
+      if (res.tailored_resume) setReviewMode(true);
       setTab("resume");
       if (!late) {
         toast("Tailored resume & mail ready — review changes below");
@@ -325,8 +336,9 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   }
 
   /** One-click prepare: creates tailored resume and outreach email together when missing. */
-  async function prepareBundle() {
+  async function prepareBundle(from: "resume" | "email" = "resume") {
     if (!job) return;
+    bundleFrom.current = from;
     const needResume = !job.tailored_resume;
     const needEmail = !job.hr_email;
     const kinds: CoinKind[] = [...(needResume ? (["resume"] as CoinKind[]) : []), ...(needEmail ? (["email"] as CoinKind[]) : [])];
@@ -363,7 +375,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
       {
         label: "resume and mail",
         doneMessage: `Your tailored resume and mail for ${title} are ready`,
-        href: `/jobs/${jobId}?tab=resume`,
+        href: `/jobs/${jobId}?tab=${from}`,
       },
     );
   }
@@ -473,6 +485,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               </span>
             )}
             <TrustBadge job={job} full />
+            <ShareTag job={job} />
           </div>
 
           <div className="mt-5 flex flex-wrap items-center gap-2.5">
@@ -645,7 +658,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                   {/* one main action; the alternatives as quiet links */}
                   <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
                     {!job.tailored_resume || !job.hr_email ? (
-                      <Button variant="primary" size="sm" loading={bundling} disabled={!!creating} onClick={prepareBundle} className="w-full sm:w-auto">
+                      <Button variant="primary" size="sm" loading={bundling} disabled={!!creating} onClick={() => prepareBundle()} className="w-full sm:w-auto">
                         Prepare resume + email
                       </Button>
                     ) : (
@@ -755,9 +768,16 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                     <MailPanel
                       jobId={jobId}
                       email={job.hr_email ?? null}
-                      defaultTo={hiringEmails(job.description)[0] ?? ""}
+                      postEmails={hiringEmails(job.description)}
+                      company={job.company ?? ""}
+                      hasTailored={!!job.tailored_resume}
+                      hasCover={!!job.cover_letter}
+                      onSent={(status, m) => setJob((j) => (j ? { ...j, status, hr_email: m } : j))}
                       creating={creating === "email"}
+                      bundling={bundling}
                       onCreate={() => createDoc("email")}
+                      onCreateBoth={() => prepareBundle("email")}
+                      onMakeResume={() => createDoc("resume")}
                       onSaved={(m) => setJob((j) => (j ? { ...j, hr_email: m } : j))}
                     />
                   </SafeSection>
@@ -949,7 +969,9 @@ function EmptyDoc({ icon, title, body, action, onCreate }: { icon: React.ReactNo
 
 function Writing({ what }: { what: string }) {
   const steps =
-    what === "cover letter"
+    what === "resume and mail"
+      ? ["Matching your resume to the job", "Rewriting summary & bullets", "Writing the recruiter mail"]
+      : what === "cover letter"
       ? ["Reviewing your resume highlights", "Matching points to the job description", "Drafting tailored cover letter"]
       : what === "mail"
         ? ["Identifying role hooks", "Writing clear subject & pitch", "Polishing recruiter message"]
@@ -1033,38 +1055,162 @@ function MailPanel({
   creating,
   onCreate,
   onSaved,
-  defaultTo,
+  postEmails,
+  company,
+  hasTailored,
+  hasCover,
+  onSent,
+  bundling,
+  onCreateBoth,
+  onMakeResume,
 }: {
   jobId: number;
   email: HrEmail | null;
-  defaultTo: string; // the hiring email written in the job post, if any
+  bundling: boolean; // writing this job's resume and the mail together
+  onCreateBoth: () => void;
+  onMakeResume: () => void;
+  postEmails: string[]; // hiring emails written in the job post
+  company: string;
+  hasTailored: boolean;
+  hasCover: boolean;
   creating: boolean;
   onCreate: () => void;
   onSaved: (m: HrEmail) => void;
+  onSent: (status: JobStatus, mail: HrEmail) => void;
 }) {
   const [draft, setDraft] = useState<HrEmail>(email ?? { subject: "", body: "" });
-  const [to, setTo] = useState(defaultTo);
+  const [to, setTo] = useState(postEmails[0] ?? "");
+  // Which resume goes out: this job's own, else the closest one made for a similar job, else the main resume.
+  // Stored as "tailored" | "master" | "none" | "v<jobId>" (a resume made for another job).
+  const [resume, setResume] = useState<string>(hasTailored ? "tailored" : "master");
+  const [versions, setVersions] = useState<ResumeVersionMatch[]>([]);
+  const picked = useRef(false);
+  const [withCover, setWithCover] = useState(false);
+  const [mail, setMail] = useState<MailAccountInfo | null>(null);
+  const [sending, setSending] = useState(false);
   const toast = useToast();
   const { queue, label } = useAutosave<HrEmail>(async (m) => onSaved((await api.saveHrEmail(jobId, m)).hr_email));
   useEffect(() => setDraft(email ?? { subject: "", body: "" }), [email]);
+  useEffect(() => {
+    if (hasTailored) {
+      setResume((r) => (r === "master" || r.startsWith("v") ? "tailored" : r));
+      return;
+    }
+    api
+      .similarResumes(jobId)
+      .then(({ items }) => {
+        setVersions(items);
+        // the best fit for this job post, unless the user already chose one
+        if (items[0] && !picked.current) setResume(`v${items[0].job_id}`);
+      })
+      .catch(() => setVersions([]));
+  }, [jobId, hasTailored]);
+  useEffect(() => {
+    api.mailAccount(jobId).then(setMail).catch(() => setMail(null));
+    // Back from Google's connect screen: say how it went, then tidy the address bar
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("mail") === "connected") toast(`Gmail connected: ${q.get("mail_email") ?? ""}. You can send now.`, "success");
+    else if (q.get("mail_error")) toast(q.get("mail_error") ?? "Gmail wasn't connected.", "error");
+    if (q.has("mail") || q.has("mail_error")) {
+      ["mail", "mail_email", "mail_error"].forEach((k) => q.delete(k));
+      window.history.replaceState(null, "", `${window.location.pathname}${q.toString() ? `?${q}` : ""}`);
+    }
+  }, [jobId, toast]);
 
+  if (bundling) return <Writing what="resume and mail" />;
   if (creating) return <Writing what="mail" />;
   if (email === null)
-    return (
+    return hasTailored ? (
       <EmptyDoc
         icon={<Mail />}
         title="A short mail to the recruiter"
-        body="Subject and message to send with your resume. Open it straight in your email app, or copy it into LinkedIn."
+        body="Subject and message, ready to send with this job's resume attached, straight from your own Gmail."
         action="Write Mail"
         onCreate={onCreate}
       />
+    ) : (
+      <div>
+        <EmptyDoc
+          icon={<Mail />}
+          title="Mail the recruiter with a resume made for this job"
+          body="One click: AI makes your resume for this job and writes the mail. Everything is filled in and the resume is attached; you only press Send."
+          action="Write mail + resume"
+          onCreate={onCreateBoth}
+        />
+        <p className="-mt-4 text-center text-xs text-muted">
+          or{" "}
+          <button type="button" onClick={onCreate} className="underline hover:text-foreground">
+            only write the mail
+          </button>{" "}
+          and attach a resume you already have
+        </p>
+      </div>
     );
 
   const update = (m: HrEmail) => {
     setDraft(m);
     queue(m);
   };
-  const mailto = `mailto:${encodeURIComponent(to.trim())}?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`;
+  const recipients = to
+    .split(/[,;\s]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const mailto = `mailto:${encodeURIComponent(recipients.join(","))}?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`;
+  const account = mail?.account ?? null;
+  const sent = mail?.sent ?? null;
+  const ready = recipients.length > 0 && draft.subject.trim() !== "" && draft.body.trim() !== "";
+  const version = resume.startsWith("v") ? versions.find((v) => `v${v.job_id}` === resume) : undefined;
+  const attachLabel =
+    resume === "tailored"
+      ? `resume made for ${company || "this job"}`
+      : version
+        ? `resume made for ${version.title}`
+        : resume === "master"
+          ? "your main resume"
+          : "";
+  const files = [attachLabel, withCover && hasCover ? "cover letter" : ""].filter(Boolean);
+
+  async function send() {
+    if (!account || !ready || sending) return;
+    const ok = await swalConfirm({
+      title: `Send to ${recipients.join(", ")}?`,
+      text: `From ${account.email}${files.length ? `, with your ${files.join(" and ")} attached` : ", with nothing attached"}. The job moves to Applied.`,
+      confirmText: "Send mail",
+      icon: "question",
+    });
+    if (!ok) return;
+    setSending(true);
+    try {
+      const r = await api.sendHrEmail(jobId, {
+        to: recipients,
+        subject: draft.subject,
+        body: draft.body,
+        resume: version ? "version" : resume === "tailored" || resume === "none" ? resume : "master",
+        from_job_id: version?.job_id,
+        cover_letter: withCover && hasCover,
+      });
+      setMail((m) => (m ? { ...m, sent: r.sent, sent_today: m.sent_today + 1 } : m));
+      onSent(r.status, r.hr_email);
+      toast(`Sent to ${r.sent.to.join(", ")}`, "success");
+    } catch (e) {
+      const err = e as ApiError;
+      if (err.status === 409) setMail((m) => (m ? { ...m, account: null } : m)); // connect again
+      toast(err.message || "Couldn't send. Please try again.", "error");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function disconnect() {
+    const ok = await swalConfirm({
+      title: "Disconnect Gmail?",
+      text: "ApplyAlter won't be able to send mail for you until you connect again.",
+      confirmText: "Disconnect",
+    });
+    if (!ok) return;
+    await api.disconnectMail().catch(() => null);
+    setMail((m) => (m ? { ...m, account: null } : m));
+  }
 
   return (
     <div className="space-y-3">
@@ -1076,24 +1222,57 @@ function MailPanel({
           </Button>
           <Button
             size="sm"
+            variant="ghost"
             onClick={() => navigator.clipboard.writeText(`Subject: ${draft.subject}
 
 ${draft.body}`).then(() => toast("Copied to clipboard"))}
           >
             <Copy className="h-3.5 w-3.5" /> Copy
           </Button>
-          <a href={mailto} className={buttonClass("primary", "sm")}>
-            <Mail className="h-3.5 w-3.5" /> Open in email app
-          </a>
         </div>
       </div>
-      <input
-        className={`${EDITOR} h-11 py-0`}
-        type="email"
-        placeholder="To: recruiter's email (optional, if the job post lists one)"
-        value={to}
-        onChange={(e) => setTo(e.target.value)}
-      />
+
+      {sent && (
+        <div className="flex items-start gap-2 rounded-xl border border-[var(--line)] bg-success/10 px-3 py-2.5 text-[13px]">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+          <p>
+            Sent to <span className="font-medium">{sent.to.join(", ")}</span> on{" "}
+            {new Date(sent.sent_at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+            {sent.attachments.length > 0 && <span className="text-muted"> · {sent.attachments.join(", ")}</span>}
+          </p>
+        </div>
+      )}
+
+      <div>
+        <input
+          className={`${EDITOR} h-11 py-0`}
+          type="text"
+          inputMode="email"
+          placeholder="To: recruiter's email"
+          value={to}
+          onChange={(e) => setTo(e.target.value)}
+        />
+        {postEmails.length > 1 && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-muted">In the job post:</span>
+            {postEmails.map((x) => (
+              <button
+                key={x}
+                type="button"
+                onClick={() => setTo((v) => (recipients.includes(x) ? v : [...recipients, x].join(", ")))}
+                className="rounded-full border border-border px-2 py-0.5 hover:bg-surface-2"
+              >
+                + {x}
+              </button>
+            ))}
+          </div>
+        )}
+        {recipients.length === 0 && (
+          <p className="mt-1.5 text-xs text-muted">
+            No email in the job post. Find the recruiter under &quot;Who to contact&quot; below, or use the company&apos;s careers email.
+          </p>
+        )}
+      </div>
       <input
         className={`${EDITOR} h-11 py-0 font-medium`}
         placeholder="Subject"
@@ -1101,7 +1280,81 @@ ${draft.body}`).then(() => toast("Copied to clipboard"))}
         onChange={(e) => update({ ...draft, subject: e.target.value })}
       />
       <textarea className={`${EDITOR} min-h-[260px]`} value={draft.body} onChange={(e) => update({ ...draft, body: e.target.value })} />
-      <p className="text-xs text-muted">Attach your Job Resume PDF before sending.</p>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
+        <span className="text-muted">Attach:</span>
+        <select
+          value={resume}
+          onChange={(e) => {
+            picked.current = true;
+            setResume(e.target.value);
+          }}
+          className="h-9 rounded-lg border border-border bg-surface px-2"
+          aria-label="Resume to attach"
+        >
+          {hasTailored && <option value="tailored">Resume made for {company || "this job"} (PDF)</option>}
+          {!hasTailored &&
+            versions.map((v) => (
+              <option key={v.job_id} value={`v${v.job_id}`}>
+                Made for {v.title}
+                {v.company ? ` at ${v.company}` : ""} · {v.match}% fit (PDF)
+              </option>
+            ))}
+          <option value="master">My main resume (PDF)</option>
+          <option value="none">No resume</option>
+        </select>
+        {!hasTailored && (
+          <span className="w-full text-xs text-muted">
+            {version
+              ? `Closest resume you made before: it fits this job ${version.match}%.`
+              : "Not tailored for this job yet."}{" "}
+            <button type="button" onClick={onMakeResume} className="underline hover:text-foreground">
+              Make a resume for this job
+            </button>{" "}
+            for the best fit.
+          </span>
+        )}
+        {hasCover && (
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={withCover} onChange={(e) => setWithCover(e.target.checked)} /> Cover letter (PDF)
+          </label>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+        {account ? (
+          <>
+            <Button variant="primary" onClick={send} disabled={!ready || sending}>
+              <Send className="h-4 w-4" /> {sending ? "Sending..." : sent ? "Send again" : "Send mail"}
+            </Button>
+            <p className="text-xs text-muted">
+              From {account.email} ·{" "}
+              <button type="button" onClick={disconnect} className="underline hover:text-foreground">
+                Disconnect
+              </button>
+            </p>
+          </>
+        ) : mail?.available ? (
+          <>
+            <a href={api.mailConnectUrl(`/jobs/${jobId}?tab=email`)} className={buttonClass("primary", "md")}>
+              <Mail className="h-4 w-4" /> Connect Gmail to send
+            </a>
+            <a href={mailto} className={buttonClass("secondary", "md")}>
+              Open in email app
+            </a>
+            <p className="w-full text-xs text-muted">
+              One-time step. ApplyAlter can only send mail you choose to send; it can&apos;t read your inbox.
+            </p>
+          </>
+        ) : (
+          <>
+            <a href={mailto} className={buttonClass("primary", "md")}>
+              <Mail className="h-4 w-4" /> Open in email app
+            </a>
+            <p className="text-xs text-muted">Attach your Job Resume PDF before sending.</p>
+          </>
+        )}
+      </div>
     </div>
   );
 }

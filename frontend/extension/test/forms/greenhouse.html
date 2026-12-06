@@ -1,0 +1,22 @@
+<!doctype html><html><body>
+<!-- Greenhouse style: <label for> on each field, custom questions as selects -->
+<form id="application_form">
+  <div class="field"><label for="first_name">First Name *</label><input id="first_name" name="job_application[first_name]" type="text" data-expect="Asha"></div>
+  <div class="field"><label for="last_name">Last Name *</label><input id="last_name" name="job_application[last_name]" type="text" data-expect="Verma"></div>
+  <div class="field"><label for="email">Email *</label><input id="email" name="job_application[email]" type="text" data-expect="asha@example.com"></div>
+  <div class="field"><label for="phone">Phone *</label><input id="phone" name="job_application[phone]" type="text" data-expect="+91 98765 43210"></div>
+  <div class="field"><label for="resume">Resume/CV *</label><input id="resume" type="file"></div>
+  <div class="field"><label for="q1">LinkedIn Profile</label><input id="q1" type="text" data-expect="https://linkedin.com/in/asha"></div>
+  <div class="field"><label for="q2">Website</label><input id="q2" type="text" data-expect="https://asha.dev"></div>
+  <div class="field"><label for="q3">How did you hear about this job?</label><input id="q3" type="text" data-expect=""></div>
+  <div class="field"><label for="q4">Are you legally authorized to work in India? *</label>
+    <select id="q4" data-expect="Yes"><option value="">--</option><option value="1">Yes</option><option value="0">No</option></select></div>
+  <div class="field"><label for="q5">Will you now or in the future require visa sponsorship? *</label>
+    <select id="q5" data-expect="No"><option value="">--</option><option value="1">Yes</option><option value="0">No</option></select></div>
+  <div class="field"><label for="q6">Years of React experience *</label><input id="q6" type="text" data-expect="4"></div>
+  <div class="field"><label for="q7">Gender</label>
+    <select id="q7" data-expect=""><option value="">--</option><option>Female</option><option>Male</option></select></div>
+  <div class="field"><label for="q8">Email of your reference</label><input id="q8" type="text" data-expect=""></div>
+  <div class="field"><label for="q9">Preferred work mode</label>
+    <select id="q9" data-expect=""><option value="">--</option><option>Remote</option><option>Hybrid</option><option>Office</option></select></div>
+</form></body></html>

@@ -1,0 +1,13 @@
+<!doctype html><html><body>
+<!-- Date fields: the joining date comes from the notice period, the graduation date from the profile's year and month; other dates are left to the user -->
+<form>
+  <div><label for="fn">First name</label><input id="fn" type="text" data-expect="Asha"></div>
+  <div><label for="em">Email</label><input id="em" type="email" data-expect="asha@example.com"></div>
+  <div><label for="dj">Expected date of joining</label><input id="dj" type="date" data-expect="{join:yyyy-mm-dd}"></div>
+  <div><label for="af">Available from</label><input id="af" type="text" placeholder="DD-MM-YYYY" data-expect="{join:dd-mm-yyyy}"></div>
+  <div><label for="sd">Earliest start date</label><input id="sd" type="text" placeholder="MM/DD/YYYY" data-expect="{join:mm/dd/yyyy}"></div>
+  <div><label for="gd">Graduation date</label><input id="gd" type="date" data-expect="2020-06-01"></div>
+  <div><label for="db">Date of birth</label><input id="db" type="date" data-expect=""></div>
+  <div><label for="np">Notice period (days)</label><input id="np" type="text" data-expect="30"></div>
+  <div><label for="hs">How soon can you join?</label><input id="hs" type="text" data-expect="30"></div>
+</form></body></html>

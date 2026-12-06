@@ -55,6 +55,7 @@ const DEFAULT_TOOL_LINKS: MenuLink[] = [
 const DEFAULT_GUIDE_LINKS: MenuLink[] = [
   { href: "/#how", label: "How it works", note: "Setup to morning shortlist" },
   { href: "/#faq", label: "FAQ", note: "Common questions answered" },
+  { href: "/guides", label: "Guides", note: "Tailoring, matching & tracking explained", matchPrefixes: ["/guides", "/ai-resume-tailoring", "/ai-resume-job-matching", "/job-application-tracker"] },
   { href: "/about", label: "About ApplyAlter", note: "Principles & operator info", matchPrefixes: ["/about"] },
 ];
 

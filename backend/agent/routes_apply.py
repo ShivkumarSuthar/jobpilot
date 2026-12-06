@@ -43,7 +43,12 @@ def get_profile(uid: int = Depends(current_user), conn=Depends(get_conn)):
     profile = apply.get(conn, uid)
     user = db.user_by_id(conn, uid)
     ctx = account.context(conn, uid)
-    suggested = apply.suggest(user["name"] or "", user["email"] or "", ctx.cfg, ctx.resume or "")
+    s = db.settings(conn, uid)
+    try:
+        structured = json.loads(s["resume_json"]) if s and s["resume_json"] else None
+    except ValueError:
+        structured = None
+    suggested = apply.suggest(user["name"] or "", user["email"] or "", ctx.cfg, ctx.resume or "", structured)
     # A row made only by the "remember answers" switch holds no profile yet.
     saved = conn.execute("SELECT 1 FROM apply_profiles WHERE user_id = ? AND data != '{}'", (uid,)).fetchone() is not None
     return {
@@ -72,15 +77,14 @@ class FillRequest(BaseModel):
     cover_letter: bool = False  # also send this job's cover letter (to attach or paste into the form)
 
 
-@router.post("/api/jobs/{job_id}/apply/fill")
-def fill(job_id: int, body: FillRequest, uid: int = Depends(current_user), conn=Depends(get_conn)):
-    row = db.get(conn, uid, job_id)
-    if not row:
-        raise HTTPException(404, "Job not found")
-    profile = apply.get(conn, uid)
+def applicant_name(conn, uid: int, profile: dict) -> str:
     user = db.user_by_id(conn, uid)
-    full_name = " ".join(x for x in (profile["first_name"], profile["last_name"]) if x) or (user["name"] or "")
-    if body.resume == "tailored":
+    return " ".join(x for x in (profile["first_name"], profile["last_name"]) if x) or (user["name"] or "")
+
+
+def resume_snapshot(conn, uid: int, row, kind: str, full_name: str) -> tuple[dict, str]:
+    """(snapshot, label) of the resume that goes out: this job's tailored resume, or the main one."""
+    if kind == "tailored":
         if not row["tailored_resume"]:
             raise HTTPException(400, "There's no tailored resume for this job yet. Tailor it first, or use your main resume.")
         try:
@@ -104,6 +108,17 @@ def fill(job_id: int, body: FillRequest, uid: int = Depends(current_user), conn=
             snapshot["structured"] = structured
             snapshot["template"] = s["resume_template"] or "classic"
         label = "Your main resume"
+    return snapshot, label
+
+
+@router.post("/api/jobs/{job_id}/apply/fill")
+def fill(job_id: int, body: FillRequest, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    profile = apply.get(conn, uid)
+    full_name = applicant_name(conn, uid, profile)
+    snapshot, label = resume_snapshot(conn, uid, row, body.resume, full_name)
     name = apply.file_name(profile, full_name, row["company"] if body.resume == "tailored" else None)
     data = apply.build_file(body.resume, snapshot)
     letter = None
@@ -115,6 +130,15 @@ def fill(job_id: int, body: FillRequest, uid: int = Depends(current_user), conn=
         letter_pdf = pdf.letter_pdf(full_name, _contact(profile), letter_text, row["company"] or "")
         letter = {"file_name": letter_name, "text": letter_text, "pdf_base64": base64.b64encode(letter_pdf).decode()}
     app_id = apply.record(conn, uid, job_id, body.resume, snapshot, name, body.page_url, letter_text or None)
+    # Jobs and education for forms that ask for them one by one (Workday): from the resume that goes in, else the
+    # main resume's structured copy.
+    structured = snapshot if body.resume == "tailored" else snapshot.get("structured")
+    if not (isinstance(structured, dict) and structured.get("experience")):
+        s = db.settings(conn, uid)
+        try:
+            structured = json.loads(s["resume_json"]) if s and s["resume_json"] else None
+        except ValueError:
+            structured = None
     return {
         "application_id": app_id,
         "profile": profile,
@@ -124,6 +148,7 @@ def fill(job_id: int, body: FillRequest, uid: int = Depends(current_user), conn=
         "resume": {"kind": body.resume, "label": label, "file_name": name, "size": len(data),
                    "pdf_base64": base64.b64encode(data).decode()},
         "cover_letter": letter,
+        "history": apply.work_history(structured),
     }
 
 
@@ -138,6 +163,7 @@ class FillReport(BaseModel):
     cover_letter_attached: bool = False
     from_memory: int = Field(default=0, ge=0, le=500)
     by_ai: int = Field(default=0, ge=0, le=500)
+    left_empty: int | None = Field(default=None, ge=0, le=500)  # questions / required fields still empty
 
 
 @router.post("/api/jobs/{job_id}/applications/{app_id}/filled")
@@ -145,7 +171,7 @@ def filled(job_id: int, app_id: int, body: FillReport, uid: int = Depends(curren
     if not apply.one(conn, uid, job_id, app_id):
         raise HTTPException(404, "Not found")
     apply.report_fill(conn, uid, app_id, body.fields, body.resume_attached, cover_letter=body.cover_letter_attached,
-                      from_memory=body.from_memory, by_ai=body.by_ai)
+                      from_memory=body.from_memory, by_ai=body.by_ai, left_empty=body.left_empty)
     return {"ok": True}
 
 

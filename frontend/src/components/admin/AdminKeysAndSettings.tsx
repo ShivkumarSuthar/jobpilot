@@ -25,6 +25,7 @@ const KEY_GROUP: Record<string, KeyGroup> = {
   linkedin_client_id: "login",
   anthropic_key: "ai",
   gemini_key: "ai",
+  anthropic_admin_key: "ai",
   razorpay_key_id: "payments",
   razorpay_webhook_secret: "payments",
   smtp_password: "email",
@@ -46,6 +47,12 @@ const KEY_ROWS: {
     link: { href: "https://console.anthropic.com/settings/keys", label: "Get a key" },
     fields: [{ name: "anthropic_key", placeholder: "sk-ant-...", secret: true }],
     tag: { label: "Paid", tone: "neutral" },
+  },
+  {
+    title: "Claude Admin key (read-only bill)",
+    help: "Optional. Lets this page show Claude's real bill next to our own figure and keep coin margins true to it. Make it in the Claude Console under Admin keys; it never runs AI calls.",
+    link: { href: "https://console.anthropic.com/settings/admin-keys", label: "Get an admin key" },
+    fields: [{ name: "anthropic_admin_key", placeholder: "sk-ant-admin...", secret: true }],
   },
   {
     title: "Gemini API key",

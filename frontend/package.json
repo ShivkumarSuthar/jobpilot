@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "test:autofill": "node extension/test/autofill.test.cjs",
     "dev": "next dev",
     "build": "next build && node scripts/build-extension.js",
     "build:extension": "node scripts/build-extension.js",
@@ -42,6 +43,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "15.5.29",
+    "jsdom": "^25.0.1",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

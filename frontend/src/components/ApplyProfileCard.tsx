@@ -1,7 +1,7 @@
 "use client";
 
 import { Accordion } from "./Accordion";
-import { Check, ClipboardList, Puzzle, RotateCcw, Sparkles } from "lucide-react";
+import { Check, ClipboardList, Plus, Puzzle, RotateCcw, Sparkles, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { CHROME_STORE_URL } from "@/lib/site";
@@ -17,13 +17,17 @@ import { Select } from "@/components/Select";
 const inputCls =
   "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3.5 text-sm transition placeholder:text-muted/70 focus:border-accent";
 
-type Key = keyof ApplyProfile;
+type Key = Exclude<keyof ApplyProfile, "skill_years">;
+type SkillYears = ApplyProfile["skill_years"];
+const CHOICE_KEYS: Key[] = ["relocate", "work_authorized", "needs_sponsorship", "office_ok", "shifts_ok", "has_laptop", "bond_ok"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const GROUPS: { title: string; keys: Key[] }[] = [
   { title: "Contact", keys: ["first_name", "last_name", "email", "phone"] },
   { title: "Address", keys: ["address_line", "city", "state", "postal_code", "country"] },
   { title: "Work", keys: ["current_company", "current_title", "experience_years", "notice_period_days", "current_ctc_lpa", "expected_ctc_lpa", "relocate"] },
   { title: "Links", keys: ["linkedin", "github", "portfolio"] },
-  { title: "Education", keys: ["degree", "college", "graduation_year"] },
+  { title: "Education", keys: ["degree", "college", "graduation_year", "graduation_month"] },
+  { title: "Common questions", keys: ["work_authorized", "needs_sponsorship", "office_ok", "shifts_ok", "has_laptop", "bond_ok"] },
 ];
 const PLACEHOLDER: Partial<Record<Key, string>> = {
   phone: "+91 98765 43210",
@@ -70,13 +74,27 @@ export function ApplyProfileCard() {
     setDirty(true);
   }
 
+  function setSkills(rows: SkillYears) {
+    setP((x) => (x ? { ...x, skill_years: rows } : x));
+    setDirty(true);
+  }
+
   function fillGaps() {
     if (!d || !p) return;
-    const next = { ...p };
+    const next = { ...p, skill_years: [...(p.skill_years ?? [])] };
     let n = 0;
-    for (const k of Object.keys(d.suggested) as Key[]) {
-      if ((next[k] === "" || next[k] === null) && d.suggested[k] !== "") {
+    for (const k of Object.keys(d.suggested) as (keyof ApplyProfile)[]) {
+      if (k === "skill_years") continue;
+      if ((next[k] === "" || next[k] === null || next[k] === undefined) && d.suggested[k] !== "" && d.suggested[k] !== undefined) {
         (next as Record<Key, unknown>)[k] = d.suggested[k];
+        n++;
+      }
+    }
+    // skills the resume shows in a job, not listed yet
+    const have = new Set(next.skill_years.map((r) => r.skill.toLowerCase()));
+    for (const r of d.suggested.skill_years ?? []) {
+      if (!have.has(r.skill.toLowerCase())) {
+        next.skill_years.push(r);
         n++;
       }
     }
@@ -90,7 +108,7 @@ export function ApplyProfileCard() {
     setSaving(true);
     setError(null);
     try {
-      const r = await api.saveApplyProfile(p);
+      const r = await api.saveApplyProfile({ ...p, skill_years: (p.skill_years ?? []).filter((x) => x.skill.trim() && x.years !== "") });
       setP(r.profile);
       setSavedProfile(r.profile);
       setD((x) => (x ? { ...x, profile: r.profile, saved: true, missing: r.missing } : x));
@@ -123,6 +141,7 @@ export function ApplyProfileCard() {
   if (!d || !p) return <Skeleton className="h-96 !rounded-2xl" />;
 
   const missing = (d.essential || []).filter((k) => p[k] === "" || p[k] === null);
+  const skills = p.skill_years ?? [];
 
   return (
     <Accordion
@@ -166,8 +185,17 @@ export function ApplyProfileCard() {
             <div className="grid gap-4 sm:grid-cols-2">
               {g.keys.map((k) => (
                 <Field key={k} label={d.fields[k]?.label ?? k}>
-                  {k === "relocate" ? (
-                    <Select value={p.relocate} onChange={(e) => set(k, e.target.value)} className={inputCls}>
+                  {k === "graduation_month" ? (
+                    <Select value={String(p.graduation_month ?? "")} onChange={(e) => set(k, e.target.value)} className={inputCls}>
+                      <option value="">Not set</option>
+                      {MONTHS.map((m, i) => (
+                        <option key={m} value={String(i + 1)}>
+                          {m}
+                        </option>
+                      ))}
+                    </Select>
+                  ) : CHOICE_KEYS.includes(k) ? (
+                    <Select value={String(p[k] ?? "")} onChange={(e) => set(k, e.target.value)} className={inputCls}>
                       <option value="">Don&apos;t answer</option>
                       <option value="yes">Yes</option>
                       <option value="no">No</option>
@@ -188,6 +216,52 @@ export function ApplyProfileCard() {
             </div>
           </fieldset>
         ))}
+
+        <fieldset>
+          <legend className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Years per skill</legend>
+          <p className="mb-3 text-[13px] text-muted">
+            For questions like &ldquo;How many years of React experience?&rdquo;. Worked out from the jobs on your resume: check them.
+          </p>
+          <div className="space-y-2">
+            {skills.map((r, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <input
+                  aria-label="Skill"
+                  value={r.skill}
+                  placeholder="React"
+                  maxLength={40}
+                  onChange={(e) => setSkills(skills.map((x, j) => (j === i ? { ...x, skill: e.target.value } : x)))}
+                  className={`${inputCls} min-w-0 flex-1`}
+                />
+                <input
+                  aria-label={`Years of ${r.skill || "this skill"}`}
+                  type="number"
+                  inputMode="decimal"
+                  step="0.5"
+                  min={0}
+                  max={40}
+                  value={r.years}
+                  placeholder="Years"
+                  onChange={(e) => setSkills(skills.map((x, j) => (j === i ? { ...x, years: e.target.value === "" ? "" : Number(e.target.value) } : x)))}
+                  className={`${inputCls} w-24 shrink-0`}
+                />
+                <button
+                  type="button"
+                  aria-label={`Remove ${r.skill || "skill"}`}
+                  onClick={() => setSkills(skills.filter((_, j) => j !== i))}
+                  className="focus-ring grid h-10 w-10 shrink-0 place-items-center rounded-xl text-muted hover:bg-panel hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+          {skills.length < 30 && (
+            <Button variant="ghost" size="sm" className="mt-2" onClick={() => setSkills([...skills, { skill: "", years: "" }])}>
+              <Plus className="h-3.5 w-3.5" /> Add a skill
+            </Button>
+          )}
+        </fieldset>
       </div>
 
       <p className="mt-5 text-xs text-muted">

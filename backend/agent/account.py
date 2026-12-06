@@ -205,6 +205,8 @@ def export_data(conn, user_id: int) -> dict:
                               "WHERE user_id = ? ORDER BY id"),
         "skill_bank": rows("SELECT label, kind, has, source, place, level, detail, created_at, updated_at FROM skill_bank "
                            "WHERE user_id = ? ORDER BY id"),
+        "job_submissions": rows("SELECT title, company, location, url, status, reason, created_at, reviewed_at "
+                                "FROM job_submissions WHERE user_id = ? ORDER BY id"),
     }
 
 

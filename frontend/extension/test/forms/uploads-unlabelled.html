@@ -1,0 +1,8 @@
+<!doctype html><html><body>
+<!-- A file box with no resume wording, next to an ID-proof box: the resume goes in the first box that takes a PDF and isn't another document -->
+<form>
+  <div><label for="nm">Full name</label><input id="nm" type="text" data-expect="Asha Verma"></div>
+  <div><label for="ph">Phone</label><input id="ph" type="tel" data-expect="+91 98765 43210"></div>
+  <div class="upload-box">Upload ID proof (Aadhaar / PAN)<input type="file" hidden data-name="id proof" data-expect=""></div>
+  <div class="upload-box">Upload document<input type="file" accept=".pdf,.doc,.docx" hidden data-name="document" data-expect="Asha_Verma_Resume.pdf"></div>
+</form></body></html>

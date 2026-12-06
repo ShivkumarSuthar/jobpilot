@@ -39,9 +39,13 @@ import { api } from "@/lib/api";
 import { ADMIN_TABS, onAdminTabChange, showAdminTab, tabFromHash, type AdminTab } from "@/lib/adminTabs";
 import type { AdminOverview } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
+import { ClaudeBillCard } from "@/components/admin/ClaudeBill";
+import { AdminJobRequests } from "@/components/admin/AdminJobRequests";
+import { AutofillStatsCard } from "@/components/admin/AutofillStats";
 
 export default function AdminPage() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<AdminTab>("revenue");
   const [opsDefaultOpen, setOpsDefaultOpen] = useState<string>("run");
@@ -62,6 +66,7 @@ export default function AdminPage() {
     loadingOverview.current = true;
     try {
       setOverview(await api.admin.overview());
+      setLoadedAt(new Date());
       setError(null);
       return true;
     } catch (e) {
@@ -103,8 +108,12 @@ export default function AdminPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="m-0 text-[16px] text-[var(--grey)]">
-            {overview
-              ? tab === "users" && overview.new_users_week !== undefined
+            {currentTab.sub
+              ? currentTab.sub
+              : overview
+              ? tab === "revenue" && loadedAt
+                ? `${loadedAt.toLocaleDateString("en-IN", { month: "long", year: "numeric" })} · updated ${loadedAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}`
+                : tab === "users" && overview.new_users_week !== undefined
                 ? `${overview.users.toLocaleString("en-IN")} people · ${overview.new_users_week} joined this week`
                 : `${overview.users.toLocaleString("en-IN")} users · ${overview.active_today} active today`
               : "Revenue, users, coins, keys and operations."}
@@ -114,9 +123,11 @@ export default function AdminPage() {
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button variant="secondary" onClick={() => void load()} aria-label="Refresh overview">
-            <RefreshCw className="h-3.5 w-3.5" /> Refresh
-          </Button>
+          {(tab === "revenue" || tab === "users" || tab === "ops") && (
+            <Button variant="secondary" onClick={() => void load()} aria-label="Refresh overview">
+              <RefreshCw className="h-3.5 w-3.5" /> Refresh
+            </Button>
+          )}
           <span className="sm:hidden">
             <ModeSwitch compact />
           </span>
@@ -137,7 +148,7 @@ export default function AdminPage() {
               className={`focus-ring shrink-0 rounded-full px-3.5 py-2 text-[13.5px] font-semibold whitespace-nowrap transition ${
                 active
                   ? "bg-[#12372a] text-white dark:bg-[#245744]"
-                  : "bg-[var(--surface)] text-[var(--deep)] shadow-[inset_0_0_0_1.5px_var(--line)] hover:bg-[var(--mint)]"
+                  : "bg-[var(--surface)] text-[var(--ink)] shadow-[inset_0_0_0_1.5px_var(--line)] hover:bg-[var(--mint)]"
               }`}
             >
               {t.label}
@@ -244,6 +255,7 @@ export default function AdminPage() {
       {tab === "ai" && (
         <div className="space-y-[14px]">
         <AiSummary />
+        <SafeSection name="Claude bill"><ClaudeBillCard /></SafeSection>
         {/* settings side by side like the design; keys fold below */}
         <div className="grid items-start gap-[14px] xl:grid-cols-2">
           <SafeSection name="Settings"><PlatformSettingsCard section="sources" /></SafeSection>
@@ -319,6 +331,7 @@ export default function AdminPage() {
             }}
           />
         )}
+        <SafeSection name="Autofill by site"><AutofillStatsCard /></SafeSection>
         <AdminAccordionGroup key={opsDefaultOpen} defaultOpen={opsDefaultOpen}>
           {overview && (
             <AdminAccordionItem
@@ -389,6 +402,7 @@ export default function AdminPage() {
         </div>
       )}
 
+      {tab === "requests" && <SafeSection name="Job requests"><AdminJobRequests /></SafeSection>}
       {tab === "audit" && <SafeSection name="Audit log"><AuditCard /></SafeSection>}
     </div>
   );

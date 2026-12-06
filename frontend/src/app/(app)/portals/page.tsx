@@ -9,9 +9,11 @@ import { inputCls } from "@/components/AuthForm";
 import { useToast } from "@/components/Toast";
 import { buttonClass, Card, Chip, PageHeader, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
+import type { PortalUsage } from "@/lib/types";
 import {
   ALL_PORTALS,
   buildPortalPrecision,
+  nearbyOf,
   effectiveCoverage,
   expandRoleVariants,
   PORTAL_GROUPS,
@@ -94,6 +96,26 @@ export default function PortalsPage() {
   const [expandedQueries, setExpandedQueries] = useState<Set<string>>(new Set());
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [active, setActive] = useState<ActiveFeeds | null>(null);
+  // titles real posts used for the user's best matches (learned from their own jobs)
+  const [learned, setLearned] = useState<string[]>([]);
+  // AI titles for the profile ("what do employers call this job?"), and the titles the user switched off / added:
+  // saved, so the next visit and the extension's match % use the same list
+  const [aiTitles, setAiTitles] = useState<string[]>([]);
+  const [aiState, setAiState] = useState<"idle" | "loading" | "done" | "error">("idle");
+  const [choices, setChoices] = useState<{ removed: string[]; added: string[] }>({ removed: [], added: [] });
+  const [baseRole, setBaseRole] = useState("");
+  // how each portal has worked for this user (jobs they saved from it), by portal id
+  const [usage, setUsage] = useState<Record<string, PortalUsage>>({});
+  const [autoOff, setAutoOff] = useState<string[]>([]);
+  // also search the city's neighbours (Delhi with Gurgaon and Noida): on, since one job market has several names
+  const [nearby, setNearby] = useState(true);
+  // "All my cities": every city from Settings in one go (on by default when there are two or more)
+  const [allCities, setAllCities] = useState(false);
+  const realCities = useMemo(() => cities.filter((c) => c.trim() && c.trim().toLowerCase() !== "remote"), [cities]);
+  const pickCity = (c: string) => {
+    setAllCities(false);
+    setCity(c);
+  };
 
   useEffect(() => {
     setChecked(loadChecked());
@@ -112,17 +134,59 @@ export default function PortalsPage() {
         setCoreSkills(skills);
         setCustomExcludes((cfg.search.title_exclude || []).filter(Boolean));
         setExperienceYears(cfg.profile?.experience_years ?? null);
+        // on by default: wrong-level titles are the biggest source of useless results
+        setExcludeNoise(true);
+        if (typeof cfg.profile?.experience_years === "number") setUseExperienceFilter(true);
 
         setKw((v) => v || firstKw);
         setCity((v) => v || firstCity);
+        if (cList.filter((c) => c.trim().toLowerCase() !== "remote").length >= 2) setAllCities(true);
         if (age <= 1) setFreshnessDays(1);
         else if (age <= 7) setFreshnessDays(7);
         else setFreshnessDays(30);
         if (cfg.search.remote_ok && cList.length === 0) setWorkMode("remote");
 
-        const expanded = expandRoleVariants(firstKw, kList);
-        setAllVariants(expanded);
-        setActiveVariants(new Set(expanded));
+        setBaseRole(firstKw);
+        api
+          .searchTitles()
+          .then((st) => {
+            setChoices({ removed: st.removed, added: st.added });
+            if (st.auto_off?.length) setAutoOff(st.auto_off);
+            if (st.ai) setAiTitles(st.ai);
+            if (!st.stale) return setAiState("done");
+            setAiState("loading");
+            return api
+              .makeSearchTitles()
+              .then((made) => {
+                setAiTitles(made.ai ?? []);
+                setAiState("done");
+              })
+              .catch(() => setAiState("error")); // the built-in titles still work
+          })
+          .catch(() => {});
+
+        api
+          .portalStats()
+          .then(({ items }) => {
+            // "in.indeed.com" -> "indeed": match a saved job's site to a portal by its main name
+            const core = (host: string) => host.replace(/^(www|in|m)\./, "").split(".")[0];
+            const byCore = new Map(items.map((i) => [core(i.host), i]));
+            const next: typeof usage = {};
+            for (const p of ALL_PORTALS) {
+              const hit = byCore.get(core(new URL(p.home).hostname));
+              if (hit) next[p.id] = hit;
+            }
+            setUsage(next);
+          })
+          .catch(() => {});
+
+        api
+          .portalTitles()
+          .then(({ titles }) => {
+            if (!titles.length) return;
+            setLearned(titles);
+          })
+          .catch(() => {});
 
         api
           .sourcesStatus()
@@ -138,22 +202,59 @@ export default function PortalsPage() {
       .catch(() => {});
   }, []);
 
+  // The title chips: the role, the AI titles for the profile, the built-in variants and stack titles, titles
+  // learned from the user's best jobs, and the user's own. Switched-off ones stay as chips to switch back on.
+  useEffect(() => {
+    if (!baseRole && !aiTitles.length && !choices.added.length) return;
+    const base = baseRole ? expandRoleVariants(baseRole, keywords, coreSkills) : [];
+    const seen = new Set<string>();
+    const all: string[] = [];
+    const add = (t: string) => {
+      const k = t.trim().toLowerCase();
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        all.push(t.trim());
+      }
+    };
+    if (base[0]) add(base[0]);
+    aiTitles.slice(0, 6).forEach(add);
+    base.slice(1).forEach(add);
+    const list = all.slice(0, 12);
+    for (const t of choices.added) if (!list.some((x) => x.toLowerCase() === t.toLowerCase())) list.push(t);
+    const off = new Set(choices.removed.map((x) => x.toLowerCase()));
+    const on = list.filter((t) => !off.has(t.toLowerCase()));
+    setAllVariants(list);
+    setActiveVariants(new Set(on.length ? on : list.slice(0, 1)));
+  }, [baseRole, aiTitles, keywords, coreSkills, choices]);
+
+  // Titles from the user's own saved / applied jobs that aren't chips yet: offered, one click to add
+  const suggested = useMemo(() => {
+    const have = new Set([...allVariants, ...choices.removed].map((x) => x.toLowerCase()));
+    return learned.filter((t) => !have.has(t.toLowerCase())).slice(0, 4);
+  }, [learned, allVariants, choices.removed]);
+
+  function addSuggested(term: string) {
+    if (choices.added.some((x) => x.toLowerCase() === term.toLowerCase())) return;
+    saveChoices({ removed: choices.removed, added: [...choices.added, term] });
+  }
+
+  function saveChoices(next: { removed: string[]; added: string[] }) {
+    setChoices(next);
+    api.saveSearchTitles(next.removed, next.added).catch(() => {});
+  }
+
   function applyPrimaryRole(nextKw: string) {
     setKw(nextKw);
-    const expanded = expandRoleVariants(nextKw, keywords);
-    setAllVariants(expanded);
-    setActiveVariants(new Set(expanded));
+    setBaseRole(nextKw);
   }
 
   function toggleVariant(term: string) {
-    setActiveVariants((prev) => {
-      const next = new Set(prev);
-      if (next.has(term) && next.size > 1) {
-        next.delete(term);
-      } else {
-        next.add(term);
-      }
-      return next;
+    const k = term.toLowerCase();
+    const isOff = choices.removed.some((x) => x.toLowerCase() === k);
+    if (!isOff && activeVariants.size <= 1) return; // keep at least one title
+    saveChoices({
+      removed: isOff ? choices.removed.filter((x) => x.toLowerCase() !== k) : [...choices.removed, term],
+      added: choices.added,
     });
   }
 
@@ -161,9 +262,17 @@ export default function PortalsPage() {
     e.preventDefault();
     const val = customVariant.trim();
     if (!val) return;
-    setAllVariants((prev) => (prev.some((x) => x.toLowerCase() === val.toLowerCase()) ? prev : [...prev, val]));
-    setActiveVariants((prev) => new Set([...prev, val]));
+    const k = val.toLowerCase();
+    saveChoices({
+      removed: choices.removed.filter((x) => x.toLowerCase() !== k),
+      added: choices.added.some((x) => x.toLowerCase() === k) || allVariants.some((x) => x.toLowerCase() === k) ? choices.added : [...choices.added, val],
+    });
     setCustomVariant("");
+  }
+
+  function removeCustomVariant(term: string) {
+    const k = term.toLowerCase();
+    saveChoices({ removed: choices.removed.filter((x) => x.toLowerCase() !== k), added: choices.added.filter((x) => x.toLowerCase() !== k) });
   }
 
   function mark(id: string, on: boolean) {
@@ -230,8 +339,21 @@ export default function PortalsPage() {
         if (p.tier !== view) return false;
       }
       return !q || p.name.toLowerCase().includes(q) || p.note.toLowerCase().includes(q);
-    });
-  }, [view, nameQuery, cov]);
+    })
+      // the sites that have worked for this user first: most applied, then the best results from their searches
+      // there (match % the extension saw), then best average match of saved jobs, then most saved
+      .sort((a, b) => {
+        const ua = usage[a.p.id], ub = usage[b.p.id];
+        if (!ua && !ub) return 0;
+        if (!ua || !ub) return ua ? -1 : 1;
+        return (
+          ub.applied - ua.applied ||
+          (ub.results_match ?? 0) - (ua.results_match ?? 0) ||
+          (ub.avg_score ?? 0) - (ua.avg_score ?? 0) ||
+          ub.saved - ua.saved
+        );
+      });
+  }, [view, nameQuery, cov, usage]);
 
   const mustCheck = useMemo(() => ALL_PORTALS.filter((p) => cov(p) !== "in"), [cov]);
   const doneCount = mustCheck.filter((p) => checked.has(p.id)).length;
@@ -247,8 +369,13 @@ export default function PortalsPage() {
       customExcludes,
       experienceYears,
       useExperienceFilter,
+      nearby,
+      cities: allCities ? realCities : [],
     }),
     [
+      nearby,
+      allCities,
+      realCities,
       effectiveVariants,
       coreSkills,
       city,
@@ -329,7 +456,7 @@ export default function PortalsPage() {
             <span className="mb-1.5 block text-xs font-medium text-muted">City (empty = anywhere)</span>
             <input
               value={city}
-              onChange={(e) => setCity(e.target.value)}
+              onChange={(e) => pickCity(e.target.value)}
               placeholder="e.g. Bengaluru"
               className={inputCls}
               list="portal-city"
@@ -376,12 +503,23 @@ export default function PortalsPage() {
               </QuickChip>
             ))}
             {cities.length > 0 && <span className="mx-1 h-4 w-px bg-border" />}
+            {realCities.length >= 2 && (
+              <QuickChip
+                active={allCities}
+                onClick={() => {
+                  setAllCities(true);
+                  setCity(realCities[0]);
+                }}
+              >
+                All my cities ({realCities.length})
+              </QuickChip>
+            )}
             {cities.map((x) => (
-              <QuickChip key={`c-${x}`} active={city.trim().toLowerCase() === x.toLowerCase()} onClick={() => setCity(x)}>
+              <QuickChip key={`c-${x}`} active={!allCities && city.trim().toLowerCase() === x.toLowerCase()} onClick={() => pickCity(x)}>
                 {x}
               </QuickChip>
             ))}
-            <QuickChip active={!city.trim()} onClick={() => setCity("")}>
+            <QuickChip active={!allCities && !city.trim()} onClick={() => pickCity("")}>
               Anywhere
             </QuickChip>
           </div>
@@ -401,8 +539,19 @@ export default function PortalsPage() {
                   onChange={(e) => setExcludeNoise(e.target.checked)}
                   className="h-3.5 w-3.5 accent-current"
                 />
-                <span>Filter out Intern / Unpaid noise</span>
+                <span>Hide wrong-level titles (Senior, Intern…)</span>
               </label>
+              {nearbyOf(city).length > 0 && workMode !== "remote" && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={nearby}
+                    onChange={(e) => setNearby(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-current"
+                  />
+                  <span>Nearby areas ({nearbyOf(city).slice(0, 3).join(", ")})</span>
+                </label>
+              )}
               {typeof experienceYears === "number" && (
                 <label className="inline-flex cursor-pointer items-center gap-1.5">
                   <input
@@ -420,19 +569,33 @@ export default function PortalsPage() {
           <div className="flex flex-wrap items-center gap-1.5">
             {allVariants.map((term) => {
               const on = activeVariants.has(term);
+              const own = choices.added.some((x) => x.toLowerCase() === term.toLowerCase());
               return (
-                <button
-                  key={term}
-                  type="button"
-                  onClick={() => toggleVariant(term)}
-                  className={`focus-ring rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-                    on
-                      ? "border-foreground/70 bg-foreground text-background"
-                      : "border-border bg-surface text-muted hover:text-foreground"
-                  }`}
-                >
-                  {on ? `✓ ${term}` : `+ ${term}`}
-                </button>
+                <span key={term} className="inline-flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => toggleVariant(term)}
+                    aria-pressed={on}
+                    className={`focus-ring rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+                      on
+                        ? "border-foreground/70 bg-foreground text-background"
+                        : "border-border bg-surface text-muted hover:text-foreground"
+                    }`}
+                  >
+                    {on ? `✓ ${term}` : `+ ${term}`}
+                  </button>
+                  {own && (
+                    <button
+                      type="button"
+                      onClick={() => removeCustomVariant(term)}
+                      aria-label={`Delete ${term}`}
+                      title="Delete this title"
+                      className="focus-ring ml-0.5 grid h-5 w-5 place-items-center rounded-full text-xs text-muted hover:bg-panel hover:text-foreground"
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
               );
             })}
             <form onSubmit={addCustomVariant} className="inline-flex items-center gap-1">
@@ -445,6 +608,39 @@ export default function PortalsPage() {
             </form>
           </div>
 
+          {suggested.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-muted">From jobs you saved:</span>
+              {suggested.map((t) => (
+                <button
+                  key={`s-${t}`}
+                  type="button"
+                  onClick={() => addSuggested(t)}
+                  className="focus-ring rounded-full border border-dashed border-border px-2.5 py-1 text-xs font-medium text-muted hover:border-foreground/40 hover:text-foreground"
+                >
+                  + {t}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {autoOff.length > 0 && (
+            <p className="text-xs text-muted" role="status">
+              Switched off <b className="font-medium text-foreground">{autoOff.join(", ")}</b>: you skipped several of
+              {autoOff.length === 1 ? " its" : " their"} jobs and saved none. Switch {autoOff.length === 1 ? "it" : "them"} back on any time.
+              <button type="button" onClick={() => setAutoOff([])} className="ml-1.5 font-medium text-foreground underline underline-offset-2">
+                OK
+              </button>
+            </p>
+          )}
+
+          <p className="text-xs text-muted" aria-live="polite">
+            {aiState === "loading"
+              ? "Finding the titles employers use for your profile…"
+              : aiTitles.length
+                ? "Includes the titles employers use for your profile (worked out by AI from your roles and skills). Your switches are saved."
+                : "Switch titles on or off, or add your own: your choice is saved for next time."}
+          </p>
           <p className="text-xs font-medium text-success">
             {mode === "all"
               ? "All Matches mode uses OR expansion only with zero strict AND gates — highest recall."
@@ -510,7 +706,16 @@ export default function PortalsPage() {
           <div className="grid gap-3.5 md:grid-cols-2">
             {rows.map(({ p }) => {
               const cv = cov(p);
-              const precision = effectiveVariants.length > 0 ? buildPortalPrecision(p, precisionInput) : null;
+              // this site's own titles first: the ones the user saved or applied to here (not ones switched off)
+              const off = new Set(choices.removed.map((x) => x.toLowerCase()));
+              const siteTitles = (usage[p.id]?.titles ?? []).filter((t) => !off.has(t.toLowerCase()));
+              const siteVariants = siteTitles.length
+                ? [...siteTitles, ...effectiveVariants].filter((t, i, a) => a.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i)
+                : effectiveVariants;
+              const precision =
+                effectiveVariants.length > 0
+                  ? buildPortalPrecision(p, siteTitles.length ? { ...precisionInput, variants: siteVariants } : precisionInput)
+                  : null;
               const href = precision?.url || p.home;
               const done = checked.has(p.id);
               const showQ = expandedQueries.has(p.id);
@@ -538,6 +743,25 @@ export default function PortalsPage() {
                             {p.name}
                           </h3>
                           <p className="mt-0.5 line-clamp-2 text-xs text-muted">{p.note}</p>
+                          {usage[p.id]?.searches ? (
+                            <p
+                              className={`mt-1 text-[11.5px] font-semibold ${
+                                (usage[p.id].results_match ?? 0) >= 60 ? "text-[var(--gdark)]" : "text-muted"
+                              }`}
+                              title="From the match % the extension showed on your search pages here, last 30 days"
+                            >
+                              Your searches here: {usage[p.id].results_match}% avg match · {usage[p.id].results_good} of{" "}
+                              {usage[p.id].results_cards} jobs strong ({usage[p.id].searches} search{usage[p.id].searches === 1 ? "" : "es"})
+                            </p>
+                          ) : null}
+                          {usage[p.id] && usage[p.id].saved > 0 && (
+                            <p className="mt-1 text-[11.5px] font-semibold text-[var(--gdark)]">
+                              You saved {usage[p.id].saved} here
+                              {usage[p.id].applied ? ` · applied to ${usage[p.id].applied}` : ""}
+                              {usage[p.id].avg_score !== null ? ` · avg match ${usage[p.id].avg_score}%` : ""}
+                              {siteTitles.length > 0 && p.tier === "precision" ? ` · searches “${siteTitles[0]}” first` : ""}
+                            </p>
+                          )}
                         </div>
                       </div>
                       <Chip tone={cv === "in" ? "good" : p.tier === "precision" ? "good" : "neutral"}>
@@ -568,7 +792,7 @@ export default function PortalsPage() {
 
                     {precision?.variantLinks && precision.variantLinks.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                        <span className="text-[11px] text-muted">Quick variants:</span>
+                        <span className="text-[11px] text-muted">Also open:</span>
                         {precision.variantLinks.map((v) => (
                           <a
                             key={v.label}

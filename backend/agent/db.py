@@ -327,6 +327,51 @@ CREATE TABLE IF NOT EXISTS apply_profiles (
 
 -- Answers the user gave to application-form questions (agent/apply.py), filled again when the same question comes
 -- up. company = '' for answers that fit any job; a company name for answers that mention that company.
+-- What a job-board search page showed (the extension's match % on its cards, no AI): one row per search page,
+-- so the Portals page can rank the sites whose searches bring this user good matches.
+CREATE TABLE IF NOT EXISTS portal_results (
+    id         SERIAL PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    host       TEXT NOT NULL,
+    url        TEXT NOT NULL,
+    cards      INTEGER NOT NULL,
+    avg_match  INTEGER NOT NULL,
+    good       INTEGER NOT NULL,          -- cards at 70% match or more
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_portal_results_user ON portal_results(user_id, created_at);
+
+-- The job titles a user's portal searches use (agent/search_titles.py): AI titles for the profile, and the
+-- titles the user switched off or added on the Portals page. One JSON object per user.
+CREATE TABLE IF NOT EXISTS search_titles (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    data       TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- Sending the recruiter mail from the user's own Gmail (agent/mail_send.py): the connection (refresh token,
+-- encrypted) and every mail sent, for "Sent to ... on ..." and the daily cap.
+CREATE TABLE IF NOT EXISTS mail_accounts (
+    user_id       INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    provider      TEXT NOT NULL,
+    email         TEXT NOT NULL,
+    refresh_token TEXT NOT NULL,
+    connected_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mail_sends (
+    id          SERIAL PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    job_id      INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+    from_addr   TEXT NOT NULL,
+    to_addr     TEXT NOT NULL,
+    subject     TEXT NOT NULL,
+    attachments TEXT,
+    message_id  TEXT,
+    sent_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mail_sends_user ON mail_sends(user_id, sent_at);
+
 CREATE TABLE IF NOT EXISTS saved_answers (
     id           SERIAL PRIMARY KEY,
     user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -359,6 +404,28 @@ CREATE TABLE IF NOT EXISTS skill_bank (
     UNIQUE (user_id, skill_key)
 );
 
+-- A job a user added by hand, waiting for an admin to check it. Until approved only that user sees it (it is in
+-- their own jobs list); approving turns it into a curated post (agent/curated.py) that reaches every user whose
+-- search fits. Rejecting keeps it private to the user.
+CREATE TABLE IF NOT EXISTS job_submissions (
+    id          SERIAL PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    job_id      INTEGER NOT NULL,              -- the job in the user's own list
+    title       TEXT NOT NULL,
+    company     TEXT NOT NULL,
+    location    TEXT NOT NULL DEFAULT '',
+    url         TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    posted      TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'pending', -- pending / approved / rejected
+    reason      TEXT NOT NULL DEFAULT '',        -- why it was rejected, shown to the user
+    curated_id  INTEGER,                         -- the curated post made on approval
+    created_at  TEXT NOT NULL,
+    reviewed_at TEXT,
+    reviewed_by INTEGER,
+    UNIQUE (user_id, job_id)
+);
+
 -- Each time the extension filled an application form: which resume went into it (the exact content, so the
 -- user can see and download what they sent), on which site, and whether the form was submitted.
 CREATE TABLE IF NOT EXISTS applications (
@@ -376,6 +443,7 @@ CREATE TABLE IF NOT EXISTS applications (
     cover_letter_attached INTEGER NOT NULL DEFAULT 0,
     from_memory   INTEGER NOT NULL DEFAULT 0,   -- answers filled from saved answers
     by_ai         INTEGER NOT NULL DEFAULT 0,   -- answers written by AI
+    left_empty    INTEGER NOT NULL DEFAULT 0,   -- questions and required fields still empty after the last fill
     filled_at     TEXT NOT NULL,
     submitted_at  TEXT
 );
@@ -700,6 +768,9 @@ def _migrate(conn) -> None:
     for col in ("item", "replaces_pass", "pass_id", "coins"):
         if paycols and col not in paycols:
             conn.execute(f"ALTER TABLE payments ADD COLUMN {col} {'TEXT' if col == 'item' else 'INTEGER'}")
+    appcols = columns(conn, "applications")
+    if appcols and "left_empty" not in appcols:
+        conn.execute("ALTER TABLE applications ADD COLUMN left_empty INTEGER NOT NULL DEFAULT 0")
     passcols = columns(conn, "passes")
     for col in ("reminded_soon_at", "reminded_end_at"):
         if passcols and col not in passcols:
@@ -1110,6 +1181,23 @@ def record_source_usage(conn, source: str, calls: int = 0, jobs: int = 0, errors
 def source_calls(conn, source: str, since_day: str) -> int:
     return conn.execute("SELECT COALESCE(SUM(calls), 0) FROM source_usage WHERE source = ? AND day >= ?",
                         (source, since_day)).fetchone()[0]
+
+
+# ------------------------------------------------------------------ job submissions (user-added jobs for review)
+def submit_job(conn, user_id: int, job_id: int, job) -> None:
+    """Queue a job the user added by hand for an admin to check (once per job)."""
+    conn.execute(
+        "INSERT INTO job_submissions (user_id, job_id, title, company, location, url, description, posted, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, job_id) DO NOTHING",
+        (user_id, job_id, job.title[:300], job.company[:200], (job.location or "")[:200], (job.url or "")[:1000],
+         job.description or "", (job.posted or "")[:60], _now()))
+    conn.commit()
+
+
+def submission_states(conn, user_id: int) -> dict[int, tuple[str, str]]:
+    """job id -> (status, reason) for the jobs this user sent for review."""
+    return {r["job_id"]: (r["status"], r["reason"]) for r in conn.execute(
+        "SELECT job_id, status, reason FROM job_submissions WHERE user_id = ?", (user_id,))}
 
 
 # ------------------------------------------------------------------ skill bank (agent/requirements.py)

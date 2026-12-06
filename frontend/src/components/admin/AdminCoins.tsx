@@ -128,8 +128,7 @@ export function CoinsEditor() {
 
   return (
     <div className="space-y-[14px]">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[14px] text-[var(--grey)]">Prices and coin rules. Changes apply to new purchases and actions only.</p>
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" onClick={() => setCalcOpen(true)} disabled={!cfg}>
             <Calculator className="h-3.5 w-3.5" /> Calculate
@@ -184,7 +183,10 @@ export function CoinsEditor() {
               <span className="text-[13px] text-[var(--grey)]">Last {cfg.economics.days} days</span>
             </div>
             <p className="mt-2 text-xs text-muted">
-              Real cost is the average of the last {cfg.economics.days} days of AI calls (at ₹{cfg.economics.usd_to_inr}/$).
+              Real cost is the average of the last {cfg.economics.days} days of AI calls (at ₹{cfg.economics.usd_to_inr}/$)
+              {cfg.economics.bill_factor
+                ? `, adjusted ×${cfg.economics.bill_factor.toFixed(2)} to match Claude's real bill.`
+                : "."}
               Income is what the coins bring after GST and Razorpay: ₹{cfg.economics.net_per_coin_inr.toFixed(3)} a coin on
               the Popular pack.
             </p>
