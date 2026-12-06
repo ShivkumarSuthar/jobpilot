@@ -1,7 +1,7 @@
 import { ArrowRight, Check } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { BreadcrumbJsonLd } from "@/components/JsonLd";
+import { BreadcrumbJsonLd, JsonLd } from "@/components/JsonLd";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
@@ -40,11 +40,19 @@ export interface FeatureShowcaseProps {
   relatedLinks: { label: string; href: string; note: string }[];
 }
 
-/** Shared layout for public feature detail pages (/ai-resume-job-matching, /ai-resume-tailoring, /job-application-tracker). */
+/** Shared layout for public feature detail pages (/ai-resume-job-matching, /ai-resume-tailoring, /job-application-tracker,
+ *  /recruiter-outreach, /profile-optimizer). */
 export function FeatureShowcasePage(p: FeatureShowcaseProps) {
   return (
     <div className="flex min-h-screen flex-col">
       <BreadcrumbJsonLd items={[{ name: "Features", path: "/features" }, { name: p.breadcrumbLabel, path: p.slug }]} />
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: p.faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
+        }}
+      />
       <PublicHeader />
       <main className="flex-1">
         <section className="mx-auto max-w-6xl px-5 pt-12 pb-14 sm:pt-16 sm:pb-20">

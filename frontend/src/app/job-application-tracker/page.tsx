@@ -58,7 +58,8 @@ export default function JobApplicationTrackerPage() {
       examplePoints={[
         "Filter applications by stage: Saved, Applied, Interview, Offer, or Rejected.",
         "Stores which tailored resume or cover letter went into each application.",
-        "Automatic follow-up queue with suggested polite check-in notes (up to 2 follow-ups).",
+        "Automatic follow-up queue with suggested polite check-in notes (up to 2 follow-ups), sent as a reply in the same Gmail thread when your first email went from Gmail.",
+        "Reminders when your Naukri or LinkedIn profile is due for an update, so recruiters searching for your role still see you.",
         "Reply rate, interview rate, and median days to first reply calculated from your real history.",
         "Breakdown by source (company career pages, Google Jobs, Adzuna, remote boards, job alerts).",
       ]}

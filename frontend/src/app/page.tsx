@@ -95,6 +95,14 @@ const FAQ: { q: string; a: ReactNode }[] = [
     ),
   },
   {
+    q: "Do you guess recruiter email addresses?",
+    a: "No. A recruiter's email is shown only when it is verified at that company, and coins are charged only when one is found. You send it from your own Gmail.",
+  },
+  {
+    q: "Can it help recruiters find me on Naukri and LinkedIn?",
+    a: "Yes. The extension scores your own profile against live jobs for your role and suggests fixes from your resume, free. It never logs in to your account or edits LinkedIn for you.",
+  },
+  {
     q: "Which jobs is it best for?",
     a: "Tech and office roles in Indian cities, and remote roles.",
   },
@@ -505,6 +513,41 @@ export default async function WelcomePage() {
                   <p className="mt-1.5 text-[15px] leading-[1.55] text-[var(--foreground)]/80">{s.b}</p>
                 </div>
               ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 05 · Reach recruiters, and let them find you */}
+        <section id="get-found" className="scroll-mt-20 px-5 pb-20 sm:px-8 sm:pb-24">
+          <div className="mx-auto max-w-[1240px]">
+            <h2 data-reveal="" className="max-w-[820px] text-[28px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]">
+              Reach recruiters. And let them find you.
+            </h2>
+            <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <Link
+                href="/recruiter-outreach"
+                data-reveal=""
+                className="card-hover focus-ring block rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:p-8"
+              >
+                <h3 className="text-[22px] font-bold tracking-[-0.02em]">Emails that reach a real inbox</h3>
+                <p className="mt-2 text-[15px] leading-[1.55] text-[var(--foreground)]/80">
+                  The recruiter&apos;s work email, only when it&apos;s verified. A short note from your resume, sent from your
+                  Gmail. Follow-ups in the same thread.
+                </p>
+                <p className="mt-4 text-[14px] font-semibold underline underline-offset-2">Recruiter outreach →</p>
+              </Link>
+              <Link
+                href="/profile-optimizer"
+                data-reveal=""
+                className="card-hover focus-ring block rounded-[22px] bg-[var(--mint)] p-6 sm:p-8"
+              >
+                <h3 className="text-[22px] font-bold tracking-[-0.02em]">A profile recruiters can find</h3>
+                <p className="mt-2 text-[15px] leading-[1.55] text-[var(--foreground)]/80">
+                  A free score for your Naukri or LinkedIn profile against live jobs for your role, fixes from your resume,
+                  and a reminder before it goes stale.
+                </p>
+                <p className="mt-4 text-[14px] font-semibold underline underline-offset-2">Profile optimizer →</p>
+              </Link>
             </div>
           </div>
         </section>

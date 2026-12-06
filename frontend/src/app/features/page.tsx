@@ -25,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/features", {
     title: "Features · AI Job Matching, Tailored Resumes & Form Autofill",
     description:
-      "Explore every ApplyAlter feature: daily ranked job matches in India, honest resume tailoring, recruiter & alumni search, Chrome extension autofill, and application tracking.",
+      "Explore every ApplyAlter feature: daily ranked job matches in India, honest resume tailoring, verified recruiter emails, Naukri & LinkedIn profile optimizer, Chrome extension autofill, and application tracking.",
   });
 }
 
@@ -38,6 +38,7 @@ const CORE_FEATURES = [
       "Collects listings from Google Jobs, Adzuna, Jooble, Greenhouse, Lever, Ashby, Recruitee, Remotive, RemoteOK, Himalayas, We Work Remotely, and company career sites.",
       "Deduplicates repeat postings and ranks every role against your uploaded resume and city/remote preferences.",
       "Supports pasting any job URL or forwarding Naukri/LinkedIn/Indeed job alert emails.",
+      "Company career boards come first when the same job is posted twice, remote roles open only to the US or Europe are left out, and \"Direct companies only\" hides recruitment-agency reposts.",
     ],
   },
   {
@@ -66,8 +67,18 @@ const CORE_FEATURES = [
     summary: "Apply through the door and reach the right person inside.",
     points: [
       "Finds likely recruiters and hiring managers at the company from public search results.",
-      "Surfaces alumni from your college and ex-colleagues from past companies who may refer you.",
-      "Drafts tailored recruiter emails and LinkedIn connection notes ready to review and copy.",
+      "Shows a recruiter's work email only when it is verified as deliverable at that company: never guessed, and coins are charged only when one is found.",
+      "Drafts short recruiter emails you send from your own Gmail, with follow-ups in the same thread, plus LinkedIn notes for alumni and ex-colleagues.",
+    ],
+  },
+  {
+    icon: <BarChart3 className="h-5 w-5" aria-hidden />,
+    title: "Naukri & LinkedIn profile optimizer",
+    summary: "Get found when recruiters search for your role.",
+    points: [
+      "Free 0-100 recruiter-search score for your own LinkedIn, Naukri, Instahyre, or Foundit profile, compared with live jobs for your role.",
+      "Headline, summary, and key skills suggested only from your resume, plus reminders when a profile is due for an update.",
+      "Proof posts about real results and an opt-in public talent page with your GitHub repos and a relayed contact form.",
     ],
   },
   {
@@ -227,6 +238,14 @@ export default async function FeaturesPage() {
             ))}
           </div>
           <div className="mt-6 grid gap-4 sm:grid-cols-3">
+            <Link href="/recruiter-outreach" className="card block p-5 transition hover:border-foreground">
+              <p className="text-sm font-semibold">Recruiter Outreach</p>
+              <p className="mt-1 text-xs text-muted">Verified recruiter emails and same-thread follow-ups.</p>
+            </Link>
+            <Link href="/profile-optimizer" className="card block p-5 transition hover:border-foreground">
+              <p className="text-sm font-semibold">Naukri &amp; LinkedIn Profile Optimizer</p>
+              <p className="mt-1 text-xs text-muted">Free profile score, resume-only fixes, talent page.</p>
+            </Link>
             <Link href="/ai-resume-job-matching" className="card block p-5 transition hover:border-foreground">
               <p className="text-sm font-semibold">AI Resume &amp; Job Matching</p>
               <p className="mt-1 text-xs text-muted">0–100 fit score, skill gaps, and scam/ghost-job flags.</p>

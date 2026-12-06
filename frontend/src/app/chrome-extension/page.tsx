@@ -30,6 +30,14 @@ const SUPPORTED_FLOWS = [
     detail: "Attaches your tailored resume and cover letter PDFs, reuses your saved answers on repeat questions, and optionally drafts AI answers for open questions.",
   },
   {
+    name: "Your own Naukri & LinkedIn profile",
+    detail: "On your own LinkedIn, Naukri, Instahyre, or Foundit profile, Audit & optimize gives a free recruiter-search score and headline and skills fixes from your resume. LinkedIn changes are copy-only; you always press Save.",
+  },
+  {
+    name: "Find jobs for me",
+    detail: "One click opens a search for your target role and city on Naukri, LinkedIn, Indeed, and more with your own login, and shows your match % on every result.",
+  },
+  {
     name: "Human always in control",
     detail: "Never clicks Submit or Next, never creates accounts or reads passwords, and leaves personal questions (gender, caste, DOB, religion) for you.",
   },
@@ -65,7 +73,7 @@ export default function ChromeExtensionPage() {
             </h1>
             <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">
               The ApplyAlter Manifest V3 side panel brings match scores, tailored resume PDFs, recruiter contacts, and
-              profile-based form filling directly into Chrome, Edge, and Brave.
+              profile-based form filling directly into Chrome, Edge, and Brave, and checks your own Naukri or LinkedIn profile so recruiters find you.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">

@@ -354,6 +354,36 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "schema_type": "WebPage",
     },
     {
+        "builtin_key": "recruiter-outreach",
+        "slug": "/recruiter-outreach",
+        "title": "Recruiter Outreach",
+        "excerpt": "Verified recruiter emails (never guessed), short cold emails and follow-ups in the same Gmail thread.",
+        "seo_title": "Recruiter Email Finder & Cold Email Follow-Ups · Verified Only | ApplyAlter",
+        "meta_description": (
+            "Find a recruiter's verified work email, send a short cold email from your Gmail, and follow up in the "
+            "same thread. Coins only when a verified email is found."
+        ),
+        "focus_keyword": "recruiter email finder",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "profile-optimizer",
+        "slug": "/profile-optimizer",
+        "title": "Naukri & LinkedIn Profile Optimizer",
+        "excerpt": "Score your own Naukri or LinkedIn profile against live jobs and fix it with facts from your resume.",
+        "seo_title": "Naukri & LinkedIn Profile Optimizer · Get Found by Recruiters | ApplyAlter",
+        "meta_description": (
+            "Score your Naukri, LinkedIn, Instahyre or Foundit profile against live jobs for your role, fix your "
+            "headline and skills from your resume, and keep profiles fresh."
+        ),
+        "focus_keyword": "Naukri profile optimization",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
         "builtin_key": "job-application-tracker",
         "slug": "/job-application-tracker",
         "title": "Job Application Tracker",
@@ -1563,6 +1593,11 @@ def record_redirect_hit(conn, source_path: str) -> None:
 
 
 # ------------------------------------------------------------------ Sitemap, Robots & Public Bootstrap
+# Public feature landing pages: product pages, so they rank and refresh like the other main pages.
+FEATURE_PAGES = ("ai-resume-job-matching", "ai-resume-tailoring", "job-application-tracker", "recruiter-outreach",
+                 "profile-optimizer")
+
+
 def get_sitemap_entries(conn) -> list[dict[str, Any]]:
     ensure_seed(conn)
     global_seo = get_global_seo(conn)
@@ -1585,8 +1620,8 @@ def get_sitemap_entries(conn) -> list[dict[str, Any]]:
             continue
         seen_urls.add(url)
         bkey = d.get("builtin_key")
-        prio = 1.0 if bkey == "home" else (0.9 if bkey in ("builder", "score", "blog", "features", "pricing", "chrome-extension") else (0.8 if bkey is None or bkey in ("signup", "about") else 0.4))
-        freq = "daily" if bkey == "blog" else ("weekly" if bkey == "home" else ("monthly" if bkey in ("builder", "score", "features", "pricing", "chrome-extension", "about", None) else "yearly"))
+        prio = 1.0 if bkey == "home" else (0.9 if bkey in ("builder", "score", "blog", "features", "pricing", "chrome-extension", *FEATURE_PAGES) else (0.8 if bkey is None or bkey in ("signup", "about") else 0.4))
+        freq = "daily" if bkey == "blog" else ("weekly" if bkey == "home" else ("monthly" if bkey in ("builder", "score", "features", "pricing", "chrome-extension", "about", None, *FEATURE_PAGES) else "yearly"))
         entries.append({
             "url": url,
             "lastModified": d.get("updated_at") or _now(),
@@ -1635,7 +1670,7 @@ def get_robots_config(conn) -> dict[str, Any]:
     return {
         "base_url": base,
         "sitemap_url": f"{base}/sitemap.xml" if global_seo.get("sitemap_enabled", True) else None,
-        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/careers", "/blog", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/signup"],
+        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/careers", "/blog", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/signup", "/ai-resume-job-matching", "/ai-resume-tailoring", "/job-application-tracker", "/recruiter-outreach", "/profile-optimizer", "/talent/"],
         "disallow": list(PROTECTED_ROBOTS_DISALLOW),
         "custom_rules": global_seo.get("robots_custom_rules") or "",
     }

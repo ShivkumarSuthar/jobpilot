@@ -18,6 +18,8 @@ const GUIDE_LINKS: [string, string][] = [
   ["/ai-resume-tailoring", "AI resume tailoring"],
   ["/ai-resume-job-matching", "AI job matching"],
   ["/job-application-tracker", "Job application tracker"],
+  ["/recruiter-outreach", "Recruiter outreach"],
+  ["/profile-optimizer", "Naukri & LinkedIn profile optimizer"],
   ["/guides", "All guides"],
   ["/blog", "Blog"],
 ];

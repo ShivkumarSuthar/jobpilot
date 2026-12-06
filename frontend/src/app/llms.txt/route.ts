@@ -102,7 +102,7 @@ ${interviewLine}- Tracks every application (Saved, Applied, Interview, Offer) wi
 
 ## Pricing
 - Free to sign up, with ${signupCoins} free coins (about ${Math.max(1, Math.floor(signupCoins / Math.max(1, perApp)))} full applications). Job search, the tracker, profile-based form filling, and follow-ups are free.
-- AI actions cost coins: match score ${rates.score ?? 1}, recruiter email ${rates.email ?? 1}, cover letter ${rates.cover_letter ?? 2}, tailored resume ${rates.resume ?? 3}, recruiter search ${rates.people ?? 3}, form AI answer ${rates.form_answer ?? 1}${interviewRate}.
+- AI actions cost coins: match score ${rates.score ?? 1}, recruiter email ${rates.email ?? 1}, cover letter ${rates.cover_letter ?? 2}, tailored resume ${rates.resume ?? 3}, recruiter search ${rates.people ?? 3}, verified recruiter email ${rates.email_find ?? 1} (only when found), profile headline & summary rewrite ${rates.profile_rewrite ?? 1}, form AI answer ${rates.form_answer ?? 1}${interviewRate}. The profile score is free.
 - One-time coin packs paid by UPI, card or netbanking (no subscription, nothing renews): ${packSummary}. ${validityNote}
 
 ## Pages
@@ -111,6 +111,8 @@ ${interviewLine}- Tracks every application (Saved, Applied, Interview, Offer) wi
 - [AI resume & job matching](${baseUrl}/ai-resume-job-matching): match scoring, skill gaps and scam/ghost-job checks
 - [AI resume tailoring](${baseUrl}/ai-resume-tailoring): honest per-job resume rewriting and ATS PDF export
 - [Job application tracker](${baseUrl}/job-application-tracker): pipeline stages, follow-up reminders and reply analytics
+- [Recruiter outreach](${baseUrl}/recruiter-outreach): verified recruiter emails (never guessed), short cold emails and same-thread Gmail follow-ups
+- [Naukri & LinkedIn profile optimizer](${baseUrl}/profile-optimizer): free recruiter-search score for your own profile, resume-only suggestions, freshness reminders and an opt-in talent page
 - [Pricing](${baseUrl}/pricing): coin packs, per-action rates and refund rules
 - [Chrome extension](${baseUrl}/chrome-extension): side panel job saver & form autofill${CHROME_STORE_URL ? ` ([Chrome Web Store](${CHROME_STORE_URL}))` : ""}
 - [Free ATS resume builder](${baseUrl}/resume-builder): build an ATS-friendly resume with live A4 preview, no login required

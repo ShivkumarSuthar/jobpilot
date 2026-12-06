@@ -61,6 +61,7 @@ export default function AiResumeJobMatchingPage() {
         "Role-level & experience alignment check so senior roles don't waste fresher applications.",
         "Trust check: Verified employer signals vs. Caution, Possible ghost job, or Scam risk.",
         "One-click path to tailor your resume or find recruiters for that exact job.",
+        "Company career boards preferred over reposts, agency listings marked, and US- or Europe-only remote roles left out.",
       ]}
       faqs={[
         {

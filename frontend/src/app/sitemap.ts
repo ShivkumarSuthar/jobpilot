@@ -22,6 +22,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: "/features", priority: 0.9, freq: "monthly" },
     { path: "/ai-resume-job-matching", priority: 0.9, freq: "monthly" },
     { path: "/ai-resume-tailoring", priority: 0.9, freq: "monthly" },
+    { path: "/recruiter-outreach", priority: 0.9, freq: "monthly" },
+    { path: "/profile-optimizer", priority: 0.9, freq: "monthly" },
     { path: "/job-application-tracker", priority: 0.9, freq: "monthly" },
     { path: "/pricing", priority: 0.9, freq: "monthly" },
     { path: "/chrome-extension", priority: 0.9, freq: "monthly" },

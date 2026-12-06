@@ -9,6 +9,8 @@ const OPEN_PAGES = [
   "/features",
   "/ai-resume-job-matching",
   "/ai-resume-tailoring",
+  "/recruiter-outreach",
+  "/profile-optimizer",
   "/job-application-tracker",
   "/pricing",
   "/chrome-extension",

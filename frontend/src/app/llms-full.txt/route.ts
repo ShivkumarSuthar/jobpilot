@@ -100,7 +100,7 @@ Chrome Web Store: ${CHROME_STORE_URL || `${baseUrl}/chrome-extension`}
 ## Pricing & Coin System (No Subscriptions)
 - Sign up is free with ${signupCoins} welcome coins after email verification.
 - Free forever: daily job discovery, tracker, follow-up reminders, Apply profile form filling, and saved-answer reuse.
-- AI action coin costs: match score (${rates.score ?? 1}), recruiter email (${rates.email ?? 1}), cover letter (${rates.cover_letter ?? 2}), tailored resume (${rates.resume ?? 3}), recruiter search (${rates.people ?? 3}), form AI answer (${rates.form_answer ?? 1}). Failed AI requests refund coins automatically.
+- AI action coin costs: match score (${rates.score ?? 1}), recruiter email (${rates.email ?? 1}), cover letter (${rates.cover_letter ?? 2}), tailored resume (${rates.resume ?? 3}), recruiter search (${rates.people ?? 3}), verified recruiter email (${rates.email_find ?? 1}, only when found), profile headline & summary rewrite (${rates.profile_rewrite ?? 1}), form AI answer (${rates.form_answer ?? 1}). Failed AI requests refund coins automatically.
 - One-time Razorpay packs (UPI, card, netbanking; no auto-renewal): ${packs.map((p) => `${p.name} Rs ${p.price_inr} (${p.coins} coins)`).join(", ")}.
 
 ## Security & Privacy
@@ -113,6 +113,8 @@ Chrome Web Store: ${CHROME_STORE_URL || `${baseUrl}/chrome-extension`}
 - [Features](${baseUrl}/features)
 - [AI resume & job matching](${baseUrl}/ai-resume-job-matching)
 - [AI resume tailoring](${baseUrl}/ai-resume-tailoring)
+- [Recruiter outreach](${baseUrl}/recruiter-outreach)
+- [Naukri & LinkedIn profile optimizer](${baseUrl}/profile-optimizer)
 - [Job application tracker](${baseUrl}/job-application-tracker)
 - [Chrome extension](${baseUrl}/chrome-extension)
 - [Free ATS resume builder](${baseUrl}/resume-builder)

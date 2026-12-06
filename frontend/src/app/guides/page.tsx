@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, CheckCircle2, FileCheck2, FilePenLine, Puzzle, Target } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, FileCheck2, FilePenLine, Mail, Puzzle, Search, Target } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BlogCard } from "@/components/BlogCard";
@@ -36,6 +36,18 @@ const PLAYBOOKS = [
     icon: <CheckCircle2 className="h-5 w-5" aria-hidden />,
     title: "Tracking applications and following up",
     body: "Organize Saved, Applied, Interview, and Offer stages, follow up once after 7 days, and measure reply rates.",
+  },
+  {
+    href: "/recruiter-outreach",
+    icon: <Mail className="h-5 w-5" aria-hidden />,
+    title: "Emailing recruiters without guessing addresses",
+    body: "Use only verified work emails, keep cold emails to 45-80 words, and follow up in the same thread after 7 days.",
+  },
+  {
+    href: "/profile-optimizer",
+    icon: <Search className="h-5 w-5" aria-hidden />,
+    title: "Getting found on Naukri and LinkedIn",
+    body: "Put your role and core stack first in your headline, list the skills recruiters search, and update your profile every week.",
   },
   {
     href: "/chrome-extension",
