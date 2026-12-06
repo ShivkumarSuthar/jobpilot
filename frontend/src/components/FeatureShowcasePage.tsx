@@ -48,7 +48,7 @@ export function FeatureShowcasePage(p: FeatureShowcaseProps) {
       <PublicHeader />
       <main className="flex-1">
         <section className="mx-auto max-w-6xl px-5 pt-12 pb-14 sm:pt-16 sm:pb-20">
-          <div className="mx-auto max-w-3xl text-center">
+          <div className="anim-enter mx-auto max-w-3xl text-center">
             <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">{p.eyebrow}</p>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-5xl">{p.title}</h1>
             <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">{p.lead}</p>
@@ -62,9 +62,9 @@ export function FeatureShowcasePage(p: FeatureShowcaseProps) {
             </div>
           </div>
 
-          <div className="mt-14 grid gap-5 md:grid-cols-3">
+          <div className="anim-stagger mt-14 grid gap-5 md:grid-cols-3">
             {p.highlights.map((h) => (
-              <div key={h.title} className="card p-6">
+              <div key={h.title} className="card card-hover p-6">
                 <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft">{h.icon}</span>
                 <h2 className="mt-4 text-base font-semibold">{h.title}</h2>
                 <p className="mt-2 text-sm leading-relaxed text-muted">{h.body}</p>
@@ -73,7 +73,7 @@ export function FeatureShowcasePage(p: FeatureShowcaseProps) {
           </div>
 
           <div className="mt-12 grid gap-6 lg:grid-cols-2">
-            <div className="rounded-2xl border border-border bg-surface p-6 sm:p-7">
+            <div data-reveal="" className="card-hover rounded-2xl border border-border bg-surface p-6 sm:p-7">
               <h2 className="text-lg font-semibold">{p.stepsTitle}</h2>
               <ol className="mt-5 space-y-4">
                 {p.steps.map((s, idx) => (
@@ -90,7 +90,7 @@ export function FeatureShowcasePage(p: FeatureShowcaseProps) {
               </ol>
             </div>
 
-            <div className="rounded-2xl border border-border bg-surface p-6 sm:p-7">
+            <div data-reveal="" className="card-hover rounded-2xl border border-border bg-surface p-6 sm:p-7">
               <h2 className="text-lg font-semibold">{p.exampleTitle}</h2>
               <p className="mt-1 text-sm text-muted">{p.exampleSubtitle}</p>
               <ul className="mt-5 space-y-2.5 border-t border-border pt-5 text-sm leading-relaxed text-muted">
@@ -110,7 +110,7 @@ export function FeatureShowcasePage(p: FeatureShowcaseProps) {
             <h2 className="text-2xl font-semibold tracking-tight">Frequently asked questions</h2>
             <div className="mt-6 grid gap-5 md:grid-cols-2">
               {p.faqs.map((f) => (
-                <div key={f.q} className="rounded-2xl border border-border bg-background p-5">
+                <div key={f.q} data-reveal="" className="rounded-2xl border border-border bg-background p-5">
                   <h3 className="text-sm font-semibold">{f.q}</h3>
                   <p className="mt-2 text-sm leading-relaxed text-muted">{f.a}</p>
                 </div>

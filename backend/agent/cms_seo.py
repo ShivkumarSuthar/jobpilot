@@ -32,6 +32,9 @@ RESERVED_PREFIXES = (
     "/robots.txt",
     "/manifest.webmanifest",
     "/icon.svg",
+    "/icon-96.png",
+    "/icon-192.png",
+    "/icon-512.png",
     "/apple-icon",
     "/opengraph-image",
     "/llms.txt",
@@ -76,7 +79,7 @@ DEFAULT_SEO_GLOBAL: dict[str, Any] = {
     "default_follow": True,
     "sitemap_enabled": True,
     "robots_custom_rules": "",
-    "org_logo_url": "/icon.svg",
+    "org_logo_url": "/icon-512.png",
     "org_social_urls": [],
     "google_verification": "",
     "bing_verification": "",
@@ -812,7 +815,7 @@ def build_organization_graph(global_seo: dict[str, Any]) -> list[dict[str, Any]]
     base = global_seo["resolved_base_url"]
     brand = global_seo["brand_name"] or "ApplyAlter"
     org_name = global_seo.get("operator_name") or brand
-    logo = global_seo.get("org_logo_url") or "/icon.svg"
+    logo = global_seo.get("org_logo_url") or "/icon-512.png"
     logo_abs = f"{base}{logo}" if logo.startswith("/") else logo
 
     org: dict[str, Any] = {

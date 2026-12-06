@@ -12,7 +12,7 @@ export function formatPostDate(iso: string | null | undefined): string {
 export function BlogCard({ post }: { post: CmsPost }) {
   const initials = (post.author_name || "A").split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
   return (
-    <Link href={`/blog/${post.slug}`} className="group flex min-w-0 flex-col">
+    <Link href={`/blog/${post.slug}`} className="group flex min-w-0 flex-col transition-transform duration-200 hover:-translate-y-0.5">
       <div className="aspect-[16/9] overflow-hidden rounded-[18px] border border-[var(--line)] bg-[var(--panel)]">
         {post.cover_image ? (
           // eslint-disable-next-line @next/next/no-img-element

@@ -23,7 +23,8 @@ export function ThemeToggleButton({
   const iconCls = compact ? "h-4.5 w-4.5" : "h-4 w-4";
 
   if (variant === "pill") {
-    const choose = (target: "light" | "dark") => setPreference(target === systemTheme ? "system" : target);
+    const choose = (target: "light" | "dark", e: React.MouseEvent<HTMLButtonElement>) =>
+      setPreference(target === systemTheme ? "system" : target, e);
     return (
       <div
         role="group"
@@ -32,23 +33,23 @@ export function ThemeToggleButton({
       >
         <button
           type="button"
-          onClick={() => choose("light")}
+          onClick={(e) => choose("light", e)}
           title="Light theme"
           aria-label="Light theme"
           aria-pressed={!isDark}
-          className="focus-ring theme-thumb-light grid h-[26px] w-7 cursor-pointer place-items-center rounded-full transition"
+          className="focus-ring theme-thumb-light grid h-[26px] w-7 cursor-pointer place-items-center rounded-full transition duration-200 active:scale-95"
         >
-          <Sun className="h-3.5 w-3.5" aria-hidden />
+          <Sun className="h-3.5 w-3.5 transition-transform duration-200" aria-hidden />
         </button>
         <button
           type="button"
-          onClick={() => choose("dark")}
+          onClick={(e) => choose("dark", e)}
           title="Dark theme"
           aria-label="Dark theme"
           aria-pressed={isDark}
-          className="focus-ring theme-thumb-dark grid h-[26px] w-7 cursor-pointer place-items-center rounded-full transition"
+          className="focus-ring theme-thumb-dark grid h-[26px] w-7 cursor-pointer place-items-center rounded-full transition duration-200 active:scale-95"
         >
-          <Moon className="h-3.5 w-3.5" aria-hidden />
+          <Moon className="h-3.5 w-3.5 transition-transform duration-200" aria-hidden />
         </button>
       </div>
     );
@@ -57,13 +58,13 @@ export function ThemeToggleButton({
   return (
     <button
       type="button"
-      onClick={toggle}
+      onClick={(e) => toggle(e)}
       title={label}
       aria-label={label}
-      className={`focus-ring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-foreground ${className}`}
+      className={`focus-ring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-foreground active:scale-90 ${className}`}
     >
-      <Sun className={`theme-show-dark ${iconCls}`} aria-hidden />
-      <Moon className={`theme-show-light ${iconCls}`} aria-hidden />
+      <Sun className={`theme-show-dark theme-icon-pop ${iconCls}`} aria-hidden />
+      <Moon className={`theme-show-light theme-icon-pop ${iconCls}`} aria-hidden />
     </button>
   );
 }
@@ -109,7 +110,7 @@ export function ThemePreferenceCard() {
               type="button"
               role="radio"
               aria-checked={active}
-              onClick={() => setPreference(id)}
+              onClick={(e) => setPreference(id, e)}
               className={`focus-ring flex items-center gap-3 rounded-xl px-4 py-3 text-left transition ${
                 active
                   ? "btn-press btn-press-sm bg-surface font-semibold"

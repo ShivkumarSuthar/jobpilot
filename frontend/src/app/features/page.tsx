@@ -125,7 +125,7 @@ export default async function FeaturesPage() {
       <PublicHeader />
       <main className="flex-1">
         <section className="mx-auto max-w-6xl px-5 pt-12 pb-14 sm:pt-16 sm:pb-20">
-          <div className="mx-auto max-w-3xl text-center">
+          <div className="anim-enter mx-auto max-w-3xl text-center">
             <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">Features</p>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
               Everything between finding a job and getting the interview call
@@ -144,9 +144,9 @@ export default async function FeaturesPage() {
             </div>
           </div>
 
-          <div className="mt-14 grid gap-6 md:grid-cols-2">
+          <div className="anim-stagger mt-14 grid gap-6 md:grid-cols-2">
             {CORE_FEATURES.map((feat) => (
-              <section key={feat.title} className="card flex flex-col p-6 sm:p-7">
+              <section key={feat.title} className="card card-hover flex flex-col p-6 sm:p-7">
                 <div className="flex items-center gap-3">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft">
                     {feat.icon}
@@ -171,7 +171,7 @@ export default async function FeaturesPage() {
 
         <section className="border-y border-border bg-surface">
           <div className="mx-auto max-w-6xl px-5 py-14 sm:py-16">
-            <div className="grid gap-6 md:grid-cols-3">
+            <div data-reveal="" className="grid gap-6 md:grid-cols-3">
               <div className="rounded-2xl border border-border bg-background p-6">
                 <ShieldAlert className="h-5 w-5" aria-hidden />
                 <h2 className="mt-3 text-base font-semibold">Fake &amp; closed job signals</h2>

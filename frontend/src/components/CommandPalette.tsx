@@ -130,7 +130,7 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-4 pt-[12vh] backdrop-blur-[2px]"
+      className="modal-backdrop-in fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-4 pt-[12vh] backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) setOpen(false);
       }}
@@ -138,7 +138,7 @@ export function CommandPalette() {
       aria-modal="true"
       aria-label="Quick command palette"
     >
-      <div className="card w-full max-w-xl overflow-hidden shadow-[var(--shadow-lg)]">
+      <div className="modal-panel-in card w-full max-w-xl overflow-hidden shadow-[var(--shadow-lg)]">
         <div className="flex items-center gap-3 border-b border-border px-4 py-3">
           <Search className="h-4 w-4 shrink-0 text-muted" />
           <input

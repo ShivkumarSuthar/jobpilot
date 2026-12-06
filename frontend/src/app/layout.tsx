@@ -4,6 +4,7 @@ import localFont from "next/font/local";
 import { AnalyticsScripts } from "@/components/AnalyticsScripts";
 import { Suspense } from "react";
 import { CookieConsent } from "@/components/CookieConsent";
+import { MotionObserver } from "@/components/MotionObserver";
 import { NavProgress } from "@/components/NavProgress";
 import { ToastProvider } from "@/components/Toast";
 import { fetchPublicBootstrap, serializeJsonLd } from "@/lib/seo";
@@ -87,7 +88,14 @@ export async function generateMetadata(): Promise<Metadata> {
       },
     },
     ...(Object.keys(verification).length > 0 ? { verification } : {}),
-    icons: { icon: "/icon.svg", apple: "/apple-icon.png" },
+    icons: {
+      icon: [
+        { url: "/icon.svg", type: "image/svg+xml" },
+        { url: "/icon-96.png", sizes: "96x96", type: "image/png" },
+        { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      ],
+      apple: [{ url: "/apple-icon", sizes: "180x180", type: "image/png" }],
+    },
     manifest: "/manifest.webmanifest",
     category: "business",
   };
@@ -114,7 +122,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       "@id": `${base}/#org`,
       name: brand,
       url: base,
-      logo: `${base}/icon.svg`,
+      logo: `${base}/icon-512.png`,
     },
     {
       "@type": "WebSite",
@@ -161,6 +169,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           ga4RespectConsent={g?.ga4_respect_consent}
         />
         <Suspense fallback={null}>
+          <MotionObserver />
           <NavProgress />
         </Suspense>
         <ToastProvider>{children}</ToastProvider>

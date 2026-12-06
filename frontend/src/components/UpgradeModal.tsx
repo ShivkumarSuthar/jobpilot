@@ -88,7 +88,7 @@ export function UpgradeModal() {
   return (
     <Portal>
       <div
-        className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-[2px] sm:items-center sm:p-6"
+        className="modal-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-[2px] sm:items-center sm:p-6"
         role="dialog"
         aria-modal="true"
         aria-labelledby="upgrade-title"
@@ -96,7 +96,7 @@ export function UpgradeModal() {
       >
         {/* phones: a sheet from the bottom; larger screens: a centred window */}
         <div
-          className="flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-[var(--shadow-lg)] sm:rounded-2xl"
+          className="modal-panel-in flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-[var(--shadow-lg)] sm:rounded-2xl"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">

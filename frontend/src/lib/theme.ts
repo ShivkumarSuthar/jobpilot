@@ -1,14 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 
 export type ThemePreference = "system" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
+export type ThemeOrigin =
+  | { x: number; y: number }
+  | { clientX: number; clientY: number; currentTarget?: EventTarget | null }
+  | null
+  | undefined;
 
 const STORAGE_KEY = "color-scheme";
 const THEME_EVENT = "applyalter:theme";
 
 let memoryPref: ThemePreference | null = null;
+let fallbackTimer: number | null = null;
 
 function readStoredPref(): ThemePreference {
   if (typeof window === "undefined") return "system";
@@ -27,6 +34,10 @@ function getSystemTheme(): ResolvedTheme {
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
+function resolvePref(pref: ThemePreference): ResolvedTheme {
+  return pref === "system" ? getSystemTheme() : pref;
+}
+
 function syncMeta(pref: ThemePreference) {
   if (typeof document === "undefined") return;
   let meta = document.querySelector('meta[name="color-scheme"]') as HTMLMetaElement | null;
@@ -38,27 +49,107 @@ function syncMeta(pref: ThemePreference) {
   meta.content = pref === "system" ? "light dark" : pref;
 }
 
-export function setThemePreference(pref: ThemePreference) {
-  memoryPref = pref;
-  if (typeof window !== "undefined") {
-    try {
-      if (pref === "system") window.localStorage.removeItem(STORAGE_KEY);
-      else window.localStorage.setItem(STORAGE_KEY, pref);
-    } catch {
-      /* session fallback kept in memoryPref */
-    }
-    syncMeta(pref);
-    window.dispatchEvent(new Event(THEME_EVENT));
+function resolveOrigin(origin: ThemeOrigin): { x: number; y: number } {
+  if (typeof window === "undefined") return { x: 0, y: 0 };
+  if (origin && "x" in origin && typeof origin.x === "number" && typeof origin.y === "number") {
+    return { x: origin.x, y: origin.y };
   }
+  if (origin && "clientX" in origin) {
+    if (origin.clientX > 0 || origin.clientY > 0) {
+      return { x: origin.clientX, y: origin.clientY };
+    }
+    if (origin.currentTarget instanceof Element) {
+      const r = origin.currentTarget.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }
+  }
+  return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
 }
 
-export function toggleTheme() {
+function commitPreference(pref: ThemePreference) {
+  memoryPref = pref;
+  try {
+    if (pref === "system") window.localStorage.removeItem(STORAGE_KEY);
+    else window.localStorage.setItem(STORAGE_KEY, pref);
+  } catch {
+    /* session fallback kept in memoryPref */
+  }
+  syncMeta(pref);
+  window.dispatchEvent(new Event(THEME_EVENT));
+}
+
+export function setThemePreference(pref: ThemePreference, origin?: ThemeOrigin) {
+  if (typeof window === "undefined") {
+    memoryPref = pref;
+    return;
+  }
+
+  const prevResolved = resolvePref(readStoredPref());
+  const nextResolved = resolvePref(pref);
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+  if (reducedMotion || prevResolved === nextResolved) {
+    commitPreference(pref);
+    return;
+  }
+
+  const doc = document as Document & {
+    startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> };
+  };
+
+  if (typeof doc.startViewTransition === "function") {
+    const { x, y } = resolveOrigin(origin);
+    const maxRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    const root = document.documentElement;
+    root.dataset.themeTransition = "1";
+
+    const transition = doc.startViewTransition(() => {
+      flushSync(() => {
+        commitPreference(pref);
+      });
+    });
+
+    transition.ready
+      .then(() => {
+        root.animate(
+          {
+            clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${maxRadius}px at ${x}px ${y}px)`],
+          },
+          {
+            duration: 460,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            pseudoElement: "::view-transition-new(root)",
+          },
+        );
+      })
+      .catch(() => {
+        /* ignore aborted view transitions */
+      });
+
+    transition.finished.finally(() => {
+      delete root.dataset.themeTransition;
+    });
+    return;
+  }
+
+  // Fallback for browsers without startViewTransition: brief color crossfade on root & surfaces.
+  const root = document.documentElement;
+  root.dataset.themeFallback = "1";
+  if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
+  commitPreference(pref);
+  fallbackTimer = window.setTimeout(() => {
+    delete root.dataset.themeFallback;
+    fallbackTimer = null;
+  }, 300);
+}
+
+export function toggleTheme(origin?: ThemeOrigin) {
   const pref = readStoredPref();
   const sys = getSystemTheme();
   const rendered: ResolvedTheme = pref === "system" ? sys : pref;
   const target: ResolvedTheme = rendered === "dark" ? "light" : "dark";
   // Only check divergence at toggle time: revert to "system" when matching OS, pin when differing.
-  setThemePreference(target === sys ? "system" : target);
+  setThemePreference(target === sys ? "system" : target, origin);
 }
 
 export function useTheme() {
@@ -93,8 +184,8 @@ export function useTheme() {
   }, []);
 
   const resolved: ResolvedTheme = preference === "system" ? systemTheme : preference;
-  const setPreference = useCallback((next: ThemePreference) => setThemePreference(next), []);
-  const toggle = useCallback(() => toggleTheme(), []);
+  const setPreference = useCallback((next: ThemePreference, origin?: ThemeOrigin) => setThemePreference(next, origin), []);
+  const toggle = useCallback((origin?: ThemeOrigin) => toggleTheme(origin), []);
 
   return { preference, systemTheme, resolved, setPreference, toggle };
 }

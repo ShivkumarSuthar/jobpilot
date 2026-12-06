@@ -247,7 +247,7 @@ export function AdminSeoManager() {
     const base = globalCfg.resolved_base_url;
     const logoAbs = globalCfg.org_logo_url?.startsWith("/")
       ? `${base}${globalCfg.org_logo_url}`
-      : globalCfg.org_logo_url || `${base}/icon.svg`;
+      : globalCfg.org_logo_url || `${base}/icon-512.png`;
     return {
       "@context": "https://schema.org",
       "@graph": [
@@ -520,7 +520,7 @@ export function AdminSeoManager() {
               </label>
               <label className="block space-y-1.5">
                 <span className="block text-sm font-medium">Organization Logo URL</span>
-                <input className={INPUT} value={globalCfg.org_logo_url} placeholder="/icon.svg" onChange={(e) => setGlobalCfg({ ...globalCfg, org_logo_url: e.target.value })} />
+                <input className={INPUT} value={globalCfg.org_logo_url} placeholder="/icon-512.png" onChange={(e) => setGlobalCfg({ ...globalCfg, org_logo_url: e.target.value })} />
               </label>
               <label className="block space-y-1.5">
                 <span className="block text-sm font-medium">Contact Email</span>

@@ -1561,3 +1561,239 @@ html {
     padding: 14px 16px 0;
   }
 }
+
+/* ------------------------------------------------------------------ theme & site-wide motion */
+/* Circular View Transition reveal on theme toggle (coordinates applied via WAAPI in lib/theme.ts). */
+html[data-theme-transition="1"]::view-transition-old(root),
+html[data-theme-transition="1"]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html[data-theme-transition="1"]::view-transition-old(root) {
+  z-index: 1;
+}
+
+html[data-theme-transition="1"]::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* Fallback crossfade for browsers without document.startViewTransition */
+html[data-theme-fallback="1"] body,
+html[data-theme-fallback="1"] .card,
+html[data-theme-fallback="1"] .aa-app-bg,
+html[data-theme-fallback="1"] .aa-frame,
+html[data-theme-fallback="1"] .aa-inner,
+html[data-theme-fallback="1"] .aa-rail,
+html[data-theme-fallback="1"] header,
+html[data-theme-fallback="1"] section {
+  transition:
+    background-color 0.28s ease,
+    color 0.28s ease,
+    border-color 0.28s ease;
+}
+
+@keyframes theme-icon-pop {
+  from {
+    opacity: 0;
+    transform: rotate(-32deg) scale(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes anim-enter-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes anim-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modal-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes strike-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes caret-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.75);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes reveal-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .theme-icon-pop {
+    animation: theme-icon-pop 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .anim-enter {
+    animation: anim-enter-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .anim-enter-delay-1 {
+    animation-delay: 80ms;
+  }
+
+  .anim-enter-delay-2 {
+    animation-delay: 160ms;
+  }
+
+  .anim-enter-delay-3 {
+    animation-delay: 240ms;
+  }
+
+  .anim-page-in {
+    animation: anim-page-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .modal-backdrop-in {
+    animation: modal-backdrop-in 0.18s ease-out both;
+  }
+
+  .modal-panel-in {
+    animation: modal-panel-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .anim-strike-draw {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: strike-draw 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.25s both;
+  }
+
+  .anim-caret-pop {
+    animation: caret-pop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) 0.52s both;
+  }
+
+  .anim-stagger > * {
+    --stagger-step: 55ms;
+    animation: anim-enter-up 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: calc((var(--sibling-index, 1) - 1) * var(--stagger-step));
+  }
+
+  @supports (animation-delay: calc(sibling-index() * 0.1s)) {
+    .anim-stagger > * {
+      animation-delay: calc((sibling-index() - 1) * var(--stagger-step));
+    }
+  }
+
+  @supports not (animation-delay: calc(sibling-index() * 0.1s)) {
+    .anim-stagger > *:nth-child(1) { animation-delay: 0ms; }
+    .anim-stagger > *:nth-child(2) { animation-delay: 55ms; }
+    .anim-stagger > *:nth-child(3) { animation-delay: 110ms; }
+    .anim-stagger > *:nth-child(4) { animation-delay: 165ms; }
+    .anim-stagger > *:nth-child(5) { animation-delay: 220ms; }
+    .anim-stagger > *:nth-child(6) { animation-delay: 275ms; }
+    .anim-stagger > *:nth-child(7) { animation-delay: 330ms; }
+    .anim-stagger > *:nth-child(8) { animation-delay: 385ms; }
+  }
+
+  /* Native CSS Scroll-Driven Reveal */
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    [data-reveal] {
+      animation: reveal-up linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 34%;
+    }
+  }
+
+  /* IntersectionObserver fallback when native scroll-driven animations are unavailable */
+  html[data-reveal-fallback="1"] [data-reveal] {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+    transition:
+      opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  html[data-reveal-fallback="1"] [data-reveal][data-revealed="1"] {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .card-hover,
+  a.card {
+    transition:
+      transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.2s ease,
+      box-shadow 0.2s ease,
+      background-color 0.2s ease;
+  }
+
+  .card-hover:hover,
+  a.card:hover {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+    box-shadow: 0 10px 26px rgba(18, 55, 42, 0.08);
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) .card-hover:hover,
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) a.card:hover {
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

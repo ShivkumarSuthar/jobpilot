@@ -58,7 +58,7 @@ export function AdminHeaderManager() {
       setPages(pageRes.pages);
       setSeo(globalRes);
       setBrandName(globalRes.brand_name);
-      setLogoUrl(globalRes.org_logo_url || "/icon.svg");
+      setLogoUrl(globalRes.org_logo_url || "/icon-512.png");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load header configuration");
     }
@@ -445,7 +445,7 @@ export function AdminHeaderManager() {
             </label>
             <label className="block space-y-1.5">
               <span className="block text-sm font-medium">Logo Asset URL</span>
-              <input className={INPUT} value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="/icon.svg" />
+              <input className={INPUT} value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="/icon-512.png" />
               <span className="block text-xs text-muted">Used in Organization structured data; header links always go to /.</span>
             </label>
           </div>

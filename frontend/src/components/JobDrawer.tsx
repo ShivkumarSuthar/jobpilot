@@ -147,7 +147,7 @@ export function JobDrawer({
   return (
     <Portal>
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[1px]"
+      className="modal-backdrop-in fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[1px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -155,7 +155,7 @@ export function JobDrawer({
       aria-modal="true"
       aria-label="Quick job preview"
     >
-      <aside className="flex h-full w-full max-w-2xl flex-col border-l border-border bg-surface shadow-[var(--shadow-lg)]">
+      <aside className="drawer-in flex h-full w-full max-w-2xl flex-col border-l border-border bg-surface shadow-[var(--shadow-lg)]">
         {/* Top bar */}
         <header className="flex items-center justify-between gap-3 border-b border-border px-5 py-3.5">
           <div className="flex items-center gap-1.5">

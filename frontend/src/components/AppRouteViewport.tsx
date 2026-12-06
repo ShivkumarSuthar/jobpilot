@@ -15,5 +15,9 @@ export function AppRouteViewport({ children }: { children: React.ReactNode }) {
   if (pendingPath && pendingPath !== pathname) {
     return <>{SkeletonForRoute(pendingPath)}</>;
   }
-  return <>{children}</>;
+  return (
+    <div key={pathname} className="anim-page-in">
+      {children}
+    </div>
+  );
 }

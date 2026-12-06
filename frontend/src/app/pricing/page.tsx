@@ -50,7 +50,7 @@ export default async function PricingPage() {
       <PublicHeader />
       <main className="flex-1">
         <section className="mx-auto max-w-6xl px-5 pt-12 pb-14 sm:pt-16 sm:pb-20">
-          <div className="mx-auto max-w-3xl text-center">
+          <div className="anim-enter mx-auto max-w-3xl text-center">
             <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">Pricing</p>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
               Start free. Pay only for the AI actions you use.
@@ -62,11 +62,11 @@ export default async function PricingPage() {
             </p>
           </div>
 
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="anim-stagger mt-12 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
             {plans.map((p) => (
               <div
                 key={p.name}
-                className={`relative flex flex-col rounded-2xl p-7 ${
+                className={`card-hover relative flex flex-col rounded-2xl p-7 ${
                   p.featured
                     ? "border-2 border-foreground bg-surface shadow-[var(--shadow-lg)]"
                     : "border border-border bg-surface"
@@ -98,7 +98,7 @@ export default async function PricingPage() {
             ))}
           </div>
 
-          <div className="mt-14 grid gap-6 lg:grid-cols-[1.2fr_1fr]">
+          <div data-reveal="" className="mt-14 grid gap-6 lg:grid-cols-[1.2fr_1fr]">
             <div className="card p-6 sm:p-7">
               <div className="flex items-center gap-2.5">
                 <Coins className="h-5 w-5" aria-hidden />
@@ -154,7 +154,7 @@ export default async function PricingPage() {
             </div>
           </div>
 
-          <div className="mt-14">
+          <div data-reveal="" className="mt-14">
             <h2 className="text-2xl font-semibold tracking-tight">Pricing questions</h2>
             <div className="mt-6 grid gap-4 md:grid-cols-2">
               {PRICING_FAQS.map((item) => (

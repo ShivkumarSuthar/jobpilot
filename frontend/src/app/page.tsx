@@ -166,7 +166,7 @@ export default async function WelcomePage() {
             aria-hidden="true"
             className="hero-grid pointer-events-none absolute top-0 -bottom-24 left-1/2 -z-10 w-screen -translate-x-1/2"
           />
-          <h1 className="text-[clamp(44px,7.4vw,104px)] leading-[1.02] font-bold tracking-[-0.045em] text-balance">
+          <h1 className="anim-enter text-[clamp(44px,7.4vw,104px)] leading-[1.02] font-bold tracking-[-0.045em] text-balance">
             Don’t get{" "}
             <span className="relative inline-block text-[#97a69f]">
               applied
@@ -178,9 +178,10 @@ export default async function WelcomePage() {
               >
                 <path
                   d="M4 26 C 80 14, 190 22, 296 12"
+                  pathLength={1}
                   fill="none"
                   stroke="currentColor"
-                  className="text-[var(--foreground)]"
+                  className="anim-strike-draw text-[var(--foreground)]"
                   strokeWidth="7"
                   strokeLinecap="round"
                 />
@@ -193,7 +194,7 @@ export default async function WelcomePage() {
               <svg
                 viewBox="0 0 40 30"
                 aria-hidden="true"
-                className="pointer-events-none absolute -bottom-[0.32em] -left-[0.5em] h-[0.32em] w-[0.42em]"
+                className="anim-caret-pop pointer-events-none absolute -bottom-[0.32em] -left-[0.5em] h-[0.32em] w-[0.42em]"
               >
                 <path
                   d="M4 26 L20 6 L36 26"
@@ -207,7 +208,7 @@ export default async function WelcomePage() {
             </span>
           </h1>
 
-          <div className="mt-9 flex flex-wrap items-end justify-between gap-8 lg:gap-12">
+          <div className="anim-enter anim-enter-delay-1 mt-9 flex flex-wrap items-end justify-between gap-8 lg:gap-12">
             <p className="max-w-[560px] text-[18px] leading-[1.55] text-pretty text-[var(--foreground)]/80 sm:text-[19px]">
               ApplyAlter reads every fresh job against your resume, rewrites the resume for the ones worth it, fills the
               form for you to check, and names the person who can refer you. Fewer applications. Better ones.
@@ -235,7 +236,7 @@ export default async function WelcomePage() {
           className="mx-auto mt-12 grid max-w-[1240px] grid-cols-1 items-stretch gap-6 px-5 pb-16 sm:mt-[56px] sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
         >
           {/* Left: Edited resume + margin notes */}
-          <div className="relative grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-[minmax(0,1fr)_190px] sm:p-8 sm:px-9">
+          <div className="anim-enter anim-enter-delay-2 card-hover relative grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-[minmax(0,1fr)_190px] sm:p-8 sm:px-9">
             <div>
               <p className="text-[13px] text-[var(--muted)]">Your resume, for Northwind Labs · Senior Frontend</p>
               <p className="mt-[18px] text-[22px] font-bold tracking-[-0.02em]">Asha Rao</p>
@@ -268,8 +269,8 @@ export default async function WelcomePage() {
           </div>
 
           {/* Right: Dark shortlist card + 3 example rows */}
-          <div className="flex flex-col gap-3.5">
-            <div className="relative overflow-hidden rounded-[22px] bg-[#12372a] px-7 py-[26px] text-white">
+          <div className="anim-stagger flex flex-col gap-3.5">
+            <div className="card-hover relative overflow-hidden rounded-[22px] bg-[#12372a] px-7 py-[26px] text-white">
               <p className="text-[13px] text-[#a9c7b8]">This morning, 7:00 AM</p>
               <p className="mt-2 max-w-[78%] text-[26px] leading-[1.1] font-bold tracking-[-0.03em] sm:text-[30px]">
                 38 jobs read. 4 worth your time.
@@ -283,7 +284,7 @@ export default async function WelcomePage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-[18px] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-[22px] py-[18px]">
+            <div className="card-hover flex items-center gap-[18px] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-[22px] py-[18px]">
               <span className="w-[58px] shrink-0 text-[34px] leading-none font-light tracking-[-0.04em] tabular-nums">
                 92
               </span>
@@ -296,7 +297,7 @@ export default async function WelcomePage() {
               </span>
             </div>
 
-            <div className="flex items-center gap-[18px] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-[22px] py-[18px]">
+            <div className="card-hover flex items-center gap-[18px] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-[22px] py-[18px]">
               <span className="w-[58px] shrink-0 text-[34px] leading-none font-light tracking-[-0.04em] tabular-nums">
                 84
               </span>
@@ -330,7 +331,7 @@ export default async function WelcomePage() {
         {/* 05 · Why ApplyAlter (Before / After strikes) */}
         <section className="bg-[var(--surface)] px-5 py-16 sm:px-8 sm:py-[88px]">
           <div className="mx-auto grid max-w-[1240px] grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-14">
-            <div>
+            <div data-reveal="">
               <h2 className="text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
                 A hundred applications get silence. Four good ones get calls.
               </h2>
@@ -340,7 +341,7 @@ export default async function WelcomePage() {
             </div>
             <div className="flex flex-col">
               {BEFORE_AFTER.map((row) => (
-                <div key={row.before} className="border-b border-[var(--mint)] py-4">
+                <div key={row.before} data-reveal="" className="border-b border-[var(--mint)] py-4">
                   <p className="text-[15px] text-[#97a69f] line-through decoration-[var(--foreground)] decoration-[1.5px]">
                     {row.before}
                   </p>
@@ -357,15 +358,15 @@ export default async function WelcomePage() {
         {/* 05 · One morning with ApplyAlter */}
         <section id="how" className="scroll-mt-20 px-5 py-16 sm:px-8 sm:py-[88px]">
           <div className="mx-auto max-w-[1240px]">
-            <h2 className="max-w-[760px] text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
+            <h2 data-reveal="" className="max-w-[760px] text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
               One morning with ApplyAlter
             </h2>
-            <p className="mt-4 text-[18px] text-[var(--foreground)]/80">
+            <p data-reveal="" className="mt-4 text-[18px] text-[var(--foreground)]/80">
               Set up once, in about two minutes. Then every day looks like this.
             </p>
             <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4">
               {MORNING_TIMELINE.map((step) => (
-                <div key={step.time} className="border-t-[2.5px] border-[var(--foreground)] pt-[18px]">
+                <div key={step.time} data-reveal="" className="border-t-[2.5px] border-[var(--foreground)] pt-[18px]">
                   <p className="text-[34px] font-bold tracking-[-0.04em] whitespace-nowrap sm:text-[40px]">
                     {step.time}
                   </p>
@@ -383,13 +384,13 @@ export default async function WelcomePage() {
         {/* 05 · What happens to one job you pick */}
         <section id="features" className="scroll-mt-20 px-5 pb-20 sm:px-8 sm:pb-24">
           <div className="mx-auto max-w-[1240px]">
-            <h2 className="max-w-[820px] text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
+            <h2 data-reveal="" className="max-w-[820px] text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
               What happens to one job you pick
             </h2>
 
             <div className="mt-10 grid grid-cols-1 gap-4 lg:grid-cols-2">
               {/* Card 1: Score */}
-              <div className="grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-2 sm:p-8">
+              <div data-reveal="" className="card-hover grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-2 sm:p-8">
                 <div>
                   <h3 className="text-[22px] font-bold tracking-[-0.02em]">It scores the job against you</h3>
                   <p className="mt-2 text-[15px] leading-[1.55] text-[var(--foreground)]/80">
@@ -413,7 +414,7 @@ export default async function WelcomePage() {
               </div>
 
               {/* Card 2: Rewrite */}
-              <div className="grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-2 sm:p-8">
+              <div data-reveal="" className="card-hover grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-2 sm:p-8">
                 <div>
                   <h3 className="text-[22px] font-bold tracking-[-0.02em]">It rewrites your resume for it</h3>
                   <p className="mt-2 text-[15px] leading-[1.55] text-[var(--foreground)]/80">
@@ -432,7 +433,7 @@ export default async function WelcomePage() {
               </div>
 
               {/* Card 3: Referrals */}
-              <div className="grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-2 sm:p-8">
+              <div data-reveal="" className="card-hover grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-2 sm:p-8">
                 <div>
                   <h3 className="text-[22px] font-bold tracking-[-0.02em]">It names who can refer you</h3>
                   <p className="mt-2 text-[15px] leading-[1.55] text-[var(--foreground)]/80">
@@ -465,7 +466,7 @@ export default async function WelcomePage() {
               </div>
 
               {/* Card 4: Dark card — Follow up */}
-              <div className="grid grid-cols-1 gap-6 rounded-[22px] bg-[#12372a] p-6 text-white sm:grid-cols-2 sm:p-8">
+              <div data-reveal="" className="card-hover grid grid-cols-1 gap-6 rounded-[22px] bg-[#12372a] p-6 text-white sm:grid-cols-2 sm:p-8">
                 <div>
                   <h3 className="text-[22px] font-bold tracking-[-0.02em]">It makes sure you follow up</h3>
                   <p className="mt-2 text-[15px] leading-[1.55] text-[#a9c7b8]">
@@ -494,7 +495,7 @@ export default async function WelcomePage() {
             {/* 4 small features */}
             <div className="mt-10 grid grid-cols-1 gap-7 border-t border-[var(--border-strong)] pt-7 sm:grid-cols-2 lg:grid-cols-4">
               {smallFeatures.map((s) => (
-                <div key={s.t}>
+                <div key={s.t} data-reveal="">
                   <p className="text-[17px] font-bold">
                     <span aria-hidden="true">‸ </span>
                     {s.t}
@@ -509,7 +510,7 @@ export default async function WelcomePage() {
         {/* 06 · Chrome Extension (Mint full-bleed) */}
         <section id="extension" className="scroll-mt-20 bg-[var(--mint)] px-5 py-20 sm:px-8 sm:py-24">
           <div className="mx-auto grid max-w-[1240px] grid-cols-1 items-center gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-14">
-            <div>
+            <div data-reveal="">
               <h2 className="text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
                 Found a job on Naukri? Edit the application right there.
               </h2>
@@ -537,8 +538,8 @@ export default async function WelcomePage() {
               <p className="mt-3.5 text-[14px] text-[var(--foreground)]/80">Works on Chrome, Edge and Brave.</p>
             </div>
 
-            <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_230px]">
-              <div className="rounded-[20px] bg-[var(--surface)] p-6">
+            <div data-reveal="" className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_230px]">
+              <div className="card-hover rounded-[20px] bg-[var(--surface)] p-6">
                 <p className="truncate text-[13px] text-[var(--muted)]">lumenhealth.example.com/careers/apply</p>
                 <p className="mt-2.5 mb-[18px] text-[18px] font-bold">Backend Engineer, Payments</p>
                 {EXTENSION_FIELDS.map((f) => (
@@ -579,7 +580,7 @@ export default async function WelcomePage() {
         {/* 06 · Pricing table */}
         <section id="pricing" className="scroll-mt-20 px-5 py-20 sm:px-8 sm:py-24">
           <div className="mx-auto max-w-[1240px]">
-            <div className="flex flex-wrap items-end justify-between gap-6">
+            <div data-reveal="" className="flex flex-wrap items-end justify-between gap-6">
               <h2 className="max-w-[640px] text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
                 Pay for the applications you send. Nothing else.
               </h2>
@@ -592,7 +593,7 @@ export default async function WelcomePage() {
             {/* Phones: one card per pack instead of a sideways-scrolling table */}
             <div className="mt-8 space-y-3 sm:hidden">
               {pricingRows.map((p) => (
-                <div key={p.name} className="rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4">
+                <div key={p.name} data-reveal="" className="card-hover rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <b className="text-[18px] font-bold">{p.name}</b>
@@ -617,7 +618,7 @@ export default async function WelcomePage() {
               ))}
             </div>
 
-            <div className="relative mt-10 hidden overflow-x-auto rounded-[22px] border border-[var(--line)] bg-[var(--surface)] sm:block">
+            <div data-reveal="" className="relative mt-10 hidden overflow-x-auto rounded-[22px] border border-[var(--line)] bg-[var(--surface)] sm:block">
               <table className="w-full min-w-[640px] border-collapse text-[16px]">
                 <thead>
                   <tr className="text-left text-[14px] text-[var(--muted)]">
@@ -680,7 +681,7 @@ export default async function WelcomePage() {
         {/* Blog: latest 3 articles if published */}
         {latestPosts.length > 0 && (
           <section id="blog" className="mx-auto max-w-[1240px] scroll-mt-20 px-5 pb-20 sm:px-8 sm:pb-24">
-            <div className="flex flex-wrap items-end justify-between gap-4 border-t border-[var(--border-strong)] pt-16">
+            <div data-reveal="" className="flex flex-wrap items-end justify-between gap-4 border-t border-[var(--border-strong)] pt-16">
               <h2 className="text-[32px] leading-[1.05] font-bold tracking-[-0.035em] sm:text-[40px]">
                 Guides for your job search
               </h2>
@@ -688,7 +689,7 @@ export default async function WelcomePage() {
                 See all articles →
               </Link>
             </div>
-            <div className="mt-10 grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+            <div data-reveal="" className="mt-10 grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
               {latestPosts.map((p) => (
                 <BlogCard key={p.id} post={p} />
               ))}
@@ -715,7 +716,7 @@ export default async function WelcomePage() {
         {/* 06 · FAQ */}
         <section id="faq" className="scroll-mt-20 px-5 pb-20 sm:px-8 sm:pb-24">
           <div className="mx-auto flex max-w-[1240px] flex-wrap gap-10 border-t border-[var(--border-strong)] pt-16 lg:gap-14">
-            <div className="min-w-[240px] flex-[1_1_300px]">
+            <div data-reveal="" className="min-w-[240px] flex-[1_1_300px]">
               <h2 className="text-[34px] leading-[1.05] font-bold tracking-[-0.035em] sm:text-[40px]">
                 Before you sign up
               </h2>
@@ -729,7 +730,7 @@ export default async function WelcomePage() {
             </div>
             <div className="grid min-w-0 flex-[3_1_600px] grid-cols-1 gap-x-10 gap-y-8 sm:grid-cols-2">
               {FAQ.map((item) => (
-                <div key={item.q}>
+                <div key={item.q} data-reveal="">
                   <h3 className="text-[18px] font-bold">{item.q}</h3>
                   <p className="mt-2 text-[15px] leading-[1.6] text-[var(--foreground)]/80">{item.a}</p>
                 </div>
@@ -740,7 +741,7 @@ export default async function WelcomePage() {
 
         {/* 06 · Final CTA + Dark Green Footer */}
         <section className="bg-[#12372a] px-5 pt-20 text-white sm:px-8 sm:pt-24">
-          <div className="mx-auto max-w-[1240px]">
+          <div data-reveal="" className="mx-auto max-w-[1240px]">
             <h2 className="max-w-[980px] text-[clamp(40px,6vw,84px)] leading-[1.02] font-bold tracking-[-0.045em] text-balance">
               Tomorrow at 7 AM, your first shortlist.
             </h2>
