@@ -278,9 +278,9 @@ export function UsersTable() {
         <p className="px-6 pb-6 text-sm text-muted">No users match.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="rtable rtable-wide rtable-inset w-full min-w-[760px] text-sm">
+          <table className="rtable rtable-wide rtable-inset w-full min-w-[560px] min-[1440px]:min-w-[760px] text-sm">
             <thead>
-              <tr className="border-y border-border text-left text-xs whitespace-nowrap text-muted uppercase">
+              <tr className="border-y border-border text-left text-xs text-muted uppercase min-[1440px]:whitespace-nowrap">
                 <th className="w-10 py-3 pr-0 pl-6">
                   <input
                     type="checkbox"
@@ -296,9 +296,9 @@ export function UsersTable() {
                 </th>
                 <SortTh label="User" col="name" firstAsc sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
                 <SortTh label="Coins" col="coins" sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
-                <th className="px-3 py-3 font-medium">Today</th>
+                <th className="hidden px-3 py-3 font-medium min-[1440px]:table-cell">Today</th>
                 <SortTh label="AI cost (month)" col="cost" sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
-                <SortTh label="Paid in total" col="paid" sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
+                <SortTh label="Paid" col="paid" sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
                 <SortTh label="Joined" col="joined" defaultCol="joined" sort={sort} onSort={sortBy} className="px-6 py-3 font-medium" />
               </tr>
             </thead>
@@ -351,7 +351,7 @@ export function UsersTable() {
                     <b className="tabular-nums">{u.role === "admin" ? "-" : u.coins.toLocaleString("en-IN")}</b>
                     <span className="block text-muted">{u.paid ? "bought" : "free only"} · {u.coins_spent_month} spent this month</span>
                   </td>
-                  <td data-label="Today" className="px-3 py-3 text-xs text-muted tabular-nums">{u.scores_today} scores · {u.docs_today} docs</td>
+                  <td data-label="Today" className="hidden px-3 py-3 text-xs min-[1440px]:table-cell text-muted tabular-nums">{u.scores_today} scores · {u.docs_today} docs</td>
                   <td data-label="AI cost (month)" className="px-3 py-3 whitespace-nowrap tabular-nums">{money(u.platform_cost_month)}</td>
                   <td data-label="Paid in total" className="px-3 py-3 whitespace-nowrap tabular-nums">₹{(u.paid_total_paise / 100).toLocaleString("en-IN")}</td>
                   <td data-label="Joined" className="px-6 py-3 text-xs whitespace-nowrap text-muted">{day(u.created_at)}</td>

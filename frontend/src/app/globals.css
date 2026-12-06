@@ -1260,6 +1260,13 @@ html {
   margin-top: 2px;
 }
 
+/* A thin line between groups (Business / Product / Website), as in the design */
+.aa-anav > div + div {
+  margin-top: 12px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
 .aa-ai {
   display: flex;
   align-items: center;
