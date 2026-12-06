@@ -90,11 +90,11 @@ export async function generateMetadata(): Promise<Metadata> {
     ...(Object.keys(verification).length > 0 ? { verification } : {}),
     icons: {
       icon: [
-        { url: "/icon.svg", type: "image/svg+xml" },
+        { url: "/icon.svg?v=2", type: "image/svg+xml" },
         { url: "/icon-96.png", sizes: "96x96", type: "image/png" },
         { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
       ],
-      apple: [{ url: "/apple-icon", sizes: "180x180", type: "image/png" }],
+      apple: [{ url: "/apple-icon?v=2", sizes: "180x180", type: "image/png" }],
     },
     manifest: "/manifest.webmanifest",
     category: "business",
