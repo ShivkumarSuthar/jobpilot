@@ -50,7 +50,7 @@ export function FeatureShowcasePage(p: FeatureShowcaseProps) {
         <section className="mx-auto max-w-6xl px-5 pt-12 pb-14 sm:pt-16 sm:pb-20">
           <div className="anim-enter mx-auto max-w-3xl text-center">
             <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">{p.eyebrow}</p>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-5xl">{p.title}</h1>
+            <h1 className="mt-3 text-[26px] leading-[1.1] font-semibold tracking-tight text-balance sm:text-5xl">{p.title}</h1>
             <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">{p.lead}</p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <Link href={p.primaryCta.href} className={buttonClass("primary", "lg")}>

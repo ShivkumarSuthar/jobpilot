@@ -166,7 +166,7 @@ export default async function WelcomePage() {
             aria-hidden="true"
             className="hero-grid pointer-events-none absolute top-0 -bottom-24 left-1/2 -z-10 w-screen -translate-x-1/2"
           />
-          <h1 className="anim-enter text-[clamp(44px,7.4vw,104px)] leading-[1.02] font-bold tracking-[-0.045em] text-balance">
+          <h1 className="anim-enter text-[clamp(29px,8.2vw,52px)] leading-[1.03] font-bold tracking-[-0.045em] sm:text-[clamp(48px,7.4vw,104px)] sm:leading-[1.02]">
             Don’t get{" "}
             <span className="relative inline-block text-[#97a69f]">
               applied
@@ -188,7 +188,7 @@ export default async function WelcomePage() {
               </svg>
             </span>
             <br />
-            get{" "}
+            get{"\u00A0"}
             <span className="relative inline-block">
               shortlisted.
               <svg
@@ -270,55 +270,57 @@ export default async function WelcomePage() {
 
           {/* Right: Dark shortlist card + 3 example rows */}
           <div className="anim-stagger flex flex-col gap-3.5">
-            <div className="card-hover relative overflow-hidden rounded-[22px] bg-[#12372a] px-7 py-[26px] text-white">
-              <p className="text-[13px] text-[#a9c7b8]">This morning, 7:00 AM</p>
-              <p className="mt-2 max-w-[78%] text-[26px] leading-[1.1] font-bold tracking-[-0.03em] sm:text-[30px]">
+            <div className="card-hover relative overflow-hidden rounded-[22px] bg-[#12372a] px-5 py-6 text-white sm:px-7 sm:py-[26px]">
+              <div className="flex items-start justify-between gap-3 sm:block">
+                <p className="text-[13px] text-[#a9c7b8]">This morning, 7:00 AM</p>
+                <div
+                  aria-hidden="true"
+                  className="shrink-0 -rotate-6 rounded-[6px] border-[2.5px] border-white px-2.5 py-1 text-[11px] font-extrabold tracking-[0.08em] sm:absolute sm:top-[22px] sm:right-[22px] sm:-rotate-7 sm:py-[5px] sm:text-[13px]"
+                >
+                  SHORTLISTED
+                </div>
+              </div>
+              <p className="mt-2.5 text-[24px] leading-[1.12] font-bold tracking-[-0.03em] sm:mt-2 sm:max-w-[78%] sm:text-[30px] sm:leading-[1.1]">
                 38 jobs read. 4 worth your time.
               </p>
               <p className="mt-2.5 text-[14px] text-[#a9c7b8]">9 duplicates and 2 fee-charging scams removed</p>
-              <div
-                aria-hidden="true"
-                className="absolute top-[22px] right-[22px] -rotate-7 rounded-[6px] border-[2.5px] border-white px-2.5 py-[5px] text-[13px] font-extrabold tracking-[0.08em]"
-              >
-                SHORTLISTED
-              </div>
             </div>
 
-            <div className="card-hover flex items-center gap-[18px] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-[22px] py-[18px]">
-              <span className="w-[58px] shrink-0 text-[34px] leading-none font-light tracking-[-0.04em] tabular-nums">
+            <div className="card-hover grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5 sm:flex sm:gap-[18px] sm:px-[22px] sm:py-[18px]">
+              <span className="text-[28px] leading-none font-light tracking-[-0.04em] tabular-nums sm:w-[58px] sm:shrink-0 sm:text-[34px]">
                 92
               </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[16px] font-bold">Senior Frontend Engineer</p>
-                <p className="mt-0.5 truncate text-[14px] text-[var(--muted)]">Northwind Labs · Bengaluru · 6h ago</p>
+              <div className="min-w-0 sm:flex-1">
+                <p className="text-[15px] leading-snug font-bold sm:truncate sm:text-[16px]">Senior Frontend Engineer</p>
+                <p className="mt-0.5 truncate text-[13.5px] text-[var(--muted)] sm:text-[14px]">Northwind Labs · Bengaluru · 6h ago</p>
               </div>
-              <span className="shrink-0 rounded-[8px] bg-[var(--mint)] px-2.5 py-1.5 text-[13px] font-semibold text-[var(--foreground)]">
+              <span className="col-start-2 justify-self-start rounded-[8px] bg-[var(--mint)] px-2.5 py-1 text-[12.5px] font-semibold text-[var(--foreground)] sm:shrink-0 sm:py-1.5 sm:text-[13px]">
                 Resume edited
               </span>
             </div>
 
-            <div className="card-hover flex items-center gap-[18px] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-[22px] py-[18px]">
-              <span className="w-[58px] shrink-0 text-[34px] leading-none font-light tracking-[-0.04em] tabular-nums">
+            <div className="card-hover grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5 sm:flex sm:gap-[18px] sm:px-[22px] sm:py-[18px]">
+              <span className="text-[28px] leading-none font-light tracking-[-0.04em] tabular-nums sm:w-[58px] sm:shrink-0 sm:text-[34px]">
                 84
               </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[16px] font-bold">Full Stack Developer</p>
-                <p className="mt-0.5 truncate text-[14px] text-[var(--muted)]">Kestrel Pay · Pune · 1d ago</p>
+              <div className="min-w-0 sm:flex-1">
+                <p className="text-[15px] leading-snug font-bold sm:truncate sm:text-[16px]">Full Stack Developer</p>
+                <p className="mt-0.5 truncate text-[13.5px] text-[var(--muted)] sm:text-[14px]">Kestrel Pay · Pune · 1d ago</p>
               </div>
-              <span className="shrink-0 rounded-[8px] px-2.5 py-1.5 text-[13px] font-semibold shadow-[inset_0_0_0_1.5px_var(--foreground)]">
+              <span className="col-start-2 justify-self-start rounded-[8px] px-2.5 py-1 text-[12.5px] font-semibold shadow-[inset_0_0_0_1.5px_var(--foreground)] sm:shrink-0 sm:py-1.5 sm:text-[13px]">
                 2 people to ask
               </span>
             </div>
 
-            <div className="flex items-center gap-[18px] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-[22px] py-[18px] text-[#97a69f]">
-              <span className="w-[58px] shrink-0 text-[34px] leading-none font-light tracking-[-0.04em] line-through decoration-[var(--foreground)]">
+            <div className="grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-3 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5 text-[#97a69f] sm:flex sm:gap-[18px] sm:px-[22px] sm:py-[18px]">
+              <span className="text-[28px] leading-none font-light tracking-[-0.04em] line-through decoration-[var(--foreground)] sm:w-[58px] sm:shrink-0 sm:text-[34px]">
                 —
               </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[16px] font-bold line-through decoration-[var(--foreground)]">
+              <div className="min-w-0 sm:flex-1">
+                <p className="truncate text-[15px] font-bold line-through decoration-[var(--foreground)] sm:text-[16px]">
                   Data Entry, work from home
                 </p>
-                <p className="mt-0.5 truncate text-[14px] text-[var(--muted)]">
+                <p className="mt-0.5 truncate text-[13.5px] text-[var(--muted)] sm:text-[14px]">
                   Asks ₹2,000 registration fee · removed
                 </p>
               </div>
@@ -332,7 +334,7 @@ export default async function WelcomePage() {
         <section className="bg-[var(--surface)] px-5 py-16 sm:px-8 sm:py-[88px]">
           <div className="mx-auto grid max-w-[1240px] grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-14">
             <div data-reveal="">
-              <h2 className="text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
+              <h2 className="text-[28px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]">
                 A hundred applications get silence. Four good ones get calls.
               </h2>
               <p className="mt-5 max-w-[460px] text-[18px] leading-[1.6] text-pretty text-[var(--foreground)]/80">
@@ -358,7 +360,7 @@ export default async function WelcomePage() {
         {/* 05 · One morning with ApplyAlter */}
         <section id="how" className="scroll-mt-20 px-5 py-16 sm:px-8 sm:py-[88px]">
           <div className="mx-auto max-w-[1240px]">
-            <h2 data-reveal="" className="max-w-[760px] text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
+            <h2 data-reveal="" className="max-w-[760px] text-[28px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]">
               One morning with ApplyAlter
             </h2>
             <p data-reveal="" className="mt-4 text-[18px] text-[var(--foreground)]/80">
@@ -384,7 +386,7 @@ export default async function WelcomePage() {
         {/* 05 · What happens to one job you pick */}
         <section id="features" className="scroll-mt-20 px-5 pb-20 sm:px-8 sm:pb-24">
           <div className="mx-auto max-w-[1240px]">
-            <h2 data-reveal="" className="max-w-[820px] text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
+            <h2 data-reveal="" className="max-w-[820px] text-[28px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]">
               What happens to one job you pick
             </h2>
 
@@ -511,7 +513,7 @@ export default async function WelcomePage() {
         <section id="extension" className="scroll-mt-20 bg-[var(--mint)] px-5 py-20 sm:px-8 sm:py-24">
           <div className="mx-auto grid max-w-[1240px] grid-cols-1 items-center gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-14">
             <div data-reveal="">
-              <h2 className="text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
+              <h2 className="text-[28px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]">
                 Found a job on Naukri? Edit the application right there.
               </h2>
               <p className="mt-5 text-[17px] leading-[1.6] text-pretty text-[var(--foreground)]/85 sm:text-[18px]">
@@ -581,7 +583,7 @@ export default async function WelcomePage() {
         <section id="pricing" className="scroll-mt-20 px-5 py-20 sm:px-8 sm:py-24">
           <div className="mx-auto max-w-[1240px]">
             <div data-reveal="" className="flex flex-wrap items-end justify-between gap-6">
-              <h2 className="max-w-[640px] text-[36px] leading-[1.04] font-bold tracking-[-0.04em] text-balance sm:text-[52px]">
+              <h2 className="max-w-[640px] text-[28px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]">
                 Pay for the applications you send. Nothing else.
               </h2>
               <p className="max-w-[420px] text-[16px] leading-[1.55] text-[var(--foreground)]/80">
@@ -742,8 +744,8 @@ export default async function WelcomePage() {
         {/* 06 · Final CTA + Dark Green Footer */}
         <section className="bg-[#12372a] px-5 pt-20 text-white sm:px-8 sm:pt-24">
           <div data-reveal="" className="mx-auto max-w-[1240px]">
-            <h2 className="max-w-[980px] text-[clamp(40px,6vw,84px)] leading-[1.02] font-bold tracking-[-0.045em] text-balance">
-              Tomorrow at 7 AM, your first shortlist.
+            <h2 className="max-w-[980px] text-[clamp(28px,7.5vw,44px)] leading-[1.05] font-bold tracking-[-0.045em] text-balance sm:text-[clamp(44px,6vw,84px)] sm:leading-[1.02]">
+              Tomorrow at 7 AM, your first{"\u00A0"}shortlist.
             </h2>
             <div className="mt-9 flex flex-wrap items-center gap-3 pb-6">
               <Link

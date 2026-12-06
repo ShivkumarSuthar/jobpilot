@@ -60,7 +60,7 @@ export default function ChromeExtensionPage() {
         <section className="mx-auto max-w-6xl px-5 pt-12 pb-14 sm:pt-16 sm:pb-20">
           <div className="mx-auto max-w-3xl text-center">
             <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">Chrome extension</p>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
+            <h1 className="mt-3 text-[26px] leading-[1.1] font-semibold tracking-tight text-balance sm:text-5xl">
               Save jobs and fill application forms right beside the job post
             </h1>
             <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">

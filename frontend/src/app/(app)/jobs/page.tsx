@@ -262,8 +262,8 @@ export default function JobsPage() {
           </h1>
         </div>
 
-        <div className="flex w-full flex-nowrap items-center gap-2.5 sm:w-auto">
-          <div className="relative min-w-0 flex-1 sm:w-[220px] lg:w-[200px] min-[1440px]:w-[240px]">
+        <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto sm:flex-nowrap">
+          <div className="relative w-full basis-full sm:w-[220px] sm:basis-auto lg:w-[200px] min-[1440px]:w-[240px]">
             <Search
               className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--muted)]"
               aria-hidden="true"
@@ -298,7 +298,7 @@ export default function JobsPage() {
             type="button"
             onClick={() => void findJobs.start()}
             disabled={findJobs.running}
-            className="btn-press focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-[12px] px-3.5 py-[11px] text-[14px] font-bold whitespace-nowrap disabled:opacity-70"
+            className="btn-press focus-ring inline-flex flex-1 items-center justify-center gap-1.5 rounded-[12px] px-3.5 py-[11px] text-[14px] font-bold whitespace-nowrap disabled:opacity-70 sm:flex-initial sm:shrink-0"
           >
             {findJobs.running ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
             {findJobs.running ? "Searching…" : "Find jobs now"}
@@ -306,7 +306,7 @@ export default function JobsPage() {
           <button
             type="button"
             onClick={() => setAdding(true)}
-            className="btn-press btn-press-fill focus-ring shrink-0 rounded-[12px] px-4 py-[11px] text-[14px] font-bold whitespace-nowrap"
+            className="btn-press btn-press-fill focus-ring flex-1 rounded-[12px] px-4 py-[11px] text-center text-[14px] font-bold whitespace-nowrap sm:flex-initial sm:shrink-0"
           >
             + Add a job
           </button>

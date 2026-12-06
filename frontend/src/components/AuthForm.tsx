@@ -84,7 +84,7 @@ export function AuthForm({
             <BrandLockup variant="dark" iconSize={30} textClassName="text-[18px]" gapClassName="gap-2.5" />
           </Link>
           <div>
-            <h1 className="max-w-[520px] text-[32px] leading-[1.04] font-semibold tracking-[-0.04em] sm:text-[40px] lg:text-[46px] xl:text-[52px]">
+            <h1 className="max-w-[520px] text-[28px] leading-[1.06] font-semibold tracking-[-0.04em] sm:text-[40px] sm:leading-[1.04] lg:text-[46px] xl:text-[52px]">
               Get shortlisted, not just applied.
             </h1>
             <p className="mt-3 max-w-[460px] text-[15px] leading-[1.6] text-[#cfe3d8] sm:mt-4 sm:text-[18px]">

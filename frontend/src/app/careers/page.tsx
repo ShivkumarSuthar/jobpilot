@@ -112,7 +112,7 @@ export default async function CareersPage() {
       <main className="flex-1">
         <section className="mx-auto max-w-4xl px-5 pt-12 pb-16 sm:pt-16 sm:pb-20">
           <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">Careers at ApplyAlter</p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+          <h1 className="mt-3 text-[26px] leading-[1.12] font-semibold tracking-tight text-balance sm:text-4xl">
             Build the growth engine behind a cleaner way to job hunt
           </h1>
           <p className="mt-4 max-w-3xl text-base leading-relaxed text-muted sm:text-lg">

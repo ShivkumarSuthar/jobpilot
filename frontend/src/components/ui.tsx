@@ -31,7 +31,7 @@ export function PageHeader({
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         {subtitle && <p className="text-[15px] text-muted">{subtitle}</p>}
-        <h1 className="mt-0.5 text-[26px] break-words sm:truncate font-semibold tracking-[-0.03em] leading-[1.1] sm:text-[36px]">
+        <h1 className="mt-0.5 text-[24px] break-words font-semibold tracking-[-0.03em] leading-[1.1] sm:text-[32px] lg:text-[36px]">
           {title}
         </h1>
       </div>
@@ -116,7 +116,7 @@ const SIZES: Record<Size, string> = {
 };
 
 export function buttonClass(variant: Variant = "secondary", size: Size = "md", className = "") {
-  return `focus-ring inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:pointer-events-none disabled:opacity-50 ${VARIANTS[variant]} ${SIZES[size]} ${className}`;
+  return `focus-ring inline-flex items-center justify-center gap-2 text-center sm:whitespace-nowrap cursor-pointer disabled:pointer-events-none disabled:opacity-50 ${VARIANTS[variant]} ${SIZES[size]} ${className}`;
 }
 
 export function Button({
