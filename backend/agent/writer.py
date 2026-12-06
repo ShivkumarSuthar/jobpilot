@@ -798,17 +798,31 @@ EMAIL_SCHEMA = {
     "additionalProperties": False,
 }
 
-EMAIL_TASK = """Write a short email to the recruiter / HR for this job, sent together with the resume.
+EMAIL_TASK = """Write a short cold email from the candidate to the recruiter or hiring manager for this job, sent
+with the resume attached. It must read like a busy professional wrote it in two minutes, not like a cover letter.
 
 <job>
 {job}
 </job>
 
-- Subject: role name + candidate name, e.g. "Application: Frontend Developer - Asha Sharma".
-- Body: 90-140 words, plain text. Greeting ("Hi Hiring Team,"), why the candidate fits in 2-3 sentences
-  with one concrete fact from the resume, mention the resume is attached, a polite call to action,
-  and a sign-off with the candidate's name (and phone/email if the resume has them).
-- Only facts from the resume."""
+Subject: under 60 characters, specific and plain: the role + one hook, e.g.
+  "Frontend Developer role - 4 yrs React, cut load time 40%". No "Application for", no exclamation marks.
+
+Body: 45-80 words (not counting greeting and sign-off), plain text, 3 short paragraphs at most:
+  1. Greeting "Hi," (the sender adds the name), then straight to the point: the exact role and why you're
+     writing, in one sentence.
+  2. ONE concrete proof that matches what this job needs most: a number, scale, product or result taken
+     word-for-word in meaning from the resume. If the resume has no numbers, use the most relevant concrete
+     project or skill instead. Never invent or round up a number.
+  3. A soft, low-effort ask, e.g. "Resume attached. Would you be open to a quick chat this week?"
+Sign-off: "Thanks," then the candidate's name, then phone and LinkedIn/portfolio on one line if the resume
+has them.
+
+Never write: "I hope this email finds you well", "I am writing to express", "esteemed organization",
+"I am confident that", "I believe I would be a great fit", "passionate", "dynamic", "leverage",
+"synergy", "Dear Sir/Madam", "To whom it may concern", or any line that could fit any job.
+No bullet points, no emoji, no bold.
+Only facts from the resume."""
 
 
 def write_cover_letter(llm, model: str, cfg: dict, resume: str, row) -> str:

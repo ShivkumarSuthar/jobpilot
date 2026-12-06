@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 
 from . import requirements as jd_reqs
 from . import versions
-from . import account, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_public, runs, scheduler, security, seo_routes, trust
+from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, runs, scheduler, security, seo_routes, trust
 from .account import AccountError
 from .config import ConfigError, search_ready
 from .deps import COOKIE, admin_cost_fields, current_user, get_conn
@@ -98,6 +98,8 @@ app.include_router(admin_api.router)
 app.include_router(routes_public.router)
 app.include_router(routes_apply.router)
 app.include_router(routes_mail.router)
+app.include_router(routes_profile.router)
+app.include_router(routes_talent.router)
 app.include_router(seo_routes.router)
 
 
@@ -1392,7 +1394,15 @@ def followups_due(uid: int = Depends(current_user), conn=Depends(get_conn)):
     name = (db.user_by_id(conn, uid)["name"] or "").strip()
     rows = followup.due(conn, uid)
     jobs = _jobs_out(conn, uid, rows)
-    return [{"job": j, "message": followup.message(r, name)} for j, r in zip(jobs, rows)]
+    out = []
+    for j, r in zip(jobs, rows):
+        msg = followup.message(r, name)
+        thread = mail_send.thread_of(conn, uid, r["id"])  # mailed from Gmail here: the follow-up replies in that thread
+        if thread:
+            msg["subject"] = mail_send.reply_subject(thread["subject"])
+        out.append({"job": j, "message": msg,
+                    "mail": {"to": thread["to"], "subject": msg["subject"]} if thread else None})
+    return out
 
 
 @app.post("/api/jobs/{job_id}/followup")
@@ -2125,14 +2135,26 @@ def _serper_key(conn) -> str | None:
     return platform_settings.keys(conn).get("serper_key")
 
 
+def _hunter_key(conn) -> str | None:
+    return platform_settings.keys(conn).get("hunter_key")
+
+
+def _people_out(conn, row, result: dict | None, configured: bool) -> dict:
+    """People results with each person's saved verified email (free; never guessed)."""
+    if result:
+        result = {**result, "recruiters": contact_email.annotate(conn, result["recruiters"]),
+                  "managers": contact_email.annotate(conn, result["managers"])}
+    return {"configured": configured, "email_finder": bool(_hunter_key(conn)),
+            "company": people.display_company(row["company"]), "result": result}
+
+
 @app.get("/api/jobs/{job_id}/people")
 def get_people(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
     """Saved recruiter / hiring-manager results for this job's company. Never runs a (paid) search."""
     row = db.get(conn, uid, job_id)
     if not row:
         raise HTTPException(404, "Job not found")
-    return {"configured": bool(_serper_key(conn)), "company": people.display_company(row["company"]),
-            "result": people.cached(conn, row["company"], row["title"])}
+    return _people_out(conn, row, people.cached(conn, row["company"], row["title"]), bool(_serper_key(conn)))
 
 
 @app.post("/api/jobs/{job_id}/people")
@@ -2161,7 +2183,58 @@ def find_people(job_id: int, uid: int = Depends(current_user), conn=Depends(get_
         cost = SimpleNamespace(calls=result["searches"], input_tokens=0, output_tokens=0,
                                usd=result["searches"] * people.COST_PER_SEARCH_USD)
         db.record_usage(conn, uid, "people", "platform", "serper", None, cost, job_id=job_id)
-    return {"configured": True, "company": people.display_company(row["company"]), "result": result}
+    return _people_out(conn, row, result, True)
+
+
+class EmailFindBody(BaseModel):
+    url: str = Field(max_length=300)
+
+
+@app.post("/api/jobs/{job_id}/people/email")
+def find_person_email(job_id: int, body: EmailFindBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Verified work email for one person from this job's recruiter list. Saved answers are free; a new lookup
+    costs coins only when a verified email is found (refunded otherwise)."""
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    result = people.cached(conn, row["company"], row["title"])
+    url = contact_email.canon_url(body.url)
+    person = next((p for p in (result or {}).get("recruiters", []) + (result or {}).get("managers", [])
+                   if contact_email.canon_url(p["url"]) == url), None) if url else None
+    if not person:  # only people we listed for this job: not a free-for-all email lookup
+        raise HTTPException(400, "Find recruiters for this job first, then look up their email.")
+    hit = contact_email.known(conn, url)
+    if hit:
+        return {**hit, "charged": False}
+    key = _hunter_key(conn)
+    if not key:
+        raise HTTPException(400, "Email lookup is not set up on this platform yet. Reach them on LinkedIn instead.")
+    limit = int(platform_settings.settings(conn).get("email_finder_monthly_limit") or 0)
+    if limit and contact_email.found_this_month(conn) >= limit:
+        raise HTTPException(429, "Email lookups are used up for this month. Reach them on LinkedIn with a note instead.")
+    ctx = account.context(conn, uid)
+    charge = _charge(conn, ctx, "email_find", job_id)
+    try:
+        out = contact_email.lookup(conn, key, url, person["name"], people.display_company(row["company"]))
+    except contact_email.EmailFindError as e:
+        coins.refund(conn, charge)
+        raise HTTPException(502, str(e)) from e
+    except Exception:
+        coins.refund(conn, charge)
+        raise
+    if out["status"] != "valid":
+        coins.refund(conn, charge)  # nothing verified: nothing charged
+    return {**out, "charged": out["status"] == "valid" and bool(charge)}
+
+
+class BounceBody(BaseModel):
+    emails: list[str] = Field(max_length=5)
+
+
+@app.post("/api/people/email/bounced")
+def report_email_bounced(body: BounceBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The user's mail to a verified address bounced: hide that address for everyone."""
+    return {"hidden": sum(contact_email.report_bounce(conn, e[:200]) for e in body.emails)}
 
 
 @app.get("/api/profile/suggest-colleges")
@@ -2753,6 +2826,10 @@ def stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
         "email_verified": ctx.email_verified,
         "verification_required": ctx.verification_required,
         "interview_prep_enabled": bool((ctx.platform or {}).get("interview_prep_enabled")),
+        # When the automatic daily search runs (admin setting, India time), for "Next search ..." on the dashboard
+        "daily_search": {"on": bool((ctx.platform or {}).get("auto_run_enabled", True))
+                               and bool((ctx.cfg.get("schedule") or {}).get("daily_run", True)),
+                         "hour_ist": int((ctx.platform or {}).get("auto_run_hour", 6))},
         "ai_blocked_reason": None if choice else no_key_message(ctx),
     }
 

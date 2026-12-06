@@ -1,0 +1,263 @@
+"""Portal profile audit: how findable a LinkedIn / Naukri / Instahyre / Foundit profile is in recruiter searches.
+
+The user opens their own profile, the extension reads the fields from that tab (the user can correct them), and
+this module compares them with what live job posts for the user's role ask for (agent/market.py over the shared
+job pool). The score needs no AI and is free. Every suggestion is built only from facts in the user's resume:
+skills the resume shows, the stated experience, the target role. `rewrite()` adds an AI headline and summary, and
+anything in it that the resume doesn't support (a skill or a number) is dropped before it reaches the user.
+"""
+from __future__ import annotations
+
+import re
+
+from . import market
+from . import skills as S
+from .interview import MAX_RESUME_CHARS, _clip
+from .resume_check import NUMBER
+from .social import _as_written, _role
+
+PORTALS = ("linkedin", "naukri", "instahyre", "foundit")
+PORTAL_NAMES = {"linkedin": "LinkedIn", "naukri": "Naukri", "instahyre": "Instahyre", "foundit": "Foundit"}
+# Character limits of each portal's fields (approximate; portals change them now and then).
+HEADLINE_LIMIT = {"linkedin": 220, "naukri": 250, "instahyre": 200, "foundit": 250}
+SUMMARY_LIMIT = {"linkedin": 2600, "naukri": 1000, "instahyre": 1000, "foundit": 1000}
+MIN_SUMMARY = {"linkedin": 300, "naukri": 150, "instahyre": 150, "foundit": 150}
+MIN_SKILLS = {"linkedin": 5, "naukri": 8, "instahyre": 8, "foundit": 8}
+KEY_SKILLS = 10     # skills suggested for the portal's skills list
+HEADLINE_SKILLS = 3
+YEARS_RX = re.compile(r"\d{1,2}(?:\.\d)?\s*\+?\s*(?:yrs?|years?)\b", re.I)
+
+
+# ------------------------------------------------------------------ the user's facts
+def _years(cfg: dict, resume: str) -> float | None:
+    y = (cfg.get("profile") or {}).get("experience_years")
+    if isinstance(y, (int, float)) and y >= 0:
+        return float(y)
+    return S.resume_years(resume)
+
+
+def _years_label(y: float | None) -> str:
+    if y is None or y < 1:
+        return ""
+    return f"{y:g} Yrs" if y == int(y) else f"{y:.1f} Yrs"
+
+
+def _demand(conn, cfg: dict, resume: str, years: float | None) -> tuple[list[dict], int]:
+    """What live posts for the user's role ask for: [{"skill", "pct"}], and how many posts that is (0 = no data)."""
+    s = cfg.get("search") or {}
+    role_text = ", ".join(s.get("keywords") or [])
+    if conn is None or not role_text.strip():
+        return [], 0
+    have = S.extract(resume)
+    mkt = market.market(conn, market.role_terms([role_text, *(s.get("keywords") or [])]),
+                        market.core_skills(have, role_text), years, s)
+    if not mkt["enough"]:
+        return [], mkt["n"]
+    return [{"skill": d["skill"], "pct": d["pct"]} for d in mkt["demand"]], mkt["n"]
+
+
+def key_skills(cfg: dict, resume: str, demand: list[dict]) -> list[dict]:
+    """The resume's skills, most asked-for first, spelled as the resume spells them. Only skills the resume shows."""
+    have = S.extract(resume)
+    pct = {d["skill"]: d["pct"] for d in demand}
+    listed = [k for s in (cfg.get("search") or {}).get("skills") or [] for k in S.extract(s)]
+    order = {k: i for i, k in enumerate(listed)}
+    role = S.extract(" ".join((cfg.get("search") or {}).get("keywords") or []))  # "React developer" -> React first
+    ranked = sorted(have, key=lambda k: (k not in role, -pct.get(k, 0), order.get(k, 99), k))
+    return [{"skill": k, "as_written": _as_written(k, resume) or k, "pct": pct.get(k)} for k in ranked][:KEY_SKILLS]
+
+
+def variants(skill: str, profile_text: str) -> list[str]:
+    """Other spellings recruiters type in exact-match searches ("ReactJS", "React.js"), not already on the profile."""
+    low = profile_text.lower()
+    out = []
+    for a in (S.SKILLS.get(skill, ("", []))[1]):
+        if len(a) < 4 or a == skill.lower() or a in S._NEEDS_CONTEXT or re.search(r"\d", a):
+            continue
+        if re.search(rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])", low):
+            continue
+        out.append(a)
+    return out[:2]
+
+
+# ------------------------------------------------------------------ the audit
+def _check(cid: str, group: str, label: str, got: float, out_of: int, fix: str = "") -> dict:
+    return {"id": cid, "group": group, "label": label, "points": round(got, 1), "max": out_of,
+            "ok": got >= out_of - 0.01, "fix": "" if got >= out_of - 0.01 else fix}
+
+
+def free_headline(cfg: dict, resume: str, ks: list[dict], years: float | None, portal: str,
+                  notice: str | None = None) -> str:
+    parts = [_role(cfg, resume)]
+    in_role = S.extract(parts[0])  # "React developer" already says React
+    top = [k["as_written"] for k in ks if k["skill"] not in in_role][:HEADLINE_SKILLS]
+    if top:
+        parts.append(", ".join(top))
+    if yl := _years_label(years):
+        parts.append(yl)
+    if notice and re.search(r"immediate", notice, re.I):
+        parts.append("Immediate joiner")
+    out = " | ".join(parts)
+    return out[: HEADLINE_LIMIT[portal]]
+
+
+def audit(conn, cfg: dict, resume: str, profile: dict) -> dict:
+    """Score 0-100 with a breakdown, the skills gap and free suggestions. `profile` fields that are None were not
+    read from the page; their checks are left out rather than failed."""
+    portal = profile.get("portal") if profile.get("portal") in PORTALS else "linkedin"
+    headline = (profile.get("headline") or "").strip()
+    summary = (profile.get("summary") or "").strip()
+    skills_list = [s.strip() for s in profile.get("skills") or [] if s and s.strip()]
+    experience = (profile.get("experience_text") or "").strip()
+    notice, location = profile.get("notice_period"), profile.get("location")
+    whole = "\n".join([headline, summary, ", ".join(skills_list), experience])
+
+    years = _years(cfg, resume)
+    demand, sample = _demand(conn, cfg, resume, years)
+    ks = key_skills(cfg, resume, demand)
+    keywords = [k.strip() for k in (cfg.get("search") or {}).get("keywords") or [] if k.strip()]
+    checks: list[dict] = []
+
+    # Headline (35): role first, core stack, experience.
+    low = headline.lower()
+    role_words = market.role_terms(keywords)
+    hits = [m.start() for w in [*(k.lower() for k in keywords), *role_words]
+            for m in [re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", low)] if m]
+    role = _role(cfg, resume)
+    if keywords:
+        checks.append(_check("headline_role", "headline", "Target role in the headline", 12 if hits else 0, 12,
+                             f'Put your target role in the headline, e.g. "{role}".'))
+        checks.append(_check("headline_front", "headline", "Role comes first", 5 if hits and min(hits) <= 40 else 0, 5,
+                             "Start the headline with the role: recruiters and search results show only the first words."))
+    top = {k["skill"] for k in ks[:5]}
+    in_head = S.extract(headline) & top
+    checks.append(_check("headline_skills", "headline", "Core skills in the headline",
+                         min(len(in_head), 2) * 6, 12,
+                         "Add your 2-3 most asked-for skills: " + ", ".join(k["as_written"] for k in ks[:3]) + "."
+                         if ks else "Add your core skills."))
+    if years is not None and years >= 1:
+        checks.append(_check("headline_years", "headline", "Experience in the headline",
+                             6 if YEARS_RX.search(headline) else 0, 6, f'Add "{_years_label(years)}".'))
+
+    # Skills (35): the asked-for skills the user really has, as recruiters search for them.
+    on_profile = S.extract(whole if portal == "linkedin" or not skills_list else ", ".join(skills_list) + "\n" + headline)
+    weighted = [k for k in ks if k["pct"]] or ks
+    total = sum(k["pct"] or 1 for k in weighted)
+    got = sum(k["pct"] or 1 for k in weighted if k["skill"] in on_profile)
+    missing = [k for k in ks if k["skill"] not in on_profile]
+    where = "Skills section" if portal == "linkedin" else "Key skills"
+    checks.append(_check("skills_match", "skills", "Your in-demand skills are on the profile",
+                         30 * got / total if total else 0, 30,
+                         f"Add to {where}: " + ", ".join(k["as_written"] for k in missing[:6]) + "." if missing else ""))
+    if profile.get("skills") is not None:
+        checks.append(_check("skills_count", "skills", f"At least {MIN_SKILLS[portal]} skills listed",
+                             5 if len(skills_list) >= MIN_SKILLS[portal] else 5 * len(skills_list) / MIN_SKILLS[portal], 5,
+                             f"List at least {MIN_SKILLS[portal]} skills you really use (from your resume)."))
+
+    # Completeness (30).
+    checks.append(_check("summary", "details", "Summary / About filled in",
+                         12 if len(summary) >= MIN_SUMMARY[portal] else 12 * len(summary) / MIN_SUMMARY[portal], 12,
+                         f"Write a summary of at least {MIN_SUMMARY[portal]} characters (see the suggestion below)."))
+    checks.append(_check("impact", "details", "Measurable results (numbers)",
+                         8 if NUMBER.search(f"{summary}\n{experience}") else 0, 8,
+                         "Add 1-2 results with numbers from your resume (%, users, time saved)."))
+    if portal != "linkedin" and notice is not None:
+        checks.append(_check("notice", "details", "Notice period set", 6 if notice.strip() else 0, 6,
+                             "Set your notice period: recruiters filter by it."))
+    if location is not None:
+        checks.append(_check("location", "details", "Location set", 4 if location.strip() else 0, 4,
+                             "Set your current city: recruiters filter by location."))
+
+    got_all = sum(c["points"] for c in checks)
+    max_all = sum(c["max"] for c in checks)
+    score = round(100 * got_all / max_all) if max_all else 0
+    var = [{"skill": k["as_written"], "also": v} for k in ks[:4] if k["skill"] in on_profile
+           for v in [variants(k["skill"], whole)] if v]
+    not_in_resume = [d["skill"] for d in demand if d["skill"] not in S.extract(resume) and d["pct"] >= 15][:5]
+    return {
+        "portal": portal,
+        "score": score,
+        "label": "Strong" if score >= 80 else "Good" if score >= 60 else "Needs work",
+        "checks": checks,
+        "market": {"posts": sample, "based_on_market": bool(demand)},
+        "missing_skills": [{"skill": k["as_written"], "pct": k["pct"]} for k in missing],
+        "variants": var,
+        "learn_next": not_in_resume,  # asked for, but not in the resume: never suggested for the profile
+        "suggested": {
+            "headline": free_headline(cfg, resume, ks, years, portal, notice),
+            "skills": [k["as_written"] for k in ks],
+            "headline_limit": HEADLINE_LIMIT[portal],
+            "summary_limit": SUMMARY_LIMIT[portal],
+        },
+    }
+
+
+# ------------------------------------------------------------------ AI headline + summary, checked
+REWRITE_SCHEMA = {
+    "type": "object",
+    "properties": {"headline": {"type": "string"}, "summary": {"type": "string"}},
+    "required": ["headline", "summary"],
+    "additionalProperties": False,
+}
+_NUM_TOKEN = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def _numbers(text: str) -> set[str]:
+    return {n.replace(",", "") for n in _NUM_TOKEN.findall(text or "")}
+
+
+def unsupported(text: str, resume: str, allowed_numbers: set[str]) -> list[str]:
+    """Skills and numbers in `text` that the resume doesn't have."""
+    bad = sorted(S.extract(text) - S.extract(resume))
+    bad += sorted(_numbers(text) - _numbers(resume) - allowed_numbers)
+    return bad
+
+
+def check_rewrite(raw: dict, resume: str, fallback_headline: str, portal: str, years: float | None) -> dict:
+    """Keep only what the resume supports. A headline with anything unsupported is replaced by the free one;
+    summary sentences with unsupported skills or numbers are dropped."""
+    allowed = _numbers(_years_label(years)) | ({str(int(years))} if years else set())
+    headline = re.sub(r"\s+", " ", str(raw.get("headline") or "")).strip()
+    removed: list[str] = []
+    if not headline or unsupported(headline, resume, allowed):
+        if headline:
+            removed.append(headline)
+        headline = fallback_headline
+    kept = []
+    for para in str(raw.get("summary") or "").strip().split("\n"):
+        sentences = re.split(r"(?<=[.!?])\s+", para.strip()) if para.strip() else [""]
+        good = []
+        for s in sentences:
+            if s and unsupported(s, resume, allowed):
+                removed.append(s)
+            else:
+                good.append(s)
+        kept.append(" ".join(good).strip())
+    summary = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
+    return {"headline": headline[: HEADLINE_LIMIT[portal]], "summary": summary[: SUMMARY_LIMIT[portal]],
+            "removed": removed}
+
+
+def rewrite(llm, model: str, conn, cfg: dict, resume: str, profile: dict) -> dict:
+    """AI headline + summary for one portal, from the resume's facts only, checked by check_rewrite()."""
+    result = audit(conn, cfg, resume, profile)
+    portal = result["portal"]
+    years = _years(cfg, resume)
+    skills = ", ".join(result["suggested"]["skills"]) or "the skills in the resume"
+    system = ("You rewrite job-portal profiles for job seekers in India so recruiters find them in keyword searches. "
+              "Use ONLY facts from the candidate's resume. Never invent employers, tools, numbers, titles or results. "
+              "Plain, confident first person; no buzzwords ('passionate', 'rockstar', 'synergy'); no emojis.")
+    user = (f"Portal: {PORTAL_NAMES[portal]}\nTarget role: {_role(cfg, resume)}\n"
+            f"Experience: {_years_label(years) or 'not stated'}\n"
+            f"Skills to feature, most asked-for first (all are in the resume): {skills}\n\n"
+            f"Write:\n- headline: at most {HEADLINE_LIMIT[portal]} characters. Role first, then 3-4 of the skills "
+            f"above, then experience, separated by ' | '.\n"
+            f"- summary: {'120-220 words' if portal == 'linkedin' else '60-120 words'}, at most "
+            f"{SUMMARY_LIMIT[portal]} characters. What I do, the stack, 2 real results with numbers from the resume "
+            f"(only if the resume has them), and the roles I'm open to. Short paragraphs.\n\n"
+            f"Current headline (for reference): {(profile.get('headline') or '')[:300]}\n\n"
+            f"<resume>\n{_clip(resume, MAX_RESUME_CHARS)}\n</resume>")
+    raw = llm.ask(model=model, system=system, user=user, effort="low", max_tokens=1500, schema=REWRITE_SCHEMA)
+    if not isinstance(raw, dict):
+        raise ValueError("Expected an object from the profile writer")
+    return {**check_rewrite(raw, resume, result["suggested"]["headline"], portal, years), "portal": portal}

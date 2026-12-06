@@ -41,6 +41,7 @@ const state = {
   savedJobs: [], // cached [{ id, url, title, company, status }] from /api/jobs
   searchTracker: { active: false, hideTracked: false, hideWeak: false, matched: 0, total: 0, weak: 0 },
   matchProfile: null, // what the user is looking for, for the local match % on search pages (from /api/config)
+  profile: null, // portal profile optimizer for the open profile tab: {url, fields, own, trusted, audit, rewrite}
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -2092,10 +2093,60 @@ async function loadMatchProfile() {
     state.matchProfile = titles.length
       ? { titles: matchTitles.length ? matchTitles : titles, skills: (s.skills || []).filter(Boolean), excludes: (s.title_exclude || []).filter(Boolean), years: typeof years === "number" ? years : null, levelBad: levelWords(years, titles) }
       : null;
+    // what "Find jobs for me" searches: the user's first role and city from Settings
+    state.searchPlan = titles.length
+      ? { role: (s.keywords || [])[0] || titles[0], city: (s.locations || []).filter(Boolean)[0] || "", remote: !!s.remote_ok }
+      : null;
   } catch {
     state.matchProfile = null;
+    state.searchPlan = null;
   }
   return state.matchProfile;
+}
+
+/* "Find jobs for me": the portal's own search page for the user's role and city, opened in this tab with the
+   user's own login (nothing runs in the background, nothing is fetched by us). The same links as the web app's
+   Portals page (src/lib/portals.ts). When the page has loaded, match % runs on its cards by itself. */
+const NAUKRI_CITY = { bengaluru: "bangalore", gurugram: "gurgaon", "new delhi": "delhi", "delhi ncr": "delhi-ncr", kochi: "cochin", mysuru: "mysore", thiruvananthapuram: "trivandrum", vadodara: "baroda" };
+const portalSlug = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+const FIND_PORTALS = [
+  { id: "linkedin", name: "LinkedIn", url: (kw, city, remote) => `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(kw)}&location=${encodeURIComponent(city || "India")}&f_TPR=r604800&sortBy=DD${remote && !city ? "&f_WT=2" : ""}` },
+  { id: "indeed", name: "Indeed", url: (kw, city) => `https://in.indeed.com/jobs?q=${encodeURIComponent(kw)}&l=${encodeURIComponent(city || "India")}&fromage=7&sort=date` },
+  { id: "naukri", name: "Naukri", url: (kw, city) => `https://www.naukri.com/${portalSlug(kw)}-jobs${city ? `-in-${NAUKRI_CITY[city.trim().toLowerCase()] || portalSlug(city)}` : ""}?jobAge=7` },
+  { id: "foundit", name: "Foundit", url: (kw, city) => `https://www.foundit.in/srp/results?query=${encodeURIComponent(kw)}&locations=${encodeURIComponent(city || "India")}` },
+];
+
+async function openPortalSearch(portal) {
+  const plan = state.searchPlan;
+  if (!plan) return;
+  const url = portal.url(plan.role, plan.city, plan.remote);
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  state.autoHighlight = { host: new URL(url).hostname, at: Date.now() };
+  if (tab?.id) await chrome.tabs.update(tab.id, { url });
+  else await chrome.tabs.create({ url });
+}
+
+function findJobsCard() {
+  if (state.searchPlan === undefined) {
+    loadMatchProfile().then(() => render()); // first time: read the user's role and city, then draw
+    return null;
+  }
+  const plan = state.searchPlan;
+  return h(
+    "section",
+    { class: "card stack" },
+    h("p", { class: "big", text: "Find jobs for me" }),
+    plan
+      ? h("p", { class: "muted small", text: `Searches for "${plan.role}"${plan.city ? ` in ${plan.city}` : " in India"}, last 7 days, with your own login. Match % shows on every result by itself.` })
+      : h("p", { class: "muted small", text: "Add your target role in ApplyAlter Settings first, then search here in one click." }),
+    plan
+      ? h(
+          "div",
+          { class: "row wrap" },
+          ...FIND_PORTALS.map((p) => h("button", { class: "sec-btn sm", type: "button", onclick: () => openPortalSearch(p) }, p.name)),
+        )
+      : link(`${state.baseUrl}/settings`, "Open Settings", "btn sec-btn sm"),
+  );
 }
 
 /** A broader version of this search page: drops the experience filter, skills/NOT parts and title exclusions. */
@@ -2255,6 +2306,361 @@ async function loadJob(id) {
   state.openAcc = {};
   state.apply = freshApply();
   state.lastJob = { id: state.job.id, at: Date.now() };
+}
+
+/* ------------------------------------------------------------------ portal profile optimizer */
+/* On the user's OWN profile (LinkedIn, Naukri, Instahyre, Foundit): read it only when they press the button,
+   let them correct what was read, score it free against live jobs for their role, and suggest a headline,
+   summary and skills from their resume only. LinkedIn gets Copy only (no writing into LinkedIn's page);
+   the others can Fill the edit box the user has opened. The user always presses Save on the portal. */
+const PROFILE_PORTALS = [
+  { id: "linkedin", name: "LinkedIn", rx: /^https:\/\/([a-z]{2,3}\.|www\.)?linkedin\.com\/in\/[^/?#]+\/?([?#].*)?$/i, fill: false },
+  { id: "naukri", name: "Naukri", rx: /^https:\/\/(www\.)?naukri\.com\/mnjuser\/profile/i, fill: true },
+  { id: "instahyre", name: "Instahyre", rx: /^https:\/\/(www\.)?instahyre\.com\/candidate\/profile/i, fill: true },
+  { id: "foundit", name: "Foundit", rx: /^https:\/\/(www\.)?foundit\.in\/(seeker|rio)\/profile/i, fill: true },
+];
+
+function profilePortal(u) {
+  return PROFILE_PORTALS.find((p) => p.rx.test(u || "")) || null;
+}
+
+/* Runs inside the profile tab (injected only when the user presses "Read my profile"). */
+function extractProfile(portal) {
+  const clean = (t) =>
+    (t || "")
+      .replace(/\b\w*OneTheme\b/g, "") // Naukri's icon-font words
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  const txt = (el) => clean(el ? el.innerText : "");
+  const short = (el) => (el.innerText || "").trim();
+  // The text that belongs to a heading: climb from the heading until the block holds more than the heading.
+  function section(rx) {
+    const heads = [...document.querySelectorAll("h1,h2,h3,h4,h5,span,div,label,p")].filter(
+      (el) => el.children.length <= 3 && short(el).length < 40 && rx.test(short(el)),
+    );
+    for (const hd of heads) {
+      let box = hd.parentElement;
+      for (let i = 0; i < 4 && box && box !== document.body; i++, box = box.parentElement) {
+        const rest = txt(box).replace(short(hd), "").trim();
+        if (rest.length > 2) return rest.slice(0, 6000);
+      }
+    }
+    return null;
+  }
+  const lines = (t) =>
+    (t || "")
+      .split(/\n|,|•|\|/)
+      .map((s) => s.trim())
+      .filter((s) => s && s.length <= 40 && !/^(show all|see all|edit|add|endorse|skills?|key skills|\d+ endorsements?.*)$/i.test(s));
+  const noticeLine = () => {
+    const l = (document.body.innerText || "").split("\n").find((x) => /notice/i.test(x) && x.length < 80);
+    return l ? l.trim() : null;
+  };
+
+  if (portal === "linkedin") {
+    const main = document.querySelector("main") || document.body;
+    const own =
+      !!main.querySelector('a[href*="/edit/intro"], a[href*="/add-edit/"], a[href*="/edit/forms/"]') ||
+      [...main.querySelectorAll("button")].some((b) => /add (profile )?section|enhance profile|open to/i.test(b.innerText || ""));
+    const sec = (id) => {
+      const a = document.getElementById(id);
+      const s = a && a.closest("section");
+      return s ? txt(s).replace(/^\s*\S+\s*/, "").slice(0, 6000) : null; // drop the section title
+    };
+    const head = main.querySelector(".text-body-medium.break-words, [data-generated-suggestion-target] + div .text-body-medium");
+    const loc = main.querySelector(".text-body-small.inline.t-black--light.break-words");
+    const skillsShown = sec("skills");
+    return {
+      own,
+      headline: txt(head),
+      summary: sec("about") || "",
+      skills: null, // the profile page shows only a few skills; LinkedIn searches the whole profile anyway
+      experience_text: [sec("experience"), skillsShown].filter(Boolean).join("\n"),
+      notice_period: null,
+      location: loc ? txt(loc) : null,
+    };
+  }
+  const skills = section(/^(key skills|skills)$/i);
+  return {
+    own: true, // these addresses are only ever the signed-in user's own profile
+    headline: section(/^(resume headline|profile headline|headline)$/i) || "",
+    summary: section(/^(profile summary|summary|about( me)?)$/i) || "",
+    skills: skills === null ? null : lines(skills).slice(0, 100),
+    experience_text: section(/^(employment|work experience|experience)$/i) || "",
+    notice_period: noticeLine(),
+    location: null,
+  };
+}
+
+/* Runs inside the profile tab: put text into the edit box the user opened (never presses Save). */
+function fillProfileField(text) {
+  const vis = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
+  };
+  const editable = (el) =>
+    el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && /^(text|search)?$/i.test(el.getAttribute("type") || "")) || el.isContentEditable);
+  let el = document.activeElement;
+  if (!editable(el) || !vis(el)) {
+    const boxes = [...document.querySelectorAll('[role="dialog"], .modal, .lightbox, [class*="modal" i], [class*="drawer" i], [class*="layer" i]')].filter(vis);
+    const scope = boxes[boxes.length - 1];
+    if (!scope) return { ok: false, why: "open" };
+    const fields = [...scope.querySelectorAll('textarea, input[type="text"], input:not([type]), [contenteditable="true"]')].filter(vis);
+    const area = fields.filter((f) => f.tagName === "TEXTAREA" || f.isContentEditable);
+    el = area.length === 1 ? area[0] : fields.length === 1 ? fields[0] : null;
+    if (!el) return { ok: false, why: fields.length ? "many" : "open" };
+  }
+  el.focus();
+  if (el.isContentEditable) {
+    document.execCommand("selectAll");
+    document.execCommand("insertText", false, text);
+  } else {
+    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(el, text);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  return { ok: true };
+}
+
+function profileState() {
+  const url = (state.page && state.page.tabUrl) || "";
+  if (!state.profile || state.profile.url !== url) state.profile = { url, fields: null, own: null, trusted: false, audit: null, rewrite: null };
+  return state.profile;
+}
+
+async function readProfile(portal) {
+  const tabId = await activeTabId();
+  const res = await chrome.scripting.executeScript({ target: { tabId }, func: extractProfile, args: [portal.id] });
+  const out = res?.[0]?.result;
+  if (!out) throw new Error("Couldn't read this page. Scroll through your profile once, then try again.");
+  const ps = profileState();
+  ps.own = out.own;
+  delete out.own;
+  ps.fields = out;
+  ps.audit = null;
+  ps.rewrite = null;
+}
+
+async function fillOnPage(text, what) {
+  const tabId = await activeTabId();
+  const res = await chrome.scripting.executeScript({ target: { tabId }, func: fillProfileField, args: [text] });
+  const r = res?.[0]?.result || { ok: false, why: "open" };
+  if (r.ok) toast(`${what} filled in. Check it, then press Save on the page.`);
+  else
+    showErrorModal(
+      r.why === "many"
+        ? `Click inside the ${what.toLowerCase()} box on the page first, then press Fill again.`
+        : `Open the ${what.toLowerCase()} edit box on the page first (the pencil icon), then press Fill.`,
+      "Open the edit box first",
+    );
+}
+
+function suggestionBox(title, text, portal, what, limit) {
+  return h(
+    "div",
+    { class: "pa-suggest stack" },
+    h("p", { class: "small muted", text: limit ? `${title} · ${text.length}/${limit} characters` : title }),
+    h("p", { class: "pa-text", text }),
+    h(
+      "div",
+      { class: "row" },
+      h("button", { class: "sec-btn sm", type: "button", onclick: () => copy(text, `${what} copied`) }, "Copy"),
+      portal.fill ? h("button", { class: "sec-btn sm", type: "button", onclick: () => fillOnPage(text, what).catch((e) => showErrorModal(userMessage(e))) }, "Fill on page") : null,
+    ),
+  );
+}
+
+function profileFieldsForm(portal) {
+  const ps = profileState();
+  const f = ps.fields;
+  const input = (id, label, value, attrs = {}) =>
+    h("label", { class: "field" }, h("span", null, label), h("input", { id, type: "text", value: value || "", ...attrs }));
+  const area = (id, label, value, rows) =>
+    h("label", { class: "field" }, h("span", null, label), h("textarea", { id, rows: String(rows), maxlength: "6000" }, value || ""));
+  const err = h("div");
+  const btn = h("button", { class: "pri-btn full", type: "button" }, "Check my profile (free)");
+  btn.onclick = () =>
+    act(btn, "Checking…", async () => {
+      const val = (id) => ($(id) ? $(id).value.trim() : null);
+      const skillsText = val("pa-skills");
+      const body = {
+        portal: portal.id,
+        headline: val("pa-headline") || "",
+        summary: val("pa-summary") || "",
+        skills: skillsText === null || (f.skills === null && !skillsText) ? null : skillsText.split(/,|\n/).map((s) => s.trim()).filter(Boolean),
+        experience_text: f.experience_text || "",
+        notice_period: portal.id === "linkedin" ? null : val("pa-notice"),
+        location: f.location === null && !val("pa-location") ? null : val("pa-location"),
+      };
+      ps.fields = { ...f, ...body };
+      ps.audit = await api("/api/profile/audit", { method: "POST", body });
+      ps.rewrite = null;
+      render();
+    }, err);
+  return h(
+    "section",
+    { class: "card stack" },
+    h("p", { class: "big", text: "Check what was read" }),
+    h("p", { class: "muted small", text: "Correct anything that's wrong or missing. Nothing is saved on the portal." }),
+    input("pa-headline", "Headline", f.headline, { maxlength: "600" }),
+    area("pa-summary", portal.id === "linkedin" ? "About" : "Profile summary", f.summary, 4),
+    portal.id === "linkedin" ? null : area("pa-skills", "Key skills (comma separated)", (f.skills || []).join(", "), 2),
+    portal.id === "linkedin" ? null : input("pa-notice", "Notice period", f.notice_period, { maxlength: "80" }),
+    input("pa-location", "Current city", f.location, { maxlength: "120" }),
+    btn,
+    err,
+  );
+}
+
+function profileAuditCard(portal) {
+  const ps = profileState();
+  const a = ps.audit;
+  const checks = h(
+    "ul",
+    { class: "pa-checks" },
+    ...a.checks.map((c) =>
+      h(
+        "li",
+        { class: c.ok ? "ok" : "miss" },
+        h("span", { class: "pa-mark", "aria-hidden": "true", text: c.ok ? "✓" : "✗" }),
+        h("span", { class: "grow" }, h("span", { text: c.label }), c.fix ? h("span", { class: "pa-fix", text: c.fix }) : null),
+        h("span", { class: "pa-pts", text: `${Math.round(c.points)}/${c.max}` }),
+      ),
+    ),
+  );
+  const missing = a.missing_skills.map((m) => m.skill);
+  const err = h("div");
+  const ai = h("button", { class: "pri-btn full", type: "button" }, `Write headline & summary with AI${cost("profile_rewrite")}`);
+  ai.onclick = () =>
+    act(ai, "Writing…", async () => {
+      ps.rewrite = await api("/api/profile/rewrite", { method: "POST", body: { portal: portal.id, ...ps.fields } });
+      render();
+    }, err);
+  const rw = ps.rewrite;
+  return [
+    h(
+      "section",
+      { class: "card stack" },
+      h("div", { class: "row" }, h("p", { class: "big grow", text: `${portal.name} profile` }), h("span", { class: "pa-score", text: `${a.score}` }), h("span", { class: "muted small", text: `/100 · ${a.label}` })),
+      h("p", {
+        class: "muted small",
+        text: a.market.based_on_market
+          ? `Compared with ${a.market.posts} live job posts for your role.`
+          : "Not enough live jobs for your role yet, so skills are checked against your resume and settings.",
+      }),
+      checks,
+      h("button", { class: "sec-btn sm", type: "button", onclick: () => { ps.audit = null; render(); } }, "Edit what was read"),
+    ),
+    missing.length
+      ? h(
+          "section",
+          { class: "card stack" },
+          h("p", { class: "big", text: "Add these skills" }),
+          h("p", { class: "muted small", text: "In your resume and asked for by recruiters, but not on this profile." }),
+          h("div", { class: "pa-chips" }, ...missing.map((s) => h("span", { class: "pa-chip", text: s }))),
+          h("button", { class: "sec-btn sm", type: "button", onclick: () => copy(missing.join(", "), "Skills copied") }, "Copy all"),
+        )
+      : null,
+    a.variants.length
+      ? h(
+          "section",
+          { class: "card stack" },
+          h("p", { class: "big", text: "Spellings recruiters search" }),
+          h("p", { class: "muted small", text: "Exact-match searches miss other spellings. Mention each once, e.g. in your summary." }),
+          h("ul", { class: "bullets small" }, ...a.variants.map((v) => h("li", { text: `${v.skill}: also "${v.also.join('", "')}"` }))),
+        )
+      : null,
+    h(
+      "section",
+      { class: "card stack" },
+      h("p", { class: "big", text: "Suggested from your resume" }),
+      suggestionBox("Headline", a.suggested.headline, portal, "Headline", a.suggested.headline_limit),
+      a.suggested.skills.length ? suggestionBox("Top skills, most asked-for first", a.suggested.skills.join(", "), portal, "Skills") : null,
+      rw
+        ? h(
+            "div",
+            { class: "stack" },
+            suggestionBox("AI headline", rw.headline, portal, "Headline", a.suggested.headline_limit),
+            rw.summary ? suggestionBox(portal.id === "linkedin" ? "AI About" : "AI summary", rw.summary, portal, "Summary", a.suggested.summary_limit) : null,
+            rw.removed && rw.removed.length
+              ? h("p", { class: "muted small", text: `Removed ${rw.removed.length} line${rw.removed.length === 1 ? "" : "s"} the AI wrote that your resume doesn't support.` })
+              : null,
+          )
+        : ai,
+      err,
+      portal.fill ? null : h("p", { class: "muted small", text: "On LinkedIn, copy and paste into your profile yourself: ApplyAlter doesn't type into LinkedIn." }),
+    ),
+    savedOnPortalCard(portal),
+    a.learn_next.length
+      ? h(
+          "section",
+          { class: "card stack" },
+          h("p", { class: "big", text: "Asked for, not in your resume" }),
+          h("p", { class: "muted small", text: `${a.learn_next.join(", ")}. Not added anywhere: learn or use them first, then add them to your resume.` }),
+        )
+      : null,
+  ].filter(Boolean);
+}
+
+const mountAll = (...nodes) => mount(...nodes.filter(Boolean));
+
+/* After editing on the portal: record the update, so ApplyAlter reminds them when it's due again (Get found). */
+function savedOnPortalCard(portal) {
+  const err = h("div");
+  const btn = h("button", { class: "sec-btn full", type: "button" }, `I saved my changes on ${portal.name}`);
+  btn.onclick = () =>
+    act(btn, "Saving…", async () => {
+      const r = await api("/api/profile/refreshed", { method: "POST", body: { portal: portal.id, via: "extension" } });
+      const p = (r.portals || []).find((x) => x.portal === portal.id);
+      toast(`${portal.name} marked as updated. We'll remind you in ${p ? p.stale_after : 7} days.`);
+    }, err);
+  return h(
+    "section",
+    { class: "card stack" },
+    h("p", { class: "muted small", text: "Recruiters see recently updated profiles first. Pressed Save on the page? Mark it, and you'll get a reminder when it's due again." }),
+    btn,
+    err,
+  );
+}
+
+function renderProfile(portal) {
+  const ps = profileState();
+  if (!ps.fields) {
+    const err = h("div");
+    const btn = h("button", { class: "pri-btn full", type: "button" }, "Audit & optimize my profile");
+    btn.onclick = () => act(btn, "Reading…", async () => { await readProfile(portal); render(); }, err);
+    return mountAll(
+      changedBanner(),
+      h(
+        "section",
+        { class: "card stack" },
+        h("p", { class: "big", text: `Your ${portal.name} profile` }),
+        h("p", { class: "muted", text: "See how easily recruiters find you, and fix it with your own resume's facts. Free check; AI writing costs coins." }),
+        h("ul", { class: "bullets small" }, h("li", { text: "Reads only this tab, only when you press the button." }), h("li", { text: "Never saves anything on the portal: you review and press Save." })),
+        btn,
+        err,
+      ),
+    );
+  }
+  if (ps.own === false && !ps.trusted) {
+    return mount(
+      h(
+        "section",
+        { class: "card stack" },
+        h("p", { class: "big", text: "This looks like someone else's profile" }),
+        h("p", { class: "muted", text: "ApplyAlter only checks your own profile. Open yours (Me → View profile) and try again." }),
+        h(
+          "div",
+          { class: "row" },
+          h("button", { class: "sec-btn grow", type: "button", onclick: () => { ps.fields = null; render(); } }, "Back"),
+          h("button", { class: "sec-btn grow", type: "button", onclick: () => { ps.trusted = true; render(); } }, "It's my profile"),
+        ),
+      ),
+    );
+  }
+  return mountAll(changedBanner(), ...(ps.audit ? profileAuditCard(portal) : [profileFieldsForm(portal)]));
 }
 
 async function detect() {
@@ -2418,6 +2824,8 @@ function renderAuth(kind) {
 function render() {
   if (!state.me) return renderAuth("logged-out");
   if (state.job) return renderJob();
+  const portal = profilePortal(state.page && state.page.tabUrl);
+  if (portal) return renderProfile(portal);
   if (!looksLikeJob(state.page)) return renderNotAJob();
   return renderForm();
 }
@@ -2432,6 +2840,7 @@ function renderNotAJob() {
     ...[
       changedBanner(),
       searchTrackerBanner(),
+      isSearchResultsUrl(p.tabUrl || "") ? null : findJobsCard(),
       h(
         "section",
         { class: "card stack" },
@@ -3952,6 +4361,17 @@ async function init() {
   chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
     if (!tab.active || (state.windowId !== null && tab.windowId !== state.windowId)) return;
     if (info.url) onPageChange(); // includes LinkedIn/Indeed switching jobs inside the page
+    // "Find jobs for me" opened this search: show match % once its cards have drawn
+    const auto = state.autoHighlight;
+    if (info.status === "complete" && auto && Date.now() - auto.at < 60_000 && isSearchResultsUrl(tab.url || "")) {
+      try {
+        if (new URL(tab.url).hostname !== auto.host) return;
+      } catch {
+        return;
+      }
+      state.autoHighlight = null;
+      setTimeout(() => runSearchHighlight(false), 2000);
+    }
   });
   // The application form reports Submit (applyForm's watcher): mark Applied, or ask, or wait for the next page.
   chrome.runtime.onMessage.addListener((msg, sender) => {

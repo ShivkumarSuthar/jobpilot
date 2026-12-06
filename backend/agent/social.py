@@ -207,6 +207,64 @@ def ai_post_for(
     return {"post": str(raw.get("post") or "").strip()[:limit], "tips": tips, "platform": platform}
 
 
+PROOF_SCHEMA = {
+    "type": "object",
+    "properties": {"post": _STR, "dm": _STR, "tips": {"type": "array", "items": _STR}},
+    "required": ["post", "dm", "tips"],
+    "additionalProperties": False,
+}
+
+
+def proof_options(resume: str) -> list[str]:
+    """Resume bullets with a result number: the achievements a proof post can be built on."""
+    return _achievements(resume, 6)
+
+
+def _keep_supported(text: str, resume: str, allowed: set[str]) -> tuple[str, list[str]]:
+    """Drop sentences naming a skill or number the resume doesn't have. Returns (kept text, removed sentences)."""
+    from .profile_audit import unsupported  # profile_audit imports this module
+
+    removed: list[str] = []
+    paras = []
+    for para in (text or "").split("\n"):
+        good = []
+        for s in re.split(r"(?<=[.!?])\s+", para.strip()) if para.strip() else [""]:
+            if s and unsupported(s, resume, allowed):
+                removed.append(s)
+            else:
+                good.append(s)
+        paras.append(" ".join(good).strip())
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(paras)).strip(), removed
+
+
+def ai_proof_post(llm, model: str, cfg: dict, resume: str, achievement: str, note: str = "") -> dict:
+    """A technical proof post (problem -> what I built -> measurable result -> open to roles) about ONE real
+    achievement, plus a short DM to a hiring manager. Anything the resume doesn't back up is removed."""
+    from .profile_audit import _numbers, _years, _years_label
+
+    roles = ", ".join(cfg.get("search", {}).get("keywords", [])) or _role(cfg, resume)
+    system = ("You write credible technical posts for engineers in India, in the candidate's own voice. Engineering "
+              "managers ignore 'looking for a job' posts; they read concrete work. Use ONLY facts from the resume and "
+              "the chosen achievement. Never invent tools, numbers, employers, users or results. No buzzwords, no "
+              "emojis, no hashtags except up to 3 at the very end.")
+    user = (f"Achievement to write about (from the resume): {achievement.strip()[:400]}\n"
+            f"Target roles: {roles}\nPreferred locations: {_places(cfg) or 'India'}\n"
+            + (f"Candidate's note: {note.strip()[:200]}\n" if note.strip() else "")
+            + "\nWrite:\n- post: LinkedIn post, 120-200 words. Line 1: the problem in one plain sentence. Then what I "
+              "built and how (the real stack from the resume), the measurable result, one thing I learned, and a last "
+              "line saying I'm open to the target roles.\n- dm: a LinkedIn message to a hiring manager, under 300 "
+              "characters, mentioning this result and asking for 10 minutes.\n- tips: 2 one-line tips for posting it."
+              f"\n\n<resume>\n{_clip(resume, MAX_RESUME_CHARS)}\n</resume>")
+    raw = llm.ask(model=model, system=system, user=user, effort="low", max_tokens=1800, schema=PROOF_SCHEMA)
+    if not isinstance(raw, dict):
+        raise ValueError("Expected an object from the proof post writer")
+    allowed = _numbers(_years_label(_years(cfg, resume)))
+    post, r1 = _keep_supported(str(raw.get("post") or ""), resume, allowed)
+    dm, r2 = _keep_supported(str(raw.get("dm") or ""), resume, allowed)
+    tips = [str(t).strip()[:200] for t in (raw.get("tips") or []) if str(t).strip()][:3]
+    return {"post": post[:LINKEDIN_LIMIT], "dm": dm[:300], "tips": tips, "removed": r1 + r2}
+
+
 def ai_posts(llm, model: str, cfg: dict, resume: str) -> dict:
     """Write tailored LinkedIn and X open-to-work posts in-app using only real resume facts."""
     roles = ", ".join(cfg.get("search", {}).get("keywords", [])) or "the roles in the resume"

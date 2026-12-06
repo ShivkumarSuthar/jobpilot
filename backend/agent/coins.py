@@ -44,6 +44,8 @@ DEFAULT_RATES: dict[str, int] = {
     "interview_prep": 3,   # interview prep pack
     "people": 3,           # recruiter / hiring-manager search for one company (saved results are free)
     "warm": 3,             # alumni / ex-colleague search for one company (saved results are free)
+    "profile_rewrite": 1,  # AI headline + summary for one job-portal profile (the audit itself is free)
+    "email_find": 1,       # one verified work email (only charged when a verified email is found; saved ones are free)
     "mock_interview": 8,   # one mock interview (up to MAX_MOCK_TURNS answers)
 }
 LABELS: dict[str, str] = {
@@ -52,7 +54,9 @@ LABELS: dict[str, str] = {
     "resume_bullet": "Builder: rewrite bullet", "resume_summary": "Builder: write summary",
     "resume_import": "Builder: AI resume import", "cover_letter": "Cover letter", "resume_review": "Resume review",
     "resume": "Tailored resume", "resume_update": "Resume reused and updated", "kit": "Application kit", "interview_prep": "Interview prep",
-    "people": "Recruiter search", "warm": "Alumni & ex-colleague search", "mock_interview": "Mock interview",
+    "people": "Recruiter search", "warm": "Alumni & ex-colleague search", "email_find": "Verified email",
+    "profile_rewrite": "Portal profile rewrite",
+    "mock_interview": "Mock interview",
     "signup": "Welcome coins", "purchase": "Coins bought", "admin": "Coins from ApplyAlter",
     "admin_deduct": "Coins adjusted by ApplyAlter",
     "refund": "Returned (AI call failed)", "revoked": "Purchase refunded",

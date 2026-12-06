@@ -71,6 +71,8 @@ export interface JobTrust {
   level: TrustLevel;
   reasons: { kind: "scam" | "ghost" | "caution" | "ok" | "info"; text: string }[];
   my_report: ReportReason | null;
+  /** Posted by a recruitment agency / consultancy (backend trust.agency_reason). */
+  agency?: boolean;
 }
 
 /** Recruiter search (backend agent/people.py): from Google results, not from LinkedIn itself. */
@@ -79,9 +81,15 @@ export interface Person {
   headline: string;
   url: string;
   snippet: string;
+  /** Verified work email (backend contact_email.py). Never guessed: null when none is verified. */
+  email?: string | null;
+  /** "valid": verified email; "none": looked up, nothing verified; null: not looked up yet. */
+  email_status?: "valid" | "none" | null;
 }
 export interface PeopleResponse {
   configured: boolean;
+  /** The admin added an email-finder key: "Find email" can run. */
+  email_finder?: boolean;
   company: string;
   result: { recruiters: Person[]; managers: Person[]; fetched_at: string; searches: number } | null;
 }
@@ -317,6 +325,8 @@ export type CoinKind =
   | "interview_prep"
   | "people"
   | "warm"
+  | "email_find"
+  | "profile_rewrite"
   | "mock_interview";
 
 /** The user's coins (backend coins.summary). */
@@ -378,6 +388,8 @@ export interface RunState {
 
 export interface Stats {
   counts: Partial<Record<JobStatus, number>>;
+  /** The automatic daily search: on for this user, and the hour it runs (India time, admin setting). */
+  daily_search?: { on: boolean; hour_ist: number };
   scored: number;
   avg_score: number;
   top_missing_skills: { skill: string; count: number }[];
@@ -531,6 +543,8 @@ export interface PlatformSettings {
   pro_people_limit: number;
   refund_days: number;
   jsearch_monthly_limit: number;
+  email_finder_monthly_limit: number;
+  dataforseo_daily_limit: number;
   adzuna_daily_limit: number;
   operator_name: string;
   contact_email: string;
@@ -562,6 +576,9 @@ export type PlatformKeyName =
   | "jsearch_key"
   | "careerjet_affid"
   | "serper_key"
+  | "hunter_key"
+  | "dataforseo_login"
+  | "dataforseo_password"
   | "razorpay_key_id"
   | "razorpay_key_secret"
   | "razorpay_webhook_secret"
@@ -792,9 +809,77 @@ export interface Funnel {
 }
 
 /** A follow-up due (backend agent/followup.py): a free template, editable before sending. */
+export interface TalentProject {
+  title: string;
+  text: string;
+  link: string;
+}
+export interface GithubRepo {
+  name: string;
+  description: string;
+  language: string;
+  stars: number;
+  url: string;
+  homepage: string;
+  pushed_at: string;
+}
+/** A public talent page as visitors see it (backend agent/talent.py page()). */
+export interface TalentPage {
+  slug: string;
+  name: string;
+  role: string;
+  experience: string;
+  city: string;
+  open_to: string[];
+  notice: string;
+  about: string;
+  skills: string[];
+  projects: TalentProject[];
+  github: { username: string; repos: GithubRepo[] } | null;
+  listed: boolean;
+  updated_at: string | null;
+}
+export interface TalentSettings {
+  slug: string;
+  published: boolean;
+  listed: boolean;
+  about: string;
+  skills: string[];
+  projects: TalentProject[];
+  github: string;
+}
+export interface TalentOwnerView {
+  settings: TalentSettings;
+  preview: TalentPage;
+  views: number;
+  github_synced_at: string | null;
+  suggest: { skills: string[]; achievements: string[]; github: string };
+}
+export interface ProofPost {
+  post: string;
+  dm: string;
+  tips: string[];
+  removed: string[];
+}
+
+export type ProfilePortal = "naukri" | "linkedin" | "instahyre" | "foundit";
+/** When a job-portal profile was last updated, as the user marked it (backend agent/freshness.py). */
+export interface PortalFreshness {
+  portal: ProfilePortal;
+  name: string;
+  refreshed_at: string | null;
+  via: "web" | "extension" | null;
+  /** null = not tracked (the user hasn't said they use it). */
+  days: number | null;
+  stale_after: number;
+  stale: boolean;
+}
+
 export interface FollowUp {
   job: Job;
   message: { subject: string; body: string; number: number; last: boolean };
+  /** The first mail for this job went out from Gmail here: the follow-up can reply in that thread. */
+  mail?: { to: string[]; subject: string } | null;
 }
 
 export type LiveState = "open" | "closed" | "unknown";
@@ -1054,6 +1139,30 @@ export interface CatalogResponse {
     last_sweep: { started_at: string; finished_at: string; companies_read: number; due: number; seconds: number } | null;
   };
   sweeping: boolean;
+  /** Finding more company boards from Google results (backend catalog.discover). */
+  discovery?: {
+    running: boolean;
+    available: boolean;
+    last: {
+      started_at: string;
+      finished_at?: string;
+      searches: number;
+      found: number;
+      checked: number;
+      added: string[];
+      rejected: number;
+    } | null;
+  };
+}
+/** What the shared job pool really holds (backend admin_api._coverage): measured, not estimated. */
+export interface SourceCoverage {
+  per_source: { source: string; live_week: number; new_today: number }[];
+  new_today: number;
+  new_today_india_or_remote: number;
+  new_today_direct: number;
+  new_today_agency: number;
+  duplicates_today: number;
+  duplicates_week: number;
 }
 export interface SourcesStatus {
   sources: SourceInfo[];

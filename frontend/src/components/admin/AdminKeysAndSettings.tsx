@@ -92,11 +92,28 @@ const KEY_ROWS: {
     tag: { label: "Paid", tone: "neutral" },
   },
   {
+    title: "DataForSEO (Google Jobs, more searches)",
+    help: "More Google Jobs searches per run: listings from LinkedIn, Indeed, Naukri, Glassdoor and company sites that Google indexes, searched with each user's own role and city. About $0.0036 per search; each search is saved for 24 hours and shared by all users. Google Jobs gives no job description, so these jobs aren't AI-scored here (the extension scores them on the job's page). Use the API login and password from your DataForSEO dashboard.",
+    link: { href: "https://app.dataforseo.com/api-access", label: "Get API access" },
+    fields: [
+      { name: "dataforseo_login", placeholder: "API login (email)", secret: false },
+      { name: "dataforseo_password", placeholder: "API password", secret: true },
+    ],
+    tag: { label: "Paid", tone: "neutral" },
+  },
+  {
     title: "Serper.dev key (recruiter search)",
     help: "Finds recruiters and hiring managers on a job's page from Google results (name, title, LinkedIn link). LinkedIn itself is never scraped. About $1 per 1,000 searches; results are saved per company for 14 days and shared by all users.",
     link: { href: "https://serper.dev", label: "Get a key" },
     fields: [{ name: "serper_key", placeholder: "Serper API key", secret: true }],
     tag: { label: "Paid", tone: "neutral" },
+  },
+  {
+    title: "Hunter.io key (verified recruiter emails)",
+    help: "Adds a \"Find email\" button next to each recruiter and hiring manager. Only emails Hunter verifies as valid at that company are shown, never guesses. You pay only when an email is found (free plan: 50 a month). Results are saved and shared by all users.",
+    link: { href: "https://hunter.io/api-keys", label: "Get a key" },
+    fields: [{ name: "hunter_key", placeholder: "Hunter API key", secret: true }],
+    tag: { label: "Free plan", tone: "good" },
   },
   {
     title: "Razorpay keys (payments)",
@@ -426,6 +443,12 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
               </Labeled>
               <Labeled label="Adzuna requests per day" hint="0 = no limit.">
                 <input type="number" min={0} className={INPUT} value={s.adzuna_daily_limit} onChange={(e) => set("adzuna_daily_limit", Number(e.target.value))} />
+              </Labeled>
+              <Labeled label="DataForSEO searches per day" hint="0 = no limit. About $0.0036 each.">
+                <input type="number" min={0} className={INPUT} value={s.dataforseo_daily_limit} onChange={(e) => set("dataforseo_daily_limit", Number(e.target.value))} />
+              </Labeled>
+              <Labeled label="Verified emails per month (Hunter)" hint="0 = no limit. Free plan: 50.">
+                <input type="number" min={0} className={INPUT} value={s.email_finder_monthly_limit} onChange={(e) => set("email_finder_monthly_limit", Number(e.target.value))} />
               </Labeled>
             </>
           )}

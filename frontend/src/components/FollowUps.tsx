@@ -1,9 +1,9 @@
 "use client";
 
-import { AlarmClock, Check, ChevronDown, Copy, Mail } from "lucide-react";
+import { AlarmClock, Check, ChevronDown, Copy, Mail, Send } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, type ApiError } from "@/lib/api";
 import type { FollowUp } from "@/lib/types";
 import { inputCls } from "./AuthForm";
 import { useToast } from "./Toast";
@@ -90,7 +90,7 @@ function FollowUpItem({
   onToggle: () => void;
   onSent: () => void;
 }) {
-  const { job, message } = item;
+  const { job, message, mail } = item;
   const [subject, setSubject] = useState(message.subject);
   const [body, setBody] = useState(message.body);
   const [busy, setBusy] = useState(false);
@@ -103,6 +103,20 @@ function FollowUpItem({
       toast("Copied. Send it by email or as a LinkedIn message.");
     } catch {
       toast("Couldn't copy. Select the text and copy it.", "error");
+    }
+  }
+
+  // Mailed from Gmail here: reply inside that same thread, so the recruiter sees the whole conversation
+  async function sendInThread() {
+    setBusy(true);
+    try {
+      await api.sendFollowup(job.id, { subject, body });
+      toast(`Sent to ${mail?.to.join(", ")} in the same Gmail thread.${message.last ? "" : " Next reminder in a week."}`, "success");
+      onSent();
+    } catch (e) {
+      const err = e as ApiError;
+      toast(err.message || "Couldn't send. Please try again.", "error");
+      setBusy(false);
     }
   }
 
@@ -132,7 +146,20 @@ function FollowUpItem({
 
       {open && (
         <div className="mt-3 space-y-2.5">
-          <input value={subject} onChange={(e) => setSubject(e.target.value)} className={inputCls} aria-label="Subject" />
+          {mail && (
+            <p className="text-xs text-muted">
+              To <span className="font-medium text-foreground">{mail.to.join(", ")}</span>, as a reply in the same Gmail
+              thread as your first mail.
+            </p>
+          )}
+          <input
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            readOnly={!!mail}
+            title={mail ? "Kept the same as your first mail, so Gmail keeps them in one thread" : undefined}
+            className={`${inputCls} ${mail ? "text-muted" : ""}`}
+            aria-label="Subject"
+          />
           <textarea
             value={body}
             onChange={(e) => setBody(e.target.value)}
@@ -140,13 +167,15 @@ function FollowUpItem({
             className={`${inputCls} leading-relaxed`}
             aria-label="Message"
           />
-          <p className="text-xs text-muted">
-            Send it to the recruiter or hiring manager (find them on the{" "}
+          {!mail && (
+            <p className="text-xs text-muted">
+              Send it to the recruiter or hiring manager (find them on the{" "}
             <Link href={`/jobs/${job.id}`} className="font-medium text-foreground underline">
               job page
             </Link>
             ), by email or LinkedIn. Then mark it as sent.
-          </p>
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" onClick={copy}>
               <Copy className="h-3.5 w-3.5" /> Copy
@@ -157,9 +186,20 @@ function FollowUpItem({
             >
               <Mail className="h-3.5 w-3.5" /> Open in email
             </a>
-            <Button variant="primary" size="sm" loading={busy} onClick={sent}>
-              <Check className="h-3.5 w-3.5" /> I sent it
-            </Button>
+            {mail ? (
+              <>
+                <Button variant="ghost" size="sm" disabled={busy} onClick={sent}>
+                  <Check className="h-3.5 w-3.5" /> I sent it myself
+                </Button>
+                <Button variant="primary" size="sm" loading={busy} onClick={sendInThread}>
+                  <Send className="h-3.5 w-3.5" /> Send in Gmail thread
+                </Button>
+              </>
+            ) : (
+              <Button variant="primary" size="sm" loading={busy} onClick={sent}>
+                <Check className="h-3.5 w-3.5" /> I sent it
+              </Button>
+            )}
           </div>
         </div>
       )}

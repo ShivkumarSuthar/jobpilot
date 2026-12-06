@@ -165,6 +165,21 @@ export function CatalogCard() {
     }
   }
 
+  async function discover() {
+    try {
+      const r = await api.admin.discoverCatalog();
+      toast(
+        r.started
+          ? "Looking for more company boards with India jobs. Each one is checked before it's added; refresh in a few minutes."
+          : "A search is already running.",
+        "info",
+      );
+      load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't start it", "error");
+    }
+  }
+
   if (error && !data) return <ErrorBox message={error} />;
   if (!data) return <Skeleton className="h-64 !rounded-2xl" />;
   const s = data.summary;
@@ -174,9 +189,23 @@ export function CatalogCard() {
       <SectionTitle
         icon={<Building2 className="h-4 w-4" />}
         aside={
-          <Button size="sm" variant="secondary" onClick={sweep} loading={data.sweeping} disabled={data.sweeping}>
-            <RefreshCw className="h-3.5 w-3.5" /> {data.sweeping ? "Reading…" : "Read all now"}
-          </Button>
+          <div className="flex gap-2">
+            {data.discovery?.available && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={discover}
+                loading={data.discovery.running}
+                disabled={data.discovery.running}
+                title="Finds company boards with India jobs from Google results; each is checked before it's added"
+              >
+                <Search className="h-3.5 w-3.5" /> {data.discovery.running ? "Finding…" : "Find more companies"}
+              </Button>
+            )}
+            <Button size="sm" variant="secondary" onClick={sweep} loading={data.sweeping} disabled={data.sweeping}>
+              <RefreshCw className="h-3.5 w-3.5" /> {data.sweeping ? "Reading…" : "Read all now"}
+            </Button>
+          </div>
         }
       >
         Company catalog
@@ -185,6 +214,14 @@ export function CatalogCard() {
         Companies whose own career boards are read once a day for every user, before the daily search.{" "}
         <b>{s.companies}</b> companies · <b>{s.india_jobs}</b> open roles in India or remote at the last read
         {s.last_sweep ? ` · last read ${when(s.last_sweep.finished_at)} (${s.last_sweep.companies_read} companies)` : ""}.
+        {data.discovery?.last && (
+          <span className="mt-1 block text-xs">
+            Last search for new companies {when(data.discovery.last.finished_at ?? data.discovery.last.started_at)}:{" "}
+            {data.discovery.last.found} boards found, {data.discovery.last.checked} checked,{" "}
+            <b>{data.discovery.last.added.length} added</b> (with jobs in India), {data.discovery.last.rejected} skipped
+            (no India jobs). Runs every week by itself.
+          </span>
+        )}
       </p>
 
       <div className="mb-5 grid gap-2 sm:grid-cols-[1fr_12rem_auto]">

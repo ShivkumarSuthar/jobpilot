@@ -193,6 +193,8 @@ def export_data(conn, user_id: int) -> dict:
         "usage": rows("SELECT kind, billing, provider, model, calls, input_tokens, output_tokens, cost_usd, created_at "
                       "FROM usage WHERE user_id = ? ORDER BY id"),
         "job_reports": rows("SELECT job_key, reason, created_at FROM job_reports WHERE user_id = ?"),
+        "portal_updates": rows("SELECT portal, refreshed_at, via FROM portal_refresh_log WHERE user_id = ?"),
+        "talent_page": rows("SELECT slug, published, listed, data, views, updated_at FROM talent_pages WHERE user_id = ?"),
         "resume_scores": rows("SELECT at, total, parts, role, years, sample FROM resume_scores WHERE user_id = ? ORDER BY id"),
         "payments": rows("SELECT order_id, payment_id, amount_paise, days, status, created_at, paid_at FROM payments "
                          "WHERE user_id = ? ORDER BY id"),

@@ -86,7 +86,8 @@ def sources_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
 
     ctx = account.context(conn, uid)
     keys = source_keys(ctx)
-    has_key = {"adzuna": bool(keys.adzuna_app_id and keys.adzuna_app_key), "jsearch": bool(keys.jsearch_key),
+    has_key = {"adzuna": bool(keys.adzuna_app_id and keys.adzuna_app_key),
+               "jsearch": bool(keys.jsearch_key or (keys.dataforseo_login and keys.dataforseo_password)),
                "jooble": bool(keys.jooble_key), "careerjet": bool(keys.careerjet_affid)}
     catalog.ensure_seed(conn)
     listed: dict[str, list] = {}

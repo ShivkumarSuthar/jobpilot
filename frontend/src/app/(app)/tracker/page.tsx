@@ -63,6 +63,12 @@ export default function TrackerPage() {
   const [adding, setAdding] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const followupsRef = useRef<HTMLDivElement>(null);
+  // Arriving from the dashboard's "Send follow-up": go straight to the list once the page has laid out.
+  useEffect(() => {
+    if (window.location.hash !== "#follow-ups") return;
+    const t = window.setTimeout(() => followupsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 400);
+    return () => window.clearTimeout(t);
+  }, []);
   const toast = useToast();
   const interviewPrepEnabled = Boolean(useUser()?.interview_prep_enabled);
 
@@ -558,7 +564,7 @@ export default function TrackerPage() {
         </div>
       )}
 
-      <div ref={followupsRef}>
+      <div ref={followupsRef} id="follow-ups" className="scroll-mt-20">
         <FollowUps refreshKey={refresh} onSent={() => setRefresh((n) => n + 1)} />
       </div>
 

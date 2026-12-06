@@ -138,3 +138,36 @@ def send_hr_email(job_id: int, body: SendBody, uid: int = Depends(current_user),
         db.set_status(conn, uid, job_id, "applied", f"Mailed {', '.join(to)}")
         status = "applied"
     return {"sent": sent, "status": status, "hr_email": draft}
+
+
+class FollowupBody(BaseModel):
+    subject: str = Field(max_length=300)
+    body: str = Field(max_length=10000)
+
+
+@router.post("/api/jobs/{job_id}/followup/send")
+def send_followup(job_id: int, body: FollowupBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Send the follow-up from Gmail as a reply in the same thread as the first mail for this job."""
+    from . import followup
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if not row["applied_at"] or int(row["followup_count"] or 0) >= followup.MAX_FOLLOWUPS:
+        raise HTTPException(400, "No follow-up is due for this job.")
+    thread = mail_send.thread_of(conn, uid, job_id)
+    if not thread:
+        raise HTTPException(400, "This job wasn't mailed from Gmail here. Copy the follow-up and send it yourself.")
+    text = (body.body or "").strip()
+    if not text:
+        raise HTTPException(400, "Write the follow-up first.")
+    # Same subject as the first mail ("Re: ..."): Gmail threads by thread id AND subject.
+    subject = mail_send.reply_subject(thread["subject"])
+    try:
+        sent = mail_send.send(conn, uid, job_id, thread["to"], subject, text,
+                              applicant_name(conn, uid, apply.get(conn, uid)), [], thread=thread)
+    except mail_send.NotConnected as e:
+        raise HTTPException(409, str(e)) from e
+    except mail_send.MailError as e:
+        raise HTTPException(400, str(e)) from e
+    db.mark_followup(conn, uid, job_id)
+    return {"sent": sent}

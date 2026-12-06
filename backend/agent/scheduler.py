@@ -302,6 +302,15 @@ def run_pass(force: bool = False) -> PassReport | None:
                     _live_note(f"✓ Catalog sweep done ({sw['companies_read']}/{sw['due']} boards in {sw['seconds']}s)")
                 else:
                     _live_note("• Catalog sweep skipped (already running)")
+                # Once a week: look for more company boards with India jobs (runs in the background).
+                from . import platform_settings as _ps
+                c2 = db.connect()
+                try:
+                    skey = _ps.keys(c2).get("serper_key")
+                    if skey and catalog.discovery_due(c2) and catalog.discover_in_background(skey):
+                        _live_note("• Looking for more company boards (weekly discovery, in the background)")
+                finally:
+                    c2.close()
             except Exception:  # noqa: BLE001 - users still get every other source
                 log.exception("Catalog sweep failed")
                 _live_note("✕ Catalog sweep hit an error (continuing to users)")

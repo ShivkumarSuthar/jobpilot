@@ -13,7 +13,7 @@ from .prefilter import prefilter
 from .providers import choose, make_ai, no_key_message
 from .scorer import build_system_prompt, score_job
 from .sources import SourceKeys, plan, too_old
-from .trust import is_scam_text
+from .trust import is_scam_text, too_little_to_score
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +49,8 @@ def source_keys(ctx: UserContext) -> SourceKeys:
         adzuna_app_key=pk.get("adzuna_app_key"),
         jooble_key=pk.get("jooble_key"),
         jsearch_key=pk.get("jsearch_key"),
+        dataforseo_login=pk.get("dataforseo_login"),
+        dataforseo_password=pk.get("dataforseo_password"),
         careerjet_affid=pk.get("careerjet_affid"),
         site_url=(ctx.platform or {}).get("app_url") or "",
     )
@@ -60,6 +62,7 @@ def quotas(ctx: UserContext) -> dict[str, jobpool.Quota]:
     return {
         "jsearch": jobpool.Quota(int(plat.get("jsearch_monthly_limit", 200)), "month"),
         "adzuna": jobpool.Quota(int(plat.get("adzuna_daily_limit", 200)), "day"),
+        "dataforseo": jobpool.Quota(int(plat.get("dataforseo_daily_limit", 300)), "day"),
     }
 
 
@@ -105,6 +108,8 @@ def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] =
         for row in db.job_fingerprints(conn, uid):
             seen.add(row["title"], row["company"], row["location"], row["source"] or "")
         fresh, res.duplicates = dedupe(fresh, seen)
+        if res.duplicates:  # Admin -> Sources shows how many copies dedupe saved users from
+            db.record_source_usage(conn, "dedupe", jobs=res.duplicates)
         for job, matched in fresh:
             db.insert_job(conn, uid, job, matched)
             res.new_jobs += 1
@@ -128,7 +133,9 @@ def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] =
             res.billing = choice.billing
             cap = int(cfg["ai"]["max_jobs_to_score_per_run"])  # admin's setting (account.context applies it)
             # Obvious scams (fee requests, WhatsApp-only contact, ...) are not worth AI money.
-            todo = db.unscored(conn, uid, cap, skip=is_scam_text)
+            # Listings without a real description (Google Jobs via DataForSEO) aren't scored: a score from a
+            # title alone would be a guess. The extension scores them on the job's own page instead.
+            todo = db.unscored(conn, uid, cap, skip=lambda r: is_scam_text(r) or too_little_to_score(r))
             if todo:
                 try:
                     ai = make_ai(ctx)

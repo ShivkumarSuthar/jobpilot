@@ -7,7 +7,7 @@ import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
-import type { AdminOverview, AppErrorRow, JobReportRow, PostedJob, SourceHealth, SourceQuota } from "@/lib/types";
+import type { AdminOverview, AppErrorRow, JobReportRow, PostedJob, SourceCoverage, SourceHealth, SourceQuota } from "@/lib/types";
 import { ADMIN_SETTINGS_EVENT, hourLabel } from "./AdminKeysAndSettings";
 import { BulkPill, RowBox, SelectAllBox, SortTh, runEach, useClientSort, useSelection } from "./TableKit";
 
@@ -664,6 +664,12 @@ export function PostedJobsCard() {
 
 const SOURCE_LABEL: Record<string, string> = {
   jsearch: "JSearch (Google Jobs)",
+  dataforseo: "DataForSEO (Google Jobs)",
+  dedupe: "Duplicates removed",
+  serper_discovery: "Company discovery (Serper)",
+  smartrecruiters: "SmartRecruiters boards",
+  workable: "Workable boards",
+  careers: "Company careers pages",
   adzuna: "Adzuna",
   jooble: "Jooble",
   greenhouse: "Greenhouse boards",
@@ -679,7 +685,9 @@ const SOURCE_LABEL: Record<string, string> = {
 };
 
 export function SourcesCard() {
-  const [data, setData] = useState<{ sources: SourceHealth[]; quotas: SourceQuota[] } | null>(null);
+  const [data, setData] = useState<{ sources: SourceHealth[]; quotas: SourceQuota[]; coverage?: SourceCoverage } | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [sourceFilter, setSourceFilter] = useState<"all" | "errors" | "today">("all");
@@ -717,6 +725,33 @@ export function SourcesCard() {
         <SectionTitle icon={<Activity className="h-4 w-4" />}>Job sources</SectionTitle>
         <p className="-mt-2 mb-4 text-xs text-muted">Requests and jobs per source over the last 7 days.</p>
         <ErrorBox message={error} />
+        {data?.coverage && (
+          <div className="mb-5">
+            <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              {[
+                { label: "New jobs today", value: data.coverage.new_today },
+                { label: "In India or remote", value: data.coverage.new_today_india_or_remote },
+                { label: "Direct from company", value: data.coverage.new_today_direct },
+                { label: "Agency posts", value: data.coverage.new_today_agency },
+                { label: "Duplicates removed today", value: data.coverage.duplicates_today },
+                { label: "Duplicates removed (7 days)", value: data.coverage.duplicates_week },
+              ].map((t) => (
+                <div key={t.label} className="rounded-[16px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)]">
+                  <p className="text-[12px] text-[var(--grey)]">{t.label}</p>
+                  <p className="mt-1 text-xl font-semibold tabular-nums">{t.value.toLocaleString()}</p>
+                </div>
+              ))}
+            </div>
+            {data.coverage.per_source.length > 0 && (
+              <p className="mt-3 text-xs leading-relaxed text-muted">
+                Live jobs in the shared pool (seen in the last 7 days):{" "}
+                {data.coverage.per_source
+                  .map((p) => `${SOURCE_LABEL[p.source] ?? p.source} ${p.live_week.toLocaleString()} (+${p.new_today} today)`)
+                  .join(" · ")}
+              </p>
+            )}
+          </div>
+        )}
         {data && (
           <div className="mb-5 grid gap-3 sm:grid-cols-2">
             {data.quotas.map((q) => {

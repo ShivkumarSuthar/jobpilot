@@ -1621,6 +1621,11 @@ def get_sitemap_entries(conn) -> list[dict[str, Any]]:
             "slug": f"/blog/{p['slug']}",
             "title": p["title"],
         })
+
+    # Talent pages whose owners chose to be listed by search engines (agent/talent.py).
+    from . import talent
+
+    entries += [e for e in talent.sitemap_entries(conn, base) if e["url"] not in seen_urls]
     return entries
 
 

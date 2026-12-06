@@ -33,8 +33,8 @@ class CollectResult:
 
 
 # Paid / limited APIs: the most requests one query can make (Adzuna pages while results keep coming).
-MAX_CALLS_PER_QUERY = {"adzuna": ADZUNA_MAX_PAGES, "jsearch": 1}
-SOURCE_NAMES = {"jsearch": "Google Jobs (JSearch)", "adzuna": "Adzuna"}
+MAX_CALLS_PER_QUERY = {"adzuna": ADZUNA_MAX_PAGES, "jsearch": 1, "dataforseo": 1}
+SOURCE_NAMES = {"jsearch": "Google Jobs (JSearch)", "adzuna": "Adzuna", "dataforseo": "Google Jobs (DataForSEO)"}
 
 
 @dataclass

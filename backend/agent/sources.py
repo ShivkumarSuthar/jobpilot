@@ -68,7 +68,7 @@ SOURCE_INFO: dict[str, dict] = {
                "about": "Jobs in Indian cities from thousands of company and agency sites.", "needs": "adzuna"},
     "jsearch": {"name": "Google Jobs", "url": "https://www.google.com/search?q=jobs&udm=8", "group": "city",
                 "about": "LinkedIn, Indeed, Glassdoor, Naukri and other listings that Google indexes "
-                         "(a few searches a day, saved for 24 hours).", "needs": "jsearch"},
+                         "(searches saved for 24 hours and shared by everyone).", "needs": "jsearch"},
     "jooble": {"name": "Jooble", "url": "https://in.jooble.org", "group": "city",
                "about": "Job aggregator. Off by default: for Indian city searches it rarely returns usable jobs.",
                "needs": "jooble"},
@@ -128,6 +128,8 @@ class SourceKeys:
     adzuna_app_key: str | None = None
     jooble_key: str | None = None
     jsearch_key: str | None = None
+    dataforseo_login: str | None = None
+    dataforseo_password: str | None = None
     careerjet_affid: str | None = None
     site_url: str | None = None  # Careerjet wants to know which site calls it (Referer)
 
@@ -382,6 +384,92 @@ def fetch_jsearch(query: str, country: str, api_key: str) -> list[Job]:
             extra={"publisher": publisher} if publisher else {},
         ))
     return out
+
+
+# ------------------------------------------------------------------ DataForSEO: Google Jobs (pay as you go)
+DFS_POST = "https://api.dataforseo.com/v3/serp/google/jobs/task_post"
+DFS_GET = "https://api.dataforseo.com/v3/serp/google/jobs/task_get/advanced/{}"
+DFS_INDIA = 2356          # Google's location code for India
+DFS_DEPTH = 30            # results per search (billed per 10)
+DFS_WAIT_S = 100          # priority queue answers in about a minute
+DFS_MAX_QUERIES = 12      # searches per run (each one cached 24h and shared by every user)
+COST_PER_DFS_USD = 0.0036  # priority queue, depth 30 (3 x $0.0012)
+_dfs_pending: dict[str, tuple[str, float]] = {}  # query -> (task id, posted at): a slow task is collected next time
+_dfs_lock = threading.Lock()
+
+
+def _dfs_clean_url(url: str) -> str:
+    """The listing's link without Google's utm_* tracking parameters."""
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+    try:
+        p = urlsplit(url or "")
+    except ValueError:
+        return url or ""
+    q = [(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True) if not k.lower().startswith("utm_")]
+    return urlunsplit(p._replace(query=urlencode(q)))
+
+
+def parse_dataforseo(payload: dict) -> list[Job]:
+    """Jobs from a task_get/advanced answer. Google Jobs gives no description, only the listing: these jobs are
+    matched on title and never AI-scored on a guess (see pipeline: too little text to score)."""
+    out = []
+    for task in (payload or {}).get("tasks") or []:
+        for res in task.get("result") or []:
+            for it in res.get("items") or []:
+                if it.get("type") != "google_jobs_item" or not it.get("title") or not it.get("job_id"):
+                    continue
+                loc = (it.get("location") or "").strip()
+                title = it["title"].strip()
+                via = re.sub(r"^via\s+", "", it.get("source_name") or "", flags=re.I).strip()
+                remote = bool(re.search(r"\b(remote|work from home|anywhere)\b", f"{loc} {title}", re.I))
+                ts = (it.get("timestamp") or "").replace(" +00:00", "+00:00").replace(" ", "T", 1)
+                bits = [f"Listed on {via}." if via else "", f"Type: {it['contract_type']}." if it.get("contract_type") else ""]
+                out.append(Job(
+                    source="dataforseo", source_id=str(it["job_id"])[:200], title=title,
+                    company=(it.get("employer_name") or "").strip(), location=loc or ("Remote" if remote else ""),
+                    url=_dfs_clean_url(it.get("source_url") or ""), description=" ".join(b for b in bits if b),
+                    salary=(it.get("salary") or "").strip(), posted=ts, remote=remote,
+                    extra={"publisher": via} if via else {},
+                ))
+    return out
+
+
+def fetch_dataforseo(query: str, login: str, password: str) -> list[Job]:
+    """One Google Jobs search in India via DataForSEO (queue only: post, then wait for the result)."""
+    auth = (login, password)
+    with _dfs_lock:
+        pending = _dfs_pending.get(query)
+    if pending and time.time() - pending[1] < 3 * 86400:
+        task_id = pending[0]
+    else:
+        r = requests.post(DFS_POST, auth=auth, timeout=TIMEOUT, headers=HEADERS,
+                          json=[{"keyword": query[:700], "location_code": DFS_INDIA, "language_code": "en",
+                                 "depth": DFS_DEPTH, "priority": 2}])
+        r.raise_for_status()
+        tasks = r.json().get("tasks") or []
+        if not tasks or tasks[0].get("status_code") != 20100:
+            msg = tasks[0].get("status_message") if tasks else r.json().get("status_message")
+            raise RuntimeError(f"DataForSEO refused the search: {msg}")
+        task_id = tasks[0]["id"]
+        with _dfs_lock:
+            _dfs_pending[query] = (task_id, time.time())
+    deadline = time.monotonic() + DFS_WAIT_S
+    while True:
+        r = requests.get(DFS_GET.format(task_id), auth=auth, timeout=TIMEOUT, headers=HEADERS)
+        r.raise_for_status()
+        data = r.json()
+        task = (data.get("tasks") or [{}])[0]
+        if task.get("status_code") == 20000:
+            with _dfs_lock:
+                _dfs_pending.pop(query, None)
+            return parse_dataforseo(data)
+        if (task.get("status_code") or 0) >= 40000 and task.get("status_code") not in (40601, 40602):
+            with _dfs_lock:
+                _dfs_pending.pop(query, None)
+            raise RuntimeError(f"DataForSEO search failed: {task.get('status_message')}")
+        if time.monotonic() > deadline:  # still queued: the next run collects the same task (no second charge)
+            raise RuntimeError("DataForSEO is still working on this search; its results come in the next run.")
+        time.sleep(8)
 
 
 # ================================================================== company career boards (no key)
@@ -821,17 +909,21 @@ def plan(cfg: dict, keys: SourceKeys) -> tuple[list[Query], list[str]]:
         else:
             notes.append("Careerjet skipped: the admin has not added a Careerjet affiliate ID yet.")
 
-    if src.get("jsearch"):
+    if src.get("jsearch"):  # "Google Jobs": JSearch (with job descriptions) and/or DataForSEO (more searches)
+        def phrase(kw: str, place: str) -> str:
+            return f"remote {kw}" if place == "remote" else (f"{kw} in {place}" if place else f"{kw} India")
+
+        combos = [phrase(kw, p) for kw in keywords for p in places or [""]]
         if keys.jsearch_key:
             country = (adz.get("country") or "in").lower()
-            def phrase(kw: str, place: str) -> str:
-                return f"remote {kw}" if place == "remote" else (f"{kw} in {place}" if place else kw)
-
-            combos = [phrase(kw, p) for kw in keywords for p in places or [""]]
             for q in combos[:JSEARCH_MAX_QUERIES]:
                 add(f"jsearch:{country}:{q.lower()}", "jsearch", fetch_jsearch, q, country, keys.jsearch_key, ttl=24)
-        else:
-            notes.append("Google Jobs (JSearch) skipped: no JSearch key on this server.")
+        if keys.dataforseo_login and keys.dataforseo_password:
+            for q in combos[:DFS_MAX_QUERIES]:
+                add(f"dataforseo:in:{q.lower()}", "dataforseo", fetch_dataforseo, q, keys.dataforseo_login,
+                    keys.dataforseo_password, ttl=24)
+        if not keys.jsearch_key and not (keys.dataforseo_login and keys.dataforseo_password):
+            notes.append("Google Jobs skipped: the admin has not added a JSearch or DataForSEO key yet.")
 
     for board in USER_BOARDS:
         fn = CATALOG_FETCHERS[board]

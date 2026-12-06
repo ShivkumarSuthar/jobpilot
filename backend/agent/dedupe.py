@@ -11,8 +11,12 @@ Two postings are the same job when all three match:
 The same role in two cities stays two jobs: they are separate openings you could apply to.
 Two IDs on the same company career board are never merged: the company's own board doesn't repeat a
 posting, so those are separate openings (e.g. two "Senior Software Engineer" roles in different teams).
-Of a duplicate group the most useful copy is kept: company career board first (direct, verified), then
-the longer description, then a direct apply link.
+Of a duplicate group the most useful copy is kept: the company's own hiring system first (direct, verified:
+Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, its careers page), then the longer description,
+then a direct apply link. So a role found on both Google Jobs and the company's board shows the board's copy.
+
+Titles also fold common spellings: "Sr." = "Senior", "Jr" = "Junior", "Front-end" = "Frontend",
+"Engg" = "Engineer", "Mgr" = "Manager", "&" = "and".
 """
 from __future__ import annotations
 
@@ -23,15 +27,31 @@ from .prefilter import CITY_ALIASES
 from .sources import Job
 from .trust import norm
 
-COMPANY_BOARDS = {"greenhouse", "lever", "ashby", "recruitee"}
+# The company's own hiring systems (trust.COMPANY_BOARDS) plus its own careers page.
+COMPANY_BOARDS = {"greenhouse", "lever", "ashby", "recruitee", "smartrecruiters", "workable", "careers"}
 
 _YEARS = re.compile(r"\b\d+\s*(?:-|to|–)?\s*\d*\s*\+?\s*(?:yrs?|years?)\b")
 _EXP_BRACKET = re.compile(r"[(\[][^)\]]*\b(?:yrs?|years?|exp|experience)\b[^)\]]*[)\]]")
 _ALIAS = {name: sorted(group)[0] for group in CITY_ALIASES for name in group}
 
 
+_SPELLINGS = [
+    (re.compile(r"\bsr\b\.?|\bsnr\b\.?"), "senior"),
+    (re.compile(r"\bjr\b\.?"), "junior"),
+    (re.compile(r"\bfront[\s-]+end\b"), "frontend"),
+    (re.compile(r"\bback[\s-]+end\b"), "backend"),
+    (re.compile(r"\bfull[\s-]+stack\b"), "fullstack"),
+    (re.compile(r"\bengg\b\.?|\beng\b\.?"), "engineer"),
+    (re.compile(r"\bmgr\b\.?"), "manager"),
+    (re.compile(r"\bdevops\b|\bdev[\s-]+ops\b"), "devops"),
+    (re.compile(r"&"), " and "),
+]
+
+
 def title_key(title: str) -> str:
     t = _YEARS.sub(" ", _EXP_BRACKET.sub(" ", (title or "").lower()))
+    for rx, to in _SPELLINGS:
+        t = rx.sub(to, t)
     return norm(t)
 
 

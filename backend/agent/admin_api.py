@@ -395,6 +395,9 @@ class PlatformKeys(BaseModel):
     jooble_key: str | None = Field(default=None, max_length=200)
     jsearch_key: str | None = Field(default=None, max_length=200)
     serper_key: str | None = Field(default=None, max_length=200)
+    hunter_key: str | None = Field(default=None, max_length=200)
+    dataforseo_login: str | None = Field(default=None, max_length=200)
+    dataforseo_password: str | None = Field(default=None, max_length=200)
     razorpay_key_id: str | None = Field(default=None, max_length=100)
     razorpay_key_secret: str | None = Field(default=None, max_length=200)
     razorpay_webhook_secret: str | None = Field(default=None, max_length=200)
@@ -521,7 +524,9 @@ class CatalogPatch(BaseModel):
 @router.get("/catalog")
 def catalog_list(_: int = Depends(require_admin), conn=Depends(get_conn)):
     catalog.ensure_seed(conn)
-    return {"companies": catalog.listing(conn), "summary": catalog.summary(conn), "sweeping": catalog.is_sweeping()}
+    return {"companies": catalog.listing(conn), "summary": catalog.summary(conn), "sweeping": catalog.is_sweeping(),
+            "discovery": {**catalog.discovery_status(conn),
+                          "available": bool(platform_settings.keys(conn).get("serper_key"))}}
 
 
 @router.post("/catalog")
@@ -561,6 +566,19 @@ def catalog_sweep(admin_id: int = Depends(require_admin), conn=Depends(get_conn)
     return {"started": started, "sweeping": catalog.is_sweeping()}
 
 
+@router.post("/catalog/discover")
+def catalog_discover(admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Find more company boards with India jobs from Google results (Serper.dev), in the background.
+    Each board is read once and kept only if it has a job located in India."""
+    key = platform_settings.keys(conn).get("serper_key")
+    if not key:
+        raise HTTPException(400, "Add the Serper.dev key under Keys & Settings first.")
+    started = catalog.discover_in_background(key)
+    if started:
+        audit(conn, admin_id, "catalog_discover", None, "")
+    return {"started": started, **catalog.discovery_status(conn)}
+
+
 # ------------------------------------------------------------------ job sources: health and API quotas
 @router.get("/sources")
 def sources_health(_: int = Depends(require_admin), conn=Depends(get_conn)):
@@ -582,12 +600,35 @@ def sources_health(_: int = Depends(require_admin), conn=Depends(get_conn)):
     s = platform_settings.settings(conn)
     quotas = []
     for src, key, period, since in (("jsearch", "jsearch_monthly_limit", "month", month),
-                                    ("adzuna", "adzuna_daily_limit", "day", today)):
+                                    ("adzuna", "adzuna_daily_limit", "day", today),
+                                    ("dataforseo", "dataforseo_daily_limit", "day", today)):
         limit = int(s.get(key) or 0)
         quotas.append({"source": src, "period": period, "limit": limit, "used": db.source_calls(conn, src, since),
                        "setting": key})
     return {"sources": [{k: (r[k] or 0) if k not in ("source", "last_jobs_day") else r[k] for k in r.keys()}
-                        for r in rows], "quotas": quotas}
+                        for r in rows], "quotas": quotas, "coverage": _coverage(conn, today, week)}
+
+
+def _coverage(conn, today: str, week: str) -> dict:
+    """What the shared job pool really holds (measured, never estimated): live jobs per source, new today,
+    in India / remote, duplicates removed and agency posts among today's new jobs."""
+    from . import trust
+    from .sources import INDIA_PLACES
+    per = conn.execute(
+        """SELECT source, COUNT(*) AS live, SUM(CASE WHEN first_seen >= :t THEN 1 ELSE 0 END) AS new_today
+           FROM job_pool WHERE fetched_at >= :w GROUP BY source ORDER BY COUNT(*) DESC""",
+        {"t": today, "w": week}).fetchall()
+    new_rows = conn.execute("SELECT source, company, location, remote, description FROM job_pool "
+                            "WHERE first_seen >= ? LIMIT 20000", (today,)).fetchall()
+    agency = sum(1 for r in new_rows if trust.agency_reason(r["company"], r["description"]))
+    india = sum(1 for r in new_rows if r["remote"] or INDIA_PLACES.search(r["location"] or ""))
+    direct = sum(1 for r in new_rows if r["source"] in trust.COMPANY_BOARDS)
+    dup = conn.execute("SELECT COALESCE(SUM(CASE WHEN day = ? THEN jobs END), 0), COALESCE(SUM(jobs), 0) "
+                       "FROM source_usage WHERE source = 'dedupe' AND day >= ?", (today, week)).fetchone()
+    return {"per_source": [{"source": r["source"], "live_week": int(r["live"] or 0), "new_today": int(r["new_today"] or 0)}
+                           for r in per],
+            "new_today": len(new_rows), "new_today_india_or_remote": india, "new_today_direct": direct,
+            "new_today_agency": agency, "duplicates_today": int(dup[0]), "duplicates_week": int(dup[1])}
 
 
 # ------------------------------------------------------------------ jobs the admin posts for users

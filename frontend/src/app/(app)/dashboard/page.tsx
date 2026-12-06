@@ -12,7 +12,7 @@ import { useToast } from "@/components/Toast";
 import { ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import { isFresh, isNewToday, postedShort } from "@/lib/freshness";
-import type { AppConfig, FollowUp, Funnel, Job, MarketScore, Stats } from "@/lib/types";
+import type { AppConfig, FollowUp, Funnel, Job, MarketScore, PortalFreshness, Stats } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
 
 const DEFAULT_MIN_SCORE = 60;
@@ -50,6 +50,7 @@ export default function DashboardPage() {
   const [followUps, setFollowUps] = useState<FollowUp[]>([]);
   const [funnel, setFunnel] = useState<Funnel | null>(null);
   const [market, setMarket] = useState<MarketScore | null>(null);
+  const [portals, setPortals] = useState<PortalFreshness[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [addingJob, setAddingJob] = useState(false);
@@ -62,13 +63,14 @@ export default function DashboardPage() {
 
   const load = useCallback(async () => {
     try {
-      const [s, cfg, all, fups, fnl, mkt] = await Promise.all([
+      const [s, cfg, all, fups, fnl, mkt, fresh] = await Promise.all([
         api.stats(),
         api.config(),
         api.jobs(),
         api.followups().catch(() => [] as FollowUp[]),
         api.funnel(30).catch(() => null),
         api.marketScore().catch(() => null),
+        api.portalFreshness().then((r) => r.portals).catch(() => [] as PortalFreshness[]),
       ]);
       setStats(s);
       setConfig(cfg);
@@ -76,6 +78,7 @@ export default function DashboardPage() {
       setFollowUps(fups);
       setFunnel(fnl);
       setMarket(mkt);
+      setPortals(fresh);
       setGoalInput(String(cfg.profile.weekly_goal || DEFAULT_WEEKLY_GOAL));
       setError(null);
     } catch (e) {
@@ -121,12 +124,9 @@ export default function DashboardPage() {
   const rankedMatches = useMemo(() => {
     const good = reviewable.filter((j) => j.score !== null && j.score >= threshold);
     good.sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || Number(isFresh(b)) - Number(isFresh(a)));
-    const unchecked = reviewable.filter((j) => j.score === null);
-    unchecked.sort(
-      (a, b) => b.skill_matches.length - a.skill_matches.length || Number(isFresh(b)) - Number(isFresh(a)) || b.id - a.id,
-    );
-    return [...good, ...unchecked];
+    return good; // only AI-scored jobs: a "best match" must have a real score behind it
   }, [reviewable, threshold]);
+  const unscoredCount = useMemo(() => reviewable.filter((j) => j.score === null).length, [reviewable]);
 
   const todayJobs = useMemo(() => {
     const list = allJobs.filter((j) => isNewToday(j) && j.status !== "skipped" && j.trust?.level !== "scam");
@@ -142,11 +142,63 @@ export default function DashboardPage() {
     [allJobs],
   );
 
-  const bestMatch = rankedMatches[0] ?? todayJobs[0] ?? null;
+  const bestMatch = rankedMatches[0] ?? null;
   const tabRows = useMemo(() => {
     const src = matchTab === "best" ? rankedMatches : matchTab === "new" ? todayJobs : savedJobs;
     return src.filter((j) => !bestMatch || j.id !== bestMatch.id || matchTab !== "best").slice(0, 3);
   }, [matchTab, rankedMatches, todayJobs, savedJobs, bestMatch]);
+
+  // "Do these today": real, dated work first (follow-ups due, interviews), then the best new chance.
+  const todayActions = useMemo(() => {
+    const out: { key: string; title: string; detail: string; href: string }[] = [];
+    if (followUps.length > 0) {
+      const f = followUps[0];
+      out.push({
+        key: "followup",
+        title: `Send follow-up to ${f.job.company}`,
+        detail: followUps.length > 1 ? `Draft ready · ${followUps.length - 1} more due` : "Draft ready to send",
+        href: "/tracker#follow-ups",
+      });
+    }
+    const interview = allJobs.find((j) => j.status === "interview");
+    if (interview) {
+      out.push({
+        key: "interview",
+        title: `Prepare for ${interview.company} interview`,
+        detail: interview.has_interview_prep ? "Prep pack ready" : "Make a prep pack",
+        href: `/jobs/${interview.id}`,
+      });
+    }
+    const top = rankedMatches[0];
+    if (top) {
+      out.push({
+        key: "apply",
+        title: `Apply to ${top.title}`,
+        detail: `${top.company} · ${top.score}% match`,
+        href: `/jobs/${top.id}`,
+      });
+    }
+    // A tracked portal profile gone stale (Naukri 7 days, others 10): recruiters' search ranks it lower.
+    const stale = portals.filter((p) => p.stale).sort((a, b) => (b.days ?? 0) - (a.days ?? 0))[0];
+    if (stale) {
+      out.push({
+        key: "portal",
+        title: `Update your ${stale.name} profile`,
+        detail: `Last updated ${stale.days} days ago · fresh profiles show up first`,
+        href: "/share",
+      });
+    }
+    const fresh = allJobs.filter((j) => isNewToday(j) && j.status === "new" && j.trust?.level !== "scam").length;
+    if (fresh > 0) {
+      out.push({
+        key: "review",
+        title: `Review ${fresh} new ${fresh === 1 ? "job" : "jobs"} from today`,
+        detail: "Save the good ones, skip the rest",
+        href: "/jobs?today=1",
+      });
+    }
+    return out.slice(0, 3);
+  }, [followUps, allJobs, rankedMatches, portals]);
 
   const appliedThisWeek = useMemo(() => {
     const monday = new Date();
@@ -178,58 +230,38 @@ export default function DashboardPage() {
     return out;
   }, []);
 
+  // Only things with a real day: today's best match to apply to, and follow-ups on the day they fall due
+  // (7 days after applying or after the last follow-up, at most 2: the same rule as backend followup.py).
+  // Interviews have no saved date, so they aren't placed on a day (the Interviews card shows them).
   const timelineEvents = useMemo(() => {
-    const items: { label: string; dayLabel: string; leftPct: number; widthPct: number; topPx: number; bg: string; color: string; href: string }[] = [];
+    const DAY = 86_400_000;
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const evs: { label: string; idx: number; bg: string; color: string; href: string }[] = [];
     if (bestMatch) {
-      items.push({
-        label: `Apply · ${bestMatch.company}`,
-        dayLabel: weekDays[0]?.label ?? "Today",
-        leftPct: 1.5,
-        widthPct: 26,
-        topPx: 40,
-        bg: "var(--mint)",
-        color: "var(--foreground)",
-        href: `/jobs/${bestMatch.id}`,
-      });
+      evs.push({ label: `Apply · ${bestMatch.company}`, idx: 0, bg: "var(--mint)", color: "var(--foreground)", href: `/jobs/${bestMatch.id}` });
     }
-    if (followUps.length > 0) {
-      items.push({
-        label: `Follow up · ${followUps[0].job.company}`,
-        dayLabel: weekDays[2]?.label ?? "In 2d",
-        leftPct: 29.5,
-        widthPct: 26,
-        topPx: 92,
-        bg: "#fdf1d6",
-        color: "#7a4e00",
-        href: "/tracker",
-      });
+    for (const j of allJobs) {
+      if (j.status !== "applied" || !j.applied_at || j.replied_at || (j.followup_count ?? 0) >= 2) continue;
+      const base = Date.parse(j.followup_at || j.applied_at);
+      if (Number.isNaN(base)) continue;
+      const idx = Math.max(0, Math.floor((base + 7 * DAY - start.getTime()) / DAY)); // overdue = today
+      if (idx > 6) continue;
+      evs.push({ label: `Follow up · ${j.company}`, idx, bg: "#fdf1d6", color: "#7a4e00", href: "/tracker#follow-ups" });
     }
-    if (savedJobs.length > 0) {
-      items.push({
-        label: `Referrals · ${savedJobs[0].company}`,
-        dayLabel: weekDays[3]?.label ?? "Midweek",
-        leftPct: 44,
-        widthPct: 27,
-        topPx: 144,
-        bg: "var(--mint)",
-        color: "var(--foreground)",
-        href: `/jobs/${savedJobs[0].id}`,
-      });
-    }
-    if (nextInterviewJob) {
-      items.push({
-        label: `Interview · ${nextInterviewJob.company}`,
-        dayLabel: weekDays[5]?.label ?? "Upcoming",
-        leftPct: 72,
-        widthPct: 27,
-        topPx: 196,
-        bg: "#12372a",
-        color: "#ffffff",
-        href: `/jobs/${nextInterviewJob.id}`,
-      });
-    }
-    return items;
-  }, [bestMatch, followUps, savedJobs, nextInterviewJob, weekDays]);
+    evs.sort((a, b) => a.idx - b.idx);
+    const col = 100 / 7;
+    return evs.slice(0, 4).map((e, i) => {
+      const leftPct = e.idx * col + 0.5;
+      return {
+        ...e,
+        dayLabel: e.idx === 0 ? "Today" : (weekDays[e.idx]?.label ?? ""),
+        leftPct,
+        widthPct: Math.min(col * 2 - 1, 99.5 - leftPct),
+        topPx: 40 + i * 52,
+      };
+    });
+  }, [bestMatch, allJobs, weekDays]);
 
   // Skills in demand (prefer live marketScore demand, fallback to top_missing_skills + user skills)
   const demandRows = useMemo(() => {
@@ -240,18 +272,8 @@ export default function DashboardPage() {
         have: d.have,
       }));
     }
-    const haveSkills = (config?.search.skills ?? []).slice(0, 3).map((s, i) => ({
-      skill: s,
-      pct: Math.max(30, 80 - i * 16),
-      have: true,
-    }));
-    const missing = (stats?.top_missing_skills ?? []).slice(0, 2).map((m, i) => ({
-      skill: m.skill,
-      pct: Math.max(15, 32 - i * 9),
-      have: false,
-    }));
-    return [...haveSkills, ...missing].slice(0, 5);
-  }, [market, config, stats]);
+    return []; // no market data yet: say so (below) rather than show made-up percentages
+  }, [market]);
 
   const missingSkillNames = useMemo(
     () => demandRows.filter((d) => !d.have).map((d) => d.skill),
@@ -309,8 +331,17 @@ export default function DashboardPage() {
       : 7;
   const appsLeft = coinsBalance !== null ? Math.floor(coinsBalance / perAppCost) : 0;
 
-  const healthScore = market?.total ?? (stats?.resume_found ? 75 : 0);
-  const healthLabel = healthScore >= 80 ? "Strong" : healthScore >= 60 ? "Good" : healthScore > 0 ? "Needs work" : "Add resume";
+  const healthScore = market?.total ?? null; // only a real market score, never a placeholder
+  const healthLabel =
+    healthScore === null
+      ? stats?.resume_found
+        ? "Not scored yet"
+        : "Add resume"
+      : healthScore >= 80
+        ? "Strong"
+        : healthScore >= 60
+          ? "Good"
+          : "Needs work";
   const healthTip = market?.actions?.[0]?.title || (stats?.resume_found ? "Tailor bullets with metrics to boost match scores." : "Upload your resume to unlock your market score.");
 
   async function saveGoal() {
@@ -369,6 +400,26 @@ export default function DashboardPage() {
           </div>
         </div>
 
+        {/* Phone quick actions: right under the header, where the thumb starts */}
+        <div className="mt-3.5 flex gap-2.5 sm:hidden">
+          <button
+            type="button"
+            onClick={handleFindJobsNow}
+            disabled={startingRun}
+            className="btn-press focus-ring flex-1 rounded-[12px] px-3.5 py-2.5 text-[14px] font-bold"
+          >
+            {startingRun ? "Searching…" : "Find jobs now"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAddingJob(true)}
+            className="btn-press btn-press-fill focus-ring flex-1 rounded-[12px] px-3.5 py-2.5 text-[14px] font-bold"
+          >
+            <Plus className="mr-1 inline h-4 w-4" aria-hidden="true" />
+            Add a job
+          </button>
+        </div>
+
         <div className="mt-4">
           <ErrorBox message={error} />
         </div>
@@ -399,6 +450,32 @@ export default function DashboardPage() {
                   />
                 </SafeSection>
               </div>
+            )}
+
+            {todayActions.length > 0 && (
+              <section aria-labelledby="today-actions" className="mt-5 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:rounded-[22px] sm:p-5">
+                <h2 id="today-actions" className="text-[15px] font-semibold sm:text-[17px]">
+                  Do these today
+                </h2>
+                <ol className="mt-2.5 divide-y divide-[var(--line)]">
+                  {todayActions.map((a, i) => (
+                    <li key={a.key}>
+                      <Link href={a.href} className="focus-ring group flex items-center gap-3 rounded-[10px] py-2.5">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--mint)] text-[12px] font-bold text-[var(--foreground)] tabular-nums">
+                          {i + 1}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[14px] font-semibold group-hover:underline">{a.title}</span>
+                          <span className="block truncate text-[12.5px] text-[var(--muted)]">{a.detail}</span>
+                        </span>
+                        <span aria-hidden="true" className="shrink-0 text-[var(--muted)] group-hover:text-[var(--foreground)]">
+                          →
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ol>
+              </section>
             )}
 
             {/* 12-Col Soft Finance Bento Grid */}
@@ -475,7 +552,17 @@ export default function DashboardPage() {
                   <div className="py-6">
                     <p className="text-[38px] leading-none font-light tracking-[-0.04em] text-[var(--muted)]">—</p>
                     <p className="mt-3 text-[15px] text-[var(--muted)]">
-                      No jobs waiting yet. Press Find jobs now or add a job link directly.
+                      {unscoredCount > 0 ? (
+                        <>
+                          No scored match yet.{" "}
+                          <Link href="/jobs" className="font-semibold text-[var(--foreground)] underline-offset-2 hover:underline">
+                            {unscoredCount} {unscoredCount === 1 ? "job is" : "jobs are"} waiting to be scored
+                          </Link>
+                          .
+                        </>
+                      ) : (
+                        "No jobs waiting yet. Press Find jobs now or add a job link directly."
+                      )}
                     </p>
                     <div className="mt-4 flex flex-wrap gap-2">
                       <button
@@ -659,32 +746,16 @@ export default function DashboardPage() {
                   {replyRate}
                   <span className="text-[18px] text-[var(--muted)] sm:text-[22px]">%</span>
                 </p>
-                <svg
-                  width="100%"
-                  height="26"
-                  viewBox="0 0 160 26"
-                  preserveAspectRatio="none"
-                  aria-hidden="true"
-                  className="mt-2"
-                >
-                  <polyline
-                    points={
-                      replyRate > 0
-                        ? "0,22 25,21 50,18 75,18 100,12 125,11 160,4"
-                        : "0,22 40,22 80,22 120,22 160,22"
-                    }
-                    fill="none"
-                    stroke="#3fa66b"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
+                <p className="mt-2.5 text-[12px] text-[var(--muted)] sm:text-[13px]">
+                  {funnel && funnel.totals.applied > 0
+                    ? `${funnel.totals.replied} of ${funnel.totals.applied} replied · last 30 days`
+                    : "No applications in the last 30 days"}
+                </p>
               </Link>
 
               {/* 6. KPI Dark Card: Next interview / Follow-ups (s3 dark) */}
               <Link
-                href={nextInterviewJob ? `/jobs/${nextInterviewJob.id}` : "/tracker"}
+                href={nextInterviewJob ? `/jobs/${nextInterviewJob.id}` : followUps.length > 0 ? "/tracker#follow-ups" : "/tracker"}
                 className="focus-ring col-span-1 rounded-[20px] bg-[#12372a] p-4 text-white transition hover:bg-[#174434] dark:bg-[#245744] dark:hover:bg-[#2b6650] sm:col-span-3 sm:rounded-[22px] sm:p-5"
               >
                 <span className="text-[12.5px] text-[#a9c7b8] sm:text-[13px]">
@@ -704,7 +775,7 @@ export default function DashboardPage() {
                     <>
                       {followUps[0].job.company}
                       <br />
-                      Draft ready to send
+                      {followUps[0].mail ? "Send in the same Gmail thread →" : "Review & send →"}
                     </>
                   ) : (
                     <>
@@ -891,25 +962,6 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* Phone quick actions footer */}
-            <div className="mt-4 flex gap-2.5 sm:hidden">
-              <button
-                type="button"
-                onClick={handleFindJobsNow}
-                disabled={startingRun}
-                className="btn-press focus-ring flex-1 rounded-[12px] px-3.5 py-2.5 text-[14px] font-bold"
-              >
-                {startingRun ? "Searching…" : "Find jobs now"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setAddingJob(true)}
-                className="btn-press btn-press-fill focus-ring flex-1 rounded-[12px] px-3.5 py-2.5 text-[14px] font-bold"
-              >
-                <Plus className="mr-1 inline h-4 w-4" aria-hidden="true" />
-                Add a job
-              </button>
-            </div>
           </>
         )}
       </div>
@@ -951,7 +1003,13 @@ export default function DashboardPage() {
             <div className="flex items-center gap-2.5 pt-2.5">
               <Clock className="h-4 w-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />
               <span className="truncate">
-                {config?.schedule?.daily_run ? "Next search tomorrow, 7:00 AM" : "Daily search off"}
+                {stats?.daily_search
+                  ? stats.daily_search.on
+                    ? `Daily search at ${new Date(2000, 0, 1, stats.daily_search.hour_ist).toLocaleTimeString("en-IN", { hour: "numeric", hour12: true })} (India time)`
+                    : "Daily search off"
+                  : config?.schedule?.daily_run
+                    ? "Daily search on"
+                    : "Daily search off"}
               </span>
             </div>
           </div>
@@ -1013,8 +1071,11 @@ export default function DashboardPage() {
             </Link>
           </div>
           <p className="mt-2">
-            <span className="text-[34px] font-light tracking-[-0.03em] tabular-nums">{healthScore}</span>
-            <span className="text-[13px] text-[var(--muted)]"> / 100 · {healthLabel}</span>
+            <span className="text-[34px] font-light tracking-[-0.03em] tabular-nums">{healthScore ?? "—"}</span>
+            <span className="text-[13px] text-[var(--muted)]">
+              {healthScore !== null ? " / 100 · " : " "}
+              {healthLabel}
+            </span>
           </p>
           <p className="mt-1.5 text-[13px] text-[var(--muted)]">{healthTip}</p>
         </div>

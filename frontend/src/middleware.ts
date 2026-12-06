@@ -5,6 +5,7 @@ const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];
 // Work either way: the landing page (`/`) and email/legal links work whether logged in or not.
 const OPEN_PAGES = [
   "/welcome",
+  "/talent",
   "/features",
   "/ai-resume-job-matching",
   "/ai-resume-tailoring",

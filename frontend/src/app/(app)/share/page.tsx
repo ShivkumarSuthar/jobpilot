@@ -4,6 +4,9 @@ import { ArrowUpRight, ChevronDown, Copy, Lightbulb, Megaphone, Sparkles } from 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { PromptBlock } from "@/components/InterviewPrep";
+import { PortalFreshnessCard } from "@/components/PortalFreshness";
+import { ProofPostCard } from "@/components/ProofPost";
+import { TalentPageEditor } from "@/components/TalentPageEditor";
 import { LiveProgress } from "@/components/LiveProgress";
 import { useToast } from "@/components/Toast";
 import { Button, buttonClass, Card, ErrorBox, PageHeader, SectionTitle, Skeleton } from "@/components/ui";
@@ -157,6 +160,12 @@ export default function SharePage() {
         title="Get found"
         subtitle="Tell the right people you're looking. Pick where it goes, who should see it and why: we write it from your resume."
       />
+
+      <PortalFreshnessCard />
+
+      <TalentPageEditor />
+
+      <ProofPostCard />
 
       <Card>
         <div className="space-y-5">

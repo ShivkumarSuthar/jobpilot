@@ -16,7 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AddJob } from "@/components/AddJob";
 import { JobCard, JobList } from "@/components/JobCard";
 import { JobDrawer } from "@/components/JobDrawer";
@@ -36,6 +36,7 @@ type SortBy = "match" | "newest" | "oldest" | "score" | "company";
 
 const PAGE = 25;
 const VIEW_KEY = "applyalter:jobs-view";
+const FILTERS_KEY = "applyalter:jobs-filters"; // the user's filters stay as they left them
 
 const TAB_LABEL: Record<Filter, string> = {
   all: "All",
@@ -81,6 +82,7 @@ export default function JobsPage() {
   const [minScore, setMinScore] = useState(0);
   const [query, setQuery] = useState("");
   const [hideScam, setHideScam] = useState(true);
+  const [onlyDirect, setOnlyDirect] = useState(false); // hide recruitment agencies / consultancies
   const [onlyRemote, setOnlyRemote] = useState(false);
   const [onlyFresh, setOnlyFresh] = useState(false);
   const [onlyToday, setOnlyToday] = useState(false);
@@ -113,12 +115,51 @@ export default function JobsPage() {
     }
   }
 
-  useEffect(() => setShown(PAGE), [filter, minScore, query, hideScam, onlyRemote, onlyFresh, onlyToday, sortBy]);
+  useEffect(() => setShown(PAGE), [filter, minScore, query, hideScam, onlyDirect, onlyRemote, onlyFresh, onlyToday, sortBy]);
+
+  // Remember filters between visits. Saving is declared first and waits for the restore, so the
+  // defaults of the first render never overwrite what was stored.
+  const restored = useRef(false);
   useEffect(() => {
+    if (!restored.current) return;
+    try {
+      localStorage.setItem(FILTERS_KEY, JSON.stringify({ filter, minScore, hideScam, onlyDirect, onlyRemote, onlyFresh, sortBy }));
+    } catch {
+      /* no storage */
+    }
+  }, [filter, minScore, hideScam, onlyDirect, onlyRemote, onlyFresh, sortBy]);
+  useEffect(() => {
+    try {
+      const f = JSON.parse(localStorage.getItem(FILTERS_KEY) || "{}");
+      if (typeof f.filter === "string" && f.filter in TAB_LABEL) setFilter(f.filter as Filter);
+      if (typeof f.minScore === "number") setMinScore(f.minScore);
+      if (typeof f.hideScam === "boolean") setHideScam(f.hideScam);
+      if (typeof f.onlyDirect === "boolean") setOnlyDirect(f.onlyDirect);
+      if (typeof f.onlyRemote === "boolean") setOnlyRemote(f.onlyRemote);
+      if (typeof f.onlyFresh === "boolean") setOnlyFresh(f.onlyFresh);
+      if (SORT_OPTIONS.some(([v]) => v === f.sortBy)) setSortBy(f.sortBy as SortBy);
+    } catch {
+      /* no storage or bad JSON: keep defaults */
+    }
+    restored.current = true;
     const q = new URLSearchParams(window.location.search);
     if (q.get("add")) setAdding(true);
     if (q.get("today")) setOnlyToday(true);
   }, []);
+
+  const activeFilters =
+    Number(filter !== "all") + Number(minScore > 0) + Number(!hideScam) + Number(onlyDirect) +
+    Number(onlyRemote) + Number(onlyFresh) + Number(onlyToday);
+  function clearAll() {
+    setFilter("all");
+    setMinScore(0);
+    setHideScam(true);
+    setOnlyDirect(false);
+    setOnlyRemote(false);
+    setOnlyFresh(false);
+    setOnlyToday(false);
+    setQuery("");
+  }
 
   const loadJobs = useCallback(() => {
     api
@@ -142,6 +183,7 @@ export default function JobsPage() {
   const todayCount = useMemo(() => (all ?? []).filter((j) => isNewToday(j) && j.trust?.level !== "scam").length, [all]);
   const highMatchCount = useMemo(() => (all ?? []).filter((j) => (j.score ?? 0) >= 80 && j.trust?.level !== "scam").length, [all]);
   const scamCount = useMemo(() => (all ?? []).filter((j) => j.trust?.level === "scam").length, [all]);
+  const agencyCount = useMemo(() => (all ?? []).filter((j) => j.trust?.agency).length, [all]);
   const hiddenCount = useMemo(
     () => (all ?? []).filter((j) => j.trust?.level === "scam" || j.status === "skipped").length,
     [all],
@@ -154,10 +196,11 @@ export default function JobsPage() {
         (filter === "all" || j.status === filter) &&
         (minScore === 0 || (j.score ?? 0) >= minScore) &&
         (!hideScam || j.trust?.level !== "scam") &&
+        (!onlyDirect || !j.trust?.agency) &&
         (!onlyRemote || /remote/i.test(`${j.location} ${j.title}`)) &&
         (!onlyFresh || isFresh(j)) &&
         (!onlyToday || isNewToday(j)) &&
-        (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)),
+        (!q || `${j.title} ${j.company} ${j.location} ${j.skill_matches.join(" ")}`.toLowerCase().includes(q)),
     );
     return [...list].sort((a, b) => {
       if (sortBy === "newest" || sortBy === "oldest") {
@@ -170,12 +213,12 @@ export default function JobsPage() {
       if (sortBy === "company") return a.company.localeCompare(b.company);
       if (sortBy === "score") return (b.score ?? -1) - (a.score ?? -1);
       return (
+        (b.score ?? -1) - (a.score ?? -1) ||
         Number(isNewToday(b)) - Number(isNewToday(a)) ||
-        b.skill_matches.length - a.skill_matches.length ||
-        (b.score ?? -1) - (a.score ?? -1)
+        b.skill_matches.length - a.skill_matches.length
       );
     });
-  }, [all, filter, minScore, query, hideScam, onlyRemote, onlyFresh, onlyToday, sortBy]);
+  }, [all, filter, minScore, query, hideScam, onlyDirect, onlyRemote, onlyFresh, onlyToday, sortBy]);
 
   const previewIdx = useMemo(() => (previewId === null ? -1 : visible.findIndex((j) => j.id === previewId)), [previewId, visible]);
 
@@ -229,7 +272,7 @@ export default function JobsPage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search title, company, skill"
-              aria-label="Search title, company or location"
+              aria-label="Search title, company, location or skill"
               className="focus-ring w-full rounded-[12px] bg-[#eef2ef] py-2.5 pr-8 pl-9 text-[14px] text-[var(--ink)] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
             />
             {query && (
@@ -273,16 +316,16 @@ export default function JobsPage() {
       {adding && <AddJob onClose={() => setAdding(false)} />}
 
       {/* 4 Bento KPI Tiles */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-12 sm:gap-[14px]">
+      <div className="grid grid-cols-4 gap-2 sm:grid-cols-12 sm:gap-[14px]">
         <button
           type="button"
           onClick={() => setOnlyToday((v) => !v)}
-          className={`focus-ring col-span-1 rounded-[20px] border bg-[var(--surface)] px-4 py-3.5 text-left transition sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5 ${
+          className={`focus-ring col-span-1 rounded-[16px] border bg-[var(--surface)] px-2.5 py-2.5 text-left transition sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5 ${
             onlyToday ? "border-[var(--green)]" : "border-[var(--line)] hover:border-[var(--border-strong)]"
           }`}
         >
-          <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">New today</span>
-          <p className="mt-1.5 text-[30px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
+          <span className="block text-[11px] leading-tight text-[var(--muted)] sm:text-[13px]">New today</span>
+          <p className="mt-1 text-[22px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
             {all === null ? "—" : todayCount}
           </p>
         </button>
@@ -290,12 +333,12 @@ export default function JobsPage() {
         <button
           type="button"
           onClick={() => setMinScore((v) => (v === 80 ? 0 : 80))}
-          className={`focus-ring col-span-1 rounded-[20px] border bg-[var(--surface)] px-4 py-3.5 text-left transition sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5 ${
+          className={`focus-ring col-span-1 rounded-[16px] border bg-[var(--surface)] px-2.5 py-2.5 text-left transition sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5 ${
             minScore === 80 ? "border-[var(--green)]" : "border-[var(--line)] hover:border-[var(--border-strong)]"
           }`}
         >
-          <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">80+ match</span>
-          <p className="mt-1.5 text-[30px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
+          <span className="block text-[11px] leading-tight text-[var(--muted)] sm:text-[13px]">80+ match</span>
+          <p className="mt-1 text-[22px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
             {all === null ? "—" : highMatchCount}
           </p>
         </button>
@@ -303,12 +346,12 @@ export default function JobsPage() {
         <button
           type="button"
           onClick={() => setFilter((f) => (f === "shortlisted" ? "all" : "shortlisted"))}
-          className={`focus-ring col-span-1 rounded-[20px] border bg-[var(--surface)] px-4 py-3.5 text-left transition sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5 ${
+          className={`focus-ring col-span-1 rounded-[16px] border bg-[var(--surface)] px-2.5 py-2.5 text-left transition sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5 ${
             filter === "shortlisted" ? "border-[var(--green)]" : "border-[var(--line)] hover:border-[var(--border-strong)]"
           }`}
         >
-          <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">Saved</span>
-          <p className="mt-1.5 text-[30px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
+          <span className="block text-[11px] leading-tight text-[var(--muted)] sm:text-[13px]">Saved</span>
+          <p className="mt-1 text-[22px] leading-none font-light tracking-[-0.04em] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
             {all === null ? "—" : counts.shortlisted ?? 0}
           </p>
         </button>
@@ -316,10 +359,12 @@ export default function JobsPage() {
         <button
           type="button"
           onClick={() => setHideScam((v) => !v)}
-          className="focus-ring col-span-1 rounded-[20px] bg-[var(--mint)] px-4 py-3.5 text-left transition hover:opacity-95 sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5"
+          className="focus-ring col-span-1 rounded-[16px] bg-[var(--mint)] px-2.5 py-2.5 text-left transition hover:opacity-95 sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5"
         >
-          <span className="text-[12.5px] text-[#2f5a47] sm:text-[13px] dark:text-[#a9c7b8]">Hidden for you</span>
-          <p className="mt-1.5 text-[30px] leading-none font-light tracking-[-0.04em] text-[var(--foreground)] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
+          <span className="block text-[11px] leading-tight text-[#2f5a47] sm:text-[13px] dark:text-[#a9c7b8]">
+            Hidden<span className="hidden sm:inline"> for you</span>
+          </span>
+          <p className="mt-1 text-[22px] leading-none font-light tracking-[-0.04em] text-[var(--foreground)] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
             {all === null ? "—" : hiddenCount}
           </p>
           <p className="mt-2 hidden text-[13px] text-[#2f5a47] lg:block dark:text-[#a9c7b8]">
@@ -353,6 +398,11 @@ export default function JobsPage() {
           <FilterChip active={filter === "applied"} onClick={() => setFilter((f) => (f === "applied" ? "all" : "applied"))}>
             Applied {counts.applied ? `(${counts.applied})` : ""}
           </FilterChip>
+          {(agencyCount > 0 || onlyDirect) && (
+            <FilterChip active={onlyDirect} onClick={() => setOnlyDirect((v) => !v)}>
+              Direct companies only
+            </FilterChip>
+          )}
 
           <button
             type="button"
@@ -360,8 +410,18 @@ export default function JobsPage() {
             aria-expanded={filtersOpen}
             className="focus-ring inline-flex items-center gap-1 rounded-full border-[1.5px] border-dashed border-[var(--line)] bg-[var(--surface)] px-3 py-[7px] text-[13px] font-semibold whitespace-nowrap text-[var(--muted)] hover:text-[var(--foreground)]"
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />+ Filter
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            {activeFilters > 0 ? `Filters · ${activeFilters}` : "+ Filter"}
           </button>
+          {(activeFilters > 0 || query) && (
+            <button
+              type="button"
+              onClick={clearAll}
+              className="focus-ring rounded-full px-2 py-[7px] text-[13px] font-semibold whitespace-nowrap text-[var(--muted)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
+            >
+              Clear all
+            </button>
+          )}
 
           <div className="ml-auto hidden items-center gap-2 sm:flex">
             <Select
@@ -509,7 +569,7 @@ export default function JobsPage() {
                 ? findJobs.running
                   ? "New jobs for your roles will show here in a minute or two."
                   : "Search job boards for your roles (free), or add a job link directly."
-                : "Try clearing a filter or lowering the minimum score."}
+                : "Try Clear all, or lower the minimum score."}
             </EmptyState>
           </div>
         ) : viewMode === "cards" ? (
@@ -620,9 +680,20 @@ export default function JobsPage() {
                         {postedShort(j)}
                       </td>
                       <td className="order-2 justify-self-end self-center sm:order-none sm:justify-self-auto sm:px-3 sm:py-3.5">
-                        <span className="text-[22px] leading-none font-light tracking-[-0.03em] text-[var(--gdark)] tabular-nums">
-                          {j.score ?? "—"}
-                        </span>
+                        {j.score !== null ? (
+                          <span className="text-[22px] leading-none font-light tracking-[-0.03em] text-[var(--gdark)] tabular-nums">
+                            {j.score}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewId(j.id)}
+                            title="Not scored yet: open the job to get an AI match score"
+                            className="focus-ring rounded-full border border-dashed border-[var(--line)] px-2 py-0.5 text-[11.5px] font-semibold whitespace-nowrap text-[var(--muted)] hover:border-[var(--foreground)] hover:text-[var(--foreground)]"
+                          >
+                            Open to score
+                          </button>
+                        )}
                       </td>
                       <td className="order-4 justify-self-end sm:order-none sm:justify-self-auto sm:px-3 sm:py-3.5">
                         <span

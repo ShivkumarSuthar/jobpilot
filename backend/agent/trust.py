@@ -22,10 +22,10 @@ from datetime import datetime, timezone
 
 # Jobs from these come straight from the employer's own applicant-tracking system:
 # only the company itself can publish there.
-COMPANY_BOARDS = {"greenhouse", "lever", "ashby", "recruitee"}
+COMPANY_BOARDS = {"greenhouse", "lever", "ashby", "recruitee", "smartrecruiters", "workable"}
 
 # These APIs return only a snippet of the description, so "very little detail" says nothing about the post.
-SNIPPET_SOURCES = {"adzuna", "jooble"}
+SNIPPET_SOURCES = {"adzuna", "jooble", "dataforseo"}
 
 LEVELS = ("scam", "ghost", "caution", "unverified", "verified")  # worst first
 
@@ -70,6 +70,42 @@ GHOST_PATTERNS: list[tuple[re.Pattern, str]] = [
 ]
 UNKNOWN_COMPANY = {"", "confidential", "unknown", "n/a", "na", "company", "hiring company", "private", "undisclosed"}
 
+# ------------------------------------------------------------------ recruitment agencies / consultancies
+# A job posted by a middleman (staffing firm, placement consultancy) for an unnamed client. Not a scam sign by
+# itself, but users often want only the hiring company's own posts ("Direct companies only" filter).
+# Deliberately strict: "Consulting" alone is NOT an agency (TCS, Deloitte, Accenture hire directly).
+AGENCY_NAME = re.compile(
+    r"\b(staffing|manpower|placements?|recruitment|recruiters|recruiting\s+(services|solutions)|"
+    r"hr\s+(services|solutions|consultants?|consultancy)|executive\s+search|search\s+partners|talent\s+solutions|"
+    r"workforce\s+solutions|job\s+consultants?|placement\s+consultants?|employment\s+(agency|services))\b", _I)
+KNOWN_AGENCIES = {
+    "teamlease", "randstad", "adecco", "manpowergroup", "quess", "quess corp", "kelly services", "michael page",
+    "hays", "abc consultants", "ciel hr", "xpheno", "careernet", "antal", "robert half", "allegis", "teksystems",
+    "aerotek", "collabera", "ma foi", "kforce", "insight global", "spectraforce", "artech", "diverse lynx",
+    "mount talent", "taggd", "kelly", "people prime worldwide", "peopleprime", "talent500", "nlb services",
+    "careerxperts", "hirepro", "mafoi", "gi group", "staffing 360", "phaidon international", "harvey nash",
+}
+AGENCY_TEXT = re.compile(
+    r"\b(hiring|recruiting|looking)\s+(for|on\s+behalf\s+of)\s+(one\s+of\s+)?(our|a|an)\s+(esteemed\s+|reputed\s+|"
+    r"leading\s+|valued\s+|prestigious\s+|top\s+|well[\s-]known\s+)*(clients?|mnc)\b|"
+    r"\bon\s+behalf\s+of\s+(our|a|an)\s+(\w+\s+){0,2}clients?\b|"
+    r"\bour\s+client\s+(is|,)\s|"
+    r"\b(payroll\s+of\s+(our|a)\s+(\w+\s+)?(partner|vendor|agency))|\bthird[\s-]party\s+payroll\b|"
+    r"\bwe\s+are\s+an?\s+(\w+\s+){0,2}(recruitment|staffing|placement|manpower)\s+(firm|agency|company|consultancy)\b",
+    _I)
+
+
+def agency_reason(company: str | None, description: str | None) -> str | None:
+    """Why this looks like a recruitment agency's post, or None."""
+    c = norm(company)
+    if c in KNOWN_AGENCIES or any(c.startswith(a + " ") for a in KNOWN_AGENCIES):
+        return "Posted by a recruitment / staffing agency"
+    if AGENCY_NAME.search(company or ""):
+        return "Posted by a recruitment / staffing agency"
+    if AGENCY_TEXT.search(description or ""):
+        return "Posted by an agency hiring for a client (the employer isn't named)"
+    return None
+
 
 def norm(s: str | None) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
@@ -106,6 +142,15 @@ def text_flags(title: str | None, company: str | None, description: str | None) 
     out["ghost"] = list(dict.fromkeys(why for pat, why in GHOST_PATTERNS
                                       if pat.search(text) and not (recruiting_role and "talent pool" in why)))
     return out
+
+
+# Sources that give only the listing (title, company, place), no job description.
+TITLE_ONLY_SOURCES = {"dataforseo"}
+
+
+def too_little_to_score(row) -> bool:
+    """An AI match score needs the job's description; from a title alone it would be a guess."""
+    return row["source"] in TITLE_ONLY_SOURCES and len((row["description"] or "").strip()) < 300
 
 
 def is_scam_text(row) -> bool:
@@ -211,7 +256,10 @@ def assess(job: dict, ctx: dict | None = None, reports: dict[str, int] | None = 
     if n_closed:
         add("caution", f"Reported as closed by {_users(n_closed)}")
 
-    if source in COMPANY_BOARDS:
+    agency = agency_reason(company, job.get("description"))
+    if agency:
+        add("info", agency)
+    elif source in COMPANY_BOARDS:
         add("ok", "Posted on the company's own hiring system (only the company can post there)")
 
     kinds = {r["kind"] for r in reasons}
@@ -221,7 +269,7 @@ def assess(job: dict, ctx: dict | None = None, reports: dict[str, int] | None = 
         level = "ghost"
     elif "caution" in kinds:
         level = "caution"
-    elif source in COMPANY_BOARDS:
+    elif source in COMPANY_BOARDS and not agency:
         level = "verified"
     else:
         level = "unverified"
@@ -230,7 +278,7 @@ def assess(job: dict, ctx: dict | None = None, reports: dict[str, int] | None = 
     # Show the problems first.
     order = {"scam": 0, "ghost": 1, "caution": 2, "ok": 3, "info": 4}
     reasons.sort(key=lambda r: order[r["kind"]])
-    return {"level": level, "reasons": reasons, "my_report": my_report}
+    return {"level": level, "reasons": reasons, "my_report": my_report, "agency": bool(agency)}
 
 
 def _users(n: int) -> str:

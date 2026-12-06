@@ -1,6 +1,18 @@
 "use client";
 
-import { ArrowUpRight, Building2, Copy, Mail, PenLine, Search, UserSearch, Users } from "lucide-react";
+import {
+  ArrowUpRight,
+  BadgeCheck,
+  Building2,
+  Copy,
+  Mail,
+  MailSearch,
+  PenLine,
+  Search,
+  Send,
+  UserSearch,
+  Users,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { confirmCoinAction } from "@/lib/coinConfirm";
@@ -15,7 +27,9 @@ import { WarmContacts } from "./WarmContacts";
    1. emails written in the job post,
    2. a list of recruiters / hiring managers (from Google results via the backend; LinkedIn is never scraped),
    3. an AI connection note (max 300 characters, LinkedIn's limit) for a person or for "a recruiter",
-   4. LinkedIn search links the user opens with their own login. */
+   4. LinkedIn search links the user opens with their own login.
+   Verified work emails (backend contact_email.py): shown only when a mailbox check proved them valid at this
+   company. No verified email = no email shown; the LinkedIn note is the way in. Nothing is ever guessed. */
 
 const LI = "https://www.linkedin.com/search/results";
 const NOTE_LIMIT = 300;
@@ -53,7 +67,7 @@ const Label = ({ children }: { children: React.ReactNode }) => (
   <p className="mb-2 text-xs font-medium text-muted uppercase">{children}</p>
 );
 
-export function RecruiterCard({ job }: { job: Job }) {
+export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (email: string, name: string) => void }) {
   const toast = useToast();
   const name = company(job);
   const q = `"${name}"`;
@@ -66,6 +80,7 @@ export function RecruiterCard({ job }: { job: Job }) {
   const [noteFor, setNoteFor] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [writingFor, setWritingFor] = useState<string | null>(null);
+  const [lookingUp, setLookingUp] = useState<string | null>(null); // profile url whose email is being looked up
 
   useEffect(() => {
     api.people(job.id).then(setData).catch(() => setData(null));
@@ -117,6 +132,72 @@ export function RecruiterCard({ job }: { job: Job }) {
       { label: "LinkedIn note", doneMessage: `Your LinkedIn note for ${name} is ready`, href: `/jobs/${job.id}` },
     );
   }
+
+  async function findEmail(p: Person) {
+    const ok = await confirmCoinAction({
+      kinds: ["email_find"],
+      action: `verified email for ${p.name}`,
+      summary: "Coins are taken only if a verified email is found.",
+    });
+    if (!ok) return;
+    setLookingUp(p.url);
+    try {
+      const r = await api.findPersonEmail(job.id, p.url);
+      const mark = (xs: Person[]) => xs.map((x) => (x.url === p.url ? { ...x, email: r.email, email_status: r.status } : x));
+      setData((d) =>
+        d?.result ? { ...d, result: { ...d.result, recruiters: mark(d.result.recruiters), managers: mark(d.result.managers) } } : d,
+      );
+      if (r.status === "valid") toast(`Verified email found for ${p.name}`, "success");
+      else toast(`No verified email for ${p.name}. No coins used. Send a LinkedIn note instead.`);
+    } catch (e) {
+      const err = e as { message?: string; status?: number };
+      if (err.status !== 402) toast(err.message || "Couldn't look up the email. Please try again.", "error");
+    } finally {
+      setLookingUp(null);
+    }
+  }
+
+  const emailRow = (p: Person) => {
+    if (p.email_status === "valid" && p.email) {
+      const email = p.email;
+      return (
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+          <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success">
+            <BadgeCheck className="h-3.5 w-3.5" /> Verified
+          </span>
+          <span className="min-w-0 truncate text-xs font-medium">{email}</span>
+          <button
+            onClick={() => copy(email, "Email")}
+            className="focus-ring rounded-md p-1 text-muted hover:text-foreground"
+            aria-label={`Copy ${email}`}
+          >
+            <Copy className="h-3.5 w-3.5" />
+          </button>
+          {onUseEmail && (
+            <Button size="sm" variant="soft" className="ml-auto" onClick={() => onUseEmail(email, p.name)}>
+              <Send className="h-3.5 w-3.5" /> Use in Mail
+            </Button>
+          )}
+        </div>
+      );
+    }
+    if (p.email_status === "none")
+      return <p className="mt-1 text-[11px] text-muted">No verified email. Reach them on LinkedIn with a note.</p>;
+    if (!data?.email_finder) return null;
+    return (
+      <Button
+        size="sm"
+        variant="ghost"
+        className="mt-1 -ml-2"
+        loading={lookingUp === p.url}
+        disabled={!!lookingUp}
+        onClick={() => findEmail(p)}
+        title="Looks for a verified work email. Coins only if one is found."
+      >
+        {lookingUp !== p.url && <MailSearch className="h-3.5 w-3.5" />} Find verified email
+      </Button>
+    );
+  };
 
   const copy = (text: string, what: string) =>
     navigator.clipboard.writeText(text).then(() => toast(`${what} copied`, "success"));
@@ -245,6 +326,7 @@ export function RecruiterCard({ job }: { job: Job }) {
                           {p.name} <ArrowUpRight className="h-3.5 w-3.5" />
                         </a>
                         {p.headline && <p className="text-xs leading-snug text-muted">{p.headline}</p>}
+                        {emailRow(p)}
                       </div>
                       <Button
                         size="sm"
@@ -264,7 +346,8 @@ export function RecruiterCard({ job }: { job: Job }) {
             )}
             <p className="mt-2 text-[11px] leading-relaxed text-muted">
               From Google search results, saved {new Date(result.fetched_at).toLocaleDateString()}. People change jobs:
-              check the profile before messaging.
+              check the profile before messaging. Emails marked Verified passed a mailbox check at this company; we
+              never guess an address.
             </p>
           </>
         )}

@@ -20,6 +20,8 @@ const DEFAULT_COIN_COSTS: Record<CoinKind, number> = {
   interview_prep: 3,
   people: 3,
   warm: 3,
+  email_find: 1,
+  profile_rewrite: 1,
   mock_interview: 8,
 };
 

@@ -39,7 +39,7 @@ const fmtWhen = (iso: string) =>
 
 /** Order the actions for the price list: cheapest first, then by name. */
 const ORDER: CoinKind[] = ["score", "email", "linkedin_note", "social_post", "form_answer", "cover_letter", "resume_review", "resume",
-  "kit", "interview_prep", "people", "warm", "mock_interview"];
+  "kit", "interview_prep", "people", "warm", "email_find", "profile_rewrite", "mock_interview"];
 
 /** Load coins + payments, and buy a coin pack with Razorpay Checkout. */
 export function useCheckout() {

@@ -1,4 +1,10 @@
 import type {
+  GithubRepo,
+  PortalFreshness,
+  ProofPost,
+  TalentOwnerView,
+  TalentSettings,
+  ProfilePortal,
   Expense,
   JdRequirementsView,
   SkillAnswer,
@@ -53,6 +59,7 @@ import type {
   SocialPosts,
   SourceHealth,
   SourceQuota,
+  SourceCoverage,
   RunState,
   Stats,
   HrEmail,
@@ -346,6 +353,22 @@ export const api = {
   publicResumeScore: (form: FormData) =>
     request<MarketScore>("/public/resume-score", { method: "POST", body: form }, { redirectOn401: false }),
   socialPost: () => request<SocialPosts>("/social/post"),
+  portalFreshness: () => request<{ portals: PortalFreshness[] }>("/profile/freshness"),
+  proofOptions: () => request<{ achievements: string[] }>("/social/proof"),
+  writeProofPost: (achievement: string, note = "") =>
+    request<ProofPost & { cost_summary?: string }>("/social/proof", json("POST", { achievement, note })),
+  talent: () => request<TalentOwnerView>("/talent"),
+  saveTalent: (s: TalentSettings) => request<TalentOwnerView>("/talent", json("PUT", s)),
+  syncGithub: (username: string) =>
+    request<{ repos: GithubRepo[]; synced_at: string }>("/talent/github/sync", json("POST", { username })),
+  contactTalent: (slug: string, body: { name: string; email: string; company: string; message: string; website: string }) =>
+    request<{ ok: boolean; to?: string }>(`/public/talent/${encodeURIComponent(slug)}/contact`, json("POST", body), {
+      redirectOn401: false,
+    }),
+  markPortalRefreshed: (portal: ProfilePortal) =>
+    request<{ portals: PortalFreshness[] }>("/profile/refreshed", json("POST", { portal, via: "web" })),
+  untrackPortal: (portal: ProfilePortal) =>
+    request<{ portals: PortalFreshness[] }>(`/profile/refreshed/${portal}`, { method: "DELETE" }),
   generateSocialPost: () => request<{ linkedin: string; x: string; cost_summary: string }>("/social/post", { method: "POST" }),
   /** One post for one place, audience and reason (Get found). */
   writePost: (brief: {
@@ -392,6 +415,16 @@ export const api = {
   followupSent: (id: number) => request<Job>(`/jobs/${id}/followup`, { method: "POST" }),
   people: (id: number) => request<PeopleResponse>(`/jobs/${id}/people`),
   findPeople: (id: number) => request<PeopleResponse>(`/jobs/${id}/people`, { method: "POST" }),
+  // Verified work email of one listed person (coins only when a verified email is found)
+  findPersonEmail: (id: number, url: string) =>
+    request<{ email: string | null; status: "valid" | "none"; charged: boolean }>(
+      `/jobs/${id}/people/email`,
+      json("POST", { url }),
+    ),
+  reportBounced: (emails: string[]) => request<{ hidden: number }>("/people/email/bounced", json("POST", { emails })),
+  // Follow-up from Gmail, in the same thread as the first mail
+  sendFollowup: (id: number, body: { subject: string; body: string }) =>
+    request<{ sent: MailSent }>(`/jobs/${id}/followup/send`, json("POST", body)),
   warm: (id: number) => request<WarmResponse>(`/jobs/${id}/warm`),
   findWarm: (id: number) => request<WarmResponse>(`/jobs/${id}/warm`, { method: "POST" }),
   suggestColleges: () => request<{ colleges: string[] }>("/profile/suggest-colleges"),
@@ -684,7 +717,8 @@ export const api = {
     claudeBill: (refresh = false) => request<ClaudeBill>(`/admin/claude-bill${refresh ? "?refresh=true" : ""}`),
     keys: () => request<PlatformKeyStatus>("/admin/keys"),
     reports: () => request<JobReportRow[]>("/admin/reports"),
-    sources: () => request<{ sources: SourceHealth[]; quotas: SourceQuota[] }>("/admin/sources"),
+    sources: () =>
+      request<{ sources: SourceHealth[]; quotas: SourceQuota[]; coverage?: SourceCoverage }>("/admin/sources"),
     catalog: () => request<CatalogResponse>("/admin/catalog"),
     addCatalog: (url: string, name = "") => request<CatalogCompany>("/admin/catalog", json("POST", { url, name })),
     setCatalogActive: (id: number, active: boolean) => request<{ ok: boolean }>(`/admin/catalog/${id}`, json("PATCH", { active })),
@@ -693,6 +727,7 @@ export const api = {
     addExpense: (e: Omit<Expense, "id" | "created_at">) => request<Expense>("/admin/expenses", json("POST", e)),
     removeExpense: (id: number) => request<{ ok: boolean }>(`/admin/expenses/${id}`, { method: "DELETE" }),
     sweepCatalog: () => request<{ started: boolean; sweeping: boolean }>("/admin/catalog/sweep", { method: "POST" }),
+    discoverCatalog: () => request<{ started: boolean; running: boolean }>("/admin/catalog/discover", { method: "POST" }),
     postJob: (body: {
       url: string;
       title: string;

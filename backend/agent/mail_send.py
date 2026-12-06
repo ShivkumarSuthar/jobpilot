@@ -18,7 +18,7 @@ import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
-from email.utils import formataddr
+from email.utils import formataddr, make_msgid
 from urllib.parse import urlencode
 
 import jwt
@@ -188,7 +188,8 @@ def sent_today(conn, user_id: int) -> int:
 
 
 def build_message(sender: str, sender_name: str, to: list[str], subject: str, body: str,
-                  attachments: list[tuple[str, bytes]]) -> EmailMessage:
+                  attachments: list[tuple[str, bytes]], reply_to_id: str | None = None) -> EmailMessage:
+    """reply_to_id: the Message-ID of the mail this one answers (a follow-up), so mail apps thread them."""
     subject = re.sub(r"[\r\n]+", " ", subject or "").strip()
     if not subject or not (body or "").strip():
         raise MailError("Write a subject and a message first.")
@@ -196,6 +197,11 @@ def build_message(sender: str, sender_name: str, to: list[str], subject: str, bo
     msg["From"] = formataddr((sender_name, sender)) if sender_name else sender
     msg["To"] = ", ".join(to)
     msg["Subject"] = subject[:300]
+    # Our own Message-ID (Gmail's send API doesn't return one): follow-ups reply to it.
+    msg["Message-ID"] = make_msgid(domain=sender.rsplit("@", 1)[-1] if "@" in sender else None)
+    if reply_to_id:
+        msg["In-Reply-To"] = reply_to_id
+        msg["References"] = reply_to_id
     msg.set_content(body.strip() + "\n")
     for name, data in attachments:
         msg.add_attachment(data, maintype="application", subtype="pdf", filename=name)
@@ -203,14 +209,19 @@ def build_message(sender: str, sender_name: str, to: list[str], subject: str, bo
 
 
 def send(conn, user_id: int, job_id: int, to: list[str], subject: str, body: str, sender_name: str,
-         attachments: list[tuple[str, bytes]]) -> dict:
+         attachments: list[tuple[str, bytes]], thread: dict | None = None) -> dict:
+    """thread: an earlier mail from thread_of(): this one goes into the same Gmail thread (a follow-up)."""
     if sent_today(conn, user_id) >= DAILY_LIMIT:
         raise MailError(f"You've sent {DAILY_LIMIT} mails today. Send more tomorrow.")
     token, sender = _access_token(conn, user_id)
-    msg = build_message(sender, sender_name, to, subject, body, attachments)
+    msg = build_message(sender, sender_name, to, subject, body, attachments,
+                        reply_to_id=(thread or {}).get("rfc_message_id"))
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
+    payload = {"raw": raw}
+    if thread and thread.get("thread_id"):
+        payload["threadId"] = thread["thread_id"]
     try:
-        r = requests.post(SEND, timeout=TIMEOUT, json={"raw": raw},
+        r = requests.post(SEND, timeout=TIMEOUT, json=payload,
                           headers={"Authorization": f"Bearer {token}"})
         data = r.json()
     except (requests.RequestException, ValueError) as e:
@@ -225,10 +236,10 @@ def send(conn, user_id: int, job_id: int, to: list[str], subject: str, body: str
         errors.record("mail", "gmail send failed", kind="MailError", message=f"{r.status_code}: {str(data)[:300]}")
         raise MailError("Gmail couldn't send this mail. Please try again.")
     now = _now()
-    conn.execute("INSERT INTO mail_sends (user_id, job_id, from_addr, to_addr, subject, attachments, message_id, sent_at) "
-                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    conn.execute("INSERT INTO mail_sends (user_id, job_id, from_addr, to_addr, subject, attachments, message_id, "
+                 "thread_id, rfc_message_id, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                  (user_id, job_id, sender, ", ".join(to), msg["Subject"], ", ".join(n for n, _ in attachments),
-                  data["id"], now))
+                  data["id"], data.get("threadId"), msg["Message-ID"], now))
     conn.commit()
     return {"from": sender, "to": to, "sent_at": now, "attachments": [n for n, _ in attachments]}
 
@@ -240,3 +251,19 @@ def last_sent(conn, user_id: int, job_id: int) -> dict | None:
         return None
     return {"from": row["from_addr"], "to": [x for x in row["to_addr"].split(", ") if x], "subject": row["subject"],
             "attachments": [x for x in (row["attachments"] or "").split(", ") if x], "sent_at": row["sent_at"]}
+
+
+def thread_of(conn, user_id: int, job_id: int) -> dict | None:
+    """The first Gmail mail sent for this job (follow-ups answer it in the same thread), or None."""
+    row = conn.execute("SELECT to_addr, subject, thread_id, rfc_message_id FROM mail_sends "
+                       "WHERE user_id = ? AND job_id = ? AND thread_id IS NOT NULL ORDER BY sent_at LIMIT 1",
+                       (user_id, job_id)).fetchone()
+    if not row:
+        return None
+    return {"to": [x for x in row["to_addr"].split(", ") if x], "subject": row["subject"],
+            "thread_id": row["thread_id"], "rfc_message_id": row["rfc_message_id"]}
+
+
+def reply_subject(subject: str) -> str:
+    s = (subject or "").strip()
+    return s if s.lower().startswith("re:") else f"Re: {s}"

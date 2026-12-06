@@ -367,7 +367,9 @@ CREATE TABLE IF NOT EXISTS mail_sends (
     to_addr     TEXT NOT NULL,
     subject     TEXT NOT NULL,
     attachments TEXT,
-    message_id  TEXT,
+    message_id  TEXT,                  -- Gmail's id of the sent message
+    thread_id   TEXT,                  -- Gmail thread: follow-ups are sent into it
+    rfc_message_id TEXT,               -- our Message-ID header: follow-ups reply to it (In-Reply-To)
     sent_at     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_mail_sends_user ON mail_sends(user_id, sent_at);
@@ -496,6 +498,40 @@ CREATE TABLE IF NOT EXISTS people_cache (
     cache_key  TEXT PRIMARY KEY,
     fetched_at TEXT NOT NULL,
     data       TEXT NOT NULL           -- JSON list of {name, headline, url, snippet}
+);
+-- Verified work emails of those people (agent/contact_email.py), shared by all users. Never guessed.
+CREATE TABLE IF NOT EXISTS contact_emails (
+    profile_url TEXT PRIMARY KEY,      -- https://www.linkedin.com/in/<handle>
+    email       TEXT,
+    status      TEXT NOT NULL,         -- 'valid' | 'none' (no verified email) | 'bad' (a user's mail bounced)
+    source      TEXT NOT NULL,         -- 'hunter'
+    checked_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_contact_emails_email ON contact_emails(email);
+-- Opt-in public talent page (agent/talent.py). Nothing is visible until published = 1; listed = 1 lets search
+-- engines index it (sitemap, no noindex). data: JSON {about, skills, projects, github}.
+CREATE TABLE IF NOT EXISTS talent_pages (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    slug       TEXT NOT NULL UNIQUE,
+    published  INTEGER NOT NULL DEFAULT 0,
+    listed     INTEGER NOT NULL DEFAULT 0,
+    data       TEXT NOT NULL DEFAULT '{}',
+    views      INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+-- Public GitHub repos per username, shared by everyone, refreshed after 24 h (agent/talent.py).
+CREATE TABLE IF NOT EXISTS github_cache (
+    username   TEXT PRIMARY KEY,
+    data       TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
+-- When the user last updated each job-portal profile (agent/freshness.py): recruiters' search favours fresh ones.
+CREATE TABLE IF NOT EXISTS portal_refresh_log (
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    portal       TEXT NOT NULL,          -- 'naukri' | 'linkedin' | 'instahyre' | 'foundit'
+    refreshed_at TEXT NOT NULL,
+    via          TEXT NOT NULL,          -- 'web' (Mark updated) | 'extension' (saved after the profile audit)
+    PRIMARY KEY (user_id, portal)
 );
 -- Users flagging fake hiring. Shared: reports on a job_key are seen by every user who has that job.
 CREATE TABLE IF NOT EXISTS job_reports (
@@ -717,6 +753,10 @@ def _migrate(conn) -> None:
     if cols:
         conn.execute(f"UPDATE user_settings SET {', '.join(f'{c} = NULL' for c in key_cols)} "
                      f"WHERE {' OR '.join(f'{c} IS NOT NULL' for c in key_cols)}")
+    mcols = columns(conn, "mail_sends")
+    for col in ("thread_id", "rfc_message_id"):  # same-thread follow-ups (agent/mail_send.py)
+        if mcols and col not in mcols:
+            conn.execute(f"ALTER TABLE mail_sends ADD COLUMN {col} TEXT")
     jcols = columns(conn, "jobs")
     for col in ("tailored_resume", "tailor_audit", "jd_requirements", "cover_letter", "hr_email", "interview_prep", "mock_history", "ai_flags"):
         if jcols and col not in jcols:

@@ -27,7 +27,7 @@ def source_group(source: str | None) -> str:
     s = (source or "").lower()
     if s in BOARD_SOURCES:
         return "Company career pages"
-    if s == "jsearch":
+    if s in ("jsearch", "dataforseo"):
         return "Google Jobs (LinkedIn, Shine, ...)"
     if s == "adzuna":
         return "Adzuna"

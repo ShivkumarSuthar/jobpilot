@@ -38,6 +38,8 @@ DEFAULTS: dict = {
     "default_people_limit": 10,       # recruiter searches (new companies) per user per day; cached ones are free
     "jsearch_monthly_limit": 200,     # JSearch requests per calendar month (free plan: 200); 0 = no limit
     "adzuna_daily_limit": 200,        # Adzuna requests per day on the platform key; 0 = no limit
+    "dataforseo_daily_limit": 300,    # DataForSEO Google Jobs searches per day (~$0.0036 each); 0 = no limit
+    "email_finder_monthly_limit": 50,  # verified emails from Hunter per calendar month (free plan: 50); 0 = no limit
     "billing_enabled": False,         # sell the Pro pass (needs Razorpay keys)
     "interview_prep_enabled": False,  # coming soon by default; admin can flip it live anytime
     "pro_price_inr": 199,             # price of one Pro pass, in rupees
@@ -76,6 +78,7 @@ LIMITS = {"default_run_limit": (0, 100), "default_kit_limit": (0, 100), "max_job
           "min_skill_matches": (0, 20), "show_min_score": (0, 100), "max_description_chars": (500, 20000),
           "auto_run_hour": (0, 23), "auto_run_parallel": (1, 16), "default_people_limit": (0, 200),
           "jsearch_monthly_limit": (0, 1_000_000), "adzuna_daily_limit": (0, 1_000_000),
+          "email_finder_monthly_limit": (0, 1_000_000), "dataforseo_daily_limit": (0, 1_000_000),
           "pro_price_inr": (1, 100_000), "pro_days": (1, 365), "pro_run_limit": (0, 100), "pro_kit_limit": (0, 200),
           "pro_people_limit": (0, 500), "refund_days": (0, 30),
           "platform_daily_budget_usd": (0, 100_000), "smtp_port": (1, 65535),
@@ -106,6 +109,9 @@ KEY_ENV = {
     "jsearch_key": "PLATFORM_JSEARCH_API_KEY",
     "careerjet_affid": "PLATFORM_CAREERJET_AFFID",          # Careerjet affiliate ID (free, careerjet.co.in/partners)
     "serper_key": "PLATFORM_SERPER_API_KEY",
+    "dataforseo_login": "PLATFORM_DATAFORSEO_LOGIN",          # Google Jobs via DataForSEO (API login + password)
+    "dataforseo_password": "PLATFORM_DATAFORSEO_PASSWORD",
+    "hunter_key": "PLATFORM_HUNTER_API_KEY",                # verified recruiter emails (agent/contact_email.py)
     "razorpay_key_id": "PLATFORM_RAZORPAY_KEY_ID",          # payments (plans and packs)
     "razorpay_key_secret": "PLATFORM_RAZORPAY_KEY_SECRET",
     "razorpay_webhook_secret": "RAZORPAY_WEBHOOK_SECRET",   # the secret typed when adding the Razorpay webhook

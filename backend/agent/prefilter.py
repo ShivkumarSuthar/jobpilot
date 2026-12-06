@@ -9,6 +9,8 @@ import re
 
 from .sources import Job
 
+TITLE_ONLY_SOURCES = {"dataforseo"}  # = trust.TITLE_ONLY_SOURCES (no import: trust imports nothing here)
+
 
 def _has_any(text: str, words: list[str]) -> bool:
     text = text.lower()
@@ -163,17 +165,57 @@ def seniority_ok(job: Job, years: float | None) -> bool:
     return need is None or need <= years + YEARS_TOLERANCE
 
 
+# Remote jobs that are really for one country / region only ("Remote - US", "must be based in the US").
+_FOREIGN = (r"united\s+states|u\.?s\.?a?|north\s+america|canada|united\s+kingdom|u\.?k\.?|europe|e\.?u\.?|emea|"
+            r"latam|latin\s+america|brazil|mexico|germany|france|spain|poland|netherlands|ireland|australia|"
+            r"new\s+zealand|philippines|singapore|japan|israel")
+_FOREIGN_LOC = re.compile(rf"(?<![a-z])({_FOREIGN})(?![a-z])")
+_REGION_LOCK = re.compile(
+    rf"(?<![a-z])({_FOREIGN})[\s-]*(only|based\s+only)(?![a-z])|"
+    rf"\b(must|need\s+to|required\s+to|should)\s+(be\s+)?(located|based|reside|residing|live|living)\s+(in|within)\s+"
+    rf"(the\s+)?({_FOREIGN})(?![a-z])|"
+    rf"\b(authori[sz]ed|eligible|authori[sz]ation|right)\s+to\s+work\s+in\s+(the\s+)?({_FOREIGN})(?![a-z])|"
+    rf"\b(open|available)\s+(only\s+)?to\s+(candidates|residents|applicants)\s+(based\s+|located\s+)?in\s+(the\s+)?"
+    rf"({_FOREIGN})(?![a-z])|"
+    rf"\b(us|u\.s\.)\s+(citizens?|green\s+card)", re.I)
+_INDIA_OK = re.compile(r"(?<![a-z])(india|apac|asia|worldwide|anywhere\s+in\s+the\s+world|global(ly)?)(?![a-z])", re.I)
+
+
+def region_locked(job: Job, regions: list[str]) -> bool:
+    """A remote job whose location or text limits it to a region outside the user's (e.g. US-only), unless it
+    also says India / Asia / worldwide is fine. Regions the user allows (remote_allowed_regions) never lock."""
+    allowed = " ".join(r.lower() for r in regions)
+    loc = (job.location or "").lower()
+    text = f"{loc}\n{(job.description or '')[:6000]}"
+    if _INDIA_OK.search(loc):
+        return False
+    m = _FOREIGN_LOC.search(loc)
+    if m and m.group(1).strip() not in allowed:
+        return True
+    lock = _REGION_LOCK.search(text)
+    if not lock:
+        return False
+    where = next((g for g in lock.groups() if g and _FOREIGN_LOC.fullmatch(g.lower())), "")
+    if where and where.lower() in allowed:
+        return False
+    return not _INDIA_OK.search(text)
+
+
 def location_ok(job: Job, s: dict) -> bool:
     loc = (job.location or "").lower()
+    regions = s.get("remote_allowed_regions") or []
     if job.remote:
         if not s.get("remote_ok"):
             return False
-        regions = s.get("remote_allowed_regions") or []
+        if region_locked(job, regions):
+            return False
         return not loc or loc == "remote" or _has_any(loc, regions)
     cities = expand_cities(s.get("locations") or [])
     if not cities:
         return True
-    return _has_any(loc, cities) or (s.get("remote_ok") and "remote" in loc)
+    if _has_any(loc, cities):
+        return True
+    return bool(s.get("remote_ok") and "remote" in loc and not region_locked(job, regions))
 
 
 def prefilter(jobs: list[Job], cfg: dict) -> list[tuple[Job, list[str]]]:
@@ -195,7 +237,9 @@ def prefilter(jobs: list[Job], cfg: dict) -> list[tuple[Job, list[str]]]:
         if not seniority_ok(job, years):
             continue
         matched = skill_matches(job, s.get("skills", []))
-        if s.get("skills") and len(matched) < min_matches:  # no skills listed yet: let the AI score decide
+        # Listing-only sources (no description) were searched with the user's own role words, so their skills
+        # can't be checked here; the title checks above still apply.
+        if s.get("skills") and len(matched) < min_matches and job.source not in TITLE_ONLY_SOURCES:
             continue
         kept.append((job, matched))
     kept.sort(key=lambda x: len(x[1]), reverse=True)

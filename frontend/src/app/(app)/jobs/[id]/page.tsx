@@ -97,6 +97,8 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   const [refiningResume, setRefiningResume] = useState(false);
   const [reviewMode, setReviewMode] = useState(false);
   const [applyClicked, setApplyClicked] = useState(false);
+  // A verified email picked under "Who to contact": fills the mail's To field (n makes each click count).
+  const [pickedTo, setPickedTo] = useState<{ email: string; name: string; n: number } | null>(null);
   const toast = useToast();
   const user = useUser();
   const interviewPrepEnabled = Boolean(user?.interview_prep_enabled);
@@ -762,13 +764,14 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               </SafeSection>
             ) : tab === "email" ? (
               <div className="space-y-8">
-                <div>
+                <div id="mail-compose" className="scroll-mt-24">
                   <SectionTitle icon={<Mail className="h-4 w-4" />}>Message to recruiter</SectionTitle>
                   <SafeSection name="Recruiter email">
                     <MailPanel
                       jobId={jobId}
                       email={job.hr_email ?? null}
                       postEmails={hiringEmails(job.description)}
+                      pickedTo={pickedTo}
                       company={job.company ?? ""}
                       hasTailored={!!job.tailored_resume}
                       hasCover={!!job.cover_letter}
@@ -784,7 +787,15 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 </div>
                 <div className="border-t border-border pt-6">
                   <SectionTitle>Who to contact &amp; referrals</SectionTitle>
-                  <SafeSection name="Recruiters"><RecruiterCard job={job} /></SafeSection>
+                  <SafeSection name="Recruiters">
+                    <RecruiterCard
+                      job={job}
+                      onUseEmail={(email, name) => {
+                        setPickedTo({ email, name, n: Date.now() });
+                        document.getElementById("mail-compose")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }}
+                    />
+                  </SafeSection>
                 </div>
               </div>
             ) : tab === "interview" ? (
@@ -1056,6 +1067,7 @@ function MailPanel({
   onCreate,
   onSaved,
   postEmails,
+  pickedTo,
   company,
   hasTailored,
   hasCover,
@@ -1070,6 +1082,7 @@ function MailPanel({
   onCreateBoth: () => void;
   onMakeResume: () => void;
   postEmails: string[]; // hiring emails written in the job post
+  pickedTo: { email: string; name: string; n: number } | null; // a verified email picked under "Who to contact"
   company: string;
   hasTailored: boolean;
   hasCover: boolean;
@@ -1091,6 +1104,20 @@ function MailPanel({
   const toast = useToast();
   const { queue, label } = useAutosave<HrEmail>(async (m) => onSaved((await api.saveHrEmail(jobId, m)).hr_email));
   useEffect(() => setDraft(email ?? { subject: "", body: "" }), [email]);
+  // "Use in Mail" on a verified contact: address the mail to them, and greet them by first name
+  useEffect(() => {
+    if (!pickedTo) return;
+    setTo(pickedTo.email);
+    const first = pickedTo.name.trim().split(/\s+/)[0]?.replace(/[^\p{L}'-]/gu, "");
+    const generic = /^(hi|hello|dear)(\s+(there|team|hiring team|recruiter|hiring manager|sir\/madam))?\s*,/i;
+    if (first && generic.test(draft.body)) {
+      const next = { ...draft, body: draft.body.replace(generic, `Hi ${first},`) };
+      setDraft(next);
+      queue(next);
+    }
+    toast(`To: ${pickedTo.email}`, "success");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when a new contact is picked
+  }, [pickedTo]);
   useEffect(() => {
     if (hasTailored) {
       setResume((r) => (r === "master" || r.startsWith("v") ? "tailored" : r));
@@ -1201,6 +1228,24 @@ function MailPanel({
     }
   }
 
+  // Gmail told the user the mail didn't arrive: hide that address for everyone, so nobody mails it again
+  async function reportBounce() {
+    if (!sent) return;
+    const ok = await swalConfirm({
+      title: "Did the mail bounce?",
+      text: `If Gmail said it couldn't deliver to ${sent.to.join(", ")}, we'll stop showing that address to everyone. Then reach them on LinkedIn instead.`,
+      confirmText: "Yes, it bounced",
+      icon: "question",
+    });
+    if (!ok) return;
+    try {
+      await api.reportBounced(sent.to);
+      toast("Thanks. That address won't be suggested again.", "success");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't save that. Please try again.", "error");
+    }
+  }
+
   async function disconnect() {
     const ok = await swalConfirm({
       title: "Disconnect Gmail?",
@@ -1239,6 +1284,10 @@ ${draft.body}`).then(() => toast("Copied to clipboard"))}
             Sent to <span className="font-medium">{sent.to.join(", ")}</span> on{" "}
             {new Date(sent.sent_at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
             {sent.attachments.length > 0 && <span className="text-muted"> · {sent.attachments.join(", ")}</span>}
+            {" · "}
+            <button type="button" onClick={reportBounce} className="text-muted underline hover:text-foreground">
+              Bounced?
+            </button>
           </p>
         </div>
       )}
@@ -1269,7 +1318,8 @@ ${draft.body}`).then(() => toast("Copied to clipboard"))}
         )}
         {recipients.length === 0 && (
           <p className="mt-1.5 text-xs text-muted">
-            No email in the job post. Find the recruiter under &quot;Who to contact&quot; below, or use the company&apos;s careers email.
+            No email in the job post. Find a verified email under &quot;Who to contact&quot; below, or reach them on LinkedIn
+            with a note.
           </p>
         )}
       </div>

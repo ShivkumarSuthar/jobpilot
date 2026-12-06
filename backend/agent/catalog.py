@@ -11,6 +11,13 @@ that data is in the page itself). Workday sites block automated reading and are 
 
 Admins add companies by pasting a careers link (Admin -> AI & Job sources -> Company catalog); the system is
 recognised from the link (sources.detect_board).
+
+Growing the catalog without guessing:
+  * seed batches (SEED_BATCHES): companies checked live to have India roles. A new batch is added to existing
+    databases once; a company the admin removed is remembered (REMOVED_KEY) and never added back.
+  * discovery (discover()): Google results (Serper.dev, the admin's key) for public ATS boards that mention
+    Indian cities. Each found board is read once; only boards with at least one job located in India are kept.
+    Boards with none are remembered for REJECT_DAYS so they aren't read again and again.
 """
 from __future__ import annotations
 
@@ -32,7 +39,15 @@ SWEEP_EVERY_H = 20         # a company is read again after this long
 SWEEP_CHUNK = 12           # companies per batch (read in parallel by jobpool.collect)
 FRESH_DAYS = 3             # a user's run uses catalog jobs read in the last few days
 MAX_JOBS_PER_RUN = 3000    # most catalog jobs one run looks at (newest first)
-SEEDED_KEY = "catalog_seeded_v1"
+SEEDED_KEY = "catalog_seeded_v1"          # batch 1 (older databases)
+BATCHES_KEY = "catalog_seed_batches"       # list of seed batch numbers already added
+REMOVED_KEY = "catalog_removed"            # ["system:ident", ...] the admin removed: never seeded again
+REJECTED_KEY = "catalog_discovery_rejected"  # {"system:ident": iso date} boards with no India jobs
+DISCOVERY_KEY = "catalog_last_discovery"   # the last discovery run's report
+DISCOVERY_EVERY_DAYS = 7
+REJECT_DAYS = 30
+DISCOVERY_MAX_NEW = 60                     # boards read (validated) per discovery run
+DISCOVERY_SYSTEMS = {"greenhouse", "lever", "ashby", "workable", "smartrecruiters", "recruitee"}
 AUTO_SWEEP = True          # the daily pass reads the catalog first (tests switch it off: no network in tests)
 
 # Companies checked live (30 Nov 2026) to have open roles in India on a board ApplyAlter can read, on top of
@@ -53,6 +68,27 @@ EXTRA_SEED: list[tuple[str, str, str]] = [
     ("Snowflake", "ashby", "snowflake"),
     ("SpotDraft", "ashby", "spotdraft"),
 ]
+# Checked live (6 Dec 2026): each had 2+ open roles located in India.
+SEED_V2: list[tuple[str, str, str]] = [
+    ("Razorpay", "greenhouse", "razorpaysoftwareprivatelimited"),
+    ("Truecaller", "greenhouse", "truecaller"),
+    ("Tekion", "ashby", "tekion"),
+    ("Zenoti", "greenhouse", "zenoti"),
+    ("Netskope", "greenhouse", "netskope"),
+    ("Agoda", "greenhouse", "agoda"),
+    ("Glance", "greenhouse", "glance"),
+    ("Datadog", "greenhouse", "datadog"),
+    ("Commvault", "greenhouse", "commvault"),
+    ("Bureau", "ashby", "bureau"),
+    ("Zinier", "greenhouse", "zinier"),
+    ("Turing", "greenhouse", "turing"),
+    ("Pocket FM", "lever", "pocketfm"),
+]
+
+
+def _seed_batches() -> dict[int, list[tuple[str, str, str]]]:
+    return {1: [(company_name(c), board, c) for board, cs in BUILTIN_COMPANIES.items() for c in cs] + EXTRA_SEED,
+            2: SEED_V2}
 
 _sweeping = threading.Lock()
 LAST_SWEEP: dict | None = None
@@ -71,17 +107,23 @@ def page_url(system: str, ident: str) -> str:
 
 
 def ensure_seed(conn) -> int:
-    """Add the companies that come with ApplyAlter, once (an admin may remove them afterwards)."""
+    """Add each seed batch that this database doesn't have yet, once. Companies an admin removed stay removed."""
+    done = set(db.get_setting(conn, BATCHES_KEY) or [])
     if db.get_setting(conn, SEEDED_KEY):
+        done.add(1)  # seeded before batches existed
+    todo = {b: rows for b, rows in _seed_batches().items() if b not in done}
+    if not todo:
         return 0
+    removed = set(db.get_setting(conn, REMOVED_KEY) or [])
     n = 0
-    seed = [(company_name(c), board, c) for board, cs in BUILTIN_COMPANIES.items() for c in cs] + EXTRA_SEED
-    for name, system, ident in seed:
-        cur = conn.execute("INSERT INTO company_catalog (name, system, ident, created_at) VALUES (?, ?, ?, ?) "
-                           "ON CONFLICT DO NOTHING",
-                           (name, system, ident, _now()))
-        n += max(cur.rowcount, 0)
-    db.set_setting(conn, SEEDED_KEY, {"at": _now(), "added": n})
+    for rows in todo.values():
+        for name, system, ident in rows:
+            if f"{system}:{ident}" in removed:
+                continue
+            cur = conn.execute("INSERT INTO company_catalog (name, system, ident, created_at) VALUES (?, ?, ?, ?) "
+                               "ON CONFLICT DO NOTHING", (name, system, ident, _now()))
+            n += max(cur.rowcount, 0)
+    db.set_setting(conn, BATCHES_KEY, sorted(done | set(todo)))
     conn.commit()
     return n
 
@@ -132,6 +174,8 @@ def remove(conn, row_id: int) -> bool:
     if not row:
         return False
     conn.execute("DELETE FROM company_catalog WHERE id = ?", (row_id,))
+    removed = set(db.get_setting(conn, REMOVED_KEY) or [])
+    db.set_setting(conn, REMOVED_KEY, sorted(removed | {f"{row['system']}:{row['ident']}"}))
     conn.execute("DELETE FROM fetch_cache WHERE query_key = ?", (query_key(row["system"], row["ident"]),))
     conn.commit()
     return True
@@ -261,4 +305,171 @@ def jobs_for(conn, cfg: dict) -> list[Job]:
         f"SELECT * FROM job_pool WHERE source IN ({','.join('?' * len(systems))}) AND fetched_at >= ? "
         f"AND ({' OR '.join(word_sql)}) AND ({' OR '.join(place_sql)}{remote_sql}) "
         f"ORDER BY first_seen DESC LIMIT {MAX_JOBS_PER_RUN}", params).fetchall()
-    return [jobpool._row_to_job(r) for r in rows]
+    # Board jobs carry the board's id as company ("razorpaysoftwareprivatelimited"): use the catalog's name.
+    names = {(r["system"], str(r["ident"]).lower()): r["name"]
+             for r in conn.execute("SELECT system, ident, name FROM company_catalog WHERE active = 1")}
+    jobs = [jobpool._row_to_job(r) for r in rows]
+    for j in jobs:
+        j.company = names.get((j.source, (j.company or "").lower())) or j.company
+    return jobs
+
+
+# ------------------------------------------------------------------ discovery (Serper.dev, the admin's key)
+DISCOVERY_QUERIES = [
+    'site:jobs.lever.co ("India" OR "Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "Gurugram" OR "Mumbai")',
+    'site:job-boards.greenhouse.io ("India" OR "Bengaluru" OR "Bangalore" OR "Hyderabad" OR "Pune")',
+    'site:boards.greenhouse.io ("India" OR "Bengaluru" OR "Bangalore" OR "Hyderabad")',
+    'site:jobs.ashbyhq.com ("India" OR "Bengaluru" OR "Bangalore" OR "Remote India")',
+    'site:apply.workable.com ("India" OR "Bengaluru" OR "Mumbai" OR "Pune")',
+    'site:careers.smartrecruiters.com ("India" OR "Bengaluru" OR "Hyderabad")',
+    'site:jobs.smartrecruiters.com ("India" OR "Bengaluru" OR "Hyderabad")',
+    'site:recruitee.com ("India" OR "Bengaluru")',
+]
+DISCOVERY_PAGES = 3          # Serper result pages per query (10 results each)
+_discovering = threading.Lock()
+
+
+def discovery_status(conn) -> dict:
+    return {"running": _discovering.locked(), "last": db.get_setting(conn, DISCOVERY_KEY)}
+
+
+def name_from_title(title: str) -> str:
+    """The company in a Google result title for an ATS page, or "".
+    "Job Application for SDE II at Razorpay" / "SDE II @ Tekion" / "Jobs at Glance" -> the company;
+    "Pocket FM - Backend Engineer" (Lever) -> the part before the dash."""
+    t = re.sub(r"\s*[|–—]\s*(Lever|Greenhouse|Ashby|Workable|SmartRecruiters|Recruitee).*$", "", title or "",
+               flags=re.I).strip()
+    m = re.search(r"(?:\bat|@)\s+([^@|]{2,60}?)\s*$", t)
+    if m:
+        name = m.group(1)
+    else:
+        m = re.match(r"^(.{2,60}?)\s+(?:-|–)\s+", t) or re.match(r"^(.{2,60}?)\s+(?:jobs|careers)\b", t, re.I)
+        name = m.group(1) if m else ""
+    name = re.sub(r"\s+(jobs|careers)$", "", name.strip(" .,-"), flags=re.I)
+    return name if 2 <= len(name) <= 60 and not re.search(r"job application|apply|current openings", name, re.I) else ""
+
+
+def found_boards(organic: list[dict]) -> list[tuple[str, str, str]]:
+    """(system, ident, company name or "") of the ATS boards linked in Google results, in order, no repeats."""
+    out: dict[tuple[str, str], str] = {}
+    for r in organic or []:
+        try:
+            system, ident = detect_board(r.get("link") or "")
+        except ValueError:
+            continue
+        if system in DISCOVERY_SYSTEMS and ident:
+            name = name_from_title(r.get("title") or "")
+            if (system, ident) not in out or (not out[(system, ident)] and name):
+                out[(system, ident)] = name
+    return [(s, i, n) for (s, i), n in out.items()]
+
+
+def _serper_page(key: str, q: str, page: int) -> list[dict]:
+    import requests
+    r = requests.post("https://google.serper.dev/search", timeout=20,
+                      headers={"X-API-KEY": key, "Content-Type": "application/json"},
+                      json={"q": q, "num": 10, "page": page, "gl": "in"})
+    if r.status_code != 200:
+        raise RuntimeError(f"Serper.dev answered {r.status_code}: {r.text[:200]}")
+    return r.json().get("organic") or []
+
+
+def discover(key: str, max_new: int = DISCOVERY_MAX_NEW) -> dict | None:
+    """Find new company boards with India jobs and add them. None if a discovery is already running."""
+    if not _discovering.acquire(blocking=False):
+        return None
+    t0, searches, errors = time.monotonic(), 0, []
+    report = {"started_at": _now(), "searches": 0, "found": 0, "checked": 0, "added": [], "rejected": 0}
+    try:
+        boards: dict[tuple[str, str], str] = {}
+        for q in DISCOVERY_QUERIES:
+            for page in range(1, DISCOVERY_PAGES + 1):
+                try:
+                    organic = _serper_page(key, q, page)
+                except Exception as e:  # noqa: BLE001 - one failed search must not stop the run
+                    errors.append(str(e)[:200])
+                    break
+                searches += 1
+                for system, ident, name in found_boards(organic):
+                    boards[(system, ident)] = boards.get((system, ident)) or name
+                if len(organic) < 10:
+                    break
+        conn = db.connect()
+        try:
+            db.record_source_usage(conn, "serper_discovery", calls=searches)
+            have = {(r["system"], r["ident"]) for r in conn.execute("SELECT system, ident FROM company_catalog")}
+            removed = set(db.get_setting(conn, REMOVED_KEY) or [])
+            rejected = dict(db.get_setting(conn, REJECTED_KEY) or {})
+            since = (datetime.now() - timedelta(days=REJECT_DAYS)).isoformat(timespec="seconds")
+            rejected = {k: v for k, v in rejected.items() if v >= since}
+            todo = [(s, i, n) for (s, i), n in boards.items() if (s, i) not in have and f"{s}:{i}" not in removed
+                    and f"{s}:{i}" not in rejected][:max_new]
+            report["found"] = len(boards)
+            for system, ident, found_name in todo:
+                name = found_name or company_name(ident)
+                cur = conn.execute("INSERT INTO company_catalog (name, system, ident, created_at) VALUES (?, ?, ?, ?) "
+                                   "ON CONFLICT DO NOTHING", (name, system, ident, _now()))
+                conn.commit()
+                if not cur.rowcount or not cur.lastrowid:
+                    continue
+                rid = cur.lastrowid
+                try:
+                    _read(conn, [dict(conn.execute("SELECT * FROM company_catalog WHERE id = ?", (rid,)).fetchone())])
+                except Exception:  # noqa: BLE001
+                    log.exception("discovery read failed for %s:%s", system, ident)
+                got = conn.execute("SELECT last_india_jobs, last_error FROM company_catalog WHERE id = ?", (rid,)).fetchone()
+                report["checked"] += 1
+                # Kept only with a job located in India (a "Remote" job alone may be US-only).
+                if got and not got["last_error"] and _india_located(conn, system, ident):
+                    report["added"].append(f"{name} ({system})")
+                    better = "" if found_name else _board_company(conn, system, ident)
+                    if better:
+                        conn.execute("UPDATE company_catalog SET name = ? WHERE id = ?", (better, rid))
+                else:
+                    conn.execute("DELETE FROM company_catalog WHERE id = ?", (rid,))
+                    conn.execute("DELETE FROM fetch_cache WHERE query_key = ?", (query_key(system, ident),))
+                    rejected[f"{system}:{ident}"] = _now()
+                    report["rejected"] += 1
+                conn.commit()
+            db.set_setting(conn, REJECTED_KEY, rejected)
+            report.update(searches=searches, errors=errors[:5], finished_at=_now(),
+                          seconds=round(time.monotonic() - t0))
+            db.set_setting(conn, DISCOVERY_KEY, report)
+            conn.commit()
+        finally:
+            conn.close()
+        log.info("Catalog discovery: %s", {k: v for k, v in report.items() if k != "added"})
+        return report
+    finally:
+        _discovering.release()
+
+
+def _pool_jobs(conn, system: str, ident: str) -> list[Job]:
+    cached = conn.execute("SELECT job_keys FROM fetch_cache WHERE query_key = ?", (query_key(system, ident),)).fetchone()
+    keys = json.loads(cached["job_keys"]) if cached else []
+    return jobpool._load(conn, keys) if keys else []
+
+
+def _india_located(conn, system: str, ident: str) -> bool:
+    return any(INDIA_PLACES.search(j.location or "") for j in _pool_jobs(conn, system, ident))
+
+
+def _board_company(conn, system: str, ident: str) -> str:
+    """The company name the board's own jobs give (better than a slug like "razorpaysoftwareprivatelimited")."""
+    names = [j.company.strip() for j in _pool_jobs(conn, system, ident) if (j.company or "").strip()]
+    if not names:
+        return ""
+    best = max(set(names), key=names.count)
+    return best[:120] if best.lower() != ident.lower() else ""
+
+
+def discover_in_background(key: str) -> bool:
+    if _discovering.locked():
+        return False
+    threading.Thread(target=discover, args=(key,), daemon=True, name="catalog-discovery").start()
+    return True
+
+
+def discovery_due(conn) -> bool:
+    last = (db.get_setting(conn, DISCOVERY_KEY) or {}).get("started_at")
+    return not last or last < (datetime.now() - timedelta(days=DISCOVERY_EVERY_DAYS)).isoformat(timespec="seconds")
