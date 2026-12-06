@@ -15,6 +15,7 @@ const SRC = path.join(process.cwd(), "extension");
 const FOLDER = "applyalter-extension";
 const DEFAULT_BASE = "http://localhost:3000";
 const SKIP = new Set(["README.md"]);
+const SKIP_DIRS = new Set(["test"]);
 // Only a plain host[:port] is ever written into the extension's code.
 const HOST_RE = /^[a-z0-9.-]+(:\d{1,5})?$/i;
 
@@ -29,8 +30,9 @@ async function listFiles(dir: string, prefix = ""): Promise<string[]> {
   const out: string[] = [];
   for (const e of await readdir(dir, { withFileTypes: true })) {
     const rel = prefix ? `${prefix}/${e.name}` : e.name;
-    if (e.isDirectory()) out.push(...(await listFiles(path.join(dir, e.name), rel)));
-    else if (!SKIP.has(rel) && !e.name.startsWith(".")) out.push(rel);
+    if (e.isDirectory()) {
+      if (!SKIP_DIRS.has(e.name)) out.push(...(await listFiles(path.join(dir, e.name), rel)));
+    } else if (!SKIP.has(rel) && !e.name.startsWith(".")) out.push(rel);
   }
   return out.sort();
 }

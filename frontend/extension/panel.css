@@ -1113,3 +1113,109 @@ a {
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
+
+/* Header theme toggle icon visibility (CSS-driven, zero flash) */
+.theme-show-dark {
+  display: none;
+}
+.theme-show-light {
+  display: inline-block;
+}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-show-dark {
+  display: inline-block;
+}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-show-light {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-show-dark {
+    display: inline-block;
+  }
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-show-light {
+    display: none;
+  }
+}
+
+/* Theme View Transition circular reveal & fallback crossfade */
+html[data-theme-transition="1"]::view-transition-old(root),
+html[data-theme-transition="1"]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html[data-theme-transition="1"]::view-transition-old(root) {
+  z-index: 1;
+}
+html[data-theme-transition="1"]::view-transition-new(root) {
+  z-index: 9999;
+}
+html[data-theme-fallback="1"] body,
+html[data-theme-fallback="1"] .card,
+html[data-theme-fallback="1"] .top,
+html[data-theme-fallback="1"] .coinbar,
+html[data-theme-fallback="1"] .tracker-strip {
+  transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+
+@keyframes ext-theme-icon-pop {
+  from {
+    opacity: 0;
+    transform: rotate(-30deg) scale(0.74);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+@keyframes ext-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes ext-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .theme-icon-pop {
+    animation: ext-theme-icon-pop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .top .icon-btn,
+  .pri-btn,
+  .sec-btn {
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+  }
+  .top .icon-btn:active,
+  .pri-btn:active,
+  .sec-btn:active {
+    transform: scale(0.97);
+  }
+  #main > .card,
+  #main > .stack > .card,
+  #main > .stack > .tracker-strip,
+  #settings-box:not(.hidden) {
+    animation: ext-fade-up 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .toast:not(.hidden) {
+    animation: ext-toast-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

@@ -3816,14 +3816,80 @@ function onPageChange() {
   }, 600);
 }
 
-function applyExtensionTheme(theme) {
-  const mode = theme === "light" || theme === "dark" ? theme : "system";
+function resolveExtensionTheme(theme) {
+  if (theme === "light" || theme === "dark") return theme;
+  return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function resolveThemeOrigin(origin) {
+  if (origin && (origin.clientX > 0 || origin.clientY > 0)) {
+    return { x: origin.clientX, y: origin.clientY };
+  }
+  if (origin && origin.currentTarget && typeof origin.currentTarget.getBoundingClientRect === "function") {
+    const r = origin.currentTarget.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+  return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+}
+
+function commitExtensionTheme(mode) {
   const meta = document.querySelector('meta[name="color-scheme"]');
   if (meta) meta.setAttribute("content", mode === "system" ? "light dark" : mode);
   for (const btn of document.querySelectorAll("#theme-picker button[data-theme]")) {
     const active = btn.getAttribute("data-theme") === mode;
     btn.setAttribute("aria-checked", active ? "true" : "false");
   }
+  const toggleBtn = $("toggle-theme");
+  if (toggleBtn) {
+    const nextLabel = resolveExtensionTheme(mode) === "dark" ? "Switch to light theme" : "Switch to dark theme";
+    toggleBtn.title = nextLabel;
+    toggleBtn.setAttribute("aria-label", nextLabel);
+  }
+}
+
+function applyExtensionTheme(theme, origin) {
+  const mode = theme === "light" || theme === "dark" ? theme : "system";
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  const prevRaw = meta ? meta.getAttribute("content") : "light dark";
+  const prevResolved = resolveExtensionTheme(prevRaw === "light" || prevRaw === "dark" ? prevRaw : "system");
+  const nextResolved = resolveExtensionTheme(mode);
+  const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (!origin || reducedMotion || prevResolved === nextResolved) {
+    commitExtensionTheme(mode);
+    return;
+  }
+
+  if (typeof document.startViewTransition === "function") {
+    const { x, y } = resolveThemeOrigin(origin);
+    const maxRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    const root = document.documentElement;
+    root.dataset.themeTransition = "1";
+    const transition = document.startViewTransition(() => commitExtensionTheme(mode));
+    transition.ready
+      .then(() => {
+        root.animate(
+          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${maxRadius}px at ${x}px ${y}px)`] },
+          {
+            duration: 420,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            pseudoElement: "::view-transition-new(root)",
+          },
+        );
+      })
+      .catch(() => {});
+    transition.finished.finally(() => {
+      delete root.dataset.themeTransition;
+    });
+    return;
+  }
+
+  const root = document.documentElement;
+  root.dataset.themeFallback = "1";
+  commitExtensionTheme(mode);
+  window.setTimeout(() => {
+    delete root.dataset.themeFallback;
+  }, 280);
 }
 
 async function init() {
@@ -3833,12 +3899,28 @@ async function init() {
   state.baseUrl = (stored || DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
   $("base-url").value = state.baseUrl;
   applyExtensionTheme(saved.applyalterTheme || "system");
+  const persistTheme = async (next) => {
+    if (next === "system") await chrome.storage.local.remove("applyalterTheme");
+    else await chrome.storage.local.set({ applyalterTheme: next });
+  };
   for (const btn of document.querySelectorAll("#theme-picker button[data-theme]")) {
-    btn.addEventListener("click", async () => {
+    btn.addEventListener("click", async (e) => {
       const next = btn.getAttribute("data-theme") || "system";
-      applyExtensionTheme(next);
-      if (next === "system") await chrome.storage.local.remove("applyalterTheme");
-      else await chrome.storage.local.set({ applyalterTheme: next });
+      applyExtensionTheme(next, e);
+      await persistTheme(next);
+    });
+  }
+  const toggleThemeBtn = $("toggle-theme");
+  if (toggleThemeBtn) {
+    toggleThemeBtn.addEventListener("click", async (e) => {
+      const meta = document.querySelector('meta[name="color-scheme"]');
+      const curRaw = meta ? meta.getAttribute("content") : "light dark";
+      const curResolved = resolveExtensionTheme(curRaw === "light" || curRaw === "dark" ? curRaw : "system");
+      const sysResolved = resolveExtensionTheme("system");
+      const target = curResolved === "dark" ? "light" : "dark";
+      const next = target === sysResolved ? "system" : target;
+      applyExtensionTheme(next, e);
+      await persistTheme(next);
     });
   }
   try {

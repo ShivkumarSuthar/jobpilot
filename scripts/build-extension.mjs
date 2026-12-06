@@ -18,6 +18,7 @@ const SRC = path.join(ROOT, "frontend", "extension");
 const OUT_DIR = path.join(ROOT, "dist");
 const DEV_BASE = "http://localhost:3000";
 const SKIP = new Set(["README.md"]);
+const SKIP_DIRS = new Set(["test"]);
 
 const site = (process.argv[2] || process.env.EXTENSION_SITE_URL || "https://applyalter.in").trim().replace(/\/+$/, "");
 if (!/^https:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(site)) {
@@ -29,8 +30,9 @@ async function listFiles(dir, prefix = "") {
   const out = [];
   for (const e of await readdir(dir, { withFileTypes: true })) {
     const rel = prefix ? `${prefix}/${e.name}` : e.name;
-    if (e.isDirectory()) out.push(...(await listFiles(path.join(dir, e.name), rel)));
-    else if (!SKIP.has(rel) && !e.name.startsWith(".")) out.push(rel);
+    if (e.isDirectory()) {
+      if (!SKIP_DIRS.has(e.name)) out.push(...(await listFiles(path.join(dir, e.name), rel)));
+    } else if (!SKIP.has(rel) && !e.name.startsWith(".")) out.push(rel);
   }
   return out.sort();
 }

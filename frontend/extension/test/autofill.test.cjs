@@ -36,7 +36,7 @@ const HISTORY = {
   education: [{ school: "Pune University", degree: "B.Tech in Computer Science", level: "Bachelor", field: "Computer Science", start_year: 2016, end_year: 2020 }],
 };
 
-const panel = fs.readFileSync(path.join(__dirname, "..", "panel.js"), "utf8");
+const panel = fs.readFileSync(path.join(__dirname, "..", "panel.js"), "utf8").replace(/\r\n/g, "\n");
 const start = panel.indexOf("async function applyForm(");
 const end = panel.indexOf("\n}\n", start) + 3;
 const applyFormSrc = panel.slice(start, end);
