@@ -10,7 +10,7 @@ from urllib.parse import quote, urlparse
 import jwt
 import requests
 
-from . import cms_seo, platform_settings
+from . import cms_seo, db, platform_settings
 
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 PAGESPEED_URL = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
@@ -294,6 +294,27 @@ def submit_search_console_sitemap(conn) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ IndexNow (Bing, Yandex, Naver, Seznam)
+INDEXNOW_SENT_KEY = "indexnow_sent"  # {url: lastModified} last told to IndexNow
+
+
+def indexnow_changed(conn, submit=None) -> int:
+    """Tell IndexNow about public pages that are new or changed since the last ping (Bing feeds ChatGPT search,
+    Copilot and DuckDuckGo). Nothing happens without a key or a public domain. Returns how many URLs were sent."""
+    g = cms_seo.get_global_seo(conn)
+    if not (g.get("indexnow_key") or "").strip():
+        return 0
+    entries = {e["url"]: str(e.get("lastModified") or "") for e in cms_seo.get_sitemap_entries(conn) if e.get("url")}
+    sent = db.get_setting(conn, INDEXNOW_SENT_KEY) or {}
+    fresh = [u for u, mod in entries.items() if sent.get(u) != mod]
+    if not fresh:
+        return 0
+    try:
+        (submit or submit_indexnow)(conn, fresh)
+    except IntegrationError:
+        return 0  # no public domain yet, or IndexNow refused: try again on a later pass
+    db.set_setting(conn, INDEXNOW_SENT_KEY, {**sent, **{u: entries[u] for u in fresh}})
+    return len(fresh)
+
 def submit_indexnow(conn, urls: list[str] | None = None) -> dict[str, Any]:
     g = cms_seo.get_global_seo(conn)
     key = (g.get("indexnow_key") or "").strip()

@@ -43,6 +43,12 @@ RESERVED_PREFIXES = (
     "/_next",
 )
 
+# Search results cut descriptions at about 155 characters; the old home text (176) lost its ending.
+HOME_DESCRIPTION = ("AI job search for India: jobs ranked against your resume every morning, honest tailored resumes, "
+                    "verified recruiter emails and follow-up reminders.")
+_OLD_HOME_DESCRIPTION = ("A job-hunting agent for India: fresh jobs every morning ranked against your resume, a tailored "
+                         "resume for each role, form autofill, recruiter contacts, and follow-up reminders.")
+
 PROTECTED_ROBOTS_DISALLOW = (
     "/api/",
     "/dashboard",
@@ -52,8 +58,10 @@ PROTECTED_ROBOTS_DISALLOW = (
     "/settings",
     "/account",
     "/portals",
-    "/guide",
-    "/score",
+    "/guide$",   # the in-app guide only: a bare "/guide" would also block the public /guides pages
+    "/guide/",
+    "/score$",   # the in-app score page only (not /resume-score)
+    "/score/",
     "/share",
     "/print/",
     "/reset-password",
@@ -102,10 +110,7 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
             "autofill, recruiter & alumni outreach, and follow-up reminders."
         ),
         "seo_title": "ApplyAlter: AI job search, tailored resumes and recruiter outreach",
-        "meta_description": (
-            "A job-hunting agent for India: fresh jobs every morning ranked against your resume, a tailored resume "
-            "for each role, form autofill, recruiter contacts, and follow-up reminders."
-        ),
+        "meta_description": HOME_DESCRIPTION,
         "focus_keyword": "AI job search India",
         "robots_index": 1,
         "robots_follow": 1,
@@ -688,7 +693,34 @@ def _run_seed(conn) -> None:
                     (careers_page["id"], int(max_order) + 1, now),
                 )
         db.set_setting(conn, "cms_careers_nav_seeded", True)
+    _seed_2026_12(conn, now)
     conn.commit()
+
+
+def _seed_2026_12(conn, now: str) -> None:
+    """Once: the shorter home description (only if the admin never changed it) and menu links to the new
+    feature pages (only if the menu doesn't link them yet)."""
+    if db.get_setting(conn, "cms_seed_2026_12"):
+        return
+    conn.execute("UPDATE cms_pages SET meta_description = ?, updated_at = ? WHERE builtin_key = 'home' "
+                 "AND meta_description = ?", (HOME_DESCRIPTION, now, _OLD_HOME_DESCRIPTION))
+    if conn.execute("SELECT COUNT(*) FROM cms_nav_items").fetchone()[0]:
+        order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) FROM cms_nav_items "
+                             "WHERE menu_group = 'pages_guide'").fetchone()[0]
+        for key, label, sub in (("recruiter-outreach", "Recruiter outreach", "Verified emails & same-thread follow-ups"),
+                                ("profile-optimizer", "Profile optimizer", "Get found on Naukri & LinkedIn")):
+            page = conn.execute("SELECT id, slug FROM cms_pages WHERE builtin_key = ?", (key,)).fetchone()
+            if not page or conn.execute("SELECT 1 FROM cms_nav_items WHERE page_id = ? OR external_url = ?",
+                                        (page["id"], page["slug"])).fetchone():
+                continue
+            order += 1
+            conn.execute(
+                """INSERT INTO cms_nav_items (
+                       menu_group, parent_id, label, subtitle, page_id, external_url,
+                       sort_order, visible, open_in_new_tab, updated_at
+                   ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                ("pages_guide", None, label, sub, page["id"], "", order, 1, 0, now))
+    db.set_setting(conn, "cms_seed_2026_12", True)
 
 
 def _base_domain(st: dict[str, Any], seo: dict[str, Any]) -> str:
@@ -1670,7 +1702,7 @@ def get_robots_config(conn) -> dict[str, Any]:
     return {
         "base_url": base,
         "sitemap_url": f"{base}/sitemap.xml" if global_seo.get("sitemap_enabled", True) else None,
-        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/careers", "/blog", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/signup", "/ai-resume-job-matching", "/ai-resume-tailoring", "/job-application-tracker", "/recruiter-outreach", "/profile-optimizer", "/talent/"],
+        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/careers", "/blog", "/guides", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/security", "/status", "/signup", "/ai-resume-job-matching", "/ai-resume-tailoring", "/job-application-tracker", "/recruiter-outreach", "/profile-optimizer", "/talent/", "/llms.txt", "/llms-full.txt"],
         "disallow": list(PROTECTED_ROBOTS_DISALLOW),
         "custom_rules": global_seo.get("robots_custom_rules") or "",
     }

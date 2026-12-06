@@ -28,6 +28,8 @@ CLAIM_KEY = "auto_run:last_date"
 # The daily hour is India time whatever the server's clock is (Render runs on UTC: 7 there was 12:30 PM IST).
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
 CHECK_EVERY_SECONDS = 60
+INDEXNOW_EVERY_SECONDS = 3600  # tell search engines about new or edited pages at most hourly
+_last_indexnow = [0.0]
 INACTIVE_DAYS = 14
 DIGEST_MAX_JOBS = 8
 
@@ -412,6 +414,18 @@ def _loop() -> None:
         except Exception as e:  # noqa: BLE001 - keep the scheduler alive
             log.exception("Coin reminders failed")
             errors.record("scheduler", "coin reminders", e)
+        if time.time() - _last_indexnow[0] >= INDEXNOW_EVERY_SECONDS:
+            _last_indexnow[0] = time.time()
+            try:
+                from . import integrations
+                c = db.connect()
+                try:
+                    integrations.indexnow_changed(c)  # new or edited public pages -> Bing & co.
+                finally:
+                    c.close()
+            except Exception as e:  # noqa: BLE001 - keep the scheduler alive
+                log.exception("IndexNow ping failed")
+                errors.record("scheduler", "indexnow", e)
         try:
             mailer.flush_queue()  # queued emails held back by yesterday's limit, and retries
         except Exception as e:  # noqa: BLE001 - keep the scheduler alive

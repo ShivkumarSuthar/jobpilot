@@ -17,7 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/", {
     title: "Get shortlisted, not just applied",
     description:
-      "A job-hunting agent for India: fresh jobs every morning ranked against your resume, a tailored resume for each, application forms filled for you to check and submit, the recruiters and alumni to contact, and follow-up reminders.",
+      "AI job search for India: jobs ranked against your resume every morning, honest tailored resumes, verified recruiter emails and follow-up reminders.",
   });
 }
 
@@ -195,6 +195,8 @@ export default async function WelcomePage() {
                 />
               </svg>
             </span>
+            {/* read as "Don't get applied, get shortlisted" by search engines and screen readers */}
+            <span className="sr-only">, </span>
             <br />
             get{"\u00A0"}
             <span className="relative inline-block">

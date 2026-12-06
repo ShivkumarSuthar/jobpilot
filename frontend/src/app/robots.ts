@@ -60,8 +60,10 @@ const DEFAULT_DISALLOW = [
   "/settings",
   "/account",
   "/portals",
-  "/guide",
-  "/score",
+  "/guide$", // the in-app guide only: a bare "/guide" would also block the public /guides pages
+  "/guide/",
+  "/score$",
+  "/score/",
   "/share",
   "/print/",
   "/reset-password",
