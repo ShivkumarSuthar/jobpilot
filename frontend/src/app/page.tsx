@@ -175,9 +175,18 @@ export default async function WelcomePage() {
             aria-hidden="true"
             className="hero-grid pointer-events-none absolute top-0 -bottom-24 left-1/2 -z-10 w-screen -translate-x-1/2"
           />
+          {/* Riso hanko stamp, desktop only */}
+          <div
+            aria-hidden="true"
+            className="riso-collage pointer-events-none absolute top-0 -bottom-24 left-1/2 -z-10 hidden w-screen -translate-x-1/2 lg:block"
+          >
+            <span className="riso-stamp" style={{ top: "2%", right: "max(2.5%, calc(50% - 600px))" }}>
+              採
+            </span>
+          </div>
           <h1 className="anim-enter text-[clamp(29px,8.2vw,52px)] leading-[1.03] font-bold tracking-[-0.045em] sm:text-[clamp(48px,7.4vw,104px)] sm:leading-[1.02]">
             Don’t get{" "}
-            <span className="relative inline-block text-[#97a69f]">
+            <span className="relative inline-block text-[var(--struck)]">
               applied
               <svg
                 viewBox="0 0 300 40"
@@ -233,7 +242,7 @@ export default async function WelcomePage() {
               </Link>
               <Link
                 href="/resume-score"
-                className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--surface)] px-6 py-4 text-[16px] font-semibold text-[var(--deep)] shadow-[inset_0_0_0_1.5px_#12372a] transition hover:bg-[var(--mint)] dark:text-[var(--foreground)] dark:shadow-[inset_0_0_0_1.5px_var(--border-strong)] sm:text-[17px]"
+                className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--surface)] px-6 py-4 text-[16px] font-semibold text-[var(--deep)] shadow-[inset_0_0_0_1.5px_var(--deep)] transition hover:bg-[var(--mint)] dark:text-[var(--foreground)] dark:shadow-[inset_0_0_0_1.5px_var(--border-strong)] sm:text-[17px]"
               >
                 Score my resume, free
               </Link>
@@ -281,9 +290,9 @@ export default async function WelcomePage() {
 
           {/* Right: Dark shortlist card + 3 example rows */}
           <div className="anim-stagger flex flex-col gap-3.5">
-            <div className="card-hover relative overflow-hidden rounded-[22px] bg-[#12372a] px-5 py-6 text-white sm:px-7 sm:py-[26px]">
+            <div className="card-hover relative overflow-hidden rounded-[22px] bg-[var(--deep)] px-5 py-6 text-white sm:px-7 sm:py-[26px]">
               <div className="flex items-start justify-between gap-3 sm:block">
-                <p className="text-[13px] text-[#a9c7b8]">This morning, 7:00 AM</p>
+                <p className="text-[13px] text-[var(--on-deep-muted)]">This morning, 7:00 AM</p>
                 <div
                   aria-hidden="true"
                   className="shrink-0 -rotate-6 rounded-[6px] border-[2.5px] border-white px-2.5 py-1 text-[11px] font-extrabold tracking-[0.08em] sm:absolute sm:top-[22px] sm:right-[22px] sm:-rotate-7 sm:py-[5px] sm:text-[13px]"
@@ -294,7 +303,7 @@ export default async function WelcomePage() {
               <p className="mt-2.5 text-[24px] leading-[1.12] font-bold tracking-[-0.03em] sm:mt-2 sm:max-w-[78%] sm:text-[30px] sm:leading-[1.1]">
                 38 jobs read. 4 worth your time.
               </p>
-              <p className="mt-2.5 text-[14px] text-[#a9c7b8]">9 duplicates and 2 fee-charging scams removed</p>
+              <p className="mt-2.5 text-[14px] text-[var(--on-deep-muted)]">9 duplicates and 2 fee-charging scams removed</p>
             </div>
 
             <div className="card-hover grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5 sm:flex sm:gap-[18px] sm:px-[22px] sm:py-[18px]">
@@ -323,7 +332,7 @@ export default async function WelcomePage() {
               </span>
             </div>
 
-            <div className="grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-3 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5 text-[#97a69f] sm:flex sm:gap-[18px] sm:px-[22px] sm:py-[18px]">
+            <div className="grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-3 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5 text-[var(--struck)] sm:flex sm:gap-[18px] sm:px-[22px] sm:py-[18px]">
               <span className="text-[28px] leading-none font-light tracking-[-0.04em] line-through decoration-[var(--foreground)] sm:w-[58px] sm:shrink-0 sm:text-[34px]">
                 —
               </span>
@@ -355,7 +364,7 @@ export default async function WelcomePage() {
             <div className="flex flex-col">
               {BEFORE_AFTER.map((row) => (
                 <div key={row.before} data-reveal="" className="border-b border-[var(--mint)] py-4">
-                  <p className="text-[15px] text-[#97a69f] line-through decoration-[var(--foreground)] decoration-[1.5px]">
+                  <p className="text-[15px] text-[var(--struck)] line-through decoration-[var(--foreground)] decoration-[1.5px]">
                     {row.before}
                   </p>
                   <p className="mt-1 text-[18px] font-semibold tracking-[-0.01em] sm:text-[19px]">
@@ -479,24 +488,24 @@ export default async function WelcomePage() {
               </div>
 
               {/* Card 4: Dark card — Follow up */}
-              <div data-reveal="" className="card-hover grid grid-cols-1 gap-6 rounded-[22px] bg-[#12372a] p-6 text-white sm:grid-cols-2 sm:p-8">
+              <div data-reveal="" className="card-hover grid grid-cols-1 gap-6 rounded-[22px] bg-[var(--deep)] p-6 text-white sm:grid-cols-2 sm:p-8">
                 <div>
                   <h3 className="text-[22px] font-bold tracking-[-0.02em]">It makes sure you follow up</h3>
-                  <p className="mt-2 text-[15px] leading-[1.55] text-[#a9c7b8]">
+                  <p className="mt-2 text-[15px] leading-[1.55] text-[var(--on-deep-muted)]">
                     A week of silence? A follow-up drafted for you. Twice at most, then it lets go.
                   </p>
                 </div>
                 <div className="flex flex-col gap-3.5 text-[14px]">
                   <p>
                     <b className="inline-block w-16 font-bold">Day 0</b>
-                    <span className="text-[#a9c7b8] line-through">Applied</span>
+                    <span className="text-[var(--on-deep-muted)] line-through">Applied</span>
                   </p>
                   <p>
                     <b className="inline-block w-16 font-bold">Day 7</b>Follow-up drafted
                   </p>
                   <p>
                     <b className="inline-block w-16 font-bold">Day 14</b>
-                    <span className="text-[#a9c7b8]">Last nudge</span>
+                    <span className="text-[var(--on-deep-muted)]">Last nudge</span>
                   </p>
                   <p className="mt-1 inline-block self-start -rotate-6 rounded-[6px] border-2 border-white px-2 py-[3px] text-[12px] font-extrabold tracking-[0.08em]">
                     INTERVIEW
@@ -601,24 +610,24 @@ export default async function WelcomePage() {
                 </p>
               </div>
 
-              <div className="rounded-[20px] bg-[#12372a] p-5 text-white">
+              <div className="rounded-[20px] bg-[var(--deep)] p-5 text-white">
                 <div className="flex items-center gap-2">
                   <BrandLogoIcon size={24} variant="dark" />
                   <b className="text-[15px] font-bold tracking-[-0.02em]">applyalter</b>
                 </div>
                 <p className="mt-4 text-[40px] leading-none font-bold tracking-[-0.04em] tabular-nums">86</p>
-                <p className="mt-0.5 text-[13px] text-[#a9c7b8]">match for this job</p>
-                <p className="mt-4 font-mono text-[12px] leading-[1.5] text-[#cfe0d6]">
+                <p className="mt-0.5 text-[13px] text-[var(--on-deep-muted)]">match for this job</p>
+                <p className="mt-4 font-mono text-[12px] leading-[1.5] text-[var(--on-deep-faint)]">
                   ‸ 9 details filled
                   <br />
                   ‸ tailored resume attached
                   <br />
                   ‸ 1 answer written, check it
                 </p>
-                <p className="mt-4 rounded-[10px] bg-white px-2.5 py-2.5 text-center text-[14px] font-bold text-[#12372a]">
+                <p className="mt-4 rounded-[10px] bg-[var(--on-deep-chip)] px-2.5 py-2.5 text-center text-[14px] font-bold text-[var(--deep)]">
                   Fill this form
                 </p>
-                <p className="mt-2.5 text-[12.5px] text-[#a9c7b8]">You check it and press Submit.</p>
+                <p className="mt-2.5 text-[12.5px] text-[var(--on-deep-muted)]">You check it and press Submit.</p>
               </div>
               <p className="text-[13px] text-[var(--foreground)]/80 sm:col-span-2">Example company, for illustration.</p>
             </div>
@@ -787,7 +796,7 @@ export default async function WelcomePage() {
         </section>
 
         {/* 06 · Final CTA + Dark Green Footer */}
-        <section className="bg-[#12372a] px-5 pt-20 text-white sm:px-8 sm:pt-24">
+        <section className="bg-[var(--deep)] px-5 pt-20 text-white sm:px-8 sm:pt-24">
           <div data-reveal="" className="mx-auto max-w-[1240px]">
             <h2 className="max-w-[980px] text-[clamp(28px,7.5vw,44px)] leading-[1.05] font-bold tracking-[-0.045em] text-balance sm:text-[clamp(44px,6vw,84px)] sm:leading-[1.02]">
               Tomorrow at 7 AM, your first{"\u00A0"}shortlist.
@@ -799,13 +808,13 @@ export default async function WelcomePage() {
               >
                 Upload my resume
               </Link>
-              <span className="text-[15px] text-[#a9c7b8]">Two minutes. No card. Delete your data any time.</span>
+              <span className="text-[15px] text-[var(--on-deep-muted)]">Two minutes. No card. Delete your data any time.</span>
             </div>
           </div>
         </section>
       </main>
 
-      <SiteFooter />
+      <SiteFooter cta={false} />
     </div>
   );
 }

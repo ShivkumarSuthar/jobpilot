@@ -62,9 +62,9 @@ function statusPillStyle(status: JobStatus): { bg: string; color: string; label:
     case "new":
       return { bg: "var(--mint)", color: "var(--gdark)", label: "New" };
     case "shortlisted":
-      return { bg: "#eef2ef", color: "#3f4c46", label: "Saved" };
+      return { bg: "var(--surface-2)", color: "var(--anav-text)", label: "Saved" };
     case "applied":
-      return { bg: "#12372a", color: "#ffffff", label: "Applied" };
+      return { bg: "var(--deep)", color: "#ffffff", label: "Applied" };
     case "interview":
       return { bg: "#fdf1d6", color: "#7a4e00", label: "Interview" };
     case "offer":
@@ -72,7 +72,7 @@ function statusPillStyle(status: JobStatus): { bg: string; color: string; label:
     case "rejected":
       return { bg: "#fee2e2", color: "#b91c1c", label: "Rejected" };
     case "skipped":
-      return { bg: "#f1f5f2", color: "#66736d", label: "Skipped" };
+      return { bg: "var(--panel)", color: "var(--grey)", label: "Skipped" };
   }
 }
 
@@ -273,7 +273,7 @@ export default function JobsPage() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search title, company, skill"
               aria-label="Search title, company, location or skill"
-              className="focus-ring w-full rounded-[12px] bg-[#eef2ef] py-2.5 pr-8 pl-9 text-[14px] text-[var(--ink)] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
+              className="focus-ring w-full rounded-[12px] bg-[var(--surface-2)] py-2.5 pr-8 pl-9 text-[14px] text-[var(--ink)] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
             />
             {query && (
               <button
@@ -361,13 +361,13 @@ export default function JobsPage() {
           onClick={() => setHideScam((v) => !v)}
           className="focus-ring col-span-1 rounded-[16px] bg-[var(--mint)] px-2.5 py-2.5 text-left transition hover:opacity-95 sm:col-span-3 sm:rounded-[22px] sm:p-4 lg:p-5"
         >
-          <span className="block text-[11px] leading-tight text-[#2f5a47] sm:text-[13px] dark:text-[#a9c7b8]">
+          <span className="block text-[11px] leading-tight text-[var(--deep-hover)] sm:text-[13px] dark:text-[var(--on-deep-muted)]">
             Hidden<span className="hidden sm:inline"> for you</span>
           </span>
           <p className="mt-1 text-[22px] leading-none font-light tracking-[-0.04em] text-[var(--foreground)] tabular-nums sm:mt-2.5 sm:text-[36px] lg:text-[48px] min-[1440px]:text-[54px]">
             {all === null ? "—" : hiddenCount}
           </p>
-          <p className="mt-2 hidden text-[13px] text-[#2f5a47] lg:block dark:text-[#a9c7b8]">
+          <p className="mt-2 hidden text-[13px] text-[var(--deep-hover)] lg:block dark:text-[var(--on-deep-muted)]">
             {hideScam ? "Scams & skipped hidden" : "Showing flagged jobs too"}
           </p>
         </button>
@@ -437,7 +437,7 @@ export default function JobsPage() {
               ))}
             </Select>
 
-            <div className="flex items-center rounded-[10px] bg-[#eef2ef] p-0.5 dark:bg-[var(--surface-2)]" role="group" aria-label="View mode">
+            <div className="flex items-center rounded-[10px] bg-[var(--surface-2)] p-0.5 dark:bg-[var(--surface-2)]" role="group" aria-label="View mode">
               <button
                 type="button"
                 onClick={() => setViewMode("table")}
@@ -602,7 +602,7 @@ export default function JobsPage() {
                         onChange={(e) =>
                           setSelectedIds(e.target.checked ? new Set(visible.slice(0, shown).map((j) => j.id)) : new Set())
                         }
-                        className="h-4 w-4 accent-[#12372a]"
+                        className="h-4 w-4 accent-[var(--deep)]"
                       />
                     </th>
                   )}
@@ -645,7 +645,7 @@ export default function JobsPage() {
                             checked={selectedIds.has(j.id)}
                             onChange={(e) => toggleOne(j.id, e.target.checked)}
                             aria-label={`Select ${j.title}`}
-                            className="h-4 w-4 accent-[#12372a]"
+                            className="h-4 w-4 accent-[var(--deep)]"
                           />
                         </td>
                       )}
@@ -761,7 +761,7 @@ function FilterChip({
       onClick={onClick}
       className={`focus-ring rounded-full border-[1.5px] px-3 py-[7px] text-[13px] font-semibold whitespace-nowrap transition ${
         active
-          ? "border-[#12372a] bg-[#12372a] text-white dark:border-[#3fa66b] dark:bg-[#245744]"
+          ? "border-[var(--deep)] bg-[var(--deep)] text-white dark:border-[var(--green)] dark:bg-[var(--deep-hover)]"
           : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--mint)]"
       }`}
     >

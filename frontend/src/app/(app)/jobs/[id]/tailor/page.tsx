@@ -237,35 +237,35 @@ export default function TailorPage({ params }: { params: Promise<{ id: string }>
           >
             <div className="sm:grid sm:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] sm:gap-x-7 xl:block">
               <div>
-                <div className="flex items-baseline justify-between gap-2 text-[13px] text-[#a9c7b8]">
+                <div className="flex items-baseline justify-between gap-2 text-[13px] text-[var(--on-deep-muted)]">
                   <span>Match for this job</span>
                   <span>updates as you tick</span>
                 </div>
                 <div className="mt-2 flex items-end justify-between gap-3">
-                  <span className="text-[24px] leading-none font-light text-[#a9c7b8] line-through decoration-[1.5px] sm:text-[28px]">{match.before}</span>
-                  <ArrowRight className="mb-1.5 h-5 w-5 text-[#8fe0b0]" aria-hidden="true" />
+                  <span className="text-[24px] leading-none font-light text-[var(--on-deep-muted)] line-through decoration-[1.5px] sm:text-[28px]">{match.before}</span>
+                  <ArrowRight className="mb-1.5 h-5 w-5 text-[var(--on-deep-accent)]" aria-hidden="true" />
                   <span className="text-[38px] leading-none font-light tracking-[-0.04em] tabular-nums sm:text-[46px] xl:text-[48px]">{match.now}</span>
                 </div>
                 <div
-                  className="relative mt-3.5 h-2.5 rounded-[6px] bg-[#1d4a39]"
+                  className="relative mt-3.5 h-2.5 rounded-[6px] bg-[var(--on-deep-line)]"
                   role="img"
                   aria-label={`Now ${match.now} of 100, can reach ${match.max}`}
                 >
-                  <i className="absolute inset-y-0 left-0 rounded-[6px] bg-[#2f6b52]" style={{ width: `${match.max}%` }} />
+                  <i className="absolute inset-y-0 left-0 rounded-[6px] bg-[var(--deep-hover)]" style={{ width: `${match.max}%` }} />
                   <i className="absolute inset-y-0 left-0 rounded-[6px] bg-[var(--green)] transition-[width]" style={{ width: `${match.now}%` }} />
                 </div>
-                <div className="mt-2 flex justify-between gap-2 text-[13px] text-[#a9c7b8]">
+                <div className="mt-2 flex justify-between gap-2 text-[13px] text-[var(--on-deep-muted)]">
                   <span>Now <b className="font-semibold text-white">{match.now}</b></span>
                   <span>Can reach <b className="font-semibold text-white">{match.max}</b> if all are yes</span>
                 </div>
               </div>
               <div className="hidden sm:block xl:mt-3.5">
                 {[
-                  ["Already in your resume", found.length, "text-[#8fe0b0]"],
-                  ["You added", added, "text-[#8fe0b0]"],
+                  ["Already in your resume", found.length, "text-[var(--on-deep-accent)]"],
+                  ["You added", added, "text-[var(--on-deep-accent)]"],
                   ["Still to answer", left, "text-[#f4d58d]"],
                 ].map(([k, v, c]) => (
-                  <div key={k as string} className="flex justify-between gap-3 border-t border-[#1d4a39] py-2.5 text-[14px] first:border-0 xl:first:border-t">
+                  <div key={k as string} className="flex justify-between gap-3 border-t border-[var(--on-deep-line)] py-2.5 text-[14px] first:border-0 xl:first:border-t">
                     <span>{k}</span>
                     <b className={c as string}>{v}</b>
                   </div>
@@ -279,7 +279,7 @@ export default function TailorPage({ params }: { params: Promise<{ id: string }>
               <button
                 type="button"
                 onClick={() => tailor(false)}
-                className="focus-ring min-h-[44px] rounded-[12px] text-[14px] font-bold text-[#cfe3d8] shadow-[inset_0_0_0_1.5px_#2f6b52] hover:bg-[#1d4a39]"
+                className="focus-ring min-h-[44px] rounded-[12px] text-[14px] font-bold text-[var(--border-strong)] shadow-[inset_0_0_0_1.5px_var(--deep-hover)] hover:bg-[var(--on-deep-line)]"
               >
                 Skip, tailor with what’s there
               </button>
@@ -358,7 +358,7 @@ export default function TailorPage({ params }: { params: Promise<{ id: string }>
 
           <div className="flex flex-col gap-3 sm:col-span-2 sm:grid sm:grid-cols-2 sm:gap-[14px] xl:col-span-4 xl:col-start-9 xl:row-start-2 xl:flex xl:flex-col">
             {found.length > 0 && <FoundCard found={found} />}
-            <section className="rounded-[20px] bg-[var(--mint)] p-4 text-[14px] leading-[1.55] text-[#2f5a47] sm:rounded-[22px] sm:p-5 dark:text-[var(--muted)]">
+            <section className="rounded-[20px] bg-[var(--mint)] p-4 text-[14px] leading-[1.55] text-[var(--deep-hover)] sm:rounded-[22px] sm:p-5 dark:text-[var(--muted)]">
               <h2 className="text-[15px] font-semibold text-[var(--deep)] dark:text-[var(--foreground)]">Only tick what’s true</h2>
               <p className="mt-1.5">
                 Interviewers ask about every skill on your resume. We never add anything you didn’t tick. Your answers are saved, so
@@ -371,7 +371,7 @@ export default function TailorPage({ params }: { params: Promise<{ id: string }>
 
       {/* phone: the main action stays in reach */}
       {ready && view && (
-        <div className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-20 border-t border-[var(--line)] bg-[var(--surface)] px-4 pt-3 pb-3 shadow-[0_-8px_24px_rgba(18,55,42,0.08)] sm:hidden">
+        <div className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-20 border-t border-[var(--line)] bg-[var(--surface)] px-4 pt-3 pb-3 shadow-[0_-8px_24px_rgba(36,65,74,0.08)] sm:hidden">
           <div className="mb-2 flex justify-between text-[13px] text-[var(--muted)]">
             <b className="text-[var(--foreground)]">Match {match.now}</b>
             <span>can reach {match.max}</span>
@@ -476,7 +476,7 @@ function Steps() {
           >
             <i
               className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] not-italic ${
-                s.state === "done" ? "bg-[var(--green)] text-white" : s.state === "cur" ? "bg-white text-[var(--deep)]" : "bg-[#eef2ef] dark:bg-[var(--surface-2)]"
+                s.state === "done" ? "bg-[var(--green)] text-white" : s.state === "cur" ? "bg-white text-[var(--deep)]" : "bg-[var(--surface-2)] dark:bg-[var(--surface-2)]"
               }`}
             >
               {s.n}
@@ -545,9 +545,9 @@ function Question({
           <span
             className={`rounded-full px-[9px] py-[3px] text-[12px] font-bold whitespace-nowrap ${
               no
-                ? "bg-[#f3f4f3] text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--muted)]"
+                ? "bg-[var(--surface-2)] text-[var(--muted)] dark:bg-[var(--surface-2)] dark:text-[var(--muted)]"
                 : req.weight === "must"
-                  ? "bg-[#eef2ef] text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--muted)]"
+                  ? "bg-[var(--surface-2)] text-[var(--muted)] dark:bg-[var(--surface-2)] dark:text-[var(--muted)]"
                   : "text-[var(--muted)] shadow-[inset_0_0_0_1px_var(--line)]"
             }`}
           >
@@ -582,14 +582,14 @@ function Question({
                   onChange={(e) => onChange({ place: e.target.value })}
                   placeholder={places.length ? "Or type a name" : "Name (optional)"}
                   aria-label="Name of the job, client or project"
-                  className="focus-ring h-9 min-w-[160px] flex-1 rounded-[10px] border-[1.5px] border-[#d6e2db] bg-[var(--surface)] px-3 text-[14px] dark:border-[var(--line)]"
+                  className="focus-ring h-9 min-w-[160px] flex-1 rounded-[10px] border-[1.5px] border-[var(--border-strong)] bg-[var(--surface)] px-3 text-[14px] dark:border-[var(--line)]"
                 />
               </div>
             </Field>
           )}
           {isSkill && (
             <Field label="How well">
-              <div className="flex gap-1 rounded-[11px] bg-[#eef2ef] p-[3px] sm:inline-flex dark:bg-[var(--surface-2)]">
+              <div className="flex gap-1 rounded-[11px] bg-[var(--surface-2)] p-[3px] sm:inline-flex dark:bg-[var(--surface-2)]">
                 {LEVELS.map((l) => (
                   <button
                     key={l.id}
@@ -615,7 +615,7 @@ function Question({
               onChange={(e) => onChange({ detail: e.target.value })}
               placeholder={isSkill ? "e.g. Admin dashboard with 12 screens" : "e.g. Cut page load from 4s to 1.6s"}
               aria-label={isSkill ? "What you built with it" : "What you did"}
-              className="focus-ring h-10 w-full rounded-[12px] border-[1.5px] border-[#d6e2db] bg-[var(--surface)] px-3 text-[14px] dark:border-[var(--line)]"
+              className="focus-ring h-10 w-full rounded-[12px] border-[1.5px] border-[var(--border-strong)] bg-[var(--surface)] px-3 text-[14px] dark:border-[var(--line)]"
             />
           </Field>
         </div>

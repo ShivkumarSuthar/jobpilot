@@ -39,7 +39,7 @@ function SalesChart({ series }: { series: AdminRevenue["series"] }) {
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-4 text-[13px] text-[var(--grey)]">
         <span className="flex items-center gap-1.5">
-          <i className="inline-block h-2.5 w-2.5 rounded-[3px] bg-[#3fa66b]" aria-hidden />
+          <i className="inline-block h-2.5 w-2.5 rounded-[3px] bg-[var(--green)]" aria-hidden />
           Sales
         </span>
         <span className="flex items-center gap-1.5">
@@ -47,7 +47,7 @@ function SalesChart({ series }: { series: AdminRevenue["series"] }) {
           AI cost
         </span>
         <span className="flex items-center gap-1.5">
-          <i className="inline-block h-2.5 w-2.5 rounded-[3px] bg-[#12372a]" aria-hidden />
+          <i className="inline-block h-2.5 w-2.5 rounded-[3px] bg-[var(--deep)]" aria-hidden />
           Today
         </span>
       </div>
@@ -85,7 +85,7 @@ function SalesChart({ series }: { series: AdminRevenue["series"] }) {
                 width={barW}
                 height={hBar}
                 rx={3}
-                fill={isLast ? "#12372a" : "#3fa66b"}
+                fill={isLast ? "var(--deep)" : "var(--green)"}
               />
             );
           })}
@@ -101,8 +101,8 @@ function SalesChart({ series }: { series: AdminRevenue["series"] }) {
           <path d={path("ai_cost")} fill="none" stroke="#d9a441" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
           {hover !== null && h && (
             <g>
-              <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="#12372a" strokeOpacity={0.35} strokeWidth="1" />
-              <circle cx={x(hover)} cy={y(h.revenue)} r="4" fill="#3fa66b" stroke="var(--surface)" strokeWidth="2" />
+              <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="var(--deep)" strokeOpacity={0.35} strokeWidth="1" />
+              <circle cx={x(hover)} cy={y(h.revenue)} r="4" fill="var(--green)" stroke="var(--surface)" strokeWidth="2" />
               <circle cx={x(hover)} cy={y(h.ai_cost)} r="4" fill="#d9a441" stroke="var(--surface)" strokeWidth="2" />
             </g>
           )}
@@ -195,9 +195,9 @@ export function RevenueCard() {
   const maxItem = Math.max(1, ...r.by_item.map((it) => it.revenue));
   const outflows: [string, number, string][] = [
     ["Refunds", m.refunds, "#e07a7a"],
-    ["Razorpay fees", m.razorpay_fees, "#c6d3cb"],
+    ["Razorpay fees", m.razorpay_fees, "var(--border-strong)"],
     ["AI cost", m.ai_cost, "#d9a441"],
-    ["Other costs", m.expenses ?? 0, "#c6d3cb"],
+    ["Other costs", m.expenses ?? 0, "var(--border-strong)"],
   ];
   const pct = (n: number) => (m.sales > 0 ? Math.min(100, (n / m.sales) * 100) : 0);
 
@@ -208,7 +208,7 @@ export function RevenueCard() {
         <p className="text-[14px] font-semibold text-[var(--ink)]">{monthLabel}</p>
         <div className="flex flex-wrap items-center gap-2">
           <MonthPicker value={month} maxMonth={thisMonth} onChange={(m) => setMonth(m || thisMonth)} ariaLabel="Filter revenue by month" />
-          <div className="inline-flex gap-1 rounded-[11px] bg-[#eef2ef] p-[3px] text-[13px] dark:bg-[var(--surface-2)]">
+          <div className="inline-flex gap-1 rounded-[11px] bg-[var(--surface-2)] p-[3px] text-[13px] dark:bg-[var(--surface-2)]">
             {RANGE_OPTIONS.map((d) => (
               <button
                 key={d}
@@ -267,11 +267,11 @@ export function RevenueCard() {
             <span className="text-[13px] text-[var(--grey)]">{monthLabel}</span>
           </div>
           <div className="mt-2">
-            <WfRow label="Sales" value={`+${inr(m.sales)}`} width={m.sales > 0 ? 100 : 0} color="#3fa66b" first />
+            <WfRow label="Sales" value={`+${inr(m.sales)}`} width={m.sales > 0 ? 100 : 0} color="var(--green)" first />
             {outflows.map(([label, n, color]) => (
               <WfRow key={label} label={label} value={`−${inr(n)}`} width={pct(n)} color={color} />
             ))}
-            <div className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t-[1.5px] border-[#12372a] pt-[13px] text-[14px] dark:border-[var(--line)]">
+            <div className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t-[1.5px] border-[var(--deep)] pt-[13px] text-[14px] dark:border-[var(--line)]">
               <b>Profit</b>
               <b className={`text-[17px] tabular-nums ${m.profit >= 0 ? "text-[var(--gdark)]" : "text-[var(--danger)]"}`}>{inr(m.profit)}</b>
             </div>
@@ -297,8 +297,8 @@ export function RevenueCard() {
                   <b className="truncate">{it.name}</b>
                   <span className="text-right tabular-nums">{it.sold}</span>
                   <span className="text-right tabular-nums">{inr(it.revenue)}</span>
-                  <div className="col-span-3 h-1.5 rounded-[4px] bg-[#eef2ef] dark:bg-[var(--surface-2)]">
-                    <i className="block h-1.5 rounded-[4px] bg-[#3fa66b]" style={{ width: `${(it.revenue / maxItem) * 100}%` }} />
+                  <div className="col-span-3 h-1.5 rounded-[4px] bg-[var(--surface-2)] dark:bg-[var(--surface-2)]">
+                    <i className="block h-1.5 rounded-[4px] bg-[var(--green)]" style={{ width: `${(it.revenue / maxItem) * 100}%` }} />
                   </div>
                 </div>
               ))}
@@ -307,9 +307,9 @@ export function RevenueCard() {
         </section>
 
         <section className="col-span-2 rounded-[22px] bg-[var(--mint)] p-5 xl:col-span-3">
-          <span className="text-[13px] text-[#2f5a47] dark:text-[var(--grey)]">Sparks spent this month</span>
+          <span className="text-[13px] text-[var(--deep-hover)] dark:text-[var(--grey)]">Sparks spent this month</span>
           <p className={`${MONEY} text-[var(--deep)] dark:text-[var(--foreground)]`}>{r.coins_spent_month.toLocaleString("en-IN")}</p>
-          <p className="mt-3 border-t border-[#cfe7d9] pt-3 text-[13.5px] text-[#2f5a47] dark:border-[var(--line)] dark:text-[var(--grey)]">
+          <p className="mt-3 border-t border-[var(--mint-mid)] pt-3 text-[13.5px] text-[var(--deep-hover)] dark:border-[var(--line)] dark:text-[var(--grey)]">
             {r.coins_outstanding.toLocaleString("en-IN")} sparks bought but not used yet
           </p>
         </section>
@@ -328,7 +328,7 @@ export function RevenueCard() {
               <span>Paid at least once</span>
               <b className="text-[22px] font-light tabular-nums">{r.paying_ever.toLocaleString("en-IN")}</b>
             </div>
-            <div className="mr-[28%] flex items-center justify-between rounded-[12px] bg-[#cdebd9] px-3.5 py-[11px] dark:bg-[var(--surface-2)]">
+            <div className="mr-[28%] flex items-center justify-between rounded-[12px] bg-[var(--mint-mid)] px-3.5 py-[11px] dark:bg-[var(--surface-2)]">
               <span>Bought again</span>
               <b className="text-[22px] font-light tabular-nums">{r.renewal_pct}%</b>
             </div>
@@ -349,19 +349,19 @@ function Kpi({ label, value, sub, dark, tone }: { label: string; value: string; 
   return (
     <div
       className={`col-span-1 rounded-[22px] p-4 sm:p-5 xl:col-span-3 ${
-        dark ? "bg-[#12372a] text-white" : "bg-[var(--surface)] text-[var(--ink)] shadow-[0_0_0_1px_var(--line)]"
+        dark ? "bg-[var(--deep)] text-white" : "bg-[var(--surface)] text-[var(--ink)] shadow-[0_0_0_1px_var(--line)]"
       }`}
     >
-      <span className={`text-[13px] ${dark ? "text-[#a9c7b8]" : "text-[var(--grey)]"}`}>{label}</span>
+      <span className={`text-[13px] ${dark ? "text-[var(--on-deep-muted)]" : "text-[var(--grey)]"}`}>{label}</span>
       <p className={MONEY}>{value}</p>
       {sub && (
         <span
           className={`mt-2.5 inline-block rounded-full px-2 py-0.5 text-[12px] font-bold ${
             dark
-              ? "bg-[#1d4a39] text-[#8fe0b0]"
+              ? "bg-[var(--on-deep-line)] text-[var(--on-deep-accent)]"
               : tone === "up"
                 ? "bg-[var(--mint)] text-[var(--gdark)]"
-                : "bg-[#eef2ef] text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]"
+                : "bg-[var(--surface-2)] text-[var(--muted)] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]"
           }`}
         >
           {sub}
@@ -376,7 +376,7 @@ function WfRow({ label, value, width, color, first }: { label: string; value: st
     <div className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-[11px] text-[14px] ${first ? "" : "border-t border-[var(--line)]"}`}>
       <span>{label}</span>
       <b className="tabular-nums">{value}</b>
-      <div className="col-span-2 h-1.5 overflow-hidden rounded-[4px] bg-[#eef2ef] dark:bg-[var(--surface-2)]">
+      <div className="col-span-2 h-1.5 overflow-hidden rounded-[4px] bg-[var(--surface-2)] dark:bg-[var(--surface-2)]">
         <i className="block h-1.5 rounded-[4px]" style={{ width: `${Math.max(width, width > 0 ? 1 : 0)}%`, background: color }} />
       </div>
     </div>
@@ -552,7 +552,7 @@ export function PaymentsCard() {
                 onClick={() => setStatus(s.id)}
                 className={`rounded-full px-3 py-1 text-[13px] font-semibold transition ${
                   status === s.id
-                    ? "bg-[#12372a] text-white"
+                    ? "bg-[var(--deep)] text-white"
                     : "bg-[var(--surface)] text-[var(--ink)] shadow-[inset_0_0_0_1.5px_var(--line)] hover:bg-[var(--mint)]"
                 }`}
               >

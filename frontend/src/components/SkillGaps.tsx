@@ -75,7 +75,7 @@ export function SkillGaps() {
                       {g.count} of {data.total_jobs} jobs
                     </span>
                   </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#eef2ef] dark:bg-[var(--surface-2)]">
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--surface-2)] dark:bg-[var(--surface-2)]">
                     <div className="h-full rounded-full bg-[var(--gdark)]" style={{ width: `${pct}%` }} />
                   </div>
                   <p className="mt-1 truncate text-[12px] text-[var(--grey)]">

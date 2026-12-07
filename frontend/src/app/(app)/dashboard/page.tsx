@@ -293,7 +293,7 @@ export default function DashboardPage() {
     }
     if (nextInterviewJob) {
       items.push({
-        dot: "#12372a",
+        dot: "var(--deep)",
         text: `${nextInterviewJob.company} moved to Interview`,
         ago: relativeTime(nextInterviewJob.interview_at || nextInterviewJob.status_at),
       });
@@ -377,7 +377,7 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={() => window.dispatchEvent(new Event("applyalter:command"))}
-              className="focus-ring flex w-[200px] items-center gap-2 rounded-[12px] bg-[#eef2ef] px-3.5 py-2.5 text-left text-[14px] text-[var(--muted)] transition hover:bg-[var(--mint)] xl:w-[240px] dark:bg-[var(--surface-2)]"
+              className="focus-ring flex w-[200px] items-center gap-2 rounded-[12px] bg-[var(--surface-2)] px-3.5 py-2.5 text-left text-[14px] text-[var(--muted)] transition hover:bg-[var(--mint)] xl:w-[240px] dark:bg-[var(--surface-2)]"
             >
               <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="truncate">Search jobs, companies</span>
@@ -520,7 +520,7 @@ export default function DashboardPage() {
                       {bestMatch.missing.slice(0, 2).map((sk) => (
                         <span
                           key={sk}
-                          className="rounded-[6px] border border-dashed border-[#9db5a8] px-2 py-0.5 text-[12px] font-medium text-[var(--muted)] sm:text-[13px]"
+                          className="rounded-[6px] border border-dashed border-[var(--border-strong)] px-2 py-0.5 text-[12px] font-medium text-[var(--muted)] sm:text-[13px]"
                         >
                           + {sk}
                         </span>
@@ -727,7 +727,7 @@ export default function DashboardPage() {
                         <span
                           key={i}
                           className={`h-2 flex-1 rounded-[4px] ${
-                            i < appliedSegs ? "bg-[var(--green)]" : "bg-[#e6ece8] dark:bg-[var(--surface-2)]"
+                            i < appliedSegs ? "bg-[var(--green)]" : "bg-[var(--border)] dark:bg-[var(--surface-2)]"
                           }`}
                         />
                       ))}
@@ -756,15 +756,15 @@ export default function DashboardPage() {
               {/* 6. KPI Dark Card: Next interview / Follow-ups (s3 dark) */}
               <Link
                 href={nextInterviewJob ? `/jobs/${nextInterviewJob.id}` : followUps.length > 0 ? "/tracker#follow-ups" : "/tracker"}
-                className="focus-ring col-span-1 rounded-[20px] bg-[#12372a] p-4 text-white transition hover:bg-[#174434] dark:bg-[#245744] dark:hover:bg-[#2b6650] sm:col-span-3 sm:rounded-[22px] sm:p-5"
+                className="focus-ring col-span-1 rounded-[20px] bg-[var(--deep)] p-4 text-white transition hover:bg-[var(--deep-hover)] dark:bg-[var(--deep-hover)] dark:hover:bg-[var(--deep-hover)] sm:col-span-3 sm:rounded-[22px] sm:p-5"
               >
-                <span className="text-[12.5px] text-[#a9c7b8] sm:text-[13px]">
+                <span className="text-[12.5px] text-[var(--on-deep-muted)] sm:text-[13px]">
                   {nextInterviewJob ? "Interviews" : "Follow-ups due"}
                 </span>
                 <p className="mt-2.5 text-[32px] leading-none font-light tracking-[0.01em] tabular-nums sm:text-[38px] xl:text-[42px]">
                   {nextInterviewJob ? `${interviewCount} active` : followUps.length}
                 </p>
-                <p className="mt-2.5 text-[13px] leading-snug text-[#cfe3d8] sm:text-[14px]">
+                <p className="mt-2.5 text-[13px] leading-snug text-[var(--border-strong)] sm:text-[14px]">
                   {nextInterviewJob ? (
                     <>
                       {nextInterviewJob.company}
@@ -790,7 +790,7 @@ export default function DashboardPage() {
               {/* 7. Tabbed Matches List (s8) */}
               <div className="col-span-2 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:col-span-6 sm:rounded-[22px] sm:p-5 lg:col-span-8">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex gap-1 overflow-x-auto rounded-[11px] bg-[#eef2ef] p-[3px] dark:bg-[var(--surface-2)]">
+                  <div className="flex gap-1 overflow-x-auto rounded-[11px] bg-[var(--surface-2)] p-[3px] dark:bg-[var(--surface-2)]">
                     {(
                       [
                         { id: "best", label: `Best matches ${rankedMatches.length}` },
@@ -872,7 +872,7 @@ export default function DashboardPage() {
                               {job.missing.slice(0, 1).map((m) => (
                                 <span
                                   key={m}
-                                  className="rounded-[6px] border border-dashed border-[#9db5a8] px-2 py-0.5 text-[12px] font-medium text-[var(--muted)]"
+                                  className="rounded-[6px] border border-dashed border-[var(--border-strong)] px-2 py-0.5 text-[12px] font-medium text-[var(--muted)]"
                                 >
                                   + {m}
                                 </span>
@@ -890,7 +890,7 @@ export default function DashboardPage() {
                                   <span
                                     key={i}
                                     className={`h-1 flex-1 rounded-[3px] ${
-                                      i <= segs ? "bg-[var(--green)]" : "bg-[#e1e8e4] dark:bg-[var(--line)]"
+                                      i <= segs ? "bg-[var(--green)]" : "bg-[var(--border)] dark:bg-[var(--line)]"
                                     }`}
                                   />
                                 ))}
@@ -935,7 +935,7 @@ export default function DashboardPage() {
                         <b className={`truncate font-semibold ${row.have ? "" : "text-[#8a5a00] dark:text-[#fbbf24]"}`}>
                           {row.skill}
                         </b>
-                        <div className="h-2 overflow-hidden rounded-[6px] bg-[#eef2ef] dark:bg-[var(--surface-2)]">
+                        <div className="h-2 overflow-hidden rounded-[6px] bg-[var(--surface-2)] dark:bg-[var(--surface-2)]">
                           <i
                             className="block h-2 rounded-[6px]"
                             style={{
@@ -1019,7 +1019,7 @@ export default function DashboardPage() {
         {coinsBalance !== null && (
           <div className="card-hover rounded-[22px] border border-[var(--line)] bg-[var(--mint)] p-5">
             <div className="flex items-baseline justify-between gap-2.5">
-              <span className="text-[13px] text-[#2f5a47] dark:text-[#a9c7b8]">Sparks</span>
+              <span className="text-[13px] text-[var(--deep-hover)] dark:text-[var(--on-deep-muted)]">Sparks</span>
               <Link
                 href="/account#buy"
                 className="text-[13px] font-semibold text-[var(--foreground)] hover:underline"
@@ -1030,7 +1030,7 @@ export default function DashboardPage() {
             <p className="mt-2 text-[36px] leading-none font-light tracking-[-0.04em] text-[var(--foreground)] tabular-nums">
               {coinsBalance.toLocaleString("en-IN")}
             </p>
-            <p className="mt-1.5 text-[13px] text-[#2f5a47] dark:text-[#a9c7b8]">
+            <p className="mt-1.5 text-[13px] text-[var(--deep-hover)] dark:text-[var(--on-deep-muted)]">
               About {appsLeft} full {appsLeft === 1 ? "application" : "applications"} left
             </p>
           </div>

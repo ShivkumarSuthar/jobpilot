@@ -148,7 +148,7 @@ export default function AdminPage() {
               onClick={() => open(t.id)}
               className={`focus-ring shrink-0 rounded-full px-3.5 py-2 text-[13.5px] font-semibold whitespace-nowrap transition ${
                 active
-                  ? "bg-[#12372a] text-white dark:bg-[#245744]"
+                  ? "bg-[var(--deep)] text-white dark:bg-[var(--deep-hover)]"
                   : "bg-[var(--surface)] text-[var(--ink)] shadow-[inset_0_0_0_1.5px_var(--line)] hover:bg-[var(--mint)]"
               }`}
             >
@@ -433,15 +433,15 @@ function Stat({
       onClick={onClick}
       className={`focus-ring flex min-w-0 flex-col rounded-[22px] p-4 text-left transition sm:p-5 ${
         dark
-          ? "bg-[#12372a] text-white hover:bg-[#164233] dark:bg-[#245744] dark:hover:bg-[#2b6650]"
+          ? "bg-[var(--deep)] text-white hover:bg-[var(--deep-hover)] dark:bg-[var(--deep-hover)] dark:hover:bg-[var(--deep-hover)]"
           : "bg-[var(--surface)] text-[var(--ink)] shadow-[0_0_0_1px_var(--line)] hover:shadow-[0_0_0_1px_var(--green)]"
       }`}
     >
       <div className="flex items-start justify-between gap-2">
-        <span className={`text-[13px] ${dark ? "text-[#a9c7b8]" : "text-[var(--grey)]"}`}>{label}</span>
+        <span className={`text-[13px] ${dark ? "text-[var(--on-deep-muted)]" : "text-[var(--grey)]"}`}>{label}</span>
         <span
           className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-[10px] [&_svg]:h-4 [&_svg]:w-4 ${
-            dark ? "bg-[#1d4a39] text-[#8fe0b0]" : "bg-[var(--mint)] text-[#2a7f50]"
+            dark ? "bg-[var(--on-deep-line)] text-[var(--on-deep-accent)]" : "bg-[var(--mint)] text-[var(--gdark)]"
           }`}
         >
           {icon}
@@ -458,10 +458,10 @@ function Stat({
         <span
           className={`mt-2.5 inline-block self-start rounded-full px-2 py-0.5 text-[12px] font-bold ${
             dark
-              ? "bg-[#1d4a39] text-[#8fe0b0]"
+              ? "bg-[var(--on-deep-line)] text-[var(--on-deep-accent)]"
               : badgeTone === "up"
                 ? "bg-[var(--mint)] text-[var(--gdark)]"
-                : "bg-[#eef2ef] text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]"
+                : "bg-[var(--surface-2)] text-[var(--muted)] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]"
           }`}
         >
           {sub}

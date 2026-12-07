@@ -84,7 +84,7 @@ export function ProofPostCard() {
                   name="proof"
                   checked={picked === a}
                   onChange={() => (setPicked(a), setOut(null))}
-                  className="mt-0.5 accent-[#12372a]"
+                  className="mt-0.5 accent-[var(--deep)]"
                 />
                 <span>{a}</span>
               </label>

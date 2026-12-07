@@ -225,7 +225,7 @@ export default async function JobMarketRolePage({ params }: Params) {
                   <li key={l.key} className="grid grid-cols-[140px_minmax(0,1fr)_64px] items-center gap-3 text-sm">
                     <span className="font-medium">{l.key}</span>
                     <span className="h-2.5 overflow-hidden rounded-full bg-surface-2" aria-hidden>
-                      <span className="block h-full rounded-full bg-[#3fa66b]" style={{ width: `${pct(l.n, p.openings)}%` }} />
+                      <span className="block h-full rounded-full bg-[var(--green)]" style={{ width: `${pct(l.n, p.openings)}%` }} />
                     </span>
                     <span className="text-right tabular-nums text-muted">{l.n}</span>
                   </li>

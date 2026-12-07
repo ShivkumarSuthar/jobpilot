@@ -22,7 +22,7 @@ export function ShareTag({ job, className = "" }: { job: Pick<Job, "share_status
       icon: <Lock className="h-3 w-3" aria-hidden="true" />,
       label: "Only you",
       title: job.share_reason ? `Not shared with others: ${job.share_reason}` : "Not shared with others. It stays in your list.",
-      cls: "bg-[#eef2ef] text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]",
+      cls: "bg-[var(--surface-2)] text-[var(--muted)] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]",
     },
   }[s];
   return (

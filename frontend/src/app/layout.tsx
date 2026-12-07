@@ -90,7 +90,7 @@ export async function generateMetadata(): Promise<Metadata> {
     ...(Object.keys(verification).length > 0 ? { verification } : {}),
     icons: {
       icon: [
-        { url: "/icon.svg?v=2", type: "image/svg+xml" },
+        { url: "/icon.svg?v=3", type: "image/svg+xml" },
         { url: "/icon-96.png", sizes: "96x96", type: "image/png" },
         { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
       ],
@@ -104,8 +104,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export const viewport: Viewport = {
   colorScheme: "light dark",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fafbf7" },
-    { media: "(prefers-color-scheme: dark)", color: "#0a1f1a" },
+    { media: "(prefers-color-scheme: light)", color: "#f1e6cf" },
+    { media: "(prefers-color-scheme: dark)", color: "#142429" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -140,10 +140,10 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       lang={g?.default_language?.split("-")[0] || "en"}
       className={`${golos.variable} ${calSans.variable} ${jetBrainsMono.variable}`}
     >
-      <body>
+      <body className="riso">
         <a
           href="#main-content"
-          className="visually-hidden focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:rounded-xl focus:bg-[#12372a] focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+          className="visually-hidden focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:rounded-xl focus:bg-[var(--deep)] focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
         >
           Skip to main content
         </a>

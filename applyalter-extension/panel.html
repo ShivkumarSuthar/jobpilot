@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ApplyAlter</title>
+    <!-- light / dark / system: set by the theme buttons in settings (panel.js applyExtensionTheme) -->
+    <meta name="color-scheme" content="light dark" />
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <svg width="22" height="22" viewBox="0 0 64 64" class="logo-svg" aria-hidden="true">
+          <polygon points="32,6 4,58 22,58" fill="#f1e6cf"></polygon>
+          <polygon points="32,6 42,58 60,58" fill="#c8553d"></polygon>
+        </svg>
+        <div class="min0">
+          <h1>applyalter</h1>
+          <p id="who" class="sub">Your job-hunting copilot</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="toggle-theme" class="icon-btn" type="button" title="Switch theme" aria-label="Switch theme">
+          <svg class="theme-show-dark theme-icon-pop" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="theme-show-light theme-icon-pop" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+        <a id="open-app" class="icon-btn" href="#" target="_blank" rel="noopener" title="Open ApplyAlter" aria-label="Open ApplyAlter">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+        </a>
+        <button id="toggle-settings" class="icon-btn" type="button" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="panel-body">
+      <div id="coinbar" class="coinbar hidden" aria-live="polite"></div>
+
+      <section id="settings-box" class="card settings hidden">
+        <label class="field">
+          <span>ApplyAlter site address</span>
+          <div class="row">
+            <input id="base-url" type="url" placeholder="https://applyalter.in" />
+            <button id="save-url" class="sec-btn" type="button">Save</button>
+          </div>
+        </label>
+        <p class="hint">Only change this if you use ApplyAlter at a different address.</p>
+        <div class="field">
+          <span>Theme</span>
+          <div id="theme-picker" class="theme-picker" role="radiogroup" aria-label="Theme">
+            <button type="button" role="radio" data-theme="system" aria-checked="true">System</button>
+            <button type="button" role="radio" data-theme="light" aria-checked="false">Light</button>
+            <button type="button" role="radio" data-theme="dark" aria-checked="false">Dark</button>
+          </div>
+        </div>
+      </section>
+
+      <main id="main">
+        <!-- every view is rendered by panel.js -->
+        <section class="card center">
+          <span class="spinner" aria-hidden="true"></span>
+          <p class="muted">Loading…</p>
+        </section>
+      </main>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <script src="sweetalert2.all.min.js"></script>
+    <script src="panel.js"></script>
+  </body>
+</html>

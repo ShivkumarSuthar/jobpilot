@@ -556,8 +556,8 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         </div>
 
         {/* Dark Match Card (s4) */}
-        <div className="rounded-[22px] bg-[#12372a] p-5 text-white dark:bg-[#245744] lg:col-span-4">
-          <div className="flex items-baseline justify-between gap-2.5 text-[13px] text-[#a9c7b8]">
+        <div className="rounded-[22px] bg-[var(--deep)] p-5 text-white dark:bg-[var(--deep-hover)] lg:col-span-4">
+          <div className="flex items-baseline justify-between gap-2.5 text-[13px] text-[var(--on-deep-muted)]">
             <span>Match</span>
             <span>{job.score !== null ? `Why ${job.score}` : "Not scored yet"}</span>
           </div>
@@ -566,25 +566,25 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               <p className="mt-2.5 text-[38px] leading-none font-light tracking-[-0.04em] text-white tabular-nums sm:text-[72px] lg:text-[48px] min-[1440px]:text-[54px]">
                 {job.score}
               </p>
-              <div className="mt-3 divide-y divide-[#1d4a39] text-[14px]">
+              <div className="mt-3 divide-y divide-[var(--on-deep-line)] text-[14px]">
                 <div className="flex justify-between gap-2 py-2.5">
                   <span>Skills</span>
-                  <span className="font-bold text-[#8fe0b0]">
+                  <span className="font-bold text-[var(--on-deep-accent)]">
                     {totalSkills > 0 ? `${job.matching.length} of ${totalSkills}` : `${job.skill_matches.length} matched`}
                   </span>
                 </div>
                 <div className="flex justify-between gap-2 py-2.5">
                   <span>Location</span>
-                  <span className="font-bold text-[#8fe0b0]">{job.location || "Flexible"}</span>
+                  <span className="font-bold text-[var(--on-deep-accent)]">{job.location || "Flexible"}</span>
                 </div>
                 {job.salary && (
                   <div className="flex justify-between gap-2 py-2.5">
                     <span>Salary</span>
-                    <span className="font-bold text-[#8fe0b0]">{job.salary}</span>
+                    <span className="font-bold text-[var(--on-deep-accent)]">{job.salary}</span>
                   </div>
                 )}
               </div>
-              {job.reason && <p className="mt-2 text-[13px] leading-relaxed text-[#cfe3d8] sm:col-span-2">{job.reason}</p>}
+              {job.reason && <p className="mt-2 text-[13px] leading-relaxed text-[var(--border-strong)] sm:col-span-2">{job.reason}</p>}
             </div>
           ) : (
             <div className="mt-3">
@@ -604,7 +604,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         <div className="overflow-hidden rounded-[22px] xl:col-span-8 border border-[var(--line)] bg-[var(--surface)]">
           <div className="flex items-center justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
             {/* Grey segmented tabs (design .tabs). Phones: every tab visible in a grid (a sideways scroll hid some). */}
-            <div className="grid flex-1 auto-cols-fr grid-flow-col gap-1 rounded-[11px] bg-[#eef2ef] p-[3px] sm:flex sm:flex-none sm:overflow-x-auto sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:hidden dark:bg-[var(--surface-2)]">
+            <div className="grid flex-1 auto-cols-fr grid-flow-col gap-1 rounded-[11px] bg-[var(--surface-2)] p-[3px] sm:flex sm:flex-none sm:overflow-x-auto sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:hidden dark:bg-[var(--surface-2)]">
               <TabButton active={tab === "overview"} onClick={() => setTab("overview")}>
                 <FileText className="h-4 w-4" /> Overview
               </TabButton>
@@ -834,7 +834,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                   className={`flex h-[22px] w-[22px] items-center justify-center rounded-full text-[12px] font-bold ${
                     job.tailored_resume
                       ? "bg-[var(--green)] text-white"
-                      : "border-[1.5px] border-dashed border-[#b7c9bf] text-[var(--muted)]"
+                      : "border-[1.5px] border-dashed border-[var(--border-strong)] text-[var(--muted)]"
                   }`}
                 >
                   {job.tailored_resume ? "✓" : "1"}
@@ -853,7 +853,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                   className={`flex h-[22px] w-[22px] items-center justify-center rounded-full text-[12px] font-bold ${
                     job.cover_letter
                       ? "bg-[var(--green)] text-white"
-                      : "border-[1.5px] border-dashed border-[#b7c9bf] text-[var(--muted)]"
+                      : "border-[1.5px] border-dashed border-[var(--border-strong)] text-[var(--muted)]"
                   }`}
                 >
                   {job.cover_letter ? "✓" : "2"}
@@ -872,7 +872,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                   className={`flex h-[22px] w-[22px] items-center justify-center rounded-full text-[12px] font-bold ${
                     job.hr_email
                       ? "bg-[var(--green)] text-white"
-                      : "border-[1.5px] border-dashed border-[#b7c9bf] text-[var(--muted)]"
+                      : "border-[1.5px] border-dashed border-[var(--border-strong)] text-[var(--muted)]"
                   }`}
                 >
                   {job.hr_email ? "✓" : "3"}

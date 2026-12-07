@@ -11,20 +11,20 @@ const PRODUCT_LINKS: [string, string][] = [
 const FREE_TOOL_LINKS: [string, string][] = [
   ["/resume-builder", "Resume builder"],
   ["/resume-score", "Resume score"],
-  ["/ats-resume-checker", "ATS resume checker"],
-  ["/resume-keyword-checker", "Resume keyword checker"],
+  ["/ats-resume-checker", "ATS checker"],
+  ["/resume-keyword-checker", "Keyword checker"],
   ["/fake-job-checker", "Fake job checker"],
-  ["/linkedin-profile-checker", "LinkedIn profile checker"],
-  ["/jobs-in", "Jobs by city & role"],
+  ["/linkedin-profile-checker", "LinkedIn checker"],
+  ["/jobs-in", "Jobs by city"],
 ];
 
 // Guides that answer one search each; linked here so people and search engines can reach them from every page.
 const GUIDE_LINKS: [string, string][] = [
-  ["/ai-resume-tailoring", "AI resume tailoring"],
-  ["/ai-resume-job-matching", "AI job matching"],
-  ["/job-application-tracker", "Job application tracker"],
+  ["/ai-resume-tailoring", "Resume tailoring"],
+  ["/ai-resume-job-matching", "Job matching"],
+  ["/job-application-tracker", "Application tracker"],
   ["/recruiter-outreach", "Recruiter outreach"],
-  ["/profile-optimizer", "Naukri & LinkedIn profile optimizer"],
+  ["/profile-optimizer", "Profile optimizer"],
   ["/guides", "All guides"],
   ["/blog", "Blog"],
 ];
@@ -42,48 +42,84 @@ const LEGAL_LINKS: [string, string][] = [
   ["/refund-policy", "Refunds"],
 ];
 
-export function SiteFooter({ wide = false }: { wide?: boolean }) {
+// cta={false} where the page already ends with its own sign-up section (the landing page)
+export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?: boolean }) {
   const containerCls = wide ? "max-w-[1440px] px-4 sm:px-6 lg:px-8" : "max-w-[1240px] px-5 sm:px-8";
 
   return (
-    <footer className="bg-[#12372a] text-white">
-      <div
-        className={`mx-auto grid gap-8 py-12 sm:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1.2fr_1fr_1fr] ${containerCls}`}
-      >
+    <footer className="bg-[var(--deep)] text-[var(--on-deep-chip)]">
+      {/* Top band: who we are + one action */}
+      <div className={`mx-auto flex flex-col gap-6 pt-14 pb-10 sm:flex-row sm:items-end sm:justify-between ${containerCls}`}>
         <div>
           <Link href="/" className="focus-ring inline-flex items-center rounded-md transition hover:opacity-85">
-            <BrandLockup variant="dark" iconSize={28} textClassName="text-[18px]" gapClassName="gap-2.5" />
+            <BrandLockup variant="dark" iconSize={30} textClassName="text-[20px]" gapClassName="gap-2.5" />
           </Link>
-          <p className="mt-3 max-w-xs text-[15px] leading-[1.5] text-[#a9c7b8]">
-            Apply smart. Learn more. Made in India.
+          <p className="mt-3 max-w-sm text-[15px] leading-[1.5] text-[var(--on-deep-muted)]">
+            Fewer applications, better ones, and nothing invented. Made in India.
           </p>
         </div>
-        <FooterCol title="Product" links={PRODUCT_LINKS} />
-        <FooterCol title="Free tools" links={FREE_TOOL_LINKS} />
-        <FooterCol title="Guides" links={GUIDE_LINKS} />
-        <FooterCol title="Company" links={COMPANY_LINKS} />
-        <FooterCol title="Legal" links={LEGAL_LINKS} />
+        {cta && (
+        <Link
+          href="/signup"
+          className="focus-ring inline-flex shrink-0 items-center justify-center self-start rounded-[10px] bg-[var(--green)] px-5 py-3 text-[15px] font-semibold text-[var(--accent-fg)] transition hover:bg-[var(--gdark)] sm:self-auto"
+        >
+          Start free
+        </Link>
+        )}
       </div>
-      <div className="border-t border-[#1d4a39]">
+
+      {/* Link grid: long lists get two inner columns so nothing runs tall or wraps */}
+      <div className={`mx-auto ${containerCls}`}>
+        <div className="grid grid-cols-2 gap-x-8 gap-y-10 border-t border-[var(--on-deep-line)] py-10 lg:grid-cols-6">
+          <FooterCol title="Product" links={PRODUCT_LINKS} />
+          <FooterCol title="Company" links={COMPANY_LINKS} className="lg:order-last" />
+          <FooterCol title="Free tools" links={FREE_TOOL_LINKS} split />
+          <FooterCol title="Guides" links={GUIDE_LINKS} split />
+        </div>
+      </div>
+
+      {/* Bottom bar: copyright + legal */}
+      <div className="border-t border-[var(--on-deep-line)]">
         <div
-          className={`mx-auto flex flex-col items-center justify-between gap-3 py-5 text-[13px] text-[#a9c7b8] sm:flex-row ${containerCls}`}
+          className={`mx-auto flex flex-col gap-3 py-5 text-[13px] text-[var(--on-deep-muted)] sm:flex-row sm:items-center sm:justify-between ${containerCls}`}
         >
           <p>© {new Date().getFullYear()} ApplyAlter. All rights reserved.</p>
-          <p>Fewer applications, better ones, and nothing invented.</p>
+          <ul className="flex flex-wrap gap-x-5 gap-y-1">
+            {LEGAL_LINKS.map(([href, label]) => (
+              <li key={href}>
+                <Link href={href} className="focus-ring rounded transition hover:text-[var(--on-deep-chip)]">
+                  {label}
+                </Link>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </footer>
   );
 }
 
-function FooterCol({ title, links }: { title: string; links: [string, string][] }) {
+function FooterCol({
+  title,
+  links,
+  split = false,
+  className = "",
+}: {
+  title: string;
+  links: [string, string][];
+  split?: boolean;
+  className?: string;
+}) {
   return (
-    <div className="flex flex-col gap-2.5 text-[15px]">
-      <b className="font-bold text-white">{title}</b>
-      <ul className="flex flex-col gap-2.5">
+    <div className={`flex flex-col gap-4 ${split ? "col-span-2" : ""} ${className}`}>
+      <b className="font-mono text-[12px] font-semibold tracking-[0.12em] text-[var(--on-deep-accent)] uppercase">{title}</b>
+      <ul className={split ? "grid grid-cols-2 gap-x-6 gap-y-3" : "flex flex-col gap-3"}>
         {links.map(([href, label]) => (
           <li key={href}>
-            <Link href={href} className="focus-ring rounded text-[#cfe0d6] transition hover:text-white">
+            <Link
+              href={href}
+              className="focus-ring rounded text-[15px] text-[var(--on-deep-faint)] transition hover:text-[var(--on-deep-chip)] hover:underline hover:underline-offset-4"
+            >
               {label}
             </Link>
           </li>

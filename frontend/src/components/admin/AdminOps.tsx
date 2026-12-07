@@ -186,11 +186,11 @@ function LiveDailyRun({ live }: { live: NonNullable<AdminOverview["auto_run"]["l
     <div
       role="status"
       aria-live="polite"
-      className="mt-4 rounded-[18px] bg-[#12372a] p-5 text-white"
+      className="mt-4 rounded-[18px] bg-[var(--deep)] p-5 text-white"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#a9c7b8]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--on-deep-muted)]">
         <div className="flex min-w-0 items-center gap-2 font-medium text-white">
-          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#8fe0b0]" />
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--on-deep-accent)]" />
           <span className="truncate">{live?.phase || "Daily search · running now"}</span>
         </div>
         <span className="shrink-0 tabular-nums">{elapsedSec}s elapsed</span>
@@ -202,26 +202,26 @@ function LiveDailyRun({ live }: { live: NonNullable<AdminOverview["auto_run"]["l
         {Array.from({ length: 10 }, (_, idx) => (
           <span
             key={idx}
-            className={`h-2 flex-1 rounded-[4px] ${idx < filledSegs ? "bg-[#3fa66b]" : "bg-[#1d4a39]"}`}
+            className={`h-2 flex-1 rounded-[4px] ${idx < filledSegs ? "bg-[var(--green)]" : "bg-[var(--on-deep-line)]"}`}
           />
         ))}
       </div>
 
       {live && (
         <>
-          <div className="mt-3.5 flex flex-wrap gap-2 text-[12px] text-[#cfe3d8]">
+          <div className="mt-3.5 flex flex-wrap gap-2 text-[12px] text-[var(--border-strong)]">
             {live.catalog_total > 0 && (
-              <span className="rounded-lg bg-[#1d4a39] px-2.5 py-1 tabular-nums">
+              <span className="rounded-lg bg-[var(--on-deep-line)] px-2.5 py-1 tabular-nums">
                 Catalog: <b className="text-white">{live.catalog_done}/{live.catalog_total}</b>
               </span>
             )}
-            <span className="rounded-lg bg-[#1d4a39] px-2.5 py-1 tabular-nums">
+            <span className="rounded-lg bg-[var(--on-deep-line)] px-2.5 py-1 tabular-nums">
               Users: <b className="text-white">{live.users_done}/{live.users_total}</b>
             </span>
-            <span className="rounded-lg bg-[#1d4a39] px-2.5 py-1 tabular-nums">
+            <span className="rounded-lg bg-[var(--on-deep-line)] px-2.5 py-1 tabular-nums">
               Ran: <b className="text-white">{live.users_run}</b> · Skipped: {live.users_skipped}
             </span>
-            <span className="rounded-lg bg-[#1d4a39] px-2.5 py-1 tabular-nums">
+            <span className="rounded-lg bg-[var(--on-deep-line)] px-2.5 py-1 tabular-nums">
               Emails: <b className="text-white">{live.emails_sent}</b>
             </span>
             {live.errors_count > 0 && (
@@ -234,11 +234,11 @@ function LiveDailyRun({ live }: { live: NonNullable<AdminOverview["auto_run"]["l
           {(currentItems.length > 0 || live.recent_done.length > 0) && (
             <div className="mt-3.5 grid gap-3 border-t border-white/15 pt-3 text-[12px] sm:grid-cols-2">
               <div>
-                <p className="mb-1 text-[11px] font-semibold tracking-wide text-[#a9c7b8] uppercase">Doing right now</p>
+                <p className="mb-1 text-[11px] font-semibold tracking-wide text-[var(--on-deep-muted)] uppercase">Doing right now</p>
                 {currentItems.length === 0 ? (
-                  <p className="text-[#a9c7b8]">Preparing next step…</p>
+                  <p className="text-[var(--on-deep-muted)]">Preparing next step…</p>
                 ) : (
-                  <ul className="space-y-1 text-[#e8f7ef]">
+                  <ul className="space-y-1 text-[var(--mint)]">
                     {currentItems.map((item, idx) => (
                       <li key={idx} className="truncate font-mono text-[11px]">• {item}</li>
                     ))}
@@ -768,9 +768,9 @@ export function SourcesCard() {
                     </span>
                   </div>
                   {q.limit > 0 && (
-                    <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-[#eef2ef] dark:bg-surface-2">
+                    <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-[var(--surface-2)] dark:bg-surface-2">
                       <div
-                        className={`h-full rounded-full ${pct >= 80 ? "bg-[#d9a441]" : "bg-[#3fa66b]"}`}
+                        className={`h-full rounded-full ${pct >= 80 ? "bg-[#d9a441]" : "bg-[var(--green)]"}`}
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -1046,9 +1046,9 @@ export function OpsSummary({ overview, onOpen }: { overview: AdminOverview; onOp
       <button
         type="button"
         onClick={() => onOpen("run")}
-        className="focus-ring rounded-[22px] bg-[#12372a] p-5 text-left text-white transition hover:bg-[#164233] xl:col-span-5"
+        className="focus-ring rounded-[22px] bg-[var(--deep)] p-5 text-left text-white transition hover:bg-[var(--deep-hover)] xl:col-span-5"
       >
-        <div className="flex items-baseline justify-between gap-2 text-[13px] text-[#a9c7b8]">
+        <div className="flex items-baseline justify-between gap-2 text-[13px] text-[var(--on-deep-muted)]">
           <span>{a.running ? "Daily search · doing right now" : a.enabled ? "Daily search" : "Daily search · paused"}</span>
           <span>{live ? `started ${new Date(live.started_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : `runs at ${hourLabel(a.hour)}`}</span>
         </div>
@@ -1057,10 +1057,10 @@ export function OpsSummary({ overview, onOpen }: { overview: AdminOverview; onOp
         </p>
         <div className="mt-3.5 flex gap-1" aria-hidden="true">
           {Array.from({ length: 10 }, (_, i) => (
-            <span key={i} className={`h-2 flex-1 rounded-[4px] ${i < filled ? "bg-[#3fa66b]" : "bg-[#1d4a39]"}`} />
+            <span key={i} className={`h-2 flex-1 rounded-[4px] ${i < filled ? "bg-[var(--green)]" : "bg-[var(--on-deep-line)]"}`} />
           ))}
         </div>
-        <p className="mt-3.5 text-[14px] text-[#cfe3d8]">
+        <p className="mt-3.5 text-[14px] text-[var(--border-strong)]">
           {live
             ? live.stage === "users"
               ? `Scoring jobs for ${live.users_done} of ${live.users_total} users`
@@ -1132,7 +1132,7 @@ export function AiSummary() {
         ) : (
           <p className="mt-2.5 truncate text-[16px] font-semibold text-[var(--ink)]">{model.scoring || "Default"}</p>
         )}
-        <span className="mt-2.5 inline-block max-w-full truncate rounded-full bg-[#eef2ef] px-2 py-0.5 text-[12px] font-bold text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]">
+        <span className="mt-2.5 inline-block max-w-full truncate rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[12px] font-bold text-[var(--muted)] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]">
           Writing: {model?.writing || "Default"}
         </span>
       </div>

@@ -20,8 +20,8 @@ export function BrandLogoIcon({
   style?: CSSProperties;
 }) {
   const showLines = detailed ?? size >= 28;
-  const pageFill = variant === "dark" ? "#e8f7ef" : "#cfe7d9";
-  const foldFill = variant === "dark" ? "#3fa66b" : "#12372a";
+  const pageFill = variant === "dark" ? "#f1e6cf" : "#e6d6b4";
+  const foldFill = variant === "dark" ? "#c8553d" : "#24414a";
 
   return (
     <svg
@@ -36,12 +36,12 @@ export function BrandLogoIcon({
       {showLines && (
         <path
           d="M21 30 h5 M15.5 40 h8.5 M10 50 h12"
-          stroke="#12372a"
+          stroke="#24414a"
           strokeWidth="2.6"
           strokeLinecap="round"
         />
       )}
-      <polygon points="32,6 42,58 60,58" fill={foldFill} className={variant === "dark" ? undefined : "dark:fill-[#3fa66b]"} />
+      <polygon points="32,6 42,58 60,58" fill={foldFill} className={variant === "dark" ? undefined : "dark:fill-[#c8553d]"} />
     </svg>
   );
 }
@@ -65,7 +65,7 @@ export function BrandLockup({
       <BrandLogoIcon size={iconSize} variant={variant} />
       <span
         className={`font-bold tracking-[-0.03em] leading-none ${
-          variant === "dark" ? "text-white" : "text-[#12372a] dark:text-white"
+          variant === "dark" ? "text-white" : "text-[#24414a] dark:text-[#efe3c8]"
         } ${textClassName}`}
       >
         {wordmark}

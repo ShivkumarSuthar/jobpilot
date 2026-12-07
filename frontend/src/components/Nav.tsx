@@ -166,7 +166,7 @@ export function ModeSwitch({
     variant === "menu"
       ? "focus-ring flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] font-medium text-[var(--ink)] hover:bg-[var(--mint)] disabled:opacity-60"
       : variant === "topbar"
-      ? "focus-ring inline-flex h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-[11px] border-[1.5px] border-[#2f5f4c] bg-[#1d4a39]/70 px-3 text-[13px] font-semibold whitespace-nowrap text-[#e8f7ef] transition hover:bg-[#1d4a39] disabled:opacity-60"
+      ? "focus-ring inline-flex h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-[11px] border-[1.5px] border-[var(--deep-hover)] bg-[var(--on-deep-line)]/70 px-3 text-[13px] font-semibold whitespace-nowrap text-[var(--mint)] transition hover:bg-[var(--on-deep-line)] disabled:opacity-60"
       : `focus-ring flex items-center justify-center gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] font-medium text-[var(--foreground)] transition hover:bg-[var(--mint)] disabled:opacity-60 ${
           compact ? "px-2.5 py-1.5 text-xs" : "w-full px-3 py-2.5 text-sm"
         }`;
@@ -290,16 +290,16 @@ function TopUserMenu({ coins, adminMode }: { coins: Stats["coins"] | null; admin
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="focus-ring flex items-center gap-2.5 rounded-xl px-1.5 py-1 text-left text-white transition hover:bg-[#1d4a39]"
+        className="focus-ring flex items-center gap-2.5 rounded-xl px-1.5 py-1 text-left text-white transition hover:bg-[var(--on-deep-line)]"
       >
         <span className="aa-av">{initials}</span>
         <span className="hidden min-w-0 leading-tight lg:block">
           <span className="block max-w-[140px] truncate text-[14px] font-bold">{user ? displayName(user.name, user.email) : "\u00a0"}</span>
-          <span className="block text-[13px] text-[#a9c7b8]">
+          <span className="block text-[13px] text-[var(--on-deep-muted)]">
             {adminMode ? "Admin" : coins && !coins.admin ? sparks(coins.balance) : "Account"}
           </span>
         </span>
-        <ChevronDown className={`hidden h-3.5 w-3.5 text-[#a9c7b8] transition-transform lg:block ${open ? "rotate-180" : ""}`} />
+        <ChevronDown className={`hidden h-3.5 w-3.5 text-[var(--on-deep-muted)] transition-transform lg:block ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open && (
@@ -379,7 +379,7 @@ export function Sidebar() {
         >
           <BrandLockup variant="dark" iconSize={26} textClassName="text-[18px]" gapClassName="gap-[9px]" />
           {adminMode && (
-            <span className="rounded-[7px] bg-[#3fa66b] px-2 py-[3px] text-[12px] font-bold tracking-[0.04em] text-white">
+            <span className="rounded-[7px] bg-[var(--green)] px-2 py-[3px] text-[12px] font-bold tracking-[0.04em] text-white">
               Admin
             </span>
           )}
@@ -527,7 +527,7 @@ export function MobileNav() {
   return (
     <>
       {/* Phone top deep green bar (< 640px) matching 17_Dashboard_Phone_390 */}
-      <header className="flex items-center gap-2.5 bg-[#12372a] px-4 pt-3.5 pb-4 text-white sm:hidden">
+      <header className="flex items-center gap-2.5 bg-[var(--deep)] px-4 pt-3.5 pb-4 text-white sm:hidden">
         <Link href={adminMode ? "/admin" : "/dashboard"} className="focus-ring flex flex-1 items-center rounded-md">
           <BrandLockup variant="dark" iconSize={24} textClassName="text-[17px]" gapClassName="gap-2" />
         </Link>

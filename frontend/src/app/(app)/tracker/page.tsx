@@ -169,7 +169,7 @@ export default function TrackerPage() {
               aria-pressed={view === "board"}
               className={`focus-ring rounded-full border-[1.5px] px-3 py-[7px] text-[13px] font-semibold transition ${
                 view === "board"
-                  ? "border-[#12372a] bg-[#12372a] text-white dark:border-[#3fa66b] dark:bg-[#245744]"
+                  ? "border-[var(--deep)] bg-[var(--deep)] text-white dark:border-[var(--green)] dark:bg-[var(--deep-hover)]"
                   : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--mint)]"
               }`}
             >
@@ -181,7 +181,7 @@ export default function TrackerPage() {
               aria-pressed={view === "list"}
               className={`focus-ring rounded-full border-[1.5px] px-3 py-[7px] text-[13px] font-semibold transition ${
                 view === "list"
-                  ? "border-[#12372a] bg-[#12372a] text-white dark:border-[#3fa66b] dark:bg-[#245744]"
+                  ? "border-[var(--deep)] bg-[var(--deep)] text-white dark:border-[var(--green)] dark:bg-[var(--deep-hover)]"
                   : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--mint)]"
               }`}
             >
@@ -264,7 +264,7 @@ export default function TrackerPage() {
             <button
               type="button"
               onClick={() => followupsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
-              className="focus-ring self-start rounded-[12px] bg-[#12372a] px-4 py-[11px] text-[14px] font-bold text-white transition hover:bg-[#194a39] dark:bg-[#245744] dark:hover:bg-[#2b6650] sm:self-auto"
+              className="focus-ring self-start rounded-[12px] bg-[var(--deep)] px-4 py-[11px] text-[14px] font-bold text-white transition hover:bg-[var(--deep-hover)] dark:bg-[var(--deep-hover)] dark:hover:bg-[var(--deep-hover)] sm:self-auto"
             >
               Review drafts
             </button>
@@ -298,7 +298,7 @@ export default function TrackerPage() {
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search company or role"
             aria-label="Search tracked jobs"
-            className="focus-ring w-full rounded-[12px] bg-[#eef2ef] py-2.5 pr-8 pl-9 text-[14px] text-[var(--ink)] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
+            className="focus-ring w-full rounded-[12px] bg-[var(--surface-2)] py-2.5 pr-8 pl-9 text-[14px] text-[var(--ink)] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
           />
           {query && (
             <button
@@ -333,12 +333,12 @@ export default function TrackerPage() {
                   onClick={() => setStage(col.id)}
                   className={`focus-ring shrink-0 rounded-full border-[1.5px] px-3 py-2 text-[13px] font-semibold transition ${
                     on
-                      ? "border-[#12372a] bg-[#12372a] text-white dark:border-[#3fa66b] dark:bg-[#245744]"
+                      ? "border-[var(--deep)] bg-[var(--deep)] text-white dark:border-[var(--green)] dark:bg-[var(--deep-hover)]"
                       : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)]"
                   }`}
                 >
                   {col.label}{" "}
-                  <b className={`ml-0.5 font-bold tabular-nums ${on ? "text-[#a9c7b8]" : "text-[var(--muted)]"}`}>{jobs ? cnt : "–"}</b>
+                  <b className={`ml-0.5 font-bold tabular-nums ${on ? "text-[var(--on-deep-muted)]" : "text-[var(--muted)]"}`}>{jobs ? cnt : "–"}</b>
                 </button>
               );
             })}
@@ -393,7 +393,7 @@ export default function TrackerPage() {
                           onDragEnd={() => setDragId(null)}
                           className={`cursor-grab rounded-[16px] px-4 py-3.5 transition active:cursor-grabbing sm:p-3.5 ${
                             darkCard
-                              ? "bg-[#12372a] text-white dark:bg-[#245744] dark:shadow-[0_0_0_1px_#3fa66b55]"
+                              ? "bg-[var(--deep)] text-white dark:bg-[var(--deep-hover)] dark:shadow-[0_0_0_1px_rgba(196,85,58,0.35)]"
                               : "bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)]"
                           } ${dragId === job.id ? "opacity-40" : ""}`}
                         >
@@ -407,14 +407,14 @@ export default function TrackerPage() {
                           </Link>
                           <span
                             className={`mt-0.5 block truncate text-[13px] ${
-                              darkCard ? "text-[#a9c7b8]" : "text-[var(--muted)]"
+                              darkCard ? "text-[var(--on-deep-muted)]" : "text-[var(--muted)]"
                             }`}
                           >
                             {job.company}
                           </span>
 
                           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                            <span className={darkCard ? "text-[#cfe3d8]" : "text-[var(--muted)]"}>
+                            <span className={darkCard ? "text-[var(--border-strong)]" : "text-[var(--muted)]"}>
                               {(() => {
                                 const verb = { shortlisted: "Saved", applied: "Applied", replied: "Replied", interview: "Moved", offer: "Offer" }[col.id];
                                 return days === null ? verb : days === 0 ? `${verb} today` : col.id === "shortlisted" ? `${verb} ${days}d` : `${verb} ${days}d ago`;
@@ -454,7 +454,7 @@ export default function TrackerPage() {
                             {col.id === "interview" && (
                               <Link
                                 href={interviewTabHref(job.id)}
-                                className="font-bold text-[#8fe0b0] hover:underline"
+                                className="font-bold text-[var(--on-deep-accent)] hover:underline"
                               >
                                 {interviewPrepEnabled ? "Prep" : "Open"}
                               </Link>
@@ -465,7 +465,7 @@ export default function TrackerPage() {
                     })}
 
                     {jobs && items.length === 0 && (
-                      <div className="rounded-[16px] border-[1.5px] border-dashed border-[#c5d6cc] px-2.5 py-[22px] text-center text-[13px] text-[var(--muted)]">
+                      <div className="rounded-[16px] border-[1.5px] border-dashed border-[var(--border-strong)] px-2.5 py-[22px] text-center text-[13px] text-[var(--muted)]">
                         {col.emptyText}
                       </div>
                     )}

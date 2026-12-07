@@ -105,7 +105,7 @@ export function TalentPageEditor() {
               Live · {view.views} view{view.views === 1 ? "" : "s"}
             </span>
           ) : (
-            <span className="rounded-full bg-[#eef2ef] px-2.5 py-0.5 text-xs font-bold text-muted dark:bg-[var(--surface-2)]">
+            <span className="rounded-full bg-[var(--surface-2)] px-2.5 py-0.5 text-xs font-bold text-muted dark:bg-[var(--surface-2)]">
               Private
             </span>
           )
@@ -271,7 +271,7 @@ export function TalentPageEditor() {
               type="checkbox"
               checked={s.published}
               onChange={(e) => set({ published: e.target.checked, listed: e.target.checked ? s.listed : false })}
-              className="mt-0.5 h-4 w-4 accent-[#12372a]"
+              className="mt-0.5 h-4 w-4 accent-[var(--deep)]"
             />
             <span>
               <span className="font-semibold">Publish my page</span>
@@ -284,7 +284,7 @@ export function TalentPageEditor() {
               checked={s.listed}
               disabled={!s.published}
               onChange={(e) => set({ listed: e.target.checked })}
-              className="mt-0.5 h-4 w-4 accent-[#12372a]"
+              className="mt-0.5 h-4 w-4 accent-[var(--deep)]"
             />
             <span>
               <span className="font-semibold">Let Google and other search engines find it</span>

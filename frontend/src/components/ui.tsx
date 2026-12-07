@@ -240,7 +240,7 @@ export function ScoreRing({ score, size = 56 }: { score: number | null; size?: n
   );
 }
 
-/* Soft Finance monogram tile (.mono): pale mint (#e8f7ef) fill, deep green (#12372a) initials, 12px radius. */
+/* Soft Finance monogram tile (.mono): pale mint (var(--mint)) fill, deep green (var(--deep)) initials, 12px radius. */
 export function CompanyAvatar({ name, size = 44 }: { name: string; size?: number }) {
   const clean = (name || "?").trim();
   const initials = clean

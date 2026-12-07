@@ -79,7 +79,7 @@ export function AuthForm({
         className="grid flex-1 grid-cols-1 bg-[var(--background)] lg:h-dvh lg:overflow-hidden lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"
       >
         {/* Brand panel: a rounded green card. Desktop: left, full height. Tablet/phone: on top, without the example card */}
-        <div className="m-2.5 flex flex-col justify-between gap-[18px] rounded-[24px] bg-[#12372a] p-6 text-white sm:m-3.5 sm:gap-5 sm:rounded-[30px] sm:p-9 lg:gap-8 lg:p-11">
+        <div className="m-2.5 flex flex-col justify-between gap-[18px] rounded-[24px] bg-[var(--deep)] p-6 text-white sm:m-3.5 sm:gap-5 sm:rounded-[30px] sm:p-9 lg:gap-8 lg:p-11">
           <Link href="/" className="focus-ring inline-flex w-fit items-center rounded-md transition hover:opacity-90">
             <BrandLockup variant="dark" iconSize={30} textClassName="text-[18px]" gapClassName="gap-2.5" />
           </Link>
@@ -87,22 +87,22 @@ export function AuthForm({
             <h1 className="max-w-[520px] text-[28px] leading-[1.06] font-semibold tracking-[-0.04em] sm:text-[40px] sm:leading-[1.04] lg:text-[46px] xl:text-[52px]">
               Get shortlisted, not just applied.
             </h1>
-            <p className="mt-3 max-w-[460px] text-[15px] leading-[1.6] text-[#cfe3d8] sm:mt-4 sm:text-[18px]">
+            <p className="mt-3 max-w-[460px] text-[15px] leading-[1.6] text-[var(--border-strong)] sm:mt-4 sm:text-[18px]">
               Fresh jobs every morning, ranked against your resume. A tailored resume for each. The people who can refer
               you.
             </p>
           </div>
-          <div className="hidden max-w-[420px] rounded-[22px] bg-[#fafbf7] p-5 text-[#0f241c] lg:block">
-            <div className="flex items-baseline justify-between gap-2.5 text-[13px] text-[#66736d]">
+          <div className="hidden max-w-[420px] rounded-[22px] bg-[var(--off)] p-5 text-[var(--ink)] lg:block">
+            <div className="flex items-baseline justify-between gap-2.5 text-[13px] text-[var(--grey)]">
               <span>Best match today</span>
               <span>6h ago</span>
             </div>
-            <p className="mt-2.5 text-[48px] leading-none font-light tracking-[-0.04em] text-[#12372a] tabular-nums">
+            <p className="mt-2.5 text-[48px] leading-none font-light tracking-[-0.04em] text-[var(--deep)] tabular-nums">
               92
             </p>
-            <p className="mt-2 font-semibold text-[#0f241c]">Senior Frontend Engineer</p>
-            <p className="text-[13px] text-[#66736d]">Northwind Labs · Bengaluru · ₹28–36 LPA</p>
-            <p className="mt-2 text-[13px] text-[#66736d]">Example</p>
+            <p className="mt-2 font-semibold text-[var(--ink)]">Senior Frontend Engineer</p>
+            <p className="text-[13px] text-[var(--grey)]">Northwind Labs · Bengaluru · ₹28–36 LPA</p>
+            <p className="mt-2 text-[13px] text-[var(--grey)]">Example</p>
           </div>
         </div>
 
@@ -437,7 +437,7 @@ function ProviderLogo({ id }: { id: string }) {
 }
 
 export const inputCls =
-  "focus-ring min-h-[44px] w-full rounded-[12px] border-[1.5px] border-[#d6e2db] dark:border-[var(--border)] bg-[var(--surface)] px-[13px] py-[11px] text-[15px] text-[var(--ink)] transition placeholder:text-[var(--muted)]/70 focus:border-[var(--green)]";
+  "focus-ring min-h-[44px] w-full rounded-[12px] border-[1.5px] border-[var(--border-strong)] dark:border-[var(--border)] bg-[var(--surface)] px-[13px] py-[11px] text-[15px] text-[var(--ink)] transition placeholder:text-[var(--muted)]/70 focus:border-[var(--green)]";
 
 export function Field({ label, aside, children }: { label: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (

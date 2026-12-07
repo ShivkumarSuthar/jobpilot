@@ -145,7 +145,7 @@ export default function SettingsPage() {
       <ErrorBox message={error} />
 
       {!cfg.meta?.search_reviewed && (
-        <div className="rounded-[18px] border border-[#3fa66b]/30 bg-[var(--mint)] p-4 text-[14px] text-[var(--ink)] dark:bg-accent-soft/60">
+        <div className="rounded-[18px] border border-[var(--green)]/30 bg-[var(--mint)] p-4 text-[14px] text-[var(--ink)] dark:bg-accent-soft/60">
           {cfg.meta?.from_resume ? (
             <>
               <b>Your search was filled from your resume</b> (role, skills and experience). Check it under{" "}
@@ -183,7 +183,7 @@ export default function SettingsPage() {
                 className={`focus-ring block w-auto shrink-0 rounded-[12px] px-3 py-2 text-left text-[14px] whitespace-nowrap sm:py-2.5 sm:text-[15px] transition lg:w-full ${
                   active
                     ? "bg-[var(--mint)] font-bold text-[var(--deep)] dark:bg-accent-soft dark:text-accent"
-                    : "text-[#3f4c46] hover:bg-[var(--panel)] dark:text-[var(--grey)]"
+                    : "text-[var(--anav-text)] hover:bg-[var(--panel)] dark:text-[var(--grey)]"
                 }`}
               >
                 {t.label}
@@ -192,13 +192,13 @@ export default function SettingsPage() {
           })}
           <Link
             href="/account#coins"
-            className="focus-ring block w-auto shrink-0 rounded-[12px] px-3 py-2 text-[14px] whitespace-nowrap sm:py-2.5 sm:text-[15px] text-[#3f4c46] transition hover:bg-[var(--panel)] lg:w-full dark:text-[var(--grey)]"
+            className="focus-ring block w-auto shrink-0 rounded-[12px] px-3 py-2 text-[14px] whitespace-nowrap sm:py-2.5 sm:text-[15px] text-[var(--anav-text)] transition hover:bg-[var(--panel)] lg:w-full dark:text-[var(--grey)]"
           >
             Sparks &amp; billing
           </Link>
           <Link
             href="/account"
-            className="focus-ring block w-auto shrink-0 rounded-[12px] px-3 py-2 text-[14px] whitespace-nowrap sm:py-2.5 sm:text-[15px] text-[#3f4c46] transition hover:bg-[var(--panel)] lg:w-full dark:text-[var(--grey)]"
+            className="focus-ring block w-auto shrink-0 rounded-[12px] px-3 py-2 text-[14px] whitespace-nowrap sm:py-2.5 sm:text-[15px] text-[var(--anav-text)] transition hover:bg-[var(--panel)] lg:w-full dark:text-[var(--grey)]"
           >
             Account &amp; data
           </Link>
@@ -357,10 +357,10 @@ export default function SettingsPage() {
                     </label>
                     <span className="text-[22px] font-light tracking-[-0.03em] text-[var(--gdark)] tabular-nums">{scoreMin}</span>
                   </div>
-                  <div className="relative mt-3.5 h-2 rounded-[6px] bg-[#e3ebe6] dark:bg-[var(--surface-2)]">
-                    <div className="absolute inset-y-0 left-0 rounded-[6px] bg-[#3fa66b]" style={{ width: `${scoreMin}%` }} />
+                  <div className="relative mt-3.5 h-2 rounded-[6px] bg-[var(--line)] dark:bg-[var(--surface-2)]">
+                    <div className="absolute inset-y-0 left-0 rounded-[6px] bg-[var(--green)]" style={{ width: `${scoreMin}%` }} />
                     <div
-                      className="pointer-events-none absolute top-[-7px] h-[22px] w-[22px] -ml-[11px] rounded-full bg-white shadow-[0_0_0_2px_#3fa66b]"
+                      className="pointer-events-none absolute top-[-7px] h-[22px] w-[22px] -ml-[11px] rounded-full bg-white shadow-[0_0_0_2px_var(--green)]"
                       style={{ left: `${scoreMin}%` }}
                     />
                     <input
@@ -431,7 +431,7 @@ export default function SettingsPage() {
                       max={90}
                       value={cfg.search.max_job_age_days}
                       onChange={(e) => update("search", "max_job_age_days", Number(e.target.value))}
-                      className="focus-ring h-10 w-24 rounded-[12px] border-[1.5px] border-[#d6e2db] bg-[var(--surface)] px-3 text-center text-[15px] tabular-nums"
+                      className="focus-ring h-10 w-24 rounded-[12px] border-[1.5px] border-[var(--border-strong)] bg-[var(--surface)] px-3 text-center text-[15px] tabular-nums"
                     />
                   </div>
                 </div>
@@ -505,7 +505,7 @@ export default function SettingsPage() {
       <div
         className={`fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 transition-all lg:right-8 lg:bottom-6 lg:left-[calc(6rem+2rem)] ${dirty ? "translate-y-0 opacity-100" : "pointer-events-none invisible translate-y-4 opacity-0"}`}
       >
-        <div className="mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-[22px] bg-[var(--surface)] px-5 py-3 shadow-[0_12px_36px_rgba(18,55,42,0.16),0_0_0_1px_var(--line)]">
+        <div className="mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-[22px] bg-[var(--surface)] px-5 py-3 shadow-[0_12px_36px_rgba(36,65,74,0.16),0_0_0_1px_var(--line)]">
           <span className="text-[14px] text-[var(--grey)]">You have unsaved changes</span>
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" onClick={discard} disabled={saving}>
@@ -761,7 +761,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 }
 
 const inputCls =
-  "focus-ring h-11 w-full rounded-[12px] border-[1.5px] border-[#d6e2db] bg-[var(--surface)] px-[13px] text-[15px] text-[var(--ink)] transition placeholder:text-[var(--grey)]/70 focus:border-[#3fa66b] dark:border-border";
+  "focus-ring h-11 w-full rounded-[12px] border-[1.5px] border-[var(--border-strong)] bg-[var(--surface)] px-[13px] text-[15px] text-[var(--ink)] transition placeholder:text-[var(--grey)]/70 focus:border-[var(--green)] dark:border-border";
 
 function TextInput({
   value,
@@ -848,7 +848,7 @@ function ToggleSwitch({ label, checked, onChange }: { label: string; checked: bo
       aria-label={label}
       onClick={() => onChange(!checked)}
       className={`focus-ring relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors ${
-        checked ? "bg-[#3fa66b]" : "bg-[#d6e2db] dark:bg-[var(--border)]"
+        checked ? "bg-[var(--green)]" : "bg-[var(--border-strong)] dark:bg-[var(--border)]"
       }`}
     >
       <span

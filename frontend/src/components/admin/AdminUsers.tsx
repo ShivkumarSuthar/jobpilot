@@ -189,7 +189,7 @@ export function UsersTable() {
             onChange={(e) => (setStatus(e.target.value), setLimit(PAGE))}
             aria-label="Filter users"
             className={`focus-ring h-9 rounded-xl border px-3 text-xs font-medium ${
-              status ? "border-[#12372a] bg-[var(--mint)]" : "border-border bg-background"
+              status ? "border-[var(--deep)] bg-[var(--mint)]" : "border-border bg-background"
             }`}
           >
             {FILTERS.map((f) => (
@@ -280,7 +280,7 @@ export function UsersTable() {
                     }}
                     onChange={toggleAll}
                     disabled={selectable.length === 0}
-                    className="h-4 w-4 accent-[#12372a]"
+                    className="h-4 w-4 accent-[var(--deep)]"
                   />
                 </th>
                 <SortTh label="User" col="name" firstAsc sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
@@ -300,7 +300,7 @@ export function UsersTable() {
                   onClick={() => setOpen(u.id)}
                   aria-selected={sel || undefined}
                   className={`cursor-pointer border-b border-border last:border-0 ${
-                    sel ? "bg-[#f4f9f6] dark:bg-[var(--surface-2)]" : "hover:bg-surface-2/60"
+                    sel ? "bg-[var(--surface-2)] dark:bg-[var(--surface-2)]" : "hover:bg-surface-2/60"
                   } ${u.disabled ? "opacity-60" : ""}`}
                 >
                   <td
@@ -313,14 +313,14 @@ export function UsersTable() {
                         aria-label={`Select ${u.email}`}
                         checked={selected.has(u.id)}
                         onChange={() => toggle(u.id)}
-                        className="h-4 w-4 accent-[#12372a]"
+                        className="h-4 w-4 accent-[var(--deep)]"
                       />
                     )}
                   </td>
                   <td className="rt-main px-3 py-3">
                     <div className="flex items-center gap-2.5">
                       <span
-                        className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-[var(--mint)] text-[12px] font-bold text-[#12372a] dark:text-[#cfe3d8]"
+                        className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-[var(--mint)] text-[12px] font-bold text-[var(--deep)] dark:text-[var(--border-strong)]"
                         aria-hidden="true"
                       >
                         {(u.name || u.email || "?").slice(0, 2).toUpperCase()}
@@ -465,7 +465,7 @@ function UserDetail({ id, row, onClose, onChanged, closable }: DetailProps & { c
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <span
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--mint)] text-[15px] font-bold text-[#12372a] dark:text-[#cfe3d8]"
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--mint)] text-[15px] font-bold text-[var(--deep)] dark:text-[var(--border-strong)]"
               aria-hidden="true"
             >
               {(name || email || "?").slice(0, 2).toUpperCase()}

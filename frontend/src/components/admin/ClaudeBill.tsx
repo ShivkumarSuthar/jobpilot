@@ -81,9 +81,9 @@ export function ClaudeBillCard() {
               <p className="text-[12px] text-[var(--grey)] tabular-nums">${(bill.ours_total_usd ?? 0).toFixed(2)}</p>
             </div>
             <div className="rounded-[16px] bg-[var(--deep)] p-4 text-white">
-              <p className="text-[12.5px] text-[#a9c7b8]">Spark costs adjusted by</p>
+              <p className="text-[12.5px] text-[var(--on-deep-muted)]">Spark costs adjusted by</p>
               <p className="mt-1 text-[22px] font-semibold tabular-nums">{bill.factor ? `×${bill.factor.toFixed(2)}` : "Not yet"}</p>
-              <p className="text-[12px] text-[#a9c7b8]">
+              <p className="text-[12px] text-[var(--on-deep-muted)]">
                 {bill.factor
                   ? `Claude charged ${diff !== null && diff >= 0 ? `${diff}% more` : `${Math.abs(diff ?? 0)}% less`} than we counted`
                   : "Needs ₹47+ of our own AI use to compare, and a gap under 3×"}

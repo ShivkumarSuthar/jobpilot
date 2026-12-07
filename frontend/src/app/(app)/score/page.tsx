@@ -192,7 +192,7 @@ function ScorePageContent() {
 
       {/* Sub-view pill bar matching Soft Finance .tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap gap-1 rounded-[11px] bg-[#eef2ef] p-[3px] dark:bg-[var(--surface-2)]" role="tablist" aria-label="Resume sections">
+        <div className="inline-flex flex-wrap gap-1 rounded-[11px] bg-[var(--surface-2)] p-[3px] dark:bg-[var(--surface-2)]" role="tablist" aria-label="Resume sections">
           {(
             [
               { id: "overview", label: "Overview", icon: FileText },
@@ -240,37 +240,37 @@ function ScorePageContent() {
       {/* OVERVIEW BENTO — exact 11_App_Resume */}
       {tab === "overview" && (
         <div className="grid grid-cols-12 gap-[14px]">
-          {/* Left s7: A4 stage (#eef2ef rounded-[22px] p-3 sm:p-7) */}
-          <div className="order-2 col-span-12 self-start rounded-[20px] bg-[#eef2ef] p-3 sm:order-none sm:rounded-[22px] sm:p-6 dark:bg-[var(--surface-2)] lg:col-span-7 lg:p-7">
+          {/* Left s7: A4 stage (var(--surface-2) rounded-[22px] p-3 sm:p-7) */}
+          <div className="order-2 col-span-12 self-start rounded-[20px] bg-[var(--surface-2)] p-3 sm:order-none sm:rounded-[22px] sm:p-6 dark:bg-[var(--surface-2)] lg:col-span-7 lg:p-7">
             <div className={`relative ${!sheetOpen && !loading && (hasBuilderContent(builderResume) || rawLines) ? "max-sm:max-h-[300px] max-sm:overflow-hidden" : ""}`}>
             {loading ? (
               <Skeleton className="h-[620px] !rounded-[6px]" />
             ) : hasBuilderContent(builderResume) ? (
-              <div className="mx-auto w-full max-w-[680px] overflow-hidden rounded-[6px] bg-white shadow-[0_10px_30px_rgba(18,55,42,0.12),0_0_0_1px_var(--line)]">
+              <div className="mx-auto w-full max-w-[680px] overflow-hidden rounded-[6px] bg-white shadow-[0_10px_30px_rgba(36,65,74,0.12),0_0_0_1px_var(--line)]">
                 <ScaledA4Preview resume={builderResume} template={builderTemplate} className="w-full" />
               </div>
             ) : rawLines ? (
-              <div className="rounded-[6px] bg-white px-5 py-6 text-[12px] leading-[1.55] text-[#1d2a25] shadow-[0_10px_30px_rgba(18,55,42,0.12),0_0_0_1px_var(--line)] sm:px-9 sm:py-8">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#e3ebe6] pb-3">
-                  <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#12372a]">
+              <div className="rounded-[6px] bg-white px-5 py-6 text-[12px] leading-[1.55] text-[var(--ink)] shadow-[0_10px_30px_rgba(36,65,74,0.12),0_0_0_1px_var(--line)] sm:px-9 sm:py-8">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-3">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--deep)]">
                     {resume?.name || "Uploaded resume"}
                   </span>
                   <button
                     type="button"
                     onClick={() => switchTab("builder")}
-                    className="text-[12px] font-semibold text-[#2a7f50] hover:underline"
+                    className="text-[12px] font-semibold text-[var(--gdark)] hover:underline"
                   >
                     Import into A4 builder →
                   </button>
                 </div>
-                <pre className="whitespace-pre-wrap break-words font-sans text-[12.5px] leading-[1.6] text-[#1d2a25]">
+                <pre className="whitespace-pre-wrap break-words font-sans text-[12.5px] leading-[1.6] text-[var(--ink)]">
                   {rawLines}
                 </pre>
               </div>
             ) : (
-              <div className="rounded-[6px] bg-white px-6 py-12 text-center text-[#1d2a25] shadow-[0_10px_30px_rgba(18,55,42,0.12),0_0_0_1px_var(--line)]">
-                <p className="text-[17px] font-semibold text-[#12372a]">No resume uploaded yet</p>
-                <p className="mx-auto mt-2 max-w-md text-[14px] text-[#66736d]">
+              <div className="rounded-[6px] bg-white px-6 py-12 text-center text-[var(--ink)] shadow-[0_10px_30px_rgba(36,65,74,0.12),0_0_0_1px_var(--line)]">
+                <p className="text-[17px] font-semibold text-[var(--deep)]">No resume uploaded yet</p>
+                <p className="mx-auto mt-2 max-w-md text-[14px] text-[var(--grey)]">
                   Upload a PDF/TXT resume or start fresh in the Resume Builder to see your live A4 document and health score here.
                 </p>
                 <div className="mt-5 flex flex-wrap justify-center gap-2.5">
@@ -287,7 +287,7 @@ function ScorePageContent() {
               <button
                 type="button"
                 onClick={() => setSheetOpen(true)}
-                className="absolute inset-x-0 bottom-0 flex h-[90px] items-end justify-center bg-gradient-to-b from-white/0 via-white/90 to-white pb-3.5 text-[13px] font-bold text-[#12372a] sm:hidden"
+                className="absolute inset-x-0 bottom-0 flex h-[90px] items-end justify-center bg-gradient-to-b from-white/0 via-white/90 to-white pb-3.5 text-[13px] font-bold text-[var(--deep)] sm:hidden"
               >
                 Tap to open full resume
               </button>
@@ -316,7 +316,7 @@ function ScorePageContent() {
                   <span
                     key={idx}
                     className={`h-2 flex-1 rounded-[4px] ${
-                      idx < filledSegs ? "bg-[#3fa66b]" : "bg-[#e6ece8] dark:bg-[var(--surface-2)]"
+                      idx < filledSegs ? "bg-[var(--green)]" : "bg-[var(--border)] dark:bg-[var(--surface-2)]"
                     }`}
                   />
                 ))}
@@ -338,8 +338,8 @@ function ScorePageContent() {
                         <span
                           className={`flex h-[22px] w-[22px] items-center justify-center rounded-full text-[12px] font-bold ${
                             item.ok
-                              ? "bg-[#3fa66b] text-white"
-                              : "border-[1.5px] border-dashed border-[#b7c9bf] text-[var(--grey)]"
+                              ? "bg-[var(--green)] text-white"
+                              : "border-[1.5px] border-dashed border-[var(--border-strong)] text-[var(--grey)]"
                           }`}
                           aria-hidden="true"
                         >
@@ -350,7 +350,7 @@ function ScorePageContent() {
                           <button
                             type="button"
                             onClick={() => switchTab("builder")}
-                            className="shrink-0 text-[13px] font-semibold text-[var(--deep)] hover:underline dark:text-[#e8f7ef]"
+                            className="shrink-0 text-[13px] font-semibold text-[var(--deep)] hover:underline dark:text-[var(--mint)]"
                           >
                             Fix
                           </button>
@@ -362,7 +362,7 @@ function ScorePageContent() {
                     {topMissingSkill && (
                       <div className="grid grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-[10px] border-t border-[var(--line)] py-[11px] text-[13.5px] sm:text-[14px]">
                         <span
-                          className="flex h-[22px] w-[22px] items-center justify-center rounded-full border-[1.5px] border-dashed border-[#b7c9bf] text-[12px] font-bold text-[var(--grey)]"
+                          className="flex h-[22px] w-[22px] items-center justify-center rounded-full border-[1.5px] border-dashed border-[var(--border-strong)] text-[12px] font-bold text-[var(--grey)]"
                           aria-hidden="true"
                         >
                           !
@@ -373,7 +373,7 @@ function ScorePageContent() {
                         <button
                           type="button"
                           onClick={() => switchTab("builder")}
-                          className="shrink-0 text-[13px] font-semibold text-[var(--deep)] hover:underline dark:text-[#e8f7ef]"
+                          className="shrink-0 text-[13px] font-semibold text-[var(--deep)] hover:underline dark:text-[var(--mint)]"
                         >
                           Add if true
                         </button>
@@ -392,7 +392,7 @@ function ScorePageContent() {
                   <button
                     type="button"
                     onClick={() => switchTab("score")}
-                    className="text-[13px] font-semibold text-[var(--deep)] hover:underline dark:text-[#e8f7ef]"
+                    className="text-[13px] font-semibold text-[var(--deep)] hover:underline dark:text-[var(--mint)]"
                   >
                     See full market breakdown &amp; AI deep review →
                   </button>
@@ -436,7 +436,7 @@ function ScorePageContent() {
                         </span>
                         <Link
                           href={`/jobs/${job.id}`}
-                          className="text-[13px] font-semibold text-[var(--deep)] hover:underline dark:text-[#e8f7ef]"
+                          className="text-[13px] font-semibold text-[var(--deep)] hover:underline dark:text-[var(--mint)]"
                         >
                           Open
                         </Link>
@@ -447,7 +447,7 @@ function ScorePageContent() {
               ) : (
                 <div className="mt-3 rounded-[14px] bg-[var(--panel)] p-4 text-[13px] text-[var(--grey)]">
                   No tailored versions yet. Open any job in{" "}
-                  <Link href="/jobs" className="font-semibold text-[var(--deep)] underline dark:text-[#e8f7ef]">
+                  <Link href="/jobs" className="font-semibold text-[var(--deep)] underline dark:text-[var(--mint)]">
                     Jobs
                   </Link>{" "}
                   and generate a tailored resume in one click.

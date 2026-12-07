@@ -13,8 +13,8 @@
 }
 
 /* ------------------------------------------------------------------ tokens */
-/* Soft Finance theme: deep green (#12372A), money green (#3FA66B), mint (#E8F7EF), off-white (#FAFBF7), grey text (#66736D).
-   Light: soft canvas, white cards, green accents. Dark: deep green canvas, light accents.
+/* Riso poster theme: cream paper (#f1e6cf), deep teal ink (#24414a), vermilion (#b9482f).
+   Light: cream canvas, warm paper cards, vermilion accents. Dark: deep teal canvas, cream text.
    --accent stays readable as TEXT on the surface; --accent-soft is the highlight fill. */
 :root {
   color-scheme: light dark;
@@ -27,163 +27,185 @@
     color-scheme: light;
   }
 
-  /* Soft Finance palette (exact Brand Board tokens) */
-  --deep: #12372a;
-  --green: #3fa66b;
-  --gdark: #2a7f50;
-  --mint: #e8f7ef;
-  --mint-mid: #cfe7d9;
-  --off: #fafbf7;
-  --canvas: #dbe6df;
-  --grey: #66736d;
-  --panel: #f1f5f2;
-  --line: #e3ebe6;
+  --deep: #24414a;
+  --green: #b9482f;
+  --gdark: #9a3a25;
+  --mint: #e6d6b4;
+  --mint-mid: #d9c59c;
+  --off: #f1e6cf;
+  --canvas: #e9dcc0;
+  --grey: #56696e;
+  --panel: #eadfc6;
+  --line: #d8c8a6;
 
-  --brand: #3fa66b;
-  --ink: #0f241c;
-  --background: #fafbf7;
-  --surface: #ffffff;
-  --surface-2: #f1f5f2;
-  --sidebar: #12372a;
-  --foreground: #12372a;
-  --muted: #66736d;
-  --border: #e3ebe6;
-  --border-strong: #cfe0d6;
-  --card-edge: #12372a;
-  --accent: #3fa66b;
-  --accent-2: #2a7f50;
-  --accent-3: #e8f7ef;
-  --accent-soft: #e8f7ef;
-  --accent-fg: #ffffff;
-  --ring: rgba(63, 166, 107, 0.35);
-  --shadow: 0 0 0 1px #e3ebe6;
-  --shadow-lg: 0 12px 32px rgba(18, 55, 42, 0.14);
-  --btn-fill: #e8f7ef;
+  --brand: #b9482f;
+  --ink: #1f3a42;
+  --background: #f1e6cf;
+  --surface: #f7eedb;
+  --surface-2: #eadfc6;
+  --sidebar: #24414a;
+  --foreground: #1f3a42;
+  --muted: #56696e;
+  --border: #d8c8a6;
+  --border-strong: #b9a27a;
+  --card-edge: #1f3a42;
+  --accent: #b9482f;
+  --accent-2: #9a3a25;
+  --accent-3: #f0d9c8;
+  --accent-soft: #f0d9c8;
+  --accent-fg: #fff7ea;
+  --ring: rgba(185, 72, 47, 0.35);
+  --shadow: 0 0 0 1px #d8c8a6;
+  --shadow-lg: 0 12px 32px rgba(36, 65, 74, 0.16);
+  --btn-fill: #e6d6b4;
   /* meaning colours (status, score, trust) — never used as brand decoration */
-  --success: #15803d;
-  --success-soft: #dcfce7;
-  --warning: #b45309;
-  --warning-soft: #fef3c7;
-  --danger: #b91c1c;
-  --danger-soft: #fee2e2;
-  --info: #1d4ed8;
-  --info-soft: #dbeafe;
-  --skel-a: #f2f6f3;
-  --skel-b: #e6ede8;
-  --skel-mint-a: #e2f3ea;
-  --skel-mint-b: #d5ecdf;
+  --success: #2f6b3a;
+  --success-soft: #dfe6c4;
+  --warning: #9a5b0e;
+  --warning-soft: #f3dfae;
+  --danger: #9e2b25;
+  --danger-soft: #f2d0c4;
+  --info: #2e5d7a;
+  --info-soft: #d3e0e3;
+  --skel-a: #ece1c8;
+  --skel-b: #e2d4b6;
+  --skel-mint-a: #e3d3b0;
+  --skel-mint-b: #d8c6a0;
   --skel-dark-a: rgba(255, 255, 255, 0.08);
   --skel-dark-b: rgba(255, 255, 255, 0.15);
-  --anav-text: #3f4c46;
-  --anav-icon: #66736d;
-  --anav-hover-bg: rgba(255, 255, 255, 0.7);
-  --anav-on-bg: #ffffff;
-  --anav-on-text: #12372a;
+  --anav-text: #3e5157;
+  --anav-icon: #56696e;
+  --anav-hover-bg: rgba(255, 250, 240, 0.6);
+  --anav-on-bg: #f7eedb;
+  --anav-on-text: #1f3a42;
+  /* riso extras: text on deep ink blocks, struck-through text, print red, paper grain */
+  --struck: #a3957a;
+  --on-deep-muted: #c9bfa6;
+  --on-deep-faint: #e4d9bf;
+  --on-deep-chip: #f1e6cf;
+  --on-deep-line: #34525a;
+  --on-deep-accent: #f2a88f;
+  --deep-hover: #2f5560;
+  --riso-red: #c8553d;
+  --riso-grain-blend: multiply;
+  --riso-grain-opacity: 0.32;
 }
 
 :root:has(> head > meta[name="color-scheme"][content="dark"]) {
-  --deep: #12372a;
-  --green: #3fa66b;
-  --gdark: #5fb684;
-  --mint: #163b2d;
-  --mint-mid: #245744;
-  --off: #0a1f1a;
-  --canvas: #071612;
-  --grey: #96a89f;
-  --panel: #0e2821;
-  --line: #1d4a39;
+  --deep: #0e1b1f;
+  --green: #c4553a;
+  --gdark: #d8694c;
+  --mint: #2c4248;
+  --mint-mid: #3a545a;
+  --off: #142429;
+  --canvas: #101e22;
+  --grey: #a9a58f;
+  --panel: #1b3036;
+  --line: #2e464c;
 
-  --ink: #e8f7ef;
-  --background: #0a1f1a;
-  --surface: #0f2e28;
-  --surface-2: #14362e;
-  --sidebar: #081813;
-  --foreground: #e8f7ef;
-  --muted: #96a89f;
-  --border: #1d4a39;
-  --border-strong: #2f5f4c;
-  --card-edge: #2f5f4c;
-  --accent: #3fa66b;
-  --accent-2: #5fb684;
-  --accent-3: #3fa66b;
-  --accent-soft: #163b2d;
-  --accent-fg: #ffffff;
-  --ring: rgba(63, 166, 107, 0.45);
-  --shadow: 0 0 0 1px #1d4a39;
+  --brand: #c4553a;
+  --ink: #efe3c8;
+  --background: #142429;
+  --surface: #1b3036;
+  --surface-2: #213940;
+  --sidebar: #0e1b1f;
+  --foreground: #efe3c8;
+  --muted: #a9a58f;
+  --border: #2e464c;
+  --border-strong: #46605f;
+  --card-edge: #46605f;
+  --accent: #e0765a;
+  --accent-2: #e88b70;
+  --accent-3: #c4553a;
+  --accent-soft: #3a2a25;
+  --accent-fg: #fff7ea;
+  --ring: rgba(224, 118, 90, 0.45);
+  --shadow: 0 0 0 1px #2e464c;
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
-  --btn-fill: #1d4a39;
-  --success: #4ade80;
-  --success-soft: rgba(74, 222, 128, 0.14);
-  --warning: #fbbf24;
-  --warning-soft: rgba(251, 191, 36, 0.14);
-  --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.15);
-  --info: #60a5fa;
-  --info-soft: rgba(96, 165, 250, 0.15);
-  --skel-a: rgba(232, 247, 239, 0.05);
-  --skel-b: rgba(232, 247, 239, 0.11);
-  --skel-mint-a: rgba(63, 166, 107, 0.10);
-  --skel-mint-b: rgba(63, 166, 107, 0.18);
+  --btn-fill: #2c4248;
+  --success: #8cc584;
+  --success-soft: rgba(140, 197, 132, 0.14);
+  --warning: #e9b55a;
+  --warning-soft: rgba(233, 181, 90, 0.14);
+  --danger: #f08a7a;
+  --danger-soft: rgba(240, 138, 122, 0.15);
+  --info: #8ab8d0;
+  --info-soft: rgba(138, 184, 208, 0.15);
+  --skel-a: rgba(239, 227, 200, 0.05);
+  --skel-b: rgba(239, 227, 200, 0.11);
+  --skel-mint-a: rgba(196, 85, 58, 0.10);
+  --skel-mint-b: rgba(196, 85, 58, 0.18);
   --skel-dark-a: rgba(255, 255, 255, 0.06);
   --skel-dark-b: rgba(255, 255, 255, 0.12);
-  --anav-text: #bfd6ca;
-  --anav-icon: #8bb09f;
+  --anav-text: #c9bfa6;
+  --anav-icon: #a9a58f;
   --anav-hover-bg: rgba(255, 255, 255, 0.06);
-  --anav-on-bg: #143930;
-  --anav-on-text: #e8f7ef;
+  --anav-on-bg: #213940;
+  --anav-on-text: #efe3c8;
+  --struck: #6e7b78;
+  --on-deep-line: #2e464c;
+  --deep-hover: #1f3a40;
+  --riso-grain-blend: soft-light;
+  --riso-grain-opacity: 0.4;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
-    --deep: #12372a;
-    --green: #3fa66b;
-    --gdark: #5fb684;
-    --mint: #163b2d;
-    --mint-mid: #245744;
-    --off: #0a1f1a;
-    --canvas: #071612;
-    --grey: #96a89f;
-    --panel: #0e2821;
-    --line: #1d4a39;
+    --deep: #0e1b1f;
+    --green: #c4553a;
+    --gdark: #d8694c;
+    --mint: #2c4248;
+    --mint-mid: #3a545a;
+    --off: #142429;
+    --canvas: #101e22;
+    --grey: #a9a58f;
+    --panel: #1b3036;
+    --line: #2e464c;
 
-    --ink: #e8f7ef;
-    --background: #0a1f1a;
-    --surface: #0f2e28;
-    --surface-2: #14362e;
-    --sidebar: #081813;
-    --foreground: #e8f7ef;
-    --muted: #96a89f;
-    --border: #1d4a39;
-    --border-strong: #2f5f4c;
-    --card-edge: #2f5f4c;
-    --accent: #3fa66b;
-    --accent-2: #5fb684;
-    --accent-3: #3fa66b;
-    --accent-soft: #163b2d;
-    --accent-fg: #ffffff;
-    --ring: rgba(63, 166, 107, 0.45);
-    --shadow: 0 0 0 1px #1d4a39;
+    --brand: #c4553a;
+    --ink: #efe3c8;
+    --background: #142429;
+    --surface: #1b3036;
+    --surface-2: #213940;
+    --sidebar: #0e1b1f;
+    --foreground: #efe3c8;
+    --muted: #a9a58f;
+    --border: #2e464c;
+    --border-strong: #46605f;
+    --card-edge: #46605f;
+    --accent: #e0765a;
+    --accent-2: #e88b70;
+    --accent-3: #c4553a;
+    --accent-soft: #3a2a25;
+    --accent-fg: #fff7ea;
+    --ring: rgba(224, 118, 90, 0.45);
+    --shadow: 0 0 0 1px #2e464c;
     --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
-    --btn-fill: #1d4a39;
-    --success: #4ade80;
-    --success-soft: rgba(74, 222, 128, 0.14);
-    --warning: #fbbf24;
-    --warning-soft: rgba(251, 191, 36, 0.14);
-    --danger: #f87171;
-    --danger-soft: rgba(248, 113, 113, 0.15);
-    --info: #60a5fa;
-    --info-soft: rgba(96, 165, 250, 0.15);
-    --skel-a: rgba(232, 247, 239, 0.05);
-    --skel-b: rgba(232, 247, 239, 0.11);
-    --skel-mint-a: rgba(63, 166, 107, 0.10);
-    --skel-mint-b: rgba(63, 166, 107, 0.18);
+    --btn-fill: #2c4248;
+    --success: #8cc584;
+    --success-soft: rgba(140, 197, 132, 0.14);
+    --warning: #e9b55a;
+    --warning-soft: rgba(233, 181, 90, 0.14);
+    --danger: #f08a7a;
+    --danger-soft: rgba(240, 138, 122, 0.15);
+    --info: #8ab8d0;
+    --info-soft: rgba(138, 184, 208, 0.15);
+    --skel-a: rgba(239, 227, 200, 0.05);
+    --skel-b: rgba(239, 227, 200, 0.11);
+    --skel-mint-a: rgba(196, 85, 58, 0.10);
+    --skel-mint-b: rgba(196, 85, 58, 0.18);
     --skel-dark-a: rgba(255, 255, 255, 0.06);
     --skel-dark-b: rgba(255, 255, 255, 0.12);
-    --anav-text: #bfd6ca;
-    --anav-icon: #8bb09f;
+    --anav-text: #c9bfa6;
+    --anav-icon: #a9a58f;
     --anav-hover-bg: rgba(255, 255, 255, 0.06);
-    --anav-on-bg: #143930;
-    --anav-on-text: #e8f7ef;
+    --anav-on-bg: #213940;
+    --anav-on-text: #efe3c8;
+    --struck: #6e7b78;
+    --on-deep-line: #2e464c;
+    --deep-hover: #1f3a40;
+    --riso-grain-blend: soft-light;
+    --riso-grain-opacity: 0.4;
   }
 }
 
@@ -273,7 +295,7 @@ html {
 /* Fixed colours, not theme variables: in dark mode --mint turns dark and selected text became unreadable. */
 ::selection {
   background: #cdebd9;
-  color: #12372a;
+  color: var(--deep);
 }
 
 /* Soft mint highlight chip behind a word or skill match ("ApplyAlter Highlight" mark). */
@@ -362,7 +384,7 @@ html {
 }
 
 /* ------------------------------------------------------------------ buttons
-   Soft Finance: primary is Money green (#3fa66b), secondary is white with 1.5px hairline (#e3ebe6). */
+   Riso: primary is vermilion (--green token), secondary is paper with 1.5px hairline. */
 .btn-press {
   cursor: pointer;
   background: var(--surface);
@@ -380,7 +402,7 @@ html {
   transform: translateY(1px);
 }
 
-/* Primary: Money green (#3fa66b) with white text. */
+/* Primary: vermilion (--green token) with light text. */
 .btn-press-fill {
   background: var(--green);
   color: #ffffff;
@@ -1103,7 +1125,7 @@ html {
 .aa-app-bg {
   min-block-size: 100dvh;
   inline-size: 100%;
-  background: #12372a;
+  background: var(--deep);
   color: var(--ink);
   display: flex;
   flex-direction: column;
@@ -1122,7 +1144,7 @@ html {
 /* The work area is a rounded panel set into the dark header colour, as in the design: the frame keeps a strip
    of dark green on the sides and bottom (phones: none at the sides, rounded top only). */
 .aa-frame {
-  background: #12372a;
+  background: var(--deep);
   border-radius: 0;
   padding: 0 12px 12px;
   flex: 1;
@@ -1176,7 +1198,7 @@ html {
   inset-inline: 0;
   bottom: -8px;
   block-size: 2px;
-  background: #3fa66b;
+  background: var(--green);
   border-radius: 2px;
 }
 
@@ -1189,7 +1211,7 @@ html {
   align-items: center;
   justify-content: center;
   border: 0;
-  color: #e8f7ef;
+  color: var(--mint);
   position: relative;
   flex-shrink: 0;
   transition: background-color 0.12s ease;
@@ -1330,7 +1352,7 @@ html {
   background: var(--anav-on-bg);
   color: var(--anav-on-text);
   font-weight: 700;
-  box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(18, 55, 42, 0.06);
+  box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(36, 65, 74, 0.06);
 }
 
 .aa-ai.on svg {
@@ -1368,8 +1390,8 @@ html {
 }
 
 .aa-rb.on {
-  background: #12372a;
-  border-color: #12372a;
+  background: var(--deep);
+  border-color: var(--deep);
   color: #ffffff;
 }
 
@@ -1804,4 +1826,48 @@ html[data-theme-fallback="1"] section {
   ::view-transition-new(*) {
     animation: none !important;
   }
+}
+
+/* ------------------------------------------------------------------ riso poster texture */
+/* Paper grain over the whole page (click-through) */
+.riso::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  opacity: var(--riso-grain-opacity);
+  mix-blend-mode: var(--riso-grain-blend);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .3 0 0 0 0 .22 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Misprinted ink: a faint vermilion plate slightly off-register behind headings */
+.riso h1,
+.riso main h2 {
+  text-shadow: 0.045em 0.03em 0 color-mix(in srgb, var(--riso-red) 38%, transparent);
+}
+
+/* Poster corners: sharp, printed blocks instead of soft cards */
+.riso main [class*="rounded-["] {
+  border-radius: 4px;
+}
+
+/* Hanko stamp (採 = to hire), roughened edges */
+.riso-stamp {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  rotate: 4deg;
+  background: var(--riso-red);
+  color: var(--background);
+  font-size: 58px;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0.9;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='r'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.2 1.9'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23r)'/%3E%3C/svg%3E");
+  mask-size: cover;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='r'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.2 1.9'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23r)'/%3E%3C/svg%3E");
+  -webkit-mask-size: cover;
 }

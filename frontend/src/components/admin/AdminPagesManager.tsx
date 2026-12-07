@@ -854,7 +854,7 @@ export function AdminPagesManager() {
           <div className="relative min-w-48 flex-1 sm:max-w-[260px]">
             <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
             <input
-              className="focus-ring h-10 w-full rounded-[12px] bg-[#eef2ef] pr-3 pl-9 text-[14px] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
+              className="focus-ring h-10 w-full rounded-[12px] bg-[var(--surface-2)] pr-3 pl-9 text-[14px] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search title or slug"
@@ -866,7 +866,7 @@ export function AdminPagesManager() {
             onChange={(e) => setFilter(e.target.value as typeof filter)}
             aria-label="Filter pages"
             className={`focus-ring h-10 rounded-[12px] border-[1.5px] px-3 text-[14px] font-semibold ${
-              filter !== "all" ? "border-[#3fa66b] bg-[var(--mint)]" : "border-[var(--line)] bg-[var(--surface)]"
+              filter !== "all" ? "border-[var(--green)] bg-[var(--mint)]" : "border-[var(--line)] bg-[var(--surface)]"
             }`}
           >
             <option value="all">All pages</option>
@@ -919,7 +919,7 @@ export function AdminPagesManager() {
                           {p.status}
                         </span>
                         {!p.robots_index && (
-                          <span className="ml-1.5 rounded-full bg-[#eef2ef] px-[9px] py-[3px] text-[12px] font-bold text-[#55635c] dark:bg-[var(--surface-2)]">
+                          <span className="ml-1.5 rounded-full bg-[var(--surface-2)] px-[9px] py-[3px] text-[12px] font-bold text-[var(--muted)] dark:bg-[var(--surface-2)]">
                             noindex
                           </span>
                         )}

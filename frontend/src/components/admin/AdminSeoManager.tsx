@@ -274,7 +274,7 @@ export function AdminSeoManager() {
         </span>
       </label>
       {/* wider screens: the tabs in an even grid (3 per row, then 5) instead of a row that wraps unevenly */}
-      <div className="hidden w-fit max-w-full flex-wrap gap-1 rounded-[11px] bg-[#eef2ef] p-[3px] lg:flex dark:bg-[var(--surface-2)]">
+      <div className="hidden w-fit max-w-full flex-wrap gap-1 rounded-[11px] bg-[var(--surface-2)] p-[3px] lg:flex dark:bg-[var(--surface-2)]">
         {SUB_TABS.map((t) => (
           <button
             key={t.id}
@@ -737,7 +737,7 @@ export function AdminSeoManager() {
                 onChange={(e) => setRedirStatusFilter(e.target.value as typeof redirStatusFilter)}
                 aria-label="Filter redirects"
                 className={`focus-ring h-10 rounded-[12px] border-[1.5px] px-3 text-[14px] font-semibold ${
-                  redirStatusFilter !== "all" ? "border-[#3fa66b] bg-[var(--mint)]" : "border-[var(--line)] bg-[var(--surface)]"
+                  redirStatusFilter !== "all" ? "border-[var(--green)] bg-[var(--mint)]" : "border-[var(--line)] bg-[var(--surface)]"
                 }`}
               >
                 <option value="all">All redirects</option>
@@ -970,7 +970,7 @@ export function AdminSeoManager() {
               onChange={(e) => setAuditFilter(e.target.value as typeof auditFilter)}
               aria-label="Filter issues"
               className={`focus-ring h-10 rounded-[12px] border-[1.5px] px-3 text-[14px] font-semibold ${
-                auditFilter !== "all" ? "border-[#3fa66b] bg-[var(--mint)]" : "border-[var(--line)] bg-[var(--surface)]"
+                auditFilter !== "all" ? "border-[var(--green)] bg-[var(--mint)]" : "border-[var(--line)] bg-[var(--surface)]"
               }`}
             >
               <option value="all">All issues</option>
@@ -1159,7 +1159,7 @@ function Metric({ label, value, sub }: { label: string; value: number; sub: stri
     <div className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
       <span className="text-[13px] text-[var(--grey)]">{label}</span>
       <p className="mt-2.5 text-[34px] font-light leading-none tracking-[-0.035em] tabular-nums min-[1440px]:text-[40px]">{value}</p>
-      <span className="mt-2.5 inline-block max-w-full truncate rounded-full bg-[#eef2ef] px-2 py-0.5 text-[12px] font-bold text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]">{sub}</span>
+      <span className="mt-2.5 inline-block max-w-full truncate rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[12px] font-bold text-[var(--muted)] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]">{sub}</span>
     </div>
   );
 }

@@ -122,7 +122,7 @@ export function SelectAllBox({ sel, label = "Select all" }: { sel: { allOn: bool
       }}
       onChange={sel.toggleAll}
       disabled={!sel.canSelectAny}
-      className="h-4 w-4 accent-[#12372a]"
+      className="h-4 w-4 accent-[var(--deep)]"
     />
   );
 }
@@ -135,7 +135,7 @@ export function RowBox({ checked, onChange, label }: { checked: boolean; onChang
       checked={checked}
       onChange={onChange}
       onClick={(e) => e.stopPropagation()}
-      className="h-4 w-4 accent-[#12372a]"
+      className="h-4 w-4 accent-[var(--deep)]"
     />
   );
 }
@@ -193,7 +193,7 @@ export function BulkPill({
       <div
         role="toolbar"
         aria-label="Bulk actions"
-        className="fixed bottom-6 left-1/2 z-[90] flex -translate-x-1/2 items-center gap-1 rounded-full bg-[#12372a] p-1.5 pl-4 text-[13px] text-white shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
+        className="fixed bottom-6 left-1/2 z-[90] flex -translate-x-1/2 items-center gap-1 rounded-full bg-[var(--deep)] p-1.5 pl-4 text-[13px] text-white shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
       >
         <b className="mr-2 whitespace-nowrap tabular-nums">{count} selected</b>
         <span className="mr-1 h-5 w-px bg-white/20" aria-hidden="true" />

@@ -1146,7 +1146,7 @@ export function AdminBlogManager() {
     <div className="space-y-[14px]">
       {/* Sub-navigation: segmented pills like the rest of the app */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="grid grid-cols-3 gap-1 rounded-[11px] bg-[#eef2ef] p-[3px] lg:inline-flex dark:bg-[var(--surface-2)]">
+        <div className="grid grid-cols-3 gap-1 rounded-[11px] bg-[var(--surface-2)] p-[3px] lg:inline-flex dark:bg-[var(--surface-2)]">
           {(
             [
               ["list", "All Blog & News Posts", Newspaper],
@@ -1209,7 +1209,7 @@ export function AdminBlogManager() {
         const tile = "rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]";
         const big = "mt-2.5 text-[34px] font-light leading-none tracking-[-0.035em] tabular-nums min-[1440px]:text-[40px]";
         const pill = "mt-2.5 inline-block rounded-full px-2 py-0.5 text-[12px] font-bold";
-        const grey = `${pill} bg-[#eef2ef] text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]`;
+        const grey = `${pill} bg-[var(--surface-2)] text-[var(--muted)] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]`;
         const fmt = (iso: string) => new Date(iso).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
         return (
           <div className="grid grid-cols-2 gap-[14px] xl:grid-cols-4">

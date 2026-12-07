@@ -43,7 +43,7 @@ function NumField({ label, value, def, onChange }: { label: string; value: numbe
       <input
         type="number"
         min={0}
-        className={`${NUM} ${changed ? "border-[#3fa66b] font-semibold" : ""}`}
+        className={`${NUM} ${changed ? "border-[var(--green)] font-semibold" : ""}`}
         value={draft ?? String(value)}
         onChange={(e) => {
           const raw = e.target.value.replace(/^0+(?=\d)/, "");
@@ -388,17 +388,17 @@ export function CoinsEditor() {
 
 function CoinKpi({ label, value, sub, dark, warn }: { label: string; value: string; sub?: string; dark?: boolean; warn?: boolean }) {
   return (
-    <div className={`rounded-[22px] p-4 sm:p-5 ${dark ? "bg-[#12372a] text-white" : "bg-[var(--surface)] text-[var(--ink)] shadow-[0_0_0_1px_var(--line)]"}`}>
-      <span className={`text-[13px] ${dark ? "text-[#a9c7b8]" : "text-[var(--grey)]"}`}>{label}</span>
+    <div className={`rounded-[22px] p-4 sm:p-5 ${dark ? "bg-[var(--deep)] text-white" : "bg-[var(--surface)] text-[var(--ink)] shadow-[0_0_0_1px_var(--line)]"}`}>
+      <span className={`text-[13px] ${dark ? "text-[var(--on-deep-muted)]" : "text-[var(--grey)]"}`}>{label}</span>
       <p className="mt-2.5 text-[28px] font-light leading-none tracking-[-0.035em] whitespace-nowrap tabular-nums sm:text-[34px] min-[1440px]:text-[40px]">{value}</p>
       {sub && (
         <span
           className={`mt-2.5 inline-block rounded-full px-2 py-0.5 text-[12px] font-bold ${
             dark
-              ? "bg-[#1d4a39] text-[#8fe0b0]"
+              ? "bg-[var(--on-deep-line)] text-[var(--on-deep-accent)]"
               : warn
                 ? "bg-[#fdf1d6] text-[#7a4e00]"
-                : "bg-[#eef2ef] text-[#55635c] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]"
+                : "bg-[var(--surface-2)] text-[var(--muted)] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]"
           }`}
         >
           {sub}
@@ -473,7 +473,7 @@ export function AnnouncementCard() {
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-[16px] font-semibold text-[var(--ink)] min-[1440px]:text-[17px]">New announcement</h2>
       </div>
-      <p className="mt-1 mb-4 text-[13px] text-[#2f5a47] dark:text-[var(--grey)]">
+      <p className="mt-1 mb-4 text-[13px] text-[var(--deep-hover)] dark:text-[var(--grey)]">
         A banner at the top of the app, an email, or both. Emails go only to confirmed users who keep emails on.
       </p>
       <ErrorBox message={error} />
@@ -633,7 +633,7 @@ export function AuditCard() {
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search activity"
               aria-label="Search audit log"
-              className="focus-ring h-10 w-full rounded-[12px] bg-[#eef2ef] pr-8 pl-9 text-[14px] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
+              className="focus-ring h-10 w-full rounded-[12px] bg-[var(--surface-2)] pr-8 pl-9 text-[14px] placeholder:text-[var(--muted)] dark:bg-[var(--surface-2)]"
             />
             {q && (
               <button
@@ -651,7 +651,7 @@ export function AuditCard() {
             onChange={(e) => setGroup(e.target.value)}
             aria-label="Filter by kind"
             className={`focus-ring h-10 rounded-[12px] border-[1.5px] px-3 text-[14px] font-semibold ${
-              group !== "all" ? "border-[#3fa66b] bg-[var(--mint)]" : "border-[var(--line)] bg-[var(--surface)]"
+              group !== "all" ? "border-[var(--green)] bg-[var(--mint)]" : "border-[var(--line)] bg-[var(--surface)]"
             }`}
           >
             {AUDIT_GROUPS.map((g) => (

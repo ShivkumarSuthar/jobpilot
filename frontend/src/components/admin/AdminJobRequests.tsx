@@ -78,7 +78,7 @@ export function AdminJobRequests() {
             Only the user who added a job sees it until you approve it. Approved jobs go to everyone whose search fits.
           </p>
         </div>
-        <div className="inline-flex rounded-[12px] bg-[#eef2ef] p-[3px] dark:bg-[var(--surface-2)]" role="tablist">
+        <div className="inline-flex rounded-[12px] bg-[var(--surface-2)] p-[3px] dark:bg-[var(--surface-2)]" role="tablist">
           {TABS.map((t) => (
             <button
               key={t.id}
