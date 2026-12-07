@@ -9,6 +9,7 @@ import { downloadCsv } from "@/lib/csv";
 import type { AuditRow, CoinConfig } from "@/lib/types";
 import { CoinCalculatorModal, type PlanTarget } from "./CoinCalculatorModal";
 import { Select } from "@/components/Select";
+import { sparks } from "@/lib/sparks";
 import { SortTh, useClientSort } from "./TableKit";
 
 /* Coin prices editor (what each AI action costs, coin packs, free coins, validity) with real AI cost vs. income per
@@ -22,7 +23,13 @@ type Edits = {
   signup_coins?: number;
   signup_days?: number;
   purchase_days?: number;
+  daily_enabled?: number;
+  daily_coins?: number;
+  daily_days?: number;
+  streak_days?: number;
+  streak_bonus?: number;
 };
+const DAILY_KEYS = ["daily_enabled", "daily_coins", "daily_days", "streak_days", "streak_bonus"] as const;
 const EMPTY: Edits = { rates: {}, packs: {} };
 
 function NumField({ label, value, def, onChange }: { label: string; value: number; def: number; onChange: (v: number) => void }) {
@@ -66,7 +73,8 @@ export function CoinsEditor() {
     Object.keys(edits.rates).length + Object.keys(edits.packs).length > 0 ||
     edits.signup_coins !== undefined ||
     edits.signup_days !== undefined ||
-    edits.purchase_days !== undefined;
+    edits.purchase_days !== undefined ||
+    DAILY_KEYS.some((k) => edits[k] !== undefined);
 
   async function save(patch: Edits, msg: string) {
     setSaving(true);
@@ -85,8 +93,8 @@ export function CoinsEditor() {
   async function resetAll() {
     if (!cfg) return;
     const ok = await swalConfirm({
-      title: "Reset coin settings?",
-      text: "Put every coin price, pack, free coins and validity back to the defaults?",
+      title: "Reset spark settings?",
+      text: "Put every spark price, pack, free sparks and validity back to the defaults?",
       confirmText: "Reset",
     });
     if (!ok) return;
@@ -136,7 +144,7 @@ export function CoinsEditor() {
           <Button size="sm" variant="secondary" onClick={resetAll} disabled={saving}>
             <RotateCcw className="h-3.5 w-3.5" /> Reset to defaults
           </Button>
-          <Button size="sm" variant="primary" onClick={() => save(edits, "Coin prices saved")} loading={saving} disabled={!dirty}>
+          <Button size="sm" variant="primary" onClick={() => save(edits, "Spark prices saved")} loading={saving} disabled={!dirty}>
             <Check className="h-3.5 w-3.5" /> Save changes
           </Button>
         </div>
@@ -147,20 +155,20 @@ export function CoinsEditor() {
       ) : (
         <div className="space-y-[14px]">
           <div className="grid grid-cols-2 gap-[14px] xl:grid-cols-4">
-            <CoinKpi label="Earned per coin" value={`₹${earned.toFixed(2)}`} sub="after GST and fees" />
+            <CoinKpi label="Earned per spark" value={`₹${earned.toFixed(2)}`} sub="after GST and fees" />
             <CoinKpi
-              label="AI cost per coin"
+              label="AI cost per spark"
               value={costPerCoin === null ? "—" : `₹${costPerCoin.toFixed(2)}`}
               sub={worstPerCoin !== null ? `worst day ₹${worstPerCoin.toFixed(2)}` : `last ${cfg.economics.days} days`}
               warn={worstPerCoin !== null}
             />
             <CoinKpi
-              label="Margin per coin"
+              label="Margin per spark"
               value={marginPct === null ? "—" : `${marginPct}%`}
               sub={marginPct === null ? "no AI use yet" : marginPct >= 40 ? "healthy" : marginPct >= 25 ? "thin" : "too low"}
               dark
             />
-            <CoinKpi label="Full application" value={`${fullApp} coins`} sub={rateOf("kit") !== undefined ? "application kit" : "score + resume + letter + email"} />
+            <CoinKpi label="Full application" value={sparks(fullApp)} sub={rateOf("kit") !== undefined ? "application kit" : "score + resume + letter + email"} />
           </div>
 
           <section className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
@@ -176,7 +184,7 @@ export function CoinsEditor() {
                     }).length;
                     return low
                       ? `${low} action${low === 1 ? "" : "s"} under 30% margin: open to fix`
-                      : `${cfg.rates.length} actions · coins, real AI cost and margin`;
+                      : `${cfg.rates.length} actions · sparks, real AI cost and margin`;
                   })()}
                 </span>
               </span>
@@ -187,7 +195,7 @@ export function CoinsEditor() {
               {cfg.economics.bill_factor
                 ? `, adjusted ×${cfg.economics.bill_factor.toFixed(2)} to match Claude's real bill.`
                 : "."}
-              Income is what the coins bring after GST and Razorpay: ₹{cfg.economics.net_per_coin_inr.toFixed(3)} a coin on
+              Income is what the sparks bring after GST and Razorpay: ₹{cfg.economics.net_per_coin_inr.toFixed(3)} a spark on
               the Popular pack.
             </p>
             <div className="mt-3 overflow-x-auto">
@@ -195,7 +203,7 @@ export function CoinsEditor() {
                 <thead>
                   <tr className="text-left text-xs text-muted">
                     <th className="py-1.5 font-medium">Action</th>
-                    <th className="w-28 py-1.5 font-medium">Coins</th>
+                    <th className="w-28 py-1.5 font-medium">Sparks</th>
                     <th className="py-1.5 text-right font-medium">Uses</th>
                     <th className="py-1.5 text-right font-medium">Real AI cost</th>
                     <th className="py-1.5 text-right font-medium">Income</th>
@@ -212,7 +220,7 @@ export function CoinsEditor() {
                     return (
                       <tr key={r.kind} className="border-t border-border">
                         <td className="rt-main py-1.5 pr-3 font-medium">{r.label}</td>
-                        <td data-label="Coins" className="py-1.5 pr-3 [&_label]:w-24">
+                        <td data-label="Sparks" className="py-1.5 pr-3 [&_label]:w-24">
                           <NumField label="" value={v} def={r.default} onChange={(n) => setEdits((x) => ({ ...x, rates: { ...x.rates, [r.kind]: n } }))} />
                         </td>
                         <td data-label="Uses" className="py-1.5 text-right tabular-nums">{e?.uses ?? 0}</td>
@@ -238,7 +246,7 @@ export function CoinsEditor() {
               </table>
             </div>
             <p className="mt-1.5 text-xs text-muted">
-              A margin under 30% is underlined: raise that action&apos;s coins, or switch its AI model to Haiku under AI settings.
+              A margin under 30% is underlined: raise that action&apos;s sparks, or switch its AI model to Haiku under AI settings.
             </p>
           </section>
 
@@ -262,16 +270,16 @@ export function CoinsEditor() {
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <NumField label="Price ₹" value={price} def={p.default_price_inr} onChange={(n) => set("price_inr", n)} />
-                      <NumField label="Coins" value={coins} def={p.default_coins} onChange={(n) => set("coins", n)} />
+                      <NumField label="Sparks" value={coins} def={p.default_coins} onChange={(n) => set("coins", n)} />
                     </div>
-                    <p className="mt-3 text-[12px] text-[var(--grey)] tabular-nums">₹{coins ? (price / coins).toFixed(2) : "-"} per coin</p>
+                    <p className="mt-3 text-[12px] text-[var(--grey)] tabular-nums">₹{coins ? (price / coins).toFixed(2) : "-"} per spark</p>
                   </div>
                 );
               })}
 
               {/* Mint Free coins card matching 38_Admin_Coins */}
               <div className="rounded-[22px] bg-[var(--mint)] p-5 dark:bg-accent-soft/60">
-                <h2 className="mb-3 text-[16px] font-semibold text-[var(--deep)] min-[1440px]:text-[17px] dark:text-[var(--ink)]">Free coins</h2>
+                <h2 className="mb-3 text-[16px] font-semibold text-[var(--deep)] min-[1440px]:text-[17px] dark:text-[var(--ink)]">Free sparks</h2>
                 <div className="space-y-2.5">
                   <NumField
                     label="On sign-up"
@@ -280,13 +288,13 @@ export function CoinsEditor() {
                     onChange={(n) => setEdits((x) => ({ ...x, signup_coins: n }))}
                   />
                   <NumField
-                    label="Free coins last (days, 0 = never)"
+                    label="Free sparks last (days, 0 = never)"
                     value={edits.signup_days ?? cfg.signup_days}
                     def={cfg.defaults.signup_days}
                     onChange={(n) => setEdits((x) => ({ ...x, signup_days: n }))}
                   />
                   <NumField
-                    label="Bought coins last (days, 0 = never)"
+                    label="Bought sparks last (days, 0 = never)"
                     value={edits.purchase_days ?? cfg.purchase_days}
                     def={cfg.defaults.purchase_days}
                     onChange={(n) => setEdits((x) => ({ ...x, purchase_days: n }))}
@@ -295,10 +303,56 @@ export function CoinsEditor() {
               </div>
             </div>
             <p className="mt-3 text-xs text-[var(--grey)]">
-              Free coins are given once, after the email is confirmed (problem-report bonus coins use the free coins&apos;
-              validity; coins you give in Users never expire). Each batch keeps its own expiry, like a data pack: buying
+              Free sparks are given once, after the email is confirmed (problem-report bonus sparks use the free sparks&apos;
+              validity; sparks you give in Users never expire). Each batch keeps its own expiry, like a data pack: buying
               more doesn&apos;t change it. 0 days = never expire.
             </p>
+
+            {/* Daily coins: claimed Monday to Friday (India time), never at weekends; a bonus after a streak. */}
+            <div className="mt-5 rounded-[22px] border border-[var(--line)] p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-[16px] font-semibold text-[var(--ink)] min-[1440px]:text-[17px]">Daily sparks (Mon–Fri)</h2>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(edits.daily_enabled ?? cfg.daily_enabled)}
+                    onChange={(e) => setEdits((x) => ({ ...x, daily_enabled: e.target.checked ? 1 : 0 }))}
+                  />
+                  On
+                </label>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <NumField
+                  label="Sparks per weekday"
+                  value={edits.daily_coins ?? cfg.daily_coins}
+                  def={cfg.defaults.daily_coins}
+                  onChange={(n) => setEdits((x) => ({ ...x, daily_coins: n }))}
+                />
+                <NumField
+                  label="Valid for (days, 0 = never)"
+                  value={edits.daily_days ?? cfg.daily_days}
+                  def={cfg.defaults.daily_days}
+                  onChange={(n) => setEdits((x) => ({ ...x, daily_days: n }))}
+                />
+                <NumField
+                  label="Streak length (weekdays)"
+                  value={edits.streak_days ?? cfg.streak_days}
+                  def={cfg.defaults.streak_days}
+                  onChange={(n) => setEdits((x) => ({ ...x, streak_days: n }))}
+                />
+                <NumField
+                  label="Streak bonus sparks (0 = none)"
+                  value={edits.streak_bonus ?? cfg.streak_bonus}
+                  def={cfg.defaults.streak_bonus}
+                  onChange={(n) => setEdits((x) => ({ ...x, streak_bonus: n }))}
+                />
+              </div>
+              <p className="mt-3 text-xs text-[var(--grey)]">
+                Users press &quot;Collect&quot; once a day, Monday to Friday (India time); nothing at weekends, and a
+                weekend doesn&apos;t break a streak. Missing a weekday starts the streak again. Every spark is real AI
+                cost: keep this small, and keep the validity short so daily sparks can&apos;t be saved up.
+              </p>
+            </div>
           </div>
 
           <CoinCalculatorModal
@@ -412,7 +466,7 @@ export function AnnouncementCard() {
   }
 
   const INPUT = "focus-ring h-10 w-full rounded-[10px] border-[1.5px] border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]";
-  const AUD: Record<string, string> = { all: "Everyone", free: "Never bought coins", paid: "Bought coins" };
+  const AUD: Record<string, string> = { all: "Everyone", free: "Never bought sparks", paid: "Bought sparks" };
   return (
     <div className="grid items-start gap-[14px] xl:grid-cols-2">
     <section className="rounded-[22px] bg-[var(--mint)] p-5 dark:bg-accent-soft/60">
@@ -437,8 +491,8 @@ export function AnnouncementCard() {
           <span className="mb-1.5 block text-[14px] font-semibold text-[var(--deep)] dark:text-[var(--ink)]">Target users</span>
           <Select className={INPUT} value={audience} onChange={(e) => setAudience(e.target.value as typeof audience)}>
             <option value="all">Everyone</option>
-            <option value="free">Never bought coins</option>
-            <option value="paid">Bought coins</option>
+            <option value="free">Never bought sparks</option>
+            <option value="paid">Bought sparks</option>
           </Select>
         </label>
         <label className="flex items-center gap-2 text-sm">
@@ -504,7 +558,7 @@ export function AnnouncementCard() {
 
 const AUDIT_GROUPS = [
   { id: "all", label: "All" },
-  { id: "coins", label: "Coins & Refunds" },
+  { id: "coins", label: "Sparks & Refunds" },
   { id: "users", label: "Users" },
   { id: "settings", label: "Settings & Keys" },
   { id: "jobs", label: "Jobs & Catalog" },
@@ -570,7 +624,7 @@ export function AuditCard() {
   return (
     <div className="space-y-[14px]">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[14px] text-[var(--grey)]">Every admin action: coins, prices, users, settings and keys (never the key itself).</p>
+        <p className="text-[14px] text-[var(--grey)]">Every admin action: sparks, prices, users, settings and keys (never the key itself).</p>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-[260px]">
             <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />

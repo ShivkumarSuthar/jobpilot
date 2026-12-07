@@ -43,7 +43,9 @@ CREATE TABLE IF NOT EXISTS users (
     plan_chosen   INTEGER NOT NULL DEFAULT 0,     -- picked Free or bought a plan (asked once, before the app opens)
     act_as_user   INTEGER NOT NULL DEFAULT 0,     -- admin only: use the app as a normal user (coins are charged)
     totp_secret   TEXT,                           -- Fernet-encrypted RFC 6238 secret
-    totp_enabled  INTEGER NOT NULL DEFAULT 0      -- 1 once verified by the user
+    totp_enabled  INTEGER NOT NULL DEFAULT 0,     -- 1 once verified by the user
+    ai_source     TEXT,                           -- sign-up came from an AI answer: 'chatgpt', 'perplexity', ...
+    ai_landing    TEXT                            -- ... and the page it landed on (path only)
 );
 
 CREATE TABLE IF NOT EXISTS user_settings (
@@ -187,7 +189,7 @@ CREATE TABLE IF NOT EXISTS pass_packs (
 CREATE TABLE IF NOT EXISTS coin_lots (
     id           SERIAL PRIMARY KEY,
     user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    source       TEXT NOT NULL,          -- signup / purchase / admin / reward
+    source       TEXT NOT NULL,          -- signup / purchase / admin / reward / daily / daily_bonus
     coins        INTEGER NOT NULL,
     remaining    INTEGER NOT NULL,
     expires_at   TEXT NOT NULL,
@@ -197,6 +199,17 @@ CREATE TABLE IF NOT EXISTS coin_lots (
     reminded_at  TEXT                    -- "your coins expire soon" email sent
 );
 CREATE INDEX IF NOT EXISTS idx_coin_lots_user ON coin_lots(user_id, expires_at);
+-- Daily coins (coins.claim_daily): one row per user per India day they claimed, Monday to Friday only. The key
+-- makes a second claim on the same day impossible, even from two tabs at once. streak: weekdays claimed in a row.
+CREATE TABLE IF NOT EXISTS daily_claims (
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day        TEXT NOT NULL,              -- YYYY-MM-DD in India time
+    streak     INTEGER NOT NULL,
+    coins      INTEGER NOT NULL,
+    bonus      INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, day)
+);
 
 -- Every coin movement, for the Account page: + added (signup, purchase, admin, refund of a failed AI call),
 -- - spent (one row per AI action) or revoked (a refunded purchase).
@@ -647,7 +660,8 @@ CREATE TABLE IF NOT EXISTS cms_posts (
     schema_type      TEXT NOT NULL DEFAULT 'BlogPosting',   -- 'BlogPosting' | 'NewsArticle'
     created_at       TEXT NOT NULL,
     updated_at       TEXT NOT NULL,
-    published_at     TEXT
+    published_at     TEXT,
+    content_updated_at TEXT                                  -- last real change to title/body/excerpt/FAQ
 );
 CREATE INDEX IF NOT EXISTS idx_cms_posts_status ON cms_posts(status, post_type, published_at);
 CREATE INDEX IF NOT EXISTS idx_cms_posts_category ON cms_posts(category);
@@ -794,7 +808,8 @@ def _migrate(conn) -> None:
                      ("plan_chosen", "INTEGER NOT NULL DEFAULT 0"),
                      ("act_as_user", "INTEGER NOT NULL DEFAULT 0"),
                      ("totp_secret", "TEXT"),
-                     ("totp_enabled", "INTEGER NOT NULL DEFAULT 0")):
+                     ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"),
+                     ("ai_source", "TEXT"), ("ai_landing", "TEXT")):
         if ucols and col not in ucols:
             conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             if col == "email_verified":  # accounts made before verification existed count as verified
@@ -811,6 +826,9 @@ def _migrate(conn) -> None:
     appcols = columns(conn, "applications")
     if appcols and "left_empty" not in appcols:
         conn.execute("ALTER TABLE applications ADD COLUMN left_empty INTEGER NOT NULL DEFAULT 0")
+    postcols = columns(conn, "cms_posts")
+    if postcols and "content_updated_at" not in postcols:
+        conn.execute("ALTER TABLE cms_posts ADD COLUMN content_updated_at TEXT")
     passcols = columns(conn, "passes")
     for col in ("reminded_soon_at", "reminded_end_at"):
         if passcols and col not in passcols:

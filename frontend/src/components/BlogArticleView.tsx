@@ -1,9 +1,9 @@
-import { ArrowLeft, Calendar, Clock, FileCheck2, FilePenLine, User as UserIcon } from "lucide-react";
+import { ArrowLeft, Calendar, Clock, FileCheck2, FilePenLine, RefreshCw, User as UserIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BlogShareBar } from "@/components/BlogShareBar";
 import { buttonClass } from "@/components/ui";
-import type { CmsPost, CmsPostFaq } from "@/lib/types";
+import type { CmsAuthor, CmsPost, CmsPostFaq } from "@/lib/types";
 
 function slugifyHeading(text: string): string {
   return text
@@ -40,13 +40,24 @@ function formatDate(iso: string | null | undefined): string {
   }
 }
 
+/** True when the content was edited at least a day after publishing (same-day typo fixes don't count). */
+function isLaterUpdate(published?: string | null, updated?: string | null): boolean {
+  if (!published || !updated) return false;
+  const gap = new Date(updated).getTime() - new Date(published).getTime();
+  return Number.isFinite(gap) && gap >= 24 * 60 * 60 * 1000;
+}
+
 export interface BlogArticleViewData {
   title: string;
   excerpt?: string;
   post_type: "blog" | "news";
   category: string;
   author_name: string;
+  /** Configured author behind the byline: links the name to /authors/<slug> and adds an author box. */
+  author?: CmsAuthor | null;
   date_iso?: string | null;
+  /** Shown as "Updated …" when it is at least a day after date_iso. */
+  updated_iso?: string | null;
   reading_time_min: number;
   cover_image?: string;
   cover_image_alt?: string;
@@ -143,12 +154,28 @@ export function BlogArticleView({
               <div className="flex flex-wrap items-center gap-4">
                 <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                   <UserIcon className="h-3.5 w-3.5 text-muted" aria-hidden />
-                  {article.author_name}
+                  {article.author ? (
+                    <ArticleNavLink
+                      href={`/authors/${article.author.slug}`}
+                      className="hover:underline"
+                      previewMode={previewMode}
+                    >
+                      {article.author.name}
+                    </ArticleNavLink>
+                  ) : (
+                    article.author_name
+                  )}
                 </span>
                 {article.date_iso && (
                   <span className="inline-flex items-center gap-1.5">
                     <Calendar className="h-3.5 w-3.5" aria-hidden />
-                    {formatDate(article.date_iso)}
+                    <time dateTime={article.date_iso}>{formatDate(article.date_iso)}</time>
+                  </span>
+                )}
+                {isLaterUpdate(article.date_iso, article.updated_iso) && (
+                  <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                    <RefreshCw className="h-3.5 w-3.5 text-muted" aria-hidden />
+                    Updated <time dateTime={article.updated_iso!}>{formatDate(article.updated_iso)}</time>
                   </span>
                 )}
                 <span className="inline-flex items-center gap-1.5">
@@ -212,6 +239,8 @@ export function BlogArticleView({
             </div>
           )}
 
+          {article.author && <AuthorBox author={article.author} previewMode={previewMode} />}
+
           {/* FAQ Section */}
           {article.faqs.length > 0 && (
             <section className="mt-10 rounded-2xl border border-border bg-surface p-6">
@@ -267,7 +296,7 @@ export function BlogArticleView({
               <div className="card space-y-3 p-5">
                 <p className="text-sm font-semibold">Free ApplyAlter Tools</p>
                 <p className="text-xs leading-relaxed text-muted">
-                  Benchmark your CV against active Indian roles or generate a clean ATS resume without signing up.
+                  Benchmark your CV against active Indian roles or build a clean ATS resume. Both are free to try.
                 </p>
                 <div className="flex flex-col gap-2">
                   <ArticleNavLink href="/resume-score" className={buttonClass("primary", "sm", "w-full")} previewMode={previewMode}>
@@ -311,3 +340,67 @@ export function BlogArticleView({
   );
 }
 
+
+/** "About the author" card under an article: who wrote it and why they know the topic (E-E-A-T). */
+export function AuthorBox({ author, previewMode = false }: { author: CmsAuthor; previewMode?: boolean }) {
+  const initials = author.name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
+  return (
+    <section aria-label="About the author" className="mt-10 flex gap-4 rounded-2xl border border-border bg-surface p-6">
+      {author.photo_url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={author.photo_url}
+          alt={author.name}
+          width={56}
+          height={56}
+          loading="lazy"
+          className="h-14 w-14 shrink-0 rounded-full object-cover"
+        />
+      ) : (
+        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--deep)] text-base font-bold text-white">
+          {initials}
+        </span>
+      )}
+      <div className="min-w-0">
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted">About the author</p>
+        <p className="mt-1 text-base font-semibold text-foreground">
+          <ArticleNavLink href={`/authors/${author.slug}`} className="hover:underline" previewMode={previewMode}>
+            {author.name}
+          </ArticleNavLink>
+          {author.job_title && <span className="font-normal text-muted"> · {author.job_title}</span>}
+        </p>
+        {author.bio && <p className="mt-1.5 text-sm leading-relaxed text-muted">{author.bio}</p>}
+        {author.same_as.length > 0 && (
+          <ul className="mt-2.5 flex flex-wrap gap-3 text-xs">
+            {author.same_as.map((u) => (
+              <li key={u}>
+                <a href={u} target="_blank" rel="noopener noreferrer me" className="font-medium text-foreground hover:underline">
+                  {profileLabel(u)}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** "LinkedIn", "X", "GitHub"… from a profile URL; falls back to the host name. */
+export function profileLabel(url: string): string {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, "");
+    const known: Record<string, string> = {
+      "linkedin.com": "LinkedIn",
+      "x.com": "X",
+      "twitter.com": "X",
+      "github.com": "GitHub",
+      "youtube.com": "YouTube",
+      "instagram.com": "Instagram",
+      "medium.com": "Medium",
+    };
+    return known[host] || host;
+  } catch {
+    return url;
+  }
+}

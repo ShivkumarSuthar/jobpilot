@@ -1,5 +1,6 @@
 "use client";
 
+import { sparks } from "@/lib/sparks";
 import { Check, Flag, Gift } from "lucide-react";
 import { useState } from "react";
 import { api, COINS_EVENT } from "@/lib/api";
@@ -33,7 +34,7 @@ export function ReportProblem({ message, compact = false }: { message: string; c
       <p className="mt-2 flex items-center gap-1.5 text-xs text-foreground">
         {coins > 0 ? <Gift className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
         {coins > 0
-          ? `Thanks! We've added ${coins} bonus coins to your account, and our team is fixing it.`
+          ? `Thanks! We've added ${sparks(coins)} as a bonus to your account, and our team is fixing it.`
           : "Thanks! Our team has your report and is looking into it."}
       </p>
     );
@@ -66,7 +67,7 @@ export function ReportProblem({ message, compact = false }: { message: string; c
         <Flag className="h-3.5 w-3.5" /> Report this problem
       </button>
       <span className="flex items-center gap-1 text-xs text-muted">
-        <Gift className="h-3.5 w-3.5" /> Get bonus coins for a confirmed problem
+        <Gift className="h-3.5 w-3.5" /> Get bonus sparks for a confirmed problem
       </span>
     </div>
   );

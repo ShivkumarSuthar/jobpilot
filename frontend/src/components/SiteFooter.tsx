@@ -11,6 +11,11 @@ const PRODUCT_LINKS: [string, string][] = [
 const FREE_TOOL_LINKS: [string, string][] = [
   ["/resume-builder", "Resume builder"],
   ["/resume-score", "Resume score"],
+  ["/ats-resume-checker", "ATS resume checker"],
+  ["/resume-keyword-checker", "Resume keyword checker"],
+  ["/fake-job-checker", "Fake job checker"],
+  ["/linkedin-profile-checker", "LinkedIn profile checker"],
+  ["/jobs-in", "Jobs by city & role"],
 ];
 
 // Guides that answer one search each; linked here so people and search engines can reach them from every page.

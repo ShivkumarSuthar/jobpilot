@@ -76,14 +76,14 @@ export default function AiResumeTailoringPage() {
           a: "Yes. When filling an application form via the Chrome extension side panel, you can choose between your tailored resume PDF for that job and your main resume.",
         },
         {
-          q: "How many coins does tailoring cost?",
-          a: "Tailoring a resume costs 3 coins and generating a cover letter costs 2 coins. You get free welcome coins when your email is verified.",
+          q: "How many sparks does tailoring cost?",
+          a: "Tailoring a resume costs 3 sparks and generating a cover letter costs 2 sparks. You get free welcome sparks when your email is verified.",
         },
       ]}
       relatedLinks={[
         { label: "Free ATS Resume Builder", href: "/resume-builder", note: "Build and preview 3 templates free" },
         { label: "AI Resume & Job Matching", href: "/ai-resume-job-matching", note: "Check score & missing skills first" },
-        { label: "Pricing & Coin Packs", href: "/pricing", note: "Pay-as-you-use coin rates" },
+        { label: "Pricing & Spark Packs", href: "/pricing", note: "Pay-as-you-use spark rates" },
       ]}
     />
   );

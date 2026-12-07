@@ -220,6 +220,7 @@ export function AdminBlogManager() {
   const [generatedPrompt, setGeneratedPrompt] = useState("");
   const [selectedTopic, setSelectedTopic] = useState<BlogAiTopic | null>(null);
   const [generatingPrompt, setGeneratingPrompt] = useState(false);
+  const [writingDraft, setWritingDraft] = useState<string | null>(null);
 
   const coverFileRef = useRef<HTMLInputElement>(null);
   const mediaUploadRef = useRef<HTMLInputElement>(null);
@@ -334,6 +335,18 @@ export function AdminBlogManager() {
         { ok: kwInTitle && kwInIntro, label: kw ? `Focus keyword "${kw}" in title & intro` : "Add a Focus Keyword for editorial guidance" },
       ],
     };
+  }, [draft, globalSeo]);
+
+  // Same rule as the backend (cms_blog.resolve_author): a matching name, or the default author for a generic byline.
+  const previewAuthor = useMemo(() => {
+    const authors = globalSeo?.authors || [];
+    if (!draft || authors.length === 0) return null;
+    const name = draft.author_name.trim().toLowerCase();
+    const match = authors.find((a) => a.name.trim().toLowerCase() === name);
+    if (match) return match;
+    const brand = (globalSeo?.brand_name || "").trim().toLowerCase();
+    const generic = new Set(["", "applyalter editorial", "applyalter", "applyalter team", brand, `${brand} editorial`, `${brand} team`]);
+    return generic.has(name) ? authors[0] : null;
   }, [draft, globalSeo]);
 
   async function handleSavePost() {
@@ -495,6 +508,39 @@ export function AdminBlogManager() {
     }
   }
 
+  /** Gemini writes the whole post; it is saved as a draft (never published) and opened in the editor. */
+  async function handleWriteDraft(topic: BlogAiTopic | null, overrideTitle?: string, overrideKw?: string) {
+    const title = (overrideTitle || topic?.title || "").trim();
+    if (!title) return;
+    setWritingDraft(title);
+    setSelectedTopic(topic);
+    try {
+      const res = await api.admin.aiBlogDraft({
+        title,
+        slug: topic?.slug || "",
+        post_type: topic?.post_type || aiPostType,
+        category: topic?.category || (aiPostType === "news" ? "Hiring News" : "Career Guides"),
+        focus_keyword: overrideKw || topic?.focus_keyword || "",
+        secondary_keywords: topic?.secondary_keywords || [],
+        angle: topic?.angle || "",
+        audience: aiAudience,
+      });
+      await loadAll();
+      setDraft(toDraft(res.post));
+      setEditorTab("content");
+      setView("list");
+      toast(
+        res.verify.length
+          ? `Draft saved. Check the ${res.verify.length} [VERIFY] note${res.verify.length === 1 ? "" : "s"} before publishing.`
+          : "Draft saved. Read it through before publishing.",
+      );
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't write the draft", "error");
+    } finally {
+      setWritingDraft(null);
+    }
+  }
+
   function startDraftFromTopic(topic: BlogAiTopic | null) {
     setDraft(
       emptyDraft({
@@ -585,6 +631,17 @@ export function AdminBlogManager() {
         </div>
 
         <ErrorBox message={error} />
+
+        {(draft.content_html + JSON.stringify(draft.faqs)).includes("[VERIFY") && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <p>
+              This AI draft has <strong>[VERIFY: ...]</strong> notes: facts the AI couldn&apos;t back up. Check each one,
+              replace it with the real fact (or cut the sentence), and remove the note. It can&apos;t be published until
+              they&apos;re gone.
+            </p>
+          </div>
+        )}
 
         {slugChangedWhilePublished && (
           <label className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
@@ -701,9 +758,22 @@ export function AdminBlogManager() {
                   <span className="block text-sm font-medium">Author</span>
                   <input
                     className={INPUT}
+                    list="blog-author-names"
                     value={draft.author_name}
                     onChange={(e) => setDraft({ ...draft, author_name: e.target.value })}
                   />
+                  <datalist id="blog-author-names">
+                    {(globalSeo?.authors || []).map((a) => (
+                      <option key={a.slug} value={a.name} />
+                    ))}
+                  </datalist>
+                  <span className="block text-xs text-muted">
+                    {previewAuthor
+                      ? `Links to /authors/${previewAuthor.slug}`
+                      : globalSeo?.authors?.length
+                        ? "Not a configured author: shown as plain text"
+                        : "Add authors in SEO → Global to link bylines"}
+                  </span>
                 </label>
 
                 <label className="block space-y-1.5 sm:col-span-8">
@@ -1045,6 +1115,7 @@ export function AdminBlogManager() {
                   post_type: draft.post_type,
                   category: draft.category,
                   author_name: draft.author_name.trim() || "ApplyAlter Editorial",
+                  author: previewAuthor,
                   date_iso: draft.publish_at ? new Date(draft.publish_at).toISOString() : new Date().toISOString(),
                   reading_time_min: Math.max(1, Math.ceil(liveSeo.words / 200)),
                   cover_image: draft.cover_image.trim(),
@@ -1333,8 +1404,9 @@ export function AdminBlogManager() {
               1. Generate SEO Topics &amp; News Angles
             </SectionTitle>
             <p className="-mt-2 mb-4 text-xs text-muted">
-              Uses your platform AI key to suggest high-intent topics for ApplyAlter&apos;s audience, then builds a
-              ready-to-copy prompt you can run in ChatGPT, Claude, or Gemini and paste back into Tiptap.
+              Uses Gemini (the blog&apos;s AI, set under AI &amp; Job sources) to suggest topics, then write a full draft
+              with links to our free tools and our own job data. Drafts are never published by themselves: read and
+              check every one first.
             </p>
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -1397,6 +1469,15 @@ export function AdminBlogManager() {
                     <div className="mt-3 flex flex-wrap gap-2">
                       <Button
                         size="sm"
+                        variant="primary"
+                        loading={writingDraft === t.title}
+                        disabled={writingDraft !== null}
+                        onClick={() => handleWriteDraft(t)}
+                      >
+                        <Wand2 className="h-3.5 w-3.5" /> Write Draft with Gemini
+                      </Button>
+                      <Button
+                        size="sm"
                         variant="secondary"
                         loading={generatingPrompt && selectedTopic?.title === t.title}
                         onClick={() => handleBuildPrompt(t)}
@@ -1434,7 +1515,7 @@ export function AdminBlogManager() {
               2. Master Writing Prompt (Copy &amp; Paste Anywhere)
             </SectionTitle>
 
-            <div className="mb-4 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+            <div className="mb-4 grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto]">
               <input
                 className={INPUT}
                 placeholder="Or type custom topic title..."
@@ -1454,6 +1535,15 @@ export function AdminBlogManager() {
                 onClick={() => handleBuildPrompt(null, customTopicTitle, customFocusKw)}
               >
                 Build
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={!customTopicTitle.trim() || writingDraft !== null}
+                loading={writingDraft !== null && writingDraft === customTopicTitle.trim()}
+                onClick={() => handleWriteDraft(null, customTopicTitle, customFocusKw)}
+              >
+                <Wand2 className="h-3.5 w-3.5" /> Write Draft
               </Button>
             </div>
 

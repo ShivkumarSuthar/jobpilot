@@ -1,5 +1,6 @@
 "use client";
 
+import { sparks } from "@/lib/sparks";
 import { CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
@@ -185,23 +186,23 @@ export async function swalGrantCoins(
   let mode: "add" | "deduct" = bulk ? "add" : initialMode;
   const maxDeduct = Math.max(0, currentBalance ?? 0);
   const res = await Swal.fire({
-    title: `Adjust coins · ${userName}`,
+    title: `Adjust sparks · ${userName}`,
     html:
       '<div class="space-y-3 text-left text-sm">' +
       (bulk
-        ? '<p class="text-xs opacity-75">Each selected user gets this many coins.</p>'
-        : `<p class="text-xs opacity-75">Current balance: <b class="tabular-nums">${(currentBalance ?? 0).toLocaleString("en-IN")}</b> coins</p>` +
+        ? '<p class="text-xs opacity-75">Each selected user gets this many sparks.</p>'
+        : `<p class="text-xs opacity-75">Current balance: <b class="tabular-nums">${(currentBalance ?? 0).toLocaleString("en-IN")}</b> sparks</p>` +
           '<div class="grid grid-cols-2 gap-2">' +
-          `<button type="button" id="swal-mode-add" class="rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer">+ Add coins</button>` +
-          `<button type="button" id="swal-mode-deduct" class="rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer" ${maxDeduct === 0 ? "disabled style='opacity:0.45;cursor:not-allowed'" : ""}>− Deduct coins</button>` +
+          `<button type="button" id="swal-mode-add" class="rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer">+ Add sparks</button>` +
+          `<button type="button" id="swal-mode-deduct" class="rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer" ${maxDeduct === 0 ? "disabled style='opacity:0.45;cursor:not-allowed'" : ""}>− Deduct sparks</button>` +
           "</div>") +
-      '<label class="block"><span class="mb-1 block text-xs font-medium">Coins amount</span>' +
+      '<label class="block"><span class="mb-1 block text-xs font-medium">Sparks amount</span>' +
       `<input id="swal-coins-amt" type="number" min="1" value="${initialMode === "deduct" ? Math.min(100, maxDeduct || 100) : 500}" class="applyalter-swal-input m-0 w-full"></label>` +
       '<label class="block"><span class="mb-1 block text-xs font-medium">Note (shown to user, optional)</span>' +
-      `<input id="swal-coins-note" type="text" value="${initialMode === "deduct" ? "Adjusted by ApplyAlter" : "Coins from ApplyAlter"}" class="applyalter-swal-input m-0 w-full"></label>` +
+      `<input id="swal-coins-note" type="text" value="${initialMode === "deduct" ? "Adjusted by ApplyAlter" : "Sparks from ApplyAlter"}" class="applyalter-swal-input m-0 w-full"></label>` +
       "</div>",
     showCancelButton: true,
-    confirmButtonText: initialMode === "deduct" ? "Deduct coins" : "Give coins",
+    confirmButtonText: initialMode === "deduct" ? "Deduct sparks" : "Give sparks",
     cancelButtonText: "Cancel",
     buttonsStyling: false,
     heightAuto: false,
@@ -230,9 +231,9 @@ export async function swalGrantCoins(
           dedBtn.style.color = mode === "deduct" ? "var(--background)" : "inherit";
           dedBtn.style.borderColor = mode === "deduct" ? "var(--foreground)" : "var(--border)";
         }
-        if (confirmBtn) confirmBtn.textContent = mode === "deduct" ? "Deduct coins" : "Give coins";
-        if (noteEl && (noteEl.value === "Coins from ApplyAlter" || noteEl.value === "Adjusted by ApplyAlter")) {
-          noteEl.value = mode === "deduct" ? "Adjusted by ApplyAlter" : "Coins from ApplyAlter";
+        if (confirmBtn) confirmBtn.textContent = mode === "deduct" ? "Deduct sparks" : "Give sparks";
+        if (noteEl && (noteEl.value === "Sparks from ApplyAlter" || noteEl.value === "Adjusted by ApplyAlter")) {
+          noteEl.value = mode === "deduct" ? "Adjusted by ApplyAlter" : "Sparks from ApplyAlter";
         }
       };
       addBtn?.addEventListener("click", () => {
@@ -250,11 +251,11 @@ export async function swalGrantCoins(
       const amt = Math.floor(Number((document.getElementById("swal-coins-amt") as HTMLInputElement | null)?.value));
       const note = (document.getElementById("swal-coins-note") as HTMLInputElement | null)?.value ?? "";
       if (!(amt > 0)) {
-        Swal.showValidationMessage("Enter a positive number of coins.");
+        Swal.showValidationMessage("Enter a positive number of sparks.");
         return false;
       }
       if (mode === "deduct" && amt > maxDeduct) {
-        Swal.showValidationMessage(`User only has ${maxDeduct} active coins.`);
+        Swal.showValidationMessage(`User only has ${sparks(maxDeduct)} left.`);
         return false;
       }
       return { coins: mode === "deduct" ? -amt : amt, note };

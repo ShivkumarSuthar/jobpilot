@@ -45,6 +45,12 @@ import type {
   Funnel,
   Job,
   MarketScore,
+  KeywordCheck,
+  FakeJobCheck,
+  AtsCheck,
+  ProfileCheck,
+  DailyCoins,
+  PublicScoreLocked,
   JobReportRow,
   LiveCheck,
   JobStatus,
@@ -308,6 +314,12 @@ export const api = {
   oauthProviders: () =>
     request<{ providers: { id: string; name: string }[] }>("/auth/oauth/providers", undefined, { redirectOn401: false }),
   me: () => request<User>("/auth/me"),
+  claimDailyCoins: () =>
+    request<{ coins: number; bonus: number; streak: number; balance: number; daily: DailyCoins }>("/coins/daily", {
+      method: "POST",
+    }),
+  aiTouch: (t: { source: string; landing: string }) =>
+    request<{ saved: boolean }>("/auth/ai-touch", json("POST", { source: t.source, landing: t.landing }), { redirectOn401: false }),
   forgotPassword: (email: string) =>
     request<{ ok: boolean; message: string }>("/auth/forgot", json("POST", { email }), { redirectOn401: false }),
   resetPassword: (token: string, password: string) =>
@@ -351,7 +363,17 @@ export const api = {
   resumeReview: () => request<{ review: ResumeAiReview; cost_summary: string }>("/resume/review", { method: "POST" }),
   marketScore: () => request<MarketScore>("/resume/market-score"),
   publicResumeScore: (form: FormData) =>
-    request<MarketScore>("/public/resume-score", { method: "POST", body: form }, { redirectOn401: false }),
+    request<(MarketScore & { locked: false }) | PublicScoreLocked>("/public/resume-score", { method: "POST", body: form }, { redirectOn401: false }),
+  // Free tool pages: a teaser without an account, the full result when logged in (agent/routes_tools.py).
+  keywordCheck: (form: FormData) =>
+    request<KeywordCheck>("/public/tools/keyword-check", { method: "POST", body: form }, { redirectOn401: false }),
+  fakeJobCheck: (form: FormData) =>
+    request<FakeJobCheck>("/public/tools/fake-job-check", { method: "POST", body: form }, { redirectOn401: false }),
+  atsCheck: (form: FormData) =>
+    request<AtsCheck>("/public/tools/ats-check", { method: "POST", body: form }, { redirectOn401: false }),
+  profileRoles: () => request<{ roles: { slug: string; name: string }[] }>("/public/tools/profile-roles", {}, { redirectOn401: false }),
+  profileCheck: (form: FormData) =>
+    request<ProfileCheck>("/public/tools/profile-check", { method: "POST", body: form }, { redirectOn401: false }),
   socialPost: () => request<SocialPosts>("/social/post"),
   portalFreshness: () => request<{ portals: PortalFreshness[] }>("/profile/freshness"),
   proofOptions: () => request<{ achievements: string[] }>("/social/proof"),
@@ -474,6 +496,8 @@ export const api = {
         purchase_days: number;
         refund_hours: number;
         refund_max_use_pct: number;
+        /** Free daily sparks on weekdays (optional until deployed). */
+        daily_enabled?: boolean;
       };
     }>("/public/legal"),
   reportJob: (id: number, reason: ReportReason | null) => request<Job>(`/jobs/${id}/report`, json("POST", { reason })),
@@ -689,6 +713,11 @@ export const api = {
       signup_coins?: number;
       signup_days?: number;
       purchase_days?: number;
+      daily_enabled?: number;
+      daily_coins?: number;
+      daily_days?: number;
+      streak_days?: number;
+      streak_bonus?: number;
     }) => request<CoinConfig>("/admin/coins", json("PUT", patch)),
     audit: (limit = 100) => request<AuditRow[]>(`/admin/audit?limit=${limit}`),
     announce: (body: {
@@ -813,6 +842,11 @@ export const api = {
     aiBlogTopics: (body: { post_type: "blog" | "news"; audience: string; seed_topic: string; count?: number }) =>
       request<{ source: "ai" | "curated_template"; provider?: string; note?: string; topics: BlogAiTopic[] }>(
         "/admin/blog/ai/topics",
+        json("POST", body),
+      ),
+    aiBlogDraft: (body: Record<string, unknown>) =>
+      request<{ post: CmsPost; verify: string[]; model: string; market: { role: string; sample: number } | null }>(
+        "/admin/blog/ai/draft",
         json("POST", body),
       ),
     aiBlogPrompt: (body: Record<string, unknown>) =>

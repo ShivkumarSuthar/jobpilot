@@ -215,7 +215,7 @@ export default function SharePage() {
             <Button variant="primary" loading={writing} onClick={write}>
               {!writing && <Sparkles className="h-4 w-4" />} {written ? "Write it again" : "Write it"}
             </Button>
-            <span className="text-xs text-muted">Uses AI (coins), only facts from your resume. You can edit everything.</span>
+            <span className="text-xs text-muted">Uses AI (sparks), only facts from your resume. You can edit everything.</span>
           </div>
           <LiveProgress
             active={writing}

@@ -45,11 +45,11 @@ export default function AccountPage() {
     <div className="space-y-6">
       <PageHeader
         title="Account"
-        subtitle="Your profile, coins, payments and data."
+        subtitle="Your profile, sparks, payments and data."
       />
       <ErrorBox message={error} />
       <div id="coins" className="scroll-mt-24">
-        <SafeSection name="Coins">
+        <SafeSection name="Sparks">
           <CoinsSection />
         </SafeSection>
       </div>
@@ -376,7 +376,7 @@ function Payments() {
             <thead>
               <tr className="text-left text-xs text-muted">
                 <th className="py-1.5 font-medium">Date</th>
-                <th className="py-1.5 font-medium">Coins</th>
+                <th className="py-1.5 font-medium">Sparks</th>
                 <th className="py-1.5 font-medium">Amount</th>
                 <th className="py-1.5 font-medium">Status</th>
                 <th className="py-1.5 text-right font-medium">Order</th>
@@ -386,7 +386,7 @@ function Payments() {
               {b.payments.map((p) => (
                 <tr key={p.order_id} className="border-t border-border">
                   <td data-label="Date" className="py-2">{fmtDay(p.paid_at || p.created_at)}</td>
-                  <td data-label="Coins" className="py-2 tabular-nums">
+                  <td data-label="Sparks" className="py-2 tabular-nums">
                     {p.coins ? p.coins.toLocaleString("en-IN") : "-"}
                   </td>
                   <td data-label="Amount" className="py-2 tabular-nums">

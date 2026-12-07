@@ -137,7 +137,7 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
     const ok = await confirmCoinAction({
       kinds: ["email_find"],
       action: `verified email for ${p.name}`,
-      summary: "Coins are taken only if a verified email is found.",
+      summary: "Sparks are taken only if a verified email is found.",
     });
     if (!ok) return;
     setLookingUp(p.url);
@@ -148,7 +148,7 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
         d?.result ? { ...d, result: { ...d.result, recruiters: mark(d.result.recruiters), managers: mark(d.result.managers) } } : d,
       );
       if (r.status === "valid") toast(`Verified email found for ${p.name}`, "success");
-      else toast(`No verified email for ${p.name}. No coins used. Send a LinkedIn note instead.`);
+      else toast(`No verified email for ${p.name}. No sparks used. Send a LinkedIn note instead.`);
     } catch (e) {
       const err = e as { message?: string; status?: number };
       if (err.status !== 402) toast(err.message || "Couldn't look up the email. Please try again.", "error");
@@ -192,7 +192,7 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
         loading={lookingUp === p.url}
         disabled={!!lookingUp}
         onClick={() => findEmail(p)}
-        title="Looks for a verified work email. Coins only if one is found."
+        title="Looks for a verified work email. Sparks only if one is found."
       >
         {lookingUp !== p.url && <MailSearch className="h-3.5 w-3.5" />} Find verified email
       </Button>

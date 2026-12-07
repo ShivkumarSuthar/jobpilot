@@ -525,7 +525,7 @@ export function TailorReviewDiffPanel({
               Left out honestly (not in your master resume) — tap any you actually know to weave into bullets:
             </span>
             <span className="text-[11px] text-muted">
-              {refinementsLeft > 0 ? `${refinementsLeft} free AI updates left` : "1 coin per AI update"}
+              {refinementsLeft > 0 ? `${refinementsLeft} free AI updates left` : "1 spark per AI update"}
             </span>
           </div>
           <div className="flex flex-wrap gap-1.5">

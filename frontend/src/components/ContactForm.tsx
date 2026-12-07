@@ -10,7 +10,7 @@ import { Select } from "@/components/Select";
 
 const TOPICS = [
   { id: "account", label: "Account or login" },
-  { id: "coins", label: "Coins and payments" },
+  { id: "coins", label: "Sparks and payments" },
   { id: "refund", label: "Refund" },
   { id: "extension", label: "Chrome extension" },
   { id: "privacy", label: "Privacy or my data" },

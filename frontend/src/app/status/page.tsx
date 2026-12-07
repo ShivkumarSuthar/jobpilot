@@ -71,7 +71,7 @@ export default async function StatusPage() {
       detail: mailOk === true ? "Configured" : mailOk === false ? "Degraded / not configured" : "Unknown",
     },
     {
-      name: "Coin checkout (Razorpay)",
+      name: "Spark checkout (Razorpay)",
       ok: billingEnabled !== false,
       detail: billingEnabled === true ? "Enabled" : billingEnabled === false ? "Disabled" : "Unknown",
     },

@@ -87,10 +87,10 @@ def test_new_user_gets_welcome_coins_and_runs_out(env):
     conn.execute("UPDATE coin_lots SET remaining = 0 WHERE user_id = ?", (env.uid,))
     conn.commit()
     second = save(c, 2)                                   # saved, with a plain note
-    assert not second["scored"] and "coin" in second["note"]
+    assert not second["scored"] and "spark" in second["note"]
     jid = second["job"]["id"]
     r = c.post(f"/api/jobs/{jid}/score")                  # Score button: 402 -> panel shows "Buy coins"
-    assert r.status_code == 402 and "coin" in r.json()["detail"]
+    assert r.status_code == 402 and "spark" in r.json()["detail"]
 
     j = first["job"]["id"]
     assert c.get(f"/api/jobs/{j}").json()["id"] == j

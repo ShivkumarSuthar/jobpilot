@@ -1,6 +1,7 @@
 import { cachedUser } from "@/components/Nav";
 import { swalConfirm } from "@/components/Toast";
 import { api } from "@/lib/api";
+import { sparks } from "@/lib/sparks";
 import type { CoinKind } from "@/lib/types";
 
 const DEFAULT_COIN_COSTS: Record<CoinKind, number> = {
@@ -70,7 +71,7 @@ export async function confirmCoinAction({ kinds, action, isRedo = false, summary
   if (!user) {
     return swalConfirm({
       title: isRedo ? `Run ${action} again?` : `Create ${action}?`,
-      text: `${summary ? `${summary} ` : ""}${isRedo ? "This replaces the existing result and uses coins." : "This uses coins from your balance."} Do you want to continue?`,
+      text: `${summary ? `${summary} ` : ""}${isRedo ? "This replaces the existing result and uses sparks." : "This uses sparks from your balance."} Do you want to continue?`,
       confirmText: "Yes, continue",
       cancelText: "Cancel",
       icon: "question",
@@ -89,15 +90,15 @@ export async function confirmCoinAction({ kinds, action, isRedo = false, summary
     });
   }
 
-  const coinWord = totalCoins === 1 ? "1 coin" : `${totalCoins} coins`;
+  const coinWord = sparks(totalCoins);
   let balanceNote = "";
   if (exact && typeof user.coins === "number") {
-    const cur = user.coins.toLocaleString("en-IN");
+    const cur = sparks(user.coins);
     if (user.coins < totalCoins) {
-      balanceNote = ` Current balance: ${cur} coins (insufficient coins).`;
+      balanceNote = ` Current balance: ${cur} (insufficient sparks).`;
     } else {
       const after = (user.coins - totalCoins).toLocaleString("en-IN");
-      balanceNote = ` Current balance: ${cur} coins (${after} will remain).`;
+      balanceNote = ` Current balance: ${cur} (${after} will remain).`;
     }
   }
 

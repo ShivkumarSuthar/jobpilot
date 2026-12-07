@@ -151,7 +151,7 @@ def test_coins_checked_before_ai_call(admin, user, monkeypatch):
     monkeypatch.setattr(api, "make_ai", lambda ctx: called.append(1) or AI())
     monkeypatch.setattr(api, "write_application", lambda *a, **k: pytest.fail("AI must not run without coins"))
     r = user.post(f"/api/jobs/{job_id}/kit")
-    assert r.status_code == 402 and "coin" in r.json()["detail"]
+    assert r.status_code == 402 and "spark" in r.json()["detail"]
 
 
 def test_usage_shows_in_admin_users(admin, user):

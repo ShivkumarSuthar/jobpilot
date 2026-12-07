@@ -28,6 +28,8 @@ RESERVED_PREFIXES = (
     "/print",
     "/extension",
     "/blog",
+    "/authors",
+    "/og-image",
     "/sitemap",
     "/robots.txt",
     "/manifest.webmanifest",
@@ -53,7 +55,8 @@ PROTECTED_ROBOTS_DISALLOW = (
     "/api/",
     "/dashboard",
     "/admin",
-    "/jobs",
+    "/jobs$",    # the in-app job list only: a bare "/jobs" would also block the public /jobs-in pages
+    "/jobs/",
     "/tracker",
     "/settings",
     "/account",
@@ -89,6 +92,14 @@ DEFAULT_SEO_GLOBAL: dict[str, Any] = {
     "robots_custom_rules": "",
     "org_logo_url": "/icon-512.png",
     "org_social_urls": [],
+    # Organization schema extras (blank = left out; nothing is invented).
+    "org_alternate_names": [],
+    "org_founding_date": "",
+    "org_founder_name": "",
+    "org_area_served": "IN",
+    "org_languages": ["en", "hi"],
+    # Blog authors (E-E-A-T): the first one is the default byline for posts without a named author.
+    "authors": [],
     "google_verification": "",
     "bing_verification": "",
     "indexnow_key": "",
@@ -152,6 +163,54 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "schema_type": "WebPage",
     },
     {
+        "builtin_key": "keyword-checker",
+        "slug": "/resume-keyword-checker",
+        "title": "Resume keyword checker",
+        "excerpt": "Match your resume to a job description: match %, missing skills and the experience the post asks for.",
+        "seo_title": "Free Resume Keyword Checker: Match Resume to Job Description | ApplyAlter",
+        "meta_description": "Paste a job description and your resume to see your keyword match %, the skills you're missing and the experience the job wants. Free.",
+        "focus_keyword": "resume keyword checker",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "fake-job-checker",
+        "slug": "/fake-job-checker",
+        "title": "Fake job checker",
+        "excerpt": "Check a job post or recruiter message for common job-scam red flags in India.",
+        "seo_title": "Fake Job Checker: Is This Job Offer a Scam? | ApplyAlter",
+        "meta_description": "Paste a job post or WhatsApp offer to check it for job-scam red flags: registration fees, ID or OTP requests, no-interview offers and personal email IDs. Free.",
+        "focus_keyword": "fake job checker",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "ats-checker",
+        "slug": "/ats-resume-checker",
+        "title": "ATS resume checker",
+        "excerpt": "Can applicant tracking software read your resume? A score out of 100 and what to fix.",
+        "seo_title": "Free ATS Resume Checker: Score Your Resume Out of 100 | ApplyAlter",
+        "meta_description": "Check if ATS software can read your resume: contact details, sections, results with numbers, strong verbs and length. Score out of 100 and fixes. Free.",
+        "focus_keyword": "ats resume checker",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "profile-checker",
+        "slug": "/linkedin-profile-checker",
+        "title": "LinkedIn & Naukri profile checker",
+        "excerpt": "Score your LinkedIn or Naukri headline, summary and skills, and see which skills posts for your role ask for.",
+        "seo_title": "Free LinkedIn & Naukri Profile Checker: Score Your Profile | ApplyAlter",
+        "meta_description": "Paste your LinkedIn or Naukri headline, About and skills to get a profile score, what to fix, and the skills recent job posts for your role ask for. Free.",
+        "focus_keyword": "linkedin profile checker",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
         "builtin_key": "contact",
         "slug": "/contact",
         "title": "Contact us",
@@ -185,10 +244,10 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "builtin_key": "terms",
         "slug": "/terms",
         "title": "Terms of Use",
-        "excerpt": "Rules for using the ApplyAlter website, AI tools, coins, and Chrome extension.",
+        "excerpt": "Rules for using the ApplyAlter website, AI tools, sparks, and Chrome extension.",
         "seo_title": "Terms of Use | ApplyAlter",
         "meta_description": (
-            "Terms of Use governing your use of ApplyAlter job matching, tailored resumes, coin packs, and the "
+            "Terms of Use governing your use of ApplyAlter job matching, tailored resumes, spark packs, and the "
             "Chrome extension."
         ),
         "focus_keyword": "ApplyAlter terms of use",
@@ -200,11 +259,11 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "builtin_key": "refund-policy",
         "slug": "/refund-policy",
         "title": "Refunds, cancellation and delivery",
-        "excerpt": "Digital coin pack delivery, refund eligibility window, and failed AI call coin refunds.",
+        "excerpt": "Spark packs are delivered instantly and are not refundable; failed payments are made right and failed AI calls return their sparks.",
         "seo_title": "Refunds & Cancellation Policy | ApplyAlter",
         "meta_description": (
-            "Digital delivery of ApplyAlter coin packs, 7-day refund eligibility details, and automatic coin refunds "
-            "when AI requests fail."
+            "ApplyAlter spark packs are delivered instantly and are final: no refunds. A payment taken without sparks, "
+            "or charged twice, is refunded; failed AI requests return their sparks automatically."
         ),
         "focus_keyword": "ApplyAlter refund policy",
         "robots_index": 1,
@@ -227,7 +286,7 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "builtin_key": "signup",
         "slug": "/signup",
         "title": "Create your ApplyAlter account",
-        "excerpt": "Sign up free to get morning job matches ranked against your resume and welcome coins.",
+        "excerpt": "Sign up free to get morning job matches ranked against your resume and welcome sparks.",
         "seo_title": "Sign up Free | ApplyAlter",
         "meta_description": (
             "Create a free ApplyAlter account to get fresh job matches ranked against your resume, tailored PDFs, "
@@ -272,11 +331,11 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "builtin_key": "pricing",
         "slug": "/pricing",
         "title": "Pricing",
-        "excerpt": "Start free with welcome coins and buy one-time UPI or card coin packs only when needed. No subscription.",
-        "seo_title": "Pricing · Pay-As-You-Use Coin Packs (No Subscription) | ApplyAlter",
+        "excerpt": "Start free with welcome sparks and buy one-time UPI or card spark packs only when needed. No subscription.",
+        "seo_title": "Pricing · Pay-As-You-Use Spark Packs (No Subscription) | ApplyAlter",
         "meta_description": (
-            "Start free with welcome coins. Job search, tracker, and profile form autofill are free. Buy one-time "
-            "coin packs via UPI, card, or netbanking."
+            "Start free with welcome sparks. Job search, tracker, and profile form autofill are free. Buy one-time "
+            "spark packs via UPI, card, or netbanking."
         ),
         "focus_keyword": "ApplyAlter pricing",
         "robots_index": 1,
@@ -366,7 +425,7 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "seo_title": "Recruiter Email Finder & Cold Email Follow-Ups · Verified Only | ApplyAlter",
         "meta_description": (
             "Find a recruiter's verified work email, send a short cold email from your Gmail, and follow up in the "
-            "same thread. Coins only when a verified email is found."
+            "same thread. Sparks only when a verified email is found."
         ),
         "focus_keyword": "recruiter email finder",
         "robots_index": 1,
@@ -586,6 +645,43 @@ def ensure_seed(conn) -> None:
         _SEEDED_SCOPES.add(scope)
 
 
+def _old_coin_text(text: str) -> str:
+    """The same default text as it read before coins were renamed sparks (Dec 2026)."""
+    for new, old in (("Sparks", "Coins"), ("sparks", "coins"), ("Spark", "Coin"), ("spark", "coin")):
+        text = text.replace(new, old)
+    return text
+
+
+_OLD_REFUND_EX = "Digital spark pack delivery, refund eligibility window, and failed AI call spark refunds."
+_OLD_REFUND_MD = ("Digital delivery of ApplyAlter spark packs, 7-day refund eligibility details, and automatic spark "
+                  "refunds when AI requests fail.")
+# The refund page's default texts before packs became non-refundable, with "spark" and the older "coin" wording.
+_OLD_REFUND_TEXT = {
+    "excerpt": [_OLD_REFUND_EX, _old_coin_text(_OLD_REFUND_EX)],
+    "meta_description": [_OLD_REFUND_MD, _old_coin_text(_OLD_REFUND_MD)],
+}
+
+
+def _rename_coins_to_sparks(conn) -> None:
+    """Built-in pages and menu items keep the text they were seeded with. Where that text is still exactly the old
+    default (nobody edited it), switch it to the new wording; anything an admin wrote stays as it is."""
+    for p in BUILTIN_PAGES:
+        for field in ("excerpt", "seo_title", "meta_description"):
+            new = p.get(field) or ""
+            old = _old_coin_text(new)
+            if old != new:
+                conn.execute(f"UPDATE cms_pages SET {field} = ? WHERE builtin_key = ? AND {field} = ?",
+                             (new, p["builtin_key"], old))
+    conn.execute("UPDATE cms_nav_items SET subtitle = ? WHERE subtitle = ?",
+                 ("Service rules & spark terms", "Service rules & coin terms"))
+    # Spark packs became non-refundable (Dec 2026): the refund page's old default text promised a refund window.
+    new = next(p for p in BUILTIN_PAGES if p["builtin_key"] == "refund-policy")
+    for field, olds in _OLD_REFUND_TEXT.items():
+        for old in olds:
+            conn.execute(f"UPDATE cms_pages SET {field} = ? WHERE builtin_key = 'refund-policy' AND {field} = ?",
+                         (new[field], old))
+
+
 def _run_seed(conn) -> None:
     now = _now()
     for p in BUILTIN_PAGES:
@@ -623,6 +719,7 @@ def _run_seed(conn) -> None:
                 now,
             ),
         )
+    _rename_coins_to_sparks(conn)
     nav_count = conn.execute("SELECT COUNT(*) FROM cms_nav_items").fetchone()[0]
     if nav_count == 0:
         page_by_key = {
@@ -642,7 +739,7 @@ def _run_seed(conn) -> None:
             ("pages_guide", None, "FAQ", "Common questions answered", None, "/#faq", 2),
             ("pages_legal", None, "Contact us", "Support & business details", page_by_key.get("contact"), "", 1),
             ("pages_legal", None, "Privacy policy", "How your data is handled", page_by_key.get("privacy"), "", 2),
-            ("pages_legal", None, "Terms of use", "Service rules & coin terms", page_by_key.get("terms"), "", 3),
+            ("pages_legal", None, "Terms of use", "Service rules & spark terms", page_by_key.get("terms"), "", 3),
             ("pages_legal", None, "Refunds & cancellation", "Eligibility & timeline", page_by_key.get("refund-policy"), "", 4),
         ]
         for group, parent_id, label, subtitle, pid, ext, order in defaults:
@@ -792,6 +889,58 @@ def validate_robots_rules(text: str) -> str:
     return cleaned
 
 
+MAX_AUTHORS = 10
+
+
+def _clean_str_list(raw: Any, max_items: int, max_len: int) -> list[str]:
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    if not isinstance(raw, list):
+        raise ValueError("Expected a list of values.")
+    out: list[str] = []
+    for x in raw:
+        v = str(x or "").strip()[:max_len]
+        if v and v not in out:
+            out.append(v)
+    return out[:max_items]
+
+
+def validate_authors(raw: Any) -> list[dict[str, Any]]:
+    """Clean the admin's author list. Each author gets a unique URL slug (/authors/<slug>)."""
+    if not isinstance(raw, list):
+        raise ValueError("Authors must be a list.")
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw[:MAX_AUTHORS]:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()[:100]
+        if not name:
+            continue
+        slug = re.sub(r"[^a-z0-9]+", "-", str(item.get("slug") or name).lower()).strip("-")[:60]
+        if not slug:
+            raise ValueError(f"Author '{name}' needs a URL slug with letters or digits.")
+        if slug in seen:
+            raise ValueError(f"Two authors share the URL slug '{slug}'.")
+        seen.add(slug)
+        same_as = []
+        for u in (item.get("same_as") or [])[:10]:
+            clean = validate_optional_url(str(u or ""), allow_relative=False)
+            if clean:
+                same_as.append(clean)
+        knows = [str(k).strip()[:60] for k in (item.get("knows_about") or []) if str(k).strip()][:15]
+        out.append({
+            "slug": slug,
+            "name": name,
+            "job_title": str(item.get("job_title") or "").strip()[:120],
+            "bio": str(item.get("bio") or "").strip()[:1500],
+            "photo_url": validate_optional_url(str(item.get("photo_url") or ""), allow_relative=True),
+            "same_as": same_as,
+            "knows_about": knows,
+        })
+    return out
+
+
 def save_global_seo(conn, patch: dict[str, Any]) -> dict[str, Any]:
     current = get_global_seo(conn)
     next_cfg = {k: current.get(k, v) for k, v in DEFAULT_SEO_GLOBAL.items()}
@@ -824,6 +973,27 @@ def save_global_seo(conn, patch: dict[str, Any]) -> dict[str, Any]:
             if clean:
                 urls.append(clean)
         next_cfg["org_social_urls"] = urls[:10]
+    if "authors" in patch:
+        next_cfg["authors"] = validate_authors(patch["authors"] or [])
+    if "org_alternate_names" in patch:
+        next_cfg["org_alternate_names"] = _clean_str_list(patch["org_alternate_names"], 5, 80)
+    if "org_languages" in patch:
+        langs = _clean_str_list(patch["org_languages"], 8, 20)
+        if any(not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*", x) for x in langs):
+            raise ValueError("Languages must be language codes such as en, hi or en-IN.")
+        next_cfg["org_languages"] = langs
+    if "org_founding_date" in patch:
+        fd = str(patch["org_founding_date"] or "").strip()
+        if fd and not re.fullmatch(r"\d{4}(-\d{2}(-\d{2})?)?", fd):
+            raise ValueError("Founding date must look like 2025, 2025-06 or 2025-06-15.")
+        next_cfg["org_founding_date"] = fd
+    if "org_founder_name" in patch:
+        next_cfg["org_founder_name"] = str(patch["org_founder_name"] or "").strip()[:100]
+    if "org_area_served" in patch:
+        area = str(patch["org_area_served"] or "").strip().upper()
+        if area and not re.fullmatch(r"[A-Z]{2}", area):
+            raise ValueError("Area served must be a 2-letter country code such as IN.")
+        next_cfg["org_area_served"] = area
     for vk in ("google_verification", "bing_verification"):
         if vk in patch:
             v = str(patch[vk] or "").strip()[:120]
@@ -874,25 +1044,64 @@ def save_global_seo(conn, patch: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_organization_graph(global_seo: dict[str, Any]) -> list[dict[str, Any]]:
+    """Organization + WebSite JSON-LD. Only details the admin entered are included; nothing is made up.
+
+    `name` is the brand people search for; the operator's registered name (if different) goes in `legalName`.
+    The founder links to a blog author's Person node when the names match, so Google/AI search see one entity.
+    """
     base = global_seo["resolved_base_url"]
     brand = global_seo["brand_name"] or "ApplyAlter"
-    org_name = global_seo.get("operator_name") or brand
+    operator = (global_seo.get("operator_name") or "").strip()
     logo = global_seo.get("org_logo_url") or "/icon-512.png"
     logo_abs = f"{base}{logo}" if logo.startswith("/") else logo
+    lang = global_seo.get("default_language") or "en-IN"
 
     org: dict[str, Any] = {
         "@type": "Organization",
         "@id": f"{base}/#org",
-        "name": org_name,
+        "name": brand,
         "url": base,
-        "logo": logo_abs,
+        "logo": {"@type": "ImageObject", "@id": f"{base}/#logo", "url": logo_abs, "caption": brand},
+        "image": {"@id": f"{base}/#logo"},
     }
+    if operator and operator.lower() != brand.lower():
+        org["legalName"] = operator
+    if global_seo.get("org_alternate_names"):
+        org["alternateName"] = global_seo["org_alternate_names"]
+    if global_seo.get("default_description"):
+        org["description"] = global_seo["default_description"]
+    if global_seo.get("org_founding_date"):
+        org["foundingDate"] = global_seo["org_founding_date"]
+    founder = (global_seo.get("org_founder_name") or "").strip()
+    if founder:
+        author = next((a for a in global_seo.get("authors") or [] if a["name"].strip().lower() == founder.lower()), None)
+        org["founder"] = (
+            {"@type": "Person", "@id": f"{base}/authors/{author['slug']}#person", "name": author["name"]}
+            if author else {"@type": "Person", "name": founder}
+        )
+    area = global_seo.get("org_area_served") or ""
+    if area:
+        org["areaServed"] = {"@type": "Country", "name": {"IN": "India"}.get(area, area)}
     if global_seo.get("contact_email"):
         org["email"] = global_seo["contact_email"]
     if global_seo.get("operator_phone"):
         org["telephone"] = global_seo["operator_phone"]
+    if global_seo.get("contact_email") or global_seo.get("operator_phone"):
+        point: dict[str, Any] = {"@type": "ContactPoint", "contactType": "customer support", "url": f"{base}/contact"}
+        if global_seo.get("contact_email"):
+            point["email"] = global_seo["contact_email"]
+        if global_seo.get("operator_phone"):
+            point["telephone"] = global_seo["operator_phone"]
+        if area:
+            point["areaServed"] = area
+        if global_seo.get("org_languages"):
+            point["availableLanguage"] = global_seo["org_languages"]
+        org["contactPoint"] = [point]
     if global_seo.get("operator_address"):
-        org["address"] = {"@type": "PostalAddress", "streetAddress": global_seo["operator_address"]}
+        addr: dict[str, Any] = {"@type": "PostalAddress", "streetAddress": global_seo["operator_address"]}
+        if area:
+            addr["addressCountry"] = area
+        org["address"] = addr
     if global_seo.get("org_social_urls"):
         org["sameAs"] = global_seo["org_social_urls"]
 
@@ -902,13 +1111,30 @@ def build_organization_graph(global_seo: dict[str, Any]) -> list[dict[str, Any]]
         "url": base,
         "name": brand,
         "description": global_seo.get("default_description") or "",
-        "inLanguage": global_seo.get("default_language") or "en-IN",
+        "inLanguage": lang,
         "publisher": {"@id": f"{base}/#org"},
     }
+    if global_seo.get("org_alternate_names"):
+        website["alternateName"] = global_seo["org_alternate_names"]
     return [org, website]
 
 
 # ------------------------------------------------------------------ Metadata Fallbacks & Page Schema
+def generated_og_image(base: str, kind: str, key: str, stamp: str | None = None) -> str:
+    """URL of the per-page social image drawn by the frontend's /og-image route.
+
+    Only a page slug or post slug goes in the URL (the route looks the title up itself), so nobody can
+    make an image with arbitrary text on our domain. `v` changes when the content does, so caches refresh.
+    """
+    from urllib.parse import urlencode
+
+    params = {kind: key}
+    digits = re.sub(r"\D", "", stamp or "")[:14]
+    if digits:
+        params["v"] = digits
+    return f"{base}/og-image?{urlencode(params)}"
+
+
 def resolve_effective_seo(page: dict[str, Any], global_seo: dict[str, Any]) -> dict[str, Any]:
     base = global_seo["resolved_base_url"]
     brand = global_seo.get("brand_name") or "ApplyAlter"
@@ -925,12 +1151,19 @@ def resolve_effective_seo(page: dict[str, Any], global_seo: dict[str, Any]) -> d
 
     og_title = (page.get("og_title") or "").strip() or effective_title
     og_desc = (page.get("og_description") or "").strip() or effective_desc
-    og_image_raw = (page.get("og_image") or "").strip() or (global_seo.get("default_og_image") or "").strip() or "/opengraph-image"
-    og_image = f"{base}{og_image_raw}" if og_image_raw.startswith("/") else og_image_raw
+    own_image = (page.get("og_image") or "").strip()
+    if own_image:
+        og_image = f"{base}{own_image}" if own_image.startswith("/") else own_image
+    elif slug == "/":
+        # The home page keeps the brand image (or the admin's default).
+        home_raw = (global_seo.get("default_og_image") or "").strip() or "/opengraph-image"
+        og_image = f"{base}{home_raw}" if home_raw.startswith("/") else home_raw
+    else:
+        og_image = generated_og_image(base, "page", slug, page.get("updated_at"))
     og_image_alt = (
         (page.get("og_image_alt") or "").strip()
-        or (global_seo.get("default_og_image_alt") or "").strip()
-        or f"{brand} — {page_title or effective_title}"
+        or ((global_seo.get("default_og_image_alt") or "").strip() if slug == "/" or own_image else "")
+        or f"{brand}: {page_title or effective_title}"
     )
 
     custom_canonical = (page.get("canonical_url") or "").strip()
@@ -1626,6 +1859,7 @@ def record_redirect_hit(conn, source_path: str) -> None:
 
 # ------------------------------------------------------------------ Sitemap, Robots & Public Bootstrap
 # Public feature landing pages: product pages, so they rank and refresh like the other main pages.
+FREE_TOOL_PAGES = ("keyword-checker", "fake-job-checker", "ats-checker", "profile-checker")
 FEATURE_PAGES = ("ai-resume-job-matching", "ai-resume-tailoring", "job-application-tracker", "recruiter-outreach",
                  "profile-optimizer")
 
@@ -1652,8 +1886,8 @@ def get_sitemap_entries(conn) -> list[dict[str, Any]]:
             continue
         seen_urls.add(url)
         bkey = d.get("builtin_key")
-        prio = 1.0 if bkey == "home" else (0.9 if bkey in ("builder", "score", "blog", "features", "pricing", "chrome-extension", *FEATURE_PAGES) else (0.8 if bkey is None or bkey in ("signup", "about") else 0.4))
-        freq = "daily" if bkey == "blog" else ("weekly" if bkey == "home" else ("monthly" if bkey in ("builder", "score", "features", "pricing", "chrome-extension", "about", None, *FEATURE_PAGES) else "yearly"))
+        prio = 1.0 if bkey == "home" else (0.9 if bkey in ("builder", "score", *FREE_TOOL_PAGES, "blog", "features", "pricing", "chrome-extension", *FEATURE_PAGES) else (0.8 if bkey is None or bkey in ("signup", "about") else 0.4))
+        freq = "daily" if bkey == "blog" else ("weekly" if bkey == "home" else ("monthly" if bkey in ("builder", "score", *FREE_TOOL_PAGES, "features", "pricing", "chrome-extension", "about", None, *FEATURE_PAGES) else "yearly"))
         entries.append({
             "url": url,
             "lastModified": d.get("updated_at") or _now(),
@@ -1693,6 +1927,12 @@ def get_sitemap_entries(conn) -> list[dict[str, Any]]:
     from . import talent
 
     entries += [e for e in talent.sitemap_entries(conn, base) if e["url"] not in seen_urls]
+
+    # Author pages with at least one live post.
+    for a in cms_blog.author_sitemap_entries(conn, global_seo):
+        if a["url"] not in seen_urls:
+            seen_urls.add(a["url"])
+            entries.append(a)
     return entries
 
 
@@ -1702,7 +1942,7 @@ def get_robots_config(conn) -> dict[str, Any]:
     return {
         "base_url": base,
         "sitemap_url": f"{base}/sitemap.xml" if global_seo.get("sitemap_enabled", True) else None,
-        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/careers", "/blog", "/guides", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/security", "/status", "/signup", "/ai-resume-job-matching", "/ai-resume-tailoring", "/job-application-tracker", "/recruiter-outreach", "/profile-optimizer", "/talent/", "/llms.txt", "/llms-full.txt"],
+        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/careers", "/blog", "/guides", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/security", "/status", "/signup", "/ai-resume-job-matching", "/ai-resume-tailoring", "/job-application-tracker", "/recruiter-outreach", "/profile-optimizer", "/talent/", "/authors/", "/jobs-in", "/resume-keyword-checker", "/fake-job-checker", "/ats-resume-checker", "/linkedin-profile-checker", "/llms.txt", "/llms-full.txt"],
         "disallow": list(PROTECTED_ROBOTS_DISALLOW),
         "custom_rules": global_seo.get("robots_custom_rules") or "",
     }

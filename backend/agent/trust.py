@@ -121,6 +121,19 @@ def _parse(ts: str | None) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+_SENTENCE_END = re.compile(r"[.!?\n]")
+
+
+def _sentence_around(text: str, start: int, end: int) -> str:
+    """The match with up to 80 characters before and 60 after, but never past its own sentence: "No interview.
+    Pay a registration fee" is still a fee request (the "No" belongs to the sentence before)."""
+    before = text[max(0, start - 80):start]
+    cut = max((m.end() for m in _SENTENCE_END.finditer(before)), default=0)
+    after = text[end:end + 60]
+    stop = _SENTENCE_END.search(after)
+    return before[cut:] + text[start:end] + (after[:stop.start()] if stop else after)
+
+
 def text_flags(title: str | None, company: str | None, description: str | None) -> dict[str, list[str]]:
     """{"scam": [...], "ghost": [...], "caution": [...]} reasons found in the post's own text."""
     text = f"{title or ''}\n{description or ''}"
@@ -128,7 +141,7 @@ def text_flags(title: str | None, company: str | None, description: str | None) 
     for pat, kind, why in SCAM_PATTERNS:
         for m in pat.finditer(text):
             if kind == "scam":
-                around = text[max(0, m.start() - 80):m.end() + 60]
+                around = _sentence_around(text, m.start(), m.end())
                 if _NEGATED.search(around) or _AGENCY.search(around):
                     continue
             if why not in out[kind]:

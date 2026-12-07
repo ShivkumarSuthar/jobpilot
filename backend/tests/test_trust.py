@@ -133,3 +133,11 @@ def test_pool_first_seen_kept_and_scams_not_sent_to_ai(client):  # noqa: F811
     db.insert_job(conn, uid, Job("remotive", "6", "Dev", "X", "Remote", "u", REAL + " Pay a registration fee of Rs 999"), [])
     todo = db.unscored(conn, uid, 10, skip=trust.is_scam_text)
     assert [r["job_key"] for r in todo] == ["remotive:5"]
+
+
+def test_negation_in_the_previous_sentence_does_not_hide_a_fee():
+    # "No interview." belongs to its own sentence; the fee request after it is still a scam sign.
+    text = "Urgent hiring. No interview, joining today.\nPay a refundable registration fee of Rs 1500 to confirm your seat."
+    assert trust.assess(job(description=REAL + " " + text))["level"] == "scam"
+    # A negated fee in the same sentence stays fine.
+    assert "Asks the applicant to pay a fee" not in trust.text_flags("", "", "We never charge any registration fee.")["scam"]

@@ -1,13 +1,15 @@
 import type { MetadataRoute } from "next";
-import { fetchPublicBootstrap } from "@/lib/seo";
+import { fetchJobMarketSitemap, fetchPublicBootstrap } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const boot = await fetchPublicBootstrap();
+  const [boot, market] = await Promise.all([fetchPublicBootstrap(), fetchJobMarketSitemap()]);
   if (boot) {
-    return boot.sitemap.map((entry) => ({
+    // Job-market pages come from their own endpoint (kept out of the bootstrap the middleware reads).
+    const seen = new Set(boot.sitemap.map((e) => e.url));
+    return [...boot.sitemap, ...market.filter((e) => !seen.has(e.url))].map((entry) => ({
       url: entry.url,
       lastModified: entry.lastModified ? new Date(entry.lastModified) : new Date(),
       changeFrequency: entry.changeFrequency,
@@ -31,6 +33,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: "/guides", priority: 0.9, freq: "weekly" },
     { path: "/resume-builder", priority: 0.9, freq: "monthly" },
     { path: "/resume-score", priority: 0.9, freq: "monthly" },
+    { path: "/resume-keyword-checker", priority: 0.9, freq: "monthly" },
+    { path: "/fake-job-checker", priority: 0.9, freq: "monthly" },
+    { path: "/ats-resume-checker", priority: 0.9, freq: "monthly" },
+    { path: "/linkedin-profile-checker", priority: 0.9, freq: "monthly" },
     { path: "/about", priority: 0.7, freq: "monthly" },
     { path: "/careers", priority: 0.7, freq: "weekly" },
     { path: "/signup", priority: 0.8, freq: "monthly" },

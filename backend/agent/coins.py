@@ -8,23 +8,39 @@
     purchase  a coin pack bought through Razorpay (PACKS); valid purchase_days
     reward    REPORT_REWARD coins for reporting a problem the server really had; free coins, so valid signup_days
     admin     coins an admin gives (support, beta testers); never expire
+    daily     daily_coins free coins a user claims once a day, Monday to Friday (India time), never at weekends;
+              valid daily_days. Claiming streak_days weekdays in a row (a weekend doesn't break it) adds a
+              daily_bonus lot of streak_bonus coins. See claim_daily().
   The admin sets signup_days and purchase_days (Admin -> Coins); 0 = never expire (the default). A lot that never
   expires has expires_at = NEVER. A changed setting applies to coins given from then on.
   Spending takes from the lot that expires first. A failed AI call gives its coins back (refund()).
   Searches, saved results, the tracker and everything without AI cost nothing. Admins pay like users (so the
   numbers are real); an admin who runs out gives themself coins in Admin -> Users.
 
-  Money: a pack's price includes GST when the operator charges GST. Refund rule (refund policy page): within
-  REFUND_HOURS of buying, if less than REFUND_MAX_USE of that pack's coins were used.
+  Money: a pack's price includes GST when the operator charges GST. Packs are NOT refundable (refund policy page,
+  since Dec 2026); money goes back only for a payment that went wrong (taken without coins, or charged twice), which
+  an admin records (revoke_order). refundable() and REFUND_HOURS / REFUND_MAX_USE are the old rule, no longer shown.
 """
 from __future__ import annotations
 
 import json
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from . import db
+
+# The name users see for coins (UI, emails, messages). Code, API paths and the database keep "coins".
+UNIT = "sparks"
+UNIT_ONE = "spark"
+UNIT_TITLE = "Sparks"
+
+
+def unit(n: int) -> str:
+    """'1 spark', '450 sparks'."""
+    return f"{n:,} {UNIT_ONE if n == 1 else UNIT}"
+
 
 # ------------------------------------------------------------------ defaults (admin-editable, see config())
 DEFAULT_RATES: dict[str, int] = {
@@ -57,10 +73,12 @@ LABELS: dict[str, str] = {
     "people": "Recruiter search", "warm": "Alumni & ex-colleague search", "email_find": "Verified email",
     "profile_rewrite": "Portal profile rewrite",
     "mock_interview": "Mock interview",
-    "signup": "Welcome coins", "purchase": "Coins bought", "admin": "Coins from ApplyAlter",
-    "admin_deduct": "Coins adjusted by ApplyAlter",
+    "signup": "Welcome sparks", "purchase": "Sparks bought", "admin": "Sparks from ApplyAlter",
+    "admin_deduct": "Sparks adjusted by ApplyAlter",
     "refund": "Returned (AI call failed)", "revoked": "Purchase refunded",
     "reward": "Thanks for reporting a problem",
+    "daily": "Daily sparks",
+    "daily_bonus": "Streak bonus",
 }
 
 REPORT_REWARD = 10       # bonus coins for reporting a problem the server really had (see api.report_problem)
@@ -101,6 +119,12 @@ DEFAULT_PACKS: dict[str, Pack] = {
 DEFAULT_SIGNUP_COINS = 100  # about 14 full job applications at the default rates (7 coins each)
 DEFAULT_SIGNUP_DAYS = 0     # free coins' validity in days; 0 = never expire
 DEFAULT_PURCHASE_DAYS = 0   # bought coins' validity in days; 0 = never expire
+DEFAULT_DAILY_ENABLED = 1   # daily coins on weekdays
+DEFAULT_DAILY_COINS = 5     # coins per weekday claim
+DEFAULT_DAILY_DAYS = 7      # daily coins expire after a week, so they can't be hoarded
+DEFAULT_STREAK_DAYS = 5     # weekdays claimed in a row for the bonus (Monday to Friday is one streak)
+DEFAULT_STREAK_BONUS = 10   # bonus coins on the last day of a streak
+INDIA = ZoneInfo("Asia/Kolkata")
 NEVER = "9999-12-31T23:59:59"  # coin_lots.expires_at of a lot that never expires
 EXPIRING_SOON_DAYS = 7
 
@@ -112,7 +136,11 @@ RAZORPAY_FEE = 0.0236         # 2% + 18% GST on the fee
 
 CONFIG_KEY = "coins_config"
 LIMITS = {"rate": (0, 1000), "price_inr": (1, 100_000), "coins": (1, 1_000_000), "signup_coins": (0, 10_000),
-          "signup_days": (0, 3650), "purchase_days": (0, 3650)}
+          "signup_days": (0, 3650), "purchase_days": (0, 3650), "daily_enabled": (0, 1), "daily_coins": (1, 1000),
+          "daily_days": (0, 365), "streak_days": (2, 30), "streak_bonus": (0, 10_000)}
+DAILY_DEFAULTS = {"daily_enabled": DEFAULT_DAILY_ENABLED, "daily_coins": DEFAULT_DAILY_COINS,
+                  "daily_days": DEFAULT_DAILY_DAYS, "streak_days": DEFAULT_STREAK_DAYS,
+                  "streak_bonus": DEFAULT_STREAK_BONUS}
 
 _user_locks: dict[int, threading.RLock] = {}
 _locks_lock = threading.Lock()
@@ -124,8 +152,8 @@ class NotEnoughCoins(Exception):
     def __init__(self, kind: str, need: int, have: int, units: int = 1):
         self.kind, self.need, self.have = kind, need, have
         what = LABELS.get(kind, kind) + (f" x{units}" if units > 1 else "")
-        super().__init__(f"{what} costs {need} coin{'s' if need != 1 else ''} and you have "
-                         f"{have}. Buy coins in Account to keep going.")
+        super().__init__(f"{what} costs {unit(need)} and you have "
+                         f"{have}. Buy sparks in Account to keep going.")
 
 
 class CoinError(Exception):
@@ -167,6 +195,7 @@ def config(conn) -> dict:
         "signup_coins": int(raw.get("signup_coins", DEFAULT_SIGNUP_COINS)),
         "signup_days": int(raw.get("signup_days", DEFAULT_SIGNUP_DAYS)),
         "purchase_days": int(raw.get("purchase_days", DEFAULT_PURCHASE_DAYS)),
+        **{k: int(raw.get(k, d)) for k, d in DAILY_DEFAULTS.items()},
     }
 
 
@@ -180,7 +209,7 @@ def save_config(conn, patch: dict) -> dict:
     expire. Coins already given keep their expiry."""
     cur = db.get_setting(conn, CONFIG_KEY) or {}
     out = {"rates": dict(cur.get("rates") or {}), "packs": {k: dict(v) for k, v in (cur.get("packs") or {}).items()}}
-    for k in ("signup_coins", "signup_days", "purchase_days"):
+    for k in ("signup_coins", "signup_days", "purchase_days", *DAILY_DEFAULTS):
         if k in cur:
             out[k] = cur[k]
 
@@ -218,7 +247,7 @@ def save_config(conn, patch: dict) -> dict:
         else:
             out["packs"].pop(code, None)
     defaults = {"signup_coins": DEFAULT_SIGNUP_COINS, "signup_days": DEFAULT_SIGNUP_DAYS,
-                "purchase_days": DEFAULT_PURCHASE_DAYS}
+                "purchase_days": DEFAULT_PURCHASE_DAYS, **DAILY_DEFAULTS}
     for k, d in defaults.items():
         if k in patch:
             v = num(k.replace("_", " ").capitalize(), patch[k], k)
@@ -281,7 +310,102 @@ def summary(conn, uid: int, is_admin: bool = False, now: datetime | None = None)
         "expiring_at": row[1],
         "rates": cfg["rates"],
         "labels": {k: LABELS[k] for k in DEFAULT_RATES},
+        "daily": None if is_admin else daily_status(conn, uid, cfg=cfg),
     }
+
+
+# ------------------------------------------------------------------ daily coins (weekdays only)
+class DailyError(Exception):
+    """No daily coins right now (weekend, already claimed, switched off). The API answers 400 with the message."""
+
+
+def india_today(now: datetime | None = None) -> date:
+    """Today in India: the day changes at midnight IST whatever the server's own time zone is."""
+    if now is None:
+        return datetime.now(INDIA).date()
+    return now.astimezone(INDIA).date() if now.tzinfo else now.date()
+
+
+def previous_weekday(d: date) -> date:
+    d -= timedelta(days=1)
+    while d.weekday() >= 5:  # Saturday, Sunday
+        d -= timedelta(days=1)
+    return d
+
+
+def next_weekday(d: date) -> date:
+    d += timedelta(days=1)
+    while d.weekday() >= 5:
+        d += timedelta(days=1)
+    return d
+
+
+def _last_claim(conn, uid: int, before: date):
+    return conn.execute("SELECT day, streak FROM daily_claims WHERE user_id = ? AND day < ? ORDER BY day DESC LIMIT 1",
+                        (uid, before.isoformat())).fetchone()
+
+
+def _streak_before(conn, uid: int, today: date) -> int:
+    """Weekdays claimed in a row up to the weekday before `today` (0 when that day was missed)."""
+    last = _last_claim(conn, uid, today)
+    return int(last["streak"]) if last and last["day"] == previous_weekday(today).isoformat() else 0
+
+
+def daily_status(conn, uid: int, today: date | None = None, cfg: dict | None = None) -> dict:
+    """What the app shows: can they claim today, the streak, and how far the bonus is."""
+    cfg = cfg or config(conn)
+    today = today or india_today()
+    weekend = today.weekday() >= 5
+    row = conn.execute("SELECT streak, coins, bonus FROM daily_claims WHERE user_id = ? AND day = ?",
+                       (uid, today.isoformat())).fetchone()
+    n = cfg["streak_days"]
+    if row:
+        streak = int(row["streak"])
+    else:
+        # At the weekend the streak from Friday still counts towards Monday.
+        streak = _streak_before(conn, uid, next_weekday(today) if weekend else today)
+    done = streak % n if streak else 0
+    if row and done == 0:
+        done = n  # today's claim finished a streak
+    return {
+        "enabled": bool(cfg["daily_enabled"]),
+        "weekend": weekend,
+        "claimed_today": row is not None,
+        "available": bool(cfg["daily_enabled"]) and not weekend and row is None,
+        "coins": cfg["daily_coins"],
+        "days_valid": cfg["daily_days"],
+        "streak": streak,
+        "streak_days": n,
+        "streak_progress": done,          # e.g. 3 of 5
+        "bonus": cfg["streak_bonus"],
+        "next_claim": (today if not weekend and row is None else next_weekday(today)).isoformat(),
+    }
+
+
+def claim_daily(conn, uid: int, today: date | None = None, now: datetime | None = None) -> dict:
+    """Give today's daily coins (and the streak bonus on the last day of a streak). Weekdays only, once a day."""
+    cfg = config(conn)
+    today = today or india_today()
+    if not cfg["daily_enabled"]:
+        raise DailyError("Daily sparks are switched off right now.")
+    if today.weekday() >= 5:
+        raise DailyError("Daily sparks are given Monday to Friday. Come back on Monday.")
+    now = _now(now)
+    with _lock(uid):
+        if conn.execute("SELECT 1 FROM daily_claims WHERE user_id = ? AND day = ?", (uid, today.isoformat())).fetchone():
+            nxt = next_weekday(today)
+            when = "tomorrow" if (nxt - today).days == 1 else f"on {nxt.strftime('%A')}"
+            raise DailyError(f"You've already collected today's sparks. Come back {when}.")
+        streak = _streak_before(conn, uid, today) + 1
+        bonus = cfg["streak_bonus"] if cfg["streak_bonus"] and streak % cfg["streak_days"] == 0 else 0
+        conn.execute("INSERT INTO daily_claims (user_id, day, streak, coins, bonus, created_at) VALUES (?,?,?,?,?,?)",
+                     (uid, today.isoformat(), streak, cfg["daily_coins"], bonus, _iso(now)))
+        grant(conn, uid, cfg["daily_coins"], "daily", days=cfg["daily_days"], note=LABELS["daily"], now=now)
+        if bonus:
+            grant(conn, uid, bonus, "daily_bonus", days=cfg["daily_days"],
+                  note=f"{cfg['streak_days']}-day streak bonus", now=now)
+    return {"coins": cfg["daily_coins"], "bonus": bonus, "streak": streak, "balance": balance(conn, uid, now),
+            "daily": daily_status(conn, uid, today, cfg)}
 
 
 # ------------------------------------------------------------------ adding coins
@@ -289,7 +413,7 @@ def grant(conn, uid: int, coins: int, source: str, *, days: int = 0, order_id: s
           now: datetime | None = None) -> int:
     """Add a lot of `coins` valid `days` (0 = never expires). Returns the lot id."""
     if coins <= 0:
-        raise CoinError("Coins must be more than 0.")
+        raise CoinError("Sparks must be more than 0.")
     now = _now(now)
     with _lock(uid):
         cur = conn.execute(
@@ -306,14 +430,14 @@ def grant(conn, uid: int, coins: int, source: str, *, days: int = 0, order_id: s
 def deduct(conn, uid: int, coins: int, *, note: str = "", now: datetime | None = None) -> int:
     """Remove `coins` from the user's active lots (soonest-expiring first). Returns coins removed."""
     if coins <= 0:
-        raise CoinError("Coins must be more than 0.")
+        raise CoinError("Sparks must be more than 0.")
     now = _now(now)
     with _lock(uid):
         rows = conn.execute("SELECT id, remaining FROM coin_lots WHERE user_id = ? AND remaining > 0 "
                             "AND expires_at > ? ORDER BY expires_at, id", (uid, _iso(now))).fetchall()
         have = sum(r["remaining"] for r in rows)
         if have < coins:
-            raise CoinError(f"User only has {have} active coin{'s' if have != 1 else ''}.")
+            raise CoinError(f"User only has {have} active {UNIT_ONE if have == 1 else UNIT}.")
         taken, left = [], coins
         for r in rows:
             n = min(left, r["remaining"])
@@ -342,7 +466,7 @@ def ensure_signup(conn, uid: int, now: datetime | None = None) -> bool:
         if conn.execute("SELECT 1 FROM coin_lots WHERE user_id = ? AND source = 'signup' LIMIT 1",
                         (uid,)).fetchone():
             return False
-        grant(conn, uid, cfg["signup_coins"], "signup", days=cfg["signup_days"], note="Welcome coins", now=now)
+        grant(conn, uid, cfg["signup_coins"], "signup", days=cfg["signup_days"], note=LABELS["signup"], now=now)
     return True
 
 
@@ -537,5 +661,5 @@ def economics(conn, days: int = 30, factor: float | None = None) -> dict:
             "monthly_signups": int(monthly_signups),
             "gst_rate": GST_RATE, "razorpay_fee": RAZORPAY_FEE,
             "usd_to_inr": USD_TO_INR, "rows": rows, "bill_factor": factor,
-            "note": "Net per coin = Popular pack price / coins, after 18% GST (if you charge it) and Razorpay's fee. "
+            "note": "Net per spark = Popular pack price / sparks, after 18% GST (if you charge it) and Razorpay's fee. "
                     "Average AI cost comes from the last calls of each kind."}

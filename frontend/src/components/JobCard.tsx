@@ -80,7 +80,7 @@ function GetScore({ job, onChange, small = false }: { job: Job; onChange?: (job:
       type="button"
       onClick={score}
       disabled={busy}
-      title="Score this job against your resume (uses coins)"
+      title="Score this job against your resume (uses sparks)"
       className={`focus-ring shrink-0 rounded-full border border-dashed border-border font-medium text-muted transition hover:border-foreground hover:text-foreground disabled:opacity-60 ${
         small ? "px-2.5 py-1 text-[11px]" : "px-3 py-1.5 text-xs"
       }`}

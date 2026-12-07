@@ -67,7 +67,7 @@ const CORE_FEATURES = [
     summary: "Apply through the door and reach the right person inside.",
     points: [
       "Finds likely recruiters and hiring managers at the company from public search results.",
-      "Shows a recruiter's work email only when it is verified as deliverable at that company: never guessed, and coins are charged only when one is found.",
+      "Shows a recruiter's work email only when it is verified as deliverable at that company: never guessed, and sparks are charged only when one is found.",
       "Drafts short recruiter emails you send from your own Gmail, with follow-ups in the same thread, plus LinkedIn notes for alumni and ex-colleagues.",
     ],
   },
@@ -147,10 +147,10 @@ export default async function FeaturesPage() {
             </p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <Link href="/signup" className={buttonClass("primary", "lg")}>
-                Start free with welcome coins <ArrowRight className="h-4 w-4" aria-hidden />
+                Start free with welcome sparks <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
               <Link href="/pricing" className={buttonClass("secondary", "lg")}>
-                See coin pricing
+                See spark pricing
               </Link>
             </div>
           </div>
@@ -216,7 +216,7 @@ export default async function FeaturesPage() {
 
         <section className="mx-auto max-w-6xl px-5 py-14 sm:py-16">
           <div className="mx-auto max-w-2xl text-center">
-            <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">Try without signing up</p>
+            <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">Free to try</p>
             <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Free public resume tools &amp; guides</h2>
           </div>
           <div className="mt-8 grid gap-5 md:grid-cols-2">

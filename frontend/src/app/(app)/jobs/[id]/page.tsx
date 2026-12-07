@@ -1570,7 +1570,7 @@ function JobResumePanel({
           >
             <ExternalLink className="h-3.5 w-3.5" /> New tab
           </a>
-          <Button size="sm" variant="ghost" onClick={onCreate} title="Create it again (uses coins)" aria-label="Create again" className="w-10 !px-0 sm:w-auto sm:!px-3">
+          <Button size="sm" variant="ghost" onClick={onCreate} title="Create it again (uses sparks)" aria-label="Create again" className="w-10 !px-0 sm:w-auto sm:!px-3">
             <RefreshCw className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Create again</span>
           </Button>
@@ -1903,11 +1903,11 @@ function CoinHint() {
   const low = c.balance < r.resume + r.cover_letter + r.email;
   return (
     <p className="mt-2 text-xs text-foreground/80">
-      Tailored resume {r.resume} · cover letter {r.cover_letter} · email {r.email} coins. You have{" "}
+      Tailored resume {r.resume} · cover letter {r.cover_letter} · email {r.email} sparks. You have{" "}
       <b>{c.balance.toLocaleString("en-IN")}</b>.{" "}
       {low && (
         <Link href="/account#coins" className="font-medium underline">
-          Get more coins
+          Get more sparks
         </Link>
       )}
     </p>

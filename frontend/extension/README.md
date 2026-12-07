@@ -8,10 +8,10 @@ website (the site's login cookie), so there is nothing to sign in to separately.
 ## What the panel does
 
 The top of the panel shows the job (score, verdict, scam / ghost-job / closed badges), the application status
-(Saved → Applied → Interview → Offer, Rejected, Skipped) and links to the job in ApplyAlter. The coin bar shows the
+(Saved → Applied → Interview → Offer, Rejected, Skipped) and links to the job in ApplyAlter. The spark bar shows the
 balance. Below that are five tabs:
 
-| Tab | What it does | Coins |
+| Tab | What it does | Sparks |
 |---|---|---|
 | **Match** | AI score, matching and missing skills, trust warnings, the next step, a ready follow-up message when nobody replied | Score: 1 |
 | **Apply** | Fills the job's application form (see below), lists what's left, records what was sent | Free; AI answers 1 each |
@@ -73,7 +73,7 @@ icons/                   16, 48, 128 px
 
 `panel.js` talks to the site's API at `state.baseUrl` with `credentials: "include"`. Before each action it checks
 that the site is still logged in as the same account (`sameAccount()`), so two people sharing a Chrome never mix
-data. GET requests retry while a sleeping server wakes up; changes are never retried, so nothing costs coins twice.
+data. GET requests retry while a sleeping server wakes up; changes are never retried, so nothing costs sparks twice.
 
 **Functions that run inside the job's tab** (through `chrome.scripting.executeScript`) must stay self-contained,
 with no outside variables:

@@ -307,10 +307,10 @@ export function RevenueCard() {
         </section>
 
         <section className="col-span-2 rounded-[22px] bg-[var(--mint)] p-5 xl:col-span-3">
-          <span className="text-[13px] text-[#2f5a47] dark:text-[var(--grey)]">Coins spent this month</span>
+          <span className="text-[13px] text-[#2f5a47] dark:text-[var(--grey)]">Sparks spent this month</span>
           <p className={`${MONEY} text-[var(--deep)] dark:text-[var(--foreground)]`}>{r.coins_spent_month.toLocaleString("en-IN")}</p>
           <p className="mt-3 border-t border-[#cfe7d9] pt-3 text-[13.5px] text-[#2f5a47] dark:border-[var(--line)] dark:text-[var(--grey)]">
-            {r.coins_outstanding.toLocaleString("en-IN")} coins bought but not used yet
+            {r.coins_outstanding.toLocaleString("en-IN")} sparks bought but not used yet
           </p>
         </section>
 
@@ -439,14 +439,14 @@ export function PaymentsCard() {
   async function refunded(orderId: string, email: string) {
     const ok = await swalConfirm({
       title: "Record full refund?",
-      text: `Record a full refund for ${email}'s order ${orderId}? Their unused coins from it are removed. (Make the refund in the Razorpay dashboard; this only updates ApplyAlter.)`,
+      text: `Record a full refund for ${email}'s order ${orderId}? Their unused sparks from it are removed. (Make the refund in the Razorpay dashboard; this only updates ApplyAlter.)`,
       confirmText: "Record refund",
     });
     if (!ok) return;
     setBusy(orderId);
     try {
       await api.admin.markRefunded(orderId);
-      toast("Refund recorded, coins removed");
+      toast("Refund recorded, sparks removed");
       load();
     } catch (e) {
       toast(e instanceof Error ? e.message : "Failed", "error");
@@ -468,7 +468,7 @@ export function PaymentsCard() {
                 onClick={() =>
                   downloadCsv(
                     "applyalter-payments.csv",
-                    ["Email", "Pack", "Coins", "Amount (INR)", "Status", "Order ID", "Payment ID", "Date"],
+                    ["Email", "Pack", "Sparks", "Amount (INR)", "Status", "Order ID", "Payment ID", "Date"],
                     data.payments.map((p) => [
                       p.email,
                       p.item ?? "",
@@ -578,7 +578,7 @@ export function PaymentsCard() {
             <li key={p.order_id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
               <span>
                 <span className="font-medium">{p.email}</span>{" "}
-                <span className="text-xs text-muted">· {p.coins ? `${p.coins} coins` : p.item ?? "coins"}</span>
+                <span className="text-xs text-muted">· {p.coins ? `${p.coins} sparks` : p.item ?? "sparks"}</span>
               </span>
               <span className="flex flex-wrap items-center gap-2 text-xs text-muted tabular-nums">
                 <b className="text-foreground">₹{(p.amount_paise / 100).toLocaleString("en-IN")}</b>

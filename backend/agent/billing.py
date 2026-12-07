@@ -43,7 +43,7 @@ def create_order(conn, uid: int, item: str, settings: dict, platform_keys: dict)
     key_id, secret = keys(platform_keys)
     pack = coins.config(conn)["packs"].get(item)
     if not pack:
-        raise BillingError("Unknown coin pack.")
+        raise BillingError("Unknown spark pack.")
     amount = pack.price_inr * 100
     receipt = f"u{uid}-{datetime.now():%Y%m%d%H%M%S}"
     try:
@@ -60,7 +60,7 @@ def create_order(conn, uid: int, item: str, settings: dict, platform_keys: dict)
             reason = (r.json().get("error") or {}).get("description") or ""
         except ValueError:
             reason = r.text[:200]
-        hint = " Check the Razorpay key ID and secret in Admin -> Coins & Payments." if r.status_code == 401 else ""
+        hint = " Check the Razorpay key ID and secret in Admin -> Sparks & Payments." if r.status_code == 401 else ""
         errors.record("billing", "Razorpay refused the order", kind="BillingError", user_id=uid,
                       message=f"{r.status_code}: {reason}{hint}")
         raise BillingError(f"Payments aren't working right now (error {r.status_code}), so nothing was charged. "
@@ -72,7 +72,7 @@ def create_order(conn, uid: int, item: str, settings: dict, platform_keys: dict)
         (uid, order["id"], amount, datetime.now().isoformat(timespec="seconds"), item, pack.coins))
     conn.commit()
     return {"order_id": order["id"], "amount": amount, "currency": "INR", "key_id": key_id, "item": item,
-            "coins": pack.coins, "label": f"{pack.coins} coins"}
+            "coins": pack.coins, "label": coins.unit(pack.coins)}
 
 
 def _sign(secret: str, message: str) -> str:
@@ -102,7 +102,7 @@ def _grant(conn, row) -> None:
     n = row["coins"] or (pack.coins if pack else 0)
     if n:
         coins.grant(conn, row["user_id"], n, "purchase", days=coins.config(conn)["purchase_days"],
-                    order_id=row["order_id"], note=f"{n} coins (₹{round(row['amount_paise'] / 100)})")
+                    order_id=row["order_id"], note=f"{coins.unit(n)} (₹{round(row['amount_paise'] / 100)})")
 
 
 def verify_payment(conn, uid: int, platform_keys: dict, order_id: str, payment_id: str, signature: str) -> dict:

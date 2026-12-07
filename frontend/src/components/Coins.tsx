@@ -1,12 +1,14 @@
 "use client";
 
 import { Accordion } from "./Accordion";
+import { DailyCoinsCard } from "./DailyCoins";
 import { Check, Coins as CoinsIcon, History, ListChecks, Plus } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, COINS_EVENT, openBuyCoins } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
 import { validity } from "@/lib/coinValidity";
+import { sparks } from "@/lib/sparks";
 import type { BillingStatus, CoinKind, CoinMove, CoinPack, CoinSummary } from "@/lib/types";
 import { swalError, useToast } from "./Toast";
 import { Button, buttonClass, Card, Skeleton } from "./ui";
@@ -82,13 +84,13 @@ export function useCheckout() {
               coins: order.coins,
             });
             window.dispatchEvent(new Event(COINS_EVENT));
-            toast(`Payment received. ${order.coins.toLocaleString("en-IN")} coins added.`);
+            toast(`Payment received. ${sparks(order.coins)} added.`);
           } catch (e) {
             // Money may have left the account here: never just a line on the page.
             swalError(
               `${e instanceof Error ? e.message : "We couldn't confirm the payment."}
 
-If money was taken, your coins are added automatically within a few minutes. Otherwise it is refunded.`,
+If money was taken, your sparks are added automatically within a few minutes. Otherwise it is refunded.`,
               "Payment not confirmed yet",
             );
           } finally {
@@ -115,7 +117,7 @@ If money was taken, your coins are added automatically within a few minutes. Oth
 export function SoonNote() {
   return (
     <div className="mb-2 rounded-xl border border-foreground px-4 py-3 text-sm">
-      <b>Buying coins is coming soon.</b> Until then you can use your free coins. Need more right now?{" "}
+      <b>Buying sparks is coming soon.</b> Until then you can use your free sparks. Need more right now?{" "}
       <Link href="/contact" className="font-medium underline">
         Contact us
       </Link>
@@ -149,14 +151,14 @@ function PackTile({ p, rates, enabled, busy, onBuy }: { p: CoinPack; rates: Reco
         <span className="text-3xl font-semibold tracking-tight">₹{p.price_inr.toLocaleString("en-IN")}</span>
       </div>
       <p className="mt-1 flex items-center gap-1.5 text-sm font-medium">
-        <CoinsIcon className="h-4 w-4" /> {p.coins.toLocaleString("en-IN")} coins
+        <CoinsIcon className="h-4 w-4" /> {sparks(p.coins)}
       </p>
       <p className="mt-1 text-xs text-muted">
-        About {apps} full applications (tailored resume + cover letter + email) · ₹{(p.price_inr / p.coins).toFixed(2)} a coin
+        About {apps} full applications (tailored resume + cover letter + email) · ₹{(p.price_inr / p.coins).toFixed(2)} a spark
       </p>
       <div className="mt-5 flex-1" />
       <Button variant={popular ? "primary" : "secondary"} className="w-full" loading={busy} disabled={!enabled} onClick={onBuy}>
-        {enabled ? `Buy ${p.coins.toLocaleString("en-IN")} coins` : "Coming soon"}
+        {enabled ? `Buy ${sparks(p.coins)}` : "Coming soon"}
       </Button>
     </div>
   );
@@ -173,7 +175,7 @@ function FreeTile({ b }: { b: BillingStatus }) {
       </div>
       {b.signup_coins > 0 && (
         <p className="mt-1 flex items-center gap-1.5 text-sm font-medium">
-          <CoinsIcon className="h-4 w-4" /> {b.signup_coins.toLocaleString("en-IN")} welcome coins
+          <CoinsIcon className="h-4 w-4" /> {b.signup_coins.toLocaleString("en-IN")} welcome sparks
         </p>
       )}
       <ul className="mt-2 space-y-1 text-xs text-muted">
@@ -229,7 +231,7 @@ export function RatesList({ c, interviewPrepEnabled = false }: { c: Pick<CoinSum
               <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium text-muted">Coming soon</span>
             ) : (
               <span className="font-semibold tabular-nums">
-                {c.rates[k]} coin{c.rates[k] === 1 ? "" : "s"}
+                {sparks(c.rates[k])}
               </span>
             )}
           </li>
@@ -248,7 +250,7 @@ export function RatesList({ c, interviewPrepEnabled = false }: { c: Pick<CoinSum
     and when the next coins expire. (No chart: a split bar read as a progress bar.) */
 export function BalanceCard({ b }: { b: BillingStatus }) {
   const c = b.coins;
-  if (c.admin) return <p className="text-sm text-muted">You&apos;re an admin: AI actions don&apos;t cost you coins.</p>;
+  if (c.admin) return <p className="text-sm text-muted">You&apos;re an admin: AI actions don&apos;t cost you sparks.</p>;
 
   const since = Date.now() - 30 * 86_400_000;
   const used30 = b.history
@@ -269,22 +271,22 @@ export function BalanceCard({ b }: { b: BillingStatus }) {
       <div className="flex items-center justify-between gap-3">
         <p className="text-[13px] font-medium text-muted">Balance</p>
         <button type="button" onClick={openBuyCoins} className={buttonClass(low ? "primary" : "secondary", "sm", "shrink-0")}>
-          <Plus className="h-3.5 w-3.5" /> Buy coins
+          <Plus className="h-3.5 w-3.5" /> Buy sparks
         </button>
       </div>
       <p className="mt-1 flex items-baseline gap-1.5">
         <span className={`text-[40px] leading-none font-semibold tracking-tight tabular-nums ${low ? "text-warning" : ""}`}>
           {c.balance.toLocaleString("en-IN")}
         </span>
-        <span className="text-sm font-medium text-muted">coins</span>
+        <span className="text-sm font-medium text-muted">sparks</span>
       </p>
       <p className="mt-2.5 text-[13px] leading-relaxed">
         {low ? (
-          <span className="font-medium text-warning">Running low: buy coins to keep tailoring resumes.</span>
+          <span className="font-medium text-warning">Running low: buy sparks to keep tailoring resumes.</span>
         ) : (
           <>
             <span className="font-medium">≈ {applicationsFor(c.balance, c.rates)} applications</span>
-            <span className="text-muted"> · {perApp} coins each</span>
+            <span className="text-muted"> · {perApp} sparks each</span>
           </>
         )}
         <span className="block text-xs text-muted">One application = AI score, tailored resume, cover letter and email</span>
@@ -374,7 +376,7 @@ export function CoinHistory({ rows }: { rows: CoinMove[] }) {
                     )}
                     {r.refunded && <span className="ml-1.5 text-xs text-muted">(returned)</span>}
                   </td>
-                  <td data-label="Coins" className={`py-2 text-right font-semibold tabular-nums ${r.delta > 0 ? "" : "text-muted"}`}>
+                  <td data-label="Sparks" className={`py-2 text-right font-semibold tabular-nums ${r.delta > 0 ? "" : "text-muted"}`}>
                     {r.delta > 0 ? `+${r.delta}` : r.delta}
                   </td>
                 </tr>
@@ -396,13 +398,14 @@ export function CoinsSection() {
       <Card>
         <BalanceCard b={b} />
       </Card>
+      <DailyCoinsCard daily={b.coins.daily} />
 
       <div className="space-y-3">
-        <Accordion id="rates" icon={<ListChecks />} title="What each AI action costs" desc="If an AI action fails, its coins come back">
+        <Accordion id="rates" icon={<ListChecks />} title="What each AI action costs" desc="If an AI action fails, its sparks come back">
           <RatesList c={b.coins} interviewPrepEnabled={Boolean(b.interview_prep_enabled)} />
         </Accordion>
 
-        <Accordion id="history" icon={<History />} title="Coin history" desc="Every coin added or used">
+        <Accordion id="history" icon={<History />} title="Spark history" desc="Every spark added or used">
           <CoinHistory rows={b.history} />
         </Accordion>
       </div>

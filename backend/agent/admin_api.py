@@ -70,6 +70,7 @@ def overview(_: int = Depends(require_admin), conn=Depends(get_conn)):
         (today, today, today, *DOC_KINDS, today, today, min(today, month)),
     ).fetchone()
     pooled_jobs = conn.execute("SELECT COUNT(*) FROM job_pool").fetchone()[0]
+    ai_signups = ai_signup_stats(conn)
     mail = mailer.status(conn=conn)
 
     return {
@@ -88,6 +89,7 @@ def overview(_: int = Depends(require_admin), conn=Depends(get_conn)):
         "platform_cost_month": round(float(us_row["cost_month"] or 0), 4),
         "usd_to_inr": USD_TO_INR,
         "pooled_jobs": int(pooled_jobs or 0),
+        "ai_signups": ai_signups,
         "unverified_users": int(u_row["unverified_users"] or 0),
         "email_configured": mailer.auth_configured(),
         "general_email_configured": mailer.general_configured(),
@@ -95,6 +97,26 @@ def overview(_: int = Depends(require_admin), conn=Depends(get_conn)):
         "auto_run": scheduler.status(conn),
         "setup_warnings": setup_warnings(conn, mail=mail),
     }
+
+
+AI_SIGNUP_DAYS = 30
+
+
+def ai_signup_stats(conn, days: int = AI_SIGNUP_DAYS) -> dict:
+    """Sign-ups that came from an AI answer (ChatGPT, Perplexity...) in the last `days`: per assistant and per
+    landing page, which shows the pages AI assistants recommend."""
+    since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    total = conn.execute("SELECT COUNT(*) FROM users WHERE created_at >= ?", (since,)).fetchone()[0]
+    by_source = conn.execute(
+        """SELECT ai_source AS source, COUNT(*) AS n FROM users WHERE created_at >= ? AND ai_source IS NOT NULL
+           GROUP BY ai_source ORDER BY n DESC, ai_source""", (since,)).fetchall()
+    by_landing = conn.execute(
+        """SELECT COALESCE(ai_landing, '') AS path, COUNT(*) AS n FROM users WHERE created_at >= ? AND ai_source IS NOT NULL
+           GROUP BY COALESCE(ai_landing, '') ORDER BY n DESC, path LIMIT 8""", (since,)).fetchall()
+    ai = sum(int(r["n"]) for r in by_source)
+    return {"days": days, "total": ai, "all_signups": int(total or 0),
+            "by_source": [{"source": r["source"], "n": int(r["n"])} for r in by_source],
+            "by_landing": [{"path": r["path"] or "(unknown)", "n": int(r["n"])} for r in by_landing]}
 
 
 DOC_KINDS = ("kit", "resume", "cover_letter", "email", "linkedin_note", "resume_review", "resume_bullet",
@@ -112,7 +134,7 @@ def setup_warnings(conn, mail: dict | None = None) -> list[str]:
         out.append("Account emails (Resend) are not set up. New users can't confirm their email, so they get no AI, "
                    "and nobody can reset a password. Add the Resend API key and the no-reply sender under Email & site.")
     if public and not mailer.general_configured():
-        out.append("General emails (Brevo) are not set up: daily job emails, coin reminders and announcements are "
+        out.append("General emails (Brevo) are not set up: daily job emails, spark reminders and announcements are "
                    "not sent. Add the Brevo API key and the general sender under Email & site.")
     if not public and has_platform_ai and s["billing_enabled"]:
         out.append("The site address under Email & site is not an https:// address: email links point to "
@@ -135,7 +157,7 @@ def setup_warnings(conn, mail: dict | None = None) -> list[str]:
         pricey = [label for key, label in (("scoring_model", "scoring"), ("writing_model", "resumes and letters"))
                   if s.get(key) != cheap]
         if pricey:
-            out.append(f"The AI model for {' and '.join(pricey)} is not Haiku 5.5. Coin prices assume Haiku; other "
+            out.append(f"The AI model for {' and '.join(pricey)} is not Haiku 5.5. Spark prices assume Haiku; other "
                        "models cost 20-40x more per call. Change it under AI settings.")
     for pid, name in (("google", "Google"), ("github", "GitHub"), ("linkedin", "LinkedIn")):
         if bool(keys.get(f"{pid}_client_id")) != bool(keys.get(f"{pid}_client_secret")):
@@ -144,8 +166,8 @@ def setup_warnings(conn, mail: dict | None = None) -> list[str]:
         if not has_platform_ai:
             out.append("Payments are on but there is no platform AI key: paying users would get no AI.")
         if not keys.get("razorpay_webhook_secret"):
-            out.append("Payments are on but the Razorpay webhook secret is not set (Coins & Payments): a user who "
-                       "closes the tab right after paying won't get their coins.")
+            out.append("Payments are on but the Razorpay webhook secret is not set (Sparks & Payments): a user who "
+                       "closes the tab right after paying won't get their sparks.")
         missing = [label for key, label in (("operator_name", "business name"), ("contact_email", "contact email"),
                                              ("operator_address", "address"), ("operator_phone", "phone"))
                    if not str(s.get(key) or "").strip()]
@@ -372,7 +394,7 @@ def get_settings(_: int = Depends(require_admin), conn=Depends(get_conn)):
 def put_settings(patch: dict, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
     if patch.get("billing_enabled") and not platform_settings.settings(conn)["billing_enabled"] \
             and not platform_settings.keys(conn).get("razorpay_webhook_secret"):
-        raise HTTPException(400, "Add the Razorpay webhook secret first (Coins & Payments -> Razorpay keys, and the "
+        raise HTTPException(400, "Add the Razorpay webhook secret first (Sparks & Payments -> Razorpay keys, and the "
                                  "same secret on the webhook in your Razorpay dashboard): without it, a user who "
                                  "closes the tab after paying gets nothing.")
     before = platform_settings.settings(conn)
@@ -837,17 +859,17 @@ def grant_coins(user_id: int, body: GrantCoins, admin_id: int = Depends(require_
     if not db.user_by_id(conn, user_id):
         raise HTTPException(404, "User not found")
     if body.coins == 0:
-        raise HTTPException(400, "Enter non-zero coins.")
+        raise HTTPException(400, "Enter a non-zero number of sparks.")
     note = body.note.strip()
     if body.coins > 0:
-        coins.grant(conn, user_id, body.coins, "admin", note=note or "Coins from ApplyAlter")
-        audit(conn, admin_id, "grant_coins", user_id, f"+{body.coins} coins {note}".strip()[:200])
+        coins.grant(conn, user_id, body.coins, "admin", note=note or coins.LABELS["admin"])
+        audit(conn, admin_id, "grant_coins", user_id, f"+{coins.unit(body.coins)} {note}".strip()[:200])
     else:
         try:
             coins.deduct(conn, user_id, -body.coins, note=note or "Adjusted by ApplyAlter")
         except coins.CoinError as e:
             raise HTTPException(400, str(e)) from e
-        audit(conn, admin_id, "deduct_coins", user_id, f"{body.coins} coins {note}".strip()[:200])
+        audit(conn, admin_id, "deduct_coins", user_id, f"{coins.unit(body.coins)} {note}".strip()[:200])
     return {"ok": True, "balance": coins.balance(conn, user_id)}
 
 
@@ -865,7 +887,7 @@ def bulk_users(body: BulkUsers, admin_id: int = Depends(require_admin), conn=Dep
     (admins for disable/delete, your own account, already-confirmed emails, ...) are skipped with a reason
     instead of failing the whole batch. Delete needs confirm="DELETE"."""
     if body.action == "grant_coins" and body.coins <= 0:
-        raise HTTPException(400, "Enter how many coins to give.")
+        raise HTTPException(400, "Enter how many sparks to give.")
     if body.action == "delete" and body.confirm.strip() != "DELETE":
         raise HTTPException(400, 'Type DELETE to confirm.')
 
@@ -893,8 +915,8 @@ def bulk_users(body: BulkUsers, admin_id: int = Depends(require_admin), conn=Dep
             continue
 
         if a == "grant_coins":
-            coins.grant(conn, uid, body.coins, "admin", note=note or "Coins from ApplyAlter")
-            audit(conn, admin_id, "grant_coins", uid, f"+{body.coins} coins {note}".strip()[:200])
+            coins.grant(conn, uid, body.coins, "admin", note=note or coins.LABELS["admin"])
+            audit(conn, admin_id, "grant_coins", uid, f"+{coins.unit(body.coins)} {note}".strip()[:200])
         elif a in ("disable", "enable"):
             off = a == "disable"
             fields: dict = {"disabled": int(off)}
@@ -965,7 +987,7 @@ def revenue(days: int = 30, month: str = "", _: int = Depends(require_admin), co
     for r in by_item:
         pack = packs.get(r["item"])
         r["kind"] = "coins"
-        r["name"] = f"{pack.name} ({pack.coins} coins)" if pack else str(r["item"])
+        r["name"] = f"{pack.name} ({coins.unit(pack.coins)})" if pack else str(r["item"])
     users_total = one("SELECT COUNT(*) FROM users WHERE role != 'admin'")
     paying_ever = one("SELECT COUNT(DISTINCT user_id) FROM payments WHERE status IN ('paid', 'partially_refunded')")
     renewing = one("SELECT COUNT(*) FROM (SELECT user_id FROM payments WHERE status IN ('paid', "
@@ -1087,8 +1109,9 @@ def _coin_config(conn) -> dict:
                    "default_coins": coins.DEFAULT_PACKS[p.code].coins} for p in cfg["packs"].values()],
         "signup_coins": cfg["signup_coins"], "signup_days": cfg["signup_days"],
         "purchase_days": cfg["purchase_days"],
+        **{k: cfg[k] for k in coins.DAILY_DEFAULTS},
         "defaults": {"signup_coins": coins.DEFAULT_SIGNUP_COINS, "signup_days": coins.DEFAULT_SIGNUP_DAYS,
-                     "purchase_days": coins.DEFAULT_PURCHASE_DAYS},
+                     "purchase_days": coins.DEFAULT_PURCHASE_DAYS, **coins.DAILY_DEFAULTS},
         "economics": coins.economics(conn, factor=claude_bill.factor(conn)),
     }
 

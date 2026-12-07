@@ -8,31 +8,32 @@ import { buttonClass } from "@/components/ui";
 import { duration } from "@/lib/coinValidity";
 import { loadLandingConfig } from "@/lib/landingConfig";
 import { buildRouteMetadata } from "@/lib/seo";
+import { sparks } from "@/lib/sparks";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/pricing", {
-    title: "Pricing · Pay-As-You-Use Coin Packs (No Subscription)",
+    title: "Pricing · Pay-As-You-Use Spark Packs (No Subscription)",
     description:
-      "Start free with welcome coins. Job discovery, application tracking, and profile-based form filling are free. Buy one-time UPI/card coin packs when you need more AI actions.",
+      "Start free with welcome sparks. Job discovery, application tracking, and profile-based form filling are free. Buy one-time UPI/card spark packs when you need more AI actions.",
   });
 }
 
 const PRICING_FAQS = [
   {
     q: "Is there any monthly subscription or auto-renewal?",
-    a: "No. Every coin pack is a one-time payment via Razorpay (UPI, cards, netbanking). Nothing renews automatically.",
+    a: "No. Every spark pack is a one-time payment via Razorpay (UPI, cards, netbanking). Nothing renews automatically.",
   },
   {
     q: "What is always free on ApplyAlter?",
-    a: "Daily job search, the application tracker, follow-up reminders, saved results, the Apply profile, and filling forms from your Apply profile or saved answers never cost coins.",
+    a: "Daily job search, the application tracker, follow-up reminders, saved results, the Apply profile, and filling forms from your Apply profile or saved answers never cost sparks.",
   },
   {
     q: "What happens if an AI generation fails?",
-    a: "If an AI action fails, the coins spent on that action are automatically returned to your balance.",
+    a: "If an AI action fails, the sparks spent on that action are automatically returned to your balance.",
   },
   {
     q: "Can I get a refund if I change my mind?",
-    a: "Yes. Unused packs are eligible for a full refund within the refund window stated on our Refunds & Cancellation page.",
+    a: "No. Spark packs are not refundable once bought, used or unused. Try the AI features first with your free welcome sparks. If a payment was taken but the sparks weren't added, or you were charged twice, we add the sparks or refund that payment.",
   },
 ];
 
@@ -56,9 +57,9 @@ export default async function PricingPage() {
               Start free. Pay only for the AI actions you use.
             </h1>
             <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">
-              Every verified new account gets <b>{billing.signup_coins} welcome coins</b>. Searching jobs, tracking
+              Every verified new account gets <b>{billing.signup_coins} welcome sparks</b>. Searching jobs, tracking
               applications, and filling forms from your profile are always free.
-              {billingEnabled ? " Buy a one-time coin pack via UPI, card, or netbanking when you need more." : ""}
+              {billingEnabled ? " Buy a one-time spark pack via UPI, card, or netbanking when you need more." : ""}
             </p>
           </div>
 
@@ -102,17 +103,17 @@ export default async function PricingPage() {
             <div className="card p-6 sm:p-7">
               <div className="flex items-center gap-2.5">
                 <Coins className="h-5 w-5" aria-hidden />
-                <h2 className="text-lg font-semibold">Coins per AI action</h2>
+                <h2 className="text-lg font-semibold">Sparks per AI action</h2>
               </div>
               <p className="mt-1.5 text-sm text-muted">
-                You only spend coins when you explicitly run an AI action. Failed AI calls are refunded automatically.
+                You only spend sparks when you explicitly run an AI action. Failed AI calls are refunded automatically.
               </p>
               <div className="mt-5 divide-y divide-border text-sm">
                 {rateEntries.map(([key, cost]) => (
                   <div key={key} className="flex items-center justify-between py-2.5">
                     <span className="text-foreground">{billing.labels[key] ?? key}</span>
                     <span className="font-mono text-xs font-semibold">
-                      {cost} {cost === 1 ? "coin" : "coins"}
+                      {sparks(cost)}
                     </span>
                   </div>
                 ))}
@@ -129,13 +130,12 @@ export default async function PricingPage() {
                   <li>
                     <b className="text-foreground">Validity:</b>{" "}
                     {paidDays > 0
-                      ? `Purchased coins are valid for ${duration(paidDays)} from purchase.`
-                      : "Purchased coins do not expire."}
+                      ? `Purchased sparks are valid for ${duration(paidDays)} from purchase.`
+                      : "Purchased sparks do not expire."}
                   </li>
                   <li>
-                    <b className="text-foreground">Refund window:</b> Full refund within{" "}
-                    <b>{billing.refund_hours} hours</b> if less than <b>{billing.refund_max_use_pct}%</b> of the pack
-                    has been used.
+                    <b className="text-foreground">No refunds:</b> spark packs are final once bought. Only a payment
+                    that went wrong (money taken but no sparks, or charged twice) is refunded.
                   </li>
                   <li>
                     <b className="text-foreground">Payment methods:</b> UPI, debit/credit cards, and netbanking via

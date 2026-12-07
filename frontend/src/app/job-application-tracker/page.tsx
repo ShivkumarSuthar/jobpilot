@@ -54,7 +54,7 @@ export default function JobApplicationTrackerPage() {
         },
       ]}
       exampleTitle="Built-in tracking & funnel metrics"
-      exampleSubtitle="Always free—no coins required for tracking or follow-ups"
+      exampleSubtitle="Always free—no sparks required for tracking or follow-ups"
       examplePoints={[
         "Filter applications by stage: Saved, Applied, Interview, Offer, or Rejected.",
         "Stores which tailored resume or cover letter went into each application.",
@@ -65,7 +65,7 @@ export default function JobApplicationTrackerPage() {
       ]}
       faqs={[
         {
-          q: "Does the job application tracker cost coins?",
+          q: "Does the job application tracker cost sparks?",
           a: "No. Searching jobs, tracking application stages, follow-up reminders, and viewing your reply-rate funnel are completely free.",
         },
         {
@@ -84,7 +84,7 @@ export default function JobApplicationTrackerPage() {
       relatedLinks={[
         { label: "Chrome Extension", href: "/chrome-extension", note: "Auto-log jobs & form submissions" },
         { label: "AI Resume Tailoring", href: "/ai-resume-tailoring", note: "Save tailored PDFs per application" },
-        { label: "Pricing", href: "/pricing", note: "Free tracker + optional AI coin packs" },
+        { label: "Pricing", href: "/pricing", note: "Free tracker + optional AI spark packs" },
       ]}
     />
   );

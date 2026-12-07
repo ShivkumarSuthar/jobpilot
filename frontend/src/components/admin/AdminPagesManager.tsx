@@ -250,9 +250,16 @@ export function AdminPagesManager() {
       : slug === "/" ? `${base}/` : `${base}${slug}`;
     const ogTitle = draft.og_title.trim() || title;
     const ogDescription = draft.og_description.trim() || description;
-    const ogImgRaw = draft.og_image.trim() || globalSeo?.default_og_image || "/opengraph-image";
+    // Same rule as the backend (cms_seo.resolve_effective_seo): own image, else the brand image on the home page,
+    // else a card generated from this page's title by the /og-image route.
+    const ownImage = draft.og_image.trim();
+    const ogAuto = !ownImage && slug !== "/";
+    const ogImgRaw = ownImage || (ogAuto ? `/og-image?page=${encodeURIComponent(slug)}` : globalSeo?.default_og_image || "/opengraph-image");
     const ogImage = ogImgRaw.startsWith("/") ? `${base}${ogImgRaw}` : ogImgRaw;
-    const ogImageAlt = draft.og_image_alt.trim() || globalSeo?.default_og_image_alt || title;
+    // Shown in the admin itself, so a site-relative path works on any host (dev included).
+    const ogImageSrc = ogImgRaw;
+    const ogImageAlt =
+      draft.og_image_alt.trim() || (ogAuto ? `${brand}: ${draft.title || title}` : globalSeo?.default_og_image_alt || title);
     let host = base;
     try {
       host = new URL(canonical).host;
@@ -267,6 +274,8 @@ export function AdminPagesManager() {
       ogTitle,
       ogDescription,
       ogImage,
+      ogImageSrc,
+      ogAuto,
       ogImageAlt,
       fallbacks: {
         title: !draft.seo_title.trim(),
@@ -690,7 +699,7 @@ export function AdminPagesManager() {
                     <input
                       className={INPUT}
                       value={draft.og_image}
-                      placeholder={globalSeo?.default_og_image || "/opengraph-image"}
+                      placeholder={draft.slug && draft.slug !== "/" ? "Blank = auto-generated card with the page title" : globalSeo?.default_og_image || "/opengraph-image"}
                       onChange={(e) => setDraft({ ...draft, og_image: e.target.value })}
                     />
                   </label>
@@ -748,17 +757,20 @@ export function AdminPagesManager() {
               <Card>
                 <SectionTitle icon={<Share2 className="h-4 w-4" />}>Social Sharing Preview (Open Graph)</SectionTitle>
                 <div className="overflow-hidden rounded-xl border border-border bg-surface-2/40">
-                  <div className="flex h-36 items-center justify-center border-b border-border bg-surface-2 text-xs text-muted">
-                    {previewMeta.ogImage ? (
-                      <div className="px-4 text-center">
-                        <p className="font-medium text-foreground">OG Image</p>
-                        <p className="mt-1 truncate text-[11px]">{previewMeta.ogImage}</p>
-                        <p className="mt-0.5 text-[11px] text-muted">Alt: {previewMeta.ogImageAlt}</p>
-                      </div>
-                    ) : (
-                      <span>Default site social image</span>
-                    )}
+                  <div className="relative aspect-[1200/630] border-b border-border bg-surface-2 text-xs text-muted">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={previewMeta.ogImageSrc}
+                      alt={previewMeta.ogImageAlt}
+                      className="h-full w-full object-cover"
+                      loading="lazy"
+                    />
                   </div>
+                  <p className="border-b border-border px-3.5 py-2 text-[11px] text-muted">
+                    {previewMeta.ogAuto
+                      ? "Auto-generated from the saved page title. Save and publish to see changes; add an image URL above to override."
+                      : `Image: ${previewMeta.ogImage}`}
+                  </p>
                   <div className="p-3.5">
                     <p className="text-[11px] font-medium text-muted uppercase">{previewMeta.host}</p>
                     <p className="mt-1 line-clamp-2 text-sm font-semibold">{previewMeta.ogTitle}</p>

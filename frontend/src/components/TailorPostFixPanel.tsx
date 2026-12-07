@@ -79,7 +79,7 @@ export function TailorPostFixPanel({
           </span>
         </div>
         <span className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-medium text-muted ring-1 ring-border">
-          {refinementsLeft > 0 ? `${refinementsLeft} free update${refinementsLeft > 1 ? "s" : ""} left` : "1 coin per update"}
+          {refinementsLeft > 0 ? `${refinementsLeft} free update${refinementsLeft > 1 ? "s" : ""} left` : "1 spark per update"}
         </span>
       </div>
 

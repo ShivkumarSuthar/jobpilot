@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 
 from . import requirements as jd_reqs
 from . import versions
-from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, runs, scheduler, security, seo_routes, trust
+from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, routes_tools, runs, scheduler, security, seo_routes, trust
 from .account import AccountError
 from .config import ConfigError, search_ready
 from .deps import COOKIE, admin_cost_fields, current_user, get_conn
@@ -101,6 +101,7 @@ app.include_router(routes_mail.router)
 app.include_router(routes_profile.router)
 app.include_router(routes_talent.router)
 app.include_router(seo_routes.router)
+app.include_router(routes_tools.router)
 
 
 def _request_info(request: Request) -> dict:
@@ -550,6 +551,34 @@ def me(uid: int = Depends(current_user), conn=Depends(get_conn)):
     return _me(conn, uid)
 
 
+# Which AI assistant a new account came from (the browser remembers the first AI visit; lib/analytics.ts).
+AI_SOURCES = {"chatgpt", "perplexity", "claude", "gemini", "copilot", "deepseek", "grok", "meta_ai", "you", "phind", "andi"}
+AI_TOUCH_MAX_AGE = timedelta(days=2)   # only a new account: an old user arriving from ChatGPT is not an AI sign-up
+
+
+class AiTouchBody(BaseModel):
+    source: str = Field(max_length=30)
+    landing: str = Field(default="", max_length=300)
+
+
+@app.post("/api/auth/ai-touch")
+def ai_touch(body: AiTouchBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    source = body.source.strip().lower()
+    if source not in AI_SOURCES:
+        raise HTTPException(400, "Unknown source.")
+    landing = body.landing.split("?", 1)[0].split("#", 1)[0].strip()[:200]
+    if not landing.startswith("/") or landing.startswith("//"):
+        landing = ""
+    u = conn.execute("SELECT created_at, ai_source FROM users WHERE id = ?", (uid,)).fetchone()
+    created = datetime.fromisoformat(u["created_at"]) if u and u["created_at"] else None
+    if not u or u["ai_source"] or not created or datetime.now() - created.replace(tzinfo=None) > AI_TOUCH_MAX_AGE:
+        return {"saved": False}
+    conn.execute("UPDATE users SET ai_source = ?, ai_landing = ? WHERE id = ? AND ai_source IS NULL",
+                 (source, landing or None, uid))
+    conn.commit()
+    return {"saved": True}
+
+
 class ForgotBody(BaseModel):
     email: str = Field(max_length=254)
 
@@ -646,7 +675,7 @@ def _emails_on(conn, uid: int) -> bool:
         return True
 
 
-CONTACT_TOPICS = {"account": "Account or login", "coins": "Coins and payments", "refund": "Refund",
+CONTACT_TOPICS = {"account": "Account or login", "coins": "Sparks and payments", "refund": "Refund",
                   "extension": "Chrome extension", "privacy": "Privacy or my data",
                   "careers": "Careers / role application", "other": "Something else"}
 # A contact message costs a Brevo email and lands in the support inbox: 3 per visitor per hour, 100 a day in all.
@@ -1249,6 +1278,19 @@ def _packs(conn) -> list[dict]:
             for k in coins.config(conn)["packs"].values()]
 
 
+@app.post("/api/coins/daily")
+def claim_daily_coins(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Today's free coins: Monday to Friday (India time), once a day, plus the streak bonus (coins.claim_daily).
+    Needs a confirmed email like any other AI use (current_user's gate)."""
+    ctx = account.context(conn, uid)
+    if ctx.coin_free:
+        raise HTTPException(400, "Your account doesn't use sparks.")
+    try:
+        return coins.claim_daily(conn, uid)
+    except coins.DailyError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 @app.get("/api/billing")
 def billing_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
     """The user's coins (balance, what expires when, history), the packs on sale and the price of each action."""
@@ -1349,7 +1391,8 @@ def resume_market_score(uid: int = Depends(current_user), conn=Depends(get_conn)
 
 
 PUBLIC_SCORES: dict[str, list[float]] = {}
-PUBLIC_SCORES_PER_HOUR = 5
+PUBLIC_SCORES_PER_HOUR = 5        # visitors without an account, per IP
+USER_PUBLIC_SCORES_PER_HOUR = 30  # logged-in users on the public page
 
 
 @app.post("/api/public/resume-score")
@@ -1357,13 +1400,17 @@ def public_resume_score(request: Request, role: str = Form(..., min_length=2, ma
                         years: float = Form(..., ge=0, le=50), city: str = Form(default="", max_length=60),
                         file: UploadFile | None = File(default=None), text: str = Form(default="", max_length=60000),
                         conn=Depends(get_conn)):
-    """Free score without an account (the landing page). Nothing is saved: the resume is read, scored and dropped.
-    Rate-limited per visitor. Shows the score and the top fixes; the full plan needs an account."""
-    ip = _client(request)
+    """Free score on the public /resume-score page. Nothing is saved: the resume is read, scored and dropped.
+    Without an account: the score and the market size only (a teaser, plus the resume text so the page can run
+    the full check by itself after sign-up). Logged in: the full result with every fix."""
+    uid, step = routes_tools.viewer(request, conn)
+    who = f"u{uid}" if uid else _client(request)
+    cap = USER_PUBLIC_SCORES_PER_HOUR if uid else PUBLIC_SCORES_PER_HOUR
     now = time.time()
-    recent = [t for t in PUBLIC_SCORES.get(ip, []) if now - t < 3600]
-    if len(recent) >= PUBLIC_SCORES_PER_HOUR:
-        raise HTTPException(429, "You've checked a few resumes already. Try again in an hour, or sign up for unlimited checks.")
+    recent = [t for t in PUBLIC_SCORES.get(who, []) if now - t < 3600]
+    if len(recent) >= cap:
+        raise HTTPException(429, "You've checked a few resumes already. Try again in an hour."
+                                 if uid else "You've checked a few resumes already. Try again in an hour, or sign up.")
     if file is not None:
         data = file.file.read(5_000_001)
         if len(data) > 5_000_000:
@@ -1376,16 +1423,20 @@ def public_resume_score(request: Request, role: str = Form(..., min_length=2, ma
         resume = text
     if len(resume.strip()) < 200:
         raise HTTPException(400, "Upload your resume (PDF, TXT or MD) or paste its full text.")
-    PUBLIC_SCORES[ip] = recent + [now]
+    PUBLIC_SCORES[who] = recent + [now]
     from .config import default_config
     cfg = default_config()
     cfg["search"]["keywords"] = [role]
     cfg["search"]["locations"] = [city] if city.strip() else []
     cfg["search"]["remote_ok"] = True
     r = market.evaluate(conn, resume, cfg, years=years, role_text=role)
+    if not uid:
+        return routes_tools.locked({"total": r["total"], "band": r["band"], "years": r["years"], "role": role,
+                                    "market": {"n": r["market"]["n"], "enough": r["market"]["enough"]},
+                                    "fixes": len(r["actions"])}, step, resume_text=resume[:routes_tools.MAX_TEXT])
     return {"total": r["total"], "parts": r["parts"], "weights": r["weights"], "band": r["band"], "years": r["years"],
             "role": role, "market": {**r["market"], "demand": r["market"]["demand"][:10]}, "fit": r["fit"],
-            "actions": r["actions"][:3], "more_actions": max(0, len(r["actions"]) - 3)}
+            "actions": r["actions"], "more_actions": 0, "locked": False}
 
 
 @app.get("/api/followups")
@@ -1793,7 +1844,7 @@ def analyze_job_resume(job_id: int, body: AnalyzeTailorBody | None = Body(defaul
             "audit": existing["audit"],
             "cached": True,
             "cost_usd": 0.0,
-            "cost_summary": "Saved fit check (0 extra coins)",
+            "cost_summary": "Saved fit check (0 extra sparks)",
         }
 
     try:
@@ -1970,7 +2021,7 @@ def reuse_resume(job_id: int, body: ReuseResumeBody, uid: int = Depends(current_
         raise HTTPException(400, pipeline.NO_RESUME_MSG)
     master_text = _best_master_resume_text(conn, uid, ctx.resume)
 
-    cost = {"cost_usd": 0.0, "cost_summary": "Reused your earlier resume (0 coins)"}
+    cost = {"cost_usd": 0.0, "cost_summary": "Reused your earlier resume (0 sparks)"}
     if body.adapt:
         try:
             ai = make_ai(ctx)

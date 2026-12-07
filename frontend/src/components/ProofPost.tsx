@@ -106,7 +106,7 @@ export function ProofPostCard() {
             <Button variant="primary" loading={busy} onClick={write}>
               {!busy && <Sparkles className="h-4 w-4" />} {out ? "Write it again" : "Write proof post"}
             </Button>
-            <span className="text-xs text-muted">Uses AI (coins). Lines your resume doesn&apos;t back up are removed.</span>
+            <span className="text-xs text-muted">Uses AI (sparks). Lines your resume doesn&apos;t back up are removed.</span>
           </div>
           <ErrorBox message={error} onDismiss={() => setError(null)} />
           {out && (

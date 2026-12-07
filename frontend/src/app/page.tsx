@@ -7,6 +7,7 @@ import { JsonLd } from "@/components/JsonLd";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { loadLandingConfig } from "@/lib/landingConfig";
+import { sparks } from "@/lib/sparks";
 import { buildRouteMetadata, buildSoftwareApplicationJsonLd, fetchPublicBlogPage, fetchPublicBootstrap } from "@/lib/seo";
 import { CHROME_STORE_URL } from "@/lib/site";
 
@@ -68,7 +69,7 @@ const EXTENSION_FIELDS = [
 const FAQ: { q: string; a: ReactNode }[] = [
   {
     q: "Is it really free?",
-    a: "Matches, the tracker and follow-ups are always free. New accounts get 50 coins for AI work. After that, one UPI payment for a pack. Nothing renews.",
+    a: "Matches, the tracker and follow-ups are always free. New accounts get 50 sparks for AI work. After that, one UPI payment for a pack. Nothing renews.",
   },
   {
     q: "Does it cover Naukri and LinkedIn?",
@@ -96,7 +97,7 @@ const FAQ: { q: string; a: ReactNode }[] = [
   },
   {
     q: "Do you guess recruiter email addresses?",
-    a: "No. A recruiter's email is shown only when it is verified at that company, and coins are charged only when one is found. You send it from your own Gmail.",
+    a: "No. A recruiter's email is shown only when it is verified at that company, and sparks are charged only when one is found. You send it from your own Gmail.",
   },
   {
     q: "Can it help recruiters find me on Naukri and LinkedIn?",
@@ -140,7 +141,7 @@ export default async function WelcomePage() {
     },
     ...billing.packs.map((p) => ({
       name: p.name,
-      tag: packTags[p.code] || "Coin pack",
+      tag: packTags[p.code] || "Spark pack",
       price: `₹${p.price_inr.toLocaleString("en-IN")}`,
       coins: p.coins.toLocaleString("en-IN"),
       apps: String(Math.max(1, Math.floor(p.coins / perApp))),
@@ -632,7 +633,7 @@ export default async function WelcomePage() {
                 Pay for the applications you send. Nothing else.
               </h2>
               <p className="max-w-[420px] text-[16px] leading-[1.55] text-[var(--foreground)]/80">
-                Searching, tracking and follow-up reminders are always free. AI work costs coins. One UPI payment,
+                Searching, tracking and follow-up reminders are always free. AI work costs sparks. One UPI payment,
                 nothing renews.
               </p>
             </div>
@@ -649,7 +650,7 @@ export default async function WelcomePage() {
                     <span className="text-[26px] leading-none font-bold tracking-[-0.03em] whitespace-nowrap tabular-nums">{p.price}</span>
                   </div>
                   <p className="mt-2.5 text-[14px] text-[var(--foreground)]/80 tabular-nums">
-                    {p.coins} coins · about {p.apps} full applications
+                    {p.coins} sparks · about {p.apps} full applications
                   </p>
                   <Link
                     href="/signup"
@@ -676,7 +677,7 @@ export default async function WelcomePage() {
                       Price
                     </th>
                     <th scope="col" className="px-4 py-5 text-right font-semibold">
-                      Coins
+                      Sparks
                     </th>
                     <th scope="col" className="px-4 py-5 text-right font-semibold">
                       Full applications
@@ -718,9 +719,8 @@ export default async function WelcomePage() {
             </div>
 
             <p className="mt-3.5 text-[14px] text-[var(--foreground)]/80">
-              A full application is {perApp} coins: match score {r.score ?? 1}, tailored resume {r.resume ?? 3}, cover
-              letter {r.cover_letter ?? 2}, recruiter email {r.email ?? 1}. Unused coins refundable within{" "}
-              {billing.refund_hours ?? 24} hours.
+              A full application is {sparks(perApp)}: match score {r.score ?? 1}, tailored resume {r.resume ?? 3}, cover
+              letter {r.cover_letter ?? 2}, recruiter email {r.email ?? 1}. Spark packs are one-time payments and are not refundable.
             </p>
           </div>
         </section>

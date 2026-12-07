@@ -340,6 +340,24 @@ export interface CoinSummary {
   expiring_at: string | null;
   rates: Record<CoinKind, number>;
   labels: Record<CoinKind, string>;
+  /** Daily coins (Monday to Friday, India time); null for accounts that don't use coins. Optional until deployed. */
+  daily?: DailyCoins | null;
+}
+
+export interface DailyCoins {
+  enabled: boolean;
+  weekend: boolean;
+  claimed_today: boolean;
+  available: boolean;
+  coins: number;
+  days_valid: number;
+  streak: number;
+  streak_days: number;
+  /** Weekdays done in the current streak, e.g. 3 of 5. */
+  streak_progress: number;
+  bonus: number;
+  /** YYYY-MM-DD: today when it can still be claimed, else the next weekday. */
+  next_claim: string;
 }
 
 export interface CoinPack {
@@ -620,6 +638,14 @@ export interface AdminUser {
   last_seen_at: string | null;
 }
 
+export interface AiSignupStats {
+  days: number;
+  total: number;
+  all_signups: number;
+  by_source: { source: string; n: number }[];
+  by_landing: { path: string; n: number }[];
+}
+
 export interface AdminOverview {
   users: number;
   disabled_users: number;
@@ -636,6 +662,8 @@ export interface AdminOverview {
   platform_cost_month: number;
   usd_to_inr: number;
   pooled_jobs: number;
+  /** Optional until the backend with these counts is deployed. */
+  ai_signups?: AiSignupStats;
   unverified_users: number;
   /** Account emails (confirm, reset) can be sent: Resend. */
   email_configured: boolean;
@@ -763,7 +791,21 @@ export interface CoinConfig {
   /** Validity in days; 0 = never expire. */
   signup_days: number;
   purchase_days: number;
-  defaults: { signup_coins: number; signup_days: number; purchase_days: number };
+  daily_enabled: number;
+  daily_coins: number;
+  daily_days: number;
+  streak_days: number;
+  streak_bonus: number;
+  defaults: {
+    signup_coins: number;
+    signup_days: number;
+    purchase_days: number;
+    daily_enabled: number;
+    daily_coins: number;
+    daily_days: number;
+    streak_days: number;
+    streak_bonus: number;
+  };
   economics: {
     days: number;
     /** Claude's real bill / our own figure; costs are already scaled by it when set */
@@ -1365,6 +1407,14 @@ export interface SeoGlobalConfig {
   robots_custom_rules: string;
   org_logo_url: string;
   org_social_urls: string[];
+  org_alternate_names: string[];
+  org_founding_date: string;
+  org_founder_name: string;
+  org_area_served: string;
+  org_languages: string[];
+  authors: CmsAuthor[];
+  /** Organization + WebSite JSON-LD exactly as served (admin responses only). */
+  organization_graph?: Record<string, unknown>[];
   google_verification: string;
   bing_verification: string;
   indexnow_key?: string;
@@ -1525,6 +1575,19 @@ export interface CmsPostSeoCheck {
   }>;
 }
 
+/** A blog author (Admin → SEO → Global). The first one is the default byline. */
+export interface CmsAuthor {
+  slug: string;
+  name: string;
+  job_title: string;
+  bio: string;
+  photo_url: string;
+  same_as: string[];
+  knows_about: string[];
+  /** Absolute profile URL (/authors/<slug>); present on public responses. */
+  url?: string;
+}
+
 export interface CmsPost {
   id: number;
   slug: string;
@@ -1537,6 +1600,8 @@ export interface CmsPost {
   cover_image: string;
   cover_image_alt: string;
   author_name: string;
+  /** The configured author behind the byline, when one matches (links to /authors/<slug>). */
+  author?: CmsAuthor | null;
   reading_time_min: number;
   featured: boolean;
   status: "draft" | "published";
@@ -1555,6 +1620,8 @@ export interface CmsPost {
   created_at: string;
   updated_at: string;
   published_at: string | null;
+  /** Last real change to title/body/excerpt/FAQ after publishing (null if never edited since). */
+  content_updated_at?: string | null;
   effective_seo: EffectiveSeo & { public_path: string };
   structured_data: Record<string, unknown>[];
   seo_check: CmsPostSeoCheck;
@@ -1676,3 +1743,125 @@ export interface PortalUsage {
   results_good?: number;
   results_cards?: number;
 }
+
+/* ------------------------------------------------------------------ Public job-market pages (/jobs-in/...) */
+export interface JobMarketRef {
+  slug: string;
+  name: string;
+}
+
+export interface JobMarketSummary {
+  city: JobMarketRef;
+  role: JobMarketRef;
+  openings: number;
+  companies: number;
+  /** Enough openings and companies to be worth a search engine's time (else noindex, out of the sitemap). */
+  indexable: boolean;
+}
+
+export interface JobMarketPage extends JobMarketSummary {
+  levels: { fresher: number; mid: number; senior: number; unknown: number };
+  skills: { skill: string; pct: number; category: string }[];
+  skills_sample: number;
+  top_companies: { name: string; openings: number }[];
+  latest: { title: string; company: string; location: string; url: string; first_seen: string | null; level: string }[];
+  updated_at: string;
+  window_days: number;
+  same_role_other_cities: JobMarketSummary[];
+  same_city_other_roles: JobMarketSummary[];
+}
+
+export interface JobMarketCity {
+  city: JobMarketRef;
+  roles: JobMarketSummary[];
+  indexable: boolean;
+  updated_at: string;
+  other_cities: JobMarketRef[];
+}
+
+export interface JobMarketIndex {
+  cities: (JobMarketRef & { roles: JobMarketSummary[]; indexable: boolean })[];
+  updated_at: string;
+  rules: { window_days: number; index_min_jobs: number; index_min_companies: number };
+}
+
+/* ------------------------------------------------------------------ Free tool pages (agent/routes_tools.py) */
+/** A visitor without an account gets the headline numbers; `next_step` says what unlocks the rest. */
+export interface ToolLock {
+  locked: true;
+  next_step: "signup" | "verify_email" | string;
+  /** The resume text the server read (the visitor's own input), kept in the browser for after sign-up. */
+  resume_text?: string;
+}
+
+export type KeywordSkill = { skill: string; mentions: number; category: string };
+export type KeywordCheck =
+  | (ToolLock & { match_pct: number; matched_count: number; missing_count: number; jd_years: [number, number] | null })
+  | {
+      locked: false;
+      match_pct: number;
+      matched: KeywordSkill[];
+      missing: KeywordSkill[];
+      jd_years: [number, number] | null;
+      resume_years: number | null;
+      extra_skills: string[];
+    };
+
+export type ScamLevel = "high" | "medium" | "low";
+export type FakeJobCheck =
+  | (ToolLock & { level: ScamLevel; verdict: string; counts: { scam: number; ghost: number; caution: number } })
+  | {
+      locked: false;
+      level: ScamLevel;
+      verdict: string;
+      counts: { scam: number; ghost: number; caution: number };
+      flags: { scam: string[]; ghost: string[]; caution: string[] };
+    };
+
+export type AtsCheck =
+  | (ToolLock & { score: number; passed: number; total: number })
+  | {
+      locked: false;
+      score: number;
+      passed: number;
+      total: number;
+      items: { id: string; ok: boolean; text: string; fix: string }[];
+      examples: { weak: string[]; no_numbers: string[] };
+    };
+
+export type ProfilePlatform = "linkedin" | "naukri";
+type ProfileRoleRef = { slug: string; name: string };
+export type ProfileCheck =
+  | (ToolLock & {
+      platform: ProfilePlatform;
+      score: number;
+      passed: number;
+      total: number;
+      role: { role: ProfileRoleRef; have: number; missing: number; sample: number } | null;
+    })
+  | {
+      locked: false;
+      platform: ProfilePlatform;
+      score: number;
+      passed: number;
+      total: number;
+      items: { id: string; ok: boolean; text: string; fix: string }[];
+      role: {
+        role: ProfileRoleRef;
+        have: number;
+        missing: number;
+        sample: number;
+        window_days: number;
+        skills: { skill: string; pct: number; category: string; have: boolean }[];
+      } | null;
+    };
+
+/** The public /resume-score teaser for visitors without an account. */
+export type PublicScoreLocked = ToolLock & {
+  total: number;
+  band: "fresher" | "mid" | "senior";
+  years: number | null;
+  role: string;
+  market: { n: number; enough: boolean };
+  fixes: number;
+};

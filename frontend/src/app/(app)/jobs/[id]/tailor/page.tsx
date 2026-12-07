@@ -221,7 +221,7 @@ export default function TailorPage({ params }: { params: Promise<{ id: string }>
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="primary" loading={checking} onClick={() => check(false)}>
-              Read the job · 1 coin
+              Read the job · 1 spark
             </Button>
             <Button variant="secondary" onClick={() => tailor(false)}>
               Skip, tailor with what’s there
@@ -274,7 +274,7 @@ export default function TailorPage({ params }: { params: Promise<{ id: string }>
             </div>
             <div className="mt-4 hidden gap-2 sm:grid sm:grid-cols-2 xl:grid-cols-1">
               <Button variant="primary" className="w-full" onClick={() => tailor(true)}>
-                Tailor my resume · 3 coins
+                Tailor my resume · 3 sparks
               </Button>
               <button
                 type="button"
@@ -291,7 +291,7 @@ export default function TailorPage({ params }: { params: Promise<{ id: string }>
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-[var(--panel)] px-4 py-3 text-[14px]">
                 <span>The job post or your resume changed since we read it.</span>
                 <Button size="sm" variant="secondary" loading={checking} onClick={() => check(true)}>
-                  Read again · 1 coin
+                  Read again · 1 spark
                 </Button>
               </div>
             )}
@@ -377,7 +377,7 @@ export default function TailorPage({ params }: { params: Promise<{ id: string }>
             <span>can reach {match.max}</span>
           </div>
           <Button variant="primary" className="w-full" onClick={() => tailor(true)}>
-            Tailor my resume · 3 coins
+            Tailor my resume · 3 sparks
           </Button>
           <button type="button" onClick={() => tailor(false)} className="mt-1 w-full py-1.5 text-[14px] font-semibold text-[var(--foreground)]">
             Skip, tailor with what’s there
@@ -407,7 +407,7 @@ function ReuseCard({ jobId, job }: { jobId: number; job: Job }) {
     setBusy(true);
     try {
       await api.reuseResume(jobId, best!.job_id, false);
-      toast(`Resume from ${best!.title} added to this job. 0 coins.`);
+      toast(`Resume from ${best!.title} added to this job. 0 sparks.`);
       router.push(`/jobs/${jobId}?tab=resume`);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not reuse that resume", "error");

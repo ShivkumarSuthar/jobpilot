@@ -1,6 +1,15 @@
 import type { Metadata } from "next";
 import { SITE, SITE_URL } from "@/lib/site";
-import type { CmsNavItem, CmsPage, CmsPost, EffectiveSeo } from "@/lib/types";
+import type {
+  CmsAuthor,
+  CmsNavItem,
+  CmsPage,
+  CmsPost,
+  EffectiveSeo,
+  JobMarketCity,
+  JobMarketIndex,
+  JobMarketPage,
+} from "@/lib/types";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
 
@@ -182,7 +191,7 @@ export function buildSoftwareApplicationJsonLd(opts?: {
       "@type": "Offer",
       price: "0",
       priceCurrency: "INR",
-      description: "Free to start with welcome coins; optional one-time UPI/card coin packs from Rs 99.",
+      description: "Free to start with welcome sparks; optional one-time UPI/card spark packs from Rs 99.",
     },
   };
 }
@@ -251,4 +260,40 @@ export async function fetchPublicBlogPost(
   slug: string,
 ): Promise<{ post: CmsPost; related: CmsPost[]; global: PublicBootstrap["global"] } | null> {
   return fetchPublicBlogJson(`${BACKEND_URL}/api/public/blog/posts/${encodeURIComponent(slug)}`);
+}
+
+export async function fetchPublicAuthor(slug: string): Promise<{
+  author: CmsAuthor & { url: string };
+  posts: CmsPost[];
+  structured_data: Record<string, unknown>[];
+  global: PublicBootstrap["global"];
+} | null> {
+  return fetchPublicBlogJson(`${BACKEND_URL}/api/public/authors/${encodeURIComponent(slug)}`);
+}
+
+/* Job-market pages: /jobs-in, /jobs-in/<city>, /jobs-in/<city>/<role>. Slugs are checked before they reach the API. */
+const MARKET_SLUG = /^[a-z0-9-]{2,40}$/;
+
+export async function fetchJobMarketIndex(): Promise<JobMarketIndex | null> {
+  return fetchPublicBlogJson(`${BACKEND_URL}/api/public/job-market`);
+}
+
+export async function fetchJobMarketCity(city: string): Promise<JobMarketCity | null> {
+  if (!MARKET_SLUG.test(city)) return null;
+  return fetchPublicBlogJson(`${BACKEND_URL}/api/public/job-market/${city}`);
+}
+
+export async function fetchJobMarketPage(city: string, role: string): Promise<JobMarketPage | null> {
+  if (!MARKET_SLUG.test(city) || !MARKET_SLUG.test(role)) return null;
+  return fetchPublicBlogJson(`${BACKEND_URL}/api/public/job-market/${city}/${role}`);
+}
+
+export async function fetchJobMarketSitemap(): Promise<PublicBootstrap["sitemap"]> {
+  const data = await fetchPublicBlogJson<{ entries: PublicBootstrap["sitemap"] }>(`${BACKEND_URL}/api/public/job-market/sitemap`);
+  return data?.entries ?? [];
+}
+
+/** "React Developer jobs in Bangalore" / "Remote React Developer jobs" / "React Developer jobs in India". */
+export function jobMarketTitle(role: string, city: { slug: string; name: string }): string {
+  return city.slug === "remote" ? `Remote ${role} jobs` : `${role} jobs in ${city.name}`;
 }

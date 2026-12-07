@@ -11,6 +11,7 @@ import { downloadCsv } from "@/lib/csv";
 import type { AdminUser, AdminUserDetail, AdminUsersPage } from "@/lib/types";
 import { InfiniteSentinel } from "@/components/InfiniteSentinel";
 import { Select } from "@/components/Select";
+import { sparks } from "@/lib/sparks";
 import { BulkPill, SortTh } from "@/components/admin/TableKit";
 
 const USD_TO_INR = 94; // keep in step with backend agent/llm.py
@@ -18,9 +19,9 @@ export const money = (usd: number) => `$${usd.toFixed(2)} (≈₹${Math.round(us
 
 const FILTERS = [
   { id: "", label: "All" },
-  { id: "paid", label: "Bought coins" },
+  { id: "paid", label: "Bought sparks" },
   { id: "free", label: "Never paid" },
-  { id: "no_coins", label: "No coins left" },
+  { id: "no_coins", label: "No sparks left" },
   { id: "unverified", label: "Unverified" },
   { id: "disabled", label: "Disabled" },
   { id: "admin", label: "Admins" },
@@ -30,8 +31,8 @@ const SORTS = [
   { id: "joined_asc", label: "Oldest first" },
   { id: "name_asc", label: "Name A–Z" },
   { id: "name", label: "Name Z–A" },
-  { id: "coins", label: "Most coins" },
-  { id: "coins_asc", label: "Fewest coins" },
+  { id: "coins", label: "Most sparks" },
+  { id: "coins_asc", label: "Fewest sparks" },
   { id: "cost", label: "Highest AI cost" },
   { id: "cost_asc", label: "Lowest AI cost" },
   { id: "paid", label: "Most paid" },
@@ -117,7 +118,7 @@ export function UsersTable() {
     const n = picked().length;
     const res = await swalGrantCoins(`${n} ${n === 1 ? "user" : "users"}`, null, "add");
     if (!res || res.coins <= 0) return;
-    runBulk("coins", `+${res.coins} coins added`, "grant_coins", picked(), { coins: res.coins, note: res.note });
+    runBulk("coins", `+${sparks(res.coins)} added`, "grant_coins", picked(), { coins: res.coins, note: res.note });
   }
 
   async function bulkDisable(disabled: boolean) {
@@ -217,7 +218,7 @@ export function UsersTable() {
               onClick={() =>
                 downloadCsv(
                   "applyalter-users.csv",
-                  ["Name", "Email", "Role", "Verified", "Disabled", "Coins", "AI Cost Month ($)", "Paid Total (INR)", "Joined"],
+                  ["Name", "Email", "Role", "Verified", "Disabled", "Sparks", "AI Cost Month ($)", "Paid Total (INR)", "Joined"],
                   data.users.map((u) => [
                     u.name,
                     u.email,
@@ -245,7 +246,7 @@ export function UsersTable() {
         busy={bulkBusy}
         onClear={() => setSelected(new Set())}
         actions={[
-          { key: "coins", label: "Add coins", busyLabel: "Adding...", icon: Coins, onClick: bulkCoins },
+          { key: "coins", label: "Add sparks", busyLabel: "Adding...", icon: Coins, onClick: bulkCoins },
           { key: "disable", label: "Disable", busyLabel: "Disabling...", icon: Ban, onClick: () => bulkDisable(true), hidden: active.length === 0 },
           { key: "enable", label: "Enable", busyLabel: "Enabling...", icon: Check, onClick: () => bulkDisable(false), hidden: active.length > 0 || !anyDisabled },
           { key: "delete", label: "Delete", busyLabel: "Deleting...", icon: Trash2, onClick: bulkDelete, danger: true },
@@ -283,7 +284,7 @@ export function UsersTable() {
                   />
                 </th>
                 <SortTh label="User" col="name" firstAsc sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
-                <SortTh label="Coins" col="coins" sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
+                <SortTh label="Sparks" col="coins" sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
                 <th className="hidden px-3 py-3 font-medium xl:table-cell">Today</th>
                 <SortTh label="AI cost (month)" col="cost" sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
                 <SortTh label="Paid" col="paid" sort={sort} onSort={sortBy} className="px-3 py-3 font-medium" />
@@ -335,7 +336,7 @@ export function UsersTable() {
                       </div>
                     </div>
                   </td>
-                  <td data-label="Coins" className="px-3 py-3 text-xs">
+                  <td data-label="Sparks" className="px-3 py-3 text-xs">
                     <b className="tabular-nums">{u.role === "admin" ? "-" : u.coins.toLocaleString("en-IN")}</b>
                     <span className="block text-muted">{u.paid ? "bought" : "free only"} · {u.coins_spent_month} spent this month</span>
                   </td>
@@ -451,7 +452,7 @@ function UserDetail({ id, row, onClose, onChanged, closable }: DetailProps & { c
     if (!u || !d) return;
     const res = await swalGrantCoins(u.name, d.coins.balance, mode);
     if (!res) return;
-    const label = res.coins > 0 ? `+${res.coins} coins added` : `${Math.abs(res.coins)} coins deducted`;
+    const label = res.coins > 0 ? `+${sparks(res.coins)} added` : `${sparks(Math.abs(res.coins))} deducted`;
     act("grant", () => api.admin.grantCoins(u.id, res.coins, res.note), label);
   }
 
@@ -495,14 +496,14 @@ function UserDetail({ id, row, onClose, onChanged, closable }: DetailProps & { c
         ) : (
           <div className="mt-4 space-y-7">
             <div>
-              <Kv k="Coins left" v={d.coins.balance.toLocaleString("en-IN")} />
+              <Kv k="Sparks left" v={d.coins.balance.toLocaleString("en-IN")} />
               <Kv k="Paid so far" v={row ? `₹${(row.paid_total_paise / 100).toLocaleString("en-IN")}` : "—"} />
               <Kv k="AI cost this month" v={row ? money(row.platform_cost_month) : "—"} />
               <Kv k="Applications" v={u.jobs.toLocaleString("en-IN")} />
               <Kv k="Last active" v={day(u.last_active)} />
             </div>
 
-            <Section title="Coins">
+            <Section title="Sparks">
               <p className="text-sm">
                 Balance <b className="tabular-nums">{d.coins.balance.toLocaleString("en-IN")}</b>
                 {d.coins.expiring_soon > 0 && d.coins.expiring_at && (
@@ -528,7 +529,7 @@ function UserDetail({ id, row, onClose, onChanged, closable }: DetailProps & { c
               )}
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" loading={busy === "grant"} onClick={() => adjustCoins("add")}>
-                  + Add coins
+                  + Add sparks
                 </Button>
                 {d.coins.balance > 0 && (
                   <Button size="sm" variant="secondary" loading={busy === "grant"} onClick={() => adjustCoins("deduct")}>
@@ -538,7 +539,7 @@ function UserDetail({ id, row, onClose, onChanged, closable }: DetailProps & { c
               </div>
             </Section>
 
-            <Section title="Coin history">
+            <Section title="Spark history">
               {d.history.length === 0 ? (
                 <p className="text-sm text-muted">Nothing yet.</p>
               ) : (
@@ -587,7 +588,7 @@ function UserDetail({ id, row, onClose, onChanged, closable }: DetailProps & { c
                 <ul className="space-y-1 text-xs">
                   {d.payments.map((p) => (
                     <li key={p.order_id} className="flex flex-wrap justify-between gap-2">
-                      <span>{p.item ?? "coins"} · ₹{p.amount_paise / 100} · <b>{p.status.replace("_", " ")}</b></span>
+                      <span>{p.item ?? "sparks"} · ₹{p.amount_paise / 100} · <b>{p.status.replace("_", " ")}</b></span>
                       <span className="text-muted">{day(p.paid_at ?? p.created_at)} · {p.payment_id ?? p.order_id}</span>
                     </li>
                   ))}

@@ -8,16 +8,17 @@ import threading
 import time
 from datetime import datetime, timezone
 from html.parser import HTMLParser
-from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlparse
 
-from . import cms_seo, db, platform_settings, providers
+from . import cms_seo, db
 from .llm import LLMError
 
 POST_TYPES = ("blog", "news")
 POST_STATUSES = ("draft", "published")
 POST_SCHEMA_TYPES = ("BlogPosting", "NewsArticle")
+# Fields readers see; editing one of these (after first publish) is a real content update.
+CONTENT_FIELDS = ("title", "excerpt", "content_html", "faq_json")
 
 DEFAULT_CATEGORIES = [
     "Career Guides",
@@ -180,13 +181,12 @@ def resolve_post_seo(post: dict[str, Any], global_seo: dict[str, Any]) -> dict[s
     og_title = (post.get("og_title") or "").strip() or effective_title
     og_desc = (post.get("og_description") or "").strip() or effective_desc
     cover = (post.get("cover_image") or "").strip()
-    og_img_raw = (
-        (post.get("og_image") or "").strip()
-        or cover
-        or (global_seo.get("default_og_image") or "").strip()
-        or "/opengraph-image"
-    )
-    og_img = f"{base}{og_img_raw}" if og_img_raw.startswith("/") else og_img_raw
+    og_img_raw = (post.get("og_image") or "").strip() or cover
+    if og_img_raw:
+        og_img = f"{base}{og_img_raw}" if og_img_raw.startswith("/") else og_img_raw
+    else:
+        # No custom or cover image: a generated card with this post's title (frontend /og-image route).
+        og_img = cms_seo.generated_og_image(base, "post", slug, post.get("updated_at"))
     og_img_alt = (
         (post.get("og_image_alt") or "").strip()
         or (post.get("cover_image_alt") or "").strip()
@@ -221,6 +221,139 @@ def resolve_post_seo(post: dict[str, Any], global_seo: dict[str, Any]) -> dict[s
     }
 
 
+# ------------------------------------------------------------------ Authors (E-E-A-T)
+GENERIC_BYLINES = ("", "applyalter editorial", "applyalter", "applyalter team")
+
+
+def resolve_author(author_name: str | None, global_seo: dict[str, Any]) -> dict[str, Any] | None:
+    """The configured author behind a post's byline.
+
+    A byline matching an author's name gets that author; a blank or generic byline
+    ("ApplyAlter Editorial", the brand name) gets the default (first) author. Anything else stays unlinked.
+    """
+    authors = global_seo.get("authors") or []
+    if not authors:
+        return None
+    name = (author_name or "").strip().lower()
+    for a in authors:
+        if a["name"].strip().lower() == name:
+            return a
+    brand = (global_seo.get("brand_name") or "").strip().lower()
+    generic = {*GENERIC_BYLINES, brand, f"{brand} editorial", f"{brand} team"}
+    return authors[0] if name in generic else None
+
+
+def author_url(author: dict[str, Any], global_seo: dict[str, Any]) -> str:
+    return f"{global_seo['resolved_base_url']}/authors/{author['slug']}"
+
+
+def _abs(url: str, base: str) -> str:
+    return f"{base}{url}" if url.startswith("/") else url
+
+
+def author_json_ld(author: dict[str, Any], global_seo: dict[str, Any]) -> dict[str, Any]:
+    """schema.org Person for an author; the same @id is used on posts and on the author page."""
+    base = global_seo["resolved_base_url"]
+    url = author_url(author, global_seo)
+    doc: dict[str, Any] = {"@type": "Person", "@id": f"{url}#person", "name": author["name"], "url": url}
+    if author.get("job_title"):
+        doc["jobTitle"] = author["job_title"]
+        doc["worksFor"] = {"@id": f"{base}/#org"}
+    if author.get("bio"):
+        doc["description"] = author["bio"]
+    if author.get("photo_url"):
+        doc["image"] = _abs(author["photo_url"], base)
+    if author.get("same_as"):
+        doc["sameAs"] = author["same_as"]
+    if author.get("knows_about"):
+        doc["knowsAbout"] = author["knows_about"]
+    return doc
+
+
+def public_author(author: dict[str, Any], global_seo: dict[str, Any]) -> dict[str, Any]:
+    return {**author, "url": author_url(author, global_seo)}
+
+
+def get_public_author(conn, slug: str) -> dict[str, Any] | None:
+    """An author's public profile with their live posts (newest first) and the page's JSON-LD."""
+    global_seo = cms_seo.get_global_seo(conn)
+    author = next((a for a in global_seo.get("authors") or [] if a["slug"] == (slug or "").strip().lower()), None)
+    if not author:
+        return None
+    posts = [p for p in list_posts(conn, public_only=True, limit=100_000)
+             if (p.get("author") or {}).get("slug") == author["slug"]]
+    posts.sort(key=lambda p: p.get("published_at") or "", reverse=True)
+    base = global_seo["resolved_base_url"]
+    url = author_url(author, global_seo)
+    person = author_json_ld(author, global_seo)
+    structured = [
+        {
+            "@context": "https://schema.org",
+            "@type": "ProfilePage",
+            "@id": url,
+            "url": url,
+            "name": f"{author['name']} – {global_seo.get('brand_name') or 'ApplyAlter'}",
+            "inLanguage": global_seo.get("default_language") or "en-IN",
+            "isPartOf": {"@id": f"{base}/#website"},
+            **({"dateModified": posts[0].get("updated_at")} if posts else {}),
+            "mainEntity": person,
+            **({"hasPart": [
+                {"@id": f"{p['effective_seo']['canonical_url']}#article"} for p in posts[:20]
+            ]} if posts else {}),
+        },
+        {
+            "@context": "https://schema.org",
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": global_seo.get("brand_name") or "ApplyAlter", "item": f"{base}/"},
+                {"@type": "ListItem", "position": 2, "name": "Blog & News", "item": f"{base}/blog"},
+                {"@type": "ListItem", "position": 3, "name": author["name"], "item": url},
+            ],
+        },
+    ]
+    return {"author": public_author(author, global_seo), "posts": posts, "structured_data": structured}
+
+
+def author_sitemap_entries(conn, global_seo: dict[str, Any]) -> list[dict[str, Any]]:
+    """Sitemap rows for authors with at least one live, indexable post."""
+    if not global_seo.get("authors"):
+        return []
+    latest: dict[str, str] = {}
+    for r in conn.execute("SELECT * FROM cms_posts WHERE status = 'published' AND robots_index = 1").fetchall():
+        p = dict(r)
+        if not is_live(p):
+            continue
+        a = resolve_author(p.get("author_name"), global_seo)
+        if a:
+            stamp = p.get("updated_at") or p.get("published_at") or ""
+            latest[a["slug"]] = max(latest.get(a["slug"], ""), stamp)
+    by_slug = {a["slug"]: a for a in global_seo["authors"]}
+    return [
+        {
+            "url": author_url(by_slug[slug], global_seo),
+            "lastModified": stamp or _now(),
+            "changeFrequency": "weekly",
+            "priority": 0.6,
+            "slug": f"/authors/{slug}",
+            "title": by_slug[slug]["name"],
+        }
+        for slug, stamp in latest.items()
+    ]
+
+
+def _reader_text(field: str, value: Any) -> str:
+    """What a reader sees: the editor may re-serialize the same HTML, so compare visible text, not markup."""
+    raw = str(value or "")
+    if field == "content_html":
+        raw = _strip_html(raw)
+    return " ".join(raw.split())
+
+
+def modified_at(post: dict[str, Any]) -> str | None:
+    """When the article's content last really changed (falls back to its publish time)."""
+    return post.get("content_updated_at") or post.get("published_at") or post.get("created_at")
+
+
 def build_post_json_ld(post: dict[str, Any], global_seo: dict[str, Any], effective: dict[str, Any]) -> list[dict[str, Any]]:
     base = global_seo["resolved_base_url"]
     brand = global_seo.get("brand_name") or "ApplyAlter"
@@ -236,7 +369,7 @@ def build_post_json_ld(post: dict[str, Any], global_seo: dict[str, Any], effecti
         "headline": post.get("title") or effective["title"],
         "description": effective["description"],
         "image": [effective["og_image"]],
-        "author": {
+        "author": author_json_ld(post.get("author"), global_seo) if post.get("author") else {
             "@type": "Person" if post.get("author_name") else "Organization",
             "name": post.get("author_name") or brand,
         },
@@ -244,7 +377,7 @@ def build_post_json_ld(post: dict[str, Any], global_seo: dict[str, Any], effecti
         "articleSection": post.get("category") or "Career Guides",
         "inLanguage": global_seo.get("default_language") or "en-IN",
         "datePublished": post.get("published_at") or post.get("created_at"),
-        "dateModified": post.get("updated_at") or post.get("created_at"),
+        "dateModified": modified_at(post),
     }
     tags = post.get("tags") or []
     if tags:
@@ -355,6 +488,8 @@ def _serialize_post(row: Any, global_seo: dict[str, Any], all_rows: list[dict[st
     d["featured"] = bool(d.get("featured"))
     d["robots_index"] = bool(d.get("robots_index", 1))
     d["robots_follow"] = bool(d.get("robots_follow", 1))
+    author = resolve_author(d.get("author_name"), global_seo)
+    d["author"] = public_author(author, global_seo) if author else None
     eff = resolve_post_seo(d, global_seo)
     d["effective_seo"] = eff
     d["structured_data"] = build_post_json_ld(d, global_seo, eff)
@@ -472,6 +607,9 @@ def _prepare_post_fields(body: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Status must be 'draft' or 'published'.")
     category = str(body.get("category") or ("Hiring News" if post_type == "news" else "Career Guides")).strip()[:60]
     content_html = str(body.get("content_html") or "")[:200_000]
+    if status == "published" and "[VERIFY" in content_html + json.dumps(body.get("faqs") or ""):
+        raise ValueError("This post still has [VERIFY: ...] notes from the AI draft. Check those facts, remove the "
+                         "notes, then publish.")
     schema_type = str(body.get("schema_type") or ("NewsArticle" if post_type == "news" else "BlogPosting")).strip()
     if schema_type not in POST_SCHEMA_TYPES:
         schema_type = "NewsArticle" if post_type == "news" else "BlogPosting"
@@ -549,6 +687,9 @@ def update_post(conn, post_id: int, body: dict[str, Any]) -> dict[str, Any]:
     published_at = _publish_time(body.get("published_at")) or existing_d.get("published_at")
     if f["status"] == "published" and not published_at:
         published_at = now
+    # "Last updated" moves only when what readers see changes: not on publish toggles or SEO-field edits.
+    content_changed = any(_reader_text(k, f[k]) != _reader_text(k, existing_d.get(k)) for k in CONTENT_FIELDS)
+    content_updated_at = now if content_changed and existing_d.get("published_at") else existing_d.get("content_updated_at")
 
     conn.execute(
         """UPDATE cms_posts SET
@@ -556,14 +697,14 @@ def update_post(conn, post_id: int, body: dict[str, Any]) -> dict[str, Any]:
                cover_image=?, cover_image_alt=?, author_name=?, reading_time_min=?, featured=?,
                status=?, seo_title=?, meta_description=?, focus_keyword=?, canonical_url=?,
                robots_index=?, robots_follow=?, og_title=?, og_description=?, og_image=?, og_image_alt=?,
-               faq_json=?, schema_type=?, updated_at=?, published_at=?
+               faq_json=?, schema_type=?, updated_at=?, published_at=?, content_updated_at=?
            WHERE id = ?""",
         (
             f["slug"], f["post_type"], f["category"], f["tags_json"], f["title"], f["excerpt"], f["content_html"],
             f["cover_image"], f["cover_image_alt"], f["author_name"], f["reading_time_min"], f["featured"],
             f["status"], f["seo_title"], f["meta_description"], f["focus_keyword"], f["canonical_url"],
             f["robots_index"], f["robots_follow"], f["og_title"], f["og_description"], f["og_image"], f["og_image_alt"],
-            f["faq_json"], f["schema_type"], now, published_at, post_id,
+            f["faq_json"], f["schema_type"], now, published_at, content_updated_at, post_id,
         ),
     )
 
@@ -599,6 +740,14 @@ def set_posts_status(conn, post_ids: list[int], status: str) -> int:
     if not ids:
         return 0
     marks = ",".join("?" * len(ids))
+    if status == "published":
+        unchecked = conn.execute(
+            f"""SELECT title FROM cms_posts WHERE id IN ({marks})
+                  AND (content_html LIKE '%[VERIFY%' OR faq_json LIKE '%[VERIFY%')""", ids).fetchall()
+        if unchecked:
+            names = ", ".join(f'"{r["title"]}"' for r in unchecked[:3])
+            raise ValueError(f"Not published: {names} still {'has' if len(unchecked) == 1 else 'have'} "
+                             "[VERIFY: ...] notes from the AI draft. Check those facts and remove the notes first.")
     now = _now()
     cur = conn.execute(
         f"""UPDATE cms_posts
@@ -686,16 +835,6 @@ def delete_media(conn, media_id: int) -> None:
 
 
 # ------------------------------------------------------------------ AI Topic & Master Prompt Studio
-def _admin_ai_ctx(conn):
-    return SimpleNamespace(
-        platform=platform_settings.settings(conn),
-        platform_keys=platform_settings.keys(conn),
-        verification_required=False,
-        email_verified=True,
-        platform_spent_today=0.0,
-    )
-
-
 def _curated_fallback_topics(post_type: str, audience: str, seed_topic: str) -> list[dict[str, Any]]:
     base_kw = (seed_topic or ("hiring news India" if post_type == "news" else "ATS resume India")).strip()
     aud = (audience or "Indian job seekers & freshers").strip()
@@ -892,9 +1031,11 @@ def ai_generate_topics(conn, body: dict[str, Any]) -> dict[str, Any]:
     )
 
     try:
-        ai = providers.make_ai(_admin_ai_ctx(conn))
-        res = ai.llm.ask(
-            model=ai.writing_model,
+        from . import blog_ai  # late import: blog_ai imports this module
+
+        client, model = blog_ai.llm(conn)  # the blog always uses Gemini
+        res = client.ask(
+            model=model,
             system=system,
             user=user,
             effort="low",
@@ -910,7 +1051,7 @@ def ai_generate_topics(conn, body: dict[str, Any]) -> dict[str, Any]:
                 t["slug"] = "career-guide"
             t["post_type"] = post_type
             cleaned.append(t)
-        return {"source": "ai", "provider": ai.provider, "topics": cleaned}
+        return {"source": "ai", "provider": "gemini", "topics": cleaned}
     except LLMError as e:
         return {
             "source": "curated_template",

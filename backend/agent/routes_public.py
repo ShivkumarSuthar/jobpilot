@@ -59,6 +59,7 @@ def legal_info(conn=Depends(get_lazy_conn)):
             "purchase_days": cfg["purchase_days"],  # 0 = never expire
             "refund_hours": coins.REFUND_HOURS,
             "refund_max_use_pct": int(coins.REFUND_MAX_USE * 100),
+            "daily_enabled": bool(cfg["daily_enabled"]),
         },
     }
     if use_cache:

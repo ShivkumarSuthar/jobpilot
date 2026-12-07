@@ -220,7 +220,7 @@ function CoinCalculatorBody({
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-5"
         role="dialog"
         aria-modal="true"
-        aria-label="Coin pricing and profit calculator"
+        aria-label="Spark pricing and profit calculator"
         onClick={onClose}
       >
         <div
@@ -235,10 +235,10 @@ function CoinCalculatorBody({
               </span>
               <div>
                 <h2 className="text-base font-semibold tracking-tight sm:text-lg">
-                  Profit &amp; Coin Pricing Calculator
+                  Profit &amp; Spark Pricing Calculator
                 </h2>
                 <p className="text-xs text-muted">
-                  Real AI cost, GST &amp; Razorpay fees ke hisaab se coins aur free-tier loss calculate karein.
+                  Real AI cost, GST &amp; Razorpay fees ke hisaab se sparks aur free-tier loss calculate karein.
                 </p>
               </div>
             </div>
@@ -274,7 +274,7 @@ function CoinCalculatorBody({
                       {id === "free" ? "Free Signup" : p?.name ?? id}
                     </span>
                     <span className={`block text-[11px] tabular-nums ${active ? "opacity-80" : "text-muted"}`}>
-                      {id === "free" ? `${signupCoins} free coins` : `₹${p?.price_inr ?? 0} · ${p?.coins ?? 0}c`}
+                      {id === "free" ? `${signupCoins} free sparks` : `₹${p?.price_inr ?? 0} · ${p?.coins ?? 0} sparks`}
                     </span>
                   </button>
                 );
@@ -287,7 +287,7 @@ function CoinCalculatorBody({
             <div className="flex flex-wrap items-end justify-between gap-3">
               <label className="min-w-[180px] flex-1 text-xs">
                 <span className="mb-1 flex items-center gap-1.5 font-medium">
-                  AI cost per 1 coin (₹)
+                  AI cost per 1 spark (₹)
                   <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] font-normal text-muted">
                     {economics.avg_cost_per_coin_inr ? `30d live avg: ₹${economics.avg_cost_per_coin_inr}` : "Haiku estimate"}
                   </span>
@@ -345,7 +345,7 @@ function CoinCalculatorBody({
                       paidMode === "margin" ? "bg-surface text-foreground shadow-sm" : "text-muted hover:text-foreground"
                     }`}
                   >
-                    Target Profit % → Coins
+                    Target Profit % → Sparks
                   </button>
                   <button
                     type="button"
@@ -354,7 +354,7 @@ function CoinCalculatorBody({
                       paidMode === "manual" ? "bg-surface text-foreground shadow-sm" : "text-muted hover:text-foreground"
                     }`}
                   >
-                    Set Coins → Check Profit
+                    Set Sparks → Check Profit
                   </button>
                 </div>
 
@@ -428,7 +428,7 @@ function CoinCalculatorBody({
                   </label>
                 ) : (
                   <label className="text-xs">
-                    <span className="mb-1 block font-medium text-muted">Coins in Pack</span>
+                    <span className="mb-1 block font-medium text-muted">Sparks in Pack</span>
                     <input
                       type="number"
                       min={1}
@@ -443,7 +443,7 @@ function CoinCalculatorBody({
               {/* Result Metrics */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-xl border border-foreground bg-surface p-3">
-                  <p className="text-[11px] text-muted">Coins to give</p>
+                  <p className="text-[11px] text-muted">Sparks to give</p>
                   <p className="mt-1 text-xl font-bold tabular-nums">{paidCalc.coinsOut.toLocaleString("en-IN")}</p>
                   <p className="text-[11px] text-muted">~{paidCalc.fullApps} full jobs</p>
                 </div>
@@ -457,7 +457,7 @@ function CoinCalculatorBody({
                 <div className="rounded-xl border border-border bg-surface p-3">
                   <p className="text-[11px] text-muted">Est. AI cost</p>
                   <p className="mt-1 text-lg font-semibold tabular-nums">{rs(paidCalc.aiCost)}</p>
-                  <p className="text-[11px] text-muted">{rs(safeCost, 3)} / coin</p>
+                  <p className="text-[11px] text-muted">{rs(safeCost, 3)} / spark</p>
                 </div>
                 <div
                   className={`rounded-xl border p-3 ${
@@ -493,7 +493,7 @@ function CoinCalculatorBody({
                 </p>
                 <p>
                   {paidMode === "margin"
-                    ? `Coins = ⌊ (${rs(paidCalc.netInHand)} × ${(100 - targetMargin)}%) ÷ ${rs(safeCost, 3)} ⌋ = ${paidCalc.coinsOut} coins`
+                    ? `Sparks = ⌊ (${rs(paidCalc.netInHand)} × ${(100 - targetMargin)}%) ÷ ${rs(safeCost, 3)} ⌋ = ${paidCalc.coinsOut} sparks`
                     : `Profit = ${rs(paidCalc.netInHand)} − (${paidCalc.coinsOut} × ${rs(safeCost, 3)}) = ${rs(paidCalc.profit)} (${Math.round(paidCalc.marginPct)}%)`}
                 </p>
               </div>
@@ -504,7 +504,7 @@ function CoinCalculatorBody({
               <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
                 <Info className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  <b>Free Signup = ₹0 revenue.</b> Yahan diye gaye coins directly aapka monthly marketing / trial kharcha
+                  <b>Free Signup = ₹0 revenue.</b> Yahan diye gaye sparks directly aapka monthly marketing / trial kharcha
                   (loss) bante hain — isliye budget &amp; break-even conversion ke hisaab se safe limit set karein.
                 </span>
               </div>
@@ -517,7 +517,7 @@ function CoinCalculatorBody({
                     freeMode === "budget" ? "bg-surface text-foreground shadow-sm" : "text-muted hover:text-foreground"
                   }`}
                 >
-                  Monthly Budget → Safe Free Coins
+                  Monthly Budget → Safe Free Sparks
                 </button>
                 <button
                   type="button"
@@ -526,7 +526,7 @@ function CoinCalculatorBody({
                     freeMode === "coins" ? "bg-surface text-foreground shadow-sm" : "text-muted hover:text-foreground"
                   }`}
                 >
-                  Set Free Coins → Check Monthly Loss
+                  Set Free Sparks → Check Monthly Loss
                 </button>
               </div>
 
@@ -544,7 +544,7 @@ function CoinCalculatorBody({
                   </label>
                 ) : (
                   <label className="text-xs">
-                    <span className="mb-1 block font-medium text-muted">Free Coins at Signup</span>
+                    <span className="mb-1 block font-medium text-muted">Free Sparks at Signup</span>
                     <input
                       type="number"
                       min={0}
@@ -570,7 +570,7 @@ function CoinCalculatorBody({
 
                 <label className="text-xs">
                   <span className="mb-1 block font-medium text-muted">
-                    Avg Coin Usage Rate (%)
+                    Avg Spark Usage Rate (%)
                   </span>
                   <input
                     type="number"
@@ -586,7 +586,7 @@ function CoinCalculatorBody({
               {/* Free Tier Loss / Burn Metrics */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-xl border border-foreground bg-surface p-3">
-                  <p className="text-[11px] text-muted">Free Coins / User</p>
+                  <p className="text-[11px] text-muted">Free Sparks / User</p>
                   <p className="mt-1 text-xl font-bold tabular-nums">{freeCalc.freeCoins}</p>
                   <p className="text-[11px] text-muted">~{freeCalc.fullApps} full jobs</p>
                 </div>
@@ -618,7 +618,7 @@ function CoinCalculatorBody({
               <div className="rounded-xl border border-border bg-surface-2/50 px-3.5 py-2.5 font-mono text-[11px] text-muted">
                 <p className="font-sans text-[11px] font-semibold text-foreground">Free Tier Burn Formula:</p>
                 <p className="mt-1">
-                  Cost/User = {freeCalc.freeCoins} coins × {freeUsagePct}% used × {rs(safeCost, 3)} ={" "}
+                  Cost/User = {freeCalc.freeCoins} sparks × {freeUsagePct}% used × {rs(safeCost, 3)} ={" "}
                   {rs(freeCalc.realisticLossPerUser)} (Worst-case: {rs(freeCalc.worstLossPerUser)})
                 </p>
                 <p>
@@ -633,7 +633,7 @@ function CoinCalculatorBody({
           {plan !== "free" && paidCalc.profit < 0 && (
             <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              Loss alert: Is price aur coin count par AI cost aapki net income se zyada hai. Coins kam karein ya price badhayein.
+              Loss alert: Is price aur spark count par AI cost aapki net income se zyada hai. Sparks kam karein ya price badhayein.
             </p>
           )}
 

@@ -20,7 +20,7 @@ const PRINCIPLES = [
   "Never invent skills, companies, or experience on a tailored resume.",
   "Never auto-submit applications or spam recruiters on your behalf—you always review and click Submit.",
   "Flag fee-charging job scams, ghost jobs, and closed listings early instead of letting users waste time.",
-  "Transparent one-time coin pricing with no recurring subscriptions or hidden auto-renewals.",
+  "Transparent one-time spark pricing with no recurring subscriptions or hidden auto-renewals.",
   "Full user control over personal data: export your JSON data or delete your account anytime.",
 ];
 

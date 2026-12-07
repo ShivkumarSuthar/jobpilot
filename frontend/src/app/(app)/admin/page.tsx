@@ -18,6 +18,7 @@ import {
   Settings2,
   Users,
 } from "lucide-react";
+import { AiSignupsCard } from "@/components/admin/AiSignupsCard";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ModeSwitch } from "@/components/Nav";
@@ -116,7 +117,7 @@ export default function AdminPage() {
                 : tab === "users" && overview.new_users_week !== undefined
                 ? `${overview.users.toLocaleString("en-IN")} people · ${overview.new_users_week} joined this week`
                 : `${overview.users.toLocaleString("en-IN")} users · ${overview.active_today} active today`
-              : "Revenue, users, coins, keys and operations."}
+              : "Revenue, users, sparks, keys and operations."}
           </p>
           <h1 className="mt-0.5 text-[32px] font-semibold leading-[1.1] tracking-[-0.03em] text-[var(--ink)] min-[1440px]:text-[36px]">
             {currentTab.label}
@@ -224,13 +225,14 @@ export default function AdminPage() {
               sub={overview?.unverified_users ? "Select them below to resend" : ""}
             />
           </div>
+          {overview?.ai_signups && <AiSignupsCard stats={overview.ai_signups} />}
           <SafeSection name="Users"><UsersTable /></SafeSection>
         </>
       )}
 
       {tab === "plans" && (
         <div className="space-y-[14px]">
-        <SafeSection name="Coins & prices"><CoinsEditor /></SafeSection>
+        <SafeSection name="Sparks & prices"><CoinsEditor /></SafeSection>
         <AdminAccordionGroup defaultOpen="">
           <AdminAccordionItem
             id="payment-settings"

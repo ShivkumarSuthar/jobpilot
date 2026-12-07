@@ -6,8 +6,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel
 
-from . import admin_api, cms_blog, cms_guides_seed, cms_seo, integrations
+from . import admin_api, blog_ai, cms_blog, cms_guides_seed, cms_seo, integrations, seo_jobs
 from .deps import get_conn, get_lazy_conn, require_admin
+from .llm import LLMError
 
 router = APIRouter(tags=["cms-seo"])
 
@@ -42,7 +43,8 @@ def public_redirect_hit(body: RedirectHitBody, conn=Depends(get_conn)):
 @router.get("/api/admin/seo/global")
 def admin_get_global_seo(_: int = Depends(require_admin), conn=Depends(get_conn)):
     cms_seo.ensure_seed(conn)
-    return cms_seo.get_global_seo(conn)
+    g = cms_seo.get_global_seo(conn)
+    return {**g, "organization_graph": cms_seo.build_organization_graph(g)}
 
 
 @router.put("/api/admin/seo/global")
@@ -52,7 +54,7 @@ def admin_save_global_seo(body: dict[str, Any], admin_id: int = Depends(require_
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     admin_api.audit(conn, admin_id, "seo_global_save", detail=", ".join(sorted(body.keys()))[:200])
-    return updated
+    return {**updated, "organization_graph": cms_seo.build_organization_graph(updated)}
 
 
 @router.get("/api/admin/seo/dashboard")
@@ -305,6 +307,44 @@ def public_get_blog_post(slug: str, conn=Depends(get_lazy_conn)):
     }
 
 
+# ------------------------------------------------------------------ Public job-market pages (/jobs-in/...)
+@router.get("/api/public/job-market")
+def public_job_market_index(conn=Depends(get_lazy_conn)):
+    return seo_jobs.index(conn)
+
+
+@router.get("/api/public/job-market/sitemap")
+def public_job_market_sitemap(conn=Depends(get_lazy_conn)):
+    g = cms_seo.get_global_seo(conn)
+    if not g.get("sitemap_enabled", True) or not g.get("default_index", True):
+        return {"entries": []}
+    return {"entries": seo_jobs.sitemap_entries(conn, g["resolved_base_url"])}
+
+
+@router.get("/api/public/job-market/{city}")
+def public_job_market_city(city: str, conn=Depends(get_lazy_conn)):
+    data = seo_jobs.city_page(conn, city.lower())
+    if not data:
+        raise HTTPException(404, "No jobs for this city")
+    return data
+
+
+@router.get("/api/public/job-market/{city}/{role}")
+def public_job_market_page(city: str, role: str, conn=Depends(get_lazy_conn)):
+    data = seo_jobs.role_city_page(conn, city.lower(), role.lower())
+    if not data:
+        raise HTTPException(404, "No jobs for this role and city")
+    return data
+
+
+@router.get("/api/public/authors/{slug}")
+def public_get_author(slug: str, conn=Depends(get_lazy_conn)):
+    data = cms_blog.get_public_author(conn, slug)
+    if not data:
+        raise HTTPException(404, "Author not found")
+    return {**data, "global": cms_seo.get_public_bootstrap(conn)["global"]}
+
+
 @router.get("/api/public/media/{media_id}")
 @router.get("/api/public/media/{media_id}/{filename}")
 def public_serve_media(media_id: int, filename: str = "", conn=Depends(get_conn)):
@@ -411,6 +451,19 @@ def admin_delete_blog_post(post_id: int, admin_id: int = Depends(require_admin),
 def admin_ai_blog_topics(body: dict[str, Any], admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
     res = cms_blog.ai_generate_topics(conn, body)
     admin_api.audit(conn, admin_id, "cms_blog_ai_topics", detail=f"{body.get('post_type', 'blog')} ({res.get('source')})")
+    return res
+
+
+@router.post("/api/admin/blog/ai/draft")
+def admin_ai_blog_draft(body: dict[str, Any], admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Gemini writes the whole post; it is saved as a draft, never published (agent/blog_ai.py)."""
+    try:
+        res = blog_ai.write_draft(conn, body)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except LLMError as e:
+        raise HTTPException(503, str(e)) from e
+    admin_api.audit(conn, admin_id, "cms_blog_ai_draft", detail=f"/blog/{res['post']['slug']} ({res['model']})")
     return res
 
 

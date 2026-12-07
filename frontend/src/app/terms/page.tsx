@@ -94,7 +94,7 @@ export default function TermsPage() {
         </li>
         <li>One account per person.</li>
         <li>
-          We send emails the service needs (password reset, email confirmation, a reminder before your coins expire)
+          We send emails the service needs (password reset, email confirmation, a reminder before your sparks expire)
           and, unless you turn emails off in Settings → Daily search, your daily job matches and occasional news about
           ApplyAlter.
         </li>
@@ -130,28 +130,28 @@ export default function TermsPage() {
       <p>Please don&apos;t:</p>
       <List>
         <li>use ApplyAlter to spam recruiters, send bulk unsolicited messages or mass applications;</li>
-        <li>try to get around coin charges or limits, access other users&apos; data, or attack or overload the service;</li>
+        <li>try to get around spark charges or limits, access other users&apos; data, or attack or overload the service;</li>
         <li>use bots or scripts with ApplyAlter, scrape the service or resell its content;</li>
         <li>use it to submit false information to employers;</li>
         <li>submit false fake-job reports or false problem reports.</li>
       </List>
       <p>We may limit, suspend or close accounts that break these rules.</p>
 
-      <H>Coins, free use and changes</H>
+      <H>Sparks, free use and changes</H>
       <List>
         <li>
           Job search, the tracker, follow-ups, saved results, the Apply profile and filling forms from it are free. AI
-          features use coins: match scores, tailored resumes, cover letters, emails, notes, interview practice,
+          features use sparks (earlier called coins): match scores, tailored resumes, cover letters, emails, notes, interview practice,
           recruiter and alumni searches, and AI answers on application forms (charged only for answers actually
           written).
         </li>
         <li>
-          New accounts get free coins once the email is confirmed. Coins may have a validity period, shown in your
-          Account before you get or buy them; once expired they can&apos;t be used. Coins have no cash value and can&apos;t
-          be transferred. If an AI action fails, its coins are returned automatically.
+          New accounts get free sparks once the email is confirmed. Sparks may have a validity period, shown in your
+          Account before you get or buy them; once expired they can&apos;t be used. Sparks have no cash value and can&apos;t
+          be transferred. If an AI action fails, its sparks are returned automatically.
         </li>
         <li>
-          Features, coin prices and what they include may change. We may change or stop the service; for big changes
+          Features, spark prices and what they include may change. We may change or stop the service; for big changes
           we will give notice where we reasonably can. You can stop using it and delete your account at any time
           (Account → Your data).
         </li>

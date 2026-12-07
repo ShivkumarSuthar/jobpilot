@@ -659,7 +659,7 @@ def send_test(to: str, channel: str) -> str | None:
         key = "Resend" if channel == AUTH else "Brevo"
         return f"No {key} API key (or SMTP host) is set for {channel} emails."
     what = ("Account confirmations and password resets" if channel == AUTH
-            else "Daily job emails, coin reminders, announcements and contact messages")
+            else "Daily job emails, spark reminders, announcements and contact messages")
     admin_url = f"{app_url()}/admin"
     provider_name = PROVIDER_LABEL.get(tr, tr.upper())
     ch_label = "Auth (no-reply)" if channel == AUTH else "General (support replies)"

@@ -7,7 +7,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/recruiter-outreach", {
     title: "Recruiter Email Finder & Cold Email Follow-Ups · Verified Emails Only",
     description:
-      "Find a recruiter's verified work email (never guessed), send a short cold email from your own Gmail, and follow up in the same thread. Coins are charged only when a verified email is found.",
+      "Find a recruiter's verified work email (never guessed), send a short cold email from your own Gmail, and follow up in the same thread. Sparks are charged only when a verified email is found.",
   });
 }
 
@@ -69,7 +69,7 @@ export default function RecruiterOutreachPage() {
         },
         {
           q: "What does it cost?",
-          a: "A verified email costs 1 coin, charged only when one is found. Emails already found are free to reuse. Recruiter search for a company is 3 coins and a drafted recruiter email is 1 coin.",
+          a: "A verified email costs 1 spark, charged only when one is found. Emails already found are free to reuse. Recruiter search for a company is 3 sparks and a drafted recruiter email is 1 spark.",
         },
         {
           q: "Will it send emails or follow-ups on my behalf?",
@@ -83,7 +83,7 @@ export default function RecruiterOutreachPage() {
       relatedLinks={[
         { label: "Job Application Tracker", href: "/job-application-tracker", note: "Follow-up reminders and reply rates" },
         { label: "Profile Optimizer", href: "/profile-optimizer", note: "Let recruiters find you too" },
-        { label: "Pricing & Coin Packs", href: "/pricing", note: "Pay-as-you-use coin rates" },
+        { label: "Pricing & Spark Packs", href: "/pricing", note: "Pay-as-you-use spark rates" },
       ]}
     />
   );

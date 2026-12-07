@@ -557,7 +557,7 @@ export function TailorConfirmationPanel({
           >
             <Sparkles className="h-4 w-4" />
             {activeCount > 0 ? `Generate with ${activeCount} update${activeCount > 1 ? "s" : ""}` : "Generate tailored resume"}
-            <span className="ml-1 rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-semibold">0 extra coins</span>
+            <span className="ml-1 rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-semibold">0 extra sparks</span>
           </Button>
         </div>
       </div>

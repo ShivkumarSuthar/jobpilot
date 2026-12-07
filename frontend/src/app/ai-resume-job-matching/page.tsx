@@ -66,15 +66,15 @@ export default function AiResumeJobMatchingPage() {
       faqs={[
         {
           q: "Can I test my resume against the market without signing up?",
-          a: "Yes. Visit the free Resume Score page to benchmark your resume against recent job postings for your role and experience level—no account required.",
+          a: "Yes. Visit the free Resume Score page and you'll see your market score and band right away, no account needed. A free account unlocks the full breakdown: matched and missing skills plus the fixes to make.",
         },
         {
           q: "Does ApplyAlter read jobs from LinkedIn and Naukri?",
           a: "LinkedIn listings appear through Google Jobs, and you can save any job directly from LinkedIn, Naukri, Indeed, or a company career page using the Chrome extension or by pasting the link.",
         },
         {
-          q: "How many coins does a job match score cost?",
-          a: "Scoring a job costs 1 coin, and failed AI requests refund coins automatically. Job discovery and skill pre-filtering are free.",
+          q: "How many sparks does a job match score cost?",
+          a: "Scoring a job costs 1 spark, and failed AI requests refund sparks automatically. Job discovery and skill pre-filtering are free.",
         },
         {
           q: "Does scoring invent skills on my resume?",

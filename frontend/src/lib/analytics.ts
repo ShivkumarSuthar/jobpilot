@@ -65,26 +65,109 @@ const AI_REFERRER_HOSTS: [string, string][] = [
   ["claude.ai", "claude"],
   ["gemini.google.com", "gemini"],
   ["copilot.microsoft.com", "copilot"],
+  ["copilot.com", "copilot"],
+  ["chat.deepseek.com", "deepseek"],
+  ["grok.com", "grok"],
+  ["meta.ai", "meta_ai"],
   ["you.com", "you"],
   ["phind.com", "phind"],
   ["andi.search", "andi"],
 ];
+// AI answer links often carry no referrer but tag the URL instead (e.g. ?utm_source=chatgpt.com).
+const AI_UTM_SOURCES: Record<string, string> = {
+  "chatgpt.com": "chatgpt",
+  chatgpt: "chatgpt",
+  openai: "chatgpt",
+  "perplexity.ai": "perplexity",
+  perplexity: "perplexity",
+  "claude.ai": "claude",
+  claude: "claude",
+  gemini: "gemini",
+  "gemini.google.com": "gemini",
+  copilot: "copilot",
+  "copilot.com": "copilot",
+  "copilot.microsoft.com": "copilot",
+  deepseek: "deepseek",
+  grok: "grok",
+  "grok.com": "grok",
+  "meta.ai": "meta_ai",
+};
 
-/** Detect AI search/answer engine referrals once per browser session and dispatch an `ai_referral` event. */
+const AI_TOUCH_KEY = "applyalter:ai_touch";
+const AI_TOUCH_DAYS = 30;
+const AI_TRY_KEY = "applyalter:ai_touch_try";
+
+export type AiTouch = { source: string; landing: string; at: number };
+
+/** Which AI assistant sent this visit, from the referrer or the utm_source tag; null for anything else. */
+export function detectAiSource(): { source: string; via: "referrer" | "utm"; host: string } | null {
+  try {
+    const ref = document.referrer;
+    if (ref) {
+      const host = new URL(ref).hostname.toLowerCase();
+      const hit = AI_REFERRER_HOSTS.find(([domain]) => host === domain || host.endsWith(`.${domain}`));
+      if (hit) return { source: hit[1], via: "referrer", host };
+    }
+    const utm = (new URLSearchParams(window.location.search).get("utm_source") || "").trim().toLowerCase();
+    if (utm && AI_UTM_SOURCES[utm]) return { source: AI_UTM_SOURCES[utm], via: "utm", host: utm };
+  } catch {
+    /* malformed referrer */
+  }
+  return null;
+}
+
+/** The first AI visit in this browser (last 30 days), kept so a sign-up can be credited to it. */
+export function loadAiTouch(): AiTouch | null {
+  try {
+    const raw = localStorage.getItem(AI_TOUCH_KEY);
+    if (!raw) return null;
+    const t = JSON.parse(raw) as AiTouch;
+    if (!t?.source || Date.now() - t.at > AI_TOUCH_DAYS * 86_400_000) {
+      localStorage.removeItem(AI_TOUCH_KEY);
+      return null;
+    }
+    return t;
+  } catch {
+    return null;
+  }
+}
+
+/** Detect AI search/answer engine referrals once per browser session, dispatch an `ai_referral` event and keep
+ *  the first one (source + landing page only) for sign-up attribution. Runs only when analytics is allowed. */
 export function trackAiReferralOnce(): void {
   if (typeof window === "undefined" || typeof document === "undefined") return;
   try {
     const key = "applyalter:ai_ref_sent";
     if (sessionStorage.getItem(key)) return;
-    const ref = document.referrer;
-    if (!ref) return;
-    const host = new URL(ref).hostname.toLowerCase();
-    const matched = AI_REFERRER_HOSTS.find(([domain]) => host === domain || host.endsWith(`.${domain}`));
-    if (!matched) return;
-    sessionStorage.setItem(key, matched[1]);
-    trackEvent("ai_referral", { ai_source: matched[1], referrer_host: host, landing_path: window.location.pathname });
+    const hit = detectAiSource();
+    if (!hit) return;
+    sessionStorage.setItem(key, hit.source);
+    const landing = window.location.pathname;
+    trackEvent("ai_referral", { ai_source: hit.source, referrer_host: hit.host, via: hit.via, landing_path: landing });
+    if (!loadAiTouch()) {
+      localStorage.setItem(AI_TOUCH_KEY, JSON.stringify({ source: hit.source, landing, at: Date.now() } satisfies AiTouch));
+    }
   } catch {
-    /* ignore malformed referrer or storage restriction */
+    /* ignore storage restriction */
+  }
+}
+
+/** Credit a new account to the AI visit that brought it, once. The server accepts it only for an account made in
+ *  the last two days, so an old user arriving from ChatGPT is never counted as an AI sign-up. Without `now`, tries
+ *  at most every 10 minutes (a visitor who isn't logged in just gets a 401). */
+export async function sendAiTouch(send: (t: AiTouch) => Promise<unknown>, now = false): Promise<void> {
+  if (typeof window === "undefined") return;
+  const touch = loadAiTouch();
+  if (!touch) return;
+  try {
+    const last = Number(localStorage.getItem(AI_TRY_KEY) || 0);
+    if (!now && Date.now() - last < 10 * 60_000) return;
+    localStorage.setItem(AI_TRY_KEY, String(Date.now()));
+    await send(touch);
+    localStorage.removeItem(AI_TOUCH_KEY);  // saved, or the account is too old to count: done either way
+    localStorage.removeItem(AI_TRY_KEY);
+  } catch {
+    /* not logged in yet, or offline: try again later */
   }
 }
 

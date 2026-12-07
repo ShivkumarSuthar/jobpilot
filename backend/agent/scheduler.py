@@ -374,25 +374,26 @@ def send_coin_reminders(now: datetime | None = None) -> int:
             day = datetime.fromisoformat(when).strftime("%d %b")
             jobs_url = f"{mailer.app_url()}/jobs"
             account_url = f"{mailer.app_url()}/account"
-            text = (f"Hi {user['name']},\n\n{n} of your ApplyAlter coins expire on {day}. Use them for match "
+            amount, expire = coins.unit(n), ("expires" if n == 1 else "expire")
+            text = (f"Hi {user['name']},\n\n{amount} in your ApplyAlter account {expire} on {day}. Use them for match "
                     f"scores, tailored resumes, cover letters or interview prep before then:\n\n"
                     f"{jobs_url}\n\nYour balance and history: {account_url}\n")
             template = {
-                "headline": f"{n} coins expire on {day}",
+                "headline": f"{amount} {expire} on {day}",
                 "subtitle": f"Hi {user['name']}, don't let your balance go unused.",
                 "blocks": [
                     {
                         "type": "highlight",
-                        "title": f"Expiring balance: {n} coins",
+                        "title": f"Expiring balance: {amount}",
                         "text": f"Use them before {day} on AI Resume Score, tailored resumes, cover letters, or interview prep.",
                     },
-                    {"type": "button", "label": "Use my coins →", "url": jobs_url, "fallback": False},
+                    {"type": "button", "label": "Use my sparks →", "url": jobs_url, "fallback": False},
                     {"type": "secondary_link", "label": "View balance & history", "url": account_url},
                 ],
             }
             try:
-                mailer.send_general_email(user["email"], f"{n} coins expire on {day}", text, kind="coin_reminder",
-                                          button=("Use my coins", jobs_url), template=template)
+                mailer.send_general_email(user["email"], f"{amount} {expire} on {day}", text, kind="coin_reminder",
+                                          button=("Use my sparks", jobs_url), template=template)
                 sent += 1
             except Exception as e:  # noqa: BLE001 - one bad address must not stop the others
                 log.warning("Coin reminder to user %s failed: %s", uid, e)

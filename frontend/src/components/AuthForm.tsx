@@ -256,7 +256,7 @@ export function AuthForm({
               >
                 {isSignup ? "Log in" : "Create a free account"}
               </Link>
-              {!isSignup && " · 50 free coins"}
+              {!isSignup && " · 50 free sparks"}
             </p>
           </div>
         </div>

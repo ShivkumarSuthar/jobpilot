@@ -142,7 +142,7 @@ function errorText(body, status) {
       .map((e) => `${names[(e.loc || []).slice(-1)[0]] || "A field"}: ${String(e.msg || "is not valid").replace(/^Value error, /, "")}`)
       .join(" · ");
   }
-  if (status === 402) return "You don't have enough coins for this.";
+  if (status === 402) return "You don't have enough sparks for this.";
   if (status === 429) return MSG.tooMany;
   return MSG.other;
 }
@@ -223,7 +223,7 @@ function reportButton(message) {
   const show = () =>
     box.replaceChildren(
       h("button", { class: "link small", type: "button", onclick: openForm }, "Report this problem"),
-      h("span", { class: "muted small", text: " · get bonus coins for a confirmed problem" }),
+      h("span", { class: "muted small", text: " · get bonus sparks for a confirmed problem" }),
     );
   function openForm() {
     const note = h("textarea", { rows: 2, maxlength: 1000, placeholder: "What were you doing? (optional)" });
@@ -247,7 +247,7 @@ function reportButton(message) {
         h("p", {
           class: "small",
           text: coins > 0
-            ? `Thanks! We've added ${coins} bonus coins to your account, and our team is fixing it.`
+            ? `Thanks! We've added ${coins} bonus ${coins === 1 ? "spark" : "sparks"} to your account, and our team is fixing it.`
             : "Thanks! Our team has your report and is looking into it.",
         }),
       );
@@ -263,7 +263,7 @@ function reportButton(message) {
 /* " · 3 coins" after an AI button's label (nothing for admins, who don't pay). */
 function cost(kind) {
   const n = state.me && state.me.coin_rates ? state.me.coin_rates[kind] : null;
-  return typeof n === "number" && n > 0 ? ` · ${n} coin${n === 1 ? "" : "s"}` : "";
+  return typeof n === "number" && n > 0 ? ` · ${n} spark${n === 1 ? "" : "s"}` : "";
 }
 
 /* Is the page a job post? LinkedIn jobs and pages with a JobPosting record are. A description box or selected
@@ -326,9 +326,9 @@ async function act(button, busyLabel, fn, errorSpot, progress) {
   } catch (e) {
     if (e.status === 402) {
       // Not enough coins: say why, with a way to buy more.
-      const buy = link(`${state.baseUrl}/account#coins`, "Get coins", "btn pri-btn sm");
+      const buy = link(`${state.baseUrl}/account#coins`, "Get sparks", "btn pri-btn sm");
       if (errorSpot) errorSpot.replaceChildren(h("div", { class: "status error" }, h("p", { text: e.message }), buy));
-      else showErrorModal(`${e.message} Open ApplyAlter → Account to get more coins.`, "More coins needed");
+      else showErrorModal(`${e.message} Open ApplyAlter → Account to get more sparks.`, "More sparks needed");
     } else if (e.status !== 401) {
       const msg = userMessage(e);
       const ours = !(e instanceof ApiError) || e.ours;
@@ -2637,7 +2637,7 @@ function renderProfile(portal) {
         "section",
         { class: "card stack" },
         h("p", { class: "big", text: `Your ${portal.name} profile` }),
-        h("p", { class: "muted", text: "See how easily recruiters find you, and fix it with your own resume's facts. Free check; AI writing costs coins." }),
+        h("p", { class: "muted", text: "See how easily recruiters find you, and fix it with your own resume's facts. Free check; AI writing costs sparks." }),
         h("ul", { class: "bullets small" }, h("li", { text: "Reads only this tab, only when you press the button." }), h("li", { text: "Never saves anything on the portal: you review and press Save." })),
         btn,
         err,
@@ -2725,9 +2725,9 @@ function showWho() {
   }
   const low = me.coin_rates && me.coins < (me.coin_rates.resume || 3) + (me.coin_rates.cover_letter || 2) + (me.coin_rates.email || 1);
   bar.replaceChildren(
-    h("span", null, h("b", { text: me.coins.toLocaleString("en-IN") }), " coins"),
+    h("span", null, h("b", { text: me.coins.toLocaleString("en-IN") }), me.coins === 1 ? " spark" : " sparks"),
     h("span", { class: "muted", text: `${(me.coins_spent_today || 0).toLocaleString("en-IN")} used today` }),
-    link(`${state.baseUrl}/account#coins`, low ? "Get coins" : "History", low ? "btn pri-btn sm" : "link small"),
+    link(`${state.baseUrl}/account#coins`, low ? "Get sparks" : "History", low ? "btn pri-btn sm" : "link small"),
   );
   bar.classList.toggle("low", !!low);
   bar.classList.remove("hidden");
@@ -3670,7 +3670,7 @@ function applyTab() {
   wrap.append(h("p", { class: "section-title", text: "Resume to attach" }), seg);
   if (!j.tailored_resume) {
     wrap.append(
-      h("p", { class: "small muted" }, "No tailored resume for this job yet. ", h("button", { class: "link", type: "button", onclick: () => { state.tab = "resume"; renderJob(); } }, "Tailor it"), ` (${cost("resume").replace(" · ", "") || "uses coins"}) so the form gets a resume written for this job.`),
+      h("p", { class: "small muted" }, "No tailored resume for this job yet. ", h("button", { class: "link", type: "button", onclick: () => { state.tab = "resume"; renderJob(); } }, "Tailor it"), ` (${cost("resume").replace(" · ", "") || "uses sparks"}) so the form gets a resume written for this job.`),
     );
   }
   const goCover = () => {
@@ -3686,7 +3686,7 @@ function applyTab() {
           h("input", { type: "checkbox", checked: a.cover ? true : null, onchange: (e) => (a.cover = e.target.checked) }),
           "Attach my cover letter when the form asks for one",
         )
-      : h("p", { class: "small muted" }, "No cover letter for this job. ", h("button", { class: "link", type: "button", onclick: goCover }, "Write one"), ` (${cost("cover_letter").replace(" · ", "") || "uses coins"}) if the form asks for it.`),
+      : h("p", { class: "small muted" }, "No cover letter for this job. ", h("button", { class: "link", type: "button", onclick: goCover }, "Write one"), ` (${cost("cover_letter").replace(" · ", "") || "uses sparks"}) if the form asks for it.`),
   );
   if (a.profile && a.profile !== null) {
     wrap.append(
@@ -3811,7 +3811,7 @@ function applyTab() {
       ? (() => {
           const n = Math.min(open.length, AI_BATCH);
           const coinsNeeded = (state.me?.coin_rates?.form_answer ?? 1) * n;
-          const price = cost("form_answer") ? ` · up to ${coinsNeeded} coin${coinsNeeded === 1 ? "" : "s"}` : "";
+          const price = cost("form_answer") ? ` · up to ${coinsNeeded} spark${coinsNeeded === 1 ? "" : "s"}` : "";
           return h("button", { class: "sec-btn full", type: "button" }, `Write ${n} answer${n === 1 ? "" : "s"} with AI${price}`);
         })()
       : null;

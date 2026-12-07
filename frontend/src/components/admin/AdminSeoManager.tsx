@@ -22,6 +22,7 @@ import {
   SearchCheck,
   ShieldCheck,
   Trash2,
+  Users,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminAnalyticsIntegrations } from "@/components/admin/AdminAnalyticsIntegrations";
@@ -31,6 +32,7 @@ import { Button, Card, EmptyState, ErrorBox, SectionTitle, Skeleton } from "@/co
 import { openCmsPageEditor } from "@/lib/adminTabs";
 import { api } from "@/lib/api";
 import type {
+  CmsAuthor,
   CmsPage,
   SeoAuditRunResult,
   SeoDashboardData,
@@ -242,40 +244,14 @@ export function AdminSeoManager() {
     return activeIssues.filter((i) => i.severity === auditFilter);
   }, [activeIssues, auditFilter]);
 
-  const orgJsonLdPreview = useMemo(() => {
-    if (!globalCfg) return null;
-    const base = globalCfg.resolved_base_url;
-    const logoAbs = globalCfg.org_logo_url?.startsWith("/")
-      ? `${base}${globalCfg.org_logo_url}`
-      : globalCfg.org_logo_url || `${base}/icon-512.png`;
-    return {
-      "@context": "https://schema.org",
-      "@graph": [
-        {
-          "@type": "Organization",
-          "@id": `${base}/#org`,
-          name: globalCfg.operator_name || globalCfg.brand_name,
-          url: base,
-          logo: logoAbs,
-          ...(globalCfg.contact_email ? { email: globalCfg.contact_email } : {}),
-          ...(globalCfg.operator_phone ? { telephone: globalCfg.operator_phone } : {}),
-          ...(globalCfg.operator_address
-            ? { address: { "@type": "PostalAddress", streetAddress: globalCfg.operator_address } }
-            : {}),
-          ...(globalCfg.org_social_urls.length > 0 ? { sameAs: globalCfg.org_social_urls } : {}),
-        },
-        {
-          "@type": "WebSite",
-          "@id": `${base}/#website`,
-          url: base,
-          name: globalCfg.brand_name,
-          description: globalCfg.default_description,
-          inLanguage: globalCfg.default_language,
-          publisher: { "@id": `${base}/#org` },
-        },
-      ],
-    };
-  }, [globalCfg]);
+  // Exactly what the site serves (built by the backend), as of the last save.
+  const orgJsonLdPreview = useMemo(
+    () =>
+      globalCfg?.organization_graph
+        ? { "@context": "https://schema.org", "@graph": globalCfg.organization_graph }
+        : null,
+    [globalCfg],
+  );
 
   return (
     <div className="space-y-[14px]">
@@ -515,8 +491,13 @@ export function AdminSeoManager() {
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block space-y-1.5">
-                <span className="block text-sm font-medium">Organization Name</span>
-                <input className={INPUT} value={globalCfg.operator_name} onChange={(e) => setGlobalCfg({ ...globalCfg, operator_name: e.target.value })} />
+                <span className="block text-sm font-medium">Registered / Legal Company Name</span>
+                <input
+                  className={INPUT}
+                  value={globalCfg.operator_name}
+                  placeholder={`Schema name stays "${globalCfg.brand_name}"`}
+                  onChange={(e) => setGlobalCfg({ ...globalCfg, operator_name: e.target.value })}
+                />
               </label>
               <label className="block space-y-1.5">
                 <span className="block text-sm font-medium">Organization Logo URL</span>
@@ -534,17 +515,74 @@ export function AdminSeoManager() {
                 <span className="block text-sm font-medium">Business Address</span>
                 <input className={INPUT} value={globalCfg.operator_address} onChange={(e) => setGlobalCfg({ ...globalCfg, operator_address: e.target.value })} />
               </label>
+              <label className="block space-y-1.5">
+                <span className="block text-sm font-medium">Founder Name</span>
+                <input
+                  className={INPUT}
+                  value={globalCfg.org_founder_name}
+                  placeholder="Same as a Blog Author name to link them"
+                  onChange={(e) => setGlobalCfg({ ...globalCfg, org_founder_name: e.target.value })}
+                />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="block text-sm font-medium">Founding Date</span>
+                <input
+                  className={INPUT}
+                  value={globalCfg.org_founding_date}
+                  placeholder="2025 or 2025-06"
+                  onChange={(e) => setGlobalCfg({ ...globalCfg, org_founding_date: e.target.value })}
+                />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="block text-sm font-medium">Other Names (comma separated)</span>
+                <input
+                  className={INPUT}
+                  value={globalCfg.org_alternate_names.join(",")}
+                  placeholder="Apply Alter"
+                  onChange={(e) => setGlobalCfg({ ...globalCfg, org_alternate_names: e.target.value.split(",") })}
+                />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="block text-sm font-medium">Country Served · Support Languages</span>
+                <span className="flex gap-2">
+                  <input
+                    className={`${INPUT} w-20`}
+                    value={globalCfg.org_area_served}
+                    placeholder="IN"
+                    aria-label="Country served (2-letter code)"
+                    onChange={(e) => setGlobalCfg({ ...globalCfg, org_area_served: e.target.value })}
+                  />
+                  <input
+                    className={INPUT}
+                    value={globalCfg.org_languages.join(",")}
+                    placeholder="en,hi"
+                    aria-label="Support languages (comma separated codes)"
+                    onChange={(e) => setGlobalCfg({ ...globalCfg, org_languages: e.target.value.split(",") })}
+                  />
+                </span>
+              </label>
               <label className="block space-y-1.5 sm:col-span-2">
-                <span className="block text-sm font-medium">Social Profile URLs (one full https:// URL per line)</span>
+                <span className="block text-sm font-medium">Social &amp; Listing Profile URLs (one full https:// URL per line)</span>
                 <textarea
-                  className={`${INPUT} h-auto min-h-20 py-2 font-mono text-xs`}
+                  className={`${INPUT} h-auto min-h-28 py-2 font-mono text-xs`}
                   value={socialUrlsText}
-                  placeholder="https://www.linkedin.com/company/applyalter"
+                  placeholder={"https://www.linkedin.com/company/applyalter\nhttps://x.com/applyalter\nhttps://www.instagram.com/applyalter\nhttps://www.youtube.com/@applyalter\nhttps://chromewebstore.google.com/detail/...\nhttps://www.producthunt.com/products/applyalter"}
                   onChange={(e) => setSocialUrlsText(e.target.value)}
                 />
+                <span className="block text-xs text-muted">
+                  Becomes <code>sameAs</code>: it tells Google and AI assistants these profiles are the same company. Add only
+                  profiles you own (social pages, Chrome Web Store, Product Hunt, Crunchbase, Wikidata).
+                </span>
               </label>
             </div>
           </Card>
+
+          <AuthorsEditor
+            authors={globalCfg.authors || []}
+            onChange={(authors) => setGlobalCfg({ ...globalCfg, authors })}
+            onSave={() => saveGlobal()}
+            saving={savingGlobal}
+          />
 
           <Card>
             <SectionTitle icon={<Activity className="h-4 w-4" />}>Search Console Verification &amp; Analytics</SectionTitle>
@@ -882,6 +920,7 @@ export function AdminSeoManager() {
         <div className="space-y-[14px]">
           <Card>
             <SectionTitle icon={<Code2 className="h-4 w-4" />}>Global Organization &amp; WebSite JSON-LD</SectionTitle>
+            <p className="-mt-2 mb-3 text-xs text-muted">Live output as of the last save. Edit the details in Global SEO → Organization.</p>
             {orgJsonLdPreview && (
               <pre className="overflow-x-auto rounded-xl border border-border bg-surface-2/40 p-4 text-xs">
                 {JSON.stringify(orgJsonLdPreview, null, 2)}
@@ -994,6 +1033,124 @@ export function AdminSeoManager() {
         />
       )}
     </div>
+  );
+}
+
+const EMPTY_AUTHOR: CmsAuthor = { slug: "", name: "", job_title: "", bio: "", photo_url: "", same_as: [], knows_about: [] };
+
+/** Blog authors for bylines, /authors/<slug> pages and Person structured data. The first one is the default. */
+function AuthorsEditor({
+  authors,
+  onChange,
+  onSave,
+  saving,
+}: {
+  authors: CmsAuthor[];
+  onChange: (next: CmsAuthor[]) => void;
+  onSave: () => void;
+  saving: boolean;
+}) {
+  const update = (i: number, patch: Partial<CmsAuthor>) => onChange(authors.map((a, j) => (j === i ? { ...a, ...patch } : a)));
+  const makeDefault = (i: number) => onChange([authors[i], ...authors.filter((_, j) => j !== i)]);
+  return (
+    <Card>
+      <SectionTitle
+        icon={<Users className="h-4 w-4" />}
+        aside={
+          <div className="flex gap-1.5">
+            <Button size="sm" variant="ghost" onClick={() => onChange([...authors, { ...EMPTY_AUTHOR }])} disabled={authors.length >= 10}>
+              <Plus className="h-3.5 w-3.5" /> Add author
+            </Button>
+            <Button size="sm" variant="primary" onClick={onSave} loading={saving}>
+              <Check className="h-3.5 w-3.5" /> Save
+            </Button>
+          </div>
+        }
+      >
+        Blog Authors
+      </SectionTitle>
+      <p className="-mt-2 mb-4 text-xs text-muted">
+        Each author gets a public page at <code>/authors/&lt;slug&gt;</code>, a linked byline and Person structured data, which
+        helps Google and AI search trust who wrote the article. The <strong>first author is the default</strong>: posts by
+        &ldquo;ApplyAlter Editorial&rdquo; (or a blank author) are credited to them. Use real people and real profiles only.
+      </p>
+      {authors.length === 0 ? (
+        <p className="text-sm text-muted">No authors yet. Posts show a plain-text byline.</p>
+      ) : (
+        <div className="space-y-4">
+          {authors.map((a, i) => (
+            <div key={i} className="rounded-xl border border-border p-4">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <p className="text-sm font-semibold">
+                  {a.name || "New author"}
+                  {i === 0 && <span className="ml-2 rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent">Default</span>}
+                </p>
+                <div className="flex gap-1.5">
+                  {i > 0 && (
+                    <Button size="sm" variant="ghost" onClick={() => makeDefault(i)}>
+                      Make default
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" onClick={() => onChange(authors.filter((_, j) => j !== i))} aria-label={`Remove ${a.name || "author"}`}>
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block space-y-1.5">
+                  <span className="block text-sm font-medium">Name (must match the post&apos;s Author field)</span>
+                  <input className={INPUT} value={a.name} onChange={(e) => update(i, { name: e.target.value })} />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="block text-sm font-medium">URL slug</span>
+                  <input
+                    className={INPUT}
+                    value={a.slug}
+                    placeholder="auto from name"
+                    onChange={(e) => update(i, { slug: e.target.value })}
+                  />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="block text-sm font-medium">Job title / role</span>
+                  <input className={INPUT} value={a.job_title} placeholder="Founder, ApplyAlter" onChange={(e) => update(i, { job_title: e.target.value })} />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="block text-sm font-medium">Photo URL</span>
+                  <input className={INPUT} value={a.photo_url} placeholder="/api/public/media/12" onChange={(e) => update(i, { photo_url: e.target.value })} />
+                </label>
+                <label className="block space-y-1.5 sm:col-span-2">
+                  <span className="block text-sm font-medium">Bio (experience, why you know this topic)</span>
+                  <textarea
+                    className={`${INPUT} h-auto min-h-20 py-2`}
+                    value={a.bio}
+                    maxLength={1500}
+                    onChange={(e) => update(i, { bio: e.target.value })}
+                  />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="block text-sm font-medium">Profile URLs (LinkedIn, X, GitHub… one per line)</span>
+                  <textarea
+                    className={`${INPUT} h-auto min-h-20 py-2 font-mono text-xs`}
+                    value={a.same_as.join("\n")}
+                    placeholder="https://www.linkedin.com/in/your-name"
+                    onChange={(e) => update(i, { same_as: e.target.value.split("\n") })}
+                  />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="block text-sm font-medium">Topics they write about (comma separated)</span>
+                  <textarea
+                    className={`${INPUT} h-auto min-h-20 py-2`}
+                    value={a.knows_about.join(",")}
+                    placeholder="ATS resumes, Job search in India, Interview prep"
+                    onChange={(e) => update(i, { knows_about: e.target.value.split(",") })}
+                  />
+                </label>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
   );
 }
 

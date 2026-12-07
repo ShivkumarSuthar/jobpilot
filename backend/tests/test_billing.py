@@ -180,7 +180,7 @@ def test_order_service_down(env, monkeypatch):
     # The user gets a plain message (no provider details); the admin gets Razorpay's reason under Admin -> Errors.
     assert r.status_code == 502 and "nothing was charged" in r.json()["detail"]
     assert any(e["place"] == "Razorpay refused the order" and e["message"].startswith("401")
-               and "Coins & Payments" in e["message"] for e in admin.get("/api/admin/errors").json())
+               and "Sparks & Payments" in e["message"] for e in admin.get("/api/admin/errors").json())
 
 
 def test_old_pro_pass_migration_still_runs(old_database):

@@ -23,7 +23,11 @@ export async function generateMetadata({
     title: { absolute: eff.title },
     description: eff.description,
     keywords: post.tags.length > 0 ? post.tags : undefined,
-    authors: [{ name: post.author_name || g.brand_name || SITE.name }],
+    authors: [
+      post.author
+        ? { name: post.author.name, url: post.author.url }
+        : { name: post.author_name || g.brand_name || SITE.name },
+    ],
     alternates: { canonical: eff.canonical_url },
     robots: eff.robots,
     openGraph: {
@@ -33,8 +37,8 @@ export async function generateMetadata({
       description: eff.og_description,
       url: eff.canonical_url,
       publishedTime: post.published_at || post.created_at,
-      modifiedTime: post.updated_at,
-      authors: [post.author_name || g.brand_name || SITE.name],
+      modifiedTime: post.content_updated_at || post.published_at || post.updated_at,
+      authors: [post.author?.url || post.author_name || g.brand_name || SITE.name],
       section: post.category,
       tags: post.tags,
       images: [{ url: eff.og_image, width: 1200, height: 630, alt: eff.og_image_alt }],
@@ -79,7 +83,9 @@ export default async function BlogArticlePage({
             post_type: post.post_type,
             category: post.category,
             author_name: post.author_name,
+            author: post.author,
             date_iso: post.published_at || post.updated_at,
+            updated_iso: post.content_updated_at,
             reading_time_min: post.reading_time_min,
             cover_image: post.cover_image,
             cover_image_alt: post.cover_image_alt,

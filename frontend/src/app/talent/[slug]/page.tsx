@@ -1,6 +1,7 @@
 import { ExternalLink, Github, Star } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { JsonLd } from "@/components/JsonLd";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SITE, SITE_URL } from "@/lib/site";
@@ -23,6 +24,32 @@ async function fetchTalent(slug: string, count: boolean): Promise<TalentPage | n
 
 function summary(t: TalentPage) {
   return [t.role, t.experience, t.city].filter(Boolean).join(" · ");
+}
+
+/** ProfilePage + Person for listed profiles only, built from what the page already shows (no contact details). */
+function talentJsonLd(t: TalentPage): Record<string, unknown> {
+  const url = `${SITE_URL}/talent/${t.slug}`;
+  const person: Record<string, unknown> = {
+    "@type": "Person",
+    "@id": `${url}#person`,
+    name: t.name,
+    url,
+    ...(t.role ? { jobTitle: t.role } : {}),
+    ...(t.about ? { description: t.about.slice(0, 500) } : {}),
+    ...(t.skills.length > 0 ? { knowsAbout: t.skills } : {}),
+    ...(t.city ? { homeLocation: { "@type": "Place", name: t.city } } : {}),
+    ...(t.github ? { sameAs: [`https://github.com/${t.github.username}`] } : {}),
+  };
+  return {
+    "@context": "https://schema.org",
+    "@type": "ProfilePage",
+    "@id": url,
+    url,
+    name: `${t.name}${t.role ? `, ${t.role}` : ""}`,
+    ...(t.updated_at ? { dateModified: t.updated_at } : {}),
+    isPartOf: { "@id": `${SITE_URL}/#website` },
+    mainEntity: person,
+  };
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
@@ -56,6 +83,7 @@ export default async function TalentPublicPage({ params }: { params: Promise<{ s
 
   return (
     <>
+      {t.listed && <JsonLd data={talentJsonLd(t)} />}
       <PublicHeader />
       <main className="mx-auto w-full max-w-[860px] space-y-4 px-4 py-8 sm:px-6 sm:py-12">
         <section

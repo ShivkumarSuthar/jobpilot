@@ -1,0 +1,139 @@
+# Roadmap: future work
+
+Ideas that were discussed and planned but are not built yet. Each one says why it is waiting and what should
+trigger it, so it is picked up when it is worth the effort rather than as soon as it is possible.
+
+Last updated: 2026-12-07.
+
+---
+
+## Blog: reader discussion (comments and replies)
+
+**What:** readers can comment under a blog post and reply to each other. The team can answer too.
+
+**Why it is waiting:** a new blog gets little traffic, and a comment section that says "0 comments" on every post
+makes the site look empty. Public discussion also needs daily moderation (spam, abuse, fake "job offer" comments)
+and adds legal responsibility for user content. The SEO gain from comments is small.
+
+**Build it when:** several posts get steady traffic, and the "Ask a question" box (below) receives questions
+regularly.
+
+**Planned design:**
+- **Placement:**
+  - Large screens: a small "Discussion" card in the right sidebar (`BlogArticleView.tsx`, the 280px sticky aside)
+    with the comment count and a button that scrolls to the thread.
+  - All screens: the full thread below the article, after the author box. On mobile the card moves to the bottom.
+- **Replies:** one level deep (Reddit/YouTube style), so threads stay readable on mobile.
+- **Login required:** gives every comment a real identity, cuts spam, and brings sign-ups.
+- **Moderation:** comments show immediately; approving each one first would kill the conversation.
+  - Each comment has a "Report" button.
+  - A comment with a link, or with 2–3 reports, is hidden until an admin checks it.
+  - Each user has a rate limit per hour.
+- **Likes:** helpful comments rise to the top.
+- **Notifications:** an email when someone replies to your comment, with an unsubscribe link.
+- **Admin:** a "Comments" tab in Admin -> Blog to see reported comments, delete them and reply as the team.
+- **No private messages between readers:** fake recruiters target freshers through DMs, and the site's own fake
+  job checker exists because of that. Readers talk only in public threads; private messages go only to the team.
+- **SEO:** render approved comments on the server, and add `commentCount` / `Comment` to the post's JSON-LD.
+
+## Blog: "Ask a question" box (smaller step, do this first)
+
+**What:** a "Have a question about this topic? Ask us" box under each post and in the right sidebar on large
+screens. Questions go privately to the team: shown in admin, optionally emailed.
+
+**Why:**
+- No moderation and no empty-section problem.
+- The questions show what readers want: add them to the post's FAQ (FAQPage schema is already built) or turn them
+  into new posts.
+
+**Effort:** about 2–3 hours. It can reuse the contact form endpoint, tagged with the post.
+
+## Growth: invite friends, get sparks (referrals)
+
+**What:** each user gets a personal link (e.g. `/signup?ref=ASHA12`). A friend who signs up through it gets extra
+sparks, and the inviter gets sparks once that friend becomes a real user.
+
+**Why it fits:** job seekers hunt in groups (college friends, hostels, placement WhatsApp groups). A referral is
+cheaper than ads, and sparks only cost AI money when the new user actually uses them.
+
+**Why it is waiting:** referrals only work once people like the product. Build it after launch, when the first
+100–200 users are in.
+
+**Planned design:**
+- **Account page:** an "Invite friends" card with the link, a copy button and a WhatsApp share button. It shows
+  "3 friends joined, 2 active, 60 sparks earned".
+- **Rewards for both sides,** all admin-editable. Example numbers: the friend gets +20 extra sparks at sign-up; the
+  inviter gets +30 when the friend becomes active.
+- **"Active" means a real user:**
+  - The friend has confirmed their email, AND
+  - has done one real action, e.g. uploaded a resume and run a first AI score.
+  - A bonus on sign-up alone would be farmed with fake emails.
+- **Anti-abuse:**
+  - A monthly cap per inviter, e.g. 10 rewarded referrals.
+  - No bonus, or admin review, when the friend signs up from the same device or IP as the inviter.
+  - Self-referral is blocked.
+  - Referral sparks expire, e.g. after 30 days, like daily sparks.
+- **Admin:** referrals per user, a list of suspicious ones, and the sparks paid out (in the economics figures).
+- **Terms:** add a short section with the referral rules.
+- **Data:**
+  - `users.referred_by` and `users.ref_code`.
+  - The reward for the inviter is granted once, as a coin lot with source `referral`.
+  - In the UI these are "sparks"; code and database still say coins.
+
+**Open decisions:** the exact reward amounts, and the activation action, e.g. a first AI score vs. a first
+tailored resume.
+
+## SEO: salary pages (`/salary/<role>-<city>`)
+
+**What:** salary range per role and city (median, 25–75%, by experience) from job posts that state pay.
+
+**Waiting on:** `scripts/seo-salary-report.sql`, run on the live database about a week after deploying the Adzuna
+fix (`salary_is_predicted`, `agent/sources.py`). Adzuna used to fill missing salaries with its own estimates. Only
+real, advertised salaries may be shown.
+
+**Build when:** the report shows enough role + city pairs with at least ~10 real salaries. Index only those; the
+rest stay noindex.
+
+**Needs:** a salary parser (formats differ per source; convert to ₹ LPA, drop foreign currency).
+
+## SEO: role resume example pages (`/resume-examples/<role>`)
+
+**What:** a sample resume per role, the skills recent job posts ask for (from the job-market data), example
+bullet points, and an "Edit this template" button into the resume builder.
+
+**Build when:** Search Console shows resume-example searches, or as blog posts first, since the Gemini draft
+writer can do these today.
+
+## SEO: Hindi pages
+
+**What:** Hindi versions of the main tools and guides (`/hi/...` with `hreflang`).
+
+**First small step:** if Hindi blog posts are written, add a per-post language setting so the page's `lang` is
+right.
+
+## SEO: comparison pages ("ApplyAlter vs X", "best free resume builders in India")
+
+**What:** pages for people choosing a tool.
+
+**Condition:** every claim about another product must be checked and true. These can be blog posts; no code
+needed.
+
+---
+
+## Before any of the above: ship what was built
+
+The SEO and free-tool work from December 2026 is not tested or deployed yet:
+- free tools: ATS, keyword, fake job, LinkedIn/Naukri profile checker
+- `/jobs-in` pages
+- author pages, generated OG images, Organization schema
+- AI sign-up analytics
+- Gemini blog drafts
+
+To ship it:
+1. Run `npm run setup && npm test`.
+2. Fill in admin: Gemini key (from Google AI Studio), authors, social links, IndexNow key.
+3. Deploy.
+4. Submit the sitemap in Google Search Console and Bing Webmaster Tools.
+5. Run `scripts/seo-pool-report.sql`.
+
+Choose the next feature from Search Console data after 4–6 weeks.

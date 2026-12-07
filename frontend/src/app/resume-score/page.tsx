@@ -43,17 +43,17 @@ export default function ResumeScorePage() {
             },
             {
               title: "Get your score and the top fixes",
-              detail: "See a score out of 100, the skills in demand for your role, and the three things to fix first. Sign up free for the full plan and to keep your score history.",
+              detail: "See your score out of 100 right away. Sign up free (or log in) to see where you lose points, the skills in demand for your role and every fix; what you entered is kept in your browser, so the full result shows as soon as you're back.",
             },
           ]}
           faqs={[
             {
               q: "Is the resume score really free?",
-              a: "Yes. You don't need an account to see your score, the in-demand skills, and the top three fixes.",
+              a: "Yes. You see your score without an account. The full breakdown, the in-demand skills and every fix need a free account: no card, no sparks.",
             },
             {
               q: "Do you save my resume?",
-              a: "No. On this free check your resume is read, scored, and not saved. If you create an account, you choose what to save.",
+              a: "No. Your resume is read, scored and not saved on our servers. While you sign up, the text you entered stays only in your own browser, so the full score can run when you're back; it's removed once you see it.",
             },
             {
               q: "How is this different from a generic ATS checker?",

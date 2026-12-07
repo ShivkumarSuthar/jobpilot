@@ -172,7 +172,10 @@ def test_public_score_saves_nothing_and_is_limited(client):
     before = db.connect().execute("SELECT COUNT(*) FROM resume_scores").fetchone()[0]
     r = client.post("/api/public/resume-score", data={"role": "React developer", "years": "4", "city": "Pune", "text": GOOD})
     body = r.json()
-    assert r.status_code == 200 and body["total"] > 0 and len(body["actions"]) <= 3 and body["market"]["n"] > 0
+    # Without an account: a teaser (score, market size, how many fixes) and the text back for after sign-up.
+    assert r.status_code == 200 and body["total"] > 0 and body["market"]["n"] > 0 and body["locked"] is True
+    assert "actions" not in body and "demand" not in body["market"] and body["fixes"] >= 0
+    assert body["resume_text"].startswith("Summary") and body["next_step"] == "signup"
     assert db.connect().execute("SELECT COUNT(*) FROM resume_scores").fetchone()[0] == before
     files = {"file": ("resume.txt", GOOD.encode(), "text/plain")}
     assert client.post("/api/public/resume-score", data={"role": "React", "years": "4"}, files=files).status_code == 200
@@ -180,3 +183,10 @@ def test_public_score_saves_nothing_and_is_limited(client):
     for _ in range(3):
         client.post("/api/public/resume-score", data={"role": "React", "years": "4", "text": GOOD})
     assert client.post("/api/public/resume-score", data={"role": "React", "years": "4", "text": GOOD}).status_code == 429
+
+
+def test_public_score_full_when_logged_in(client):
+    client.post("/api/auth/signup", json={"name": "A", "email": "full@x.com", "password": "password123"})
+    body = client.post("/api/public/resume-score", data={"role": "React developer", "years": "4", "text": GOOD}).json()
+    assert body["locked"] is False and isinstance(body["actions"], list) and "resume_text" not in body
+    assert db.connect().execute("SELECT COUNT(*) FROM resume_scores").fetchone()[0] == 0  # still nothing saved

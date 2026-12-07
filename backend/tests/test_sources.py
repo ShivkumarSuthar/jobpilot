@@ -224,6 +224,16 @@ def test_adzuna_pages_only_while_full(monkeypatch):
     assert len(sources.fetch_adzuna("rare skill", "Pune", "in", "id", "key")) == 12 and calls == [1]  # one call
 
 
+def test_adzuna_drops_predicted_salary(monkeypatch):
+    # Adzuna estimates pay for ads that state none (salary_is_predicted). That is not the employer's salary.
+    base = {"title": "React Dev", "redirect_url": "u", "salary_min": 600000, "salary_max": 900000}
+    results = [dict(base, id=1, salary_is_predicted="1"), dict(base, id=2, salary_is_predicted="0"),
+               dict(base, id=3, salary_is_predicted=True), dict(base, id=4)]
+    monkeypatch.setattr(sources.requests, "get", lambda url, **k: FakeResp({"count": 4, "results": results}))
+    got = {j.source_id: j.salary for j in sources.fetch_adzuna("react", "", "in", "id", "key")}
+    assert got == {"1": "", "2": "600,000 - 900,000", "3": "", "4": "600,000 - 900,000"}
+
+
 def test_adzuna_later_page_failure_keeps_first(monkeypatch):
     def fake_get(url, **k):
         if url.endswith("/2"):

@@ -546,7 +546,7 @@ def test_contact_form(providers, monkeypatch):
     mailer.flush_queue()
     call = providers.calls[-1]["json"]
     assert call["to"] == [{"email": "support@applyalter.in"}] and call["replyTo"] == {"email": "asha@example.com"}
-    assert call["subject"] == "[Contact] Coins and payments - Asha" and "My coins didn't arrive." in call["textContent"]
+    assert call["subject"] == "[Contact] Sparks and payments - Asha" and "My coins didn't arrive." in call["textContent"]
     assert c.post("/api/contact", json=good).status_code == 200
     assert c.post("/api/contact", json=good).status_code == 200
     assert c.post("/api/contact", json=good).status_code == 429  # 3 per visitor per hour

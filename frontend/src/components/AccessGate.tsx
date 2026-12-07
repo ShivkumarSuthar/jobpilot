@@ -3,6 +3,7 @@
 import { MailCheck } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { sendAiTouch } from "@/lib/analytics";
 import { api, SWITCHED_KEY } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { primeUserCache, resetUserCache } from "./Nav";
@@ -30,6 +31,7 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
     const u = await api.me();
     primeUserCache(u);
     setUser(u);
+    void sendAiTouch(api.aiTouch, true);  // a new account that came from an AI answer
     try {
       if (sessionStorage.getItem(SWITCHED_KEY) === "switched") {
         sessionStorage.removeItem(SWITCHED_KEY);

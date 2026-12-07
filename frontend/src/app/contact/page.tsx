@@ -22,7 +22,7 @@ export default function ContactPage() {
       <BreadcrumbJsonLd items={[{ name: "Contact", path: "/contact" }]} />
       <LegalPage title="Contact us" updated="1 December 2026">
       <p>
-        Questions about your account, coins and payments, refunds, the Chrome extension, privacy or deleting your data:
+        Questions about your account, sparks and payments, refunds, the Chrome extension, privacy or deleting your data:
         write to us at <Contact />. We read every message.
       </p>
 
@@ -43,11 +43,11 @@ export default function ContactPage() {
           <b>No confirmation email?</b> Log in and press <b>Resend link</b> on the banner at the top of the app.
         </li>
         <li>
-          <b>Coins and payments:</b> your balance, what each coin was spent on and every payment are in{" "}
+          <b>Sparks and payments:</b> your balance, what each spark was spent on and every payment are in{" "}
           <Link href="/account#coins" className={a}>
-            Account → Coins
+            Account → Sparks
           </Link>
-          . If an AI action failed, its coins were already returned.
+          . If an AI action failed, its sparks were already returned.
         </li>
         <li>
           <b>Refunds:</b> who can get one and how is on the{" "}
@@ -87,7 +87,7 @@ export default function ContactPage() {
           <Link href="/account#payments" className={a}>
             Account → Payments
           </Link>{" "}
-          (it starts with <code>order_</code>). If the coins never arrived, the payment may not be listed there: send
+          (it starts with <code>order_</code>). If the sparks never arrived, the payment may not be listed there: send
           the <b>Razorpay payment ID</b> from your payment confirmation instead (UPI app, bank SMS or Razorpay&apos;s
           email; it starts with <code>pay_</code>).
         </li>

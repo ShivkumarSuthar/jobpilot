@@ -810,7 +810,7 @@ export function ResumeBuilder({
                                   }}
                                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2 disabled:opacity-50"
                                 >
-                                  <Sparkles className="h-3.5 w-3.5 text-muted" /> AI Import (1 coin)
+                                  <Sparkles className="h-3.5 w-3.5 text-muted" /> AI Import (1 spark)
                                 </button>
                               </>
                             )}
@@ -877,7 +877,7 @@ export function ResumeBuilder({
                             variant="ghost"
                             size="sm"
                             loading={aiImporting}
-                            title="Use AI to parse messy multi-column PDFs cleanly (1 coin)"
+                            title="Use AI to parse messy multi-column PDFs cleanly (1 spark)"
                             onClick={() => importFromUploaded(true)}
                           >
                             {!aiImporting && <Sparkles className="h-3.5 w-3.5" />} AI Import (1c)
@@ -1931,7 +1931,7 @@ function BulletList({
                   <button
                     type="button"
                     disabled={busy}
-                    title={isPublic ? "Sign in to rewrite bullet with AI" : "Improve bullet with AI (1 coin)"}
+                    title={isPublic ? "Sign in to rewrite bullet with AI" : "Improve bullet with AI (1 spark)"}
                     aria-label="Improve bullet with AI"
                     onClick={() => onImprove(idx, b)}
                     className="focus-ring inline-flex items-center justify-center rounded-lg border border-border p-1.5 text-accent transition hover:bg-surface-2 disabled:opacity-50"

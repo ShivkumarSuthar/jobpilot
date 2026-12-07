@@ -171,8 +171,9 @@ def test_duplicate_detection_audit_and_nav_decoupling(cms_env):
     assert good_global.status_code == 200
     boot = TestClient(api.app).get("/api/public/seo/bootstrap").json()
     org = next(x for x in boot["global"]["organization_graph"] if x["@type"] == "Organization")
-    assert org["name"] == "ApplyAlter Labs"
+    assert org["name"] == "ApplyAlter" and org["legalName"] == "ApplyAlter Labs"
     assert org["email"] == "hello@applyalter.in"
+    assert org["contactPoint"][0]["email"] == "hello@applyalter.in"
     assert boot["global"]["ga4_measurement_id"] == "G-TEST12345"
 
 
@@ -216,3 +217,138 @@ def test_bulk_blog_status_keeps_content(cms_env):
     assert admin.post("/api/admin/blog/posts/status", json={"ids": ids, "status": "deleted"}).status_code == 400
     user = _signup_client("normal2@x.com")
     assert user.post("/api/admin/blog/posts/status", json={"ids": ids, "status": "draft"}).status_code == 403
+
+
+def test_blog_authors_pages_schema_and_sitemap(cms_env):
+    admin = _signup_client("boss@x.com", admin=True)
+    anon = TestClient(api.app)
+
+    # Bad input is rejected: duplicate slugs and non-URL profile links.
+    bad = admin.put("/api/admin/seo/global", json={"authors": [{"name": "A", "slug": "x"}, {"name": "B", "slug": "x"}]})
+    assert bad.status_code == 400
+    bad = admin.put("/api/admin/seo/global", json={"authors": [{"name": "A", "same_as": ["not a url"]}]})
+    assert bad.status_code == 400
+
+    r = admin.put("/api/admin/seo/global", json={"authors": [{
+        "name": "Riya Sharma",
+        "job_title": "Career Coach",
+        "bio": "Helps freshers land their first job.",
+        "photo_url": "/riya.jpg",
+        "same_as": ["https://www.linkedin.com/in/riya"],
+        "knows_about": ["ATS resumes", "Interviews"],
+    }]})
+    assert r.status_code == 200, r.text
+    assert r.json()["authors"][0]["slug"] == "riya-sharma"
+
+    # A generic byline falls back to the default author; an unknown name stays unlinked.
+    r = admin.post("/api/admin/blog/posts", json={"title": "ATS basics", "content_html": "<p>x</p>",
+                                                  "status": "published", "author_name": "ApplyAlter Editorial"})
+    assert r.status_code == 200, r.text
+    post = r.json()
+    assert post["author"]["slug"] == "riya-sharma"
+    person = post["structured_data"][0]["author"]
+    assert person["@type"] == "Person" and person["name"] == "Riya Sharma"
+    assert person["@id"].endswith("/authors/riya-sharma#person")
+    assert person["sameAs"] == ["https://www.linkedin.com/in/riya"] and person["jobTitle"] == "Career Coach"
+
+    r = admin.post("/api/admin/blog/posts", json={"title": "Guest post", "content_html": "<p>y</p>",
+                                                  "status": "published", "author_name": "Someone Else"})
+    assert r.json()["author"] is None
+
+    page = anon.get("/api/public/authors/riya-sharma")
+    assert page.status_code == 200, page.text
+    data = page.json()
+    assert [p["title"] for p in data["posts"]] == ["ATS basics"]
+    assert data["structured_data"][0]["@type"] == "ProfilePage"
+    assert data["structured_data"][0]["mainEntity"]["name"] == "Riya Sharma"
+    assert anon.get("/api/public/authors/nobody").status_code == 404
+
+    sitemap = anon.get("/api/public/seo/bootstrap").json()["sitemap"]
+    assert any(e["slug"] == "/authors/riya-sharma" for e in sitemap)
+
+
+def test_organization_schema_extras(cms_env):
+    admin = _signup_client("boss@x.com", admin=True)
+    assert admin.put("/api/admin/seo/global", json={"org_founding_date": "June 2025"}).status_code == 400
+    assert admin.put("/api/admin/seo/global", json={"org_area_served": "India"}).status_code == 400
+
+    r = admin.put("/api/admin/seo/global", json={
+        "authors": [{"name": "Kamal P"}],
+        "org_founder_name": "Kamal P",
+        "org_founding_date": "2025-06",
+        "org_alternate_names": ["Apply Alter"],
+        "org_social_urls": ["https://www.linkedin.com/company/applyalter"],
+        "operator_phone": "+91 90000 00000",
+    })
+    assert r.status_code == 200, r.text
+    org = next(x for x in r.json()["organization_graph"] if x["@type"] == "Organization")
+    assert org["founder"]["@id"].endswith("/authors/kamal-p#person")
+    assert org["foundingDate"] == "2025-06" and org["alternateName"] == ["Apply Alter"]
+    assert org["areaServed"]["name"] == "India"
+    assert org["sameAs"] == ["https://www.linkedin.com/company/applyalter"]
+    assert org["contactPoint"][0]["availableLanguage"] == ["en", "hi"]
+    assert "legalName" not in org or org["legalName"] != org["name"]
+
+    boot = TestClient(api.app).get("/api/public/seo/bootstrap").json()
+    assert boot["global"]["organization_graph"][0]["foundingDate"] == "2025-06"
+
+
+def test_generated_og_images_per_page_and_post(cms_env):
+    admin = _signup_client("boss@x.com", admin=True)
+    boot = TestClient(api.app).get("/api/public/seo/bootstrap").json()
+    pages = {p["slug"]: p["effective_seo"]["og_image"] for p in boot["pages"]}
+    assert pages["/"].endswith("/opengraph-image")  # home keeps the brand image
+    assert "/og-image?page=%2Fpricing" in pages["/pricing"]
+
+    plain = admin.post("/api/admin/blog/posts", json={"title": "No cover", "content_html": "<p>x</p>", "status": "published"}).json()
+    assert "/og-image?post=no-cover" in plain["effective_seo"]["og_image"]
+    covered = admin.post("/api/admin/blog/posts", json={"title": "Has cover", "content_html": "<p>x</p>",
+                                                        "status": "published", "cover_image": "/c.png"}).json()
+    assert covered["effective_seo"]["og_image"].endswith("/c.png")
+
+
+def test_post_content_updated_at_only_moves_on_real_edits(cms_env):
+    admin = _signup_client("boss@x.com", admin=True)
+    post = admin.post("/api/admin/blog/posts", json={"title": "Fresh guide", "content_html": "<p>Body text</p>",
+                                                     "status": "published"}).json()
+    pid = post["id"]
+    assert post["content_updated_at"] is None
+
+    # Unpublish/publish, an SEO-only edit and re-serialised but identical HTML do not count as updates.
+    admin.post("/api/admin/blog/posts/status", json={"ids": [pid], "status": "draft"})
+    admin.post("/api/admin/blog/posts/status", json={"ids": [pid], "status": "published"})
+    body = admin.get(f"/api/admin/blog/posts/{pid}").json()
+    body.update(seo_title="New SEO title", content_html="<p>Body   text</p>\n")
+    after_seo = admin.put(f"/api/admin/blog/posts/{pid}", json=body).json()
+    assert after_seo["content_updated_at"] is None
+    assert after_seo["structured_data"][0]["dateModified"] == after_seo["published_at"]
+
+    body.update(content_html="<p>Body text, now with a new section.</p>")
+    edited = admin.put(f"/api/admin/blog/posts/{pid}", json=body).json()
+    assert edited["content_updated_at"]
+    assert edited["structured_data"][0]["dateModified"] == edited["content_updated_at"]
+
+
+def test_untouched_builtin_text_moves_from_coins_to_sparks(cms_env):
+    conn = db.connect()
+    cms_seo.ensure_seed(conn)
+    pricing = next(p for p in cms_seo.BUILTIN_PAGES if p["builtin_key"] == "pricing")
+    old = cms_seo._old_coin_text(pricing["seo_title"])
+    assert "Coin Packs" in old
+    conn.execute("UPDATE cms_pages SET seo_title = ?, excerpt = ? WHERE builtin_key = 'pricing'", (old, "My own words about coins"))
+    conn.commit()
+    cms_seo._rename_coins_to_sparks(conn)
+    row = conn.execute("SELECT seo_title, excerpt FROM cms_pages WHERE builtin_key = 'pricing'").fetchone()
+    assert row["seo_title"] == pricing["seo_title"]          # untouched default: renamed
+    assert row["excerpt"] == "My own words about coins"     # admin's own text: kept
+
+
+def test_refund_page_old_default_text_is_replaced(cms_env):
+    conn = db.connect()
+    cms_seo.ensure_seed(conn)
+    old = cms_seo._old_coin_text(cms_seo._OLD_REFUND_MD)  # the original "coin" wording with a refund window
+    conn.execute("UPDATE cms_pages SET meta_description = ? WHERE builtin_key = 'refund-policy'", (old,))
+    conn.commit()
+    cms_seo._rename_coins_to_sparks(conn)
+    md = conn.execute("SELECT meta_description FROM cms_pages WHERE builtin_key = 'refund-policy'").fetchone()[0]
+    assert "no refunds" in md and "7-day" not in md

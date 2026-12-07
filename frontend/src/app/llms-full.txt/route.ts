@@ -1,5 +1,6 @@
 import { fetchPublicBlogPage, fetchPublicBootstrap } from "@/lib/seo";
 import { CHROME_STORE_URL, SITE, SITE_URL } from "@/lib/site";
+import { sparks } from "@/lib/sparks";
 
 /* /llms-full.txt: extended structured reference of ApplyAlter for AI search & answer engines. */
 export const dynamic = "force-dynamic";
@@ -97,11 +98,11 @@ Chrome Web Store: ${CHROME_STORE_URL || `${baseUrl}/chrome-extension`}
 6. **Manifest V3 Chrome Extension Side Panel:** Works beside job posts on LinkedIn, Naukri, Indeed, Greenhouse, Lever, Ashby, Recruitee, Workday, SuccessFactors, iCIMS, and Taleo. Fills empty form fields from the user's Apply profile, attaches tailored/base PDFs, reuses saved answers, and never auto-submits or clicks Next.
 7. **Application Tracker & Reply Analytics:** Tracks Saved, Applied, Interview, Offer, and Rejected stages with 7-day follow-up reminders and personal reply/interview rate breakdowns.
 
-## Pricing & Coin System (No Subscriptions)
-- Sign up is free with ${signupCoins} welcome coins after email verification.
+## Pricing & Spark System (No Subscriptions)
+- Sign up is free with ${signupCoins} welcome sparks after email verification.
 - Free forever: daily job discovery, tracker, follow-up reminders, Apply profile form filling, and saved-answer reuse.
-- AI action coin costs: match score (${rates.score ?? 1}), recruiter email (${rates.email ?? 1}), cover letter (${rates.cover_letter ?? 2}), tailored resume (${rates.resume ?? 3}), recruiter search (${rates.people ?? 3}), verified recruiter email (${rates.email_find ?? 1}, only when found), profile headline & summary rewrite (${rates.profile_rewrite ?? 1}), form AI answer (${rates.form_answer ?? 1}). Failed AI requests refund coins automatically.
-- One-time Razorpay packs (UPI, card, netbanking; no auto-renewal): ${packs.map((p) => `${p.name} Rs ${p.price_inr} (${p.coins} coins)`).join(", ")}.
+- AI action spark costs: match score (${rates.score ?? 1}), recruiter email (${rates.email ?? 1}), cover letter (${rates.cover_letter ?? 2}), tailored resume (${rates.resume ?? 3}), recruiter search (${rates.people ?? 3}), verified recruiter email (${rates.email_find ?? 1}, only when found), profile headline & summary rewrite (${rates.profile_rewrite ?? 1}), form AI answer (${rates.form_answer ?? 1}). Failed AI requests refund sparks automatically.
+- One-time Razorpay packs (UPI, card, netbanking; no auto-renewal): ${packs.map((p) => `${p.name} Rs ${p.price_inr} (${sparks(p.coins)})`).join(", ")}.
 
 ## Security & Privacy
 - HTTPS + HSTS, salted bcrypt passwords, httpOnly SameSite=Lax JWT cookies, Fernet-encrypted secrets, optional RFC 6238 TOTP 2FA, and sliding-window rate limiting.
@@ -119,7 +120,12 @@ Chrome Web Store: ${CHROME_STORE_URL || `${baseUrl}/chrome-extension`}
 - [Chrome extension](${baseUrl}/chrome-extension)
 - [Free ATS resume builder](${baseUrl}/resume-builder)
 - [Free resume score](${baseUrl}/resume-score)
+- [Free ATS resume checker](${baseUrl}/ats-resume-checker)
+- [Free resume keyword checker](${baseUrl}/resume-keyword-checker)
+- [Fake job checker](${baseUrl}/fake-job-checker)
+- [Free LinkedIn & Naukri profile checker](${baseUrl}/linkedin-profile-checker)
 - [Pricing](${baseUrl}/pricing)
+- [Jobs by city and role](${baseUrl}/jobs-in): recent openings, skills asked for and hiring companies per role and city
 - [Job search guides](${baseUrl}/guides)
 - [Blog](${baseUrl}/blog)
 - [About](${baseUrl}/about)

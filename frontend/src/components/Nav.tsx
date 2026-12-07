@@ -29,6 +29,8 @@ import { ADMIN_TABS, onAdminTabChange, showAdminTab, type AdminTab } from "@/lib
 import { usePendingPath } from "@/lib/navTransition";
 import { api, COINS_EVENT } from "@/lib/api";
 import type { Stats, User } from "@/lib/types";
+import { sparks } from "@/lib/sparks";
+import { DailyCoinsPill } from "./DailyCoins";
 import { ThemeToggleButton } from "./ThemeControl";
 import { swalConfirm } from "./Toast";
 
@@ -64,7 +66,7 @@ const ADMIN_LINKS = [
 const ADMIN_TOP_NAV = [
   { href: "/admin#revenue", label: "Revenue" },
   { href: "/admin#users", label: "Users" },
-  { href: "/admin#plans", label: "Coins & Payments" },
+  { href: "/admin#plans", label: "Sparks & Payments" },
   { href: "/admin#ops", label: "Ops & Health" },
   { href: "/admin#settings", label: "AI & Sources" },
 ];
@@ -294,7 +296,7 @@ function TopUserMenu({ coins, adminMode }: { coins: Stats["coins"] | null; admin
         <span className="hidden min-w-0 leading-tight lg:block">
           <span className="block max-w-[140px] truncate text-[14px] font-bold">{user ? displayName(user.name, user.email) : "\u00a0"}</span>
           <span className="block text-[13px] text-[#a9c7b8]">
-            {adminMode ? "Admin" : coins && !coins.admin ? `${coins.balance.toLocaleString("en-IN")} coins` : "Account"}
+            {adminMode ? "Admin" : coins && !coins.admin ? sparks(coins.balance) : "Account"}
           </span>
         </span>
         <ChevronDown className={`hidden h-3.5 w-3.5 text-[#a9c7b8] transition-transform lg:block ${open ? "rotate-180" : ""}`} />
@@ -318,7 +320,7 @@ function TopUserMenu({ coins, adminMode }: { coins: Stats["coins"] | null; admin
               <UserRound className="h-4 w-4 text-[var(--muted)]" /> Account
               {coins && !coins.admin && (
                 <span className="ml-auto rounded-full bg-[var(--mint)] px-2 py-0.5 text-[11px] font-semibold tabular-nums">
-                  {coins.balance.toLocaleString("en-IN")} coins
+                  {sparks(coins.balance)}
                 </span>
               )}
             </Link>
@@ -426,6 +428,7 @@ export function Sidebar() {
             <Bell className="h-[17px] w-[17px]" aria-hidden="true" />
             {(dueFollowups > 0 || !adminMode) && <i className="aa-dot" aria-hidden="true" />}
           </Link>
+          {!adminMode && <DailyCoinsPill daily={coins?.daily} />}
           <TopUserMenu coins={coins} adminMode={adminMode} />
         </div>
       </div>
@@ -707,7 +710,7 @@ function DrawerCoins() {
       <Coins className="h-[18px] w-[18px] shrink-0" />
       <span className="flex-1">
         <b className="font-semibold tabular-nums">{c.balance.toLocaleString("en-IN")}</b>{" "}
-        <span className="text-[var(--muted)]">coins</span>
+        <span className="text-[var(--muted)]">sparks</span>
       </span>
       <span className="font-semibold">{low ? "Buy" : "Details"}</span>
     </Link>

@@ -38,7 +38,7 @@ const NAV_COMMANDS = [
   { id: "share", label: "Get found (LinkedIn & X post)", hint: "Open-to-work generator", href: "/share", icon: Megaphone },
   { id: "guide", label: "Daily routine guide", hint: "30-minute workflow", href: "/guide", icon: BookOpen },
   { id: "settings", label: "Settings & resume", hint: "Profile, search, keys", href: "/settings", icon: Settings },
-  { id: "account", label: "Account & coins", hint: "Balance, buy coins, payments, password", href: "/account", icon: Coins },
+  { id: "account", label: "Account & sparks", hint: "Balance, buy sparks, payments, password", href: "/account", icon: Coins },
   { id: "theme", label: "Toggle color theme", hint: "Switch between Light and Dark", href: "__toggle_theme__", icon: Sun },
 ];
 

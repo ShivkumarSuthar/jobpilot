@@ -121,7 +121,7 @@ def test_revenue_numbers(env):
     assert m["razorpay_fees"] == round(1217 * 0.0236, 2)
     assert m["profit"] == round(1217 - m["razorpay_fees"] - 94, 2)
     assert {x["item"]: x["sold"] for x in r["by_item"]} == {"c499": 2, "c199": 1}
-    assert next(x for x in r["by_item"] if x["item"] == "c499")["name"] == "Pro (2700 coins)"
+    assert next(x for x in r["by_item"] if x["item"] == "c499")["name"] == "Pro (2,700 sparks)"
     assert r["users"] == 2 and r["paying_ever"] == 2 and r["conversion_pct"] == 100.0 and r["renewal_pct"] == 50.0
     assert len(r["series"]) == 30 and r["series"][-1]["revenue"] == 1217.0
 

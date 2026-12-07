@@ -50,15 +50,16 @@ const KEY_ROWS: {
   },
   {
     title: "Claude Admin key (read-only bill)",
-    help: "Optional. Lets this page show Claude's real bill next to our own figure and keep coin margins true to it. Make it in the Claude Console under Admin keys; it never runs AI calls.",
+    help: "Optional. Lets this page show Claude's real bill next to our own figure and keep spark margins true to it. Make it in the Claude Console under Admin keys; it never runs AI calls.",
     link: { href: "https://console.anthropic.com/settings/admin-keys", label: "Get an admin key" },
     fields: [{ name: "anthropic_admin_key", placeholder: "sk-ant-admin...", secret: true }],
   },
   {
     title: "Gemini API key",
-    help: "Alternative AI provider. The free tier is too small to share between many users. Gemini usage is not priced in the cost figures on this page.",
-    link: { href: "https://aistudio.google.com/apikey", label: "Get a key" },
+    help: "Writes the blog's AI topics and drafts (Admin -> Blog), whatever AI the rest of the site uses. Also an alternative AI provider for the app, though its free tier is too small to share between many users. Get it from Google AI Studio, not the Firebase console: open the link, sign in, click \"Create API key\", pick or create a project, copy the key (starts with AIza) and paste it here. Gemini usage is not priced in the cost figures on this page.",
+    link: { href: "https://aistudio.google.com/apikey", label: "Get a key (AI Studio)" },
     fields: [{ name: "gemini_key", placeholder: "AIza...", secret: true }],
+    tag: { label: "Free tier", tone: "good" },
   },
   {
     title: "Adzuna keys",
@@ -117,7 +118,7 @@ const KEY_ROWS: {
   },
   {
     title: "Razorpay keys (payments)",
-    help: "To sell coin packs (UPI, cards, netbanking). Razorpay Dashboard -> Account & Settings -> API Keys.",
+    help: "To sell spark packs (UPI, cards, netbanking). Razorpay Dashboard -> Account & Settings -> API Keys.",
     link: { href: "https://dashboard.razorpay.com/app/website-app-settings/api-keys", label: "Get keys" },
     fields: [
       { name: "razorpay_key_id", placeholder: "rzp_live_... (Key ID)", secret: false },
@@ -127,7 +128,7 @@ const KEY_ROWS: {
   },
   {
     title: "Razorpay webhook secret",
-    help: "In the Razorpay Dashboard -> Webhooks, add https://<your site>/api/billing/webhook with the event order.paid (and refund.processed), type any secret there, and paste the same secret here. It adds the coins even if the user closes the tab after paying.",
+    help: "In the Razorpay Dashboard -> Webhooks, add https://<your site>/api/billing/webhook with the event order.paid (and refund.processed), type any secret there, and paste the same secret here. It adds the sparks even if the user closes the tab after paying.",
     link: { href: "https://dashboard.razorpay.com/app/webhooks", label: "Webhooks" },
     fields: [{ name: "razorpay_webhook_secret", placeholder: "The webhook secret", secret: true }],
     tag: { label: "Payments", tone: "neutral" },
@@ -141,7 +142,7 @@ const KEY_ROWS: {
   },
   {
     title: "Brevo API key (job emails & news)",
-    help: "Sends daily job emails, coin reminders and announcements, from the general sender above, with replies going to your support inbox. Never used for account emails.",
+    help: "Sends daily job emails, spark reminders and announcements, from the general sender above, with replies going to your support inbox. Never used for account emails.",
     link: { href: "https://app.brevo.com/settings/keys/api", label: "Brevo API keys" },
     fields: [{ name: "brevo_api_key", placeholder: "xkeysib-...", secret: true }],
     tag: { label: "Email", tone: "good" },
@@ -201,9 +202,9 @@ const KEY_TITLES: Record<KeyGroup, string> = {
 };
 
 const KEY_NOTES: Record<KeyGroup, string> = {
-  ai: "Shared by all users: you pay for what they use, and their coins pay you back.",
+  ai: "Shared by all users: you pay for what they use, and their sparks pay you back.",
   sources: "Shared by all users; results are cached and reused, so cost stays flat as users grow.",
-  payments: "Used to take payments for coin packs.",
+  payments: "Used to take payments for spark packs.",
   email: "Used to send email and to receive forwarded job alerts.",
   login: "A \"Continue with...\" button appears on the login and sign-up pages once both keys of a provider are saved. Only emails the provider has verified are accepted.",
 };
@@ -278,7 +279,7 @@ const SECTION_TITLES: Record<SettingsSection, string> = {
   email: "Email senders and site address",
   ai: "AI settings",
   sources: "Job source limits",
-  payments: "Selling coins",
+  payments: "Selling sparks",
   site: "Site, sign-ups and contact details",
   automation: "Daily search settings",
 };
@@ -401,8 +402,8 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
                   </Labeled>
                   {pricey && (
                     <p className="rounded-xl border border-foreground px-4 py-3 text-sm sm:col-span-2">
-                      <b>Coin prices assume Haiku 5.5.</b> Sonnet costs about 20x and Opus about 40x more per call, so an AI action
-                      can cost more than the coins it earns.
+                      <b>Spark prices assume Haiku 5.5.</b> Sonnet costs about 20x and Opus about 40x more per call, so an AI action
+                      can cost more than the sparks it earns.
                     </p>
                   )}
                 </>
@@ -453,10 +454,10 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
             </>
           )}
           {section === "payments" && (
-            <Labeled label="Sell coins" hint="Needs Razorpay keys + webhook secret">
+            <Labeled label="Sell sparks" hint="Needs Razorpay keys + webhook secret">
               <Select className={INPUT} value={s.billing_enabled ? "on" : "off"} onChange={(e) => set("billing_enabled", e.target.value === "on")}>
                 <option value="off">Off</option>
-                <option value="on">On — users can buy coins</option>
+                <option value="on">On — users can buy sparks</option>
               </Select>
             </Labeled>
           )}
@@ -574,7 +575,7 @@ function EmailFields({
 
       <EmailGroup
         title="Job emails & news — Brevo"
-        text="Daily job emails, coin reminders, announcements. Users can reply: replies go to the support inbox."
+        text="Daily job emails, spark reminders, announcements. Users can reply: replies go to the support inbox."
         note={channelNote("general")}
         testing={testing === "general"}
         onTest={() => test("general")}

@@ -29,8 +29,8 @@ function Packs({ mode, onDone }: { mode: Mode; onDone: () => void }) {
       <PackGrid b={b} busy={busy} buy={buy} showFree={false} />
       <ErrorBox message={error} />
       <p className="mt-5 text-center text-xs leading-relaxed text-muted">
-        {b.purchase_days > 0 ? `Bought coins stay valid for ${duration(b.purchase_days)}.` : "Bought coins never expire."} Refund within{" "}
-        {b.refund_hours} hours if you used less than {b.refund_max_use_pct}% of them.{" "}
+        {b.purchase_days > 0 ? `Bought sparks stay valid for ${duration(b.purchase_days)}.` : "Bought sparks never expire."}{" "}
+        <b>All purchases are final: spark packs are not refundable.</b>{" "}
         <Link href="/refund-policy" onClick={onDone} className="underline hover:text-foreground">
           Refund policy
         </Link>
@@ -38,7 +38,7 @@ function Packs({ mode, onDone }: { mode: Mode; onDone: () => void }) {
           <>
             {" · "}
             <Link href="/account" onClick={onDone} className="underline hover:text-foreground">
-              Your coins
+              Your sparks
             </Link>
           </>
         )}
@@ -53,7 +53,7 @@ export function UpgradeModal() {
 
   useEffect(() => {
     const need = (e: Event) =>
-      setMode({ kind: "need", message: (e as CustomEvent<string>).detail || "You don't have enough coins for this." });
+      setMode({ kind: "need", message: (e as CustomEvent<string>).detail || "You don't have enough sparks for this." });
     const wantBuy = () => setMode({ kind: "buy" });
     // /account#buy (old links, the sidebar's Buy): open the popup, then drop the hash so a reload doesn't reopen it
     const fromHash = () => {
@@ -102,7 +102,7 @@ export function UpgradeModal() {
           <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
             <div className="min-w-0">
               <h2 id="upgrade-title" className="text-lg font-semibold tracking-tight">
-                {mode.kind === "need" ? "Get more coins to keep going" : "Buy coins"}
+                {mode.kind === "need" ? "Get more sparks to keep going" : "Buy sparks"}
               </h2>
               <p className="mt-0.5 text-sm text-muted">
                 {mode.kind === "need" ? mode.message : "One payment by UPI, card or netbanking. No subscription."}

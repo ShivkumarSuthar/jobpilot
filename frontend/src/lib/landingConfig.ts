@@ -1,4 +1,5 @@
 import { duration } from "@/lib/coinValidity";
+import { sparks } from "@/lib/sparks";
 
 export type PlanCard = {
   code: string;
@@ -120,10 +121,10 @@ export async function loadLandingConfig(): Promise<LandingConfig> {
       per: "to start",
       tag: "Try everything",
       points: [
-        `${b.signup_coins} free coins when you sign up (about ${Math.max(1, Math.floor(b.signup_coins / Math.max(1, perApp)))} full applications)${freeDays > 0 ? `, valid ${duration(freeDays)}` : ""}`,
+        `${b.signup_coins} free sparks when you sign up (about ${Math.max(1, Math.floor(b.signup_coins / Math.max(1, perApp)))} full applications)${freeDays > 0 ? `, valid ${duration(freeDays)}` : ""}`,
         "Every matching job, the tracker and follow-ups",
         "Chrome extension, and forms filled from your profile",
-        "Searches never cost coins",
+        "Searches never cost sparks",
       ],
       cta: "Start free",
     },
@@ -131,16 +132,16 @@ export async function loadLandingConfig(): Promise<LandingConfig> {
       code: p.code,
       name: p.name,
       price: `₹${p.price_inr.toLocaleString("en-IN")}`,
-      per: `${p.coins.toLocaleString("en-IN")} coins`,
+      per: sparks(p.coins),
       tag: TAGS[p.code] ?? "",
       points: [
         `About ${Math.max(1, Math.floor(p.coins / Math.max(1, perApp)))} full applications`,
-        `Match score ${r.score ?? 1} · tailored resume ${r.resume ?? 3} · cover letter ${r.cover_letter ?? 2} coins`,
+        `Match score ${r.score ?? 1} · tailored resume ${r.resume ?? 3} · cover letter ${r.cover_letter ?? 2} sparks`,
         interviewPrepEnabled
-          ? `Interview prep ${r.interview_prep ?? 3} · recruiter search ${r.people ?? 3} coins`
-          : `Recruiter outreach ${r.email ?? 1} · recruiter search ${r.people ?? 3} coins`,
-        `AI answers on application forms ${r.form_answer ?? 1} coin each`,
-        paidDays > 0 ? `Valid for ${duration(paidDays)}, nothing renews` : "Coins never expire, nothing renews",
+          ? `Interview prep ${r.interview_prep ?? 3} · recruiter search ${r.people ?? 3} sparks`
+          : `Recruiter outreach ${r.email ?? 1} · recruiter search ${r.people ?? 3} sparks`,
+        `AI answers on application forms ${sparks(r.form_answer ?? 1)} each`,
+        paidDays > 0 ? `Valid for ${duration(paidDays)}, nothing renews` : "Sparks never expire, nothing renews",
       ],
       cta: `Get ${p.name}`,
       featured: p.code === "c199",

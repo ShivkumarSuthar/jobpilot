@@ -77,7 +77,7 @@ export default function ProfileOptimizerPage() {
         },
         {
           q: "What does it cost?",
-          a: "The profile score, skill gaps, suggested headline, and freshness reminders are free. An AI-written headline and summary costs 1 coin, and a proof post costs the same as any post.",
+          a: "The profile score, skill gaps, suggested headline, and freshness reminders are free. An AI-written headline and summary costs 1 spark, and a proof post costs the same as any post.",
         },
         {
           q: "Is my talent page public?",

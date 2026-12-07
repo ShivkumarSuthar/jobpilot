@@ -1019,7 +1019,7 @@ export default function DashboardPage() {
         {coinsBalance !== null && (
           <div className="card-hover rounded-[22px] border border-[var(--line)] bg-[var(--mint)] p-5">
             <div className="flex items-baseline justify-between gap-2.5">
-              <span className="text-[13px] text-[#2f5a47] dark:text-[#a9c7b8]">Coins</span>
+              <span className="text-[13px] text-[#2f5a47] dark:text-[#a9c7b8]">Sparks</span>
               <Link
                 href="/account#buy"
                 className="text-[13px] font-semibold text-[var(--foreground)] hover:underline"

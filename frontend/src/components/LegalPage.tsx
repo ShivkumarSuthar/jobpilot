@@ -22,6 +22,8 @@ type Info = {
     purchase_days: number;
     refund_hours: number;
     refund_max_use_pct: number;
+    /** Free daily sparks on weekdays (optional until deployed). */
+    daily_enabled?: boolean;
   };
 };
 const InfoCtx = createContext<Info>({ operator_name: "", contact_email: "" });

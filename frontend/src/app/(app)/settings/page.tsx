@@ -194,7 +194,7 @@ export default function SettingsPage() {
             href="/account#coins"
             className="focus-ring block w-auto shrink-0 rounded-[12px] px-3 py-2 text-[14px] whitespace-nowrap sm:py-2.5 sm:text-[15px] text-[#3f4c46] transition hover:bg-[var(--panel)] lg:w-full dark:text-[var(--grey)]"
           >
-            Coins &amp; billing
+            Sparks &amp; billing
           </Link>
           <Link
             href="/account"

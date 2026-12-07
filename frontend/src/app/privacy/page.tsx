@@ -61,12 +61,12 @@ export default function PrivacyPage() {
           of the email.
         </li>
         <li>
-          <b>Coins and payments:</b> your coin balance and history (what each coin was spent on), and for purchases
+          <b>Sparks and payments:</b> your spark balance and history (what each spark was spent on), and for purchases
           the Razorpay order and payment IDs, amount and date.
         </li>
         <li>
           <b>Usage records:</b> when you ran a search or used an AI feature, which AI model was used, and its cost.
-          Used for coin charges and cost control.
+          Used for spark charges and cost control.
         </li>
         <li>
           <b>Problem reports and errors:</b> if you press &quot;Report this problem&quot;, the error message, the page
@@ -88,8 +88,8 @@ export default function PrivacyPage() {
       <p>
         Only to run ApplyAlter for you: find and rank jobs, write the documents you ask for, fill the forms you ask
         it to fill, track your applications and show what got replies, send emails (password reset, email
-        confirmation, a reminder before your coins expire, and, unless you turn emails off in Settings → Daily search,
-        your daily matches and occasional news about ApplyAlter), charge coins, prevent abuse, and fix problems. We don&apos;t
+        confirmation, a reminder before your sparks expire, and, unless you turn emails off in Settings → Daily search,
+        your daily matches and occasional news about ApplyAlter), charge sparks, prevent abuse, and fix problems. We don&apos;t
         sell your data, use it for advertising, use it to decide creditworthiness, or use it to train AI models.
       </p>
 
@@ -193,7 +193,7 @@ export default function PrivacyPage() {
           <b>Email delivery</b> (the site&apos;s email provider): your email address and the message.
         </li>
         <li>
-          <b>Payments</b> (Razorpay, only if you buy coins): Razorpay handles your card, UPI or bank details; we never
+          <b>Payments</b> (Razorpay, only if you buy sparks): Razorpay handles your card, UPI or bank details; we never
           see or store them.
         </li>
         <li>
@@ -223,7 +223,7 @@ export default function PrivacyPage() {
         As long as your account exists (saved answers can also be deleted any time in Settings → Apply profile).
         When you delete your account, everything listed under &quot;What we store&quot; is deleted at once;
         error records are kept to fix the bug but no longer linked to you, and records of actions our staff took on
-        your account (for example coins given) keep no email address. Copies in backups disappear as the backups
+        your account (for example sparks given) keep no email address. Copies in backups disappear as the backups
         expire, within 30 days. Shared job listings and saved public recruiter search results are not personal data
         about you and stay. Razorpay keeps its own payment records as the law requires it to.
       </p>

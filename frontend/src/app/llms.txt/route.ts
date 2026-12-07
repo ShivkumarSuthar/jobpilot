@@ -1,5 +1,6 @@
 import { fetchPublicBootstrap } from "@/lib/seo";
 import { CHROME_STORE_URL, SITE, SITE_URL } from "@/lib/site";
+import { sparks } from "@/lib/sparks";
 
 /* /llms.txt: a short, plain description of ApplyAlter for AI assistants and AI search (the llms.txt convention),
    so they describe it correctly and link the right pages. Reads live base URL & billing config from backend. */
@@ -70,12 +71,12 @@ export async function GET(req: Request) {
         ];
   const perApp = (rates.score ?? 1) + (rates.resume ?? 3) + (rates.cover_letter ?? 2) + (rates.email ?? 1);
   const packSummary = packs
-    .map((p) => `${p.name}: Rs ${p.price_inr.toLocaleString("en-IN")} for ${p.coins.toLocaleString("en-IN")} coins`)
+    .map((p) => `${p.name}: Rs ${p.price_inr.toLocaleString("en-IN")} for ${sparks(p.coins)}`)
     .join(", ");
   const validityNote =
     b && typeof b.purchase_days === "number" && b.purchase_days > 0
-      ? `Bought coins are valid for ${b.purchase_days} days.`
-      : "Bought coins do not expire; details are always shown on the pricing section.";
+      ? `Bought sparks are valid for ${b.purchase_days} days.`
+      : "Bought sparks do not expire; details are always shown on the pricing section.";
 
   const interviewLine = legal?.interview_prep_enabled
     ? "- Interview prep (likely questions with answer outlines) and mock interviews.\n"
@@ -101,9 +102,9 @@ ${interviewLine}- Tracks every application (Saved, Applied, Interview, Offer) wi
 - It never applies or sends messages on the user's behalf.
 
 ## Pricing
-- Free to sign up, with ${signupCoins} free coins (about ${Math.max(1, Math.floor(signupCoins / Math.max(1, perApp)))} full applications). Job search, the tracker, profile-based form filling, and follow-ups are free.
-- AI actions cost coins: match score ${rates.score ?? 1}, recruiter email ${rates.email ?? 1}, cover letter ${rates.cover_letter ?? 2}, tailored resume ${rates.resume ?? 3}, recruiter search ${rates.people ?? 3}, verified recruiter email ${rates.email_find ?? 1} (only when found), profile headline & summary rewrite ${rates.profile_rewrite ?? 1}, form AI answer ${rates.form_answer ?? 1}${interviewRate}. The profile score is free.
-- One-time coin packs paid by UPI, card or netbanking (no subscription, nothing renews): ${packSummary}. ${validityNote}
+- Free to sign up, with ${signupCoins} free sparks (about ${Math.max(1, Math.floor(signupCoins / Math.max(1, perApp)))} full applications). Job search, the tracker, profile-based form filling, and follow-ups are free.
+- AI actions cost sparks: match score ${rates.score ?? 1}, recruiter email ${rates.email ?? 1}, cover letter ${rates.cover_letter ?? 2}, tailored resume ${rates.resume ?? 3}, recruiter search ${rates.people ?? 3}, verified recruiter email ${rates.email_find ?? 1} (only when found), profile headline & summary rewrite ${rates.profile_rewrite ?? 1}, form AI answer ${rates.form_answer ?? 1}${interviewRate}. The profile score is free.
+- One-time spark packs paid by UPI, card or netbanking (no subscription, nothing renews): ${packSummary}. ${validityNote}
 
 ## Pages
 - [Home](${baseUrl}/): overview, workflow, pricing and FAQ
@@ -113,10 +114,15 @@ ${interviewLine}- Tracks every application (Saved, Applied, Interview, Offer) wi
 - [Job application tracker](${baseUrl}/job-application-tracker): pipeline stages, follow-up reminders and reply analytics
 - [Recruiter outreach](${baseUrl}/recruiter-outreach): verified recruiter emails (never guessed), short cold emails and same-thread Gmail follow-ups
 - [Naukri & LinkedIn profile optimizer](${baseUrl}/profile-optimizer): free recruiter-search score for your own profile, resume-only suggestions, freshness reminders and an opt-in talent page
-- [Pricing](${baseUrl}/pricing): coin packs, per-action rates and refund rules
+- [Pricing](${baseUrl}/pricing): spark packs, per-action rates and refund rules
 - [Chrome extension](${baseUrl}/chrome-extension): side panel job saver & form autofill${CHROME_STORE_URL ? ` ([Chrome Web Store](${CHROME_STORE_URL}))` : ""}
 - [Free ATS resume builder](${baseUrl}/resume-builder): build an ATS-friendly resume with live A4 preview, no login required
-- [Free resume score](${baseUrl}/resume-score): check a resume against real job posts, no account needed
+- [Free resume score](${baseUrl}/resume-score): check a resume against real job posts (score free; full breakdown with a free account)
+- [Free ATS resume checker](${baseUrl}/ats-resume-checker): can applicant tracking software read your resume, score out of 100 and fixes
+- [Free resume keyword checker](${baseUrl}/resume-keyword-checker): match a resume to a job description, missing skills and experience asked
+- [Fake job checker](${baseUrl}/fake-job-checker): check a job post or WhatsApp offer for scam red flags common in India (fees, ID/OTP requests, no interview)
+- [Free LinkedIn & Naukri profile checker](${baseUrl}/linkedin-profile-checker): score a pasted headline, About/summary and skills, what to fix, and the skills recent Indian job posts for a role ask for
+- [Jobs by city and role](${baseUrl}/jobs-in): recent openings per role in Indian cities (and remote), the skills employers ask for, experience levels and hiring companies, updated daily from ApplyAlter's job data
 - [Job search guides](${baseUrl}/guides): practical ATS resume and job-hunting playbooks
 - [Career blog & hiring news](${baseUrl}/blog): ATS resume tips, job search guides, and hiring updates
 - [Full AI documentation](${baseUrl}/llms-full.txt): extended structured reference for AI search engines

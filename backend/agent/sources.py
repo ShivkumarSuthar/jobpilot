@@ -301,6 +301,15 @@ ADZUNA_PER_PAGE = 50
 ADZUNA_MAX_PAGES = 3  # newest first; a page is fetched only while the previous one was full (free plan has limits)
 
 
+def _adzuna_predicted(j: dict) -> bool:
+    """salary_is_predicted: Adzuna fills a missing salary with its own estimate and sets this flag ("1"/"0", or a
+    bool). Anything but a clear "not predicted" counts as predicted, so an estimate never passes as real pay."""
+    flag = j.get("salary_is_predicted")
+    if flag is None:
+        return False  # older answers have no flag: the salary came from the ad
+    return str(flag).strip().lower() not in ("0", "false", "")
+
+
 def fetch_adzuna(kw: str, loc: str, country: str, app_id: str, app_key: str) -> list[Job]:
     """Newest jobs first, up to ADZUNA_MAX_PAGES pages. One page used to miss most of a city's jobs
     (e.g. 425 'react' jobs in Bangalore from the last 14 days, 50 fetched)."""
@@ -327,6 +336,8 @@ def fetch_adzuna(kw: str, loc: str, country: str, app_id: str, app_key: str) -> 
             continue
         seen.add(str(j.get("id")))
         smin, smax = j.get("salary_min"), j.get("salary_max")
+        if _adzuna_predicted(j):  # Adzuna's own estimate, not pay the employer advertised: never show it as theirs
+            smin = smax = None
         out.append(Job(
             source="adzuna", source_id=str(j["id"]), title=clean_html(j.get("title")),
             company=(j.get("company") or {}).get("display_name", ""),

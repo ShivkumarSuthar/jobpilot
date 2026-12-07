@@ -36,7 +36,7 @@ export function ClaudeBillCard() {
         <h2 className="text-[16px] font-semibold text-[var(--ink)]">Claude&apos;s real bill</h2>
         <p className="mt-1 text-[13px] text-[var(--grey)]">
           Add the read-only <b className="font-semibold text-[var(--ink)]">Claude Admin key</b> under AI keys below to see
-          what Claude actually charged, next to our own figure. Coin margins then follow the real bill.
+          what Claude actually charged, next to our own figure. Spark margins then follow the real bill.
         </p>
       </section>
     );
@@ -81,7 +81,7 @@ export function ClaudeBillCard() {
               <p className="text-[12px] text-[var(--grey)] tabular-nums">${(bill.ours_total_usd ?? 0).toFixed(2)}</p>
             </div>
             <div className="rounded-[16px] bg-[var(--deep)] p-4 text-white">
-              <p className="text-[12.5px] text-[#a9c7b8]">Coin costs adjusted by</p>
+              <p className="text-[12.5px] text-[#a9c7b8]">Spark costs adjusted by</p>
               <p className="mt-1 text-[22px] font-semibold tabular-nums">{bill.factor ? `×${bill.factor.toFixed(2)}` : "Not yet"}</p>
               <p className="text-[12px] text-[#a9c7b8]">
                 {bill.factor
