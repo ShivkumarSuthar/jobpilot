@@ -82,7 +82,7 @@ export function ProfileChecker() {
   return (
     <div className="space-y-6">
       <Card>
-        <div role="radiogroup" aria-label="Which profile" className="inline-flex rounded-xl border border-border p-1">
+        <div role="radiogroup" aria-label="Which profile" className="inline-flex rounded-[12px] border border-border p-1">
           {(["linkedin", "naukri"] as const).map((p) => (
             <button
               key={p}
@@ -90,7 +90,7 @@ export function ProfileChecker() {
               role="radio"
               aria-checked={platform === p}
               onClick={() => setPlatform(p)}
-              className={`rounded-lg px-4 py-1.5 text-sm font-medium ${platform === p ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
+              className={`rounded-[10px] px-4 py-1.5 text-sm font-medium ${platform === p ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
             >
               {p === "linkedin" ? "LinkedIn" : "Naukri"}
             </button>
@@ -194,9 +194,9 @@ export function ProfileChecker() {
                   {result.items.map((i) => (
                     <li key={i.id} className="flex gap-3 py-3 first:pt-0 last:pb-0">
                       {i.ok ? (
-                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-label="Passed" />
+                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-label="Passed" />
                       ) : (
-                        <X className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-label="Fix this" />
+                        <X className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-label="Fix this" />
                       )}
                       <div>
                         <p className="text-sm font-medium">{i.text}</p>
@@ -216,9 +216,9 @@ export function ProfileChecker() {
                     {result.role.skills.map((s) => (
                       <li key={s.skill} className="flex items-center gap-3 text-sm">
                         {s.have ? (
-                          <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-label="In your profile" />
+                          <Check className="h-4 w-4 shrink-0 text-success" aria-label="In your profile" />
                         ) : (
-                          <X className="h-4 w-4 shrink-0 text-red-600" aria-label="Missing" />
+                          <X className="h-4 w-4 shrink-0 text-danger" aria-label="Missing" />
                         )}
                         <span className="w-36 shrink-0 font-medium">{s.skill}</span>
                         <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">

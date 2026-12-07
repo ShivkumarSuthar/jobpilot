@@ -1,5 +1,6 @@
 "use client";
 
+import { useUrlParam } from "@/lib/useUrlParam";
 import {
   ChevronDown,
   Activity,
@@ -79,7 +80,7 @@ type RedirectDraft = {
 };
 
 export function AdminSeoManager() {
-  const [sub, setSub] = useState<SeoSubTab>("dashboard");
+  const [sub, setSub] = useUrlParam<SeoSubTab>("view", "dashboard", SUB_TABS.map((t) => t.id));
   const [dashboard, setDashboard] = useState<SeoDashboardData | null>(null);
   const [globalCfg, setGlobalCfg] = useState<SeoGlobalConfig | null>(null);
   const [redirects, setRedirects] = useState<SeoRedirect[] | null>(null);
@@ -274,13 +275,13 @@ export function AdminSeoManager() {
         </span>
       </label>
       {/* wider screens: the tabs in an even grid (3 per row, then 5) instead of a row that wraps unevenly */}
-      <div className="hidden w-fit max-w-full flex-wrap gap-1 rounded-[11px] bg-[var(--surface-2)] p-[3px] lg:flex dark:bg-[var(--surface-2)]">
+      <div className="hidden w-fit max-w-full flex-wrap gap-1 rounded-[12px] bg-[var(--surface-2)] p-[3px] lg:flex dark:bg-[var(--surface-2)]">
         {SUB_TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setSub(t.id)}
-            className={`focus-ring inline-flex items-center gap-1.5 rounded-[9px] px-3 py-1.5 text-left text-[13px] transition ${
+            className={`focus-ring inline-flex items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-left text-[13px] transition ${
               sub === t.id
                 ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
                 : "text-[var(--grey)] hover:text-[var(--ink)]"
@@ -328,7 +329,7 @@ export function AdminSeoManager() {
                     <IssueList title="Broken internal links" items={dashboard.lists.broken_links} />
                     {dashboard.lists.duplicate_titles.length > 0 && (
                       <div>
-                        <p className="font-medium text-red-600 dark:text-red-400">
+                        <p className="font-medium text-danger">
                           Duplicate SEO titles ({dashboard.lists.duplicate_titles.length} group(s))
                         </p>
                         {dashboard.lists.duplicate_titles.map((grp, i) => (
@@ -349,7 +350,7 @@ export function AdminSeoManager() {
                     )}
                     {dashboard.lists.duplicate_descriptions.length > 0 && (
                       <div>
-                        <p className="font-medium text-amber-700 dark:text-amber-300">
+                        <p className="font-medium text-warning">
                           Duplicate meta descriptions ({dashboard.lists.duplicate_descriptions.length} group(s))
                         </p>
                         {dashboard.lists.duplicate_descriptions.map((grp, i) => (
@@ -373,7 +374,7 @@ export function AdminSeoManager() {
                       dashboard.stats.duplicate_seo_titles === 0 &&
                       dashboard.stats.duplicate_descriptions === 0 &&
                       dashboard.stats.broken_internal_link_pages === 0 && (
-                        <p className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
+                        <p className="flex items-center gap-2 text-success">
                           <CheckCircle2 className="h-4 w-4" /> All configured pages have unique titles, descriptions, and clean links.
                         </p>
                       )}
@@ -443,7 +444,7 @@ export function AdminSeoManager() {
             >
               Website &amp; Default Metadata
             </SectionTitle>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               <label className="block space-y-1.5">
                 <span className="block text-sm font-medium">Website / Brand Name</span>
                 <input className={INPUT} value={globalCfg.brand_name} onChange={(e) => setGlobalCfg({ ...globalCfg, brand_name: e.target.value })} />
@@ -457,11 +458,11 @@ export function AdminSeoManager() {
                   onChange={(e) => setGlobalCfg({ ...globalCfg, canonical_domain: e.target.value })}
                 />
               </label>
-              <label className="block space-y-1.5 sm:col-span-2">
+              <label className="block space-y-1.5 col-span-full">
                 <span className="block text-sm font-medium">Default SEO Title</span>
                 <input className={INPUT} value={globalCfg.default_title} onChange={(e) => setGlobalCfg({ ...globalCfg, default_title: e.target.value })} />
               </label>
-              <label className="block space-y-1.5 sm:col-span-2">
+              <label className="block space-y-1.5 col-span-full">
                 <span className="block text-sm font-medium">Default Meta Description</span>
                 <textarea
                   className={`${INPUT} h-auto min-h-20 py-2`}
@@ -489,7 +490,7 @@ export function AdminSeoManager() {
             <p className="-mt-2 mb-4 text-xs text-muted">
               Business details sync directly with Email &amp; site settings so nothing is duplicated. Leave blank if not applicable; nothing is fabricated.
             </p>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               <label className="block space-y-1.5">
                 <span className="block text-sm font-medium">Registered / Legal Company Name</span>
                 <input
@@ -511,7 +512,7 @@ export function AdminSeoManager() {
                 <span className="block text-sm font-medium">Contact Phone</span>
                 <input className={INPUT} value={globalCfg.operator_phone} onChange={(e) => setGlobalCfg({ ...globalCfg, operator_phone: e.target.value })} />
               </label>
-              <label className="block space-y-1.5 sm:col-span-2">
+              <label className="block space-y-1.5 col-span-full">
                 <span className="block text-sm font-medium">Business Address</span>
                 <input className={INPUT} value={globalCfg.operator_address} onChange={(e) => setGlobalCfg({ ...globalCfg, operator_address: e.target.value })} />
               </label>
@@ -561,7 +562,7 @@ export function AdminSeoManager() {
                   />
                 </span>
               </label>
-              <label className="block space-y-1.5 sm:col-span-2">
+              <label className="block space-y-1.5 col-span-full">
                 <span className="block text-sm font-medium">Social &amp; Listing Profile URLs (one full https:// URL per line)</span>
                 <textarea
                   className={`${INPUT} h-auto min-h-28 py-2 font-mono text-xs`}
@@ -684,7 +685,7 @@ export function AdminSeoManager() {
               >
                 {redirDraft.id ? `Edit Redirect (${redirDraft.source_path})` : "New Redirect"}
               </SectionTitle>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 <label className="block space-y-1.5">
                   <span className="block text-sm font-medium">Source Path</span>
                   <input className={INPUT} value={redirDraft.source_path} placeholder="/old-page" onChange={(e) => setRedirDraft({ ...redirDraft, source_path: e.target.value })} />
@@ -704,7 +705,7 @@ export function AdminSeoManager() {
                   <span className="block text-sm font-medium">Note (optional)</span>
                   <input className={INPUT} value={redirDraft.note} placeholder="Reason for redirect" onChange={(e) => setRedirDraft({ ...redirDraft, note: e.target.value })} />
                 </label>
-                <label className="inline-flex items-center gap-2 text-sm sm:col-span-2">
+                <label className="inline-flex items-center gap-2 text-sm col-span-full">
                   <input type="checkbox" checked={redirDraft.enabled} onChange={(e) => setRedirDraft({ ...redirDraft, enabled: e.target.checked })} />
                   Enabled (enforced server-side in Next.js middleware)
                 </label>
@@ -763,7 +764,7 @@ export function AdminSeoManager() {
                         <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-semibold">{r.status_code}</span>
                         {!r.enabled && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-muted">Disabled</span>}
                         {r.chain_target && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] text-warning">
                             <AlertTriangle className="h-3 w-3" /> Chains to {r.chain_target}
                           </span>
                         )}
@@ -783,7 +784,7 @@ export function AdminSeoManager() {
                         type="button"
                         onClick={() => removeRedirect(r)}
                         title="Delete redirect"
-                        className="focus-ring rounded-lg p-1.5 text-muted hover:bg-red-500/10 hover:text-red-500"
+                        className="focus-ring rounded-lg p-1.5 text-muted hover:bg-danger-soft hover:text-danger"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -872,7 +873,7 @@ export function AdminSeoManager() {
           >
             Indexing Defaults &amp; Robots.txt
           </SectionTitle>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             <label className="block space-y-1.5">
               <span className="block text-sm font-medium">Global Default Index Behavior</span>
               <Select
@@ -895,7 +896,7 @@ export function AdminSeoManager() {
                 <option value="nofollow">nofollow</option>
               </Select>
             </label>
-            <label className="block space-y-1.5 sm:col-span-2">
+            <label className="block space-y-1.5 col-span-full">
               <span className="block text-sm font-medium">Additional Custom Robots.txt Rules (validated)</span>
               <textarea
                 className={`${INPUT} h-auto min-h-24 py-2 font-mono text-xs`}
@@ -990,11 +991,11 @@ export function AdminSeoManager() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       {iss.severity === "critical" ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-medium text-red-600 dark:text-red-400">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-medium text-danger">
                           <AlertCircle className="h-3 w-3" /> Critical
                         </span>
                       ) : iss.severity === "warning" ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning">
                           <AlertTriangle className="h-3 w-3" /> Warning
                         </span>
                       ) : (
@@ -1096,7 +1097,7 @@ function AuthorsEditor({
                   </Button>
                 </div>
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 <label className="block space-y-1.5">
                   <span className="block text-sm font-medium">Name (must match the post&apos;s Author field)</span>
                   <input className={INPUT} value={a.name} onChange={(e) => update(i, { name: e.target.value })} />
@@ -1118,7 +1119,7 @@ function AuthorsEditor({
                   <span className="block text-sm font-medium">Photo URL</span>
                   <input className={INPUT} value={a.photo_url} placeholder="/api/public/media/12" onChange={(e) => update(i, { photo_url: e.target.value })} />
                 </label>
-                <label className="block space-y-1.5 sm:col-span-2">
+                <label className="block space-y-1.5 col-span-full">
                   <span className="block text-sm font-medium">Bio (experience, why you know this topic)</span>
                   <textarea
                     className={`${INPUT} h-auto min-h-20 py-2`}
@@ -1195,7 +1196,7 @@ function StatusRow({ label, connected, detail }: { label: string; connected: boo
       <span
         className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
           connected
-            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+            ? "bg-success-soft text-success"
             : "bg-surface-2 text-muted"
         }`}
       >

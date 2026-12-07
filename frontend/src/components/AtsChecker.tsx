@@ -94,9 +94,9 @@ export function AtsChecker() {
                 {result.items.map((i) => (
                   <li key={i.id} className="flex gap-3 py-3 first:pt-0 last:pb-0">
                     {i.ok ? (
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-label="Passed" />
+                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-label="Passed" />
                     ) : (
-                      <X className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-label="Fix this" />
+                      <X className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-label="Fix this" />
                     )}
                     <div>
                       <p className="text-sm font-medium">{i.text}</p>

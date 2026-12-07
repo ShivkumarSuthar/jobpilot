@@ -337,11 +337,11 @@ function CoinCalculatorBody({
             /* ---------------- PAID PLAN CALCULATOR ---------------- */
             <div className="mt-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex rounded-xl border border-border bg-surface-2/60 p-1 text-xs">
+                <div className="inline-flex rounded-[12px] border border-border bg-surface-2/60 p-1 text-xs">
                   <button
                     type="button"
                     onClick={() => setPaidMode("margin")}
-                    className={`rounded-lg px-3 py-1.5 font-medium transition ${
+                    className={`rounded-[10px] px-3 py-1.5 font-medium transition ${
                       paidMode === "margin" ? "bg-surface text-foreground shadow-sm" : "text-muted hover:text-foreground"
                     }`}
                   >
@@ -350,7 +350,7 @@ function CoinCalculatorBody({
                   <button
                     type="button"
                     onClick={() => setPaidMode("manual")}
-                    className={`rounded-lg px-3 py-1.5 font-medium transition ${
+                    className={`rounded-[10px] px-3 py-1.5 font-medium transition ${
                       paidMode === "manual" ? "bg-surface text-foreground shadow-sm" : "text-muted hover:text-foreground"
                     }`}
                   >
@@ -462,16 +462,16 @@ function CoinCalculatorBody({
                 <div
                   className={`rounded-xl border p-3 ${
                     paidCalc.profit < 0
-                      ? "border-red-500/50 bg-red-500/10"
+                      ? "border-danger/50 bg-danger-soft"
                       : paidCalc.marginPct < 30
-                        ? "border-amber-500/50 bg-amber-500/10"
+                        ? "border-warning/50 bg-warning-soft"
                         : "border-border bg-surface"
                   }`}
                 >
                   <p className="text-[11px] text-muted">Net Profit</p>
                   <p
                     className={`mt-1 text-lg font-bold tabular-nums ${
-                      paidCalc.profit < 0 ? "text-red-600 dark:text-red-400" : ""
+                      paidCalc.profit < 0 ? "text-danger" : ""
                     }`}
                   >
                     {rs(paidCalc.profit)}
@@ -501,7 +501,7 @@ function CoinCalculatorBody({
           ) : (
             /* ---------------- FREE SIGNUP LOSS CALCULATOR ---------------- */
             <div className="mt-4 space-y-4">
-              <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+              <div className="flex items-start gap-2.5 rounded-xl border border-warning/40 bg-warning-soft px-3.5 py-2.5 text-xs text-warning">
                 <Info className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   <b>Free Signup = ₹0 revenue.</b> Yahan diye gaye sparks directly aapka monthly marketing / trial kharcha
@@ -509,11 +509,11 @@ function CoinCalculatorBody({
                 </span>
               </div>
 
-              <div className="inline-flex rounded-xl border border-border bg-surface-2/60 p-1 text-xs">
+              <div className="inline-flex rounded-[12px] border border-border bg-surface-2/60 p-1 text-xs">
                 <button
                   type="button"
                   onClick={() => setFreeMode("budget")}
-                  className={`rounded-lg px-3 py-1.5 font-medium transition ${
+                  className={`rounded-[10px] px-3 py-1.5 font-medium transition ${
                     freeMode === "budget" ? "bg-surface text-foreground shadow-sm" : "text-muted hover:text-foreground"
                   }`}
                 >
@@ -522,7 +522,7 @@ function CoinCalculatorBody({
                 <button
                   type="button"
                   onClick={() => setFreeMode("coins")}
-                  className={`rounded-lg px-3 py-1.5 font-medium transition ${
+                  className={`rounded-[10px] px-3 py-1.5 font-medium transition ${
                     freeMode === "coins" ? "bg-surface text-foreground shadow-sm" : "text-muted hover:text-foreground"
                   }`}
                 >
@@ -590,16 +590,16 @@ function CoinCalculatorBody({
                   <p className="mt-1 text-xl font-bold tabular-nums">{freeCalc.freeCoins}</p>
                   <p className="text-[11px] text-muted">~{freeCalc.fullApps} full jobs</p>
                 </div>
-                <div className="rounded-xl border border-red-500/35 bg-red-500/5 p-3">
+                <div className="rounded-xl border border-danger/35 bg-danger-soft p-3">
                   <p className="text-[11px] text-muted">Loss / Free User</p>
-                  <p className="mt-1 text-lg font-bold text-red-600 tabular-nums dark:text-red-400">
+                  <p className="mt-1 text-lg font-bold text-danger tabular-nums">
                     -{rs(freeCalc.realisticLossPerUser)}
                   </p>
                   <p className="text-[11px] text-muted">Max 100%: -{rs(freeCalc.worstLossPerUser)}</p>
                 </div>
-                <div className="rounded-xl border border-red-500/35 bg-red-500/5 p-3">
+                <div className="rounded-xl border border-danger/35 bg-danger-soft p-3">
                   <p className="text-[11px] text-muted">Monthly Burn (Kharcha)</p>
-                  <p className="mt-1 text-lg font-bold text-red-600 tabular-nums dark:text-red-400">
+                  <p className="mt-1 text-lg font-bold text-danger tabular-nums">
                     -{rs(freeCalc.monthlyRealisticBurn, 0)}
                   </p>
                   <p className="text-[11px] text-muted">Worst: -{rs(freeCalc.monthlyWorstBurn, 0)}/mo</p>
@@ -631,7 +631,7 @@ function CoinCalculatorBody({
 
           {/* Margin Warning if loss */}
           {plan !== "free" && paidCalc.profit < 0 && (
-            <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400">
+            <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-danger">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
               Loss alert: Is price aur spark count par AI cost aapki net income se zyada hai. Sparks kam karein ya price badhayein.
             </p>

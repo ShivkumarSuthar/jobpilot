@@ -137,7 +137,7 @@ function PackTile({ p, rates, enabled, busy, onBuy }: { p: CoinPack; rates: Reco
   const apps = applicationsFor(p.coins, rates);
   return (
     <div
-      className={`relative flex flex-col rounded-2xl p-5 ${
+      className={`relative flex flex-col rounded-[22px] p-5 ${
         popular ? "border-2 border-foreground bg-surface shadow-[var(--shadow-lg)]" : "border border-border bg-surface"
       }`}
     >
@@ -168,7 +168,7 @@ function PackTile({ p, rates, enabled, busy, onBuy }: { p: CoinPack; rates: Reco
 function FreeTile({ b }: { b: BillingStatus }) {
   const got = b.lots.some((l) => l.source === "signup") || b.history.some((h) => h.kind === "signup");
   return (
-    <div className="relative flex flex-col rounded-2xl border border-dashed border-border bg-surface p-5">
+    <div className="relative flex flex-col rounded-[22px] border border-dashed border-border bg-surface p-5">
       <h3 className="text-base font-semibold">Free</h3>
       <div className="mt-3 flex items-baseline gap-1.5">
         <span className="text-3xl font-semibold tracking-tight">₹0</span>

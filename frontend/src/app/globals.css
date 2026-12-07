@@ -58,6 +58,11 @@
   --shadow: 0 0 0 1px #d8c8a6;
   --shadow-lg: 0 12px 32px rgba(36, 65, 74, 0.16);
   --btn-fill: #e6d6b4;
+  --radius-card: 22px;
+  --radius-panel: 16px;
+  --radius-control: 12px;
+  --radius-sm: 10px;
+  --radius-tag: 6px;
   /* meaning colours (status, score, trust) — never used as brand decoration */
   --success: #2f6b3a;
   --success-soft: #dfe6c4;
@@ -243,6 +248,11 @@
   --font-sans: var(--font-sans-loaded), ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-mono-loaded), ui-monospace, monospace;
   --font-display: var(--font-display-loaded), var(--font-sans-loaded), ui-sans-serif, system-ui, sans-serif;
+  --radius-card: var(--radius-card);
+  --radius-panel: var(--radius-panel);
+  --radius-control: var(--radius-control);
+  --radius-sm: var(--radius-sm);
+  --radius-tag: var(--radius-tag);
 }
 
 body {
@@ -292,10 +302,11 @@ html {
   scrollbar-width: thin;
 }
 
-/* Fixed colours, not theme variables: in dark mode --mint turns dark and selected text became unreadable. */
+/* Fixed colours, not theme variables: in dark mode the tints turn dark and selected text became unreadable.
+   Riso vermilion tint with teal ink, the same in both modes. */
 ::selection {
-  background: #cdebd9;
-  color: var(--deep);
+  background: #f0d9c8;
+  color: #1f3a42;
 }
 
 /* Soft mint highlight chip behind a word or skill match ("ApplyAlter Highlight" mark). */
@@ -312,7 +323,7 @@ html {
 
 /* Five marks only ApplyAlter uses */
 .aa-strike {
-  color: #97a69f;
+  color: var(--struck);
   text-decoration: line-through;
   text-decoration-color: var(--foreground);
   text-decoration-thickness: 2px;
@@ -354,11 +365,11 @@ html {
 }
 
 /* ------------------------------------------------------------------ helpers */
-/* Flat paper on canvas: 22px radius, hairline border, no heavy embossed shadow. */
+/* Flat paper on canvas: 22px card radius, hairline border, no heavy embossed shadow. */
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 22px;
+  border-radius: var(--radius-card);
 }
 
 /* a card inside a card: no second frame-and-shadow, just a quiet edge */
@@ -459,21 +470,21 @@ html {
 }
 
 .skeleton {
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   background: linear-gradient(90deg, var(--skel-a) 0%, var(--skel-b) 50%, var(--skel-a) 100%);
   background-size: 800px 100%;
   animation: shimmer 2s ease-in-out infinite;
 }
 
 .skeleton-dark {
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   background: linear-gradient(90deg, var(--skel-dark-a) 0%, var(--skel-dark-b) 50%, var(--skel-dark-a) 100%);
   background-size: 800px 100%;
   animation: shimmer 2s ease-in-out infinite;
 }
 
 .skeleton-mint {
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   background: linear-gradient(90deg, var(--skel-mint-a) 0%, var(--skel-mint-b) 50%, var(--skel-mint-a) 100%);
   background-size: 800px 100%;
   animation: shimmer 2s ease-in-out infinite;
@@ -765,7 +776,7 @@ html {
   --swal2-background: var(--surface);
   --swal2-color: var(--foreground);
   --swal2-border: 1px solid var(--border);
-  --swal2-border-radius: 16px;
+  --swal2-border-radius: var(--radius-card);
   --swal2-backdrop: rgba(0, 0, 0, 0.5);
   --swal2-footer-border-color: var(--border);
   --swal2-timer-progress-bar-background: var(--accent);
@@ -799,7 +810,7 @@ html {
 
 .applyalter-swal-input {
   height: 2.5rem !important;
-  border-radius: 0.75rem !important;
+  border-radius: var(--radius-control) !important;
   border: 1px solid var(--border) !important;
   background: var(--background) !important;
   color: var(--foreground) !important;
@@ -817,7 +828,7 @@ html {
   background: var(--surface) !important;
   color: var(--foreground) !important;
   border: 1px solid var(--border) !important;
-  border-radius: 14px !important;
+  border-radius: var(--radius-panel) !important;
   box-shadow: var(--shadow-lg) !important;
   font-family: inherit !important;
 }
@@ -1142,7 +1153,7 @@ html {
 }
 
 /* The work area is a rounded panel set into the dark header colour, as in the design: the frame keeps a strip
-   of dark green on the sides and bottom (phones: none at the sides, rounded top only). */
+   of dark teal on the sides and bottom (phones: none at the sides, rounded top only). */
 .aa-frame {
   background: var(--deep);
   border-radius: 0;
@@ -1160,7 +1171,7 @@ html {
   align-items: center;
   gap: 28px;
   padding: 14px 24px;
-  color: #bfd6ca;
+  color: var(--on-deep-muted);
   overflow: visible;
 }
 
@@ -1175,7 +1186,7 @@ html {
 
 .aa-top-nav a {
   position: relative;
-  color: #bfd6ca;
+  color: var(--on-deep-muted);
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
@@ -1183,15 +1194,15 @@ html {
 }
 
 .aa-top-nav a:hover {
-  color: #ffffff;
+  color: var(--on-deep-chip);
 }
 
 .aa-top-nav a[aria-current="page"] {
-  color: #ffffff;
+  color: var(--on-deep-chip);
   font-weight: 700;
 }
 
-/* Active link: a green bar under it */
+/* Active link: a vermilion bar under it */
 .aa-top-nav a[aria-current="page"]::after {
   content: "";
   position: absolute;
@@ -1205,20 +1216,20 @@ html {
 .aa-ib {
   inline-size: 38px;
   block-size: 38px;
-  border-radius: 11px;
-  background: #1d4a39;
+  border-radius: var(--radius-sm);
+  background: var(--deep-hover);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 0;
-  color: var(--mint);
+  color: var(--on-deep-faint); /* not --mint: that turns dark in dark mode and the icons vanished */
   position: relative;
   flex-shrink: 0;
   transition: background-color 0.12s ease;
 }
 
 .aa-ib:hover {
-  background: #255b46;
+  background: var(--on-deep-line);
 }
 
 .aa-ib .aa-dot {
@@ -1228,15 +1239,15 @@ html {
   inline-size: 7px;
   block-size: 7px;
   border-radius: 99px;
-  background: #f59e0b;
+  background: var(--on-deep-accent);
 }
 
 .aa-av {
   inline-size: 36px;
   block-size: 36px;
   border-radius: 99px;
-  background: #f3d9c4;
-  color: #6b3a17;
+  background: var(--on-deep-chip);
+  color: var(--deep);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1312,7 +1323,7 @@ html {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #8a978f;
+  color: var(--anav-icon);
 }
 
 .aa-anav-group:first-child {
@@ -1331,7 +1342,7 @@ html {
   align-items: center;
   gap: 11px;
   padding: 9px 10px;
-  border-radius: 11px;
+  border-radius: var(--radius-sm);
   font-size: 14.5px;
   color: var(--anav-text);
   text-decoration: none;
@@ -1375,7 +1386,7 @@ html {
 .aa-rb {
   inline-size: 44px;
   block-size: 44px;
-  border-radius: 13px;
+  border-radius: var(--radius-control);
   border: 1.5px solid var(--line);
   background: var(--surface);
   display: inline-flex;
@@ -1845,11 +1856,6 @@ html[data-theme-fallback="1"] section {
 .riso h1,
 .riso main h2 {
   text-shadow: 0.045em 0.03em 0 color-mix(in srgb, var(--riso-red) 38%, transparent);
-}
-
-/* Poster corners: sharp, printed blocks instead of soft cards */
-.riso main [class*="rounded-["] {
-  border-radius: 4px;
 }
 
 /* Hanko stamp (採 = to hire), roughened edges */

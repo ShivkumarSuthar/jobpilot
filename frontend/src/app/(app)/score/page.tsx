@@ -192,7 +192,7 @@ function ScorePageContent() {
 
       {/* Sub-view pill bar matching Soft Finance .tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap gap-1 rounded-[11px] bg-[var(--surface-2)] p-[3px] dark:bg-[var(--surface-2)]" role="tablist" aria-label="Resume sections">
+        <div className="inline-flex flex-wrap gap-1 rounded-[12px] bg-[var(--surface-2)] p-[3px] dark:bg-[var(--surface-2)]" role="tablist" aria-label="Resume sections">
           {(
             [
               { id: "overview", label: "Overview", icon: FileText },
@@ -209,7 +209,7 @@ function ScorePageContent() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => switchTab(t.id)}
-                className={`focus-ring inline-flex min-h-[34px] items-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[13px] transition ${
+                className={`focus-ring inline-flex min-h-[34px] items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-[13px] transition ${
                   active
                     ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
                     : "text-[var(--grey)] hover:text-[var(--ink)]"
@@ -338,7 +338,7 @@ function ScorePageContent() {
                         <span
                           className={`flex h-[22px] w-[22px] items-center justify-center rounded-full text-[12px] font-bold ${
                             item.ok
-                              ? "bg-[var(--green)] text-white"
+                              ? "bg-success text-[var(--background)]"
                               : "border-[1.5px] border-dashed border-[var(--border-strong)] text-[var(--grey)]"
                           }`}
                           aria-hidden="true"

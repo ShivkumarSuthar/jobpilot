@@ -188,7 +188,7 @@ export function BlogArticleView({
           </header>
 
           {article.cover_image && (
-            <figure className="mt-7 overflow-hidden rounded-2xl border border-border bg-surface-2">
+            <figure className="mt-7 overflow-hidden rounded-[22px] border border-border bg-surface-2">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={article.cover_image}
@@ -205,7 +205,7 @@ export function BlogArticleView({
 
           {/* Mobile TOC */}
           {toc.length >= 2 && (
-            <div className={compactSidebar ? "mt-7 rounded-2xl border border-border bg-surface p-4" : "mt-7 rounded-2xl border border-border bg-surface p-4 lg:hidden"}>
+            <div className={compactSidebar ? "mt-7 rounded-[22px] border border-border bg-surface p-4" : "mt-7 rounded-[22px] border border-border bg-surface p-4 lg:hidden"}>
               <p className="text-xs font-semibold uppercase tracking-wider text-muted">In this article</p>
               <ul className="mt-2.5 space-y-1.5 text-sm">
                 {toc.map((item) => (
@@ -243,7 +243,7 @@ export function BlogArticleView({
 
           {/* FAQ Section */}
           {article.faqs.length > 0 && (
-            <section className="mt-10 rounded-2xl border border-border bg-surface p-6">
+            <section className="mt-10 rounded-[22px] border border-border bg-surface p-6">
               <h2 className="text-xl font-bold tracking-tight">Frequently Asked Questions</h2>
               <div className="mt-4 divide-y divide-border">
                 {article.faqs.map((faq, idx) => (
@@ -257,7 +257,7 @@ export function BlogArticleView({
           )}
 
           {/* End-of-article Product CTA */}
-          <section className="mt-10 rounded-2xl border border-border bg-surface-2/40 p-6 sm:p-7">
+          <section className="mt-10 rounded-[22px] border border-border bg-surface-2/40 p-6 sm:p-7">
             <h2 className="text-lg font-bold tracking-tight">Get shortlisted faster with ApplyAlter</h2>
             <p className="mt-1.5 text-sm text-muted">
               Check how well your resume scores against real job postings or build a clean ATS-friendly resume in
@@ -345,7 +345,7 @@ export function BlogArticleView({
 export function AuthorBox({ author, previewMode = false }: { author: CmsAuthor; previewMode?: boolean }) {
   const initials = author.name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
   return (
-    <section aria-label="About the author" className="mt-10 flex gap-4 rounded-2xl border border-border bg-surface p-6">
+    <section aria-label="About the author" className="mt-10 flex gap-4 rounded-[22px] border border-border bg-surface p-6">
       {author.photo_url ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img

@@ -225,7 +225,7 @@ export function AdminPageSpeedManager({ defaultUrl, pages }: AdminPageSpeedManag
                       {opp.display && <p className="mt-0.5 text-xs text-muted">{opp.display}</p>}
                     </div>
                     {opp.savings_ms > 0 && (
-                      <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                      <span className="shrink-0 rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-semibold text-warning">
                         ~{opp.savings_ms} ms potential savings
                       </span>
                     )}
@@ -252,15 +252,15 @@ function ScoreCard({ label, score }: { label: string; score: number | null }) {
   const isPoor = num != null && num < 50;
 
   const colorClass = isGood
-    ? "text-emerald-600 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/5"
+    ? "text-success border-success/30 bg-success-soft"
     : isAvg
-    ? "text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/5"
+    ? "text-warning border-warning/30 bg-warning-soft"
     : isPoor
-    ? "text-red-600 dark:text-red-400 border-red-500/30 bg-red-500/5"
+    ? "text-danger border-danger/30 bg-danger-soft"
     : "text-muted border-border bg-surface";
 
   return (
-    <div className={`rounded-2xl border p-5 text-center transition ${colorClass}`}>
+    <div className={`rounded-[22px] border p-5 text-center transition ${colorClass}`}>
       <p className="text-xs font-semibold uppercase tracking-wider text-muted">{label}</p>
       <p className="mt-2 text-3xl font-bold tracking-tight">
         {num != null ? num : "—"}
@@ -295,7 +295,7 @@ function VitalCard({
         {score != null && (
           <span
             className={`h-2 w-2 rounded-full ${
-              isGood ? "bg-emerald-500" : isAvg ? "bg-amber-500" : "bg-red-500"
+              isGood ? "bg-success" : isAvg ? "bg-warning" : "bg-danger"
             }`}
           />
         )}

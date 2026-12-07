@@ -133,7 +133,7 @@ export function KeywordChecker() {
                   {result.missing.map((s) => (
                     <li key={s.skill} className="flex items-center justify-between gap-3">
                       <span className="flex items-center gap-2">
-                        <X className="h-4 w-4 text-red-600" aria-hidden /> {s.skill}
+                        <X className="h-4 w-4 text-danger" aria-hidden /> {s.skill}
                       </span>
                       <span className="text-xs text-muted">mentioned {s.mentions}×</span>
                     </li>
@@ -145,7 +145,7 @@ export function KeywordChecker() {
                 <ul className="mt-3 space-y-1.5 text-sm">
                   {result.matched.map((s) => (
                     <li key={s.skill} className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-emerald-600" aria-hidden /> {s.skill}
+                      <Check className="h-4 w-4 text-success" aria-hidden /> {s.skill}
                     </li>
                   ))}
                 </ul>

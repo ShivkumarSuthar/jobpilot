@@ -96,7 +96,7 @@ export function UpgradeModal() {
       >
         {/* phones: a sheet from the bottom; larger screens: a centred window */}
         <div
-          className="modal-panel-in flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-[var(--shadow-lg)] sm:rounded-2xl"
+          className="modal-panel-in flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-[22px] border border-border bg-surface shadow-[var(--shadow-lg)] sm:rounded-[22px]"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
@@ -111,7 +111,7 @@ export function UpgradeModal() {
             <button
               type="button"
               onClick={close}
-              className="focus-ring -mr-1.5 rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
+              className="focus-ring -mr-1.5 rounded-[10px] p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
               aria-label="Close"
             >
               <X className="h-5 w-5" />

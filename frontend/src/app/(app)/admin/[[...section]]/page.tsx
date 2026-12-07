@@ -37,7 +37,7 @@ import { UsersTable } from "@/components/admin/AdminUsers";
 import { AdminPageSkeleton } from "@/components/PageSkeletons";
 import { Button, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import { ADMIN_TABS, onAdminTabChange, showAdminTab, tabFromHash, type AdminTab } from "@/lib/adminTabs";
+import { ADMIN_TABS, adminHref, onAdminTabChange, showAdminTab, tabFromLocation, type AdminTab } from "@/lib/adminTabs";
 import type { AdminOverview } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
 import { ClaudeBillCard } from "@/components/admin/ClaudeBill";
@@ -82,12 +82,21 @@ export default function AdminPage() {
     if (allowed) load();
   }, [allowed, load]);
 
-  // The section is in the address (#users): the sidebar links to it, and back/forward work.
+  // Every section has its own address (/admin/users): the sidebar links to it, and back/forward, refresh and
+  // shared links work. Old /admin#users links and a bare /admin are rewritten to the section's own URL.
   useEffect(() => {
     const sync = () => {
-      const h = window.location.hash.replace(/^#/, "");
-      setTab(tabFromHash(window.location.hash));
-      if (h === "errors") setOpsDefaultOpen("errors");
+      const { pathname, hash } = window.location;
+      const t = tabFromLocation(pathname, hash);
+      const named = pathname.replace(/^\/admin\/?/, "").split("/")[0];
+      if (named === "errors" || hash === "#errors") setOpsDefaultOpen("errors");
+      // A hash that isn't a section (#keys) is an in-page anchor: keep it.
+      const h = hash.slice(1);
+      const legacyHash = !named && (ADMIN_TABS.some((x) => x.id === h) || h === "errors" || h === "settings");
+      if (pathname !== adminHref(t) || legacyHash) {
+        window.history.replaceState(window.history.state, "", adminHref(t) + (legacyHash ? "" : hash));
+      }
+      setTab(t);
     };
     sync();
     return onAdminTabChange(sync);
@@ -161,14 +170,14 @@ export default function AdminPage() {
       <ErrorBox message={error} />
 
       {overview && overview.setup_warnings.length > 0 && (
-        <details className="group rounded-[18px] border border-amber-500/40 bg-[#fdf6e3] px-5 py-3.5 dark:bg-amber-500/10" open>
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-[#6b4e0a] dark:text-amber-300">
+        <details className="group rounded-[16px] border border-warning/40 bg-warning-soft px-5 py-3.5" open>
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-warning">
             <span className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0" /> Fix before going live ({overview.setup_warnings.length})
             </span>
             <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
           </summary>
-          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-[#6b4e0a] dark:text-amber-200">
+          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-warning">
             {overview.setup_warnings.map((w) => (
               <li key={w}>{w}</li>
             ))}
@@ -258,8 +267,8 @@ export default function AdminPage() {
         <div className="space-y-[14px]">
         <AiSummary />
         <SafeSection name="Claude bill"><ClaudeBillCard /></SafeSection>
-        {/* settings side by side like the design; keys fold below */}
-        <div className="grid items-start gap-[14px] xl:grid-cols-2">
+        {/* each settings card full width with its fields in a row (half-width cards left a gap under the short one) */}
+        <div className="space-y-[14px]">
           <SafeSection name="Settings"><PlatformSettingsCard section="sources" /></SafeSection>
           <SafeSection name="Settings"><PlatformSettingsCard section="ai" /></SafeSection>
         </div>
@@ -286,8 +295,8 @@ export default function AdminPage() {
 
       {tab === "site" && (
         <div className="space-y-[14px]">
-        {/* email and site settings side by side like the design; secrets and login keys fold below */}
-        <div className="grid items-start gap-[14px] xl:grid-cols-2">
+        {/* each settings card full width with its fields in a row; secrets and login keys fold below */}
+        <div className="space-y-[14px]">
           <SafeSection name="Settings"><PlatformSettingsCard section="email" /></SafeSection>
           <SafeSection name="Settings"><PlatformSettingsCard section="site" /></SafeSection>
         </div>

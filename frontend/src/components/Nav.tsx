@@ -25,7 +25,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { BrandLockup } from "@/components/BrandMark";
-import { ADMIN_TABS, onAdminTabChange, showAdminTab, type AdminTab } from "@/lib/adminTabs";
+import { ADMIN_TABS, adminHref, onAdminPage, showAdminTab, tabFromLocation, type AdminTab } from "@/lib/adminTabs";
 import { usePendingPath } from "@/lib/navTransition";
 import { api, COINS_EVENT } from "@/lib/api";
 import type { Stats, User } from "@/lib/types";
@@ -59,27 +59,28 @@ const TOOL_LINKS = [
 
 /** Admin mode: the admin's navigation is the Admin page's sections, plus their own Account. */
 const ADMIN_LINKS = [
-  ...ADMIN_TABS.map((t) => ({ href: `/admin#${t.id}`, label: t.label, icon: t.icon })),
+  ...ADMIN_TABS.map((t) => ({ href: adminHref(t.id), label: t.label, icon: t.icon })),
   { href: "/account", label: "Account", icon: UserRound },
 ];
 
 const ADMIN_TOP_NAV = [
-  { href: "/admin#revenue", label: "Revenue" },
-  { href: "/admin#users", label: "Users" },
-  { href: "/admin#plans", label: "Sparks & Payments" },
-  { href: "/admin#ops", label: "Ops & Health" },
-  { href: "/admin#settings", label: "AI & Sources" },
+  { href: "/admin/revenue", label: "Revenue" },
+  { href: "/admin/users", label: "Users" },
+  { href: "/admin/plans", label: "Sparks & Payments" },
+  { href: "/admin/ops", label: "Ops & Health" },
+  { href: "/admin/ai", label: "AI & Sources" },
 ];
 
 /** Bottom bar on phones (5 fit); the rest are in the top menu. */
-const ADMIN_MOBILE = ["/admin#revenue", "/admin#users", "/admin#plans", "/admin#ops", "/account"];
+const ADMIN_MOBILE = ["/admin/revenue", "/admin/users", "/admin/plans", "/admin/ops", "/account"];
 
 function onNavClick(href: string, after?: () => void) {
   return (e: React.MouseEvent) => {
-    const [path, id] = href.split("#");
-    if (id && path === "/admin" && window.location.pathname === "/admin" && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+    // Already on the Admin page: switch section in place (no reload, no refetch of the overview).
+    const id = href.startsWith("/admin/") ? (href.slice(7) as AdminTab) : null;
+    if (id && onAdminPage() && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
       e.preventDefault();
-      showAdminTab(id as AdminTab);
+      showAdminTab(id);
     }
     after?.();
   };
@@ -99,16 +100,13 @@ function useIsActive() {
   const pathname = usePathname();
   const pendingPath = usePendingPath();
   const effectivePath = pendingPath ?? pathname;
-  const [hash, setHash] = useState("");
-  useEffect(() => {
-    const sync = () => setHash(window.location.hash);
-    sync();
-    return onAdminTabChange(sync);
-  }, [pathname]);
   return (href: string) => {
-    const [path, h] = href.split("#");
-    if (h !== undefined) return effectivePath.startsWith(path) && (hash || "#revenue") === `#${h}`;
-    return href === "/" ? effectivePath === "/" : effectivePath.startsWith(href);
+    // Admin sections: /admin and /admin/revenue are the same section.
+    if (href.startsWith("/admin/")) {
+      const onAdmin = effectivePath === "/admin" || effectivePath.startsWith("/admin/");
+      return onAdmin && adminHref(tabFromLocation(effectivePath)) === href;
+    }
+    return href === "/" ? effectivePath === "/" : effectivePath === href || effectivePath.startsWith(`${href}/`);
   };
 }
 
@@ -420,7 +418,7 @@ export function Sidebar() {
             <Search className="h-[17px] w-[17px]" aria-hidden="true" />
           </button>
           <Link
-            href={adminMode ? "/admin#ops" : "/tracker"}
+            href={adminMode ? "/admin/ops" : "/tracker"}
             aria-label={dueFollowups > 0 ? `${dueFollowups} follow-ups due` : "Activity & reminders"}
             title={dueFollowups > 0 ? `${dueFollowups} follow-ups due` : "Tracker"}
             className="aa-ib focus-ring"
@@ -456,7 +454,7 @@ export function AppRail() {
             {g.ids.map((id) => {
               const tabDef = ADMIN_TABS.find((t) => t.id === id);
               if (!tabDef) return null;
-              const href = `/admin#${tabDef.id}`;
+              const href = adminHref(tabDef.id);
               const active = isActive(href);
               const Icon = tabDef.icon;
               return (
@@ -532,7 +530,7 @@ export function MobileNav() {
           <BrandLockup variant="dark" iconSize={24} textClassName="text-[17px]" gapClassName="gap-2" />
         </Link>
         <Link
-          href={adminMode ? "/admin#ops" : "/tracker"}
+          href={adminMode ? "/admin/ops" : "/tracker"}
           aria-label="Reminders"
           className="aa-ib focus-ring h-9 w-9"
         >

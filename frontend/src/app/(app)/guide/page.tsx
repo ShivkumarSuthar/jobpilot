@@ -172,7 +172,7 @@ export default function GuidePage() {
               : "Save your Apply profile (it's filled from your resume; just check it), and add the Chrome extension. Then every application form is filled for you to check and submit."}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Link href="/settings#apply" className={buttonClass("primary", "sm")}>
+            <Link href="/settings/apply" className={buttonClass("primary", "sm")}>
               <ClipboardList className="h-3.5 w-3.5" /> {applyProfile?.saved ? "Complete Apply profile" : "Set up Apply profile"}
             </Link>
             <a href={CHROME_STORE_URL} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "sm")}>

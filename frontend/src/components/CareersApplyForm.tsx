@@ -90,7 +90,7 @@ export function CareersApplyForm({
 
   if (sent) {
     return (
-      <div className="mt-6 flex items-start gap-3 rounded-2xl border border-border bg-background p-5 text-sm">
+      <div className="mt-6 flex items-start gap-3 rounded-[22px] border border-border bg-background p-5 text-sm">
         <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden />
         <div>
           <p className="font-semibold">Application sent</p>
@@ -105,7 +105,7 @@ export function CareersApplyForm({
 
   if (contactFormEnabled === false) {
     return (
-      <div className="mt-6 rounded-2xl border border-border bg-background p-5 text-sm">
+      <div className="mt-6 rounded-[22px] border border-border bg-background p-5 text-sm">
         <p className="font-semibold">Apply by email</p>
         <p className="mt-1.5 leading-relaxed text-muted">
           Send your LinkedIn/portfolio links, 1–2 marketing ideas you&apos;d try first for ApplyAlter, your weekly
@@ -126,7 +126,7 @@ export function CareersApplyForm({
         {mailtoHref && (
           <a
             href={mailtoHref}
-            className="focus-ring mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-foreground px-4 text-sm font-semibold text-background transition hover:opacity-90"
+            className="focus-ring mt-4 inline-flex h-10 items-center gap-2 rounded-[12px] bg-foreground px-4 text-sm font-semibold text-background transition hover:opacity-90"
           >
             <Mail className="h-4 w-4" aria-hidden />
             Email application
@@ -137,7 +137,7 @@ export function CareersApplyForm({
   }
 
   return (
-    <form onSubmit={submit} className="mt-6 grid gap-4 rounded-2xl border border-border bg-background p-5 sm:grid-cols-2" noValidate>
+    <form onSubmit={submit} className="mt-6 grid gap-4 rounded-[22px] border border-border bg-background p-5 sm:grid-cols-2" noValidate>
       <div className="sm:col-span-2">
         <p className="text-[15px] font-semibold">Apply for {roleTitle}</p>
         <p className="mt-0.5 text-xs text-muted">

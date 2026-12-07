@@ -183,7 +183,7 @@ export default async function FeaturesPage() {
         <section className="border-y border-border bg-surface">
           <div className="mx-auto max-w-6xl px-5 py-14 sm:py-16">
             <div data-reveal="" className="grid gap-6 md:grid-cols-3">
-              <div className="rounded-2xl border border-border bg-background p-6">
+              <div className="rounded-[22px] border border-border bg-background p-6">
                 <ShieldAlert className="h-5 w-5" aria-hidden />
                 <h2 className="mt-3 text-base font-semibold">Fake &amp; closed job signals</h2>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted">
@@ -191,7 +191,7 @@ export default async function FeaturesPage() {
                   community fake-job reports.
                 </p>
               </div>
-              <div className="rounded-2xl border border-border bg-background p-6">
+              <div className="rounded-[22px] border border-border bg-background p-6">
                 <Mail className="h-5 w-5" aria-hidden />
                 <h2 className="mt-3 text-base font-semibold">Job-alert email forwarding</h2>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted">
@@ -199,7 +199,7 @@ export default async function FeaturesPage() {
                   your shortlist.
                 </p>
               </div>
-              <div className="rounded-2xl border border-border bg-background p-6">
+              <div className="rounded-[22px] border border-border bg-background p-6">
                 <BarChart3 className="h-5 w-5" aria-hidden />
                 <h2 className="mt-3 text-base font-semibold">
                   {interviewPrepEnabled ? "Interview prep & mock interviews" : "Interview prep (coming soon)"}

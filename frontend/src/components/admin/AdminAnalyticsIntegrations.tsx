@@ -304,7 +304,7 @@ export function AdminAnalyticsIntegrations({
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
               <a
                 href="#keys"
-                className="focus-ring inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-surface-hover"
+                className="focus-ring inline-flex items-center gap-1.5 rounded-[12px] border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-surface-hover"
               >
                 Configure Service Account in Keys
               </a>
@@ -360,7 +360,7 @@ export function AdminAnalyticsIntegrations({
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                     gscStatus?.verification_meta_set
-                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                      ? "bg-success-soft text-success"
                       : "bg-surface-2 text-muted"
                   }`}
                 >
@@ -403,7 +403,7 @@ export function AdminAnalyticsIntegrations({
           All client scripts run cleanly without blocking page rendering. Keys and private credentials stay server-side.
         </p>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="ai-ga4-id" className="text-sm font-medium">GA4 Measurement ID</label>
@@ -500,7 +500,7 @@ export function AdminAnalyticsIntegrations({
             </span>
           </div>
 
-          <div className="block space-y-1.5 sm:col-span-2">
+          <div className="block space-y-1.5 col-span-full">
             <div className="flex items-center justify-between gap-2">
               <span className="block text-sm font-medium">IndexNow Key (Bing, Yandex, Naver)</span>
               <a
@@ -584,7 +584,7 @@ function StatusPill({ label, connected, sub }: { label: string; connected: boole
       <div className="flex items-center justify-between">
         <span className="text-xs text-muted">{label}</span>
         <span
-          className={`h-2 w-2 rounded-full ${connected ? "bg-emerald-500" : "bg-zinc-400 dark:bg-zinc-600"}`}
+          className={`h-2 w-2 rounded-full ${connected ? "bg-success" : "bg-border"}`}
         />
       </div>
       <p className="mt-1 truncate text-xs font-semibold text-foreground">{sub}</p>
@@ -594,7 +594,7 @@ function StatusPill({ label, connected, sub }: { label: string; connected: boole
 
 function MetricCard({ label, value, sub }: { label: string; value: number; sub: string }) {
   return (
-    <div className="rounded-2xl border border-border bg-surface p-5">
+    <div className="rounded-[22px] border border-border bg-surface p-5">
       <p className="text-xs font-medium uppercase tracking-wider text-muted">{label}</p>
       <p className="mt-2 text-2xl font-bold tabular-nums tracking-tight text-foreground">{value.toLocaleString()}</p>
       <p className="mt-1 text-xs text-muted">{sub}</p>

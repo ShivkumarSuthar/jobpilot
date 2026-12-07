@@ -205,7 +205,7 @@ export function BulkPill({
               type="button"
               disabled={!!busy || disabled}
               onClick={onClick}
-              className={`${PILL_BTN} ${danger ? "text-[#ffb4a8] hover:!bg-[#7f1d1d]/60" : ""}`}
+              className={`${PILL_BTN} ${danger ? "text-[var(--on-deep-accent)] hover:!bg-[var(--deep-hover)]" : ""}`}
             >
               <Icon className="h-4 w-4" /> {busy === key ? busyLabel ?? "Working..." : label}
             </button>
@@ -226,7 +226,7 @@ export function BulkPill({
             {moreOpen && (
               <div
                 role="menu"
-                className="absolute right-0 bottom-full mb-2 w-56 rounded-[14px] border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[13px] text-[var(--ink)]"
+                className="absolute right-0 bottom-full mb-2 w-56 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[13px] text-[var(--ink)]"
                 style={{ boxShadow: "var(--shadow-lg)" }}
               >
                 {shownMore.map(({ key, label, icon: Icon, onClick, disabled, count: n, danger }) => (

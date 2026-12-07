@@ -205,7 +205,7 @@ export function Select({ value, onChange, children, className = "", style, disab
             role="listbox"
             aria-label={aria["aria-label"]}
             style={{ ...pos, boxShadow: "var(--shadow-lg)" }}
-            className="z-[1000] overflow-y-auto rounded-[14px] border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[13px] text-[var(--ink)]"
+            className="z-[1000] overflow-y-auto rounded-[12px] border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[13px] text-[var(--ink)]"
           >
             {options.map((o, i) => {
               const isSel = o.value === selected?.value;

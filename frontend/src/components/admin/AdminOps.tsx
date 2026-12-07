@@ -103,7 +103,7 @@ export function DailyRunCard({
               </p>
               {r.errors.length > 0 && (
                 <details className="mt-1.5">
-                  <summary className="cursor-pointer text-xs font-medium text-red-600 underline underline-offset-2 dark:text-red-400">
+                  <summary className="cursor-pointer text-xs font-medium text-danger underline underline-offset-2">
                     View {r.errors.length} run error(s)
                   </summary>
                   <ul className="mt-1.5 max-h-36 space-y-1 overflow-auto rounded-lg border border-border bg-surface-2 p-2.5 font-mono text-[11px] text-foreground">
@@ -122,11 +122,11 @@ export function DailyRunCard({
           <p className="flex items-center gap-1.5 text-xs text-muted uppercase">
             <Mail className="h-3 w-3" /> Email
           </p>
-          <p className="mt-1 font-medium text-neutral-600 dark:text-neutral-400">
+          <p className="mt-1 font-medium text-muted">
             Account (Resend):{" "}
             {overview.email_configured ? `${overview.email.auth.sent_today}${overview.email.auth.limit ? ` / ${overview.email.auth.limit}` : ""} today` : "not set up"}
           </p>
-          <p className="font-medium text-neutral-600 dark:text-neutral-400">
+          <p className="font-medium text-muted">
             Job emails (Brevo):{" "}
             {overview.general_email_configured ? `${overview.email.general.sent_today}${overview.email.general.limit ? ` / ${overview.email.general.limit}` : ""} today` : "not set up"}
           </p>
@@ -186,7 +186,7 @@ function LiveDailyRun({ live }: { live: NonNullable<AdminOverview["auto_run"]["l
     <div
       role="status"
       aria-live="polite"
-      className="mt-4 rounded-[18px] bg-[var(--deep)] p-5 text-white"
+      className="mt-4 rounded-[22px] bg-[var(--deep)] p-5 text-white"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--on-deep-muted)]">
         <div className="flex min-w-0 items-center gap-2 font-medium text-white">
@@ -225,7 +225,7 @@ function LiveDailyRun({ live }: { live: NonNullable<AdminOverview["auto_run"]["l
               Emails: <b className="text-white">{live.emails_sent}</b>
             </span>
             {live.errors_count > 0 && (
-              <span className="rounded-lg bg-red-500/20 px-2.5 py-1 text-red-200 tabular-nums">
+              <span className="rounded-lg bg-danger-soft px-2.5 py-1 text-danger tabular-nums">
                 Errors: <b className="text-white">{live.errors_count}</b>
               </span>
             )}
@@ -426,7 +426,7 @@ export function ErrorsCard() {
                       <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-muted">
                         {r.source}
                       </span>
-                      <span className="rounded bg-red-500/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-red-600 dark:text-red-400">
+                      <span className="rounded bg-danger-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-danger">
                         {r.kind}
                       </span>
                       <span className="text-xs text-muted">
@@ -759,7 +759,7 @@ export function SourcesCard() {
               return (
                 <div
                   key={q.source}
-                  className={`rounded-[16px] p-4 ${pct >= 80 ? "bg-[#fdf6e3] ring-1 ring-[#d9a441]" : "bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)]"}`}
+                  className={`rounded-[16px] p-4 ${pct >= 80 ? "bg-warning-soft ring-1 ring-warning" : "bg-[var(--surface)] shadow-[0_0_0_1px_var(--line)]"}`}
                 >
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="text-[14px] font-semibold">{SOURCE_LABEL[q.source] ?? q.source}</span>
@@ -770,7 +770,7 @@ export function SourcesCard() {
                   {q.limit > 0 && (
                     <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-[var(--surface-2)] dark:bg-surface-2">
                       <div
-                        className={`h-full rounded-full ${pct >= 80 ? "bg-[#d9a441]" : "bg-[var(--green)]"}`}
+                        className={`h-full rounded-full ${pct >= 80 ? "bg-warning" : "bg-[var(--green)]"}`}
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -1033,9 +1033,9 @@ export function OpsSummary({ overview, onOpen }: { overview: AdminOverview; onOp
   const r = a.last_report;
 
   const Num = ({ label, value, danger, section }: { label: string; value: ReactNode; danger?: boolean; section: string }) => (
-    <button type="button" onClick={() => onOpen(section)} className="focus-ring rounded-[14px] p-2 text-left transition hover:bg-[var(--panel)]">
+    <button type="button" onClick={() => onOpen(section)} className="focus-ring rounded-[12px] p-2 text-left transition hover:bg-[var(--panel)]">
       <span className="text-[13px] text-[var(--grey)]">{label}</span>
-      <p className={`mt-2 text-[28px] font-light leading-none tracking-[-0.035em] tabular-nums min-[1440px]:text-[34px] ${danger ? "text-[#9b1c1c] dark:text-[var(--danger)]" : "text-[var(--ink)]"}`}>
+      <p className={`mt-2 text-[28px] font-light leading-none tracking-[-0.035em] tabular-nums min-[1440px]:text-[34px] ${danger ? "text-danger" : "text-[var(--ink)]"}`}>
         {value ?? <Skeleton className="h-8 w-12" />}
       </p>
     </button>
@@ -1119,7 +1119,7 @@ export function AiSummary() {
         )}
         <span
           className={`mt-2.5 inline-block rounded-full px-2 py-0.5 text-[12px] font-bold ${
-            idle > 0 ? "bg-[#fdf1d6] text-[#7a4e00]" : "bg-[var(--mint)] text-[var(--gdark)]"
+            idle > 0 ? "bg-warning-soft text-warning" : "bg-success-soft text-success"
           }`}
         >
           {sources === null ? "Checking" : idle > 0 ? `${idle} found no jobs in 7 days` : "All finding jobs"}

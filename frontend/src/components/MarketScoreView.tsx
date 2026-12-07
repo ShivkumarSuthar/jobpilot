@@ -130,7 +130,7 @@ export function MarketScoreView({ s, extra }: { s: MarketScore; extra?: ReactNod
                   <span className="shrink-0 text-xs text-muted tabular-nums">{d.pct}%</span>
                 </div>
                 <div className="mt-1 ml-6 h-1.5 overflow-hidden rounded-full bg-[var(--border)] dark:bg-surface-2">
-                  <div className={`h-full rounded-full ${d.have ? "bg-[var(--green)]" : "bg-[#d9a441]"}`} style={{ width: `${d.pct}%` }} />
+                  <div className={`h-full rounded-full ${d.have ? "bg-success" : "bg-warning"}`} style={{ width: `${d.pct}%` }} />
                 </div>
               </li>
             ))}

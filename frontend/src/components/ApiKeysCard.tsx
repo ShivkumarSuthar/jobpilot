@@ -53,7 +53,7 @@ export function KeyRow({
   const complete = fields.every((f) => values[f.name]?.trim());
 
   return (
-    <div className={`rounded-xl border p-4 transition ${state.set ? "border-neutral-500/30 bg-neutral-500/5" : "border-border"}`}>
+    <div className={`rounded-xl border p-4 transition ${state.set ? "border-border bg-surface-2" : "border-border"}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="flex items-center gap-2 text-sm font-semibold">
@@ -62,7 +62,7 @@ export function KeyRow({
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
                   tag.tone === "good"
-                    ? "bg-neutral-500/15 text-neutral-700 dark:text-neutral-300"
+                    ? "bg-surface-2 text-foreground"
                     : "bg-surface-2 text-muted"
                 }`}
               >
@@ -71,7 +71,7 @@ export function KeyRow({
             )}
           </p>
           <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-muted">{help}</p>
-          {note && <p className="mt-1 text-xs font-medium text-neutral-700 dark:text-neutral-300">{note}</p>}
+          {note && <p className="mt-1 text-xs font-medium text-foreground">{note}</p>}
         </div>
         {link && (
           <a href={link.href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
@@ -83,7 +83,7 @@ export function KeyRow({
       {state.set && !editing ? (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2 font-mono text-sm">
-            <CheckCircle2 className="h-4 w-4 text-neutral-500" />
+            <CheckCircle2 className="h-4 w-4 text-muted" />
             {state.preview}
           </span>
           <div className="flex gap-2">

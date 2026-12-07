@@ -19,6 +19,8 @@ import { displayName, useUser } from "@/components/Nav";
 
 type SettingsTab = "profile" | "apply" | "search";
 
+const isSettingsTab = (v: string): v is SettingsTab => v === "profile" || v === "apply" || v === "search";
+
 const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
   { id: "profile", label: "Profile & Resume", icon: <User className="h-4 w-4" /> },
   { id: "apply", label: "Apply profile", icon: <ClipboardList className="h-4 w-4" /> },
@@ -46,18 +48,34 @@ export default function SettingsPage() {
       .catch((e) => setError(e.message));
   }, []);
 
+  // Every section has its own address (/settings/apply) so it can be shared, refreshed and reached with back/forward.
+  // Old /settings#apply-style links are rewritten to the new address.
   useEffect(() => {
-    const syncHash = () => {
-      const h = window.location.hash;
-      if (h === "#apply") setTab("apply");
-      else if (h === "#sources") setTab("search");
-      else if (h === "#billing") window.location.replace("/account#coins"); // coins and payments moved to Account
-      else if (h === "#search") setTab("search");
+    const sync = () => {
+      const { pathname, hash } = window.location;
+      if (hash === "#billing") return window.location.replace("/account#coins"); // coins and payments moved to Account
+      const seg = pathname.replace(/^\/settings\/?/, "").split("/")[0];
+      const legacy: Record<string, SettingsTab> = { "#apply": "apply", "#search": "search", "#sources": "search" };
+      const t: SettingsTab = isSettingsTab(seg) ? seg : legacy[hash] ?? "profile";
+      const keepHash = legacy[hash] && hash !== "#sources" ? "" : hash; // #sources stays: it scrolls to the panel
+      if (pathname !== `/settings/${t}` || keepHash !== hash) {
+        window.history.replaceState(window.history.state, "", `/settings/${t}${keepHash}`);
+      }
+      setTab(t);
     };
-    syncHash();
-    window.addEventListener("hashchange", syncHash);
-    return () => window.removeEventListener("hashchange", syncHash);
+    sync();
+    window.addEventListener("popstate", sync);
+    window.addEventListener("hashchange", sync);
+    return () => {
+      window.removeEventListener("popstate", sync);
+      window.removeEventListener("hashchange", sync);
+    };
   }, []);
+
+  function openTab(t: SettingsTab) {
+    setTab(t);
+    if (window.location.pathname !== `/settings/${t}`) window.history.pushState(window.history.state, "", `/settings/${t}`);
+  }
 
   useEffect(() => {
     if (!cfg || !window.location.hash) return;
@@ -149,7 +167,7 @@ export default function SettingsPage() {
           {cfg.meta?.from_resume ? (
             <>
               <b>Your search was filled from your resume</b> (role, skills and experience). Check it under{" "}
-              <button type="button" onClick={() => setTab("search")} className="font-semibold underline">
+              <button type="button" onClick={() => openTab("search")} className="font-semibold underline">
                 Job Search
               </button>
               , add your cities, and press <b>Save changes</b>.
@@ -157,7 +175,7 @@ export default function SettingsPage() {
           ) : (
             <>
               <b>These are starter settings.</b> Upload your resume under Profile &amp; Resume to auto-fill your role and skills, or adjust them under{" "}
-              <button type="button" onClick={() => setTab("search")} className="font-semibold underline">
+              <button type="button" onClick={() => openTab("search")} className="font-semibold underline">
                 Job Search
               </button>{" "}
               and press <b>Save changes</b>.
@@ -179,7 +197,7 @@ export default function SettingsPage() {
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setTab(t.id)}
+                onClick={() => openTab(t.id)}
                 className={`focus-ring block w-auto shrink-0 rounded-[12px] px-3 py-2 text-left text-[14px] whitespace-nowrap sm:py-2.5 sm:text-[15px] transition lg:w-full ${
                   active
                     ? "bg-[var(--mint)] font-bold text-[var(--deep)] dark:bg-accent-soft dark:text-accent"
@@ -289,7 +307,7 @@ export default function SettingsPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setTab("profile")}
+                    onClick={() => openTab("profile")}
                     className="focus-ring btn-press btn-press-fill inline-flex min-h-[40px] items-center rounded-[12px] px-4 text-[14px] font-bold"
                   >
                     Upload resume
@@ -626,7 +644,7 @@ function ResumeCard({
             title="Preview resume"
           >
             <span className="flex h-12 w-10 shrink-0 flex-col items-center justify-end rounded-md border border-border bg-surface pb-1 shadow-[var(--shadow)]">
-              <span className="rounded-sm bg-danger px-1 text-[9px] leading-3.5 font-bold text-white uppercase">{fileExt(info.name)}</span>
+              <span className="rounded-sm bg-danger px-1 text-[9px] leading-3.5 font-bold text-[var(--background)] uppercase">{fileExt(info.name)}</span>
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold group-hover:underline">{uploading ? "Uploading..." : info.name}</span>
@@ -809,7 +827,7 @@ function TagInput({
 
   const chip =
     tone === "bad"
-      ? "bg-neutral-500/10 text-neutral-700 dark:text-neutral-300"
+      ? "bg-surface-2 text-foreground"
       : "bg-accent-soft text-accent";
 
   return (

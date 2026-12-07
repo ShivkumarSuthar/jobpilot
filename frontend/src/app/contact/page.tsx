@@ -62,7 +62,7 @@ export default function ContactPage() {
             Account → Your data
           </Link>
           . Your Apply profile and saved answers are in{" "}
-          <Link href="/settings#apply" className={a}>
+          <Link href="/settings/apply" className={a}>
             Settings → Apply profile
           </Link>
           ; turn off emails in Settings → Daily search.

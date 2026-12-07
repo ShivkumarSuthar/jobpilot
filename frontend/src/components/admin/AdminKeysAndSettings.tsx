@@ -376,7 +376,7 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
       {!s ? (
         <Skeleton className="h-40 !rounded-xl" />
       ) : (
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {section === "ai" && (
             <>
               <Labeled label="AI provider for the platform key">
@@ -401,14 +401,14 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
                     </Select>
                   </Labeled>
                   {pricey && (
-                    <p className="rounded-xl border border-foreground px-4 py-3 text-sm sm:col-span-2">
+                    <p className="rounded-xl border border-foreground px-4 py-3 text-sm col-span-full">
                       <b>Spark prices assume Haiku 5.5.</b> Sonnet costs about 20x and Opus about 40x more per call, so an AI action
                       can cost more than the sparks it earns.
                     </p>
                   )}
                 </>
               ) : (
-                <p className="text-sm text-muted sm:col-span-2">Gemini models are picked automatically from what the key can use.</p>
+                <p className="text-sm text-muted col-span-full">Gemini models are picked automatically from what the key can use.</p>
               )}
               <Labeled label="Email verification">
                 <Select className={INPUT} value={s.require_email_verification ? "on" : "off"} onChange={(e) => set("require_email_verification", e.target.value === "on")}>
@@ -596,7 +596,7 @@ function EmailFields({
       </EmailGroup>
 
       {status && status.recent_failures.length > 0 && (
-        <details className="rounded-xl border border-border px-4 py-3 sm:col-span-2">
+        <details className="rounded-xl border border-border px-4 py-3 col-span-full">
           <summary className="cursor-pointer text-sm font-medium">
             Latest emails that didn&apos;t go out ({status.recent_failures.length})
           </summary>
@@ -614,12 +614,12 @@ function EmailFields({
         </details>
       )}
 
-      <details className="rounded-xl border border-border px-4 py-3 sm:col-span-2">
+      <details className="rounded-xl border border-border px-4 py-3 col-span-full">
         <summary className="cursor-pointer text-sm font-medium">SMTP (older setups, optional)</summary>
         <p className="mt-1 text-xs text-muted">
           Used only by a channel without its API key. Never needed when both the Resend and Brevo keys are set.
         </p>
-        <div className="mt-4 grid gap-5 sm:grid-cols-2">
+        <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           <Labeled label="SMTP host" hint="e.g. smtp.resend.com">
             <input className={INPUT} value={s.smtp_host} placeholder="smtp.resend.com" onChange={(e) => set("smtp_host", e.target.value)} />
           </Labeled>
@@ -691,11 +691,11 @@ function EmailGroup({
   children: ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-border px-4 py-4 sm:col-span-2">
+    <div className="rounded-xl border border-border px-4 py-4 col-span-full">
       <p className="text-sm font-semibold">{title}</p>
       <p className="mt-0.5 text-xs text-muted">{text}</p>
       {today && <EmailToday today={today} />}
-      <div className="mt-4 grid gap-5 sm:grid-cols-2">{children}</div>
+      <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{children}</div>
       <div className="mt-4 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
         <Button size="sm" onClick={onTest} loading={testing}>
           Send me a test email

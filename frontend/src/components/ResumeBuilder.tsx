@@ -1779,7 +1779,7 @@ export function ResumeBuilder({
                       ))}
                     </div>
                   </div>
-                  <div className="min-h-0 flex-1 overflow-y-auto bg-neutral-200/80 p-2.5 sm:p-6 dark:bg-neutral-800">
+                  <div className="min-h-0 flex-1 overflow-y-auto bg-surface-2 p-2.5 sm:p-6">
                     <ScaledA4Preview
                       resume={previewResume}
                       template={template}

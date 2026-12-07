@@ -130,14 +130,14 @@ function normalizeClientSlug(raw: string): string {
 function SeverityBadge({ sev }: { sev: SeoIssue["severity"] }) {
   if (sev === "critical") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-medium text-red-600 dark:text-red-400">
+      <span className="inline-flex items-center gap-1 rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-medium text-danger">
         <AlertCircle className="h-3 w-3" /> Critical
       </span>
     );
   }
   if (sev === "warning") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+      <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning">
         <AlertTriangle className="h-3 w-3" /> Warning
       </span>
     );
@@ -410,7 +410,7 @@ export function AdminPagesManager() {
         <ErrorBox message={error} />
 
         {slugChanged && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning-soft p-4 text-sm">
             <span>
               Published URL changed from <code>{draft.original_slug}</code> to <code>{draft.slug}</code>.
             </span>
@@ -443,7 +443,7 @@ export function AdminPagesManager() {
               <t.icon className="h-4 w-4 shrink-0" />
               {t.label}
               {t.id === "preview" && audit && audit.counts.critical + audit.counts.warning > 0 && (
-                <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold">
+                <span className="rounded-full bg-warning-soft px-1.5 py-0.5 text-[10px] font-semibold">
                   {audit.counts.critical + audit.counts.warning}
                 </span>
               )}
@@ -454,7 +454,7 @@ export function AdminPagesManager() {
         {editorTab === "content" && (
           <Card>
             <SectionTitle icon={<FileText className="h-4 w-4" />}>Page Content &amp; Status</SectionTitle>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               <label className="block space-y-1.5">
                 <span className="block text-sm font-medium">Page Title</span>
                 <input
@@ -516,7 +516,7 @@ export function AdminPagesManager() {
                 </label>
               </div>
 
-              <label className="block space-y-1.5 sm:col-span-2">
+              <label className="block space-y-1.5 col-span-full">
                 <span className="block text-sm font-medium">Excerpt / Summary</span>
                 <textarea
                   className={`${INPUT} h-auto min-h-20 py-2`}
@@ -527,7 +527,7 @@ export function AdminPagesManager() {
                 />
               </label>
 
-              <div className="sm:col-span-2">
+              <div className="col-span-full">
                 <span className="mb-1.5 block text-sm font-medium">
                   {draft.is_builtin ? "Optional Supplemental Notes (Built-in React Page)" : "Page Body HTML"}
                 </span>
@@ -566,7 +566,7 @@ export function AdminPagesManager() {
                   <label className="block space-y-1.5">
                     <span className="flex items-center justify-between text-sm font-medium">
                       <span>SEO Title</span>
-                      <span className={`text-xs tabular-nums ${draft.seo_title.length > 60 ? "text-amber-600 dark:text-amber-400" : "text-muted"}`}>
+                      <span className={`text-xs tabular-nums ${draft.seo_title.length > 60 ? "text-warning" : "text-muted"}`}>
                         {draft.seo_title.length} / 60 chars {previewMeta.fallbacks.title && "· using fallback"}
                       </span>
                     </span>
@@ -582,7 +582,7 @@ export function AdminPagesManager() {
                   <label className="block space-y-1.5">
                     <span className="flex items-center justify-between text-sm font-medium">
                       <span>Meta Description</span>
-                      <span className={`text-xs tabular-nums ${draft.meta_description.length > 160 ? "text-amber-600 dark:text-amber-400" : "text-muted"}`}>
+                      <span className={`text-xs tabular-nums ${draft.meta_description.length > 160 ? "text-warning" : "text-muted"}`}>
                         {draft.meta_description.length} / 160 chars {previewMeta.fallbacks.description && "· using fallback"}
                       </span>
                     </span>
@@ -741,7 +741,7 @@ export function AdminPagesManager() {
                       <p className="truncate text-[11px]">{previewMeta.canonical}</p>
                     </div>
                   </div>
-                  <p className="mt-2 text-base leading-snug font-medium text-blue-600 dark:text-blue-400">
+                  <p className="mt-2 text-base leading-snug font-medium text-info">
                     {previewMeta.title}
                   </p>
                   <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-muted">
@@ -821,7 +821,7 @@ export function AdminPagesManager() {
               ) : !audit ? (
                 <p className="text-sm text-muted">Click Run Audit to validate this page.</p>
               ) : audit.issues.length === 0 ? (
-                <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
+                <div className="flex items-center gap-2 text-sm text-success">
                   <CheckCircle2 className="h-4 w-4" /> No issues detected on this page.
                 </div>
               ) : (
@@ -913,7 +913,7 @@ export function AdminPagesManager() {
                       <td data-label="Status" className="px-3 py-3.5 whitespace-nowrap">
                         <span
                           className={`rounded-full px-[9px] py-[3px] text-[12px] font-bold capitalize ${
-                            p.status === "published" ? "bg-[var(--mint)] text-[var(--gdark)]" : "bg-[#fdf1d6] text-[#7a4e00]"
+                            p.status === "published" ? "bg-success-soft text-success" : "bg-warning-soft text-warning"
                           }`}
                         >
                           {p.status}
@@ -929,9 +929,9 @@ export function AdminPagesManager() {
                       </td>
                       <td data-label="SEO" className="px-3 py-3.5 whitespace-nowrap text-[13px]">
                         {crit > 0 ? (
-                          <span className="font-semibold text-[#9b1c1c] dark:text-[var(--danger)]">{crit} critical</span>
+                          <span className="font-semibold text-danger">{crit} critical</span>
                         ) : warn > 0 ? (
-                          <span className="font-semibold text-[#7a4e00] dark:text-amber-300">{warn} {warn === 1 ? "warning" : "warnings"}</span>
+                          <span className="font-semibold text-warning">{warn} {warn === 1 ? "warning" : "warnings"}</span>
                         ) : (
                           <span className="text-[var(--grey)]">Good</span>
                         )}
@@ -953,7 +953,7 @@ export function AdminPagesManager() {
                               onClick={() => removePage(p)}
                               title="Delete custom page"
                               aria-label="Delete custom page"
-                              className="focus-ring flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-red-500/10 hover:text-red-500"
+                              className="focus-ring flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger"
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>

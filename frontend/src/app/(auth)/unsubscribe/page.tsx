@@ -58,9 +58,9 @@ function Unsubscribe() {
     <AuthShell title="Email preferences">
       <div className="flex items-start gap-3 rounded-xl border border-border p-4 text-sm">
         {state.kind === "loading" && <Loader2 className="h-5 w-5 shrink-0 animate-spin text-accent" />}
-        {state.kind === "ask" && <MailX className="h-5 w-5 shrink-0 text-neutral-500" />}
-        {state.kind === "done" && <CheckCircle2 className="h-5 w-5 shrink-0 text-neutral-500" />}
-        {state.kind === "error" && <XCircle className="h-5 w-5 shrink-0 text-neutral-500" />}
+        {state.kind === "ask" && <MailX className="h-5 w-5 shrink-0 text-muted" />}
+        {state.kind === "done" && <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />}
+        {state.kind === "error" && <XCircle className="h-5 w-5 shrink-0 text-danger" />}
         <span>
           {state.kind === "loading" && "Checking your link..."}
           {state.kind === "ask" && (

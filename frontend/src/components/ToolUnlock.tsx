@@ -17,7 +17,7 @@ export function ToolUnlock({
 }) {
   if (nextStep === "verify_email") {
     return (
-      <div className="rounded-2xl border border-border bg-surface p-5">
+      <div className="rounded-[22px] border border-border bg-surface p-5">
         <p className="flex items-center gap-2 font-semibold">
           <MailCheck className="h-4 w-4" aria-hidden /> Verify your email to see the full result
         </p>
@@ -29,7 +29,7 @@ export function ToolUnlock({
     );
   }
   return (
-    <div className="rounded-2xl bg-[var(--deep)] p-5 text-white sm:p-6">
+    <div className="rounded-[22px] bg-[var(--deep)] p-5 text-white sm:p-6">
       <p className="flex items-center gap-2 text-base font-semibold">
         <Lock className="h-4 w-4" aria-hidden /> {title}
       </p>
@@ -41,7 +41,7 @@ export function ToolUnlock({
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Link
           href={unlockHref("signup", path)}
-          className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-[var(--deep)]"
+          className="inline-flex h-10 items-center gap-2 rounded-[12px] bg-white px-4 text-sm font-bold text-[var(--deep)]"
         >
           Sign up free to see it <ArrowRight className="h-4 w-4" aria-hidden />
         </Link>

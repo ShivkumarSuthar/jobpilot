@@ -188,7 +188,7 @@ export function Chip({
 function scoreColor(score: number) {
   if (score >= 85) return { text: "text-[var(--gdark)]", fill: "bg-[var(--green)]", label: "Strong" };
   if (score >= 65) return { text: "text-[var(--gdark)]", fill: "bg-[var(--green)]", label: "Good" };
-  if (score >= 40) return { text: "text-[var(--warning)]", fill: "bg-[#d9a441]", label: "Weak" };
+  if (score >= 40) return { text: "text-[var(--warning)]", fill: "bg-warning", label: "Weak" };
   return { text: "text-[var(--danger)]", fill: "bg-[var(--danger)]", label: "Low" };
 }
 
@@ -201,7 +201,7 @@ export function ScoreRing({ score, size = 56 }: { score: number | null; size?: n
   if (score === null) {
     return (
       <div
-        className={`flex shrink-0 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-strong)] px-2.5 py-1.5 text-muted ${
+        className={`flex shrink-0 flex-col items-center justify-center rounded-[12px] border border-dashed border-[var(--border-strong)] px-2.5 py-1.5 text-muted ${
           large ? "min-w-[84px]" : "min-w-[52px]"
         }`}
         title="Not scored by AI yet"
@@ -334,7 +334,7 @@ export function EmptyState({
   return (
     <div className="card flex flex-col items-center px-6 py-14 text-center">
       {icon && (
-        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent-soft text-accent">
+        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-[16px] bg-accent-soft text-accent">
           {icon}
         </div>
       )}

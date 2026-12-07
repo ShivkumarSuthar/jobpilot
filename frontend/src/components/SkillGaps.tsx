@@ -100,7 +100,7 @@ export function SkillGaps() {
                       href={`https://www.google.com/search?q=${encodeURIComponent(`learn ${g.skill} free course`)}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="focus-ring inline-flex items-center gap-1.5 rounded-full bg-[#fdf1d6] px-2.5 py-1 text-[12px] font-bold text-[#7a4e00] hover:underline"
+                      className="focus-ring inline-flex items-center gap-1.5 rounded-full bg-warning-soft px-2.5 py-1 text-[12px] font-bold text-warning hover:underline"
                     >
                       <BookOpen className="h-3 w-3" aria-hidden="true" /> Worth learning · find a free course
                     </a>

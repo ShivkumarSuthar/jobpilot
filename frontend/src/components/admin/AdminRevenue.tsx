@@ -43,7 +43,7 @@ function SalesChart({ series }: { series: AdminRevenue["series"] }) {
           Sales
         </span>
         <span className="flex items-center gap-1.5">
-          <i className="inline-block h-2.5 w-2.5 rounded-[3px] bg-[#d9a441]" aria-hidden />
+          <i className="inline-block h-2.5 w-2.5 rounded-[3px] bg-warning" aria-hidden />
           AI cost
         </span>
         <span className="flex items-center gap-1.5">
@@ -98,12 +98,12 @@ function SalesChart({ series }: { series: AdminRevenue["series"] }) {
               </text>
             ) : null,
           )}
-          <path d={path("ai_cost")} fill="none" stroke="#d9a441" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d={path("ai_cost")} fill="none" stroke="var(--warning)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
           {hover !== null && h && (
             <g>
               <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="var(--deep)" strokeOpacity={0.35} strokeWidth="1" />
               <circle cx={x(hover)} cy={y(h.revenue)} r="4" fill="var(--green)" stroke="var(--surface)" strokeWidth="2" />
-              <circle cx={x(hover)} cy={y(h.ai_cost)} r="4" fill="#d9a441" stroke="var(--surface)" strokeWidth="2" />
+              <circle cx={x(hover)} cy={y(h.ai_cost)} r="4" fill="var(--warning)" stroke="var(--surface)" strokeWidth="2" />
             </g>
           )}
         </svg>
@@ -194,9 +194,9 @@ export function RevenueCard() {
   const payments = r.by_item.reduce((a, it) => a + it.sold, 0);
   const maxItem = Math.max(1, ...r.by_item.map((it) => it.revenue));
   const outflows: [string, number, string][] = [
-    ["Refunds", m.refunds, "#e07a7a"],
+    ["Refunds", m.refunds, "var(--danger)"],
     ["Razorpay fees", m.razorpay_fees, "var(--border-strong)"],
-    ["AI cost", m.ai_cost, "#d9a441"],
+    ["AI cost", m.ai_cost, "var(--warning)"],
     ["Other costs", m.expenses ?? 0, "var(--border-strong)"],
   ];
   const pct = (n: number) => (m.sales > 0 ? Math.min(100, (n / m.sales) * 100) : 0);
@@ -208,13 +208,13 @@ export function RevenueCard() {
         <p className="text-[14px] font-semibold text-[var(--ink)]">{monthLabel}</p>
         <div className="flex flex-wrap items-center gap-2">
           <MonthPicker value={month} maxMonth={thisMonth} onChange={(m) => setMonth(m || thisMonth)} ariaLabel="Filter revenue by month" />
-          <div className="inline-flex gap-1 rounded-[11px] bg-[var(--surface-2)] p-[3px] text-[13px] dark:bg-[var(--surface-2)]">
+          <div className="inline-flex gap-1 rounded-[12px] bg-[var(--surface-2)] p-[3px] text-[13px] dark:bg-[var(--surface-2)]">
             {RANGE_OPTIONS.map((d) => (
               <button
                 key={d}
                 type="button"
                 onClick={() => setDays(d)}
-                className={`rounded-[9px] px-3 py-1.5 transition ${
+                className={`rounded-[10px] px-3 py-1.5 transition ${
                   days === d
                     ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
                     : "text-[var(--grey)] hover:text-[var(--ink)]"

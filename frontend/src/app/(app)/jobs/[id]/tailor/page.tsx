@@ -263,7 +263,7 @@ export default function TailorPage({ params }: { params: Promise<{ id: string }>
                 {[
                   ["Already in your resume", found.length, "text-[var(--on-deep-accent)]"],
                   ["You added", added, "text-[var(--on-deep-accent)]"],
-                  ["Still to answer", left, "text-[#f4d58d]"],
+                  ["Still to answer", left, "text-[var(--on-deep-chip)]"],
                 ].map(([k, v, c]) => (
                   <div key={k as string} className="flex justify-between gap-3 border-t border-[var(--on-deep-line)] py-2.5 text-[14px] first:border-0 xl:first:border-t">
                     <span>{k}</span>
@@ -296,11 +296,11 @@ export default function TailorPage({ params }: { params: Promise<{ id: string }>
               </div>
             )}
             {view.checklist_mode && open_.length > 0 && (
-              <div className="flex gap-3 rounded-[16px] bg-[#fdf6e3] p-3.5 text-[14px] text-[#5c430a] sm:rounded-[18px] sm:p-4">
+              <div className="flex gap-3 rounded-[16px] bg-warning-soft p-3.5 text-[14px] text-warning sm:rounded-[18px] sm:p-4">
                 <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
                 <p>
                   {view.resume_role && view.role_title && view.role_shift !== "same" ? (
-                    <b className="text-[#3d2c05]">
+                    <b className="text-warning">
                       Your resume is written for {view.resume_role}. This job is {view.role_title}.{" "}
                     </b>
                   ) : null}
@@ -476,7 +476,7 @@ function Steps() {
           >
             <i
               className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] not-italic ${
-                s.state === "done" ? "bg-[var(--green)] text-white" : s.state === "cur" ? "bg-white text-[var(--deep)]" : "bg-[var(--surface-2)] dark:bg-[var(--surface-2)]"
+                s.state === "done" ? "bg-success text-[var(--background)]" : s.state === "cur" ? "bg-white text-[var(--deep)]" : "bg-[var(--surface-2)] dark:bg-[var(--surface-2)]"
               }`}
             >
               {s.n}
@@ -589,14 +589,14 @@ function Question({
           )}
           {isSkill && (
             <Field label="How well">
-              <div className="flex gap-1 rounded-[11px] bg-[var(--surface-2)] p-[3px] sm:inline-flex dark:bg-[var(--surface-2)]">
+              <div className="flex gap-1 rounded-[12px] bg-[var(--surface-2)] p-[3px] sm:inline-flex dark:bg-[var(--surface-2)]">
                 {LEVELS.map((l) => (
                   <button
                     key={l.id}
                     type="button"
                     aria-pressed={draft.level === l.id}
                     onClick={() => onChange({ level: l.id })}
-                    className={`flex-1 rounded-[9px] px-3 py-1.5 text-[13px] sm:flex-none ${
+                    className={`flex-1 rounded-[10px] px-3 py-1.5 text-[13px] sm:flex-none ${
                       draft.level === l.id ? "bg-[var(--surface)] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]" : "text-[var(--muted)]"
                     }`}
                   >

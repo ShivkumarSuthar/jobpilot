@@ -70,10 +70,10 @@ export function TailorPostFixPanel({
   }
 
   return (
-    <div className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
+    <div className="space-y-3 rounded-xl border border-warning/30 bg-warning-soft p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+          <AlertTriangle className="h-4 w-4 text-warning" />
           <span className="text-sm font-semibold text-foreground">
             Quick update — fix missing keywords &amp; warnings
           </span>
@@ -106,7 +106,7 @@ export function TailorPostFixPanel({
                   onClick={() => toggleSkill(skill)}
                   className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
                     on
-                      ? "border-emerald-600 bg-emerald-600 text-white"
+                      ? "border-success bg-success text-[var(--background)]"
                       : "border-border bg-surface text-foreground hover:border-foreground/40"
                   }`}
                 >
@@ -187,7 +187,7 @@ export function TailorPostFixPanel({
       </div>
 
       {hasUpdates && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-500/20 pt-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-warning/20 pt-2.5">
           <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
             <input
               type="checkbox"

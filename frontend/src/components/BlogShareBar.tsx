@@ -58,7 +58,7 @@ export function BlogShareBar({ title, url }: { title: string; url: string }) {
         onClick={copyLink}
         className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 font-medium transition hover:bg-surface-2"
       >
-        {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Link2 className="h-3 w-3" />}
+        {copied ? <Check className="h-3 w-3 text-success" /> : <Link2 className="h-3 w-3" />}
         {copied ? "Copied" : "Copy link"}
       </button>
     </div>

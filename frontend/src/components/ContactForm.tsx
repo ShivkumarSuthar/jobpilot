@@ -50,7 +50,7 @@ export function ContactForm() {
 
   if (sent) {
     return (
-      <div className="mt-6 flex items-start gap-3 rounded-2xl border border-border p-5 text-sm">
+      <div className="mt-6 flex items-start gap-3 rounded-[22px] border border-border p-5 text-sm">
         <CheckCircle2 className="h-5 w-5 shrink-0 text-accent" />
         <span>
           Thanks, your message is on its way. We reply to <b>{form.email}</b> within 2 working days (check spam too).
@@ -60,7 +60,7 @@ export function ContactForm() {
   }
 
   return (
-    <form onSubmit={submit} className="mt-6 grid gap-4 rounded-2xl border border-border p-5 sm:grid-cols-2" noValidate>
+    <form onSubmit={submit} className="mt-6 grid gap-4 rounded-[22px] border border-border p-5 sm:grid-cols-2" noValidate>
       <p className="text-[15px] font-semibold sm:col-span-2">Send us a message</p>
       <label className="flex flex-col gap-1.5 text-sm font-medium">
         Your name

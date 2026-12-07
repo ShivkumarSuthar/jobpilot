@@ -118,7 +118,7 @@ export function AdminJobRequests() {
                 <div className="flex flex-wrap items-center gap-2">
                   <b className="text-[15px] text-[var(--ink)]">{r.title}</b>
                   {r.same_pending > 0 && (
-                    <span className="rounded-full bg-[#fdf1d6] px-2 py-[2px] text-[11.5px] font-bold text-[#7a4e00]">
+                    <span className="rounded-full bg-warning-soft px-2 py-[2px] text-[11.5px] font-bold text-warning">
                       +{r.same_pending} more {r.same_pending === 1 ? "request" : "requests"} for this job
                     </span>
                   )}

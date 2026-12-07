@@ -38,8 +38,8 @@ function Verify() {
     <AuthShell title="Confirm your email">
       <div className="flex items-start gap-3 rounded-xl border border-border p-4 text-sm">
         {state.kind === "loading" && <Loader2 className="h-5 w-5 shrink-0 animate-spin text-accent" />}
-        {state.kind === "ok" && <CheckCircle2 className="h-5 w-5 shrink-0 text-neutral-500" />}
-        {state.kind === "error" && <XCircle className="h-5 w-5 shrink-0 text-neutral-500" />}
+        {state.kind === "ok" && <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />}
+        {state.kind === "error" && <XCircle className="h-5 w-5 shrink-0 text-danger" />}
         <span>{state.kind === "loading" ? "Checking your link..." : state.text}</span>
       </div>
       {state.kind !== "loading" && (

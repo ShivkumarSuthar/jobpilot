@@ -283,7 +283,7 @@ export function TiptapBlogEditor({ value, onChange, placeholder }: TiptapBlogEdi
   const readingMin = Math.max(1, Math.ceil(words / 200));
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-surface">
+    <div className="overflow-hidden rounded-[16px] border border-border bg-surface">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-1 border-b border-border bg-surface-2/40 px-3 py-2">
         <ToolBtn
@@ -462,7 +462,7 @@ export function TiptapBlogEditor({ value, onChange, placeholder }: TiptapBlogEdi
           <button type="button" onClick={() => editor.chain().focus().deleteRow().run()} className="underline hover:text-foreground">
             - Row
           </button>
-          <button type="button" onClick={() => editor.chain().focus().deleteTable().run()} className="text-red-600 underline dark:text-red-400">
+          <button type="button" onClick={() => editor.chain().focus().deleteTable().run()} className="text-danger underline">
             Delete table
           </button>
         </div>

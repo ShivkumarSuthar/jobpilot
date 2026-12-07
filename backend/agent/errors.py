@@ -131,7 +131,7 @@ def _maybe_email(conn, fp: str) -> None:
     conn.execute("UPDATE app_errors SET emailed_at = ? WHERE fingerprint = ?", (now.isoformat(timespec="seconds"), fp))
     conn.commit()
     first = row["count"] == 1
-    admin_errors_url = f"{mailer.app_url()}/admin#errors"
+    admin_errors_url = f"{mailer.app_url()}/admin/errors"
     body = (f"{'A new error' if first else 'An error is still happening'} on ApplyAlter ({row['source']}).\n\n"
             f"Where: {row['place']}\nError: {row['kind']}: {row['message']}\n"
             f"Seen {row['count']} time(s), first at {row['first_at']}, last at {row['last_at']}.\n\n"

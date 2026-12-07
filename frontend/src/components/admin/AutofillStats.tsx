@@ -22,7 +22,7 @@ export function AutofillStatsCard() {
 
   const card = "rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]";
   const tone = (n: number | null) =>
-    n === null ? "text-[var(--grey)]" : n >= 80 ? "text-[#15803d]" : n >= 60 ? "text-[#b45309]" : "text-[#b91c1c]";
+    n === null ? "text-[var(--grey)]" : n >= 80 ? "text-success" : n >= 60 ? "text-warning" : "text-danger";
 
   return (
     <section className={card}>
@@ -49,7 +49,7 @@ export function AutofillStatsCard() {
         </div>
       </div>
 
-      {error && <p className="mt-3 rounded-[12px] bg-[#fde8e8] px-3 py-2 text-[13px] text-[#9b1c1c]">{error}</p>}
+      {error && <p className="mt-3 rounded-[12px] bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
       {!data && !error && <Skeleton className="mt-4 h-32 !rounded-[16px]" />}
       {data && data.forms === 0 && <p className="mt-4 text-[13px] text-[var(--grey)]">No forms filled in the last {data.days} days.</p>}
       {data && data.forms > 0 && (
@@ -78,7 +78,7 @@ export function AutofillStatsCard() {
                     <td className={`py-1.5 text-right font-medium tabular-nums ${tone(r.fill_rate)}`}>{r.fill_rate ?? "–"}%</td>
                     <td className="py-1.5 text-right tabular-nums">{r.resume_rate}%</td>
                     <td className="py-1.5 text-right tabular-nums">{r.submit_rate}%</td>
-                    <td className={`py-1.5 text-right tabular-nums ${r.nothing ? "text-[#b91c1c]" : "text-[var(--grey)]"}`}>{r.nothing}</td>
+                    <td className={`py-1.5 text-right tabular-nums ${r.nothing ? "text-danger" : "text-[var(--grey)]"}`}>{r.nothing}</td>
                   </tr>
                 ))}
               </tbody>

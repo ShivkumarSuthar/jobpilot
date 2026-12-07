@@ -53,7 +53,7 @@ export function TalentContactForm({ slug, firstName }: { slug: string; firstName
       {/* honeypot: hidden from people */}
       <input tabIndex={-1} autoComplete="off" value={form.website} onChange={set("website")} className="hidden" aria-hidden="true" />
       {error && (
-        <p role="alert" className="text-[14px] text-[#b91c1c]">
+        <p role="alert" className="text-[14px] text-danger">
           {error}
         </p>
       )}

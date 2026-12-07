@@ -1,5 +1,6 @@
 "use client";
 
+import { useUrlParam } from "@/lib/useUrlParam";
 import { Clock, MapPin, Pencil, Plus, Search, Target } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -42,6 +43,8 @@ function getInitials(name?: string | null) {
     .join("");
 }
 
+const MATCH_TABS = ["best", "new", "saved"] as const;
+
 export default function DashboardPage() {
   const toast = useToast();
   const [stats, setStats] = useState<Stats | null>(null);
@@ -56,7 +59,7 @@ export default function DashboardPage() {
   const [addingJob, setAddingJob] = useState(false);
   const [showRunPanel, setShowRunPanel] = useState(false);
   const [startingRun, setStartingRun] = useState(false);
-  const [matchTab, setMatchTab] = useState<"best" | "new" | "saved">("best");
+  const [matchTab, setMatchTab] = useUrlParam<"best" | "new" | "saved">("matches", "best", MATCH_TABS);
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalInput, setGoalInput] = useState(String(DEFAULT_WEEKLY_GOAL));
   const [savingGoal, setSavingGoal] = useState(false);
@@ -247,7 +250,7 @@ export default function DashboardPage() {
       if (Number.isNaN(base)) continue;
       const idx = Math.max(0, Math.floor((base + 7 * DAY - start.getTime()) / DAY)); // overdue = today
       if (idx > 6) continue;
-      evs.push({ label: `Follow up · ${j.company}`, idx, bg: "#fdf1d6", color: "#7a4e00", href: "/tracker#follow-ups" });
+      evs.push({ label: `Follow up · ${j.company}`, idx, bg: "var(--warning-soft)", color: "var(--warning)", href: "/tracker#follow-ups" });
     }
     evs.sort((a, b) => a.idx - b.idx);
     const col = 100 / 7;
@@ -300,7 +303,7 @@ export default function DashboardPage() {
     }
     if (scamJobs[0]) {
       items.push({
-        dot: "#dc2626",
+        dot: "var(--danger)",
         text: `Scam flagged: “${scamJobs[0].title.slice(0, 24)}”`,
         ago: relativeTime(scamJobs[0].fetched_at),
       });
@@ -790,7 +793,7 @@ export default function DashboardPage() {
               {/* 7. Tabbed Matches List (s8) */}
               <div className="col-span-2 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:col-span-6 sm:rounded-[22px] sm:p-5 lg:col-span-8">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex gap-1 overflow-x-auto rounded-[11px] bg-[var(--surface-2)] p-[3px] dark:bg-[var(--surface-2)]">
+                  <div className="flex gap-1 overflow-x-auto rounded-[12px] bg-[var(--surface-2)] p-[3px] dark:bg-[var(--surface-2)]">
                     {(
                       [
                         { id: "best", label: `Best matches ${rankedMatches.length}` },
@@ -802,7 +805,7 @@ export default function DashboardPage() {
                         key={t.id}
                         type="button"
                         onClick={() => setMatchTab(t.id)}
-                        className={`focus-ring rounded-[9px] px-3 py-1.5 text-[13px] whitespace-nowrap transition ${
+                        className={`focus-ring rounded-[10px] px-3 py-1.5 text-[13px] whitespace-nowrap transition ${
                           matchTab === t.id
                             ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
                             : "text-[var(--muted)] hover:text-[var(--foreground)]"
@@ -932,7 +935,7 @@ export default function DashboardPage() {
                         key={row.skill}
                         className="mt-[11px] grid grid-cols-[86px_minmax(0,1fr)_40px] items-center gap-2.5 text-[14px]"
                       >
-                        <b className={`truncate font-semibold ${row.have ? "" : "text-[#8a5a00] dark:text-[#fbbf24]"}`}>
+                        <b className={`truncate font-semibold ${row.have ? "" : "text-warning dark:text-warning"}`}>
                           {row.skill}
                         </b>
                         <div className="h-2 overflow-hidden rounded-[6px] bg-[var(--surface-2)] dark:bg-[var(--surface-2)]">
@@ -940,7 +943,7 @@ export default function DashboardPage() {
                             className="block h-2 rounded-[6px]"
                             style={{
                               width: `${Math.min(100, Math.max(8, row.pct))}%`,
-                              background: row.have ? "var(--green)" : "#d9a441",
+                              background: row.have ? "var(--success)" : "var(--warning)",
                             }}
                           />
                         </div>
@@ -948,7 +951,7 @@ export default function DashboardPage() {
                       </div>
                     ))}
                     {missingSkillNames.length > 0 && (
-                      <p className="mt-3.5 rounded-[10px] bg-[#fdf6e3] px-3 py-2.5 text-[13px] text-[#6b4e0a] dark:bg-[var(--warning-soft)] dark:text-[var(--warning)]">
+                      <p className="mt-3.5 rounded-[10px] bg-warning-soft px-3 py-2.5 text-[13px] text-warning">
                         {missingSkillNames.join(" and ")} {missingSkillNames.length === 1 ? "is" : "are"} missing from
                         your resume.
                       </p>

@@ -214,7 +214,7 @@ export default async function WelcomePage() {
               <svg
                 viewBox="0 0 40 30"
                 aria-hidden="true"
-                className="anim-caret-pop pointer-events-none absolute -bottom-[0.32em] -left-[0.5em] h-[0.32em] w-[0.42em]"
+                className="anim-caret-pop pointer-events-none absolute -bottom-[0.28em] -left-[0.33em] h-[0.32em] w-[0.42em]"
               >
                 <path
                   d="M4 26 L20 6 L36 26"

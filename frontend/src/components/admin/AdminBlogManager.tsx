@@ -1,5 +1,6 @@
 "use client";
 
+import { useUrlParam } from "@/lib/useUrlParam";
 import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, Image as ImageIcon, Info, Monitor, Newspaper, Plus, Search, Send, Smartphone, Sparkles, Trash2, Upload, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BlogArticleView } from "@/components/BlogArticleView";
@@ -15,6 +16,7 @@ const INPUT =
   "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
 
 type AdminBlogView = "list" | "ai-studio" | "media";
+const BLOG_VIEWS: AdminBlogView[] = ["list", "ai-studio", "media"];
 type PostEditorTab = "content" | "seo" | "faqs" | "preview";
 
 type PostDraft = {
@@ -182,7 +184,7 @@ const extractSlugFromUrlOrPath = (raw: string): string => {
 };
 
 export function AdminBlogManager() {
-  const [view, setView] = useState<AdminBlogView>("list");
+  const [view, setView] = useUrlParam<AdminBlogView>("view", "list", BLOG_VIEWS);
   const [posts, setPosts] = useState<CmsPost[] | null>(null);
   const [categories, setCategories] = useState<string[]>([
     "Career Guides",
@@ -633,7 +635,7 @@ export function AdminBlogManager() {
         <ErrorBox message={error} />
 
         {(draft.content_html + JSON.stringify(draft.faqs)).includes("[VERIFY") && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
+          <div className="flex items-start gap-2.5 rounded-xl border border-warning/40 bg-warning-soft p-4 text-sm text-warning">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <p>
               This AI draft has <strong>[VERIFY: ...]</strong> notes: facts the AI couldn&apos;t back up. Check each one,
@@ -644,7 +646,7 @@ export function AdminBlogManager() {
         )}
 
         {slugChangedWhilePublished && (
-          <label className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
+          <label className="flex items-start gap-2.5 rounded-xl border border-warning/40 bg-warning-soft p-4 text-sm text-warning">
             <input
               type="checkbox"
               className="mt-1"
@@ -898,7 +900,7 @@ export function AdminBlogManager() {
                   <label className="block space-y-1.5">
                     <span className="flex items-center justify-between text-sm font-medium">
                       <span>SEO Title</span>
-                      <span className={`text-xs tabular-nums ${draft.seo_title.length > 60 ? "text-amber-600 dark:text-amber-400" : "text-muted"}`}>
+                      <span className={`text-xs tabular-nums ${draft.seo_title.length > 60 ? "text-warning" : "text-muted"}`}>
                         {draft.seo_title.length} / 60 chars
                       </span>
                     </span>
@@ -913,7 +915,7 @@ export function AdminBlogManager() {
                   <label className="block space-y-1.5">
                     <span className="flex items-center justify-between text-sm font-medium">
                       <span>Meta Description</span>
-                      <span className={`text-xs tabular-nums ${draft.meta_description.length > 160 ? "text-amber-600 dark:text-amber-400" : "text-muted"}`}>
+                      <span className={`text-xs tabular-nums ${draft.meta_description.length > 160 ? "text-warning" : "text-muted"}`}>
                         {draft.meta_description.length} / 160 chars
                       </span>
                     </span>
@@ -989,9 +991,9 @@ export function AdminBlogManager() {
                   {liveSeo.checks.map((c, idx) => (
                     <li key={idx} className="flex items-start gap-2">
                       {c.ok ? (
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                       ) : (
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
                       )}
                       <span className={c.ok ? "text-foreground" : "text-muted"}>{c.label}</span>
                     </li>
@@ -1036,7 +1038,7 @@ export function AdminBlogManager() {
                         onClick={() =>
                           setDraft({ ...draft, faqs: draft.faqs.filter((_, i) => i !== idx) })
                         }
-                        className="text-xs text-red-600 hover:underline dark:text-red-400"
+                        className="text-xs text-danger hover:underline"
                       >
                         Remove
                       </button>
@@ -1070,7 +1072,7 @@ export function AdminBlogManager() {
 
         {editorTab === "preview" && liveSeo && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface-2/40 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-border bg-surface-2/40 px-4 py-3">
               <div className="flex min-w-0 flex-wrap items-center gap-2.5 text-xs">
                 <span className="rounded-full bg-accent-soft px-2.5 py-0.5 font-semibold text-accent">
                   {draft.status === "published"
@@ -1081,11 +1083,11 @@ export function AdminBlogManager() {
                 </span>
                 <span className="truncate font-mono text-muted">{liveSeo.canonical}</span>
               </div>
-              <div className="flex items-center gap-1 rounded-xl border border-border bg-surface p-1">
+              <div className="flex items-center gap-1 rounded-[12px] border border-border bg-surface p-1">
                 <button
                   type="button"
                   onClick={() => setPreviewViewport("desktop")}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-[10px] px-2.5 py-1 text-xs font-medium transition ${
                     previewViewport === "desktop" ? "bg-foreground text-background" : "text-muted hover:text-foreground"
                   }`}
                 >
@@ -1094,7 +1096,7 @@ export function AdminBlogManager() {
                 <button
                   type="button"
                   onClick={() => setPreviewViewport("mobile")}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-[10px] px-2.5 py-1 text-xs font-medium transition ${
                     previewViewport === "mobile" ? "bg-foreground text-background" : "text-muted hover:text-foreground"
                   }`}
                 >
@@ -1104,7 +1106,7 @@ export function AdminBlogManager() {
             </div>
 
             <div
-              className={`mx-auto rounded-2xl border border-border bg-background transition-all ${
+              className={`mx-auto rounded-[22px] border border-border bg-background transition-all ${
                 previewViewport === "mobile" ? "max-w-[400px] p-4 shadow-sm" : "w-full p-5 sm:p-8"
               }`}
             >
@@ -1146,7 +1148,7 @@ export function AdminBlogManager() {
     <div className="space-y-[14px]">
       {/* Sub-navigation: segmented pills like the rest of the app */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="grid grid-cols-3 gap-1 rounded-[11px] bg-[var(--surface-2)] p-[3px] lg:inline-flex dark:bg-[var(--surface-2)]">
+        <div className="grid grid-cols-3 gap-1 rounded-[12px] bg-[var(--surface-2)] p-[3px] lg:inline-flex dark:bg-[var(--surface-2)]">
           {(
             [
               ["list", "All Blog & News Posts", Newspaper],
@@ -1158,7 +1160,7 @@ export function AdminBlogManager() {
               key={id}
               type="button"
               onClick={() => setView(id)}
-              className={`focus-ring inline-flex min-h-11 flex-col items-center justify-center gap-1 rounded-[9px] px-2 py-1.5 text-center text-[13px] transition lg:min-h-0 lg:flex-row lg:gap-1.5 lg:px-3 ${
+              className={`focus-ring inline-flex min-h-11 flex-col items-center justify-center gap-1 rounded-[10px] px-2 py-1.5 text-center text-[13px] transition lg:min-h-0 lg:flex-row lg:gap-1.5 lg:px-3 ${
                 view === id
                   ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
                   : "text-[var(--grey)] hover:text-[var(--ink)]"
@@ -1368,7 +1370,7 @@ export function AdminBlogManager() {
                               aria-label={`Delete ${p.title}`}
                               title="Delete"
                               onClick={() => handleDeletePost(p)}
-                              className="rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-red-600"
+                              className="rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-danger"
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>
@@ -1644,7 +1646,7 @@ export function AdminBlogManager() {
                           toast("Image deleted");
                           await loadAll();
                         }}
-                        className="text-red-600 hover:underline dark:text-red-400"
+                        className="text-danger hover:underline"
                       >
                         Delete
                       </button>

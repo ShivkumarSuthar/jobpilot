@@ -98,7 +98,7 @@ export default function ChromeExtensionPage() {
             ))}
           </div>
 
-          <div className="mt-10 rounded-2xl border border-border bg-surface p-6 sm:p-7">
+          <div className="mt-10 rounded-[22px] border border-border bg-surface p-6 sm:p-7">
             <h2 className="text-lg font-semibold">Get started in 3 steps</h2>
             <ol className="mt-4 space-y-3 text-sm leading-relaxed text-muted">
               {STORE_STEPS.map((step, idx) => (
@@ -113,7 +113,7 @@ export default function ChromeExtensionPage() {
           </div>
 
           <div className="mt-10 grid gap-5 md:grid-cols-2">
-            <div className="rounded-2xl border border-border bg-surface p-6">
+            <div className="rounded-[22px] border border-border bg-surface p-6">
               <div className="flex items-center gap-2">
                 <Lock className="h-4 w-4" aria-hidden />
                 <h2 className="text-base font-semibold">Privacy &amp; permissions transparency</h2>
@@ -140,7 +140,7 @@ export default function ChromeExtensionPage() {
               </ul>
             </div>
 
-            <div className="rounded-2xl border border-border bg-surface p-6">
+            <div className="rounded-[22px] border border-border bg-surface p-6">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4" aria-hidden />
                 <h2 className="text-base font-semibold">Color-coded review before you submit</h2>

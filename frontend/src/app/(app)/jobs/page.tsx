@@ -64,13 +64,13 @@ function statusPillStyle(status: JobStatus): { bg: string; color: string; label:
     case "shortlisted":
       return { bg: "var(--surface-2)", color: "var(--anav-text)", label: "Saved" };
     case "applied":
-      return { bg: "var(--deep)", color: "#ffffff", label: "Applied" };
+      return { bg: "var(--deep)", color: "var(--on-deep-chip)", label: "Applied" };
     case "interview":
-      return { bg: "#fdf1d6", color: "#7a4e00", label: "Interview" };
+      return { bg: "var(--warning-soft)", color: "var(--warning)", label: "Interview" };
     case "offer":
-      return { bg: "#dcfce7", color: "#15803d", label: "Offer" };
+      return { bg: "var(--success-soft)", color: "var(--success)", label: "Offer" };
     case "rejected":
-      return { bg: "#fee2e2", color: "#b91c1c", label: "Rejected" };
+      return { bg: "var(--danger-soft)", color: "var(--danger)", label: "Rejected" };
     case "skipped":
       return { bg: "var(--panel)", color: "var(--grey)", label: "Skipped" };
   }

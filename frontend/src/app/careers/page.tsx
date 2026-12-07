@@ -123,7 +123,7 @@ export default async function CareersPage() {
 
           <div className="mt-8 grid gap-4 sm:grid-cols-3">
             {HOW_WE_WORK.map(({ icon: Icon, title, desc }) => (
-              <div key={title} className="rounded-2xl border border-border bg-surface p-5">
+              <div key={title} className="rounded-[22px] border border-border bg-surface p-5">
                 <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-surface-2 text-foreground">
                   <Icon className="h-4 w-4" aria-hidden />
                 </span>
@@ -141,7 +141,7 @@ export default async function CareersPage() {
 
             <article
               id={MARKETING_ROLE.id}
-              className="mt-4 rounded-2xl border border-border bg-surface p-6 sm:p-8"
+              className="mt-4 rounded-[22px] border border-border bg-surface p-6 sm:p-8"
             >
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-6">
                 <div>
@@ -214,7 +214,7 @@ export default async function CareersPage() {
             </article>
           </div>
 
-          <div className="mt-10 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-5 text-sm">
+          <div className="mt-10 flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-border bg-surface p-5 text-sm">
             <div>
               <p className="font-semibold">Want to see what you&apos;ll be marketing first?</p>
               <p className="mt-0.5 text-muted">

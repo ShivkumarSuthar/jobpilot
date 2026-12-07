@@ -57,7 +57,7 @@ export function FreeToolPage({
           <h2 className="text-2xl font-semibold tracking-tight">{checks.title}</h2>
           <dl className="mt-6 grid gap-5 md:grid-cols-2">
             {checks.items.map((c) => (
-              <div key={c.name} className="rounded-2xl border border-border p-5">
+              <div key={c.name} className="rounded-[22px] border border-border p-5">
                 <dt className="font-semibold">{c.name}</dt>
                 <dd className="mt-1.5 text-sm leading-relaxed text-muted">{c.detail}</dd>
               </div>

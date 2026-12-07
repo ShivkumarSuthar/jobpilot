@@ -15,7 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-/* The Admin page's sections. The sidebar shows them as the admin's navigation (links to /admin#<id>), and the
+/* The Admin page's sections. The sidebar shows them as the admin's navigation (links to /admin/<id>), and the
    Admin page opens the one in the address. */
 export type AdminTab =
   | "revenue"
@@ -48,23 +48,38 @@ export const ADMIN_TABS: { id: AdminTab; label: string; icon: LucideIcon; sub?: 
   { id: "audit", label: "Audit log", icon: History, sub: "Every admin change, newest first" },
 ];
 
-/** The tab named in the address (#users), or the first one. "#errors" is an old link to Ops. */
-export function tabFromHash(hash: string): AdminTab {
-  const h = hash.replace(/^#/, "");
-  if (h === "errors") return "ops";
-  return ADMIN_TABS.some((t) => t.id === h) ? (h as AdminTab) : "revenue";
+/** The address of an Admin section: every section has its own URL (/admin/users). */
+export function adminHref(id: AdminTab): string {
+  return `/admin/${id}`;
+}
+
+function toTab(name: string): AdminTab | null {
+  if (name === "errors") return "ops"; // old link to Ops
+  if (name === "settings") return "ai"; // old top-nav link
+  return ADMIN_TABS.some((t) => t.id === name) ? (name as AdminTab) : null;
+}
+
+/** The section named in the address: /admin/users, or the old /admin#users form. Defaults to the first one. */
+export function tabFromLocation(pathname: string, hash = ""): AdminTab {
+  const seg = pathname.replace(/^\/admin\/?/, "").split("/")[0];
+  return toTab(seg) ?? toTab(hash.replace(/^#/, "")) ?? "revenue";
 }
 
 /** Fired when the admin section changes without a page load (tab click, sidebar link on /admin). */
 export const ADMIN_TAB_EVENT = "applyalter:admin-tab";
 
-/** Open an Admin section while already on /admin: updates the address (so back/forward work) and tells the
-    page and the sidebar. Next's <Link> doesn't fire "hashchange" for a hash-only change, so this does it. */
+/** Open an Admin section while already on the Admin page: puts /admin/<id> in the address (so back/forward,
+    refresh and sharing work) without reloading the page, and tells the page and the sidebar. */
 export function showAdminTab(id: AdminTab) {
-  if (window.location.pathname !== "/admin" || window.location.hash !== `#${id}`) {
-    window.history.pushState(window.history.state, "", `/admin#${id}`);
+  if (window.location.pathname !== adminHref(id)) {
+    window.history.pushState(window.history.state, "", adminHref(id));
   }
   window.dispatchEvent(new Event(ADMIN_TAB_EVENT));
+}
+
+/** True when the browser is on the Admin page (any section). */
+export function onAdminPage(): boolean {
+  return window.location.pathname === "/admin" || window.location.pathname.startsWith("/admin/");
 }
 
 /** Call `fn` whenever the Admin section in the address may have changed. Returns the cleanup. */

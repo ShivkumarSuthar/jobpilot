@@ -109,11 +109,20 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
       .job(jobId)
       .then((j) => {
         setJob(j);
-        if (requested === "interview" || requested === "cover" || requested === "email") setTab(requested);
+        if (requested === "interview" || requested === "cover" || requested === "email" || requested === "kit" || requested === "overview") setTab(requested);
         else if (requested === "resume" || j.tailored_resume) setTab("resume");
       })
       .catch((e) => setError(e.message));
   }, [jobId]);
+
+  // The open tab is in the address (/jobs/12?tab=email), so a link to it opens the same tab.
+  useEffect(() => {
+    if (!job) return;
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("tab") === tab) return;
+    q.set("tab", tab);
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}?${q}${window.location.hash}`);
+  }, [job, tab]);
 
   useEffect(() => {
     const syncKey = `applyalter:job-resume-updated:${jobId}`;
@@ -604,7 +613,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         <div className="overflow-hidden rounded-[22px] xl:col-span-8 border border-[var(--line)] bg-[var(--surface)]">
           <div className="flex items-center justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
             {/* Grey segmented tabs (design .tabs). Phones: every tab visible in a grid (a sideways scroll hid some). */}
-            <div className="grid flex-1 auto-cols-fr grid-flow-col gap-1 rounded-[11px] bg-[var(--surface-2)] p-[3px] sm:flex sm:flex-none sm:overflow-x-auto sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:hidden dark:bg-[var(--surface-2)]">
+            <div className="grid flex-1 auto-cols-fr grid-flow-col gap-1 rounded-[12px] bg-[var(--surface-2)] p-[3px] sm:flex sm:flex-none sm:overflow-x-auto sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:hidden dark:bg-[var(--surface-2)]">
               <TabButton active={tab === "overview"} onClick={() => setTab("overview")}>
                 <FileText className="h-4 w-4" /> Overview
               </TabButton>
@@ -833,7 +842,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 <span
                   className={`flex h-[22px] w-[22px] items-center justify-center rounded-full text-[12px] font-bold ${
                     job.tailored_resume
-                      ? "bg-[var(--green)] text-white"
+                      ? "bg-success text-[var(--background)]"
                       : "border-[1.5px] border-dashed border-[var(--border-strong)] text-[var(--muted)]"
                   }`}
                 >
@@ -852,7 +861,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 <span
                   className={`flex h-[22px] w-[22px] items-center justify-center rounded-full text-[12px] font-bold ${
                     job.cover_letter
-                      ? "bg-[var(--green)] text-white"
+                      ? "bg-success text-[var(--background)]"
                       : "border-[1.5px] border-dashed border-[var(--border-strong)] text-[var(--muted)]"
                   }`}
                 >
@@ -871,7 +880,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 <span
                   className={`flex h-[22px] w-[22px] items-center justify-center rounded-full text-[12px] font-bold ${
                     job.hr_email
-                      ? "bg-[var(--green)] text-white"
+                      ? "bg-success text-[var(--background)]"
                       : "border-[1.5px] border-dashed border-[var(--border-strong)] text-[var(--muted)]"
                   }`}
                 >
@@ -966,7 +975,7 @@ function useAutosave<T>(save: (v: T) => Promise<void>) {
 function EmptyDoc({ icon, title, body, action, onCreate }: { icon: React.ReactNode; title: string; body: string; action: string; onCreate: () => void }) {
   return (
     <div className="flex flex-col items-center py-10 text-center">
-      <div className="gradient-accent mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-neutral-500/30 [&_svg]:h-6 [&_svg]:w-6">
+      <div className="gradient-accent mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg shadow-[color:var(--line)] [&_svg]:h-6 [&_svg]:w-6">
         {icon}
       </div>
       <h3 className="text-[15px] font-semibold">{title}</h3>
@@ -1593,7 +1602,7 @@ function JobResumePanel({
             </Button>
           </div>
           <ResumeAddControls resume={draft} onChange={change} compact />
-          <div className="overflow-x-auto rounded-xl border border-border bg-neutral-100 p-3 sm:p-6 dark:bg-neutral-800">
+          <div className="overflow-x-auto rounded-xl border border-border bg-surface-2 p-3 sm:p-6">
             <div className="shadow-md">
               <ResumeDocument resume={draft} onChange={change} template={template} />
             </div>
@@ -1616,7 +1625,7 @@ function JobResumePanel({
           </button>
 
           {/* Desktop: readable centered preview; clicking opens normally in a new tab (no popup modal) */}
-          <div className="hidden rounded-xl border border-border bg-neutral-100/80 p-5 sm:block dark:bg-neutral-900/60">
+          <div className="hidden rounded-xl border border-border bg-surface-2 p-5 sm:block">
             <a
               href={previewEditUrl}
               target="_blank"
@@ -1663,12 +1672,12 @@ function JobResumePanel({
                   </span>
                 )}
                 {n.keywords_used.length > 0 && (
-                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                  <span className="rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-medium text-success">
                     {n.keywords_used.length} used
                   </span>
                 )}
                 {n.not_claimed.length > 0 && (
-                  <span className="rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:text-red-300">
+                  <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-medium text-danger">
                     {n.not_claimed.length} missing
                   </span>
                 )}
@@ -1753,7 +1762,7 @@ function ResumePreviewDialog({
         aria-label={`${title} preview`}
       >
         <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px]" onClick={onClose} />
-        <div className="relative flex h-full w-full max-w-[860px] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-[var(--shadow-lg)] sm:h-[92vh]">
+        <div className="relative flex h-full w-full max-w-[860px] flex-col overflow-hidden rounded-[22px] border border-border bg-surface shadow-[var(--shadow-lg)] sm:h-[92vh]">
           <header className="flex shrink-0 items-center gap-1.5 border-b border-border py-2.5 pr-2 pl-4">
             <p className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</p>
             {onEdit && (
@@ -1781,7 +1790,7 @@ function ResumePreviewDialog({
               <X className="h-5 w-5" />
             </button>
           </header>
-          <div className="min-h-0 flex-1 bg-neutral-200 p-2 sm:p-6 dark:bg-neutral-800">{children}</div>
+          <div className="min-h-0 flex-1 bg-surface-2 p-2 sm:p-6">{children}</div>
         </div>
       </div>
     </Portal>
@@ -1830,7 +1839,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   return (
     <button
       onClick={onClick}
-      className={`flex shrink-0 flex-col items-center justify-center gap-1 rounded-[9px] px-1 py-1.5 text-center text-[12px] transition sm:flex-row sm:gap-1.5 sm:px-3 sm:text-[13px] sm:whitespace-nowrap ${
+      className={`flex shrink-0 flex-col items-center justify-center gap-1 rounded-[10px] px-1 py-1.5 text-center text-[12px] transition sm:flex-row sm:gap-1.5 sm:px-3 sm:text-[13px] sm:whitespace-nowrap ${
         active
           ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
           : "font-medium text-[var(--muted)] hover:text-[var(--foreground)]"

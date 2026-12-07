@@ -733,7 +733,7 @@ export default function PortalsPage() {
                       <div className="flex min-w-0 items-center gap-3">
                         <span
                           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-bold text-white"
-                          style={{ backgroundColor: p.color || "#191a23" }}
+                          style={{ backgroundColor: p.color || "var(--deep)" }}
                           aria-hidden
                         >
                           {p.logo || p.name.slice(0, 2).toUpperCase()}

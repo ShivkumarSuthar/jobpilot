@@ -92,14 +92,14 @@ export default async function StatusPage() {
               allGood ? "border-border bg-surface text-foreground" : "border-danger/40 bg-danger-soft text-danger"
             }`}
           >
-            {allGood ? <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> : <AlertTriangle className="h-4 w-4" />}
+            {allGood ? <CheckCircle2 className="h-4 w-4 text-success" /> : <AlertTriangle className="h-4 w-4" />}
             {allGood ? "All core systems operational" : "Service degradation detected"}
           </span>
         </div>
 
         <p className="mt-3 text-xs text-muted">Last checked (UTC): {checkedAt}</p>
 
-        <div className="mt-8 divide-y divide-border rounded-2xl border border-border bg-surface">
+        <div className="mt-8 divide-y divide-border rounded-[22px] border border-border bg-surface">
           {components.map((c) => (
             <div key={c.name} className="flex items-center justify-between gap-4 px-5 py-4">
               <div>
@@ -108,7 +108,7 @@ export default async function StatusPage() {
               </div>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                  c.ok ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-danger-soft text-danger"
+                  c.ok ? "bg-success-soft text-success" : "bg-danger-soft text-danger"
                 }`}
               >
                 {c.ok ? "Operational" : "Issue"}

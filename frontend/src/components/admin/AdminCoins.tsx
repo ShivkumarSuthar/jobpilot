@@ -232,7 +232,7 @@ export function CoinsEditor() {
                           ) : (
                             <span
                               className={`rounded-full px-[9px] py-[3px] text-[12px] font-bold ${
-                                margin < 30 ? "bg-[#fde8e8] text-[#9b1c1c] underline" : "bg-[var(--mint)] text-[var(--gdark)]"
+                                margin < 30 ? "bg-danger-soft text-danger underline" : "bg-success-soft text-success"
                               }`}
                             >
                               {margin}%
@@ -397,7 +397,7 @@ function CoinKpi({ label, value, sub, dark, warn }: { label: string; value: stri
             dark
               ? "bg-[var(--on-deep-line)] text-[var(--on-deep-accent)]"
               : warn
-                ? "bg-[#fdf1d6] text-[#7a4e00]"
+                ? "bg-warning-soft text-warning"
                 : "bg-[var(--surface-2)] text-[var(--muted)] dark:bg-[var(--surface-2)] dark:text-[var(--grey)]"
           }`}
         >

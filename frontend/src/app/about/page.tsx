@@ -44,7 +44,7 @@ export default async function AboutPage() {
             recruiters and alumni directly.
           </p>
 
-          <div className="mt-10 rounded-2xl border border-border bg-surface p-6 sm:p-7">
+          <div className="mt-10 rounded-[22px] border border-border bg-surface p-6 sm:p-7">
             <h2 className="text-lg font-semibold">How we build ApplyAlter</h2>
             <ul className="mt-4 space-y-3 text-sm leading-relaxed text-muted">
               {PRINCIPLES.map((p) => (
@@ -56,7 +56,7 @@ export default async function AboutPage() {
             </ul>
           </div>
 
-          <div className="mt-8 rounded-2xl border border-border bg-surface p-6 sm:p-7">
+          <div className="mt-8 rounded-[22px] border border-border bg-surface p-6 sm:p-7">
             <h2 className="text-lg font-semibold">Operator &amp; contact details</h2>
             <dl className="mt-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[140px_1fr]">
               <dt className="text-muted">Operator</dt>

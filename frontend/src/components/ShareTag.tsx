@@ -10,7 +10,7 @@ export function ShareTag({ job, className = "" }: { job: Pick<Job, "share_status
       icon: <Clock className="h-3 w-3" aria-hidden="true" />,
       label: "Only you · in review",
       title: "Only you can see this job. We're checking it; once approved, others looking for this role get it too.",
-      cls: "bg-[#fdf1d6] text-[#7a4e00]",
+      cls: "bg-warning-soft text-warning",
     },
     approved: {
       icon: <Users className="h-3 w-3" aria-hidden="true" />,

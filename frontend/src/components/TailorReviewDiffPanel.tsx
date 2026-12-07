@@ -120,8 +120,8 @@ export function TailorReviewDiffPanel({
         </div>
 
         {(fitWarning || shortlistTip) && (
-          <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/8 px-3 py-2 text-xs text-foreground">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+          <div className="mt-3 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-xs text-foreground">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
             <div className="space-y-0.5">
               {fitWarning && <p>{fitWarning}</p>}
               {shortlistTip && <p className="text-muted">Tip: {shortlistTip}</p>}
@@ -540,7 +540,7 @@ export function TailorReviewDiffPanel({
                   }
                   className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
                     on
-                      ? "border-emerald-600 bg-emerald-600 text-white"
+                      ? "border-success bg-success text-[var(--background)]"
                       : "border-border bg-surface text-foreground hover:border-foreground/40"
                   }`}
                 >

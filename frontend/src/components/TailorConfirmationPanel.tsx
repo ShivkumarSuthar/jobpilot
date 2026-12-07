@@ -29,10 +29,10 @@ const TIER_META: Record<
   TailorFitTier,
   { label: string; tone: "good" | "accent" | "bad"; border: string; bg: string }
 > = {
-  strong: { label: "Strong JD fit", tone: "good", border: "border-emerald-500/30", bg: "bg-emerald-500/5" },
-  partial_gap: { label: "Missing key JD skills", tone: "accent", border: "border-amber-500/35", bg: "bg-amber-500/5" },
-  experience_gap: { label: "Experience level gap", tone: "accent", border: "border-amber-500/40", bg: "bg-amber-500/8" },
-  domain_mismatch: { label: "Major domain mismatch", tone: "bad", border: "border-red-500/35", bg: "bg-red-500/5" },
+  strong: { label: "Strong JD fit", tone: "good", border: "border-success/30", bg: "bg-success-soft" },
+  partial_gap: { label: "Missing key JD skills", tone: "accent", border: "border-warning/35", bg: "bg-warning-soft" },
+  experience_gap: { label: "Experience level gap", tone: "accent", border: "border-warning/40", bg: "bg-warning-soft" },
+  domain_mismatch: { label: "Major domain mismatch", tone: "bad", border: "border-danger/35", bg: "bg-danger-soft" },
 };
 
 const INPUT_CLS =
@@ -193,7 +193,7 @@ export function TailorConfirmationPanel({
               <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-semibold text-foreground ring-1 ring-border">
                 Current fit: {audit.match_pct}%
                 {activeCount > 0 && projectedPct > audit.match_pct && (
-                  <span className="ml-1 text-emerald-600 dark:text-emerald-400">→ ~{projectedPct}%</span>
+                  <span className="ml-1 text-success">→ ~{projectedPct}%</span>
                 )}
               </span>
               {audit.jd_required_years && (
@@ -224,10 +224,10 @@ export function TailorConfirmationPanel({
         <p className="mt-2 text-sm leading-relaxed text-foreground">{audit.headline_summary}</p>
 
         {audit.warnings.length > 0 && (
-          <ul className="mt-2.5 space-y-1 rounded-lg border border-amber-500/25 bg-surface/85 p-2.5 text-xs text-foreground">
+          <ul className="mt-2.5 space-y-1 rounded-lg border border-warning/25 bg-surface/85 p-2.5 text-xs text-foreground">
             {audit.warnings.map((w, i) => (
               <li key={i} className="flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
                 <span>{w}</span>
               </li>
             ))}
@@ -255,7 +255,7 @@ export function TailorConfirmationPanel({
               </p>
             </div>
             {selectedSkills.length > 0 && (
-              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+              <span className="rounded-full bg-success-soft px-2.5 py-0.5 text-[11px] font-semibold text-success">
                 {selectedSkills.length} selected
               </span>
             )}
@@ -273,15 +273,15 @@ export function TailorConfirmationPanel({
                   className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                     active
                       ? cur.mode === "learning"
-                        ? "border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-200"
-                        : "border-emerald-600 bg-emerald-600 text-white shadow-xs"
+                        ? "border-warning bg-warning-soft text-warning"
+                        : "border-success bg-success text-[var(--background)] shadow-xs"
                       : "border-border bg-surface-2/60 text-foreground hover:border-foreground/40"
                   }`}
                 >
                   {active ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5 text-muted" />}
                   <span>{item.skill}</span>
                   {item.importance === "must_have" && !active && (
-                    <span className="rounded bg-red-500/15 px-1 py-0.2 text-[9px] font-bold tracking-wide text-red-600 uppercase dark:text-red-300">
+                    <span className="rounded bg-danger-soft px-1 py-0.2 text-[9px] font-bold tracking-wide text-danger uppercase">
                       Key
                     </span>
                   )}
@@ -470,7 +470,7 @@ export function TailorConfirmationPanel({
               onClick={() => setSelectedCerts((prev) => ({ ...prev, [c.name]: !prev[c.name] }))}
               title={c.why}
               className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition ${
-                on ? "border-emerald-600 bg-emerald-600/12 font-medium text-emerald-700 dark:text-emerald-300" : "border-border text-muted hover:text-foreground"
+                on ? "border-success bg-success-soft font-medium text-success" : "border-border text-muted hover:text-foreground"
               }`}
             >
               <Award className="h-3 w-3" /> {on ? `✓ ${c.name}` : `+ ${c.name}`}

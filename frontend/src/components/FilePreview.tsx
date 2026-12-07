@@ -43,7 +43,7 @@ export function FilePreview({ src, name, onClose }: { src: string; name: string;
     <Portal>
       <div className="fixed inset-0 z-[60] flex items-center justify-center p-0 sm:p-6" role="dialog" aria-modal="true" aria-label={name}>
         <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px]" onClick={onClose} />
-        <div className="relative flex h-full w-full max-w-4xl flex-col overflow-hidden bg-surface shadow-[var(--shadow-lg)] sm:h-[90vh] sm:rounded-2xl sm:border sm:border-border">
+        <div className="relative flex h-full w-full max-w-4xl flex-col overflow-hidden bg-surface shadow-[var(--shadow-lg)] sm:h-[90vh] sm:rounded-[22px] sm:border sm:border-border">
           <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
             <p className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</p>
             <a

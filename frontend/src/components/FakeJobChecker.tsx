@@ -15,9 +15,9 @@ const PATH = "/fake-job-checker";
 type Draft = { post: string; company: string; contact: string };
 
 const LOOK: Record<ScamLevel, { icon: typeof ShieldAlert; cls: string; label: string }> = {
-  high: { icon: ShieldAlert, cls: "border-red-300 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-100", label: "High risk" },
-  medium: { icon: AlertTriangle, cls: "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100", label: "Be careful" },
-  low: { icon: ShieldCheck, cls: "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100", label: "No common red flags" },
+  high: { icon: ShieldAlert, cls: "border-danger/30 bg-danger-soft text-danger", label: "High risk" },
+  medium: { icon: AlertTriangle, cls: "border-warning/30 bg-warning-soft text-warning", label: "Be careful" },
+  low: { icon: ShieldCheck, cls: "border-success/30 bg-success-soft text-success", label: "No common red flags" },
 };
 
 /* Fake job checker: red flags in a job post or recruiter message (fees, ID/OTP requests, WhatsApp-only contact...).
@@ -103,7 +103,7 @@ export function FakeJobChecker() {
 
       {result && look && (
         <div id="result" className="scroll-mt-6 space-y-4">
-          <div className={`rounded-2xl border p-5 ${look.cls}`}>
+          <div className={`rounded-[22px] border p-5 ${look.cls}`}>
             <p className="flex items-center gap-2 text-lg font-bold">
               <look.icon className="h-5 w-5" aria-hidden /> {look.label}
             </p>
@@ -131,12 +131,12 @@ export function FakeJobChecker() {
                 <ul className="mt-3 space-y-2 text-sm">
                   {result.flags.scam.map((f) => (
                     <li key={f} className="flex gap-2">
-                      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden /> {f}
+                      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden /> {f}
                     </li>
                   ))}
                   {[...result.flags.caution, ...result.flags.ghost].map((f) => (
                     <li key={f} className="flex gap-2">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden /> {f}
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden /> {f}
                     </li>
                   ))}
                 </ul>

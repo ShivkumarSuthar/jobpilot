@@ -64,7 +64,7 @@ export function ClaudeBillCard() {
       </div>
 
       {bill.error && (
-        <p className="mt-3 rounded-[12px] bg-[#fde8e8] px-3 py-2 text-[13px] text-[#9b1c1c]">{bill.error}</p>
+        <p className="mt-3 rounded-[12px] bg-danger-soft px-3 py-2 text-[13px] text-danger">{bill.error}</p>
       )}
 
       {bill.days && (

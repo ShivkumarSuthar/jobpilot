@@ -78,7 +78,7 @@ export function PortalFreshnessCard() {
                 >
                   {p.name}
                 </a>
-                <p className={`text-[13px] ${p.stale ? "font-semibold text-[#7a4e00] dark:text-[#f3c969]" : "text-muted"}`}>
+                <p className={`text-[13px] ${p.stale ? "font-semibold text-warning dark:text-warning" : "text-muted"}`}>
                   {p.days === null
                     ? "Not tracked"
                     : p.stale

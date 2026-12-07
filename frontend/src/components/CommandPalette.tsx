@@ -20,7 +20,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { ADMIN_TABS, showAdminTab } from "@/lib/adminTabs";
+import { ADMIN_TABS, adminHref, onAdminPage, showAdminTab, type AdminTab } from "@/lib/adminTabs";
 import { isAppRoute, startNavTransition } from "@/lib/navTransition";
 import { toggleTheme } from "@/lib/theme";
 import type { Job } from "@/lib/types";
@@ -44,7 +44,7 @@ const NAV_COMMANDS = [
 
 /** Admin mode: the Admin sections, the Account, and the switch's destinations (no user pages). */
 const ADMIN_COMMANDS = [
-  ...ADMIN_TABS.map((t) => ({ id: `admin-${t.id}`, label: `Admin: ${t.label}`, hint: "Admin panel", href: `/admin#${t.id}`, icon: t.icon })),
+  ...ADMIN_TABS.map((t) => ({ id: `admin-${t.id}`, label: `Admin: ${t.label}`, hint: "Admin panel", href: adminHref(t.id), icon: t.icon })),
   { id: "account", label: "Account", hint: "Profile, password, data", href: "/account", icon: Coins },
   { id: "theme", label: "Toggle color theme", hint: "Switch between Light and Dark", href: "__toggle_theme__", icon: Sun },
 ];
@@ -117,9 +117,9 @@ export function CommandPalette() {
       toggleTheme();
       return;
     }
-    const [path, tab] = href.split("#");
-    if (tab && path === "/admin" && window.location.pathname === "/admin") {
-      showAdminTab(tab as (typeof ADMIN_TABS)[number]["id"]);
+    const path = href.split(/[?#]/)[0];
+    if (path.startsWith("/admin/") && onAdminPage()) {
+      showAdminTab(path.slice(7) as AdminTab);
       return;
     }
     if (isAppRoute(path)) startNavTransition(path);

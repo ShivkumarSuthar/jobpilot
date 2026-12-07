@@ -46,7 +46,7 @@ export function DailyCoinsPill({ daily }: { daily: DailyCoins | null | undefined
       onClick={() => void claim()}
       disabled={busy}
       title={`Collect today's ${sparks(daily.coins)}, free`}
-      className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--mint)] px-3 text-[13px] font-bold text-[var(--deep)] transition hover:brightness-95 disabled:opacity-60"
+      className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--mint)] px-3 text-[13px] font-bold text-[var(--deep)] transition hover:brightness-95 disabled:opacity-60"
     >
       <Gift className="h-4 w-4" aria-hidden /> +{daily.coins}
       <span className="sr-only">sparks, collect today&apos;s daily sparks</span>
@@ -60,7 +60,7 @@ export function DailyCoinsCard({ daily }: { daily: DailyCoins | null | undefined
   if (!daily?.enabled) return null;
   const left = daily.streak_days - daily.streak_progress;
   return (
-    <div className="rounded-2xl border border-border bg-surface p-5">
+    <div className="rounded-[22px] border border-border bg-surface p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="flex items-center gap-2 font-semibold">
@@ -77,7 +77,7 @@ export function DailyCoinsCard({ daily }: { daily: DailyCoins | null | undefined
             type="button"
             onClick={() => void claim()}
             disabled={busy}
-            className="focus-ring inline-flex h-9 items-center rounded-xl bg-[var(--deep)] px-4 text-sm font-semibold text-white disabled:opacity-60"
+            className="focus-ring inline-flex h-9 items-center rounded-[10px] bg-[var(--deep)] px-4 text-sm font-semibold text-white disabled:opacity-60"
           >
             Collect +{daily.coins}
           </button>

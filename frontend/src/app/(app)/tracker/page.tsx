@@ -1,5 +1,6 @@
 "use client";
 
+import { useUrlParam } from "@/lib/useUrlParam";
 import {
   Bookmark,
   Download,
@@ -50,6 +51,8 @@ function daysSince(iso: string | null): number | null {
   return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000));
 }
 
+const TRACKER_VIEWS = ["board", "list"] as const;
+
 export default function TrackerPage() {
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [funnel, setFunnel] = useState<Funnel | null>(null);
@@ -57,7 +60,7 @@ export default function TrackerPage() {
   const [dragId, setDragId] = useState<number | null>(null);
   const [over, setOver] = useState<BoardColId | null>(null);
   const [due, setDue] = useState<Set<number>>(new Set());
-  const [view, setView] = useState<"board" | "list">("board");
+  const [view, setView] = useUrlParam<"board" | "list">("view", "board", TRACKER_VIEWS);
   const [stage, setStage] = useState<BoardColId>("shortlisted");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
@@ -241,7 +244,7 @@ export default function TrackerPage() {
         <div
           className={`col-span-2 flex flex-col items-stretch gap-4 rounded-[20px] p-4 sm:col-span-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-5 sm:rounded-[22px] lg:col-span-8 ${
             dueJobs.length > 0
-              ? "bg-[#fdf6e3] text-[#6b4e0a] dark:bg-[var(--warning-soft)] dark:text-[var(--warning)]"
+              ? "bg-warning-soft text-warning"
               : "bg-[var(--mint)] text-[var(--foreground)]"
           }`}
         >
@@ -435,7 +438,7 @@ export default function TrackerPage() {
                                 onClick={() => toggleReplied(job)}
                                 className={`rounded-full px-2.5 py-[3px] text-[12px] font-bold whitespace-nowrap ${
                                   followUp
-                                    ? "bg-[#fdf1d6] text-[#7a4e00]"
+                                    ? "bg-warning-soft text-warning"
                                     : "!px-0 font-normal text-[var(--muted)] hover:text-[var(--foreground)]"
                                 }`}
                               >

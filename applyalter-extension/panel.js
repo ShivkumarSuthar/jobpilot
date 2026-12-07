@@ -3221,7 +3221,7 @@ function applyTab() {
     if (a.profile === null) return profileBox.replaceChildren(h("p", { class: "small muted", text: "Couldn't load your Apply profile." }));
     const miss = a.profile.missing || [];
     const labels = a.profile.fields || {};
-    const editLink = link(`${state.baseUrl}/settings#apply`, miss.length || !a.profile.saved ? "Complete Apply profile" : "Edit", "btn sec-btn sm");
+    const editLink = link(`${state.baseUrl}/settings/apply`, miss.length || !a.profile.saved ? "Complete Apply profile" : "Edit", "btn sec-btn sm");
     profileBox.replaceChildren(
       !a.profile.saved
         ? h("div", { class: "status stack" }, h("p", { text: "Set up your Apply profile once: phone, city, experience, notice period, CTC, links. It's filled from your resume; you just check it." }), editLink)
