@@ -30,7 +30,6 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { use, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { RESUME_TEMPLATES, ResumeAddControls, ResumeDocument, ScaledA4Preview, type ResumeTemplate } from "@/components/ResumeDocument";
@@ -83,7 +82,6 @@ type Tab = DocKind | "kit" | "overview" | "interview";
 export default function JobDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const jobId = Number(id);
-  const router = useRouter();
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [costNote, setCostNote] = useState<string | null>(null);
@@ -258,18 +256,20 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         : kind === "cover"
           ? { coin: "cover_letter" as CoinKind, action: "cover letter", isRedo: job?.cover_letter !== null && job?.cover_letter !== undefined }
           : { coin: "email" as CoinKind, action: "recruiter mail", isRedo: job?.hr_email !== null && job?.hr_email !== undefined };
-    // the resume goes through "What you've done" first (jobs/[id]/tailor): coins are asked there
-    if (kind === "resume") {
-      router.push(`/jobs/${jobId}/tailor`);
-      return;
-    }
     const ok = await confirmCoinAction({ kinds: [meta.coin], action: meta.action, isRedo: meta.isRedo });
     if (!ok) return;
 
     setError(null);
     setTab(kind);
     const href = `/jobs/${jobId}?tab=${kind}`;
-    if (kind === "cover") {
+    // the resume is made right here, in the Resume tab: no detour through the questions page (jobs/[id]/tailor)
+    if (kind === "resume") {
+      resumeTask.run(() => api.createJobResume(jobId), {
+        label: "tailored resume",
+        doneMessage: `Your tailored resume for ${title} is ready`,
+        href,
+      });
+    } else if (kind === "cover") {
       coverTask.run(() => api.createCoverLetter(jobId), {
         label: "cover letter",
         doneMessage: `Your cover letter for ${title} is ready`,

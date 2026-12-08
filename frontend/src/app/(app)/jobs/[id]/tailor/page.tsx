@@ -200,10 +200,12 @@ export default function TailorPage({ params }: { params: Promise<{ id: string }>
             Tailor your resume for this job
           </h1>
           <p className="mt-1.5 max-w-[620px] text-[14px] text-[var(--muted)] sm:text-[15px]">
-            Your resume may not show everything you have done. Tick what you know, and we will put it in, in this job’s words.
+            {ready
+              ? "Tick the things you have done. We add them to your resume in this job’s words."
+              : "One click. We rewrite your resume in this job’s words, using what is already in it."}
           </p>
         </div>
-        <Steps />
+        {ready && <Steps step={2} />}
       </div>
 
       <ErrorBox message={error} />
@@ -213,21 +215,19 @@ export default function TailorPage({ params }: { params: Promise<{ id: string }>
       {ready === null ? (
         <Skeleton className="h-80 !rounded-[22px]" />
       ) : ready === false || !view ? (
-        <section className={`${CARD} max-w-2xl`}>
-          <h2 className="text-[16px] font-semibold">First, we read the job</h2>
-          <p className="mt-1.5 text-[14px] text-[var(--muted)]">
-            We split the job post into what it asks for and check your resume for each one. Whatever we don’t find, we ask
-            you about, instead of leaving it out.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="primary" loading={checking} onClick={() => check(false)}>
-              Read the job · 1 spark
-            </Button>
-            <Button variant="secondary" onClick={() => tailor(false)}>
-              Skip, tailor with what’s there
-            </Button>
-          </div>
-        </section>
+        <div className="flex max-w-xl flex-col items-start gap-3">
+          <Button variant="primary" className="min-h-[52px] w-full px-6 text-[16px] sm:w-auto" disabled={checking} onClick={() => tailor(false)}>
+            Make my resume · 3 sparks
+          </Button>
+          <button
+            type="button"
+            onClick={() => check(false)}
+            disabled={checking}
+            className="focus-ring rounded-[8px] px-1 text-[14px] font-semibold text-[var(--foreground)] underline underline-offset-[3px] disabled:no-underline disabled:opacity-70"
+          >
+            {checking ? "Reading the job…" : "Want a closer match? Answer a few questions first (1 spark)"}
+          </button>
+        </div>
       ) : (
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-[14px] xl:grid-cols-12">
           {/* match: top on phone and tablet, sticky on the right from laptop up */}
@@ -456,15 +456,17 @@ function ReuseCard({ jobId, job }: { jobId: number; job: Job }) {
   );
 }
 
-function Steps() {
+function Steps({ step }: { step: 1 | 2 }) {
   const items = [
-    { n: "✓", label: "Read the job", state: "done" },
-    { n: "2", label: "What you’ve done", state: "cur" },
+    { n: step > 1 ? "✓" : "1", label: "Read the job", state: step > 1 ? "done" : "cur" },
+    { n: "2", label: "What you’ve done", state: step === 2 ? "cur" : "next" },
     { n: "3", label: "Your tailored resume", state: "next" },
   ];
   return (
     <>
-      <p className="text-[13px] font-bold text-[var(--gdark)] sm:hidden">Step 2 of 3 · What you’ve done</p>
+      <p className="text-[13px] font-bold text-[var(--gdark)] sm:hidden">
+        Step {step} of 3 · {items[step - 1].label}
+      </p>
       <ol className="hidden items-center gap-1.5 text-[13px] font-semibold whitespace-nowrap text-[var(--muted)] sm:flex" aria-label="Steps">
         {items.map((s) => (
           <li
