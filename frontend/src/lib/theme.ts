@@ -38,15 +38,13 @@ function resolvePref(pref: ThemePreference): ResolvedTheme {
   return pref === "system" ? getSystemTheme() : pref;
 }
 
-function syncMeta(pref: ThemePreference) {
+/** The chosen theme lives on <html data-theme> (globals.css reads it). Not on <meta name="color-scheme">:
+ *  Next.js owns that tag and resets it on client navigation, which dropped the theme when changing pages. */
+function applyTheme(pref: ThemePreference) {
   if (typeof document === "undefined") return;
-  let meta = document.querySelector('meta[name="color-scheme"]') as HTMLMetaElement | null;
-  if (!meta) {
-    meta = document.createElement("meta");
-    meta.name = "color-scheme";
-    document.head.appendChild(meta);
-  }
-  meta.content = pref === "system" ? "light dark" : pref;
+  const root = document.documentElement;
+  if (pref === "system") delete root.dataset.theme;
+  else root.dataset.theme = pref;
 }
 
 function resolveOrigin(origin: ThemeOrigin): { x: number; y: number } {
@@ -74,7 +72,7 @@ function commitPreference(pref: ThemePreference) {
   } catch {
     /* session fallback kept in memoryPref */
   }
-  syncMeta(pref);
+  applyTheme(pref);
   window.dispatchEvent(new Event(THEME_EVENT));
 }
 
@@ -148,8 +146,9 @@ export function toggleTheme(origin?: ThemeOrigin) {
   const sys = getSystemTheme();
   const rendered: ResolvedTheme = pref === "system" ? sys : pref;
   const target: ResolvedTheme = rendered === "dark" ? "light" : "dark";
-  // Only check divergence at toggle time: revert to "system" when matching OS, pin when differing.
-  setThemePreference(target === sys ? "system" : target, origin);
+  // Keep what the user picked, even when it matches the OS: otherwise an OS switch (e.g. auto dark at night)
+  // silently changes the site's theme after they chose one.
+  setThemePreference(target, origin);
 }
 
 export function useTheme() {
@@ -160,7 +159,7 @@ export function useTheme() {
     const sync = () => {
       const next = readStoredPref();
       setPreferenceState(next);
-      syncMeta(next);
+      applyTheme(next);
     };
     const updateSys = () => setSystemTheme(getSystemTheme());
     sync();

@@ -1,12 +1,12 @@
 @import "tailwindcss";
 
 @custom-variant dark {
-  &:where(:root:has(> head > meta[name="color-scheme"][content="dark"]) *) {
+  &:where(:root[data-theme="dark"] *) {
     @slot;
   }
 
   @media (prefers-color-scheme: dark) {
-    &:where(:root:not(:has(> head > meta[name="color-scheme"][content="light"])) *) {
+    &:where(:root:not([data-theme="light"]) *) {
       @slot;
     }
   }
@@ -19,11 +19,11 @@
 :root {
   color-scheme: light dark;
 
-  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+  &[data-theme="dark"] {
     color-scheme: dark;
   }
 
-  &:has(> head > meta[name="color-scheme"][content="light"]) {
+  &[data-theme="light"] {
     color-scheme: light;
   }
 
@@ -96,7 +96,7 @@
   --riso-grain-opacity: 0.32;
 }
 
-:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+:root[data-theme="dark"] {
   --deep: #0e1b1f;
   --green: #c4553a;
   --gdark: #d8694c;
@@ -155,7 +155,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+  :root:not([data-theme="light"]) {
     --deep: #0e1b1f;
     --green: #c4553a;
     --gdark: #d8694c;
@@ -715,20 +715,20 @@ html {
   display: inline-block;
 }
 
-:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-show-dark {
+:root[data-theme="dark"] .theme-show-dark {
   display: inline-block;
 }
 
-:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-show-light {
+:root[data-theme="dark"] .theme-show-light {
   display: none;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-show-dark {
+  :root:not([data-theme="light"]) .theme-show-dark {
     display: inline-block;
   }
 
-  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-show-light {
+  :root:not([data-theme="light"]) .theme-show-light {
     display: none;
   }
 }
@@ -744,26 +744,26 @@ html {
   color: var(--muted);
 }
 
-:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-thumb-light {
+:root[data-theme="dark"] .theme-thumb-light {
   background: transparent;
   color: var(--muted);
   box-shadow: none;
 }
 
-:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-thumb-dark {
+:root[data-theme="dark"] .theme-thumb-dark {
   background: var(--surface);
   color: var(--foreground);
   box-shadow: var(--shadow);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-thumb-light {
+  :root:not([data-theme="light"]) .theme-thumb-light {
     background: transparent;
     color: var(--muted);
     box-shadow: none;
   }
 
-  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-thumb-dark {
+  :root:not([data-theme="light"]) .theme-thumb-dark {
     background: var(--surface);
     color: var(--foreground);
     box-shadow: var(--shadow);
@@ -1825,8 +1825,8 @@ html[data-theme-fallback="1"] section {
     box-shadow: 0 10px 26px rgba(18, 55, 42, 0.08);
   }
 
-  :root:has(> head > meta[name="color-scheme"][content="dark"]) .card-hover:hover,
-  :root:has(> head > meta[name="color-scheme"][content="dark"]) a.card:hover {
+  :root[data-theme="dark"] .card-hover:hover,
+  :root[data-theme="dark"] a.card:hover {
     box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
   }
 }

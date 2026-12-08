@@ -137,6 +137,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
 
   return (
     <html
+      // data-theme is set by the script below before React hydrates
+      suppressHydrationWarning
       lang={g?.default_language?.split("-")[0] || "en"}
       className={`${golos.variable} ${calSans.variable} ${jetBrainsMono.variable}`}
     >
@@ -149,7 +151,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         </a>
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{var m=localStorage.getItem("color-scheme");if(m==="light"||m==="dark"){var e=document.querySelector('meta[name="color-scheme"]');if(e)e.content=m}}catch{}`,
+            __html: `try{var m=localStorage.getItem("color-scheme");if(m==="light"||m==="dark")document.documentElement.dataset.theme=m}catch{}`,
           }}
         />
         <script
