@@ -21,6 +21,9 @@ export default function nextConfig(phase: string): NextConfig {
     devIndicators: false,
     // Disable streaming metadata so notFound() on dynamic catch-all/blog routes sends true HTTP 404 (not soft-200).
     htmlLimitedBots: /.*/,
+    // The /api proxy below cuts a request at 30s by default ("socket hang up" -> Internal Server Error).
+    // AI work (tailored resume, cover letter, mail) can take a few minutes: give it 5.
+    experimental: { proxyTimeout: 300_000 },
     // Browser calls /api/* on the Next.js server, which forwards to FastAPI.
     // Same origin for the browser -> no CORS issues, backend URL stays server-side.
     async rewrites() {
