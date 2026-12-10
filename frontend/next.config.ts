@@ -1,14 +1,29 @@
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
 
+/* The project keeps its settings in backend/.env.<mode>; Next.js only reads frontend/.env*. Read the brand
+   variant (NEXT_PUBLIC_PALETTE, see src/lib/palette.ts) from there too, unless it is already set. */
+function backendEnv(key: string, dev: boolean): string | undefined {
+  if (process.env[key]) return process.env[key]!.trim();
+  const file = path.join(__dirname, "..", "backend", dev ? ".env.development" : ".env.production");
+  if (!existsSync(file)) return undefined;
+  const m = readFileSync(file, "utf8").match(new RegExp(`^[ \t]*${key}[ \t]*=[ \t]*([^\r\n#]*)`, "m"));
+  const v = m ? m[1].trim().replace(/^["']|["']$/g, "") : "";
+  return v || undefined;
+}
+
 export default function nextConfig(phase: string): NextConfig {
   const distDir =
     process.env.NEXT_DIST_DIR || (phase === PHASE_DEVELOPMENT_SERVER ? ".next-dev" : undefined);
 
+  const palette = backendEnv("NEXT_PUBLIC_PALETTE", phase === PHASE_DEVELOPMENT_SERVER);
+
   return {
+    ...(palette ? { env: { NEXT_PUBLIC_PALETTE: palette } } : {}),
     // The repo root has its own package.json (for `npm run dev`); pin tracing to this app.
     outputFileTracingRoot: path.join(__dirname),
     // Self-contained server build for Docker (node server.js); no effect on `npm run dev`.

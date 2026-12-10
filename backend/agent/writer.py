@@ -78,7 +78,8 @@ RESUME_SCHEMA = _obj(
     name=_STR,
     headline={
         "type": "string",
-        "description": "Tailored target role headline matching this job's title and core matching stack",
+        "description": "Just the role title, as a person would write it under their name, matching this job's title "
+                       "(e.g. 'Frontend Developer'). 2-5 words. No tools list, no '|', no parentheses, no buzzwords.",
     },
     contact=_obj(email=_STR, phone=_STR, location=_STR, links=_STRS),
     summary={
@@ -110,7 +111,13 @@ RESUME_SCHEMA = _obj(
         keywords_used={"type": "array", "items": _STR,
                        "description": "Job keywords naturally worked into summary, skills, experience, or projects"},
         not_claimed={"type": "array", "items": _STR,
-                     "description": "Skills/requirements the job asks for that were NOT confirmed and are honestly left out"},
+                     "description": "Named skills, tools or technologies the job asks for that were NOT confirmed and are honestly left out. "
+                                    "Most important to the job first. Each is a bare name of 1-4 words as a recruiter would write it "
+                                    "(e.g. 'Bootstrap', 'shadcn/ui', 'Flexbox & CSS Grid'): no parentheses, no reasons, no 'not documented'."},
+        not_shown={"type": "array", "items": _STR,
+                   "description": "Kinds of work or responsibilities the job asks for that the resume gives no proof of "
+                                  "(e.g. 'Dashboards, tables and forms', 'Cross-browser fixes', 'Suggesting UX improvements'). "
+                                  "Most important first. Short phrase of 2-6 words, no parentheses, no reasons. Never repeat a not_claimed item."},
         changes={"type": "string", "description": "2-3 sentences: specific sections, bullets, and projects tailored for this job"},
         fit_warning={"type": "string", "description": "1 concise honest warning ONLY if there is a major experience gap (e.g. 2 yr vs 5+ yr) or domain mismatch (non-tech vs tech); empty string otherwise"},
         shortlist_tip={"type": "string", "description": "1 short practical tip to boost shortlist odds for this specific job"},
@@ -185,22 +192,29 @@ TAILOR_TASK = """Rewrite and deeply tailor the candidate's COMPLETE resume speci
 </job>
 {audit_hints_block}{score_hints_block}{confirmations_block}
 Strict tailoring rules (every section):
-1. HEADLINE: Write a fresh target headline matching THIS job's exact title/focus + top 3-4 matching tools/skills (do NOT copy the master headline unchanged unless it already matches 100%).
-2. SUMMARY: Write 2-3 crisp, job-specific sentences addressing THIS job's top requirements, verified years/scope, and matching stack (never reuse the master summary verbatim; if experience_gap/domain_mismatch applies, emphasize real ownership, production debugging, or verified projects).
+1. HEADLINE: Only the role title for THIS job, the way a real candidate writes it under their name (e.g. "Frontend Developer", "Senior Backend Engineer"). 2-5 words. NEVER append a tools/skills list, '|' separators, parentheses or phrases like "Figma to Code" / "Responsive UI": tools belong in Summary and Skills. Drop bracketed parts of the job title (e.g. "Frontend Developer (React and Next.js)" -> "Frontend Developer").
+2. SUMMARY: Write 2-3 crisp, job-specific sentences addressing THIS job's top requirements, verified years/scope, and matching stack. Years of experience = what the job dates add up to, never more (never reuse the master summary verbatim, never copy a bullet into it; if experience_gap/domain_mismatch applies, emphasize real ownership, production debugging, or verified projects).
 3. SKILLS (Tight ATS Focus):
    - Mirror the job description's exact skill terminology and put the job's highest-priority stack FIRST.
+   - Only tools, languages, frameworks and platforms. Phrases that describe work ("Figma to Code", "Responsive Design", "Performance Optimization", "Cross-browser") belong in bullets, not Skills.
+   - Every skill listed must be used in at least one experience or project bullet; otherwise leave it out (unless the candidate confirmed it).
    - PRUNE off-target clutter that dilutes ATS focus for THIS role (drop unrelated niche/legacy tools not asked by this JD, e.g., drop 3D/VR/unrelated frameworks unless the JD mentions them; keep 3-5 focused groups, ~18-24 high-signal skills max). Include all matching and user-confirmed skills.
 4. EXPERIENCE (Zero Verbatim Copying in Top Roles):
    - Keep real employers, job titles, and dates truthful (NEVER invent employers, titles, or employment dates).
+   - Keep EVERY job from <candidate_resume>. Every bullet stays under the employer it happened at: NEVER move a line, project or client from one employer to another.
+   - Bullet counts follow time in the job: latest job 5 (under 2 yrs), 6 (2-4 yrs), up to 8 (4+ yrs); older jobs 2-5 the same way. Merge similar lines rather than listing them. Never leave a job with 0 or 1 bullet.
+   - Never copy a phrase of 6+ words from the job post. Never write a duty the candidate didn't confirm (no "Suggested UX improvements" just because the job asks).
+   - Each bullet says something new: no two bullets about the same thing, and no word (e.g. "responsive") more than 3-4 times in the whole resume.
+   - Keep every real number from <candidate_resume>; never invent one.
    - Actively REORDER and REWRITE bullets in the top 1-2 relevant roles using Action + JD-aligned Stack/Concept + Concrete Scope/Outcome (XYZ style). Do NOT leave top-role bullets word-for-word identical to <candidate_resume>.
    - CRITICAL: Weave EVERY matching JD skill the candidate already knows AND every confirmed skill (`placement = experience`) directly into concrete Experience bullets — never trap key matching skills inside the Skills list alone.
    - Use truthful ATS phrasing bridges (e.g. "Postgres" -> "PostgreSQL", "HTML5/CSS3 responsive pages" -> "semantic HTML5, CSS3, and responsive UI", "Redux/Zustand" -> "client-side state management (Zustand, Redux Toolkit)").
-   - Condense older or unrelated roles to 1-2 short transferable bullets.
+   - Condense older or unrelated roles to 2-3 short transferable bullets (never fewer than 2).
 5. PROJECTS:
    - Reorder projects so the closest match to THIS job is #1.
    - Rewrite project tech tags and bullets around THIS job's stack/requirements and weave matching or confirmed project skills into bullets.
 6. CERTIFICATIONS: Include relevant certifications and any user-confirmed certifications/courses.
-7. LENGTH & NOTES: Fit cleanly on 1-2 pages. Populate notes.keywords_used with JD keywords worked into summary/bullets/projects, notes.not_claimed with unconfirmed/missing JD requirements honestly omitted, and notes.changes with exact sections/bullets rewritten."""
+7. LENGTH & NOTES: 1 page under 6 years of experience, max 2 pages above; never spill 2-3 lines onto a new page. Populate notes.keywords_used with JD keywords worked into summary/bullets/projects, notes.not_claimed with unconfirmed named skills/tools honestly omitted, notes.not_shown with JD duties the resume has no proof of, and notes.changes with exact sections/bullets rewritten."""
 
 
 def _format_audit_hints(audit: dict | None) -> str:
@@ -479,6 +493,42 @@ def _resume_dict_text(r: dict, *, include_skills: bool = True) -> str:
     return "\n".join(str(x) for x in parts if x)
 
 
+def tailored_skill_match(tailored: dict, skills: list[str]) -> dict:
+    """Which of the job's skills (the scorer's matching + missing list) the tailored resume shows. Deterministic,
+    0 AI calls, so it is re-counted on every read and always describes the resume as it is now."""
+    text = _resume_dict_text(tailored or {})
+    low, norm = text.lower(), _norm_match_text(text)
+    have, miss = [], []
+    for k in dict.fromkeys(str(s).strip() for s in skills if str(s).strip()):
+        (have if _keyword_matches(low, norm, k) else miss).append(k)
+    return {"matching": have, "missing": miss}
+
+
+def rescore_tailored(llm, model: str, cfg: dict, tailored: dict, row) -> dict | None:
+    """The job's fit score again, judged on the tailored resume (one low-effort call). None if it fails: the
+    tailor already succeeded and must not fail over this."""
+    from .scorer import build_system_prompt, score_job
+    r = tailored or {}
+    lines = [r.get("name") or "", r.get("headline") or "", r.get("summary") or "", "SKILLS"]
+    lines += [", ".join(g.get("items") or []) for g in r.get("skills") or []]
+    lines.append("EXPERIENCE")
+    for e in r.get("experience") or []:  # dates and companies matter: the scorer judges years of experience
+        lines.append(f"{e.get('title') or ''} at {e.get('company') or ''} ({e.get('start') or ''} - {e.get('end') or ''})")
+        lines += [f"- {b}" for b in e.get("bullets") or []]
+    lines.append("PROJECTS")
+    for p in r.get("projects") or []:
+        lines.append(f"{p.get('name') or ''} ({', '.join(p.get('tech') or [])})")
+        lines += [f"- {b}" for b in p.get("bullets") or []]
+    lines.append("EDUCATION")
+    lines += [" · ".join(x for x in (ed.get("degree"), ed.get("school"), ed.get("year")) if x) for ed in r.get("education") or []]
+    lines += r.get("certifications") or []
+    try:
+        res = score_job(llm, model, cfg, build_system_prompt(cfg, "\n".join(x for x in lines if x)), row)
+    except Exception:  # noqa: BLE001
+        return None
+    return {"score": int(res["score"]), "reason": str(res.get("reason") or "")[:600]}
+
+
 def compute_jd_coverage(master_resume: str, tailored: dict, must_have_skills: list[str] | None = None, row=None) -> dict:
     """Deterministic keyword coverage before vs after tailoring with alias normalization (0 AI calls)."""
     keywords = [str(k).strip() for k in (must_have_skills or []) if str(k).strip()]
@@ -608,11 +658,38 @@ REFINE_TASK = """Update the candidate's current tailored resume to incorporate t
 {requested_updates}
 Rules:
 - Preserve everything strong from <current_tailored_resume> (same real employers, titles, dates, education) while cleanly integrating every item in <confirmed_additions>.
-- NEVER leave newly confirmed skills only in the Skills section: weave each confirmed skill (`placement = experience` or `project`) into a concrete, natural bullet of the target role or project using the job description's language.
+- Weave a confirmed skill into a bullet ONLY under the job or project the candidate said they used it at (the "at:" they gave). Without a place, add it to Skills only. Never invent a duty or a number to make room for it.
+- Never copy a phrase of 6+ words from the job post; describe the candidate's real work in their own terms.
+- Every bullet stays under the job it happened at. Never move a line from one employer to another. Never drop a job; every job keeps at least 2 bullets.
 - Add any confirmed projects/project updates to `projects`, any confirmed certifications to `certifications`, and apply confirmed metrics to matching bullets.
-- Move resolved items from `notes.not_claimed` into `notes.keywords_used`, and keep genuinely unconfirmed JD requirements in `notes.not_claimed`.
+- Move resolved items from `notes.not_claimed` / `notes.not_shown` into `notes.keywords_used`, and keep genuinely unconfirmed JD skills in `notes.not_claimed` and unproven JD duties in `notes.not_shown`.
 - Set `layout` to `'projects_first'` if the candidate requested `hybrid_projects_first`, else keep `'experience_first'` (unless `layout_preference` specifies otherwise).
 - Summarize exact refinements made in `notes.changes`."""
+
+
+def _row_text(row) -> str:
+    """The job post's description, for the copied-from-the-job-post check."""
+    try:
+        return str(row["description"] or "")
+    except (KeyError, IndexError, TypeError):
+        return ""
+
+
+_HEADLINE_CUT = re.compile(r"\s*(?:\||•|·|\s[-–—]\s|,)\s*")
+
+
+def tidy_headline(h: str) -> str:
+    """A headline is a role title, not a keyword list: 'Frontend Developer (React and Next.js) | TypeScript, Tailwind'
+    -> 'Frontend Developer'. Safety net for when the model ignores the prompt; user edits are never touched."""
+    h = re.sub(r"\s*[(\[][^)\]]*[)\]]", "", str(h or ""))
+    h = _HEADLINE_CUT.split(h, maxsplit=1)[0]
+    return re.sub(r"\s+", " ", h).strip(" -–—:;")[:80]
+
+
+def _with_tidy_headline(raw):
+    if isinstance(raw, dict) and isinstance(raw.get("headline"), str):
+        raw["headline"] = tidy_headline(raw["headline"])
+    return raw
 
 
 def tailor_resume(
@@ -626,7 +703,7 @@ def tailor_resume(
 ) -> dict:
     """A complete resume tailored to one job, as structured data (rendered and edited in the web app)."""
     max_chars = max(int(cfg["ai"]["max_description_chars"]), TAILOR_DESC_CAP)
-    return llm.ask(
+    return _with_tidy_headline(llm.ask(
         model=model,
         system=build_writer_prompt(cfg, resume),
         user=TAILOR_TASK.format(
@@ -638,7 +715,7 @@ def tailor_resume(
         effort="high",
         max_tokens=16000,
         schema=RESUME_SCHEMA,
-    )
+    ))
 
 
 def refine_resume(llm, model: str, cfg: dict, resume: str, current_resume: dict, row, updates: dict) -> dict:
@@ -646,7 +723,7 @@ def refine_resume(llm, model: str, cfg: dict, resume: str, current_resume: dict,
     import json as _json
 
     max_chars = max(int(cfg["ai"]["max_description_chars"]), TAILOR_DESC_CAP)
-    return llm.ask(
+    return _with_tidy_headline(llm.ask(
         model=model,
         system=build_writer_prompt(cfg, resume),
         user=REFINE_TASK.format(
@@ -657,7 +734,7 @@ def refine_resume(llm, model: str, cfg: dict, resume: str, current_resume: dict,
         effort="high",
         max_tokens=16000,
         schema=RESUME_SCHEMA,
-    )
+    ))
 
 
 def tailor_resume_verified(
@@ -669,17 +746,31 @@ def tailor_resume_verified(
     *,
     audit: dict | None = None,
     confirmations: dict | None = None,
+    master_struct: dict | None = None,
 ) -> tuple[dict, dict]:
-    """Generate a tailored resume, verify quality/coverage, and run 1 surgical polish pass if needed."""
+    """Generate a tailored resume, verify quality/coverage and the resume rulebook (resume_rules), and run 1
+    surgical polish pass if needed."""
+    from . import resume_rules
+
+    job_text = _row_text(row)
+
+    def rules(d: dict) -> list[dict]:
+        resume_rules.fix_moved_bullets(d, master_struct)  # a line always goes back under the job it happened at
+        return resume_rules.check(d, master_struct, job_text)
+
+    def serious(iss: list[dict]) -> int:
+        return sum(1 for x in iss if x["severity"] in ("high", "medium") and x["fix"] == "ai")
+
     raw = tailor_resume(llm, model, cfg, resume, row, confirmations=confirmations, audit=audit)
     doc = clean_resume(raw)
     if confirmations and confirmations.get("strategy") == "hybrid_projects_first":
         doc["layout"] = "projects_first"
 
+    issues = rules(doc)
     report = evaluate_tailor_quality(resume, doc, audit=audit, confirmations=confirmations, row=row)
     report["auto_polished"] = False
 
-    if report["needs_polish"]:
+    if report["needs_polish"] or serious(issues):
         fix_notes: list[str] = ["Surgical QA polish required on the current tailored draft:"]
         if report["verbatim_bullets"]:
             quoted = "; ".join(f'"{b[:110]}"' for b in report["verbatim_bullets"][:4])
@@ -697,6 +788,9 @@ def tailor_resume_verified(
                 + ", ".join(report["missed_owned"])
             )
         fix_notes.append("4. Prune unrelated off-target skills from Skills that dilute ATS focus for this job.")
+        rule_note = resume_rules.fix_note([x for x in issues if x["severity"] in ("high", "medium")])
+        if rule_note:
+            fix_notes.append("5. " + rule_note)
 
         polish_updates = {
             **(confirmations if isinstance(confirmations, dict) else {}),
@@ -712,12 +806,15 @@ def tailor_resume_verified(
             polished_report = evaluate_tailor_quality(
                 resume, polished, audit=audit, confirmations=confirmations, row=row
             )
+            polished_issues = rules(polished)
             old_score = (
+                -serious(issues),  # a resume that breaks fewer rules wins over a few more keywords
                 report["coverage"]["after_pct"] or 0,
                 -len(report["unwoven_confirmed"]),
                 -report["verbatim_pct"],
             )
             new_score = (
+                -serious(polished_issues),
                 polished_report["coverage"]["after_pct"] or 0,
                 -len(polished_report["unwoven_confirmed"]),
                 -polished_report["verbatim_pct"],
@@ -725,10 +822,12 @@ def tailor_resume_verified(
             if new_score >= old_score:
                 doc = polished
                 report = polished_report
+                issues = polished_issues
                 report["auto_polished"] = True
         except Exception:
             pass
 
+    report["issues"] = issues
     return doc, report
 
 
@@ -767,6 +866,7 @@ def clean_resume(data) -> dict:
         "notes": {
             "keywords_used": lst(n.get("keywords_used"), 40),
             "not_claimed": lst(n.get("not_claimed"), 40),
+            "not_shown": lst(n.get("not_shown"), 20),
             "changes": s(n.get("changes"), 1000),
             "fit_warning": s(n.get("fit_warning"), 400),
             "shortlist_tip": s(n.get("shortlist_tip"), 400),
@@ -949,3 +1049,81 @@ def write_form_answers(llm, model: str, cfg: dict, resume: str, row, details: di
             text = re.sub(r"\s+\n", "\n", str(a.get("answer") or "")).strip()
             answers[a["ref"]] = text[: limits[a["ref"]]].rstrip()
     return answers
+
+
+# ================================================================== "Make it stronger": questions from the resume
+_OPT = _obj(
+    label={"type": "string", "description": "2-6 words, what the person taps. Real to THIS resume, never generic."},
+    hint={"type": "string", "description": "3-8 words that explain the option in plain words, or ''."},
+    line={"type": "string", "description": "The resume line this answer produces, past tense, under 30 words, no invented "
+                                           "numbers. Use {f} where the follow-up answer goes, or '' for a list-only question."},
+)
+STRONGER_SCHEMA = _obj(questions={
+    "type": "array",
+    "items": _obj(
+        job={"type": "string", "description": "'Company · dates' exactly as on the resume"},
+        q={"type": "string", "description": "One plain question about something only the candidate knows. Names the real project/product."},
+        why={"type": "string", "description": "1-2 sentences: why a recruiter or interviewer cares about this answer"},
+        tip={"type": "string", "description": "One sentence that helps pick honestly ('A rough idea is enough')"},
+        multi={"type": "boolean", "description": "true when several options can be true at once"},
+        options={"type": "array", "items": _OPT, "description": "3-6 options"},
+        follow={
+            "type": "object",
+            "properties": {"q": _STR, "options": {"type": "array", "items": _obj(label=_STR, hint=_STR)}},
+            "required": ["q", "options"], "additionalProperties": False,
+            "description": "Optional follow-up that fills {f} (scale, result, how). q='' and options=[] when none.",
+        },
+    ),
+})
+
+STRONGER_TASK = """The candidate already has a tailored resume for this job. Ask them 4-7 multiple-choice questions whose answers \
+make it stronger: ownership (what was fully theirs), scale (users, size, volume), hard problems solved and the result, client \
+or stakeholder work, reviewing or mentoring, and filling any job that has fewer than 2 lines.
+
+<job>
+{job}
+</job>
+
+<tailored_resume>
+{resume}
+</tailored_resume>
+
+Rules:
+- Every question names the real employer, product or project from the resume. No generic question that fits anyone.
+- Options are concrete things a person in this role at that company really might have done. Never revenue, money or \
+percentages to guess. Counts as rough ranges ("10-30"), never exact.
+- Don't ask what the resume already says clearly. Skip anything the job doesn't care about.
+- Most recent job first; most questions about it. Senior people get ownership and leading questions, juniors get scope.
+- `line` is honest, past tense, in the resume's voice, no buzzwords, no 6+ words copied from the job post.
+- Plain words a non-native English speaker reads easily."""
+
+
+def stronger_questions(llm, model: str, cfg: dict, resume: str, tailored: dict, row) -> list[dict]:
+    """4-7 tap-to-answer questions whose answers become stronger, true resume lines. One cheap call."""
+    import json as _json
+    raw = llm.ask(
+        model=model,
+        system=build_writer_prompt(cfg, resume),
+        user=STRONGER_TASK.format(job=format_job(row, int(cfg["ai"]["max_description_chars"])),
+                                  resume=_json.dumps(tailored, ensure_ascii=False)),
+        effort="low",
+        max_tokens=6000,
+        schema=STRONGER_SCHEMA,
+    )
+    out = []
+    for q in (raw or {}).get("questions") or []:
+        opts = [{"label": str(o.get("label") or "").strip()[:60], "hint": str(o.get("hint") or "").strip()[:80],
+                 "line": str(o.get("line") or "").strip()[:240]} for o in q.get("options") or [] if str(o.get("label") or "").strip()]
+        if not str(q.get("q") or "").strip() or len(opts) < 2:
+            continue
+        f = q.get("follow") or {}
+        fopts = [{"label": str(o.get("label") or "").strip()[:40], "hint": str(o.get("hint") or "").strip()[:60]}
+                 for o in f.get("options") or [] if str(o.get("label") or "").strip()]
+        multi = bool(q.get("multi"))
+        out.append({
+            "job": str(q.get("job") or "").strip()[:80], "q": str(q["q"]).strip()[:160],
+            "why": str(q.get("why") or "").strip()[:300], "tip": str(q.get("tip") or "").strip()[:160],
+            "multi": multi, "options": opts[:6],
+            "follow": {"q": str(f.get("q") or "").strip()[:120], "options": fopts[:5]} if (fopts and not multi and str(f.get("q") or "").strip()) else None,
+        })
+    return out[:7]

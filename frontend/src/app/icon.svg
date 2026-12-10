@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#24414a"/>
-  <polygon points="32,10 9,54 24,54" fill="#f1e6cf"/>
-  <polygon points="32,10 40,54 55,54" fill="#c8553d"/>
+  <!-- fixed 3-theme brand mark (lib/palette.ts BRAND): transparent background, never follows the theme variant -->
+  <polygon points="32,6 4,58 19,58 32,31" fill="#b9482f"/>
+  <polygon points="32,6 45,58 60,58 32,31" fill="#1f7a4d"/>
+  <polygon points="32,24 19,58 28.5,58 32,46 35.5,58 45,58" fill="#4f46e5"/>
 </svg>

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./palettes.css";
 
 @custom-variant dark {
   &:where(:root[data-theme="dark"] *) {
@@ -13,9 +14,9 @@
 }
 
 /* ------------------------------------------------------------------ tokens */
-/* Riso poster theme: cream paper (#f1e6cf), deep teal ink (#24414a), vermilion (#b9482f).
-   Light: cream canvas, warm paper cards, vermilion accents. Dark: deep teal canvas, cream text.
-   --accent stays readable as TEXT on the surface; --accent-soft is the highlight fill. */
+/* Colours: one block per brand variant in palettes.css (A Riso · B Slate · C Forest), chosen by
+   <html data-palette> from NEXT_PUBLIC_PALETTE. --accent stays readable as TEXT on the surface;
+   --accent-soft is the highlight fill. Only colour-free tokens live here. */
 :root {
   color-scheme: light dark;
 
@@ -27,191 +28,11 @@
     color-scheme: light;
   }
 
-  --deep: #24414a;
-  --green: #b9482f;
-  --gdark: #9a3a25;
-  --mint: #e6d6b4;
-  --mint-mid: #d9c59c;
-  --off: #f1e6cf;
-  --canvas: #e9dcc0;
-  --grey: #56696e;
-  --panel: #eadfc6;
-  --line: #d8c8a6;
-
-  --brand: #b9482f;
-  --ink: #1f3a42;
-  --background: #f1e6cf;
-  --surface: #f7eedb;
-  --surface-2: #eadfc6;
-  --sidebar: #24414a;
-  --foreground: #1f3a42;
-  --muted: #56696e;
-  --border: #d8c8a6;
-  --border-strong: #b9a27a;
-  --card-edge: #1f3a42;
-  --accent: #b9482f;
-  --accent-2: #9a3a25;
-  --accent-3: #f0d9c8;
-  --accent-soft: #f0d9c8;
-  --accent-fg: #fff7ea;
-  --ring: rgba(185, 72, 47, 0.35);
-  --shadow: 0 0 0 1px #d8c8a6;
-  --shadow-lg: 0 12px 32px rgba(36, 65, 74, 0.16);
-  --btn-fill: #e6d6b4;
   --radius-card: 22px;
   --radius-panel: 16px;
   --radius-control: 12px;
   --radius-sm: 10px;
   --radius-tag: 6px;
-  /* meaning colours (status, score, trust) — never used as brand decoration */
-  --success: #2f6b3a;
-  --success-soft: #dfe6c4;
-  --warning: #9a5b0e;
-  --warning-soft: #f3dfae;
-  --danger: #9e2b25;
-  --danger-soft: #f2d0c4;
-  --info: #2e5d7a;
-  --info-soft: #d3e0e3;
-  --skel-a: #ece1c8;
-  --skel-b: #e2d4b6;
-  --skel-mint-a: #e3d3b0;
-  --skel-mint-b: #d8c6a0;
-  --skel-dark-a: rgba(255, 255, 255, 0.08);
-  --skel-dark-b: rgba(255, 255, 255, 0.15);
-  --anav-text: #3e5157;
-  --anav-icon: #56696e;
-  --anav-hover-bg: rgba(255, 250, 240, 0.6);
-  --anav-on-bg: #f7eedb;
-  --anav-on-text: #1f3a42;
-  /* riso extras: text on deep ink blocks, struck-through text, print red, paper grain */
-  --struck: #a3957a;
-  --on-deep-muted: #c9bfa6;
-  --on-deep-faint: #e4d9bf;
-  --on-deep-chip: #f1e6cf;
-  --on-deep-line: #34525a;
-  --on-deep-accent: #f2a88f;
-  --deep-hover: #2f5560;
-  --riso-red: #c8553d;
-  --riso-grain-blend: multiply;
-  --riso-grain-opacity: 0.32;
-}
-
-:root[data-theme="dark"] {
-  --deep: #0e1b1f;
-  --green: #c4553a;
-  --gdark: #d8694c;
-  --mint: #2c4248;
-  --mint-mid: #3a545a;
-  --off: #142429;
-  --canvas: #101e22;
-  --grey: #a9a58f;
-  --panel: #1b3036;
-  --line: #2e464c;
-
-  --brand: #c4553a;
-  --ink: #efe3c8;
-  --background: #142429;
-  --surface: #1b3036;
-  --surface-2: #213940;
-  --sidebar: #0e1b1f;
-  --foreground: #efe3c8;
-  --muted: #a9a58f;
-  --border: #2e464c;
-  --border-strong: #46605f;
-  --card-edge: #46605f;
-  --accent: #e0765a;
-  --accent-2: #e88b70;
-  --accent-3: #c4553a;
-  --accent-soft: #3a2a25;
-  --accent-fg: #fff7ea;
-  --ring: rgba(224, 118, 90, 0.45);
-  --shadow: 0 0 0 1px #2e464c;
-  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
-  --btn-fill: #2c4248;
-  --success: #8cc584;
-  --success-soft: rgba(140, 197, 132, 0.14);
-  --warning: #e9b55a;
-  --warning-soft: rgba(233, 181, 90, 0.14);
-  --danger: #f08a7a;
-  --danger-soft: rgba(240, 138, 122, 0.15);
-  --info: #8ab8d0;
-  --info-soft: rgba(138, 184, 208, 0.15);
-  --skel-a: rgba(239, 227, 200, 0.05);
-  --skel-b: rgba(239, 227, 200, 0.11);
-  --skel-mint-a: rgba(196, 85, 58, 0.10);
-  --skel-mint-b: rgba(196, 85, 58, 0.18);
-  --skel-dark-a: rgba(255, 255, 255, 0.06);
-  --skel-dark-b: rgba(255, 255, 255, 0.12);
-  --anav-text: #c9bfa6;
-  --anav-icon: #a9a58f;
-  --anav-hover-bg: rgba(255, 255, 255, 0.06);
-  --anav-on-bg: #213940;
-  --anav-on-text: #efe3c8;
-  --struck: #6e7b78;
-  --on-deep-line: #2e464c;
-  --deep-hover: #1f3a40;
-  --riso-grain-blend: soft-light;
-  --riso-grain-opacity: 0.4;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --deep: #0e1b1f;
-    --green: #c4553a;
-    --gdark: #d8694c;
-    --mint: #2c4248;
-    --mint-mid: #3a545a;
-    --off: #142429;
-    --canvas: #101e22;
-    --grey: #a9a58f;
-    --panel: #1b3036;
-    --line: #2e464c;
-
-    --brand: #c4553a;
-    --ink: #efe3c8;
-    --background: #142429;
-    --surface: #1b3036;
-    --surface-2: #213940;
-    --sidebar: #0e1b1f;
-    --foreground: #efe3c8;
-    --muted: #a9a58f;
-    --border: #2e464c;
-    --border-strong: #46605f;
-    --card-edge: #46605f;
-    --accent: #e0765a;
-    --accent-2: #e88b70;
-    --accent-3: #c4553a;
-    --accent-soft: #3a2a25;
-    --accent-fg: #fff7ea;
-    --ring: rgba(224, 118, 90, 0.45);
-    --shadow: 0 0 0 1px #2e464c;
-    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.6);
-    --btn-fill: #2c4248;
-    --success: #8cc584;
-    --success-soft: rgba(140, 197, 132, 0.14);
-    --warning: #e9b55a;
-    --warning-soft: rgba(233, 181, 90, 0.14);
-    --danger: #f08a7a;
-    --danger-soft: rgba(240, 138, 122, 0.15);
-    --info: #8ab8d0;
-    --info-soft: rgba(138, 184, 208, 0.15);
-    --skel-a: rgba(239, 227, 200, 0.05);
-    --skel-b: rgba(239, 227, 200, 0.11);
-    --skel-mint-a: rgba(196, 85, 58, 0.10);
-    --skel-mint-b: rgba(196, 85, 58, 0.18);
-    --skel-dark-a: rgba(255, 255, 255, 0.06);
-    --skel-dark-b: rgba(255, 255, 255, 0.12);
-    --anav-text: #c9bfa6;
-    --anav-icon: #a9a58f;
-    --anav-hover-bg: rgba(255, 255, 255, 0.06);
-    --anav-on-bg: #213940;
-    --anav-on-text: #efe3c8;
-    --struck: #6e7b78;
-    --on-deep-line: #2e464c;
-    --deep-hover: #1f3a40;
-    --riso-grain-blend: soft-light;
-    --riso-grain-opacity: 0.4;
-  }
 }
 
 @theme inline {
@@ -303,10 +124,10 @@ html {
 }
 
 /* Fixed colours, not theme variables: in dark mode the tints turn dark and selected text became unreadable.
-   Riso vermilion tint with teal ink, the same in both modes. */
+   The variant's light tint with its ink (--sel-bg / --sel-fg, set only in the light blocks of palettes.css). */
 ::selection {
-  background: #f0d9c8;
-  color: #1f3a42;
+  background: var(--sel-bg);
+  color: var(--sel-fg);
 }
 
 /* Soft mint highlight chip behind a word or skill match ("ApplyAlter Highlight" mark). */
@@ -638,6 +459,23 @@ html {
     padding-top: 0;
     padding-bottom: 0;
   }
+
+  /* The riso paper grain sits over the whole page; printed, it greyed every line of the resume */
+  .riso::after {
+    display: none !important;
+  }
+}
+
+/* A resume is a plain document for ATS parsers, not app UI. The app's heading rule (Cal Sans, negative tracking)
+   squeezed words together so tightly that the PDF's text layer lost the spaces: "WORKEXPERIENCE",
+   "SHIVKUMARSUTHAR". Headings here use the document's own font and spacing; text-shadow off for the same reason. */
+.resume-doc :is(h1, h2, h3) {
+  font-family: inherit !important;
+  letter-spacing: normal !important;
+  text-shadow: none !important;
+}
+.resume-doc :is(h1, h2, h3).uppercase {
+  letter-spacing: 0.06em !important;
 }
 
 /* ------------------------------------------------------------------ landing page */
@@ -1363,7 +1201,7 @@ html {
   background: var(--anav-on-bg);
   color: var(--anav-on-text);
   font-weight: 700;
-  box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(36, 65, 74, 0.06);
+  box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(21, 26, 35, 0.06);
 }
 
 .aa-ai.on svg {
@@ -1853,10 +1691,7 @@ html[data-theme-fallback="1"] section {
 }
 
 /* Misprinted ink: a faint vermilion plate slightly off-register behind headings */
-.riso h1,
-.riso main h2 {
-  text-shadow: 0.045em 0.03em 0 color-mix(in srgb, var(--riso-red) 38%, transparent);
-}
+/* (riso misprint heading shadow: in palettes.css, riso variant only) */
 
 /* Hanko stamp (採 = to hire), roughened edges */
 .riso-stamp {

@@ -539,7 +539,7 @@ export function AppShellSkeleton({ pathname = "/dashboard" }: { pathname?: strin
           <div className="hidden sm:block">
             <div className="aa-top">
               <div className="flex shrink-0 items-center gap-2.5">
-                <BrandLockup variant="dark" iconSize={26} textClassName="text-[18px]" gapClassName="gap-[9px]" />
+                <BrandLockup variant="dark" iconSize={26} textClassName="text-[18px]" />
                 {isAdmin && (
                   <span className="rounded-[7px] bg-[var(--green)] px-2 py-[3px] text-[12px] font-bold tracking-[0.04em] text-white">
                     Admin
@@ -560,7 +560,7 @@ export function AppShellSkeleton({ pathname = "/dashboard" }: { pathname?: strin
           {/* Phone top bar: brand + bell + menu (matches MobileNav) */}
           <div className="flex items-center gap-2.5 bg-[var(--deep)] px-4 pt-3.5 pb-4 sm:hidden">
             <span className="flex-1">
-              <BrandLockup variant="dark" iconSize={24} textClassName="text-[17px]" gapClassName="gap-2" />
+              <BrandLockup variant="dark" iconSize={24} textClassName="text-[17px]" />
             </span>
             <Skeleton tone="dark" className="h-9 w-9 !rounded-[11px]" />
             <Skeleton tone="dark" className="h-9 w-9 !rounded-[11px]" />

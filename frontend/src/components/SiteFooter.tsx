@@ -52,7 +52,7 @@ export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?:
       <div className={`mx-auto flex flex-col gap-6 pt-14 pb-10 sm:flex-row sm:items-end sm:justify-between ${containerCls}`}>
         <div>
           <Link href="/" className="focus-ring inline-flex items-center rounded-md transition hover:opacity-85">
-            <BrandLockup variant="dark" iconSize={30} textClassName="text-[20px]" gapClassName="gap-2.5" />
+            <BrandLockup variant="dark" iconSize={30} textClassName="text-[20px]" />
           </Link>
           <p className="mt-3 max-w-sm text-[15px] leading-[1.5] text-[var(--on-deep-muted)]">
             Fewer applications, better ones, and nothing invented. Made in India.

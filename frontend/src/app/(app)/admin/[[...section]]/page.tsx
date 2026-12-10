@@ -28,6 +28,7 @@ import { CatalogCard } from "@/components/admin/AdminCatalog";
 import { AnnouncementCard, AuditCard, CoinsEditor } from "@/components/admin/AdminCoins";
 import { AdminHeaderManager } from "@/components/admin/AdminHeaderManager";
 import { PlatformKeys, PlatformSettingsCard } from "@/components/admin/AdminKeysAndSettings";
+import { BrandThemeCard } from "@/components/admin/BrandThemeCard";
 import { AiSummary, DailyRunCard, ErrorsCard, OpsSummary, PostedJobsCard, ReportsCard, SourcesCard } from "@/components/admin/AdminOps";
 import { AdminPagesManager } from "@/components/admin/AdminPagesManager";
 import { ExpensesCard } from "@/components/admin/AdminExpenses";
@@ -299,6 +300,7 @@ export default function AdminPage() {
         <div className="space-y-[14px]">
           <SafeSection name="Settings"><PlatformSettingsCard section="email" /></SafeSection>
           <SafeSection name="Settings"><PlatformSettingsCard section="site" /></SafeSection>
+          <SafeSection name="Brand theme"><BrandThemeCard /></SafeSection>
         </div>
         <AdminAccordionGroup defaultOpen="">
           <AdminAccordionItem

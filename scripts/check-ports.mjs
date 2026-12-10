@@ -1,6 +1,9 @@
 // Runs before `npm run dev`. If a port is already taken (usually an old dev server still
 // running), print a clear fix instead of letting the server crash with "exit code 1".
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import net from "node:net";
+import path from "node:path";
 
 const PORTS = [
   { port: 8000, name: "backend (FastAPI)" },
@@ -9,9 +12,9 @@ const PORTS = [
 
 // Something already answering on localhost? (uvicorn binds only 127.0.0.1, which a plain
 // listen() test can miss on Windows.)
-function answers(port) {
+function answers(port, host = "127.0.0.1") {
   return new Promise((resolve) => {
-    const sock = net.connect({ port, host: "127.0.0.1" });
+    const sock = net.connect({ port, host });
     sock.setTimeout(800);
     sock.once("connect", () => (sock.destroy(), resolve(true)));
     sock.once("timeout", () => (sock.destroy(), resolve(false)));
@@ -53,3 +56,27 @@ ${
 `);
   process.exit(1);
 }
+
+/** Auto-start the portable local PostgreSQL 17 instance on 5433 when dev uses it and it isn't running yet. */
+async function ensureLocalPostgres() {
+  if (process.platform !== "win32" || process.env.APPLYALTER_ENV === "production") return;
+  const envFile = path.join(process.cwd(), "backend", ".env.development");
+  if (existsSync(envFile)) {
+    const m = readFileSync(envFile, "utf8").match(/^[ \t]*DATABASE_URL[ \t]*=[ \t]*([^\r\n]*)$/m);
+    const val = m ? m[1].trim().replace(/^["']|["']$/g, "") : "";
+    if (val && !/@(localhost|127\.0\.0\.1):5433\b/.test(val)) return;
+  }
+  if ((await answers(5433, "127.0.0.1")) || (await answers(5433, "::1"))) return;
+
+  const base = path.join(process.env.LOCALAPPDATA || "", "ApplyAlter");
+  const pgCtl = path.join(base, "pgsql", "bin", "pg_ctl.exe");
+  const pgData = path.join(base, "pgdata");
+  if (!existsSync(pgCtl) || !existsSync(path.join(pgData, "PG_VERSION"))) return;
+
+  console.log("  Starting local PostgreSQL 17 on localhost:5433 ...");
+  spawnSync(pgCtl, ["-D", pgData, "-l", path.join(base, "pg.log"), "-o", "-h localhost -p 5433", "start"], {
+    stdio: "inherit",
+  });
+}
+
+await ensureLocalPostgres();

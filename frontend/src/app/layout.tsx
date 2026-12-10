@@ -10,6 +10,7 @@ import { ToastProvider } from "@/components/Toast";
 import { fetchPublicBootstrap, serializeJsonLd } from "@/lib/seo";
 import { SITE, SITE_URL } from "@/lib/site";
 import "./globals.css";
+import { P, resolvePalette } from "@/lib/palette";
 
 // Body text: Golos Text. Headings: Cal Sans (one weight only). Both are self-hosted by next/font at build time.
 const golos = Golos_Text({
@@ -90,11 +91,11 @@ export async function generateMetadata(): Promise<Metadata> {
     ...(Object.keys(verification).length > 0 ? { verification } : {}),
     icons: {
       icon: [
-        { url: "/icon.svg?v=3", type: "image/svg+xml" },
+        { url: "/icon.svg?v=8", type: "image/svg+xml" },
         { url: "/icon-96.png", sizes: "96x96", type: "image/png" },
         { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
       ],
-      apple: [{ url: "/apple-icon?v=2", sizes: "180x180", type: "image/png" }],
+      apple: [{ url: "/apple-icon?v=5", sizes: "180x180", type: "image/png" }],
     },
     manifest: "/manifest.webmanifest",
     category: "business",
@@ -104,8 +105,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export const viewport: Viewport = {
   colorScheme: "light dark",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f1e6cf" },
-    { media: "(prefers-color-scheme: dark)", color: "#142429" },
+    { media: "(prefers-color-scheme: light)", color: P.bg },
+    { media: "(prefers-color-scheme: dark)", color: P.darkBg },
   ],
   width: "device-width",
   initialScale: 1,
@@ -139,6 +140,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     <html
       // data-theme is set by the script below before React hydrates
       suppressHydrationWarning
+      data-palette={resolvePalette(g?.brand_palette)}
       lang={g?.default_language?.split("-")[0] || "en"}
       className={`${golos.variable} ${calSans.variable} ${jetBrainsMono.variable}`}
     >

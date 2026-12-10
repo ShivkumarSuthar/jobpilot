@@ -1985,6 +1985,8 @@ def get_public_bootstrap(conn) -> dict[str, Any]:
         "cookie_consent_required": bool(global_seo.get("cookie_consent_required", True)),
         "ga4_respect_consent": bool(global_seo.get("ga4_respect_consent", True)),
         "organization_graph": build_organization_graph(global_seo),
+        # brand colour variant chosen in Admin (riso | slate | forest; "" = the site's .env default)
+        "brand_palette": str(db.get_setting(conn, "brand_palette") or ""),
     }
 
     payload = {

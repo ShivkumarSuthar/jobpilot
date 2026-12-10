@@ -125,6 +125,24 @@ def test_verification_not_required_without_smtp(env):
     assert stats["email_verified"] is False and stats["ai_billing"] == "platform"
 
 
+def test_local_dev_skips_email_verification(env, smtp, monkeypatch):
+    db.connect().close()  # wipe applyalter_test for this test before clearing TEST_SCOPE
+    monkeypatch.setattr(db, "TEST_SCOPE", None)
+    monkeypatch.setenv("APP_URL", "http://localhost:3000")
+    mailer.reset_cache()
+
+    local_user = signup("local@x.com")
+    me = local_user.get("/api/auth/me").json()
+    assert me["email_verified"] is True and me["next_step"] is None
+    assert mailer.OUTBOX == []
+
+    monkeypatch.setattr(account, "APP_ENV", "production")
+    prod_user = signup("prod@x.com")
+    me_prod = prod_user.get("/api/auth/me").json()
+    assert me_prod["email_verified"] is False and me_prod["next_step"] == "verify_email"
+    assert len(mailer.OUTBOX) == 1
+
+
 def test_resend_verification(env, smtp):
     signup("boss@x.com")
     user = signup("u@x.com")

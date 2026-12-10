@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-palette="slate">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -11,50 +11,20 @@
   <body>
     <header class="top">
       <div class="brand">
-        <svg width="22" height="22" viewBox="0 0 64 64" class="logo-svg" aria-hidden="true">
-          <polygon points="32,6 4,58 22,58" fill="#e8f7ef"></polygon>
-          <polygon points="32,6 42,58 60,58" fill="#3fa66b"></polygon>
+        <svg width="20" height="20" viewBox="0 0 64 64" class="logo-svg" aria-hidden="true">
+          <polygon class="logo-wing-riso" points="32,6 4,58 19,58 32,31"></polygon>
+          <polygon class="logo-wing-forest" points="32,6 45,58 60,58 32,31"></polygon>
+          <polygon class="logo-spear-slate" points="32,24 19,58 28.5,58 32,46 35.5,58 45,58"></polygon>
         </svg>
-        <div class="min0">
-          <h1>applyalter</h1>
-          <p id="who" class="sub">Your job-hunting copilot</p>
-        </div>
+        <h1>apply<i>alter</i></h1>
       </div>
-      <div class="top-actions">
-        <button id="toggle-theme" class="icon-btn" type="button" title="Switch theme" aria-label="Switch theme">
-          <svg class="theme-show-dark theme-icon-pop" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-          <svg class="theme-show-light theme-icon-pop" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-        </button>
-        <a id="open-app" class="icon-btn" href="#" target="_blank" rel="noopener" title="Open ApplyAlter" aria-label="Open ApplyAlter">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
-        </a>
-        <button id="toggle-settings" class="icon-btn" type="button" title="Settings" aria-label="Settings">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
-      </div>
+      <span id="auth-pill" class="header-status hidden">Not signed in</span>
+      <!-- the sparks pill is added here by panel.js (showWho) -->
+      <div class="top-actions hidden" id="top-tools"></div>
     </header>
 
     <div class="panel-body">
       <div id="coinbar" class="coinbar hidden" aria-live="polite"></div>
-
-      <section id="settings-box" class="card settings hidden">
-        <label class="field">
-          <span>ApplyAlter site address</span>
-          <div class="row">
-            <input id="base-url" type="url" placeholder="https://applyalter.in" />
-            <button id="save-url" class="sec-btn" type="button">Save</button>
-          </div>
-        </label>
-        <p class="hint">Only change this if you use ApplyAlter at a different address.</p>
-        <div class="field">
-          <span>Theme</span>
-          <div id="theme-picker" class="theme-picker" role="radiogroup" aria-label="Theme">
-            <button type="button" role="radio" data-theme="system" aria-checked="true">System</button>
-            <button type="button" role="radio" data-theme="light" aria-checked="false">Light</button>
-            <button type="button" role="radio" data-theme="dark" aria-checked="false">Dark</button>
-          </div>
-        </div>
-      </section>
 
       <main id="main">
         <!-- every view is rendered by panel.js -->
@@ -63,6 +33,37 @@
           <p class="muted">Loading…</p>
         </section>
       </main>
+    </div>
+
+    <!-- Bottom tabs: the 4 places in the panel (menu and settings live under Me). Shown once signed in. -->
+    <nav id="tabbar" class="tabbar hidden" aria-label="ApplyAlter">
+      <button type="button" data-view="tab" aria-current="page">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18" /></svg>
+        This tab
+      </button>
+      <button type="button" data-view="today">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+        Today<span id="today-dot" class="tab-dot hidden"></span>
+      </button>
+      <button type="button" data-view="jobs">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
+        Jobs
+      </button>
+      <button type="button" data-view="me">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>
+        Me
+      </button>
+    </nav>
+
+    <!-- Bottom sheet (PDF Layout Picker / AI Tweak) -->
+    <div id="sheet-overlay" class="sheet-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-drawer">
+        <div class="sheet-head">
+          <strong id="sheet-title">Options</strong>
+          <button id="sheet-close" class="sec-btn sm" type="button" aria-label="Close">✕</button>
+        </div>
+        <div id="sheet-body" class="sheet-body"></div>
+      </div>
     </div>
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>

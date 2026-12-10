@@ -12,6 +12,7 @@ import { sparks } from "@/lib/sparks";
 import type { BillingStatus, CoinKind, CoinMove, CoinPack, CoinSummary } from "@/lib/types";
 import { swalError, useToast } from "./Toast";
 import { Button, buttonClass, Card, Skeleton } from "./ui";
+import { P } from "@/lib/palette";
 
 /* Coins (backend agent/coins.py): the balance, coin packs bought once through Razorpay Checkout (UPI, card,
    netbanking; nothing renews), what each AI action costs, and where the coins went. */
@@ -72,7 +73,7 @@ export function useCheckout() {
         name: "ApplyAlter",
         description: order.label,
         prefill: { name: order.name, email: order.email },
-        theme: { color: "#24414a" },
+        theme: { color: P.accent },
         handler: async (resp: RazorpayResponse) => {
           try {
             setB(await api.billingVerify(resp));

@@ -22,7 +22,9 @@ type Props = { resume: TailoredResume; onChange?: (r: TailoredResume) => void; t
 export function ResumeDocument({ resume: r, onChange, template = "classic" }: Props) {
   const editable = !!onChange;
   const set = (patch: Partial<TailoredResume>) => onChange?.({ ...r, ...patch });
-  const contact = [r.contact.email, r.contact.phone, r.contact.location, ...r.contact.links]
+  // Links print the way people type them: linkedin.com/in/x, not http://www.linkedin.com/in/x/
+  const shortLink = (s: string) => s.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/+$/, "");
+  const contact = [r.contact.email, r.contact.phone, r.contact.location, ...r.contact.links.map(shortLink)]
     .map((s) => s.trim())
     .filter(Boolean);
   const compact = template === "compact" || template === "skills";

@@ -9,9 +9,10 @@ website (the site's login cookie), so there is nothing to sign in to separately.
 
 The top of the panel shows the job (score, verdict, scam / ghost-job / closed badges), the application status
 (Saved → Applied → Interview → Offer, Rejected, Skipped) and links to the job in ApplyAlter. The spark bar shows the
-balance. Below that are five tabs:
+balance. Below that is the job's path, one step open at a time (done steps fold to one line, and a button pinned at the
+bottom always opens the next step to do):
 
-| Tab | What it does | Sparks |
+| Step | What it does | Sparks |
 |---|---|---|
 | **Match** | AI score, matching and missing skills, trust warnings, the next step, a ready follow-up message when nobody replied | Score: 1 |
 | **Apply** | Fills the job's application form (see below), lists what's left, records what was sent | Free; AI answers 1 each |
@@ -26,7 +27,7 @@ saving. A job already in ApplyAlter (same link, or same title and company) opens
 
 ## Filling application forms
 
-On a saved job's application form the panel opens the **Apply** tab. It needs the user's **Apply profile**
+On a saved job's application form the panel opens the **Apply** step. It needs the user's **Apply profile**
 (website → Settings → Apply profile), which starts pre-filled from the resume.
 
 1. The user picks the resume (tailored for this job, or the main one) and whether to add the cover letter.
@@ -148,6 +149,20 @@ Try a real application (stop before Submit, or use a test posting) on at least:
 - [ ] A Workday form: country, state, phone device type, country phone code, "How did you hear about us?"
 - [ ] A form with a cover-letter upload or box
 - [ ] Submit confirmation → Applied with Undo, and saved answers appear in Settings → Apply profile
+
+## Brand colours (3 variants)
+
+The panel and the website share three colour variants: **riso** (A: cream, teal ink, vermilion),
+**slate** (B: cool white, ink, indigo, the current one) and **forest** (C: off-white, deep green, lime).
+
+- Panel: change `data-palette="slate"` on `<html>` in `panel.html`. The colours are the palette blocks at
+  the top of `panel.css`.
+- Website: set `NEXT_PUBLIC_PALETTE=riso|slate|forest` (default `slate`) and rebuild. Colours are in
+  `src/app/palettes.css`; images, icons and the manifest read `src/lib/palette.ts`.
+
+**Admin → Email & site → Brand theme** switches both at runtime (setting `brand_palette`): the site reads it
+from the public bootstrap, the panel from `/api/auth/me` (and remembers it). The two settings above are only
+the defaults when Admin leaves it on "Site default". Keep both defaults on the same variant. `Extension Redesign.html` at the repo root previews all three.
 
 ## Releasing
 

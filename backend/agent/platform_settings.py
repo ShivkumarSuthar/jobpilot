@@ -19,6 +19,7 @@ class SettingsError(ValueError):
 
 
 DEFAULTS: dict = {
+    "brand_palette": "",              # website + extension colour variant: riso | slate | forest ("" = the .env default)
     "signup_open": True,
     "default_run_limit": 3,          # AI runs per user per day on the platform key
     "default_kit_limit": 5,          # application kits per user per day on the platform key
@@ -95,6 +96,8 @@ def apply_ai_settings(cfg: dict, plat: dict) -> dict:
     return cfg
 
 
+BRAND_PALETTES = ("", "riso", "slate", "forest")  # same names as frontend/src/lib/palette.ts
+
 BOOLS = ("signup_open", "require_email_verification", "auto_run_enabled", "billing_enabled", "interview_prep_enabled")
 
 # setting name -> environment variable used as a fallback
@@ -144,6 +147,10 @@ def save_settings(conn, patch: dict) -> dict:
     if unknown:
         raise SettingsError(f"Unknown settings: {sorted(unknown)}")
     new = {**current, **patch}
+
+    new["brand_palette"] = str(new.get("brand_palette") or "").strip().lower()
+    if new["brand_palette"] not in BRAND_PALETTES:
+        raise SettingsError(f"'brand_palette' must be one of {[p for p in BRAND_PALETTES if p]}")
 
     for k in BOOLS:
         new[k] = bool(new[k])

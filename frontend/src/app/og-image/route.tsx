@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { fetchJobMarketPage, fetchPublicAuthor, fetchPublicBlogPost, fetchPublicBootstrap, jobMarketTitle } from "@/lib/seo";
 import { SITE } from "@/lib/site";
+import { BRAND } from "@/lib/palette";
 
 /* /og-image?page=/pricing, /og-image?post=<slug> or /og-image?author=<slug>: a 1200×630 social preview card with that page's own title.
    The backend points og:image here (agent/cms_seo.generated_og_image) for pages and posts without their own image.
@@ -112,19 +113,19 @@ export async function GET(req: Request) {
           flexDirection: "column",
           justifyContent: "space-between",
           padding: 72,
-          background: "#24414a",
-          color: "#f1e6cf",
+          background: BRAND.ink,
+          color: BRAND.white,
           fontFamily: "sans-serif",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
             <svg width="44" height="44" viewBox="0 0 64 64">
-              <polygon points="32,6 4,58 22,58" fill="#f1e6cf" />
-              <path d="M21 30 h5 M15.5 40 h8.5 M10 50 h12" stroke="#24414a" strokeWidth="2.6" strokeLinecap="round" />
-              <polygon points="32,6 42,58 60,58" fill="#c8553d" />
+              <polygon points="32,6 4,58 19,58 32,31" fill={BRAND.riso} />
+              <polygon points="32,6 45,58 60,58 32,31" fill={BRAND.forest} />
+              <polygon points="32,24 19,58 28.5,58 32,46 35.5,58 45,58" fill={BRAND.slate} />
             </svg>
-            <span style={{ fontSize: 32, fontWeight: 700, letterSpacing: "-0.03em", color: "#f1e6cf" }}>applyalter</span>
+            <span style={{ fontSize: 32, fontWeight: 700, letterSpacing: "-0.03em", color: BRAND.white }}>applyalter</span>
           </div>
           {card.kicker && card.kicker !== SITE.name && (
             <span
@@ -132,8 +133,8 @@ export async function GET(req: Request) {
                 display: "flex",
                 fontSize: 22,
                 fontWeight: 600,
-                color: "#24414a",
-                background: "#e6d6b4",
+                color: BRAND.ink,
+                background: BRAND.chip,
                 borderRadius: 999,
                 padding: "8px 20px",
               }}
@@ -157,15 +158,15 @@ export async function GET(req: Request) {
             {card.title}
           </div>
           {card.subtitle && (
-            <div style={{ display: "flex", fontSize: 27, lineHeight: 1.35, color: "#e4d9bf", maxWidth: 1000 }}>
+            <div style={{ display: "flex", fontSize: 27, lineHeight: 1.35, color: BRAND.faintOnInk, maxWidth: 1000 }}>
               {card.subtitle}
             </div>
           )}
         </div>
 
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 22, color: "#c9bfa6" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 22, color: BRAND.foldOnDark }}>
           <span>{card.footer}</span>
-          <span style={{ fontWeight: 600, color: "#f1e6cf" }}>{domain}</span>
+          <span style={{ fontWeight: 600, color: BRAND.white }}>{domain}</span>
         </div>
       </div>
     ),

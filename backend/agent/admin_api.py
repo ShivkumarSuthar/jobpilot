@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 import threading
 
-from . import account, catalog, coins, curated, db, errors, mailer, platform_settings, scheduler
+from . import cms_seo, account, catalog, coins, curated, db, errors, mailer, platform_settings, scheduler
 from . import claude_bill
 from .llm import USD_TO_INR
 from .deps import get_conn, require_admin
@@ -405,6 +405,8 @@ def put_settings(patch: dict, admin_id: int = Depends(require_admin), conn=Depen
     changed = {k: saved[k] for k in patch if k in saved and before.get(k) != saved[k]}
     if changed:
         audit(conn, admin_id, "settings", None, json.dumps(changed)[:500])
+    if "brand_palette" in changed:
+        cms_seo.reset_cache()  # the public bootstrap carries it: every page picks the new colours up at once
     return saved
 
 

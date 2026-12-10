@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 
 from . import requirements as jd_reqs
 from . import versions
+from . import resume_rules
 from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, routes_tools, runs, scheduler, security, seo_routes, trust
 from .account import AccountError
 from .config import ConfigError, search_ready
@@ -51,8 +52,11 @@ from .writer import (
     compute_jd_coverage,
     evaluate_tailor_quality,
     refine_resume,
+    stronger_questions,
+    rescore_tailored,
     tailor_resume,
     tailor_resume_verified,
+    tailored_skill_match,
     write_application,
     write_connection_note,
     write_cover_letter,
@@ -364,6 +368,8 @@ def _me(conn, uid: int) -> dict:
             "act_as_user": bool(u["act_as_user"]) if u["role"] == "admin" else False,
             "coins": coins.balance(conn, uid),
             "interview_prep_enabled": bool(platform_settings.settings(conn).get("interview_prep_enabled")),
+            # the extension paints itself in the site's colour variant (Admin -> Email & site -> Brand theme)
+            "brand_palette": platform_settings.settings(conn).get("brand_palette") or "",
             # for the extension: what each AI button costs, and today's spend
             "coin_rates": coins.config(conn)["rates"],
             "coins_spent_today": coins.spent_today(conn, uid)}
@@ -812,6 +818,15 @@ def _job_dict(row, full: bool = False) -> dict:
                 d[k] = json.loads(d[k])
             except json.JSONDecodeError:
                 d[k] = None
+    if full and isinstance(d.get("tailored_resume"), dict):
+        # The match card judged the master resume; this is the same card for the tailored one. Skills are re-counted
+        # on every read (free), the score comes from the re-score after the last tailor/refine.
+        ts = (d.get("tailor_audit") or {}).get("tailored_score") if isinstance(d.get("tailor_audit"), dict) else None
+        d["tailored_match"] = {
+            **tailored_skill_match(d["tailored_resume"], [*d["matching"], *d["missing"]]),
+            "score": ts.get("score") if isinstance(ts, dict) else None,
+            "reason": ts.get("reason", "") if isinstance(ts, dict) else "",
+        }
     if full and isinstance(d.get("tailor_audit"), dict):
         ta = d["tailor_audit"]
         d["tailor_audit"] = {
@@ -819,6 +834,7 @@ def _job_dict(row, full: bool = False) -> dict:
             "consumed": bool(ta.get("consumed")),
             "audit": ta.get("audit"),
             "coverage": ta.get("coverage"),
+            "issues": ta.get("issues") or [],
             "refinements_left": int(ta.get("refinements_left") if ta.get("refinements_left") is not None else (3 if d.get("tailored_resume") else 0)),
         }
     return d
@@ -1606,6 +1622,23 @@ def _best_master_resume_struct(conn, uid: int) -> dict | None:
     return None
 
 
+def _apply_rules(conn, uid: int, row, doc: dict, coverage: dict | None, *, repair: bool) -> list[dict]:
+    """Check the tailored resume against the rulebook (resume_rules, 0 AI calls) and add the proof-based match to the
+    coverage. repair=True also moves lines back under the job they came from (not done to the user's own edits)."""
+    master = _best_master_resume_struct(conn, uid)
+    if repair:
+        resume_rules.fix_moved_bullets(doc, master)
+    try:
+        job_text = row["description"] or ""
+    except (KeyError, IndexError):
+        job_text = ""
+    issues = resume_rules.check(doc, master, job_text)
+    if isinstance(coverage, dict):
+        kws = [*(coverage.get("matched") or []), *(coverage.get("missing") or [])]
+        coverage["proven_pct"] = resume_rules.proven_pct(doc, kws)
+    return issues
+
+
 def _best_master_resume_text(conn, uid: int, fallback: str) -> str:
     """Prefer structured Builder JSON serialized cleanly over raw PDF-extracted text when available."""
     try:
@@ -1926,8 +1959,10 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
             r,
             audit=audit_obj,
             confirmations=confirmations,
+            master_struct=_best_master_resume_struct(conn, uid),
         )
         quality_holder["report"] = q_report
+        quality_holder["rescore"] = rescore_tailored(ai.llm, getattr(ai, "scoring_model", ai.writing_model), _ctx.cfg, cleaned, r)
         return cleaned
 
     if using_paid_session:
@@ -1963,6 +1998,9 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
     updated_audit["coverage"] = coverage
     updated_audit["quality"] = {k: v for k, v in quality.items() if k != "coverage"}
     updated_audit["refinements_left"] = 3
+    updated_audit["tailored_score"] = quality_holder.get("rescore")
+    updated_audit["issues"] = _apply_rules(conn, uid, row, doc, coverage, repair=True)
+    updated_audit["coverage"] = coverage
     db.save_job_doc(conn, uid, job_id, "tailor_audit", updated_audit)
     db.save_job_doc(conn, uid, job_id, "tailored_resume", doc)
 
@@ -2093,6 +2131,7 @@ def refine_job_resume(job_id: int, body: RefineResumeBody,
         elif body.updates.get("strategy") == "auto":
             doc["layout"] = "experience_first"
         ok = True
+        rescore = rescore_tailored(ai.llm, getattr(ai, "scoring_model", ai.writing_model), ctx.cfg, doc, row)
     except LLMError as e:
         raise HTTPException(400, str(e)) from e
     except ValueError as e:
@@ -2109,6 +2148,9 @@ def refine_job_resume(job_id: int, body: RefineResumeBody,
     new_left = max(0, left - 1) if left > 0 else 0
     updated_audit["refinements_left"] = new_left
     updated_audit["coverage"] = coverage
+    if rescore:
+        updated_audit["tailored_score"] = rescore
+    updated_audit["issues"] = _apply_rules(conn, uid, row, doc, coverage, repair=True)
     db.save_job_doc(conn, uid, job_id, "tailor_audit", updated_audit)
     db.save_job_doc(conn, uid, job_id, "tailored_resume", doc)
 
@@ -2127,10 +2169,51 @@ def refine_job_resume(job_id: int, body: RefineResumeBody,
     }
 
 
+@app.post("/api/jobs/{job_id}/resume/questions")
+def job_resume_questions(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """'Make it stronger': tap-to-answer questions built from this tailored resume. Free; one cheap call,
+    kept until the resume changes."""
+    ctx = account.context(conn, uid)
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if not row["tailored_resume"]:
+        raise HTTPException(400, "Create a tailored resume first.")
+    key = hashlib.sha256(str(row["tailored_resume"]).encode()).hexdigest()[:16]
+    existing = _read_tailor_audit(row)
+    audit = dict(existing) if isinstance(existing, dict) else {}
+    cached = audit.get("stronger")
+    if isinstance(cached, dict) and cached.get("key") == key:
+        return {"questions": cached.get("questions") or []}
+    try:
+        ai = make_ai(ctx)
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    model = getattr(ai, "scoring_model", ai.writing_model)
+    ok = False
+    try:
+        questions = stronger_questions(ai.llm, model, ctx.cfg, _best_master_resume_text(conn, uid, ctx.resume),
+                                       clean_resume(json.loads(row["tailored_resume"])), row)
+        ok = True
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+    finally:
+        db.record_usage(conn, uid, _counted("resume_questions", ok), ai.billing, ai.provider, model, ai.llm.cost,
+                        job_id=job_id)
+    audit["stronger"] = {"key": key, "questions": questions}
+    db.save_job_doc(conn, uid, job_id, "tailor_audit", audit)
+    return {"questions": questions}
+
+
 @app.put("/api/jobs/{job_id}/resume")
 def save_job_resume(job_id: int, body: dict, uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """Save the user's edits to a tailored resume."""
-    _own_job(conn, uid, job_id)
+    """Save the user's edits to a tailored resume, and re-count its job-keyword match (deterministic, no AI) so the
+    score on screen always describes the resume as it is now."""
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
     if len(json.dumps(body)) > 100_000:
         raise HTTPException(413, "Resume is too large.")
     try:
@@ -2138,7 +2221,20 @@ def save_job_resume(job_id: int, body: dict, uid: int = Depends(current_user), c
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     db.save_job_doc(conn, uid, job_id, "tailored_resume", resume)
-    return {"tailored_resume": resume}
+
+    existing = _read_tailor_audit(row)
+    audit = dict(existing) if isinstance(existing, dict) else {}
+    coverage = audit.get("coverage")
+    try:
+        master_text = _best_master_resume_text(conn, uid, account.context(conn, uid).resume or "")
+        must_have = (audit.get("audit") or {}).get("must_have_skills")
+        coverage = compute_jd_coverage(master_text, resume, must_have, row)
+        audit["issues"] = _apply_rules(conn, uid, row, resume, coverage, repair=False)
+        audit["coverage"] = coverage
+        db.save_job_doc(conn, uid, job_id, "tailor_audit", audit)
+    except Exception:  # the edit is saved either way; a stale score is better than a failed save
+        log.exception("coverage recount failed for job %s", job_id)
+    return {"tailored_resume": resume, "coverage": coverage, "issues": audit.get("issues") or []}
 
 
 class CoverLetterBody(BaseModel):

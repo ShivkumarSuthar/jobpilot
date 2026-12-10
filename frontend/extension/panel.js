@@ -6,13 +6,6 @@ const DEFAULT_BASE_URL = "http://localhost:3000";
 
 const MIN_DESC = 80;
 const STATUS_LABELS = { shortlisted: "Saved", applied: "Applied", interview: "Interview", offer: "Offer", rejected: "Rejected", skipped: "Skipped" };
-const TABS = [
-  ["match", "Match"],
-  ["apply", "Apply"],
-  ["resume", "Resume"],
-  ["outreach", "Outreach"],
-  ["interview", "Interview"],
-];
 
 const state = {
   baseUrl: DEFAULT_BASE_URL,
@@ -42,6 +35,11 @@ const state = {
   searchTracker: { active: false, hideTracked: false, hideWeak: false, matched: 0, total: 0, weak: 0 },
   matchProfile: null, // what the user is looking for, for the local match % on search pages (from /api/config)
   profile: null, // portal profile optimizer for the open profile tab: {url, fields, own, trusted, audit, rewrite}
+  view: "tab", // bottom tab: "tab" (this browser tab) | "today" | "jobs" | "me"
+  jobFrom: null, // "today" | "jobs": the open job was picked from that list (not read from the browser tab)
+  today: null, // {at, due}: follow-ups due, for the Today tab and its badge
+  jobsAt: 0, // when state.savedJobs was last read for the Jobs/Today tabs
+  jobsFilter: "all",
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -2128,24 +2126,43 @@ async function openPortalSearch(portal) {
 
 function findJobsCard() {
   if (state.searchPlan === undefined) {
-    loadMatchProfile().then(() => render()); // first time: read the user's role and city, then draw
+    loadMatchProfile().then(() => render());
     return null;
   }
   const plan = state.searchPlan;
   return h(
     "section",
     { class: "card stack" },
-    h("p", { class: "big", text: "Find jobs for me" }),
-    plan
-      ? h("p", { class: "muted small", text: `Searches for "${plan.role}"${plan.city ? ` in ${plan.city}` : " in India"}, last 7 days, with your own login. Match % shows on every result by itself.` })
-      : h("p", { class: "muted small", text: "Add your target role in ApplyAlter Settings first, then search here in one click." }),
+    h(
+      "div",
+      { class: "row between", style: "align-items:flex-start" },
+      h(
+        "div",
+        null,
+        h("p", { class: "big", text: "Find matching jobs" }),
+        plan
+          ? h("p", { class: "muted small", text: `"${plan.role}" · ${plan.city || "India"} · Last 7d` })
+          : h("p", { class: "muted small", text: "Add your target role in Settings first, then search in one click." }),
+      ),
+      plan ? link(`${state.baseUrl}/settings`, "Edit ↗", "link small") : null,
+    ),
     plan
       ? h(
           "div",
-          { class: "row wrap" },
-          ...FIND_PORTALS.map((p) => h("button", { class: "sec-btn sm", type: "button", onclick: () => openPortalSearch(p) }, p.name)),
+          { class: "portal-grid" },
+          ...FIND_PORTALS.map((p) =>
+            h(
+              "button",
+              { class: "portal-btn", type: "button", onclick: () => openPortalSearch(p) },
+              h("span", { text: p.name }),
+              h("span", { class: "muted", text: "↗" }),
+            ),
+          ),
         )
-      : link(`${state.baseUrl}/settings`, "Open Settings", "btn sec-btn sm"),
+      : link(`${state.baseUrl}/settings`, "Open Settings", "btn pri-btn sm"),
+    plan
+      ? h("p", { class: "muted small", text: "Every search result shows live Match % inside the list automatically." })
+      : null,
   );
 }
 
@@ -2230,6 +2247,8 @@ function searchTrackerBanner() {
   const tabUrl = state.page?.tabUrl || "";
   if (!isSearchResultsUrl(tabUrl)) return null;
   const st = state.searchTracker;
+  const siteName = /naukri/i.test(tabUrl) ? "Naukri" : /indeed/i.test(tabUrl) ? "Indeed" : /foundit/i.test(tabUrl) ? "Foundit" : "LinkedIn";
+  const goodCount = Math.max(0, (st.total || 0) - (st.weak || 0));
   const hideBox = h("input", { type: "checkbox", checked: !!st.hideTracked });
   const weakBox = h("input", { type: "checkbox", checked: !!st.hideWeak });
   weakBox.addEventListener("change", () => {
@@ -2237,68 +2256,79 @@ function searchTrackerBanner() {
     if (state.searchTracker.active) runSearchHighlight(false);
     else render();
   });
-  // too few results: offer the same search without the narrowing filters
-  const broader = st.active && st.total < 5 ? broaderSearchUrl(tabUrl) : "";
   hideBox.addEventListener("change", () => {
     state.searchTracker.hideTracked = hideBox.checked;
     if (state.searchTracker.active) runSearchHighlight(false);
     else render();
   });
+  const broader = st.active && st.total < 5 ? broaderSearchUrl(tabUrl) : "";
+  const sw = h("button", {
+    type: "button", role: "switch", class: `switch${st.active ? " on" : ""}`, "aria-checked": st.active ? "true" : "false",
+    "aria-label": `Score jobs on this ${siteName} page`, onclick: () => runSearchHighlight(st.active),
+  });
 
-  return h(
-    "div",
-    { class: "tracker-strip" },
+  const headCard = h(
+    "section",
+    { class: "card stack" },
+    h(
+      "div",
+      { class: "row between", style: "align-items:flex-start" },
+      h(
+        "div",
+        null,
+        h("span", { class: "eyebrow", style: "margin-bottom:4px", text: "Free · Local on tab" }),
+        h("p", { class: "big", text: `Score jobs on this ${siteName} page` }),
+      ),
+      sw,
+    ),
+    h("p", { class: "muted small", text: "Adds Match % and Applied ✓ badges onto every listing on the left so you skip weak matches fast." }),
+    h(
+      "div",
+      { class: "mini-preview-wrap", style: st.active ? "" : "opacity:0.45" },
+      h("span", { class: "mini-lbl", text: "What you see on the job list" }),
+      h(
+        "div",
+        { class: "mini-listing" },
+        h("div", { class: "min0" }, h("p", { style: "font-size:12px;font-weight:700", text: "Frontend Engineer · Example" }), h("p", { class: "muted", style: "font-size:10.5px", text: "Bengaluru · 2d ago" })),
+        h("div", { style: "display:flex;flex-direction:column;align-items:flex-end;gap:3px" }, h("span", { class: "pill pill-good", text: "92% match" }), h("span", { class: "pill pill-dark", style: "font-size:10px", text: "Applied ✓" })),
+      ),
+    ),
+  );
+
+  if (!st.active) return headCard;
+
+  const statsCard = h(
+    "section",
+    { class: "card stack" },
     h(
       "div",
       { class: "row between" },
-      h("strong", { text: "Match % on this page" }),
-      st.active
-        ? h("span", { class: "badge strong", text: `${st.total - st.weak}/${st.total} good · ${st.matched} tracked` })
-        : h("span", { class: "muted small", text: "Free, no AI. Nothing leaves this page." }),
+      h("strong", { style: "font-size:13px", text: `On this page (${st.total || 0} jobs)` }),
+      h("button", { class: "scan-pill", type: "button", onclick: () => runSearchHighlight(false) }, "↻ Rescan"),
     ),
     h(
       "div",
-      { class: "row between wrap" },
-      h(
-        "button",
-        {
-          class: st.active ? "sec-btn sm" : "pri-btn sm",
-          type: "button",
-          onclick: () => runSearchHighlight(false),
-        },
-        st.active ? "Refresh (after scrolling)" : "Show match % & tracked jobs",
-      ),
-      st.active
-        ? h(
-            "button",
-            {
-              class: "link small",
-              type: "button",
-              onclick: () => runSearchHighlight(true),
-            },
-            "Clear",
-          )
-        : null,
-      h("label", { class: "tracker-check" }, weakBox, h("span", null, "Hide weak matches")),
-      h("label", { class: "tracker-check" }, hideBox, h("span", null, "Hide Applied & Skipped")),
+      { class: "scan-stats" },
+      h("div", { class: "stat-tile" }, h("span", { class: "stat-num", style: "color:var(--success)", text: String(goodCount) }), h("span", { class: "stat-lbl", text: "Good fit" })),
+      h("div", { class: "stat-tile" }, h("span", { class: "stat-num", text: String(st.matched || 0) }), h("span", { class: "stat-lbl", text: "Saved / Applied" })),
+      h("div", { class: "stat-tile" }, h("span", { class: "stat-num muted", text: String(st.weak || 0) }), h("span", { class: "stat-lbl", text: "Low fit" })),
+    ),
+    h(
+      "div",
+      { class: "toggle-list" },
+      h("label", { class: "toggle-row" }, h("div", null, h("strong", { style: "display:block", text: "Hide low fit (<50%)" }), h("span", { class: "muted", style: "font-size:11px", text: `Dims wrong level & agency posts (${st.weak || 0})` })), weakBox),
+      h("label", { class: "toggle-row" }, h("div", null, h("strong", { style: "display:block", text: "Hide Applied & Skipped" }), h("span", { class: "muted", style: "font-size:11px", text: `Keep only fresh untouched listings (${st.matched || 0})` })), hideBox),
     ),
     broader
-      ? h(
-          "div",
-          { class: "row between wrap" },
-          h("span", { class: "muted small", text: st.total ? `Only ${st.total} jobs here.` : "No jobs on this search." }),
-          h(
-            "button",
-            { class: "sec-btn sm", type: "button", onclick: () => chrome.tabs.update({ url: broader }) },
-            "Search wider",
-          ),
-        )
+      ? h("div", { class: "row between small muted" }, h("span", { text: st.total ? `Only ${st.total} jobs here.` : "No jobs on this search." }), h("button", { class: "link small", type: "button", onclick: () => chrome.tabs.update({ url: broader }) }, "Broaden search →"))
       : null,
   );
+  return h("div", { class: "stack" }, headCard, statsCard);
 }
 
 async function loadJob(id) {
   state.job = await api(`/api/jobs/${id}`);
+  state.tab = "match";
   state.people = undefined;
   state.warm = undefined;
   state.followup = undefined;
@@ -2673,6 +2703,7 @@ async function detect() {
   if (state.me.id !== before) return; // sameAccount() already re-read the page for the new account
   state.page = await readTab();
   state.job = null;
+  state.jobFrom = null;
   // A form was just submitted and the page changed (often to a "thank you" page): finish that first.
   const pending = state.pendingSubmit && Date.now() - state.pendingSubmit.at < 3 * 60_000 ? state.pendingSubmit : null;
   state.pendingSubmit = null;
@@ -2714,23 +2745,44 @@ async function detect() {
 function showWho() {
   const me = state.me;
   const bar = $("coinbar");
+  const authPill = $("auth-pill");
+  const tools = $("top-tools");
   if (!me) {
     bar.classList.add("hidden");
+    $("coin-pill")?.remove();
+    tools?.classList.add("hidden");
+    authPill?.classList.remove("hidden");
+    renderTabbar();
     return;
   }
-  $("who").textContent = me.email ? `Signed in as ${me.email}` : "Signed in";
+  authPill?.classList.add("hidden");
+  tools?.classList.remove("hidden");
+  renderTabbar();
   if (typeof me.coins !== "number") {
-    bar.classList.add("hidden"); // admin mode: AI is free
+    bar.classList.add("hidden");
+    $("coin-pill")?.remove();
     return;
   }
   const low = me.coin_rates && me.coins < (me.coin_rates.resume || 3) + (me.coin_rates.cover_letter || 2) + (me.coin_rates.email || 1);
-  bar.replaceChildren(
-    h("span", null, h("b", { text: me.coins.toLocaleString("en-IN") }), me.coins === 1 ? " spark" : " sparks"),
-    h("span", { class: "muted", text: `${(me.coins_spent_today || 0).toLocaleString("en-IN")} used today` }),
-    link(`${state.baseUrl}/account#coins`, low ? "Get sparks" : "History", low ? "btn pri-btn sm" : "link small"),
-  );
-  bar.classList.toggle("low", !!low);
-  bar.classList.remove("hidden");
+  bar.classList.add("hidden");
+  let pill = $("coin-pill");
+  if (!pill) {
+    pill = h("a", { id: "coin-pill", class: "coin-pill", target: "_blank", rel: "noopener noreferrer" });
+    tools?.prepend(pill);
+  }
+  pill.href = `${state.baseUrl}/account#coins`;
+  pill.textContent = `✦ ${me.coins.toLocaleString("en-IN")}${low ? " · Get more" : ""}`;
+  pill.title = `${me.coins.toLocaleString("en-IN")} sparks · ${(me.coins_spent_today || 0).toLocaleString("en-IN")} used today. Sparks pay for AI work.`;
+  pill.classList.toggle("low", !!low);
+}
+
+/* Brand colour variant (riso | slate | forest) chosen in the site's Admin, sent with /api/auth/me. Remembered so
+   the next panel opens in it without a flash; "" (the site's default) keeps the one in panel.html. */
+const PALETTES = ["riso", "slate", "forest"];
+function applyPalette(name, remember = true) {
+  const p = PALETTES.includes(name) ? name : document.documentElement.dataset.palette;
+  document.documentElement.dataset.palette = p;
+  if (remember && PALETTES.includes(name)) chrome.storage.local.set({ applyalterPalette: name }).catch(() => {});
 }
 
 /* The balance changes after an AI action or a purchase on the site: read it again (quietly). */
@@ -2740,6 +2792,7 @@ async function refreshCoins() {
     const res = await fetch(`${state.baseUrl}/api/auth/me`, { credentials: "include" });
     if (res.ok) {
       state.me = await res.json();
+      applyPalette(state.me.brand_palette);
       showWho();
     }
   } catch {
@@ -2781,48 +2834,104 @@ async function checkLogin() {
 
 async function start() {
   renderLoading("Connecting to ApplyAlter…");
-  $("open-app").href = `${state.baseUrl}/dashboard`; // the site sends admins on to their Admin page
   const s = await checkLogin();
   if (s !== "ok") return renderAuth(s);
+  applyPalette(state.me.brand_palette);
   showWho();
+  loadTodayDue(); // quietly: the badge on the Today tab
+  if (state.view !== "tab") return render();
   await detect();
 }
 
 /* ------------------------------------------------------------------ views */
+/* Views of "This tab" (job, form, search, profile...) go through mount(): when the user is on another bottom tab
+   (Today, Jobs, Me), a late async re-render of this tab must not replace what they are looking at. */
 function mount(...nodes) {
+  if (state.me && state.view !== "tab") return;
   $("main").replaceChildren(...nodes);
 }
 
+function mountView(...nodes) {
+  $("main").replaceChildren(...nodes);
+}
+
+/* A skeleton of the job screen, so the wait shows the shape of what is coming. */
 function renderLoading(text) {
-  mount(h("section", { class: "card center" }, h("span", { class: "spinner" }), h("p", { class: "muted", text })));
+  mount(
+    h("div", { class: "row small muted", style: "gap:8px;padding:0 2px", "aria-busy": "true" }, h("span", { class: "spinner sm" }), h("span", { text })),
+    h(
+      "section",
+      { class: "card stack", style: "gap:8px" },
+      h("div", { class: "skel", style: "height:16px;width:70%" }),
+      h("div", { class: "skel", style: "height:11px;width:48%" }),
+      h("div", { class: "row", style: "gap:5px" }, h("div", { class: "skel", style: "height:22px;width:64px;border-radius:999px" }), h("div", { class: "skel", style: "height:22px;width:90px;border-radius:999px" })),
+    ),
+    h("div", { class: "skel", style: "height:140px;border-radius:20px" }),
+    h("div", { class: "skel", style: "height:52px;border-radius:14px" }),
+    h("div", { class: "skel", style: "height:52px;border-radius:14px" }),
+  );
 }
 
 function renderAuth(kind) {
   const busy = kind === "busy";
   const offline = kind === "offline" || busy;
-  $("who").textContent = offline ? "Not connected" : "Not logged in";
+  showWho();
+  const pill = $("auth-pill");
+  if (pill) {
+    pill.textContent = busy ? "Server busy" : offline ? "Offline" : "Not signed in";
+    pill.classList.remove("hidden");
+  }
+  if (offline) {
+    mount(
+      h(
+        "section",
+        { class: "card center" },
+        h("p", { class: "big", text: busy ? "ApplyAlter is waking up" : "You seem to be offline" }),
+        h("p", { class: "muted small", text: busy ? MSG.busy : "Check your internet connection and retry." }),
+        busy ? reportButton(MSG.busy) : null,
+        h("button", { class: "pri-btn full", type: "button", onclick: start }, "Retry connection"),
+        busy ? link(state.baseUrl, "Open ApplyAlter", "btn sec-btn full") : null,
+        siteAddressBox(),
+      ),
+    );
+    return;
+  }
   mount(
     h(
       "section",
-      { class: "card center" },
-      h("p", { class: "big", text: busy ? "ApplyAlter is busy" : offline ? "You seem to be offline" : "Log in to ApplyAlter" }),
-      h("p", {
-        class: "muted",
-        text: busy
-          ? MSG.busy
-          : offline
-            ? "Check your internet connection and try again."
-            : "Log in once in this browser. Then save jobs, tailor your resume and find recruiters from any job page.",
-      }),
-      busy ? reportButton(MSG.busy) : null,
-      link(offline ? state.baseUrl : `${state.baseUrl}/login`, offline ? "Open ApplyAlter" : "Log in to ApplyAlter", "btn pri-btn full"),
-      h("button", { class: "link", type: "button", onclick: start }, "I've logged in, try again"),
+      { class: "card stack", style: "padding:18px 16px;gap:12px" },
+      h("span", { class: "eyebrow", text: "Job Copilot" }),
+      h(
+        "div",
+        null,
+        h("h2", { class: "w-title", text: "Apply smarter, right on any job tab." }),
+        h("p", { class: "muted small", style: "margin-top:4px", text: "Works on LinkedIn, Naukri, Indeed & company career pages." }),
+      ),
+      h(
+        "div",
+        { class: "perks" },
+        h("div", { class: "perk" }, h("span", { class: "perk-tick", text: "✓" }), h("div", null, h("b", { text: "Instant fit score" }), h("span", { class: "muted", text: " — check skills & red flags before applying" }))),
+        h("div", { class: "perk" }, h("span", { class: "perk-tick", text: "✓" }), h("div", null, h("b", { text: "Tailored ATS resume" }), h("span", { class: "muted", text: " — tuned to JD using your real proof" }))),
+        h("div", { class: "perk" }, h("span", { class: "perk-tick", text: "✓" }), h("div", null, h("b", { text: "1-click form autofill" }), h("span", { class: "muted", text: " + recruiter emails & referrals" }))),
+      ),
+      link(`${state.baseUrl}/login`, "Log in to ApplyAlter ↗", "btn pri-btn full"),
+      h(
+        "p",
+        { class: "small muted", style: "text-align:center" },
+        "Already signed in on web? ",
+        h("button", { class: "link", type: "button", onclick: start }, "Check again"),
+      ),
+      siteAddressBox(),
     ),
   );
 }
 
 function render() {
   if (!state.me) return renderAuth("logged-out");
+  renderTabbar();
+  if (state.view === "today") return renderToday();
+  if (state.view === "jobs") return renderJobs();
+  if (state.view === "me") return renderMe();
   if (state.job) return renderJob();
   const portal = profilePortal(state.page && state.page.tabUrl);
   if (portal) return renderProfile(portal);
@@ -2830,35 +2939,38 @@ function render() {
   return renderForm();
 }
 
-/* ---- the page isn't a job post: nothing to save here */
+/* ---- the page isn't a job post: calm Home or Search Scanner */
 function renderNotAJob() {
   const p = state.page || {};
-  const why = !p.readable
-    ? "Chrome doesn't let extensions read this page."
-    : "This page doesn't look like a job post, so there's nothing to save.";
+  const isSearch = isSearchResultsUrl(p.tabUrl || "");
   mount(
     ...[
-      changedBanner(),
+      isSearch
+        ? null
+        : h(
+            "div",
+            { class: "tab-strip" },
+            h("span", { text: !p.readable ? "Chrome can't read this tab" : "No open job post on this tab" }),
+            h("button", { class: "scan-pill", type: "button", onclick: detect }, "↻ Scan tab"),
+          ),
       searchTrackerBanner(),
-      isSearchResultsUrl(p.tabUrl || "") ? null : findJobsCard(),
-      h(
-        "section",
-        { class: "card stack" },
-        h("p", { class: "big", text: "Open a job post" }),
-        h("p", { class: "muted", text: why }),
-        h(
-          "ul",
-          { class: "bullets small" },
-          h("li", { text: "Open a job on LinkedIn, Naukri, Indeed or a company's careers page, and the panel reads it." }),
-          h("li", { text: "If a job page isn't recognised, select the whole job description on the page, then press Re-read." }),
-        ),
-        h(
-          "div",
-          { class: "row" },
-          h("button", { class: "sec-btn grow", type: "button", onclick: detect }, "Re-read"),
-          link(`${state.baseUrl}/jobs`, "Add a job in ApplyAlter", "btn sec-btn grow"),
-        ),
-      ),
+      isSearch ? null : findJobsCard(),
+      isSearch
+        ? h("div", { class: "tab-strip" }, h("span", { text: "Click any job on the left to tailor resume & apply." }))
+        : h(
+            "div",
+            { class: "tab-strip", style: "flex-direction:column;align-items:flex-start;gap:4px;padding:10px 12px" },
+            h("strong", { style: "color:var(--ink)", text: "Unfamiliar careers page?" }),
+            h(
+              "span",
+              null,
+              "Select the job description on the page and tap ",
+              h("b", { text: "Scan tab" }),
+              " above, or ",
+              link(`${state.baseUrl}/jobs`, "add manually ↗", "link small"),
+              ".",
+            ),
+          ),
     ].filter(Boolean),
   );
 }
@@ -2873,12 +2985,12 @@ function changedBanner() {
   );
 }
 
-/* ---- not saved yet: the form */
+/* ---- not saved yet: Preview-First Card + Expandable Edit Fallback */
 function renderForm() {
   const p = state.page || {};
   const field = (id, label, value, attrs = {}) =>
     h("label", { class: "field" }, h("span", null, label), h("input", { id, type: "text", value: value || "", ...attrs }));
-  const desc = h("textarea", { id: "f-description", rows: "5", maxlength: "20000", placeholder: "The job description. Tip: select it on the page, then click Re-read." });
+  const desc = h("textarea", { id: "f-description", rows: "4", maxlength: "20000", placeholder: "The job description. Tip: select it on the page, then click Re-read." });
   desc.value = p.description || "";
   const count = h("small", { class: "muted" });
   const updateCount = () => {
@@ -2891,28 +3003,25 @@ function renderForm() {
   });
   updateCount();
 
-  let note;
-  if (!p.readable && p.tabUrl !== undefined) {
-    note = "This page can't be read by extensions. Open a job post on a website, or paste the details below.";
-  } else if (p.source && p.title && (p.description || "").length >= MIN_DESC) {
-    note = [h("span", null, "Found "), h("b", { text: p.title }), h("span", null, p.site ? ` on ${p.site}. Check the details and save.` : ". Check the details and save.")];
-  } else if ((p.description || "").length >= MIN_DESC) {
-    note = "Found the description. Fill in anything missing.";
-  } else {
-    note = "No job found on this page. Open a job post, or select its description text and click Re-read.";
-  }
-
-  const errorSpot = h("div");
-  const saveBtn = h("button", { class: "pri-btn grow", type: "submit" }, `Save & score${cost("score")}`);
-  const laterBtn = h("button", { class: "sec-btn grow", type: "button", title: "Save now, score it when you come back. Uses no AI." }, "Save for later");
-  laterBtn.addEventListener("click", () => saveJob(laterBtn, errorSpot, false));
-  const skipBtn = h("button", { class: "link small", type: "button", title: "Mark skipped so it stays dimmed on future searches" }, "Skip job");
-  skipBtn.addEventListener("click", () => skipUnsavedJob(skipBtn, errorSpot));
-  const form = h(
-    "form",
-    { class: "card stack", novalidate: true },
-    h("div", { class: "detect" }, note),
-    field("f-title", "Job title", p.title, { maxlength: "200", placeholder: "e.g. Frontend Engineer" }),
+  const good = (p.description || "").trim().length >= MIN_DESC && !!(p.title || "").trim() && !!(p.company || "").trim();
+  const prevTitle = h("p", { class: "big", style: "font-size:17px", text: p.title || "Untitled job" });
+  const prevMeta = h("p", { class: "small muted", style: "margin-top:3px", text: [p.company, p.location].filter(Boolean).join(" · ") || "Add company & location" });
+  const previewBox = h(
+    "div",
+    { class: good ? "" : "hidden" },
+    prevTitle,
+    prevMeta,
+    h(
+      "div",
+      { class: "tab-strip", style: "background:var(--bg);margin-top:8px" },
+      h("span", { style: "color:var(--success);font-weight:600", text: `✓ ${(p.description || "").trim().length.toLocaleString()}-char JD ready` }),
+      h("button", { class: "link small", type: "button", onclick: () => toggleEdit() }, "View / Edit"),
+    ),
+  );
+  const editFields = h(
+    "div",
+    { class: `stack${good ? " hidden" : ""}` },
+    field("f-title", "Role", p.title, { maxlength: "200", placeholder: "e.g. Frontend Engineer" }),
     h(
       "div",
       { class: "grid-2" },
@@ -2921,29 +3030,63 @@ function renderForm() {
     ),
     h("label", { class: "field" }, h("span", null, "Description", count), desc),
     field("f-url", "Job link", p.url, { maxlength: "2000", placeholder: "https://…", type: "url" }),
-    errorSpot,
-    h("div", { class: "row" }, laterBtn, saveBtn),
+  );
+  const editToggle = h("button", { class: "scan-pill", type: "button", onclick: () => toggleEdit() }, good ? "✎ Edit" : "✓ Done");
+  function toggleEdit(forceOpen) {
+    const show = forceOpen === true ? true : editFields.classList.contains("hidden");
+    editFields.classList.toggle("hidden", !show);
+    previewBox.classList.toggle("hidden", show);
+    if (!show) {
+      prevTitle.textContent = $("f-title")?.value.trim() || "Untitled job";
+      prevMeta.textContent = [$("f-company")?.value.trim(), $("f-location")?.value.trim()].filter(Boolean).join(" · ") || "Company";
+    }
+    editToggle.textContent = show ? "✓ Done" : "✎ Edit";
+  }
+
+  const errorSpot = h("div");
+  const saveBtn = h("button", { class: "pri-btn full", type: "submit" }, `✦ Save & check my fit${cost("score")}`);
+  const laterBtn = h("button", { class: "sec-btn grow", type: "button", title: "Save now, check your fit later. Uses no AI." }, "Save for later");
+  laterBtn.addEventListener("click", () => { if (desc.value.trim().length < MIN_DESC) toggleEdit(true); saveJob(laterBtn, errorSpot, false); });
+  const skipBtn = h("button", { class: "sec-btn grow muted", type: "button", title: "Mark skipped so it stays dimmed on searches" }, "Not for me");
+  skipBtn.addEventListener("click", () => skipUnsavedJob(skipBtn, errorSpot));
+
+  const card = h(
+    "div",
+    { class: "card stack" },
     h(
       "div",
       { class: "row between" },
-      h("p", { class: "small muted", text: "Save for later: no AI used. Save & score: see your match, then tailor your resume and reach recruiters." }),
-      h("div", { class: "row", style: "gap:10px; shrink:0" }, skipBtn, h("button", { class: "link small", type: "button", onclick: detect, title: "Read the page again" }, "Re-read")),
+      h("span", { class: good ? "pill pill-good" : "pill pill-warn", text: p.site ? `✓ Read from ${p.site}` : good ? "✓ Job found" : "Check job details" }),
+      h("div", { class: "row", style: "gap:5px" }, editToggle, h("button", { class: "scan-pill", type: "button", onclick: detect, title: "Read the page again" }, "↻ Re-read")),
     ),
+    previewBox,
+    editFields,
+    errorSpot,
+    h(
+      "div",
+      { class: "chips", style: "padding-top:4px;border-top:1px solid var(--border)" },
+      h("span", { class: "pill", text: "✓ Match score" }),
+      h("span", { class: "pill", text: "✓ Missing skills" }),
+      h("span", { class: "pill", text: "✓ Scam check" }),
+    ),
+    saveBtn,
+    h("div", { class: "grid-2" }, laterBtn, skipBtn),
   );
+  const form = h("form", { class: "nj-form stack", novalidate: true }, card);
   form.addEventListener("submit", (e) => {
     e.preventDefault();
+    if (!good || desc.value.trim().length < MIN_DESC) toggleEdit(true);
     saveJob(saveBtn, errorSpot);
   });
   form.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
+      if (desc.value.trim().length < MIN_DESC) toggleEdit(true);
       saveJob(saveBtn, errorSpot);
     }
   });
-  mount(...[changedBanner(), searchTrackerBanner(), form].filter(Boolean));
-  for (const id of ["f-title", "f-company"]) $(id).addEventListener("input", () => $(id).classList.remove("invalid"));
-  const firstEmpty = ["f-title", "f-company", "f-description"].find((id) => !$(id).value.trim());
-  $(firstEmpty || "f-title").focus();
+  mount(...[changedBanner(), form].filter(Boolean));
+  for (const id of ["f-title", "f-company"]) $(id)?.addEventListener("input", () => $(id).classList.remove("invalid"));
 }
 
 async function saveJob(btn, errorSpot, score = true) {
@@ -3016,93 +3159,201 @@ async function skipUnsavedJob(btn, errorSpot) {
   }, errorSpot, ["Saving skip status"]);
 }
 
-/* ---- saved: the job */
+function openExtSheet(title, buildFn) {
+  const ov = $("sheet-overlay");
+  if (!ov) return;
+  $("sheet-title").textContent = title;
+  const body = $("sheet-body");
+  body.replaceChildren();
+  buildFn(body);
+  ov.classList.remove("hidden");
+}
+
+function closeExtSheet() {
+  $("sheet-overlay")?.classList.add("hidden");
+}
+
+/* ---- saved: Job Hub + Dedicated Sub-Screens (Zero Nested Accordions) */
 function renderJob() {
   const j = state.job;
   const score = typeof j.score === "number" ? Math.round(j.score) : null;
   const verdict = { strong: "Strong match", good: "Good match", weak: "Weak match", no: "Not a match" }[j.verdict] || (score === null ? "Not scored yet" : "");
   const t = j.trust;
   const trustBadge =
-    t && t.level === "scam" ? h("span", { class: "badge solid", text: "Scam risk" }) :
-    t && t.level === "ghost" ? h("span", { class: "badge dash", text: "Possible ghost job" }) :
-    t && t.level === "caution" ? h("span", { class: "badge strong", text: "Check before applying" }) :
-    t && t.level === "verified" ? h("span", { class: "badge", text: "Verified employer" }) : null;
-  const liveBadge = j.live_state === "closed" ? h("span", { class: "badge solid", text: "Closed" }) : null;
+    t && t.level === "scam" ? h("span", { class: "pill pill-bad", text: "⚠ Scam risk" }) :
+    t && t.level === "ghost" ? h("span", { class: "pill pill-warn", text: "⚠ Possible ghost" }) :
+    t && t.level === "caution" ? h("button", { class: "pill pill-warn", type: "button", onclick: () => { state.tab = "fit"; renderJob(); } }, "⚠ Check before applying") :
+    t && t.level === "verified" ? h("span", { class: "pill pill-good", text: "✓ Verified employer" }) : null;
+  const liveBadge = j.live_state === "closed" ? h("span", { class: "pill pill-bad", text: "Closed" }) : null;
+  const applied = !!j.applied_at || ["applied", "interview", "offer"].includes(j.status);
+  const onForm = !!(state.applyContext && state.applyContext.jobId === j.id) || !!state.applySession;
+  const sc = state.apply?.scan;
+  const view = state.tab || "match";
 
+  if (view !== "match") {
+    const subTitles = {
+      fit: [score !== null ? `Score: ${score}` : "Fit report", score !== null ? "pill pill-good" : "pill"],
+      resume: [j.tailored_resume ? "Tailored ready" : "Not tailored", j.tailored_resume ? "pill pill-good" : "pill"],
+      apply: [applied ? "Applied ✓" : onForm || sc?.found ? "Form ready" : "Autofill", applied ? "pill pill-good" : "pill pill-good"],
+      outreach: ["Reach out", "pill"],
+      interview: [j.interview_prep ? "Pack ready" : "Prep", j.interview_prep ? "pill pill-good" : "pill"],
+    };
+    const [badgeText, badgeCls] = subTitles[view] || ["", "pill"];
+    const body =
+      view === "fit" ? matchTab() :
+      view === "resume" ? resumeTab() :
+      view === "apply" ? applyTab() :
+      view === "outreach" ? outreachTab() :
+      interviewTab();
+    const backBar = h(
+      "div",
+      { class: "sub-back" },
+      h("button", { class: "back-btn", type: "button", onclick: () => { state.tab = "match"; renderJob(); } }, "← Back"),
+      h("div", { class: "row", style: "gap:5px" }, badgeText ? h("span", { class: badgeCls, text: badgeText }) : null, h("button", { class: "scan-pill", type: "button", title: "Re-read active tab", onclick: detect }, "↻")),
+    );
+    mount(...[changedBanner(), submitBanner(), backBar, body].filter(Boolean));
+    return;
+  }
+
+  // HUB VIEW: Compact Job Strip + Hero Score Card + 4 Clear Action Buttons
+  const missing = j.missing || [];
+  const matching = j.matching || [];
+  const problems = (j.trust?.reasons || []).filter((r) => r.kind !== "ok" && r.kind !== "info");
   const head = h(
     "section",
-    { class: "card stack" },
+    { class: "card", style: "padding:12px 13px;gap:8px" },
     h(
       "div",
-      { class: "min0" },
-      h("p", { class: "muted small", text: "Job found on this page" }),
-      h("p", { class: "job-title", text: [j.title, j.company].filter(Boolean).join(" · ") }),
-      j.location ? h("p", { class: "muted small", text: j.location }) : null,
+      { class: "row between", style: "align-items:flex-start" },
+      h("div", { class: "min0 grow" }, h("p", { class: "big", text: j.title || "Untitled job" }), h("p", { class: "small muted", text: [j.company, j.location].filter(Boolean).join(" · ") })),
+      h("div", { class: "row", style: "gap:4px" }, link(`${state.baseUrl}/jobs/${j.id}`, "↗", "icon-btn"), h("button", { class: "icon-btn", type: "button", title: "Read tab again", onclick: detect }, "↻")),
+    ),
+    h(
+      "div",
+      { class: "row wrap", style: "gap:5px" },
+      statusPicker(),
+      trustBadge,
+      liveBadge,
+      problems.length ? h("button", { class: "pill pill-warn", type: "button", onclick: () => { state.tab = "fit"; renderJob(); } }, `⚠ ${problems.length} warning${problems.length > 1 ? "s" : ""}`) : null,
+    ),
+  );
+
+  const errScore = h("div");
+  const scoreCard = h("section", { class: "card card-dark", style: "gap:9px" });
+  if (score === null) {
+    const scoreBtn = h("button", { class: "pri-btn full", type: "button" }, `✦ Score against my resume${cost("score")}`);
+    scoreBtn.addEventListener("click", () =>
+      act(scoreBtn, "Scoring…", async () => {
+        state.job = await api(`/api/jobs/${j.id}/score`, { method: "POST" });
+        state.scoreNote = null;
+        renderJob();
+      }, errScore, ["Reading job requirements", "Matching against your resume", "Calculating fit score"]),
+    );
+    scoreCard.append(
+      h("span", { class: "small", style: "color:var(--on-deep-muted)", text: "Your Fit · Not scored yet" }),
+      h("p", { class: "small", style: "color:var(--on-deep-faint)", text: state.scoreNote || "Score this job against your resume before tailoring or applying." }),
+      scoreBtn,
+      errScore,
+    );
+  } else {
+    scoreCard.append(
+      h("div", { class: "row between" }, h("span", { class: "small", style: "color:var(--on-deep-muted)", text: `Your Fit · ${verdict}` }), h("button", { class: "why-pill", type: "button", onclick: () => { state.tab = "fit"; renderJob(); } }, `Why ${score}? →`)),
+      h("div", { class: "row", style: "align-items:baseline;gap:6px" }, h("p", { class: "match-num", text: String(score) }), h("span", { class: "small", style: "color:var(--on-deep-muted)", text: "/ 100 fit" })),
+      j.reason ? h("p", { class: "small", style: "color:var(--on-deep-muted)", text: j.reason }) : null,
+      matching.length || missing.length
+        ? h("div", { class: "chips" }, ...matching.slice(0, 6).map((s) => h("span", { class: "chip", text: `✓ ${s}` })), ...missing.slice(0, 3).map((s) => h("span", { class: "chip miss", text: `✕ ${s}` })))
+        : null,
+    );
+  }
+
+  const ta = j.tailor_audit || {};
+  const proven = ta.coverage?.proven_pct ?? ta.coverage?.after_pct ?? null;
+  const openScreen = (k) => { state.tab = k; renderJob(); };
+  // Guided next steps: done ones get a tick, the next one is the single highlighted button.
+  const interviewing = ["interview", "offer"].includes(j.status);
+  const appliedOn = j.applied_at ? ` · ${new Date(j.applied_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : "";
+  const steps = [
+    {
+      key: "resume",
+      title: "Tailor resume",
+      done: !!j.tailored_resume,
+      sub: j.tailored_resume ? (proven !== null ? `Ready · ${Math.round(proven)}% of the job's asks proven` : "Ready · edit, fix gaps & download PDF") : "Rewrite your resume honestly for this job",
+      go: j.tailored_resume ? "Edit →" : "Make →",
+    },
+    {
+      key: "apply",
+      title: applied ? "Applied" : "Apply with autofill",
+      done: applied,
+      sub: applied ? `Applied${appliedOn}` : onForm || sc?.found ? "Form found on this page · press to fill" : "Fill the form, attach PDF & write AI answers",
+      go: applied ? "View →" : "Fill →",
+    },
+    { key: "outreach", title: "Reach out", done: false, sub: "Recruiters, referrals, email & cover letter", go: j.hr_email || j.cover_letter ? "Ready →" : "Open →" },
+  ];
+  if (interviewing) {
+    const qs = (j.interview_prep?.questions || []).length;
+    steps.push({ key: "interview", title: "Prepare for the interview", done: false, sub: qs ? `${qs} likely questions ready` : "Likely questions, weak spots & mock", go: "Prep →" });
+  }
+  const next = interviewing ? "interview" : (onForm || sc?.found) && !applied ? "apply" : (steps.find((s) => !s.done) || {}).key;
+  const actions = h(
+    "div",
+    { class: "hsteps" },
+    h("span", { class: "mini-lbl", text: "Your next steps" }),
+    ...steps.map((s, i) =>
       h(
-        "div",
-        { class: "match-line" },
-        h("span", { class: `match-num${score === null ? " none" : ""}`, text: score === null ? "—" : String(score) }),
-        h("span", { class: "muted small", text: score === null ? "Not scored yet" : ["match", verdict].filter(Boolean).join(" · ") }),
+        "button",
+        { class: `hstep${s.done ? " done" : ""}${s.key === next ? " next" : ""}`, type: "button", onclick: () => openScreen(s.key) },
+        h("span", { class: "hstep-n", text: s.done ? "✓" : String(i + 1) }),
+        h("span", { class: "min0" }, h("span", { class: "na-title", text: s.title }), h("span", { class: "na-sub", text: s.sub })),
+        h("span", { class: "hstep-go", text: s.go }),
       ),
-      trustBadge || liveBadge ? h("div", { class: "row wrap", style: "margin-top:8px" }, trustBadge, liveBadge) : null,
-    ),
-    statusPicker(),
-    h(
-      "div",
-      { class: "row" },
-      link(`${state.baseUrl}/jobs/${j.id}`, "Open in ApplyAlter", "btn sec-btn sm grow"),
-      safeUrl(j.url) ? link(j.url, "Job post", "btn sec-btn sm grow") : null,
-      h("button", { class: "sec-btn sm", type: "button", title: "Read the current page again", onclick: detect }, "Re-read"),
     ),
   );
+  const prepLink = interviewing
+    ? null
+    : h("div", { class: "row between small muted", style: "padding:0 2px" }, h("span", { text: "Got an interview call?" }), h("button", { class: "link small", type: "button", onclick: () => openScreen("interview") }, "Prep likely questions →"));
+  // Opened from the Today or Jobs list: a way back to it, and to the job post itself.
+  const fromBar = state.jobFrom
+    ? h(
+        "div",
+        { class: "sub-back" },
+        h("button", { class: "back-btn", type: "button", onclick: () => { const v = state.jobFrom; state.jobFrom = null; setView(v); } }, `← ${state.jobFrom === "today" ? "Today" : "Your jobs"}`),
+        link(j.url, "Open job post ↗", "link small"),
+      )
+    : null;
 
-  const tabs = h(
-    "nav",
-    { class: "tabs", role: "tablist" },
-    TABS.map(([key, label]) =>
-      h("button", {
-        type: "button",
-        role: "tab",
-        class: state.tab === key ? "on" : "",
-        "aria-selected": state.tab === key ? "true" : "false",
-        onclick: () => {
-          state.tab = key;
-          renderJob();
-        },
-      }, label),
-    ),
-  );
-
-  const body = { match: matchTab, apply: applyTab, resume: resumeTab, outreach: outreachTab, interview: interviewTab }[state.tab]();
-  mount(...[changedBanner(), searchTrackerBanner(), submitBanner(), head, tabs, body].filter(Boolean));
+  mount(...[fromBar, changedBanner(), submitBanner(), head, scoreCard, actions, prepLink].filter(Boolean));
 }
 
 function statusPicker() {
   const j = state.job;
-  const box = h("div", { class: "statuses", role: "group", "aria-label": "Application status" });
-  for (const [key, label] of Object.entries(STATUS_LABELS)) {
-    const b = h("button", { type: "button", class: j.status === key ? "on" : "" }, label);
-    b.addEventListener("click", () => {
-      if (j.status === key) return;
-      act(b, label, async () => {
-        const updated = await api(`/api/jobs/${j.id}`, { method: "PATCH", body: { status: key } });
+  const sel = h("select", { class: "status-select", "aria-label": "Application status" },
+    Object.entries(STATUS_LABELS).map(([key, label]) => h("option", { value: key, selected: j.status === key }, label)));
+  sel.addEventListener("change", () => {
+    const key = sel.value;
+    const label = STATUS_LABELS[key];
+    sel.disabled = true;
+    api(`/api/jobs/${j.id}`, { method: "PATCH", body: { status: key } })
+      .then((updated) => {
         state.job = { ...state.job, ...updated };
         upsertSavedJobCache(state.job);
         state.followup = undefined;
         if (state.searchTracker.active) runSearchHighlight(false);
         renderJob();
         toast(key === "applied" ? "Marked as applied. ApplyAlter will remind you to follow up." : `Moved to ${label}`);
+      })
+      .catch((e) => {
+        sel.disabled = false;
+        sel.value = j.status;
+        showErrorModal(userMessage(e));
       });
-    });
-    box.append(b);
-  }
-  return box;
+  });
+  return sel;
 }
 
-/* ---- Match */
+/* ---- Fit Report, Trust & Follow-up Sub-Screen */
 function matchTab() {
   const j = state.job;
-  const wrap = h("section", { class: "card accs" });
+  const wrap = h("div", { class: "stack" });
   const err = h("div");
 
   if (typeof j.score !== "number") {
@@ -3112,71 +3363,48 @@ function matchTab() {
         state.job = await api(`/api/jobs/${j.id}/score`, { method: "POST" });
         state.scoreNote = null;
         renderJob();
-      }, err, [
-        "Reading job requirements",
-        "Matching against your resume",
-        "Calculating fit score",
-      ]),
+      }, err, ["Reading job requirements", "Matching against your resume", "Calculating fit score"]),
     );
-    wrap.append(h("div", { class: "stack acc-lead" }, h("p", { class: "muted", text: state.scoreNote || "This job hasn't been scored yet." }), b, err));
+    wrap.append(h("section", { class: "card stack" }, h("p", { class: "muted", text: state.scoreNote || "This job hasn't been scored yet." }), b, err));
   }
 
   const matching = j.matching || [];
   const missing = j.missing || [];
   if (j.reason || matching.length || missing.length) {
     wrap.append(
-      acc(
-        "Why this score",
-        h(
-          "div",
-          { class: "stack" },
-          j.reason ? h("p", { text: j.reason }) : null,
-          matching.length ? h("p", { class: "section-title", text: "You have" }) : null,
-          matching.length ? h("div", { class: "chips" }, matching.map((s) => h("span", { class: "chip", text: s }))) : null,
-          missing.length ? h("p", { class: "section-title", text: "Missing or not shown on your resume" }) : null,
-          missing.length ? h("div", { class: "chips" }, missing.map((s) => h("span", { class: "chip miss", text: s }))) : null,
-          missing.length ? h("p", { class: "small muted", text: "If you do have these, the tailored resume brings them forward. It never adds skills you don't have." }) : null,
-        ),
-        { open: true, group: "match", meta: missing.length ? `${missing.length} missing` : matching.length ? `${matching.length} skills` : "" },
+      h(
+        "section",
+        { class: "card stack" },
+        h("p", { class: "big", text: `Why ${typeof j.score === "number" ? Math.round(j.score) : "this fit"}?` }),
+        j.reason ? h("p", { class: "small", text: j.reason }) : null,
+        matching.length ? h("p", { class: "section-title", text: "You have" }) : null,
+        matching.length ? h("div", { class: "chips" }, matching.map((s) => h("span", { class: "chip", text: s }))) : null,
+        missing.length ? h("p", { class: "section-title", text: "Missing or unproven" }) : null,
+        missing.length ? h("div", { class: "chips" }, missing.map((s) => h("span", { class: "chip miss", text: s }))) : null,
+        missing.length ? h("button", { class: "pri-btn sm", type: "button", onclick: () => { state.tab = "resume"; renderJob(); } }, "Fix unproven gaps in Resume →") : null,
       ),
     );
   }
 
   const problems = (j.trust?.reasons || []).filter((r) => r.kind !== "ok" && r.kind !== "info");
-  if (problems.length) {
-    wrap.append(acc("Before you apply", h("ul", { class: "bullets" }, problems.map((r) => h("li", { text: r.text }))), { group: "match", meta: `${problems.length} warning${problems.length > 1 ? "s" : ""}` }));
-  }
+  wrap.append(
+    h(
+      "section",
+      { class: "card stack" },
+      h("div", { class: "row between" }, h("p", { class: "big", text: "Hiring check" }), h("span", { class: problems.length ? "pill pill-warn" : "pill pill-good", text: problems.length ? `${problems.length} warning${problems.length > 1 ? "s" : ""}` : "Low risk" })),
+      problems.length
+        ? h("ul", { class: "bullets small" }, problems.map((r) => h("li", { text: r.text })))
+        : h("p", { class: "small muted", text: "No scam or ghost job signals found on this posting." }),
+    ),
+  );
 
-  // Follow-up: applied with no answer yet
   if (j.applied_at && !["interview", "offer", "rejected"].includes(j.status)) {
-    const box = h("div");
-    wrap.append(acc("Follow-up", box, { group: "match", id: "acc-followup" }));
+    const box = h("div", { class: "stack" });
+    wrap.append(h("section", { class: "card stack", id: "acc-followup" }, h("p", { class: "big", text: "Follow-up" }), box));
     renderFollowup(box);
   }
 
-  wrap.append(
-    acc(
-      "Next steps",
-      h(
-        "div",
-        { class: "stack" },
-        nextStep("1", "Tailor your resume to this job", "resume"),
-        nextStep("2", "Message a recruiter or get a referral", "outreach"),
-        nextStep("3", "Prepare for the interview", "interview"),
-      ),
-      { group: "match", open: !matching.length && !missing.length && !j.reason },
-    ),
-  );
   return wrap;
-}
-
-function nextStep(n, text, tab) {
-  return h(
-    "button",
-    { class: "sec-btn full", type: "button", style: "justify-content:flex-start", onclick: () => { state.tab = tab; renderJob(); } },
-    h("span", { class: "badge", text: n }),
-    text,
-  );
 }
 
 async function renderFollowup(box) {
@@ -3197,12 +3425,16 @@ async function renderFollowup(box) {
     box.replaceChildren(h("p", { class: "small muted", text: `${sent}ApplyAlter suggests a follow-up when a week passes with no reply.` }));
     return;
   }
-  // Due now: open it and flag it in the header
   const section = document.getElementById("acc-followup");
   if (section) {
-    section.open = true;
-    const meta = section.querySelector(".acc-meta") || section.querySelector("summary").appendChild(h("span", { class: "acc-meta" }));
-    meta.textContent = "Due";
+    if ("open" in section) section.open = true;
+    const sum = section.querySelector("summary");
+    if (sum) {
+      const meta = section.querySelector(".acc-meta") || sum.appendChild(h("span", { class: "acc-meta" }));
+      meta.textContent = "Due";
+    } else if (!section.querySelector(".pill-warn")) {
+      section.querySelector("p.big")?.after(h("span", { class: "pill pill-warn", style: "align-self:flex-start", text: "Due now" }));
+    }
   }
   const sentBtn = h("button", { class: "sec-btn sm", type: "button" }, "I sent it");
   sentBtn.addEventListener("click", () =>
@@ -3216,8 +3448,8 @@ async function renderFollowup(box) {
   );
   box.replaceChildren(
     h("p", { class: "small", text: "No reply yet. Here's a short follow-up you can send:" }),
-    h("div", { class: "doc", text: f.message }),
-    h("div", { class: "row", style: "margin-top:6px" }, h("button", { class: "pri-btn sm", type: "button", onclick: () => copy(f.message, "Message copied") }, "Copy"), sentBtn),
+    h("div", { class: "doc", text: followupText(f.message) }),
+    h("div", { class: "row", style: "margin-top:6px" }, h("button", { class: "pri-btn sm", type: "button", onclick: () => copy(followupText(f.message), "Message copied") }, "Copy"), sentBtn),
   );
 }
 
@@ -3232,6 +3464,12 @@ function resumeTab() {
       const res = await api(`/api/jobs/${j.id}/resume`, { method: "POST" });
       state.job = { ...state.job, tailored_resume: res.tailored_resume, has_tailored_resume: true };
       if (state.job.status === "new") state.job.status = "shortlisted";
+      try {
+        const keepTab = state.tab;
+        await loadJob(j.id); // the rule check, proof % and fit with the new resume
+        state.tab = keepTab;
+      } catch { /* the resume itself is saved; the extras show on the next open */ }
+      state.rv = null;
       renderJob();
       toast("Tailored resume ready");
     }, err, [
@@ -3253,55 +3491,544 @@ function resumeTab() {
     );
   }
 
-  const wrap = h(
-    "section",
-    { class: "card accs" },
+  return resumeReady(gen, err);
+}
+
+/* ---- Resume, once tailored: the same tools as the website's Resume tab.
+   Status (must-fix count, proof %, fit with this resume), then three views:
+   Fix (questions from the rule check and the job's asks), Make it stronger (questions built from this resume),
+   Changes (what was rewritten). Every answer goes in as one refine; nothing is written that the user didn't pick. */
+const COUNTABLE = /\b(dashboards?|pages?|screens?|templates?|components?|modules?|features?|apis?|endpoints?|clients?|brands?|users?|students?|customers?|projects?|apps?|websites?|reports?|tests?|bugs?)\b/i;
+const cleanLabel = (x) => String(x || "").replace(/\s*\([^)]*\)\s*/g, " ").replace(/^\s*i\s+(know|have)\s+/i, "").replace(/\s+/g, " ").trim();
+const uniqLabels = (list) => [...new Map((list || []).map(cleanLabel).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()];
+
+function rv() {
+  const j = state.job;
+  if (!state.rv || state.rv.jobId !== j.id) {
+    state.rv = {
+      jobId: j.id,
+      view: "preview",
+      subFix: "fix",
+      hl: true,
+      fix: { i: 0, ans: {}, own: {}, off: [], end: false, extra: "", showAuto: false },
+      strong: { qs: null, i: 0, open: "m", ans: {}, end: false, extra: "" },
+    };
+  }
+  return state.rv;
+}
+
+function notMine(jobId) {
+  try { return JSON.parse(localStorage.getItem(`applyalter:not-mine:${jobId}`) || "[]"); } catch { return []; }
+}
+
+function fixSteps(r, issues, dismissed) {
+  const jobs = (r.experience || []).map((e) => e.company || e.title).filter(Boolean);
+  const steps = [];
+  for (const it of issues.filter((x) => x.fix === "user")) {
+    const name = (it.items || [])[0] || "this job";
+    if (it.id === "role_empty" || it.id === "role_thin") {
+      steps.push({ key: `${it.id}:${name}`, kind: "must", multi: true,
+        q: it.id === "role_empty" ? `What did you mainly do at ${name}?` : `One more thing you did at ${name}?`,
+        why: it.id === "role_empty" ? "It has no lines. A job with nothing under it reads as “did nothing there”." : "Every job needs at least 2 lines.",
+        chips: ["Built UI screens", "Fixed bugs and UI issues", "Landing / marketing pages", "Worked on an existing product", "Built APIs / backend"],
+        fact: (p, own) => `At ${name} I: ${[...p, own].filter(Boolean).join("; ")}. Write 2-3 lines under ${name} from exactly this.` });
+    } else if (it.id === "skill_no_proof") {
+      for (const sk of (it.items || []).slice(0, 4)) {
+        steps.push({ key: `proof:${sk}`, kind: it.severity === "low" ? "opt" : "must", multi: true,
+          q: `Where did you use ${sk}?`, why: "It's in Skills, but no line says where. Interviewers ask.",
+          chips: [...jobs, "Side project"], no: "Don't know it · remove",
+          fact: (p, own) => `I used ${sk} at ${[...p, own].filter(Boolean).join(", ")}. Mention it in a line there.`, noFact: `Remove ${sk} from Skills.` });
+      }
+    } else if (it.id === "no_numbers") {
+      const role = (r.experience || []).find((e) => (e.company || e.title) === name);
+      const hit = (role?.bullets || []).map((b) => (b.match(COUNTABLE) || [])[1]).find(Boolean);
+      const noun = hit ? (hit.toLowerCase().endsWith("s") ? hit.toLowerCase() : `${hit.toLowerCase()}s`) : "";
+      steps.push({ key: `num:${name}`, kind: "opt",
+        q: noun ? `About how many ${noun} at ${name}?` : `Something you can count at ${name}?`,
+        why: "Optional. One real number makes a line far more believable. A rough number is fine.",
+        chips: noun ? ["3", "5+", "10+", "20+", "50+"] : [], no: "Not sure",
+        fact: (p, own) => (noun && p[0] ? `At ${name}: about ${p[0]} ${noun}${own ? ` (${own})` : ""}.` : `At ${name}: ${own}.`) + " Put this number in the matching line." });
+    }
+  }
+  const yes = jobs.map((x) => `Yes, at ${x}`);
+  const fromYes = (p) => p.map((x) => x.replace(/^Yes, at /, ""));
+  for (const sk of uniqLabels(r.notes?.not_claimed)) {
+    if (dismissed.includes(sk.toLowerCase())) continue;
+    steps.push({ key: `skill:${sk}`, kind: "job", multi: true, q: `Have you used ${sk}?`, why: "The job asks for it. Only say yes if you have.",
+      chips: [...yes, "Yes, in a side project"], no: "No",
+      fact: (p, own) => `I have used ${sk} at ${[...fromYes(p), own].filter(Boolean).join(", ")}. Add it to Skills and to a line there.` });
+  }
+  for (const w of uniqLabels(r.notes?.not_shown)) {
+    if (dismissed.includes(w.toLowerCase())) continue;
+    steps.push({ key: `work:${w}`, kind: "job", multi: true, q: `Have you done this: ${w.charAt(0).toLowerCase()}${w.slice(1)}?`,
+      why: "The job asks for it. Tap where, or add a few words on what it was.", chips: yes, no: "No",
+      fact: (p, own) => `I have done "${w}" at ${fromYes(p).join(", ")}${own ? `: ${own}` : ""}. Write it in my own terms under that job, not copied from the job post.` });
+  }
+  const order = { must: 0, job: 1, opt: 2 };
+  return steps.sort((x, y) => order[x.kind] - order[y.kind]).slice(0, 10);
+}
+
+/* Send one refine with the given note, then reload the job (new issues, proof %, fit score). */
+async function refineWith(btn, errSpot, note, after) {
+  const j = state.job;
+  await act(btn, "Updating…", async () => {
+    await api(`/api/jobs/${j.id}/resume/refine`, { method: "POST", body: { updates: { custom_notes: note }, save_to_master: false } });
+    const keepTab = state.tab;
+    await loadJob(j.id);
+    state.tab = keepTab;
+    state.rv = null;
+    if (after) after();
+    renderJob();
+    toast("Resume updated");
+  }, errSpot, ["Reading your answers", "Writing them into your resume", "Checking it again"]);
+}
+
+async function downloadPdf(btn, template) {
+  const j = state.job;
+  await act(btn, "Making PDF…", async () => {
+    const res = await fetch(`${state.baseUrl}/api/resume/pdf`, {
+      method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ resume: j.tailored_resume, template }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new ApiError(errorText(body, res.status), res.status);
+    }
+    const blob = await res.blob();
+    const cd = res.headers.get("Content-Disposition") || "";
+    const name = (cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i) || [])[1];
+    const a = h("a", { href: URL.createObjectURL(blob), download: name ? decodeURIComponent(name) : `${(j.tailored_resume?.name || "Resume").replace(/\s+/g, "_")}_${(j.company || "job").replace(/\s+/g, "_")}.pdf` });
+    document.body.append(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    toast("PDF downloaded");
+  });
+}
+
+function renderHighlightedText(text, kws) {
+  const list = (kws || []).filter((k) => String(k || "").trim().length > 1).sort((a, b) => b.length - a.length);
+  if (!list.length || !text) return [text || ""];
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(${list.map(escRe).join("|")})`, "gi");
+  return String(text).split(re).filter((p) => p !== "").map((part) =>
+    list.some((k) => k.toLowerCase() === part.toLowerCase()) ? h("span", { class: "hl", text: part }) : part,
+  );
+}
+
+function renderEditablePaper(r, jobId) {
+  const v = rv();
+  const kws = r.notes?.keywords_used || [];
+  const saveState = h("span", { class: "small muted", text: "Click any line to edit · ✓ Saved" });
+  let saveTimer;
+  const saveEdit = () => {
+    saveState.textContent = "Saving…";
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      try {
+        const res = await api(`/api/jobs/${jobId}/resume`, { method: "PUT", body: r });
+        if (state.job && state.job.id === jobId) {
+          state.job.tailored_resume = res.tailored_resume || r;
+          if (res.coverage && state.job.tailor_audit) state.job.tailor_audit.coverage = res.coverage;
+          if (res.issues && state.job.tailor_audit) state.job.tailor_audit.issues = res.issues;
+        }
+        saveState.textContent = "Click any line to edit · ✓ Saved";
+      } catch {
+        saveState.textContent = "Couldn't save edit";
+      }
+    }, 850);
+  };
+  const ed = (tag, cls, text, onSave) => {
+    const el = h(tag, { class: cls, contenteditable: "true" }, ...renderHighlightedText(text, kws));
+    el.addEventListener("input", () => { onSave(el.textContent || ""); saveEdit(); });
+    return el;
+  };
+  const paper = h(
+    "div",
+    { class: "resume-paper", "data-highlights": v.hl ? "on" : "off" },
     h(
       "div",
-      { class: "stack acc-lead" },
+      null,
+      h("strong", { style: "font-size:16px;display:block", text: r.name || "Your Name" }),
+      ed("span", "block", r.headline || "", (t) => { r.headline = t.trim(); }),
+      h("span", { class: "small muted block", style: "font-size:10.5px", text: [r.contact?.location, r.contact?.email, r.contact?.phone].filter(Boolean).join(" · ") }),
+    ),
+    r.summary ? h("div", null, h("p", { class: "rp-sec", text: "Summary" }), ed("p", "", r.summary, (t) => { r.summary = t.trim(); })) : null,
+    (r.experience || []).length
+      ? h(
+          "div",
+          null,
+          h("p", { class: "rp-sec", text: "Experience" }),
+          ...(r.experience || []).slice(0, 4).map((e) =>
+            h(
+              "div",
+              { style: "margin-bottom:6px" },
+              h("div", { class: "row between" }, h("strong", { text: `${e.title || ""}${e.company ? ` · ${e.company}` : ""}` }), h("span", { class: "muted", style: "font-size:10.5px", text: [e.start, e.end || "Present"].filter(Boolean).join("–") })),
+              h("ul", { class: "rp-ul" }, ...(e.bullets || []).map((b, bi) => ed("li", "", b, (t) => { e.bullets[bi] = t.trim(); }))),
+            ),
+          ),
+        )
+      : null,
+    (r.skills || []).length
+      ? h(
+          "div",
+          null,
+          h("p", { class: "rp-sec", text: "Skills" }),
+          h("p", { class: "small", text: (r.skills || []).flatMap((g) => g.items || []).filter(Boolean).join(" · ") }),
+        )
+      : null,
+  );
+  const hlBtn = h("button", { class: "scan-pill", type: "button", onclick: () => { v.hl = !v.hl; paper.setAttribute("data-highlights", v.hl ? "on" : "off"); hlBtn.textContent = `Highlights: ${v.hl ? "ON" : "OFF"}`; } }, `Highlights: ${v.hl ? "ON" : "OFF"}`);
+  return h("div", { class: "stack" }, h("div", { class: "row between" }, saveState, hlBtn), paper);
+}
+
+function resumeReady(gen, err) {
+  const j = state.job;
+  const r = j.tailored_resume;
+  const v = rv();
+  const ta = j.tailor_audit || {};
+  const issues = ta.issues || [];
+  const cov = ta.coverage || {};
+  const serious = issues.filter((x) => x.severity === "high" || x.severity === "medium").length;
+  const raw = cov.proven_pct ?? cov.after_pct ?? null;
+  const after = raw !== null && serious > 0 ? Math.min(raw, 95) : raw;
+  const before = cov.before_pct ?? null;
+  const steps = fixSteps(r, issues, notMine(j.id));
+  const autos = issues.filter((x) => x.fix === "ai");
+  const toFix = steps.length + autos.length;
+
+  gen.textContent = "↻ Re-tailor";
+  gen.className = "scan-pill";
+  gen.title = `Tailor again${cost("resume")}`;
+
+  const head = h(
+    "div",
+    { class: "row between" },
+    h("div", null, h("p", { class: "big", text: "Tailored resume" }), after !== null ? h("span", { class: "small muted", text: `Proven skills ${before !== null ? `${Math.round(before)}% → ` : ""}${Math.round(after)}%` }) : null),
+    gen,
+  );
+
+  const tabs = h(
+    "div",
+    { class: "utabs", role: "tablist" },
+    [
+      ["preview", "Resume", null],
+      ["fix", "Fix & Boost", toFix ? String(toFix) : null],
+      ["changes", "Changes", null],
+    ].map(([key, label, badge]) =>
       h(
-        "div",
-        { class: "row wrap" },
-        link(`${state.baseUrl}/print/resume/${j.id}`, "Download PDF", "btn pri-btn grow"),
-        link(`${state.baseUrl}/jobs/${j.id}?tab=resume`, "Edit", "btn sec-btn"),
-        gen,
+        "button",
+        { type: "button", role: "tab", class: `utab${v.view === key ? " on" : ""}`, "aria-selected": v.view === key ? "true" : "false", onclick: () => { v.view = key; renderJob(); } },
+        label,
+        badge ? h("span", { class: "pill pill-warn", text: badge }) : null,
       ),
-      err,
     ),
   );
-  if (r.headline || r.summary) {
-    wrap.append(acc("Summary", h("div", { class: "stack" }, r.headline ? h("p", { class: "big", text: r.headline }) : null, r.summary ? h("p", { text: r.summary }) : null), { open: true, group: "resume" }));
+
+  let body;
+  if (v.view === "preview") {
+    const nudge = toFix
+      ? h("button", { class: "tab-strip", type: "button", style: "background:var(--warning-soft);border-color:transparent;color:var(--ink)", onclick: () => { v.view = "fix"; renderJob(); } }, h("span", null, h("b", { text: `${toFix} quick win${toFix > 1 ? "s" : ""}` }), " can boost proven match"), h("strong", { text: "Fix →" }))
+      : null;
+    body = h("div", { class: "stack" }, nudge, renderEditablePaper(r, j.id));
+  } else if (v.view === "fix") {
+    const modeSeg = h(
+      "div",
+      { class: "seg2" },
+      h("button", { type: "button", class: v.subFix === "fix" ? "on" : "", onclick: () => { v.subFix = "fix"; renderJob(); } }, `Fix gaps${toFix ? ` (${toFix})` : ""}`),
+      h("button", { type: "button", class: v.subFix === "stronger" ? "on" : "", onclick: () => { v.subFix = "stronger"; renderJob(); } }, "Make stronger"),
+    );
+    const tip = r.notes?.shortlist_tip ? h("div", { class: "tab-strip", style: "flex-direction:column;align-items:flex-start;gap:3px" }, h("strong", { style: "color:var(--ink)", text: "Shortlist tip" }), h("span", { text: r.notes.shortlist_tip })) : null;
+    body = h("section", { class: "card stack" }, modeSeg, v.subFix === "fix" ? fixView(r, steps, autos) : strongerView(), tip);
+  } else {
+    body = changesView(r);
   }
+
+  // Sticky Bottom Dock: AI Tweak + Choose PDF Layout & Download
+  const tweakBtn = h("button", { class: "sec-btn", style: "width:auto", type: "button" }, "✦ AI Tweak");
+  tweakBtn.addEventListener("click", () => {
+    openExtSheet("AI Tweak (Free)", (box) => {
+      const sheetErr = h("div");
+      const inp = h("input", { type: "text", placeholder: "e.g. Emphasize Next.js App Router SSR..." });
+      const applyBtn = h("button", { class: "pri-btn sm", type: "button" }, "Apply");
+      const runNote = (txt) => refineWith(applyBtn, sheetErr, txt, () => { closeExtSheet(); v.view = "preview"; });
+      applyBtn.addEventListener("click", () => { const val = inp.value.trim(); if (val) runNote(val); else toast("Type a note first"); });
+      box.append(
+        h("p", { class: "small muted", text: "Quick presets or type your own instruction:" }),
+        h("div", { class: "chips" },
+          ["Make summary shorter and punchier", "Bring core backend/frontend metrics higher", "Emphasize system ownership"].map((p) =>
+            h("button", { class: "chip-btn", type: "button", onclick: () => runNote(p) }, p))),
+        h("div", { class: "row" }, inp, applyBtn),
+        sheetErr,
+      );
+    });
+  });
+
+  const dlBtn = h("button", { class: "pri-btn grow", type: "button" }, "↓ Download PDF");
+  dlBtn.addEventListener("click", () => {
+    const tplKey = "applyalter:pdf-template";
+    let cur = localStorage.getItem(tplKey) || "classic";
+    openExtSheet("Choose PDF layout & download", (box) => {
+      const tpls = [
+        ["classic", "Classic (ATS Safe)", "Clean 1-column · Best for Workday & Greenhouse"],
+        ["modern", "Modern (Warm Ink)", "Deep teal headers · Balanced visual hierarchy"],
+        ["compact", "Compact (1-Page Fit)", "Tighter spacing to fit extra impact bullets"],
+      ];
+      const optsWrap = h("div", { class: "stack" });
+      const confirmBtn = h("button", { class: "pri-btn full", type: "button" }, "↓ Download PDF");
+      const renderOpts = () => {
+        optsWrap.replaceChildren(
+          ...tpls.map(([id, title, sub]) =>
+            h(
+              "button",
+              { type: "button", class: `tpl-opt${cur === id ? " on" : ""}`, onclick: () => { cur = id; localStorage.setItem(tplKey, id); renderOpts(); } },
+              h("div", null, h("b", { style: "display:block", text: title }), h("span", { class: "small muted", text: sub })),
+              cur === id ? h("span", { class: "pill pill-good", text: "Selected" }) : null,
+            ),
+          ),
+        );
+      };
+      renderOpts();
+      confirmBtn.addEventListener("click", () => downloadPdf(confirmBtn, cur).then(() => closeExtSheet()));
+      box.append(optsWrap, confirmBtn);
+    });
+  });
+
+  const dock = h("div", { class: "res-dock" }, tweakBtn, dlBtn);
+  return h("div", { class: "stack" }, head, err, tabs, body, dock);
+}
+
+function fixView(r, steps, autos) {
+  const j = state.job;
+  const f = rv().fix;
+  const left = j.tailor_audit?.refinements_left ?? 3;
+  const costText = left > 0 ? "free" : cost("resume_bullet").replace(" · ", "") || "uses sparks";
+  const err = h("div");
+  if (!steps.length && !autos.length) {
+    return h("div", { class: "rs-empty" }, h("p", { class: "big", text: "✓ Nothing a recruiter would question" }), h("p", { class: "small muted", text: "Every job has its own lines, every skill has proof, the years add up." }));
+  }
+  const autoOn = autos.filter((x) => !f.off.includes(x.title));
+  const answered = steps.filter((s) => (f.ans[s.key] === "no" ? !!s.noFact : (Array.isArray(f.ans[s.key]) && f.ans[s.key].length) || (f.own[s.key] || "").trim()));
+  const changes = autoOn.length + answered.length + (f.extra.trim() ? 1 : 0);
+  const out = h("div", { class: "stack" });
+
+  if (autos.length) {
+    out.append(h("button", { class: "rs-auto", type: "button", onclick: () => { f.showAuto = !f.showAuto; renderJob(); } }, `✓ ${autoOn.length} fixed for you · ${autos.map((x) => x.title).join(", ")} ${f.showAuto ? "▴" : "▾"}`));
+    if (f.showAuto) {
+      out.append(h("div", { class: "stack" }, autos.map((x) => {
+        const cb = h("input", { type: "checkbox", checked: !f.off.includes(x.title) });
+        cb.addEventListener("change", () => { f.off = cb.checked ? f.off.filter((t) => t !== x.title) : [...f.off, x.title]; renderJob(); });
+        return h("label", { class: "rs-check" }, cb, h("span", null, x.title, h("span", { class: "small muted block", text: x.detail })));
+      })));
+    }
+  }
+
+  if (f.end || !steps.length) {
+    const extra = h("input", { class: "rs-input", placeholder: "Anything else to add? (optional)", value: f.extra });
+    extra.addEventListener("input", () => { f.extra = extra.value; });
+    extra.addEventListener("change", () => renderJob());
+    const apply = h("button", { class: "pri-btn", type: "button", disabled: !changes }, `Apply ${changes || ""} · ${costText}`);
+    apply.addEventListener("click", () => {
+      const lines = [];
+      if (autoOn.length) lines.push("Fix these resume problems using ONLY facts already in the resume or master resume. Never invent a tool, number or duty, and never move a line to a different job:", ...autoOn.map((it) => `- ${it.title}. ${it.detail}${it.items?.length ? ` (${it.items.slice(0, 5).join("; ")})` : ""}`));
+      const facts = steps.map((st) => {
+        const a = f.ans[st.key];
+        if (a === "no") return st.noFact || "";
+        if (a === "skip") return "";
+        const p = Array.isArray(a) ? a : [];
+        const o = (f.own[st.key] || "").trim();
+        return p.length || o ? st.fact(p, o) : "";
+      }).filter(Boolean);
+      if (facts.length) lines.push("The candidate's own answers (true facts; use them exactly, under the right job):", ...facts.map((x) => `- ${x}`));
+      if (f.extra.trim()) lines.push(`Also add, from the candidate: ${f.extra.trim()}`);
+      const noes = steps.filter((st) => f.ans[st.key] === "no" && /^(skill|work):/.test(st.key)).map((st) => st.key.split(":").slice(1).join(":").toLowerCase());
+      if (noes.length) try { localStorage.setItem(`applyalter:not-mine:${j.id}`, JSON.stringify([...notMine(j.id), ...noes])); } catch { /* ignore */ }
+      if (lines.length) refineWith(apply, err, lines.join("\n"));
+    });
+    out.append(
+      h("p", { class: "big", text: changes ? `${changes} change${changes > 1 ? "s" : ""} ready` : "Nothing picked yet" }),
+      extra,
+      h("div", { class: "row" }, steps.length ? h("button", { class: "link", type: "button", onclick: () => { f.end = false; f.i = Math.max(0, steps.length - 1); renderJob(); } }, "← Back") : null, h("span", { class: "grow" }), apply),
+      err,
+    );
+    return out;
+  }
+
+  const s = steps[Math.min(f.i, steps.length - 1)];
+  const a = f.ans[s.key];
+  const picked = Array.isArray(a) ? a : [];
+  const canNext = a !== undefined || !!(f.own[s.key] || "").trim();
+  const KIND = { must: ["Must fix", "rs-dot-r"], job: ["Job asks", "rs-dot-y"], opt: ["Optional", "rs-dot-m"] }[s.kind];
+  const pick = (c) => {
+    if (c === "no") f.ans[s.key] = "no";
+    else {
+      const cur = picked;
+      const next = s.multi ? (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]) : [c];
+      if (next.length) f.ans[s.key] = next; else delete f.ans[s.key];
+    }
+    renderJob();
+  };
+  const own = h("input", { class: "rs-input", placeholder: "Or in your own words", value: f.own[s.key] || "" });
+  own.addEventListener("input", () => { f.own[s.key] = own.value; });
+  own.addEventListener("change", () => renderJob());
+  out.append(
+    h("div", { class: "rs-bars", "aria-hidden": "true" }, steps.map((st, k) => h("span", { class: k === f.i ? "on" : f.ans[st.key] !== undefined || (f.own[st.key] || "").trim() ? "ok" : "" }))),
+    h("p", { class: "rs-kind" }, h("span", { class: `rs-dot ${KIND[1]}` }), `${KIND[0]} · ${f.i + 1} of ${steps.length}`),
+    h("p", { class: "rs-q", text: s.q }),
+    h("p", { class: "small muted", text: s.why }),
+    h("div", { class: "chips" },
+      s.chips.map((c) => h("button", { type: "button", class: `chip-btn${picked.includes(c) ? " on" : ""}`, "aria-pressed": picked.includes(c) ? "true" : "false", onclick: () => pick(c) }, c)),
+      s.no ? h("button", { type: "button", class: `chip-btn no${a === "no" ? " on" : ""}`, onclick: () => pick("no") }, s.no) : null),
+    own,
+    h("div", { class: "row" },
+      f.i > 0 ? h("button", { class: "link", type: "button", onclick: () => { f.i--; renderJob(); } }, "← Back") : null,
+      h("span", { class: "grow" }),
+      h("button", { class: canNext ? "pri-btn sm" : "sec-btn sm", type: "button", onclick: () => {
+        if (!canNext) f.ans[s.key] = "skip";
+        if (f.i >= steps.length - 1) f.end = true; else f.i++;
+        renderJob();
+      } }, canNext ? (f.i < steps.length - 1 ? "Next →" : "Done →") : "Skip →")),
+  );
+  return out;
+}
+
+/* Make it stronger: questions built from this resume (POST /api/jobs/{id}/resume/questions, free). */
+const OWN = "__own";
+const NOTSURE = "__ns";
+function strongerView() {
+  const j = state.job;
+  const st = rv().strong;
+  const err = h("div");
+  if (!st.qs || !st.qs.length) {
+    const b = h("button", { class: "pri-btn", type: "button" }, "Start · free");
+    b.addEventListener("click", () => act(b, "Reading your resume…", async () => {
+      const res = await api(`/api/jobs/${j.id}/resume/questions`, { method: "POST" });
+      st.qs = res.questions || [];
+      if (!st.qs.length) toast("Your resume already answers what we'd ask.");
+      renderJob();
+    }, err));
+    return h("div", { class: "stack" },
+      h("p", { class: "small", text: "A few quick questions about what you really did: what you owned, how many used it, what you fixed. Tap what's true; we write the line." }),
+      b, err);
+  }
+  const qs = st.qs;
+  const E = { picks: [], own: "", f: "", fOwn: "" };
+  const A = (k) => st.ans[k] || E;
+  const mainDone = (q, a) => a.picks.length > 0 && (!a.picks.includes(OWN) || !!a.own.trim());
+  const isDone = (q, a) => mainDone(q, a) && (a.picks.includes(NOTSURE) || q.multi || !q.follow || a.picks.includes(OWN) || (!!a.f && (a.f !== OWN || !!a.fOwn.trim())));
+  const fText = (a) => (a.f === OWN ? a.fOwn.trim() : a.f === NOTSURE ? "" : a.f);
+  const lines = (q, a) => {
+    if (!mainDone(q, a) || a.picks.includes(NOTSURE)) return [];
+    const f = fText(a);
+    const out = a.picks.filter((p) => p !== OWN).map((p) => {
+      const line = q.options.find((o) => o.label === p)?.line || p;
+      return line.includes("{f}") ? line.replace(/\s*\{f\}\s*/, f ? ` ${f} ` : " ").replace(/\s+/g, " ").trim() : line;
+    });
+    if (a.picks.includes(OWN) && a.own.trim()) out.push(`In your words: “${a.own.trim()}${f ? ` · ${f}` : ""}”`);
+    return out;
+  };
+  const ready = qs.flatMap((q, k) => lines(q, A(k)).map((line) => ({ job: q.job, q: q.q, line })));
+  const bars = h("div", { class: "rs-bars", "aria-hidden": "true" }, qs.map((q, k) => h("span", { class: k === st.i && !st.end ? "on" : isDone(q, A(k)) ? "ok" : "" })));
+
+  if (st.end) {
+    const extra = h("input", { class: "rs-input", placeholder: "Anything else to add? (optional)", value: st.extra });
+    extra.addEventListener("input", () => { st.extra = extra.value; });
+    extra.addEventListener("change", () => renderJob());
+    const add = h("button", { class: "pri-btn", type: "button", disabled: !ready.length && !st.extra.trim() }, `Add ${ready.length || ""} to resume`);
+    add.addEventListener("click", () => {
+      const facts = ready.map((x) => (x.line.startsWith("In your words:") ? `- At ${x.job}: ${x.q} ${x.line.replace("In your words: ", "")}` : `- At ${x.job}: ${x.line}`));
+      if (st.extra.trim()) facts.push(`- ${st.extra.trim()}`);
+      refineWith(add, err, "The candidate confirmed these facts about their own work. Write each in as a strong, honest bullet under that job (rewrite the wording to fit; keep their meaning; add no numbers they didn't give):\n" + facts.join("\n"));
+    });
+    return h("div", { class: "stack" }, bars,
+      h("p", { class: "big", text: "Your stronger lines" }),
+      ready.length ? h("div", { class: "stack" }, ready.map((x) => h("div", { class: "rs-write" }, h("span", { class: "rs-write-k", text: x.job.split(" ·")[0] }), x.line))) : h("p", { class: "small muted", text: "Nothing picked yet. Go back and tap what's true." }),
+      extra,
+      h("div", { class: "row" }, h("button", { class: "link", type: "button", onclick: () => { st.end = false; renderJob(); } }, "← Back"), h("span", { class: "grow" }), add),
+      err);
+  }
+
+  const i = Math.min(st.i, qs.length - 1);
+  const q = qs[i];
+  const a = A(i);
+  const set = (patch) => { st.ans[i] = { ...a, ...patch }; renderJob(); };
+  const hasF = !!q.follow && !q.multi;
+  const mDone = mainDone(q, a);
+  const fOpen = hasF && mDone && !a.picks.includes(NOTSURE) && !a.picks.includes(OWN) && st.open === "f";
+  const pick = (val) => {
+    if (q.multi && val !== NOTSURE) {
+      const cur = a.picks.filter((p) => p !== NOTSURE);
+      return set({ picks: cur.includes(val) ? cur.filter((p) => p !== val) : [...cur, val] });
+    }
+    const same = a.picks[0] === val;
+    st.open = !same && val !== NOTSURE && val !== OWN && hasF ? "f" : "m";
+    set({ picks: same ? [] : [val], f: "", fOwn: "" });
+  };
+  const opt = (label, hint, on, onclick, extraCls = "") =>
+    h("button", { type: "button", role: q.multi && !extraCls.includes("one") ? "checkbox" : "radio", "aria-checked": on ? "true" : "false", class: `rs-opt${on ? " on" : ""}${q.multi && !extraCls.includes("one") ? " sq" : ""} ${extraCls}`, onclick },
+      h("i", { "aria-hidden": "true" }), h("span", null, label, hint ? h("small", { text: hint }) : null));
+  const ownInput = (val, ph, onv) => {
+    const el = h("input", { class: "rs-input", placeholder: ph, value: val, maxlength: "160" });
+    el.addEventListener("input", () => onv(el.value));
+    el.addEventListener("change", () => renderJob());
+    requestAnimationFrame(() => { if (!val) el.focus(); });
+    return el;
+  };
+  const section = (n, stt, title, value, onOpen, ...kids) =>
+    h("div", { class: `rs-sec ${stt}` },
+      h(onOpen ? "button" : "div", { class: "rs-sh", type: onOpen ? "button" : null, onclick: onOpen || null },
+        h("span", { class: "rs-num", text: stt === "done" ? "✓" : String(n) }),
+        h("span", { class: "rs-st" }, title, value ? h("span", { class: "rs-sv", text: value }) : null),
+        onOpen ? h("span", { class: "rs-ch", text: "Change" }) : null),
+      kids.length ? h("div", { class: "rs-sb" }, ...kids) : null);
+  const mainLabel = a.picks.map((p) => (p === OWN ? a.own.trim() : p === NOTSURE ? "Not sure" : p)).filter(Boolean).join(", ");
+
+  const stack = h("div", { class: "rs-stack" });
+  if (fOpen) stack.append(section(1, "done", q.q, mainLabel, () => { st.open = "m"; renderJob(); }));
+  else stack.append(section(1, "open", q.multi ? "Pick all that fit" : "Your answer", "", null,
+    ...q.options.map((o) => opt(o.label, o.hint, a.picks.includes(o.label), () => pick(o.label))),
+    opt("Other", "say it in your own words", a.picks.includes(OWN), () => pick(OWN)),
+    a.picks.includes(OWN) ? ownInput(a.own, "e.g. the payments module", (x) => { st.ans[i] = { ...A(i), own: x }; }) : null,
+    q.multi ? null : opt("Not sure", "", a.picks.includes(NOTSURE), () => pick(NOTSURE), "ns one")));
+  if (hasF) {
+    const fq = q.follow;
+    if (fOpen) stack.append(section(2, "open", fq.q, "", null,
+      ...fq.options.map((o) => opt(o.label, o.hint, a.f === o.label, () => set({ f: a.f === o.label ? "" : o.label }), "one")),
+      opt("Other", "write it yourself", a.f === OWN, () => set({ f: a.f === OWN ? "" : OWN }), "one"),
+      a.f === OWN ? ownInput(a.fOwn, "e.g. around 40", (x) => { st.ans[i] = { ...A(i), fOwn: x }; }) : null,
+      opt("Not sure", "", a.f === NOTSURE, () => set({ f: a.f === NOTSURE ? "" : NOTSURE }), "ns one")));
+    else if (mDone && !a.picks.includes(NOTSURE) && !a.picks.includes(OWN)) stack.append(section(2, a.f ? "done" : "", fq.q, a.f ? fText(a) || "Not sure" : "", () => { st.open = "f"; renderJob(); }));
+    else if (!a.picks.includes(NOTSURE) && !a.picks.includes(OWN)) stack.append(section(2, "lock", fq.q, ""));
+  }
+  const preview = lines(q, a);
+  const done = isDone(q, a);
+  const go = (to) => { if (to >= qs.length) st.end = true; else { st.open = to < st.i ? "f" : "m"; st.i = to; } renderJob(); };
+
+  return h("div", { class: "stack" },
+    bars,
+    h("p", { class: "rs-kind", text: `${q.job} · ${i + 1} of ${qs.length}` }),
+    h("p", { class: "rs-q", text: q.q }),
+    q.why || q.tip ? h("p", { class: "rs-why" }, q.why ? h("b", { text: "Why we ask: " }) : null, q.why || "", q.why && q.tip ? h("br") : null, q.tip ? h("b", { text: "How to pick: " }) : null, q.tip || "") : null,
+    stack,
+    preview.length ? h("div", { class: "rs-write" }, h("span", { class: "rs-write-k", text: "We'll write" }), ...preview.map((l) => h("span", { class: "block", text: l }))) : null,
+    h("div", { class: "row" },
+      i > 0 ? h("button", { class: "link", type: "button", onclick: () => go(i - 1) }, "← Back") : null,
+      h("span", { class: "grow" }),
+      h("button", { class: done ? "pri-btn sm" : "sec-btn sm", type: "button", onclick: () => go(i + 1) }, done ? (i < qs.length - 1 ? "Next →" : "See my lines") : "Skip →")),
+  );
+}
+
+function changesView(r) {
   const kw = r.notes?.keywords_used || [];
-  const nc = r.notes?.not_claimed || [];
-  if (kw.length || nc.length) {
-    wrap.append(
-      acc(
-        "Job keywords",
-        h(
-          "div",
-          { class: "stack" },
-          kw.length ? h("p", { class: "section-title", text: "Now on your resume" }) : null,
-          kw.length ? h("div", { class: "chips" }, kw.map((k) => h("span", { class: "chip", text: k }))) : null,
-          nc.length ? h("p", { class: "section-title", text: "Not claimed (not in your resume)" }) : null,
-          nc.length ? h("div", { class: "chips" }, nc.map((k) => h("span", { class: "chip miss", text: k }))) : null,
-        ),
-        { group: "resume", meta: `${kw.length} added` },
-      ),
-    );
-  }
-  if (r.notes?.changes) wrap.append(acc("What changed", h("p", { class: "small", text: r.notes.changes }), { group: "resume" }));
-  const exp = (r.experience || [])[0];
-  if (exp && (exp.bullets || []).length) {
-    wrap.append(
-      acc(
-        "Top role",
-        h("div", null, h("p", { class: "small muted", text: [exp.title, exp.company].filter(Boolean).join(", ") }), h("ul", { class: "bullets" }, exp.bullets.slice(0, 4).map((b) => h("li", { text: b })))),
-        { group: "resume" },
-      ),
-    );
-  }
-  return wrap;
+  const nc = uniqLabels(r.notes?.not_claimed);
+  return h("section", { class: "card stack" },
+    r.notes?.changes ? h("p", { class: "small", text: r.notes.changes }) : h("p", { class: "small muted", text: "Nothing differs from your master resume yet." }),
+    kw.length ? h("p", { class: "section-title", text: `Job keywords now on your resume · ${kw.length}` }) : null,
+    kw.length ? h("div", { class: "chips" }, kw.map((k) => h("span", { class: "chip", style: "background:var(--success-soft);color:var(--success)", text: k }))) : null,
+    nc.length ? h("p", { class: "section-title", text: "Left out: not on your resume" }) : null,
+    nc.length ? h("div", { class: "chips" }, nc.map((k) => h("span", { class: "chip miss", text: k }))) : null,
+    h("p", { class: "small muted", text: "Every line before → after is on the site." }),
+    link(`${state.baseUrl}/jobs/${state.job.id}?tab=resume&view=changes`, "See every change ↗", "btn sec-btn sm"),
+  );
 }
 
 /* ---- Apply: fill the application form on this page. Profile, saved answers and the resume are free; AI-written
@@ -4209,6 +4936,386 @@ function interviewTab() {
 }
 
 /* ------------------------------------------------------------------ follow the browser */
+/* ------------------------------------------------------------------ bottom tabs: Today · Jobs · Me */
+function renderTabbar() {
+  const bar = $("tabbar");
+  if (!bar) return;
+  const on = !!state.me;
+  bar.classList.toggle("hidden", !on);
+  document.body.classList.toggle("has-tabs", on);
+  for (const b of bar.querySelectorAll("button[data-view]")) {
+    if (b.dataset.view === state.view) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
+  const due = state.today ? state.today.due.length : 0;
+  const dot = $("today-dot");
+  if (dot) {
+    dot.textContent = due > 9 ? "9+" : String(due);
+    dot.classList.toggle("hidden", !due);
+    dot.setAttribute("aria-label", `${due} follow-up${due === 1 ? "" : "s"} due`);
+  }
+}
+
+function setView(v) {
+  // "This tab" again after looking at a job from a list: read the real browser tab.
+  const reread = v === "tab" && (state.view !== "tab" || state.jobFrom) && (state.jobFrom || !state.page);
+  state.view = v;
+  if (v !== "tab") closeExtSheet();
+  renderTabbar();
+  window.scrollTo(0, 0);
+  if (reread) {
+    state.jobFrom = null;
+    detect();
+  } else render();
+}
+
+async function openJobFromList(id, from) {
+  state.view = "tab";
+  state.jobFrom = from;
+  renderTabbar();
+  window.scrollTo(0, 0);
+  renderLoading("Opening job…");
+  try {
+    await loadJob(id);
+    renderJob();
+  } catch (e) {
+    state.jobFrom = null;
+    showErrorModal(userMessage(e));
+    setView(from);
+  }
+}
+
+function followupText(m) {
+  if (!m) return "";
+  if (typeof m === "string") return m;
+  return [m.subject ? `Subject: ${m.subject}` : "", m.body || ""].filter(Boolean).join("\n\n");
+}
+
+function daysAgo(iso) {
+  const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+  return !iso || Number.isNaN(d) ? "" : d <= 0 ? "today" : d === 1 ? "yesterday" : `${d}d ago`;
+}
+
+function scorePill(score) {
+  if (typeof score !== "number") return h("span", { class: "pill", text: "Not scored" });
+  const s = Math.round(score);
+  return h("span", { class: s >= 75 ? "pill pill-good" : s >= 50 ? "pill pill-warn" : "pill", text: String(s) });
+}
+
+/* Follow-ups due (for the Today badge); quiet on failure. */
+async function loadTodayDue() {
+  try {
+    const due = await api("/api/followups");
+    state.today = { at: Date.now(), due: Array.isArray(due) ? due : [] };
+  } catch {
+    /* keep the old figure */
+  }
+  renderTabbar();
+}
+
+async function loadSavedJobs(force) {
+  if (!force && state.jobsAt && Date.now() - state.jobsAt < 60_000) return;
+  const jobs = await api("/api/jobs");
+  state.savedJobs = Array.isArray(jobs) ? jobs : [];
+  state.jobsAt = Date.now();
+}
+
+function viewHead(title, right) {
+  return h("div", { class: "sub-back" }, h("p", { class: "big view-title", text: title }), right || null);
+}
+
+function viewError(e, retry) {
+  return h(
+    "section",
+    { class: "card center" },
+    h("p", { class: "big", text: "Couldn't load this" }),
+    h("p", { class: "muted small", text: userMessage(e) }),
+    h("button", { class: "pri-btn full", type: "button", onclick: retry }, "Try again"),
+  );
+}
+
+async function renderToday(force) {
+  const stale = force || !state.today || Date.now() - state.today.at > 60_000 || !state.jobsAt;
+  if (stale) {
+    mountView(viewHead("Today"), h("section", { class: "card center" }, h("span", { class: "spinner" }), h("p", { class: "muted", text: "Getting today ready…" })));
+    try {
+      const [due] = await Promise.all([api("/api/followups"), loadSavedJobs(force)]);
+      state.today = { at: Date.now(), due: Array.isArray(due) ? due : [] };
+    } catch (e) {
+      if (state.view === "today") mountView(viewHead("Today"), viewError(e, () => renderToday(true)));
+      return;
+    }
+  }
+  if (state.view !== "today") return;
+  renderTabbar();
+  const due = state.today.due;
+
+  const followCard = h("section", { class: "card stack" });
+  followCard.append(h("div", { class: "row between" }, h("p", { class: "big", text: "Follow-ups" }), h("span", { class: due.length ? "pill pill-warn" : "pill pill-good", text: due.length ? `${due.length} due` : "All caught up" })));
+  if (!due.length) {
+    followCard.append(h("p", { class: "small muted", text: "Nothing due. ApplyAlter tells you here when a week passes with no reply." }));
+  } else {
+    const list = h("div", { class: "rows" });
+    for (const f of due) {
+      const j = f.job || {};
+      const sent = h("button", { class: "sec-btn sm", type: "button" }, "I sent it");
+      sent.addEventListener("click", () =>
+        act(sent, "Saving…", async () => {
+          const updated = await api(`/api/jobs/${j.id}/followup`, { method: "POST" });
+          if (state.job && state.job.id === j.id) state.job = { ...state.job, ...updated };
+          state.followup = undefined;
+          state.today.due = state.today.due.filter((d) => d.job.id !== j.id);
+          renderToday();
+          toast("Follow-up recorded");
+        }),
+      );
+      list.append(
+        h(
+          "div",
+          { class: "lrow" },
+          h("button", { class: "lrow-head", type: "button", onclick: () => openJobFromList(j.id, "today") }, h("strong", { text: [j.title, j.company].filter(Boolean).join(" · ") || "Job" }), h("span", { class: "lrow-go", text: "→" })),
+          h("span", { class: "small muted", text: `Applied ${daysAgo(j.applied_at)} · no reply yet` }),
+          h("div", { class: "row", style: "margin-top:5px" }, h("button", { class: "pri-btn sm", type: "button", onclick: () => copy(followupText(f.message), "Follow-up copied") }, "Copy message"), sent),
+        ),
+      );
+    }
+    followCard.append(list);
+  }
+
+  const top = state.savedJobs
+    .filter((j) => j.status === "shortlisted" && typeof j.score === "number")
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5);
+  const topCard = h(
+    "section",
+    { class: "card stack" },
+    h("div", { class: "row between" }, h("p", { class: "big", text: "Best matches to apply" }), top.length ? h("span", { class: "small muted", text: `${top.length} saved` }) : null),
+    top.length
+      ? h(
+          "div",
+          { class: "rows" },
+          top.map((j) =>
+            h(
+              "button",
+              { class: "lrow", type: "button", onclick: () => openJobFromList(j.id, "today") },
+              h("span", { class: "row between" }, h("strong", { text: [j.title, j.company].filter(Boolean).join(" · ") }), scorePill(j.score)),
+              h("span", { class: "small muted", text: [j.location, j.has_tailored_resume ? "Tailored resume ready" : "Next: tailor & apply"].filter(Boolean).join(" · ") }),
+            ),
+          ),
+        )
+      : h("p", { class: "small muted", text: "Save jobs from LinkedIn, Naukri or any careers page and your best matches show up here." }),
+  );
+
+  mountView(
+    viewHead("Today", h("button", { class: "scan-pill", type: "button", title: "Refresh", "aria-label": "Refresh", onclick: () => renderToday(true) }, "↻")),
+    followCard,
+    topCard,
+    top.length ? null : findJobsCard(),
+    h("div", { class: "row between small muted", style: "padding:0 2px" }, h("span", { text: "Want a step-by-step plan?" }), link(`${state.baseUrl}/guide`, "Daily guide ↗", "link small")),
+  );
+}
+
+const JOB_FILTERS = [["all", "All"], ["shortlisted", "Saved"], ["applied", "Applied"], ["interview", "Interview"], ["offer", "Offer"], ["rejected", "Rejected"], ["skipped", "Skipped"]];
+
+async function renderJobs(force) {
+  if (force || !state.jobsAt || Date.now() - state.jobsAt > 60_000) {
+    if (!state.jobsAt || force) mountView(viewHead("Your jobs"), h("section", { class: "card center" }, h("span", { class: "spinner" }), h("p", { class: "muted", text: "Loading your jobs…" })));
+    try {
+      await loadSavedJobs(true);
+    } catch (e) {
+      if (state.view === "jobs") mountView(viewHead("Your jobs"), viewError(e, () => renderJobs(true)));
+      return;
+    }
+  }
+  if (state.view !== "jobs") return;
+  const all = state.savedJobs;
+  const count = (k) => (k === "all" ? all.length : all.filter((j) => j.status === k).length);
+  if (state.jobsFilter !== "all" && !count(state.jobsFilter)) state.jobsFilter = "all";
+  const shown = state.jobsFilter === "all" ? all : all.filter((j) => j.status === state.jobsFilter);
+
+  const hint = (j) =>
+    j.status === "shortlisted" ? (typeof j.score !== "number" ? "Next: check your fit" : j.has_tailored_resume ? "Next: apply with autofill" : "Next: tailor resume") :
+    j.status === "applied" ? `Applied ${daysAgo(j.applied_at)}` :
+    j.status === "interview" ? "Next: prepare for the interview" :
+    STATUS_LABELS[j.status] || "";
+
+  mountView(
+    viewHead("Your jobs", h("span", { class: "pill", text: `${all.length} tracked` })),
+    all.length
+      ? h(
+          "div",
+          { class: "fchips", role: "tablist", "aria-label": "Filter by status" },
+          JOB_FILTERS.filter(([k]) => k === "all" || count(k)).map(([k, label]) =>
+            h("button", { type: "button", role: "tab", class: state.jobsFilter === k ? "on" : null, "aria-selected": state.jobsFilter === k ? "true" : "false", onclick: () => { state.jobsFilter = k; renderJobs(); } }, `${label} (${count(k)})`),
+          ),
+        )
+      : null,
+    all.length
+      ? h(
+          "section",
+          { class: "card", style: "padding:6px 14px" },
+          h(
+            "div",
+            { class: "rows" },
+            shown.slice(0, 60).map((j) =>
+              h(
+                "button",
+                { class: "lrow", type: "button", onclick: () => openJobFromList(j.id, "jobs") },
+                h(
+                  "span",
+                  { class: "row between" },
+                  h("strong", { text: [j.title, j.company].filter(Boolean).join(" · ") || "Job" }),
+                  h("span", { class: ["applied", "interview", "offer"].includes(j.status) ? "pill pill-good" : "pill", text: `${STATUS_LABELS[j.status] || j.status}${typeof j.score === "number" ? ` · ${Math.round(j.score)}` : ""}` }),
+                ),
+                h("span", { class: "small muted", text: [j.location, hint(j)].filter(Boolean).join(" · ") }),
+              ),
+            ),
+          ),
+        )
+      : h("section", { class: "card stack" }, h("p", { class: "big", text: "No saved jobs yet" }), h("p", { class: "small muted", text: "Open any job post and press Save. It shows up here with its status and next step." })),
+    all.length ? null : findJobsCard(),
+    all.length > 60 || all.length ? h("div", { class: "row between small muted", style: "padding:0 2px" }, h("span", { text: shown.length > 60 ? `Showing 60 of ${shown.length}` : "Board view, notes & more" }), link(`${state.baseUrl}/tracker`, "Open full tracker ↗", "link small")) : null,
+  );
+}
+
+function themePicker() {
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  const raw = meta ? meta.getAttribute("content") : "light dark";
+  const cur = raw === "light" || raw === "dark" ? raw : "system";
+  return h(
+    "div",
+    { id: "theme-picker", class: "theme-picker", role: "radiogroup", "aria-label": "Theme" },
+    ["system", "light", "dark"].map((m) =>
+      h(
+        "button",
+        {
+          type: "button",
+          role: "radio",
+          "data-theme": m,
+          "aria-checked": m === cur ? "true" : "false",
+          onclick: async (e) => {
+            applyExtensionTheme(m, e);
+            await chrome.storage.local.set({ applyalterTheme: m });
+          },
+        },
+        m[0].toUpperCase() + m.slice(1),
+      ),
+    ),
+  );
+}
+
+/* Also on the login and offline screens: a wrong address is exactly what keeps a user from signing in. */
+function siteAddressBox() {
+  const input = h("input", { type: "url", placeholder: "https://applyalter.in", value: state.baseUrl, "aria-label": "Site address" });
+  const save = h("button", { class: "sec-btn sm", type: "button" }, "Save");
+  save.addEventListener("click", async () => {
+    const next = (input.value || "").trim().replace(/\/+$/, "");
+    if (!/^https?:\/\/[^/\s]+$/i.test(next)) {
+      input.classList.add("invalid");
+      return;
+    }
+    input.classList.remove("invalid");
+    await chrome.storage.local.set({ applyalterBaseUrl: next });
+    state.baseUrl = next;
+    state.view = "tab";
+    state.today = null;
+    state.jobsAt = 0;
+    start();
+  });
+  return h(
+    "details",
+    { class: "menu-adv" },
+    h("summary", null, "Advanced · Site address"),
+    h("div", { class: "row" }, input, save),
+    h("p", { class: "hint", text: "Only change this if you use ApplyAlter at a different address." }),
+  );
+}
+
+async function logOut() {
+  const ok = await Swal.fire({
+    title: "Log out of ApplyAlter?",
+    text: "You'll be logged out on the ApplyAlter site in this browser too.",
+    showCancelButton: true,
+    confirmButtonText: "Log out",
+    cancelButtonText: "Cancel",
+    reverseButtons: true,
+  }).then((r) => r.isConfirmed);
+  if (!ok) return;
+  try {
+    await fetch(`${state.baseUrl}/api/auth/logout`, { method: "POST", credentials: "include" });
+  } catch {
+    /* offline: the check below shows that */
+  }
+  state.me = null;
+  state.view = "tab";
+  state.job = null;
+  state.jobFrom = null;
+  state.today = null;
+  state.jobsAt = 0;
+  state.savedJobs = [];
+  start();
+}
+
+/* Open a profile on the browser tab: the panel's profile check takes over there. */
+async function openOnTab(url) {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab) await chrome.tabs.update(tab.id, { url });
+    else await chrome.tabs.create({ url });
+  } catch {
+    window.open(url, "_blank", "noopener");
+  }
+  state.view = "tab";
+  renderTabbar();
+}
+
+function renderMe() {
+  const me = state.me || {};
+  const name = me.name || (me.email ? me.email.split("@")[0] : "You");
+  const initials = name.split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || "A";
+  const row = (href, title, sub) =>
+    h("a", { class: "lrow", href: safeUrl(href), target: "_blank", rel: "noopener noreferrer" }, h("span", { class: "row between" }, h("strong", { text: title }), h("span", { class: "lrow-go", text: "↗" })), h("span", { class: "small muted", text: sub }));
+  const tabRow = (url, title, sub) =>
+    h("button", { class: "lrow", type: "button", onclick: () => openOnTab(url) }, h("span", { class: "row between" }, h("strong", { text: title }), h("span", { class: "lrow-go", text: "→" })), h("span", { class: "small muted", text: sub }));
+  const b = state.baseUrl;
+
+  mountView(
+    h(
+      "section",
+      { class: "card card-dark", style: "padding:14px" },
+      h(
+        "div",
+        { class: "row", style: "gap:10px" },
+        h("span", { class: "me-avatar", "aria-hidden": "true", text: initials }),
+        h("div", { class: "min0 grow" }, h("p", { class: "big", style: "color:#ffffff", text: name }), h("p", { class: "small", style: "color:var(--on-deep-muted)", text: me.email || "" })),
+        typeof me.coins === "number" ? h("a", { class: "why-pill", href: `${b}/account#coins`, target: "_blank", rel: "noopener noreferrer", title: "Sparks pay for AI work" }, `✦ ${me.coins.toLocaleString("en-IN")}`) : null,
+      ),
+    ),
+    h(
+      "section",
+      { class: "card", style: "padding:6px 14px" },
+      h(
+        "div",
+        { class: "rows" },
+        row(`${b}/settings/profile`, "Master resume & profile", "The source of truth for every tailored resume"),
+        row(`${b}/settings/apply`, "Autofill answers", "Phone, notice period, expected CTC, links"),
+        row(`${b}/settings/search`, "What you're looking for", "Roles, cities & salary used for Match %"),
+        tabRow("https://www.linkedin.com/in/me/", "Check my LinkedIn profile", "Free audit of headline, About & keywords"),
+        tabRow("https://www.naukri.com/mnjuser/profile", "Check my Naukri profile", "Keep it fresh so recruiters find you"),
+        row(`${b}/dashboard`, "Open ApplyAlter", "Dashboard, tracker & interview practice"),
+      ),
+    ),
+    h(
+      "section",
+      { class: "card stack" },
+      h("p", { class: "big", text: "Settings" }),
+      h("div", { class: "row between small" }, h("span", { style: "font-weight:600", text: "Theme" }), themePicker()),
+      siteAddressBox(),
+    ),
+    h("div", { class: "row", style: "gap:8px" }, h("button", { class: "sec-btn grow", type: "button", onclick: () => openExtSheet("Report a problem", (box) => box.append(reportButton("Reported from the extension's Me tab"))) }, "Report a problem"), h("button", { class: "sec-btn grow danger-text", type: "button", onclick: logOut }, "Log out")),
+  );
+}
+
 let changeTimer;
 function onPageChange() {
   clearTimeout(changeTimer);
@@ -4303,22 +5410,14 @@ function applyExtensionTheme(theme, origin) {
 
 async function init() {
   // applyalterBaseUrl is the current key; jobpilotBaseUrl is read once as a fallback so older installs keep their address.
-  const saved = await chrome.storage.local.get(["applyalterBaseUrl", "jobpilotBaseUrl", "applyalterTheme"]);
+  const saved = await chrome.storage.local.get(["applyalterBaseUrl", "jobpilotBaseUrl", "applyalterTheme", "applyalterPalette"]);
+  if (saved.applyalterPalette) applyPalette(saved.applyalterPalette, false);
   const stored = saved.applyalterBaseUrl || saved.jobpilotBaseUrl;
   state.baseUrl = (stored || DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
-  $("base-url").value = state.baseUrl;
-  applyExtensionTheme(saved.applyalterTheme || "system");
+  applyExtensionTheme(saved.applyalterTheme || "light");
   const persistTheme = async (next) => {
-    if (next === "system") await chrome.storage.local.remove("applyalterTheme");
-    else await chrome.storage.local.set({ applyalterTheme: next });
+    await chrome.storage.local.set({ applyalterTheme: next });
   };
-  for (const btn of document.querySelectorAll("#theme-picker button[data-theme]")) {
-    btn.addEventListener("click", async (e) => {
-      const next = btn.getAttribute("data-theme") || "system";
-      applyExtensionTheme(next, e);
-      await persistTheme(next);
-    });
-  }
   const toggleThemeBtn = $("toggle-theme");
   if (toggleThemeBtn) {
     toggleThemeBtn.addEventListener("click", async (e) => {
@@ -4338,22 +5437,10 @@ async function init() {
     state.windowId = null;
   }
 
-  $("toggle-settings").addEventListener("click", () => {
-    $("settings-box").classList.toggle("hidden");
-    if (!$("settings-box").classList.contains("hidden")) $("base-url").focus();
-  });
-  $("save-url").addEventListener("click", async () => {
-    const next = ($("base-url").value || "").trim().replace(/\/+$/, "");
-    if (!/^https?:\/\/[^/\s]+$/i.test(next)) {
-      $("base-url").classList.add("invalid");
-      return;
-    }
-    $("base-url").classList.remove("invalid");
-    await chrome.storage.local.set({ applyalterBaseUrl: next });
-    state.baseUrl = next;
-    $("settings-box").classList.add("hidden");
-    start();
-  });
+  $("sheet-close")?.addEventListener("click", closeExtSheet);
+  $("sheet-overlay")?.addEventListener("click", (e) => { if (e.target === $("sheet-overlay")) closeExtSheet(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeExtSheet(); });
+  for (const b of document.querySelectorAll("#tabbar button[data-view]")) b.addEventListener("click", () => setView(b.dataset.view));
 
   chrome.tabs.onActivated.addListener((info) => {
     if (state.windowId === null || info.windowId === state.windowId) onPageChange();

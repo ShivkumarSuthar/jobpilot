@@ -81,7 +81,7 @@ export function AuthForm({
         {/* Brand panel: a rounded green card. Desktop: left, full height. Tablet/phone: on top, without the example card */}
         <div className="m-2.5 flex flex-col justify-between gap-[18px] rounded-[24px] bg-[var(--deep)] p-6 text-white sm:m-3.5 sm:gap-5 sm:rounded-[30px] sm:p-9 lg:gap-8 lg:p-11">
           <Link href="/" className="focus-ring inline-flex w-fit items-center rounded-md transition hover:opacity-90">
-            <BrandLockup variant="dark" iconSize={30} textClassName="text-[18px]" gapClassName="gap-2.5" />
+            <BrandLockup variant="dark" iconSize={30} textClassName="text-[18px]" />
           </Link>
           <div>
             <h1 className="max-w-[520px] text-[28px] leading-[1.06] font-semibold tracking-[-0.04em] sm:text-[40px] sm:leading-[1.04] lg:text-[46px] xl:text-[52px]">

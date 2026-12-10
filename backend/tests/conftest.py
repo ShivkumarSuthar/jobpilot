@@ -24,15 +24,17 @@ for _var in list(os.environ):
     if _var.startswith("PLATFORM_"):
         del os.environ[_var]
 
-# ...nor from backend/.env, which agent.api loads on import. load_dotenv never overrides a variable that
+# ...nor from backend/.env*, which agent.__init__ loads on import. load_dotenv never overrides a variable that
 # already exists, so pin every key-like name found there to "" (the app treats "" as "not set").
-_env_file = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
-if os.path.exists(_env_file):
-    with open(_env_file, encoding="utf-8") as _f:
-        for _line in _f:
-            _name = _line.split("=", 1)[0].strip().removeprefix("export ").strip()
-            if _name.startswith(("PLATFORM_", "SMTP_", "RESEND_", "BREVO_")) or _name in ("APP_URL", "SUPPORT_REPLY_TO"):
-                os.environ[_name] = ""
+_backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for _env_name in (".env", ".env.development", ".env.production"):
+    _env_file = os.path.join(_backend_dir, _env_name)
+    if os.path.exists(_env_file):
+        with open(_env_file, encoding="utf-8") as _f:
+            for _line in _f:
+                _name = _line.split("=", 1)[0].strip().removeprefix("export ").strip()
+                if _name.startswith(("PLATFORM_", "SMTP_", "RESEND_", "BREVO_")) or _name in ("APP_URL", "SUPPORT_REPLY_TO"):
+                    os.environ[_name] = ""
 
 
 import pytest  # noqa: E402

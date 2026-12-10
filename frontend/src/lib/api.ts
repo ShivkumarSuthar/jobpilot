@@ -80,6 +80,8 @@ import type {
   TailorAudit,
   TailorConfirmations,
   TailorCoverage,
+  ResumeIssue,
+  StrongerQuestion,
   SeoAuditRunResult,
   SeoDashboardData,
   SeoGlobalConfig,
@@ -539,6 +541,7 @@ export const api = {
       cost_usd: number;
       cost_summary: string;
     }>(`/jobs/${id}/resume`, body ? json("POST", body) : { method: "POST" }),
+  resumeQuestions: (id: number) => request<{ questions: StrongerQuestion[] }>(`/jobs/${id}/resume/questions`, { method: "POST" }),
   refineJobResume: (id: number, body: { updates: TailorConfirmations; save_to_master?: boolean }) =>
     request<{
       tailored_resume: TailoredResume;
@@ -557,7 +560,7 @@ export const api = {
       json("POST", { from_job_id: fromJobId, adapt }),
     ),
   saveJobResume: (id: number, resume: TailoredResume) =>
-    request<{ tailored_resume: TailoredResume }>(`/jobs/${id}/resume`, json("PUT", resume)),
+    request<{ tailored_resume: TailoredResume; coverage?: TailorCoverage | null; issues?: ResumeIssue[] }>(`/jobs/${id}/resume`, json("PUT", resume)),
   createCoverLetter: (id: number) =>
     request<{ cover_letter: string; cost_summary: string }>(`/jobs/${id}/cover-letter`, { method: "POST" }),
   saveCoverLetter: (id: number, text: string) =>

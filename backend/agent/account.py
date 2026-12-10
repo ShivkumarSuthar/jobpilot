@@ -11,7 +11,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from . import db, mailer, platform_settings, security
+from . import APP_ENV, db, mailer, platform_settings, security
 from .config import ConfigError, blank_template_search, default_config, fill_defaults, validate_config
 from .paths import BASE_DIR
 from .resume import ResumeError, extract_text
@@ -54,6 +54,11 @@ class UserContext:
         return False
 
 
+def _skip_local_verification() -> bool:
+    """Skip email confirmation gates during local development (keep production and tests strict)."""
+    return APP_ENV != "production" and not mailer.is_public_deployment() and not db.TEST_SCOPE
+
+
 def signup(conn, email: str, name: str, password: str) -> int:
     email = email.strip().lower()
     if not EMAIL_RE.match(email):
@@ -71,11 +76,12 @@ def signup(conn, email: str, name: str, password: str) -> int:
     make_admin = email in admin_emails()
     if not make_admin and not platform_settings.settings(conn)["signup_open"]:
         raise AccountError("New signups are closed. Ask the admin for access.")
+    verified_by_default = make_admin or _skip_local_verification()
     uid = db.create_user(conn, email, name, security.hash_password(password), default_config(name.strip()),
-                         role="admin" if make_admin else "user", email_verified=make_admin)
+                         role="admin" if make_admin else "user", email_verified=verified_by_default)
     if first_user:
         _import_legacy_single_user_data(conn, uid)
-    if not make_admin:
+    if not verified_by_default:
         send_verification(conn, uid)
     return uid
 
@@ -90,7 +96,7 @@ def gate(conn, user) -> str | None:
     there is no plan to choose).
     Admins are never stopped. Email is only required when it can actually be sent (the account channel, Resend,
     is set up)."""
-    if user["role"] == "admin":
+    if user["role"] == "admin" or _skip_local_verification():
         return None
     plat = platform_settings.settings(conn)
     if plat["require_email_verification"] and not user["email_verified"] and mailer.auth_configured():
@@ -118,7 +124,7 @@ def login(conn, email: str, password: str) -> int:
     # An address added to ADMIN_EMAILS after signup becomes admin at its next login, once the email is verified
     # (so nobody can claim it by signing up with the owner's address first). Without email set up (a local
     # install), verifying is impossible and the server owner's setting is trusted.
-    verified = user["email_verified"] or not mailer.auth_configured()
+    verified = user["email_verified"] or not mailer.auth_configured() or _skip_local_verification()
     if user["role"] != "admin" and verified and user["email"] in admin_emails():
         conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (user["id"],))
         conn.commit()
@@ -227,6 +233,7 @@ def context(conn, user_id: int) -> UserContext:
         # Locally without auth email (Resend) nobody could ever verify, so it's skipped there. On a public site it stays on
         # even without it: unverified accounts then simply don't get the platform's AI.
         verification_required=bool(plat["require_email_verification"])
+        and not _skip_local_verification()
         and (mailer.auth_configured() or mailer.is_public_deployment()),
         platform_spent_today=db.platform_cost_since(conn, db.today()),
         act_as_user=bool(u["act_as_user"]) if u else False,

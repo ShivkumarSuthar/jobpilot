@@ -375,7 +375,7 @@ export function Sidebar() {
           className="focus-ring flex shrink-0 items-center gap-2.5 rounded-lg transition hover:opacity-90"
           aria-label="ApplyAlter home"
         >
-          <BrandLockup variant="dark" iconSize={26} textClassName="text-[18px]" gapClassName="gap-[9px]" />
+          <BrandLockup variant="dark" iconSize={26} textClassName="text-[18px]" />
           {adminMode && (
             <span className="rounded-[7px] bg-[var(--green)] px-2 py-[3px] text-[12px] font-bold tracking-[0.04em] text-white">
               Admin
@@ -527,7 +527,7 @@ export function MobileNav() {
       {/* Phone top deep green bar (< 640px) matching 17_Dashboard_Phone_390 */}
       <header className="flex items-center gap-2.5 bg-[var(--deep)] px-4 pt-3.5 pb-4 text-white sm:hidden">
         <Link href={adminMode ? "/admin" : "/dashboard"} className="focus-ring flex flex-1 items-center rounded-md">
-          <BrandLockup variant="dark" iconSize={24} textClassName="text-[17px]" gapClassName="gap-2" />
+          <BrandLockup variant="dark" iconSize={24} textClassName="text-[17px]" />
         </Link>
         <Link
           href={adminMode ? "/admin/ops" : "/tracker"}

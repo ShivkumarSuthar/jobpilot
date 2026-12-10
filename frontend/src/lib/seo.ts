@@ -16,6 +16,7 @@ const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
 export interface PublicBootstrap {
   global: {
     brand_name: string;
+    brand_palette?: string; // Admin -> Brand theme (riso | slate | forest), "" = .env default
     resolved_base_url: string;
     default_title: string;
     default_description: string;

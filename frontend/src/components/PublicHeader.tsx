@@ -266,7 +266,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
           className="focus-ring flex shrink-0 items-center rounded-lg transition hover:opacity-85"
           aria-label={`${brandName} home`}
         >
-          <BrandLockup brandName={brandName} variant="light" iconSize={34} textClassName="text-[20px] tracking-[-0.02em]" gapClassName="gap-2.5" />
+          <BrandLockup brandName={brandName} variant="light" iconSize={34} textClassName="text-[20px] tracking-[-0.02em]" />
         </Link>
 
         <nav ref={navRef} aria-label="Main navigation" className="hidden flex-1 items-center gap-[18px] lg:flex">
@@ -420,7 +420,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
             }`}
           >
             <div className="flex min-h-[60px] shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] px-4 pt-[env(safe-area-inset-top)] sm:min-h-[72px] sm:px-5">
-              <BrandLockup brandName={brandName} variant="light" iconSize={30} textClassName="text-[18px] tracking-[-0.02em]" gapClassName="gap-2" />
+              <BrandLockup brandName={brandName} variant="light" iconSize={30} textClassName="text-[18px] tracking-[-0.02em]" />
               <button
                 type="button"
                 onClick={() => setMenuOpen(false)}

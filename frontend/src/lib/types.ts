@@ -55,6 +55,8 @@ export interface Job {
   tailored_resume?: TailoredResume | null;
   master_resume?: TailoredResume | null;
   tailor_audit?: TailorAuditState | null;
+  /** The match card for the tailored resume: skills re-counted on every read, score from the last tailor/refine */
+  tailored_match?: { matching: string[]; missing: string[]; score: number | null; reason: string } | null;
   cover_letter?: string | null;
   hr_email?: HrEmail | null;
   interview_prep?: InterviewPrepPack | null;
@@ -152,6 +154,8 @@ export interface TailoredResume {
   notes: {
     keywords_used: string[];
     not_claimed: string[];
+    /** JD duties the resume has no proof of (older tailors don't have it) */
+    not_shown?: string[];
     changes: string;
     fit_warning?: string;
     shortlist_tip?: string;
@@ -189,6 +193,30 @@ export interface TailorCoverage {
   matched: string[];
   missing: string[];
   total_keywords: number;
+  /** Job keywords counted only with proof: used in a job/project line = 1, only in Skills/Summary = 0.5 */
+  proven_pct?: number | null;
+}
+
+/** A broken resume rule (backend resume_rules.py). fix "ai": the writer can repair it; "user": only they know. */
+/** "Make it stronger": one tap-to-answer question built from the tailored resume. */
+export interface StrongerOption { label: string; hint: string; line: string }
+export interface StrongerQuestion {
+  job: string;
+  q: string;
+  why: string;
+  tip: string;
+  multi: boolean;
+  options: StrongerOption[];
+  follow: { q: string; options: { label: string; hint: string }[] } | null;
+}
+
+export interface ResumeIssue {
+  id: string;
+  severity: "high" | "medium" | "low";
+  fix: "ai" | "user";
+  title: string;
+  detail: string;
+  items?: string[];
 }
 
 export interface TailorAuditState {
@@ -196,6 +224,7 @@ export interface TailorAuditState {
   consumed: boolean;
   audit: TailorAudit | null;
   coverage?: TailorCoverage | null;
+  issues?: ResumeIssue[];
   refinements_left?: number;
 }
 
@@ -535,6 +564,7 @@ export interface EmailStatus {
 }
 
 export interface PlatformSettings {
+  brand_palette: "" | "riso" | "slate" | "forest";
   signup_open: boolean;
   smtp_host: string;
   smtp_port: number;
