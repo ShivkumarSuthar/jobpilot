@@ -63,10 +63,10 @@ export function StrongerSteps({
     setLoading(true);
     try {
       const r = await api.resumeQuestions(jobId);
-      if (!r.questions.length) toast.error("Your resume already answers what we'd ask. Nothing to add.");
+      if (!r.questions.length) toast("Your resume already answers what we'd ask. Nothing to add.", "info");
       setQs(r.questions);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't load the questions. Try again.");
+      toast(e instanceof Error ? e.message : "Couldn't load the questions. Try again.", "error");
     } finally {
       setLoading(false);
     }
