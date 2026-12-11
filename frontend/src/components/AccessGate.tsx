@@ -1,5 +1,6 @@
 "use client";
 
+import { Url } from "@/components/Url";
 import { MailCheck } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -130,7 +131,7 @@ function VerifyStep({ user, onDone }: { user: User; onDone: () => Promise<void> 
         <MailCheck className="mx-auto h-10 w-10" />
         <h1 className="mt-4 text-xl font-semibold">Confirm your email</h1>
         <p className="mt-2 text-sm text-muted">
-          We sent a link to <b className="text-foreground">{user.email}</b>. Open it to start using ApplyAlter. Can&apos;t
+          We sent a link to <b className="text-foreground"><Url text={user.email} /></b>. Open it to start using ApplyAlter. Can&apos;t
           find it? Check your spam folder.
         </p>
         <div className="mt-6 flex flex-col gap-2">

@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, CheckCircle2, FileCheck2, FilePenLine, Mail, Puzzle, Search, Target } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, FileCheck2, FilePenLine, Mail, PhoneOff, Puzzle, Search, Target } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BlogCard } from "@/components/BlogCard";
@@ -8,7 +8,8 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
 import { buildRouteMetadata, fetchPublicBlogPage } from "@/lib/seo";
 
-export const dynamic = "force-dynamic";
+// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
+export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/guides", {
@@ -19,6 +20,12 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 const PLAYBOOKS = [
+  {
+    href: "/why-no-interview-calls",
+    icon: <PhoneOff className="h-5 w-5" aria-hidden />,
+    title: "Applying but not getting interview calls",
+    body: "The 8 common reasons applications get no reply, how to tell which one is yours, and the fix for each.",
+  },
   {
     href: "/ai-resume-job-matching",
     icon: <Target className="h-5 w-5" aria-hidden />,

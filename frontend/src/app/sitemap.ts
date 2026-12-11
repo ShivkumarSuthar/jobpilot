@@ -2,7 +2,8 @@ import type { MetadataRoute } from "next";
 import { fetchJobMarketSitemap, fetchPublicBootstrap } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site";
 
-export const dynamic = "force-dynamic";
+// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
+export const revalidate = 60;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [boot, market] = await Promise.all([fetchPublicBootstrap(), fetchJobMarketSitemap()]);
@@ -22,6 +23,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const pages: { path: string; priority: number; freq: "daily" | "weekly" | "monthly" | "yearly" }[] = [
     { path: "/", priority: 1, freq: "weekly" },
     { path: "/features", priority: 0.9, freq: "monthly" },
+    { path: "/how-it-works", priority: 0.9, freq: "monthly" },
+    { path: "/why-no-interview-calls", priority: 0.9, freq: "monthly" },
     { path: "/ai-resume-job-matching", priority: 0.9, freq: "monthly" },
     { path: "/ai-resume-tailoring", priority: 0.9, freq: "monthly" },
     { path: "/recruiter-outreach", priority: 0.9, freq: "monthly" },
@@ -39,7 +42,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: "/linkedin-profile-checker", priority: 0.9, freq: "monthly" },
     { path: "/about", priority: 0.7, freq: "monthly" },
     { path: "/careers", priority: 0.7, freq: "weekly" },
-    { path: "/signup", priority: 0.8, freq: "monthly" },
     { path: "/contact", priority: 0.4, freq: "yearly" },
     { path: "/privacy", priority: 0.3, freq: "yearly" },
     { path: "/terms", priority: 0.3, freq: "yearly" },

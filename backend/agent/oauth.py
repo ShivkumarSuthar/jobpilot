@@ -137,8 +137,11 @@ def read_state(state: str, cookie_nonce: str | None, pid: str) -> str:
 
 
 def safe_next(path: str | None) -> str:
-    """Only same-site paths (no open redirects)."""
-    return path if isinstance(path, str) and path.startswith("/") and not path.startswith("//") else "/dashboard"
+    """Only same-site paths (no open redirects). Browsers read "/\\evil.com" like "//evil.com", and drop tabs or
+    newlines inside a URL, so backslashes and control characters are refused too."""
+    ok = (isinstance(path, str) and path.startswith("/") and not path.startswith("//")
+          and "\\" not in path and not any(ord(c) < 0x20 or ord(c) == 0x7f for c in path))
+    return path if ok else "/dashboard"
 
 
 def authorize_url(conn, pid: str, app_url: str, state: str) -> str:

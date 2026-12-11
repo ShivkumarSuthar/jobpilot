@@ -1,11 +1,12 @@
-# ApplyAlter: AI Job Search Agent
+# ApplyAlter: get more interview calls from job applications
 
-A multi-user web app (plus a Chrome extension) with an AI agent that finds jobs, filters and ranks them against
-each user's resume, writes tailored resumes, cover letters and recruiter messages on request, helps users reach
-recruiters and alumni, prepares them for interviews, and tracks every application.
+A multi-user web app (plus a Chrome extension) for job seekers in India who apply a lot but get few interview calls.
+It finds fresh jobs every morning and keeps the ones that match each user's resume, writes tailored resumes, cover
+letters and recruiter messages on request, helps users reach recruiters and alumni, and tracks every application.
+Free public checkers (ATS, keyword, fake job, LinkedIn/Naukri profile, resume score) bring visitors in.
 
 It runs like a small SaaS for India: the **admin** supplies all API keys (the admin pays the AI bill), and users
-pay for AI actions with **coins**, bought once through Razorpay (UPI, cards, netbanking). Nothing renews on its own.
+pay for AI actions with **Sparks** (called *coins* in the code, API and database), bought once through Razorpay (UPI, cards, netbanking). Nothing renews on its own.
 Users cannot add their own keys. The agent **never applies on anyone's behalf**: the extension can fill an
 application form, attach the resume and answer questions, but the user checks it and presses Submit.
 
@@ -36,7 +37,7 @@ only when the user clicks its button.
 | **Jobs** | Search runs (manual and a daily automatic one), filters, quick-view drawer, "New today", "Is it still open?" check, scam / ghost-job warnings (`trust.py`), add any job from a link (`jobpage.py`), import job-alert emails from Naukri, LinkedIn, Indeed (`alerts.py`) |
 | **Per job** | AI match score; **Create Job Resume** (whole resume rewritten for the job, edit in place, PDF); **Cover Letter**; **Write Mail** to the recruiter; one-click "resume + mail" bundle |
 | **Reach people** | Recruiters and hiring managers at the company (Google results via Serper, LinkedIn is never scraped), alumni and ex-colleagues for a referral, AI LinkedIn connection notes (300 characters) |
-| **Interview** | Prep pack (likely questions with STAR outlines, weak spots) and an interactive mock interview with feedback per answer and a final report |
+| **Interview** | Prep pack (likely questions with STAR outlines, weak spots) and an interactive mock interview with feedback per answer and a final report. **Off by default** (`interview_prep_enabled` in Admin): users see "Coming soon" |
 | **Resume** | Free resume checks, AI deep review with one-click fixes, a market score against real recent job posts (`/score`, and a public `/resume-score` page) |
 | **Get found** | "Open to work" posts for LinkedIn, X, WhatsApp groups or a recruiter DM, written for the place, audience and reason the user picks (`/share`) |
 | **Tracker** | Statuses Shortlisted, Applied, Interview, Offer; notes; follow-up reminders; a results funnel that also compares what was sent through the extension (resume version, cover letter, application system, AI answers) by reply rate |
@@ -123,9 +124,10 @@ The extension lives in `frontend/extension` (Manifest V3 side panel, version in 
   to `dist/`.
 - The panel uses the site's login cookie: log in on the site once.
 
-## Coins and payments
+## Sparks (coins) and payments
 
-All rules live in `backend/agent/coins.py`. Payments are in `backend/agent/billing.py`. The admin can change
+Users see **Sparks**; the code, API, database and event names still say *coins* (`coins.UNIT` / `lib/sparks.ts`
+hold the display name). All rules live in `backend/agent/coins.py`. Payments are in `backend/agent/billing.py`. The admin can change
 rates, packs and expiry under **Admin → Coins & Payments** without a deploy.
 
 | AI action | Coins (default) |
@@ -141,11 +143,15 @@ rates, packs and expiry under **Admin → Coins & Payments** without a deploy.
 | Popular | ₹199 | 1,000 |
 | Pro | ₹499 | 2,700 |
 
-- **Welcome coins:** 100, given once the email is confirmed, valid 30 days. Bought coins are valid 365 days.
-  Admin-given coins last the number of days the admin picks. Spending uses the coins that expire first.
+- **Welcome Sparks:** 100, given once the email is confirmed. By default welcome and bought Sparks never expire
+  (`signup_days` / `purchase_days` = 0; the admin can set days). Admin-given ones last the days the admin picks.
+  Spending uses the ones that expire first.
+- **Daily Sparks:** +5 to collect each weekday (Mon–Fri, India time; nothing on weekends), valid 7 days, plus a +10
+  bonus for 5 weekdays in a row. A weekend doesn't break the streak. On by default (Admin → Coins & Payments).
 - **Not enough coins:** the API answers `402`, and the web app opens the coin-pack popup.
 - **Failed AI call:** the coins come back automatically.
-- **Refunds:** within 24 hours of buying, if less than 10% of that pack was used (shown on `/refund-policy`).
+- **Refunds:** packs are **not refundable**, except a failed or double charge (shown on `/refund-policy` and at
+  checkout). `coins.REFUND_HOURS` / `REFUND_MAX_USE` are the old rule, no longer shown.
 - **Reporting a real problem** ("Report this problem" on an error) can earn 10 bonus coins, at most once a day.
 - **Payment flow:** the server creates a Razorpay order (the price comes from the server, never from the browser).
   After Checkout, the signature is verified. The `order.paid` / `payment.captured` webhook adds the coins too, so

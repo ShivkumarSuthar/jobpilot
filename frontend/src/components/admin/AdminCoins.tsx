@@ -1,5 +1,6 @@
 "use client";
 
+import { Url } from "@/components/Url";
 import { Calculator, Check, Download, Megaphone, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { swalConfirm, useToast } from "@/components/Toast";
@@ -700,7 +701,7 @@ export function AuditCard() {
                       {a.action.replaceAll("_", " ")}
                     </td>
                     <td data-label="Details" className="px-3 py-3.5 break-words">
-                      {a.target_email && <b className="font-semibold">{a.target_email}</b>}
+                      {a.target_email && <b className="font-semibold"><Url text={a.target_email} /></b>}
                       {a.target_email && a.detail ? " · " : ""}
                       {a.detail}
                       {!a.target_email && !a.detail && <span className="text-[var(--grey)]">—</span>}
@@ -708,7 +709,7 @@ export function AuditCard() {
                     <td data-label="When" className="px-3 py-3.5 whitespace-nowrap text-[13px] text-[var(--grey)]" title={new Date(a.created_at).toLocaleString()}>
                       {ago(a.created_at)}
                     </td>
-                    <td data-label="Who" className="px-3 py-3.5 text-[13px] break-all text-[var(--grey)]">{a.admin_email}</td>
+                    <td data-label="Who" className="px-3 py-3.5 text-[13px] text-[var(--grey)]"><Url text={a.admin_email} /></td>
                   </tr>
                 ))}
               </tbody>

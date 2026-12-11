@@ -1,5 +1,6 @@
 "use client";
 
+import { Url } from "@/components/Url";
 import { Coins, Download, RefreshCw, Search, Table2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MonthPicker } from "@/components/DatePicker";
@@ -577,7 +578,7 @@ export function PaymentsCard() {
           {data.payments.map((p) => (
             <li key={p.order_id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
               <span>
-                <span className="font-medium">{p.email}</span>{" "}
+                <Url className="font-medium" text={p.email} />{" "}
                 <span className="text-xs text-muted">· {p.coins ? `${p.coins} sparks` : p.item ?? "sparks"}</span>
               </span>
               <span className="flex flex-wrap items-center gap-2 text-xs text-muted tabular-nums">

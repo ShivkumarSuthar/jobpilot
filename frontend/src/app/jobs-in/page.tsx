@@ -7,10 +7,11 @@ import { buildBreadcrumbJsonLd, fetchJobMarketIndex, fetchPublicBootstrap } from
 import { SITE, SITE_URL } from "@/lib/site";
 
 /* /jobs-in: every city (and remote) with its busiest roles. Entry point to the job-market pages. */
-export const dynamic = "force-dynamic";
+// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
+export const revalidate = 60;
 
 const TITLE = "Jobs in India by city and role";
-const DESCRIPTION = `How many recent openings each role has in Bangalore, Hyderabad, Pune, Chennai, Mumbai, Delhi NCR and more, which skills employers ask for and who is hiring. Updated daily from ${SITE.name}'s job data.`;
+const DESCRIPTION = "Recent openings per role in Bangalore, Hyderabad, Pune, Chennai, Mumbai, Delhi NCR and remote: the skills employers ask for and who is hiring. Updated daily.";
 
 export async function generateMetadata(): Promise<Metadata> {
   const [idx, boot] = await Promise.all([fetchJobMarketIndex(), fetchPublicBootstrap()]);
@@ -21,7 +22,13 @@ export async function generateMetadata(): Promise<Metadata> {
     description: DESCRIPTION,
     alternates: { canonical: `${base}/jobs-in` },
     robots: { index: any && (boot ? boot.global.default_index : true), follow: true },
-    openGraph: { type: "website", title: TITLE, description: DESCRIPTION, url: `${base}/jobs-in` },
+    openGraph: {
+      type: "website",
+      title: TITLE,
+      description: DESCRIPTION,
+      url: `${base}/jobs-in`,
+      images: [{ url: `${base}/opengraph-image`, width: 1200, height: 630 }],
+    },
   };
 }
 

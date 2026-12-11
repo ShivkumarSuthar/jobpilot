@@ -25,8 +25,12 @@ import {
   type WorkMode,
 } from "@/lib/portals";
 import { Select } from "@/components/Select";
+import { useUrlParam } from "@/lib/useUrlParam";
 
 type PortalView = PortalTier | "auto";
+const PORTAL_VIEWS: readonly PortalView[] = ["precision", "basic", "onsite", "auto"];
+const SEARCH_MODES: readonly SearchMode[] = ["all", "focused"];
+const WORK_MODES: readonly WorkMode[] = ["any", "remote", "hybrid"];
 
 const VIEW_TABS: { id: PortalView; label: string; hint: string }[] = [
   {
@@ -81,8 +85,8 @@ export default function PortalsPage() {
   const [kw, setKw] = useState("");
   const [city, setCity] = useState("");
   const [freshnessDays, setFreshnessDays] = useState<FreshnessDays>(7);
-  const [workMode, setWorkMode] = useState<WorkMode>("any");
-  const [mode, setMode] = useState<SearchMode>("all");
+  const [workMode, setWorkMode] = useUrlParam<WorkMode>("work", "any", WORK_MODES);
+  const [mode, setMode] = useUrlParam<SearchMode>("mode", "all", SEARCH_MODES);
   const [excludeNoise, setExcludeNoise] = useState(false);
   const [useExperienceFilter, setUseExperienceFilter] = useState(false);
 
@@ -90,7 +94,7 @@ export default function PortalsPage() {
   const [activeVariants, setActiveVariants] = useState<Set<string>>(new Set());
   const [customVariant, setCustomVariant] = useState("");
 
-  const [view, setView] = useState<PortalView>("precision");
+  const [view, setView] = useUrlParam<PortalView>("view", "precision", PORTAL_VIEWS);
   const [nameQuery, setNameQuery] = useState("");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [expandedQueries, setExpandedQueries] = useState<Set<string>>(new Set());
@@ -144,7 +148,8 @@ export default function PortalsPage() {
         if (age <= 1) setFreshnessDays(1);
         else if (age <= 7) setFreshnessDays(7);
         else setFreshnessDays(30);
-        if (cfg.search.remote_ok && cList.length === 0) setWorkMode("remote");
+        // a work mode in the link (?work=hybrid) wins over the profile default
+        if (cfg.search.remote_ok && cList.length === 0 && !new URLSearchParams(window.location.search).has("work")) setWorkMode("remote");
 
         setBaseRole(firstKw);
         api
@@ -200,7 +205,7 @@ export default function PortalsPage() {
           .catch(() => {});
       })
       .catch(() => {});
-  }, []);
+  },[setWorkMode]);
 
   // The title chips: the role, the AI titles for the profile, the built-in variants and stack titles, titles
   // learned from the user's best jobs, and the user's own. Switched-off ones stay as chips to switch back on.
@@ -603,7 +608,7 @@ export default function PortalsPage() {
                 value={customVariant}
                 onChange={(e) => setCustomVariant(e.target.value)}
                 placeholder="+ Add variant"
-                className="focus-ring h-7 w-32 rounded-full border border-dashed border-border bg-background px-2.5 text-xs placeholder:text-muted/70"
+                className="focus-ring h-7 w-32 rounded-full border border-dashed border-border bg-background px-2.5 text-xs placeholder:text-muted"
               />
             </form>
           </div>
@@ -668,7 +673,7 @@ export default function PortalsPage() {
               value={nameQuery}
               onChange={(e) => setNameQuery(e.target.value)}
               placeholder="Find a portal"
-              className="focus-ring h-9 w-full rounded-xl border border-border bg-surface pr-3 pl-9 text-sm placeholder:text-muted/70"
+              className="focus-ring h-9 w-full rounded-xl border border-border bg-surface pr-3 pl-9 text-sm placeholder:text-muted"
             />
           </div>
 

@@ -7,7 +7,8 @@ import { useEffect, useId, useState, type ReactNode } from "react";
  * One section of a page as an accordion row: a heading you click to open or close.
  * Closed content stays mounted (only hidden), so half-typed form input is never lost.
  * `defaultOpen` may become true later (after loading) and opens it then.
- * With an `id`, a link to `#id` (e.g. /account#coins) opens the section and scrolls to it.
+ * With an `id`, a link to `#id` (e.g. /account#coins) opens the section and scrolls to it, and opening it by hand
+ * puts `#id` in the address.
  */
 export function Accordion({
   id,
@@ -49,7 +50,15 @@ export function Accordion({
       <div className="flex items-center gap-3 px-4 sm:px-5">
         <button
           type="button"
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => {
+            const next = !open;
+            setOpen(next);
+            // the open section is in the address (/account#payments), so it can be shared or refreshed
+            if (!id) return;
+            const here = `${window.location.pathname}${window.location.search}`;
+            if (next) window.history.replaceState(window.history.state, "", `${here}#${id}`);
+            else if (window.location.hash === `#${id}`) window.history.replaceState(window.history.state, "", here);
+          }}
           aria-expanded={open}
           aria-controls={bodyId}
           className="focus-ring flex min-w-0 flex-1 items-center gap-3 py-4 text-left"

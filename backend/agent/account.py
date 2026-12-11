@@ -73,8 +73,11 @@ def signup(conn, email: str, name: str, password: str) -> int:
     first_user = db.count_users(conn) == 0
     # Admin is never automatic (not even for the first account): only the owner's addresses in ADMIN_EMAILS,
     # people an admin promotes on the Admin page, or `npm run admin -- add <email>` on the server.
-    make_admin = email in admin_emails()
-    if not make_admin and not platform_settings.settings(conn)["signup_open"]:
+    owner_address = email in admin_emails()
+    # The address alone proves nothing: whoever signs up first could claim it. Admin right away only when the
+    # address can't be confirmed by email anyway (see _trust_admin_address); otherwise after the link is opened.
+    make_admin = owner_address and _trust_admin_address(conn)
+    if not owner_address and not platform_settings.settings(conn)["signup_open"]:
         raise AccountError("New signups are closed. Ask the admin for access.")
     verified_by_default = make_admin or _skip_local_verification()
     uid = db.create_user(conn, email, name, security.hash_password(password), default_config(name.strip()),
@@ -94,18 +97,33 @@ VERIFY_FIRST_MSG = "Confirm your email first: open the link we sent you (check s
 def gate(conn, user) -> str | None:
     """What a user must do before using the app: 'verify_email', or None = nothing (coins replaced plans, so
     there is no plan to choose).
-    Admins are never stopped. Email is only required when it can actually be sent (the account channel, Resend,
-    is set up)."""
+    Admins are never stopped. Email is required when it can be sent (the account channel, Resend, is set up),
+    and always on a public site: there, a missing email setup must not let unconfirmed sign-ups (bots) collect
+    welcome Sparks and spend the platform's AI key. Set up the account email before opening signups."""
     if user["role"] == "admin" or _skip_local_verification():
         return None
     plat = platform_settings.settings(conn)
-    if plat["require_email_verification"] and not user["email_verified"] and mailer.auth_configured():
+    if (plat["require_email_verification"] and not user["email_verified"]
+            and (mailer.auth_configured() or mailer.is_public_deployment())):
         return "verify_email"
     return None
 
 
 def choose_free_plan(conn, user_id: int) -> None:
     db.update_user(conn, user_id, plan_chosen=1)
+
+
+def _trust_admin_address(conn) -> bool:
+    """May an ADMIN_EMAILS address become admin without opening a confirmation link?
+    - Email can be sent: no, it must be confirmed like any other address.
+    - A local install (not served over HTTPS): yes, the server owner's setting is trusted.
+    - A public site without email set up: only while there is no admin yet, so the owner can get in once,
+      and nobody can claim a second owner address later."""
+    if mailer.auth_configured():
+        return False
+    if not mailer.is_public_deployment():
+        return True
+    return conn.execute("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1").fetchone() is None
 
 
 def admin_emails() -> set[str]:
@@ -124,7 +142,7 @@ def login(conn, email: str, password: str) -> int:
     # An address added to ADMIN_EMAILS after signup becomes admin at its next login, once the email is verified
     # (so nobody can claim it by signing up with the owner's address first). Without email set up (a local
     # install), verifying is impossible and the server owner's setting is trusted.
-    verified = user["email_verified"] or not mailer.auth_configured() or _skip_local_verification()
+    verified = user["email_verified"] or _trust_admin_address(conn) or _skip_local_verification()
     if user["role"] != "admin" and verified and user["email"] in admin_emails():
         conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (user["id"],))
         conn.commit()
@@ -144,7 +162,10 @@ def oauth_login(conn, email: str, name: str) -> tuple[int, bool]:
         if user["disabled"]:
             raise AccountError("This account is disabled. Contact the admin.")
         if not user["email_verified"]:
-            db.update_user(conn, user["id"], email_verified=1)
+            # Someone may have signed up with this address before its owner (who now proves it through the
+            # provider): drop that password and log out every session, so only the real owner keeps access.
+            db.update_user(conn, user["id"], email_verified=1, password_hash="!" + secrets.token_hex(16),
+                           session_epoch=(user["session_epoch"] or 0) + 1)
         if user["role"] != "admin" and email in admin_emails():
             conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (user["id"],))
             conn.commit()
@@ -215,6 +236,8 @@ def export_data(conn, user_id: int) -> dict:
                            "WHERE user_id = ? ORDER BY id"),
         "job_submissions": rows("SELECT title, company, location, url, status, reason, created_at, reviewed_at "
                                 "FROM job_submissions WHERE user_id = ? ORDER BY id"),
+        "feedback": rows("SELECT rating, body, public_ok, display_name, role_label, status, created_at FROM feedback "
+                         "WHERE user_id = ? AND rating IS NOT NULL ORDER BY id"),
     }
 
 
@@ -407,6 +430,10 @@ def verify_email(conn, token: str) -> int:
     if uid is None:
         raise AccountError("This verification link is invalid or has expired. Send a new one from the app.")
     db.update_user(conn, uid, email_verified=1)
+    user = db.user_by_id(conn, uid)
+    if user and user["role"] != "admin" and user["email"] in admin_emails():
+        conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (uid,))  # the owner proved the address
+        conn.commit()
     return uid
 
 
@@ -437,23 +464,99 @@ def save_resume(
 
 
 def setup_mfa(conn, user_id: int) -> tuple[str, str]:
-    """Generate and store a pending encrypted TOTP secret. Returns (base32_secret, otpauth_uri)."""
-    user = db.user_by_id(conn, user_id)
+    """Generate and store a pending encrypted TOTP secret. Returns (base32_secret, otpauth_uri).
+    Refused while 2FA is on: otherwise a stolen session could switch 2FA off just by starting a new setup."""
+    user = db.user_auth_by_id(conn, user_id)
     if not user:
         raise AccountError("User not found.")
+    if user["totp_enabled"]:
+        raise AccountError("Two-factor authentication is already on. Turn it off first to move it to a new app.")
     secret = security.new_totp_secret()
-    db.update_user(conn, user_id, totp_secret=security.encrypt(secret), totp_enabled=0)
+    db.update_user(conn, user_id, totp_secret=security.encrypt(secret), totp_enabled=0,
+                   totp_last_step=None, mfa_recovery=None)
     return secret, security.totp_uri(secret, user["email"])
 
 
-def enable_mfa(conn, user_id: int, code: str) -> None:
+def _recovery_hashes(user) -> list[str]:
+    try:
+        hashes = json.loads(user["mfa_recovery"] or "[]")
+    except (TypeError, ValueError):
+        return []
+    return [h for h in hashes if isinstance(h, str)] if isinstance(hashes, list) else []
+
+
+def recovery_codes_left(conn, user_id: int) -> int:
+    user = db.user_auth_by_id(conn, user_id)
+    return len(_recovery_hashes(user)) if user and user["totp_enabled"] else 0
+
+
+def _use_totp(conn, user, code: str) -> bool:
+    """A valid authenticator code that was not used before. The step is saved with a conditional UPDATE,
+    so two requests racing with the same code can't both pass."""
+    step = security.match_totp_step(security.decrypt(user["totp_secret"]), code)
+    if step is None:
+        return False
+    cur = conn.execute(
+        "UPDATE users SET totp_last_step = ? WHERE id = ? AND (totp_last_step IS NULL OR totp_last_step < ?)",
+        (step, user["id"], step),
+    )
+    conn.commit()
+    return bool(cur.rowcount)
+
+
+def _use_recovery_code(conn, user, code: str) -> bool:
+    """Spend one recovery code. The list is replaced only if nobody changed it meanwhile."""
+    if len(security.normalize_recovery_code(code)) != 8:
+        return False
+    hashes = _recovery_hashes(user)
+    wanted = security.hash_recovery_code(code)
+    if not any(secrets.compare_digest(h, wanted) for h in hashes):
+        return False
+    cur = conn.execute("UPDATE users SET mfa_recovery = ? WHERE id = ? AND mfa_recovery = ?",
+                       (json.dumps([h for h in hashes if h != wanted]), user["id"], user["mfa_recovery"]))
+    conn.commit()
+    return bool(cur.rowcount)
+
+
+def check_second_factor(conn, user_id: int, code: str, *, allow_recovery: bool = True) -> str | None:
+    """'totp' or 'recovery' when the code is accepted (and now used up), else None."""
+    user = db.user_auth_by_id(conn, user_id)
+    if not user or not user["totp_enabled"] or not user["totp_secret"] or not code:
+        return None
+    if _use_totp(conn, user, code):
+        return "totp"
+    if allow_recovery and _use_recovery_code(conn, user, code):
+        return "recovery"
+    return None
+
+
+def _new_recovery_codes(conn, user_id: int) -> list[str]:
+    codes = security.new_recovery_codes()
+    db.update_user(conn, user_id, mfa_recovery=json.dumps([security.hash_recovery_code(c) for c in codes]))
+    return codes
+
+
+def enable_mfa(conn, user_id: int, code: str) -> list[str]:
+    """Turn 2FA on after a first valid code. Returns 10 one-time recovery codes, shown to the user once."""
     user = db.user_auth_by_id(conn, user_id)
     if not user or not user["totp_secret"]:
         raise AccountError("Start 2FA setup first before verifying a code.")
-    secret = security.decrypt(user["totp_secret"])
-    if not security.verify_totp(secret, code):
+    if user["totp_enabled"]:
+        raise AccountError("Two-factor authentication is already on.")
+    if not _use_totp(conn, user, code):
         raise AccountError("Invalid 6-digit authenticator code.")
     db.update_user(conn, user_id, totp_enabled=1)
+    return _new_recovery_codes(conn, user_id)
+
+
+def regenerate_recovery_codes(conn, user_id: int, code: str) -> list[str]:
+    """Fresh recovery codes (the old ones stop working). Needs a current authenticator code."""
+    user = db.user_auth_by_id(conn, user_id)
+    if not user or not user["totp_enabled"]:
+        raise AccountError("Two-factor authentication is not enabled.")
+    if not _use_totp(conn, user, code):
+        raise AccountError("Invalid 6-digit authenticator code.")
+    return _new_recovery_codes(conn, user_id)
 
 
 def disable_mfa(conn, user_id: int, password: str, code: str) -> None:
@@ -463,10 +566,22 @@ def disable_mfa(conn, user_id: int, password: str, code: str) -> None:
     # OAuth-only accounts have an unusable "!" password hash until a password is set.
     if not str(user["password_hash"] or "").startswith("!") and not security.verify_password(password, user["password_hash"]):
         raise AccountError("Wrong password.")
-    secret = security.decrypt(user["totp_secret"])
-    if not security.verify_totp(secret, code):
-        raise AccountError("Invalid 6-digit authenticator code.")
-    db.update_user(conn, user_id, totp_enabled=0, totp_secret=None)
+    if not check_second_factor(conn, user_id, code):
+        raise AccountError("Invalid authenticator or recovery code.")
+    db.update_user(conn, user_id, totp_enabled=0, totp_secret=None, totp_last_step=None, mfa_recovery=None)
+
+
+def admin_mfa_enforced(conn) -> bool:
+    """Admins must use 2FA: on by default (Admin -> settings), and only on the live site (https or production),
+    so a local install and the tests work without an authenticator app."""
+    if not platform_settings.settings(conn).get("admin_mfa_required", True):
+        return False
+    return APP_ENV == "production" or mailer.is_public_deployment()
+
+
+def admin_needs_mfa(conn, user) -> bool:
+    """An admin who must set up 2FA before the admin panel and admin APIs open."""
+    return bool(user and user["role"] == "admin" and not user["totp_enabled"] and admin_mfa_enforced(conn))
 
 
 def save_resume_builder(conn, user_id: int, resume_json: str, template: str, text: str,

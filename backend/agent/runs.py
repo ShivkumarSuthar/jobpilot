@@ -178,7 +178,7 @@ def execute(ctx: UserContext, use_ai: bool) -> RunResult | None:
 
 
 def start_background(ctx: UserContext, use_ai: bool) -> None:
-    threading.Thread(target=execute, args=(ctx, use_ai), daemon=True).start()
+    threading.Thread(target=execute, args=(ctx, use_ai), name="user-run", daemon=True).start()
 
 
 def forget(user_id: int) -> None:

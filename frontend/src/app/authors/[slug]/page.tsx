@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LinkedText } from "@/components/Url";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { profileLabel } from "@/components/BlogArticleView";
@@ -11,7 +12,12 @@ import { SITE } from "@/lib/site";
 
 /* /authors/<slug>: who writes the blog (name, role, bio, profiles, topics) and every live post by them.
    Authors are set in Admin → SEO → Global; posts link here from their byline. */
-export const dynamic = "force-dynamic";
+// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
+export const revalidate = 60;
+// No pages at build time: each one is rendered on its first visit, then cached like the others.
+export async function generateStaticParams() {
+  return [];
+}
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
@@ -94,7 +100,7 @@ export default async function AuthorPage({ params }: { params: Promise<{ slug: s
             <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">{author.name}</h1>
             {author.job_title && <p className="mt-1.5 text-lg font-medium text-muted">{author.job_title}</p>}
             {author.bio && (
-              <p className="mt-4 max-w-2xl whitespace-pre-line text-base leading-relaxed text-foreground">{author.bio}</p>
+              <p className="mt-4 max-w-2xl whitespace-pre-line text-base leading-relaxed text-foreground"><LinkedText text={author.bio} /></p>
             )}
             {author.knows_about.length > 0 && (
               <div className="mt-4">

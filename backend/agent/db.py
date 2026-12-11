@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS users (
     act_as_user   INTEGER NOT NULL DEFAULT 0,     -- admin only: use the app as a normal user (coins are charged)
     totp_secret   TEXT,                           -- Fernet-encrypted RFC 6238 secret
     totp_enabled  INTEGER NOT NULL DEFAULT 0,     -- 1 once verified by the user
+    totp_last_step INTEGER,                       -- last accepted 30 s step: a code works only once
+    mfa_recovery  TEXT,                           -- JSON list of sha256 hashes of unused recovery codes
     ai_source     TEXT,                           -- sign-up came from an AI answer: 'chatgpt', 'perplexity', ...
     ai_landing    TEXT                            -- ... and the page it landed on (path only)
 );
@@ -547,6 +549,23 @@ CREATE TABLE IF NOT EXISTS portal_refresh_log (
     PRIMARY KEY (user_id, portal)
 );
 -- Users flagging fake hiring. Shared: reports on a job_key are seen by every user who has that job.
+-- What users think of ApplyAlter (agent/feedback.py). public_ok = they agreed to show it on the site; it shows
+-- only after an admin approves it. status 'dismissed' rows only remember "Not now" (no rating).
+CREATE TABLE IF NOT EXISTS feedback (
+    id           SERIAL PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    rating       INTEGER,                -- 1..5; NULL on a dismissal
+    body         TEXT NOT NULL DEFAULT '',
+    public_ok    INTEGER NOT NULL DEFAULT 0,
+    display_name TEXT NOT NULL DEFAULT '',
+    role_label   TEXT NOT NULL DEFAULT '',
+    reason       TEXT NOT NULL DEFAULT '', -- the moment it was asked: offer | interview | tailored | manual
+    status       TEXT NOT NULL DEFAULT 'new', -- new | approved | hidden | dismissed
+    created_at   TEXT NOT NULL,
+    reviewed_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_user ON feedback(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_feedback_status ON feedback(status, created_at);
 CREATE TABLE IF NOT EXISTS job_reports (
     job_key    TEXT NOT NULL,
     user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -809,6 +828,7 @@ def _migrate(conn) -> None:
                      ("act_as_user", "INTEGER NOT NULL DEFAULT 0"),
                      ("totp_secret", "TEXT"),
                      ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"),
+                     ("totp_last_step", "INTEGER"), ("mfa_recovery", "TEXT"),
                      ("ai_source", "TEXT"), ("ai_landing", "TEXT")):
         if ucols and col not in ucols:
             conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
@@ -883,7 +903,8 @@ def user_by_id(conn, user_id: int):
 def user_auth_by_id(conn, user_id: int):
     """Sensitive auth columns (password_hash, totp_secret) kept separate from user_by_id."""
     return conn.execute(
-        """SELECT id, email, password_hash, disabled, session_epoch, totp_secret, totp_enabled
+        """SELECT id, email, password_hash, disabled, session_epoch, totp_secret, totp_enabled,
+                  totp_last_step, mfa_recovery
            FROM users WHERE id = ?""",
         (user_id,),
     ).fetchone()
@@ -892,7 +913,7 @@ def user_auth_by_id(conn, user_id: int):
 def update_user(conn, user_id: int, **fields) -> None:
     allowed = {"role", "disabled", "run_limit", "kit_limit", "email_verified", "session_epoch",
                "last_seen_at", "password_hash", "plan_chosen", "name", "act_as_user",
-               "totp_secret", "totp_enabled"}
+               "totp_secret", "totp_enabled", "totp_last_step", "mfa_recovery"}
     bad = set(fields) - allowed
     if bad:
         raise ValueError(f"Unknown user fields: {bad}")

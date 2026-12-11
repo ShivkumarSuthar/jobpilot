@@ -1,5 +1,6 @@
 "use client";
 
+import { LinkedText, Url } from "@/components/Url";
 import { ShareTag } from "@/components/ShareTag";
 import {
   AlertTriangle,
@@ -48,7 +49,8 @@ import {
   STATUS_LABEL,
 } from "@/components/ui";
 import { api, ApiError, COINS_EVENT } from "@/lib/api";
-import { confirmCoinAction } from "@/lib/coinConfirm";
+import { confirmCoinAction, costLabel } from "@/lib/coinConfirm";
+import { JobFollowUp } from "@/components/FollowUps";
 import { useTask } from "@/lib/tasks";
 import {
   STATUSES,
@@ -269,7 +271,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         : kind === "cover"
         ? { coin: "cover_letter" as CoinKind, action: "cover letter", isRedo: job?.cover_letter !== null && job?.cover_letter !== undefined }
         : { coin: "email" as CoinKind, action: "recruiter mail", isRedo: job?.hr_email !== null && job?.hr_email !== undefined };
-    const ok = await confirmCoinAction({ kinds: [meta.coin], action: meta.action, isRedo: meta.isRedo });
+    const ok = await confirmCoinAction({ kinds: [meta.coin], action: meta.action, isRedo: meta.isRedo, quick: kind === "email" });
     if (!ok) return;
 
     setError(null);
@@ -774,10 +776,15 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 />
               </SafeSection>
             ) : tab === "email" ? (
-              <div className="space-y-8">
-                <div id="mail-compose" className="scroll-mt-24">
-                  <SectionTitle icon={<Mail className="h-4 w-4" />}>Message to recruiter</SectionTitle>
-                  <SafeSection name="Recruiter email">
+              (() => {
+                // No address in the job post: finding the person comes first, then the message.
+                const contactFirst = hiringEmails(job.description).length === 0;
+                const compose = (
+                  <div key="mail" id="mail-compose" className="scroll-mt-24">
+                    <SectionTitle icon={<Mail className="h-4 w-4" />}>
+                      {contactFirst ? "Step 2: Your message" : "Message to recruiter"}
+                    </SectionTitle>
+                    <SafeSection name="Recruiter email">
                     <MailPanel
                       jobId={jobId}
                       email={job.hr_email ?? null}
@@ -795,10 +802,12 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                       onSaved={(m) => setJob((j) => (j ? { ...j, hr_email: m } : j))}
                     />
                   </SafeSection>
-                </div>
-                <div className="border-t border-border pt-6">
-                  <SectionTitle>Who to contact &amp; referrals</SectionTitle>
-                  <SafeSection name="Recruiters">
+                  </div>
+                );
+                const contacts = (
+                  <div key="who" id="who-to-contact" className="scroll-mt-24">
+                    <SectionTitle>{contactFirst ? "Step 1: Who to contact" : "Who to contact & referrals"}</SectionTitle>
+                    <SafeSection name="Recruiters">
                     <RecruiterCard
                       job={job}
                       onUseEmail={(email, name) => {
@@ -807,8 +816,18 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                       }}
                     />
                   </SafeSection>
-                </div>
-              </div>
+                  </div>
+                );
+                return (
+                  <div className="space-y-8">
+                    <SafeSection name="Follow-up">
+                      <JobFollowUp jobId={jobId} onSent={() => api.job(jobId).then(setJob).catch(() => {})} />
+                    </SafeSection>
+                    {contactFirst ? contacts : compose}
+                    <div className="border-t border-border pt-6">{contactFirst ? compose : contacts}</div>
+                  </div>
+                );
+              })()
             ) : tab === "interview" ? (
               <SafeSection name="Interview prep">
                 <InterviewPrep
@@ -894,7 +913,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                     </div>
                   )}
                 </div>
-                {shown.reason && <p className="mt-2.5 text-[13px] leading-normal text-[var(--on-deep-muted)]">{shown.reason}</p>}
+                {shown.reason && <p className="mt-2.5 text-[13px] leading-normal text-[var(--on-deep-muted)] [&_a]:text-white"><LinkedText text={shown.reason} /></p>}
                 {(shown.matching.length > 0 || shown.missing.length > 0) && (
                   <div className="mt-3.5 flex flex-col gap-2.5 border-t border-[var(--on-deep-line)] pt-3">
                     {shown.matching.length > 0 && (
@@ -988,8 +1007,8 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
             </SectionTitle>
             <div>
               {job.notes?.trim() && (
-                <div className="mb-3 max-h-32 space-y-1 overflow-y-auto rounded-xl bg-surface-2/80 p-2.5 text-xs leading-relaxed whitespace-pre-line text-foreground/85">
-                  {job.notes.trim()}
+                <div className="mb-3 max-h-32 space-y-1 overflow-y-auto rounded-xl bg-surface-2/80 p-2.5 text-xs leading-relaxed whitespace-pre-line text-body">
+                  <LinkedText text={job.notes.trim()} />
                 </div>
               )}
               <div className="flex gap-2">
@@ -1176,6 +1195,7 @@ function MailPanel({
   const [mail, setMail] = useState<MailAccountInfo | null>(null);
   const [sending, setSending] = useState(false);
   const toast = useToast();
+  const user = useUser();
   const { queue, label } = useAutosave<HrEmail>(async (m) => onSaved((await api.saveHrEmail(jobId, m)).hr_email));
   useEffect(() => setDraft(email ?? { subject: "", body: "" }), [email]);
   // "Use in Mail" on a verified contact: address the mail to them, and greet them by first name
@@ -1226,7 +1246,7 @@ function MailPanel({
         icon={<Mail />}
         title="A short mail to the recruiter"
         body="Subject and message, ready to send with this job's resume attached, straight from your own Gmail."
-        action="Write Mail"
+        action={`Write Mail${costLabel(user, ["email"])}`}
         onCreate={onCreate}
       />
     ) : (
@@ -1235,13 +1255,13 @@ function MailPanel({
           icon={<Mail />}
           title="Mail the recruiter with a resume made for this job"
           body="One click: AI makes your resume for this job and writes the mail. Everything is filled in and the resume is attached; you only press Send."
-          action="Write mail + resume"
+          action={`Write mail + resume${costLabel(user, ["resume", "email"])}`}
           onCreate={onCreateBoth}
         />
         <p className="-mt-4 text-center text-xs text-muted">
           or{" "}
           <button type="button" onClick={onCreate} className="underline hover:text-foreground">
-            only write the mail
+            only write the mail{costLabel(user, ["email"])}
           </button>{" "}
           and attach a resume you already have
         </p>
@@ -1270,14 +1290,21 @@ function MailPanel({
           ? "your main resume"
           : "";
   const files = [attachLabel, withCover && hasCover ? "cover letter" : ""].filter(Boolean);
+  const limitReached = !!mail && mail.daily_limit > 0 && mail.sent_today >= mail.daily_limit;
+  const sameAgain = !!sent && recipients.some((r) => sent.to.map((x) => x.toLowerCase()).includes(r.toLowerCase()));
 
   async function send() {
-    if (!account || !ready || sending) return;
+    if (!account || !ready || sending || limitReached) return;
+    const when = sent
+      ? new Date(sent.sent_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })
+      : "";
     const ok = await swalConfirm({
-      title: `Send to ${recipients.join(", ")}?`,
-      text: `From ${account.email}${files.length ? `, with your ${files.join(" and ")} attached` : ", with nothing attached"}. The job moves to Applied.`,
-      confirmText: "Send mail",
-      icon: "question",
+      title: sameAgain ? `Send to ${recipients.join(", ")} again?` : `Send to ${recipients.join(", ")}?`,
+      text: sameAgain
+        ? `You already mailed them for this job on ${when}. A second mail to the same person can look like spam; if a week has passed, a short follow-up works better. Send anyway?`
+        : `From ${account.email}${files.length ? `, with your ${files.join(" and ")} attached` : ", with nothing attached"}. The job moves to Applied.`,
+      confirmText: sameAgain ? "Send anyway" : "Send mail",
+      icon: sameAgain ? "warning" : "question",
     });
     if (!ok) return;
     setSending(true);
@@ -1337,7 +1364,7 @@ function MailPanel({
         <p className="text-xs text-muted">Edit freely. {label}</p>
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" onClick={onCreate}>
-            <RefreshCw className="h-3.5 w-3.5" /> Write again
+            <RefreshCw className="h-3.5 w-3.5" /> Write again{costLabel(user, ["email"])}
           </Button>
           <Button
             size="sm"
@@ -1392,8 +1419,15 @@ ${draft.body}`).then(() => toast("Copied to clipboard"))}
         )}
         {recipients.length === 0 && (
           <p className="mt-1.5 text-xs text-muted">
-            No email in the job post. Find a verified email under &quot;Who to contact&quot; below, or reach them on LinkedIn
-            with a note.
+            No email in the job post.{" "}
+            <button
+              type="button"
+              onClick={() => document.getElementById("who-to-contact")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              className="font-medium text-foreground underline"
+            >
+              Find a verified email under &quot;Who to contact&quot;
+            </button>
+            , or reach them on LinkedIn with a note.
           </p>
         )}
       </div>
@@ -1448,15 +1482,36 @@ ${draft.body}`).then(() => toast("Copied to clipboard"))}
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
         {account ? (
           <>
-            <Button variant="primary" onClick={send} disabled={!ready || sending}>
+            <Button variant="primary" onClick={send} disabled={!ready || sending || limitReached}>
               <Send className="h-4 w-4" /> {sending ? "Sending..." : sent ? "Send again" : "Send mail"}
             </Button>
             <p className="text-xs text-muted">
-              From {account.email} ·{" "}
+              From <Url text={account.email} />
+              {mail && mail.daily_limit > 0 && (
+                <span className={limitReached ? "font-medium text-warning" : ""}>
+                  {" "}
+                  · {mail.sent_today} of {mail.daily_limit} sent today
+                </span>
+              )}{" "}
+              ·{" "}
               <button type="button" onClick={disconnect} className="underline hover:text-foreground">
                 Disconnect
               </button>
             </p>
+            {limitReached && (
+              <p className="w-full text-xs text-muted">
+                Today&apos;s limit is reached (it keeps your Gmail safe from spam flags). Send more tomorrow, or use{" "}
+                <a href={mailto} className="underline hover:text-foreground">
+                  your email app
+                </a>
+                .
+              </p>
+            )}
+            {!ready && (
+              <p className="w-full text-xs text-muted">
+                {recipients.length === 0 ? "Add who to send it to." : "Add a subject and a message."}
+              </p>
+            )}
           </>
         ) : mail?.available ? (
           <>
@@ -1931,7 +1986,7 @@ function CoinHint() {
   const r = c.rates;
   const low = c.balance < r.resume + r.cover_letter + r.email;
   return (
-    <p className="mt-2 text-xs text-foreground/80">
+    <p className="mt-2 text-xs text-body">
       Tailored resume {r.resume} · cover letter {r.cover_letter} · email {r.email} sparks. You have{" "}
       <b>{c.balance.toLocaleString("en-IN")}</b>.{" "}
       {low && (

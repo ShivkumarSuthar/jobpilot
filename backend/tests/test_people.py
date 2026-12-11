@@ -69,7 +69,7 @@ def test_people_api_cache_and_limits(client, monkeypatch):  # noqa: F811
 
     # Not configured: honest message, no search.
     r = b.get(f"/api/jobs/{ids['b@x.com']}/people").json()
-    assert r == {"configured": False, "company": "Stripe", "result": None}
+    assert r == {"configured": False, "email_finder": False, "company": "Stripe", "result": None}
     assert b.post(f"/api/jobs/{ids['b@x.com']}/people").status_code == 400
 
     platform_settings.set_key(conn, "serper_key", "test-key")

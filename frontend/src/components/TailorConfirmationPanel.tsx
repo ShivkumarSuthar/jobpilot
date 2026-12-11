@@ -36,7 +36,7 @@ const TIER_META: Record<
 };
 
 const INPUT_CLS =
-  "focus-ring w-full rounded-lg border border-border bg-background px-3 py-1.5 text-xs text-foreground placeholder:text-muted/70";
+  "focus-ring w-full rounded-lg border border-border bg-background px-3 py-1.5 text-xs text-foreground placeholder:text-muted";
 
 export function TailorConfirmationPanel({
   audit,

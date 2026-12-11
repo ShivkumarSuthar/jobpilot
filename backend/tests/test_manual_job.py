@@ -136,5 +136,5 @@ def test_save_for_later_skips_scoring(client, monkeypatch):
     monkeypatch.setattr(api, "_score_one", lambda *a, **k: pytest.fail("must not score"))
     r = client.post("/api/jobs/manual", json={"title": "React Developer", "company": "Zeta", "description": DESC,
                                                "score": False}).json()
-    assert r["scored"] is False and r["note"] == "Saved for later."
+    assert r["scored"] is False and r["note"] == api.SUBMITTED_NOTE
     assert r["job"]["status"] == "shortlisted" and r["job"]["score"] is None

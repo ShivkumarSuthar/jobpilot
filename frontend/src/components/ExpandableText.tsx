@@ -2,6 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { LinkedText } from "./Url";
 
 /* Long text (a job description) shown folded to about a dozen lines with a fade, and a Show more / Show less
    toggle. The toggle only appears when the text really is longer than the fold (measured, not guessed). Folding
@@ -47,10 +48,10 @@ export function ExpandableText({
     <div>
       <div
         ref={ref}
-        className="relative max-w-[70ch] scroll-mt-24 overflow-hidden text-[15px] leading-[1.65] whitespace-pre-line text-foreground/85"
+        className="relative max-w-[70ch] scroll-mt-24 overflow-hidden text-[15px] leading-[1.65] whitespace-pre-line text-body"
         style={folded ? { maxHeight: collapsedHeight } : undefined}
       >
-        {text.trim()}
+        <LinkedText text={text.trim()} />
         {folded && (
           <div
             className="pointer-events-none absolute inset-x-0 bottom-0 h-24"

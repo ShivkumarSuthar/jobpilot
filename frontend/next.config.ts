@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
-import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from "next/constants";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
 
@@ -17,6 +17,16 @@ function backendEnv(key: string, dev: boolean): string | undefined {
 }
 
 export default function nextConfig(phase: string): NextConfig {
+  // On a hosted build (Vercel, CI), a missing address would quietly point every /api call, canonical URL, sitemap
+  // and OpenGraph tag at localhost. Fail the build instead.
+  if (phase === PHASE_PRODUCTION_BUILD && (process.env.VERCEL || process.env.CI)) {
+    const missing = ["BACKEND_URL", "NEXT_PUBLIC_SITE_URL"].filter(
+      (k) => !process.env[k] || /localhost|127\.0\.0\.1/.test(process.env[k]!),
+    );
+    if (missing.length) {
+      throw new Error(`Set ${missing.join(" and ")} to the live addresses before building for production.`);
+    }
+  }
   const distDir =
     process.env.NEXT_DIST_DIR || (phase === PHASE_DEVELOPMENT_SERVER ? ".next-dev" : undefined);
 

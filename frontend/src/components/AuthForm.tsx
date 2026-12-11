@@ -12,6 +12,13 @@ import { Button, ErrorBox } from "./ui";
 import { PublicHeader } from "./PublicHeader";
 import { SiteFooter } from "./SiteFooter";
 
+/** A same-site path to go to after login, or null. Browsers read "/\\evil.com" like "//evil.com" and drop tabs and
+    newlines inside URLs, so those are refused too (no open redirect). */
+function safeNextPath(next: string | null | undefined): string | null {
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) return null;
+  return /[\u0000-\u001f\u007f]/.test(next) ? null : next;
+}
+
 export function AuthForm({
   mode,
   initialProviders = null,
@@ -25,18 +32,21 @@ export function AuthForm({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
-  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  // null = no 2FA step. "" = after Google/GitHub sign-in (?mfa=1): the server keeps the token in a cookie.
+  const [mfaToken, setMfaToken] = useState<string | null>(() => (params.get("mfa") === "1" ? "" : null));
   const [mfaCode, setMfaCode] = useState("");
+  const [useRecovery, setUseRecovery] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isSignup = mode === "signup";
 
-  function finishAuth(userId: number) {
+  function finishAuth(userId: number, usedRecoveryCode = false) {
     setAccount(userId); // other open tabs of a previous account switch at once
     const next = params.get("next");
     // Only allow same-site relative paths to prevent open redirects.
     resetUserCache();
-    router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
+    // A recovery code means the phone may be lost: go straight to the 2FA settings.
+    router.replace(usedRecoveryCode ? "/account#mfa" : (safeNextPath(next) ?? "/dashboard"));
     router.refresh();
   }
 
@@ -45,10 +55,10 @@ export function AuthForm({
     setLoading(true);
     setError(null);
     try {
-      if (mfaToken) {
+      if (mfaToken !== null) {
         const user = await api.mfaVerify(mfaToken, mfaCode);
-        trackEvent("login", { method: "email_mfa" });
-        finishAuth(user.id);
+        trackEvent("login", { method: mfaToken ? "email_mfa" : "oauth_mfa" });
+        finishAuth(user.id, !!user.used_recovery_code);
         return;
       }
       if (isSignup) {
@@ -126,30 +136,42 @@ export function AuthForm({
             />
 
             <form onSubmit={submit} className="mt-4 space-y-3.5">
-              {mfaToken ? (
+              {mfaToken !== null ? (
                 <>
                   <div className="rounded-[12px] border border-[var(--line)] bg-[var(--panel)] p-3 text-xs text-[var(--muted)]">
-                    Enter the 6-digit code from your authenticator app to finish signing in.
+                    {useRecovery
+                      ? "Enter one of the recovery codes you saved when you turned on 2FA. Each code works once."
+                      : "Enter the 6-digit code from your authenticator app to finish signing in."}
                   </div>
-                  <Field label="Authenticator code">
+                  <Field label={useRecovery ? "Recovery code" : "Authenticator code"}>
                     <input
                       required
-                      inputMode="numeric"
+                      autoFocus
+                      inputMode={useRecovery ? "text" : "numeric"}
                       autoComplete="one-time-code"
-                      maxLength={8}
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      maxLength={useRecovery ? 12 : 8}
                       value={mfaCode}
                       onChange={(e) => setMfaCode(e.target.value)}
                       className={`${inputCls} font-mono tracking-[0.25em]`}
-                      placeholder="123456"
+                      placeholder={useRecovery ? "abcd-efgh" : "123456"}
                     />
                   </Field>
+                  <button
+                    type="button"
+                    onClick={() => (setUseRecovery(!useRecovery), setMfaCode(""), setError(null))}
+                    className="text-xs font-medium text-[var(--muted)] underline hover:text-[var(--foreground)]"
+                  >
+                    {useRecovery ? "Use the authenticator app instead" : "Lost your phone? Use a recovery code"}
+                  </button>
                   <ErrorBox message={error} onDismiss={() => setError(null)} />
                   <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
                     Verify &amp; log in
                   </Button>
                   <button
                     type="button"
-                    onClick={() => (setMfaToken(null), setMfaCode(""), setError(null))}
+                    onClick={() => (setMfaToken(null), setMfaCode(""), setUseRecovery(false), setError(null))}
                     className="block w-full text-center text-xs text-[var(--muted)] hover:text-[var(--foreground)]"
                   >
                     Use a different account
@@ -256,7 +278,7 @@ export function AuthForm({
               >
                 {isSignup ? "Log in" : "Create a free account"}
               </Link>
-              {!isSignup && " · 50 free sparks"}
+              {!isSignup && " · free Sparks to start"}
             </p>
           </div>
         </div>
@@ -364,7 +386,7 @@ function OAuthButtons({
 
   const providers = initialProviders ?? fetchedProviders ?? [];
   const loading = initialProviders === null && fetchedProviders === null && !settled;
-  const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : null;
+  const safeNext = safeNextPath(next);
   return (
     <div className="mt-7">
       {error && <ErrorBox message={error} />}
@@ -437,7 +459,7 @@ function ProviderLogo({ id }: { id: string }) {
 }
 
 export const inputCls =
-  "focus-ring min-h-[44px] w-full rounded-[12px] border-[1.5px] border-[var(--border-strong)] dark:border-[var(--border)] bg-[var(--surface)] px-[13px] py-[11px] text-[15px] text-[var(--ink)] transition placeholder:text-[var(--muted)]/70 focus:border-[var(--green)]";
+  "focus-ring min-h-[44px] w-full rounded-[12px] border-[1.5px] border-[var(--border-strong)] dark:border-[var(--border)] bg-[var(--surface)] px-[13px] py-[11px] text-[15px] text-[var(--ink)] transition placeholder:text-muted focus:border-[var(--green)]";
 
 export function Field({ label, aside, children }: { label: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (

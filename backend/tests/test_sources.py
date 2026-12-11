@@ -42,7 +42,7 @@ def test_plan_reports_missing_keys():
 
 
 def test_plan_uses_keys_and_caps_paid_queries():
-    queries, notes = plan(cfg(jooble=True), SourceKeys("id", "key", "jk", "jsk", "affid", "https://applyalter.in"))
+    queries, notes = plan(cfg(jooble=True), SourceKeys("id", "key", "jk", "jsk", careerjet_affid="affid", site_url="https://applyalter.in"))
     by_source = {}
     for q in queries:
         by_source.setdefault(q.source, []).append(q)

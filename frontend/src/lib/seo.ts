@@ -9,6 +9,7 @@ import type {
   JobMarketCity,
   JobMarketIndex,
   JobMarketPage,
+  Testimonial,
 } from "@/lib/types";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
@@ -68,10 +69,24 @@ export interface PublicBootstrap {
   };
 }
 
+/* Public pages are cached (ISR): a visitor or crawler gets the last good page at once, and Next.js rebuilds it in
+   the background at most once a minute. Before this every page view waited on the backend ("no-store").
+   Admin edits (SEO, pages, posts) show on the site within this many seconds. */
+export const PUBLIC_REVALIDATE = 60;
+
+/** The backend didn't answer (timeout or 5xx). Thrown by detail-page fetchers so that a backend hiccup keeps the
+ *  cached page (or shows a temporary error) instead of telling Google the page no longer exists (404). */
+export class BackendUnavailableError extends Error {
+  constructor(url: string) {
+    super(`Backend unavailable: ${url.replace(BACKEND_URL, "")}`);
+    this.name = "BackendUnavailableError";
+  }
+}
+
 export async function fetchPublicBootstrap(): Promise<PublicBootstrap | null> {
   try {
     const res = await fetch(`${BACKEND_URL}/api/public/seo/bootstrap`, {
-      cache: "no-store",
+      next: { revalidate: PUBLIC_REVALIDATE },
       signal: AbortSignal.timeout(1800),
     });
     if (!res.ok) return null;
@@ -81,19 +96,11 @@ export async function fetchPublicBootstrap(): Promise<PublicBootstrap | null> {
   }
 }
 
+/** null = no such page (404); throws BackendUnavailableError when the backend can't answer. */
 export async function fetchPublicCmsPage(
   slug: string,
 ): Promise<{ page: CmsPage; global: PublicBootstrap["global"] } | null> {
-  try {
-    const res = await fetch(`${BACKEND_URL}/api/public/cms/page?slug=${encodeURIComponent(slug)}`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(1800),
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as { page: CmsPage; global: PublicBootstrap["global"] };
-  } catch {
-    return null;
-  }
+  return fetchPublicJson(`${BACKEND_URL}/api/public/cms/page?slug=${encodeURIComponent(slug)}`, { strict: true });
 }
 
 export async function buildRouteMetadata(
@@ -197,12 +204,14 @@ export function buildSoftwareApplicationJsonLd(opts?: {
   };
 }
 
-/** Fetch a public blog endpoint with a 10s timeout and one retry on transient errors/timeouts. */
-async function fetchPublicBlogJson<T>(url: string): Promise<T | null> {
+/** Fetch a public endpoint (cached for PUBLIC_REVALIDATE seconds) with a 10s timeout and one retry.
+ *  Returns null when the backend says the thing doesn't exist (4xx). When the backend can't answer (timeout,
+ *  5xx): null for list pages, which have a fallback; `strict` (detail pages) throws BackendUnavailableError. */
+async function fetchPublicJson<T>(url: string, opts: { strict?: boolean } = {}): Promise<T | null> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const res = await fetch(url, {
-        cache: "no-store",
+        next: { revalidate: PUBLIC_REVALIDATE },
         signal: AbortSignal.timeout(10000),
       });
       if (res.ok) return (await res.json()) as T;
@@ -214,7 +223,13 @@ async function fetchPublicBlogJson<T>(url: string): Promise<T | null> {
       await new Promise((r) => setTimeout(r, 150));
     }
   }
+  if (opts.strict) throw new BackendUnavailableError(url);
   return null;
+}
+
+/** List endpoints: null when unavailable, so the page can show its fallback. */
+async function fetchPublicBlogJson<T>(url: string): Promise<T | null> {
+  return fetchPublicJson<T>(url);
 }
 
 export async function fetchPublicBlogPosts(params?: {
@@ -242,6 +257,11 @@ export interface PublicBlogPage {
 }
 
 /** One page of live posts: optional topic, newest or oldest first. Used by /blog and the landing page. */
+/** Reviews users allowed on the site and an admin approved (backend agent/feedback.py). [] when none / down. */
+export async function fetchPublicTestimonials(): Promise<Testimonial[]> {
+  return (await fetchPublicJson<Testimonial[]>(`${BACKEND_URL}/api/public/testimonials`)) ?? [];
+}
+
 export async function fetchPublicBlogPage(params: {
   topic?: string;
   sort?: "latest" | "oldest";
@@ -260,7 +280,7 @@ export async function fetchPublicBlogPage(params: {
 export async function fetchPublicBlogPost(
   slug: string,
 ): Promise<{ post: CmsPost; related: CmsPost[]; global: PublicBootstrap["global"] } | null> {
-  return fetchPublicBlogJson(`${BACKEND_URL}/api/public/blog/posts/${encodeURIComponent(slug)}`);
+  return fetchPublicJson(`${BACKEND_URL}/api/public/blog/posts/${encodeURIComponent(slug)}`, { strict: true });
 }
 
 export async function fetchPublicAuthor(slug: string): Promise<{
@@ -269,7 +289,7 @@ export async function fetchPublicAuthor(slug: string): Promise<{
   structured_data: Record<string, unknown>[];
   global: PublicBootstrap["global"];
 } | null> {
-  return fetchPublicBlogJson(`${BACKEND_URL}/api/public/authors/${encodeURIComponent(slug)}`);
+  return fetchPublicJson(`${BACKEND_URL}/api/public/authors/${encodeURIComponent(slug)}`, { strict: true });
 }
 
 /* Job-market pages: /jobs-in, /jobs-in/<city>, /jobs-in/<city>/<role>. Slugs are checked before they reach the API. */
@@ -281,12 +301,12 @@ export async function fetchJobMarketIndex(): Promise<JobMarketIndex | null> {
 
 export async function fetchJobMarketCity(city: string): Promise<JobMarketCity | null> {
   if (!MARKET_SLUG.test(city)) return null;
-  return fetchPublicBlogJson(`${BACKEND_URL}/api/public/job-market/${city}`);
+  return fetchPublicJson(`${BACKEND_URL}/api/public/job-market/${city}`, { strict: true });
 }
 
 export async function fetchJobMarketPage(city: string, role: string): Promise<JobMarketPage | null> {
   if (!MARKET_SLUG.test(city) || !MARKET_SLUG.test(role)) return null;
-  return fetchPublicBlogJson(`${BACKEND_URL}/api/public/job-market/${city}/${role}`);
+  return fetchPublicJson(`${BACKEND_URL}/api/public/job-market/${city}/${role}`, { strict: true });
 }
 
 export async function fetchJobMarketSitemap(): Promise<PublicBootstrap["sitemap"]> {
@@ -297,4 +317,24 @@ export async function fetchJobMarketSitemap(): Promise<PublicBootstrap["sitemap"
 /** "React Developer jobs in Bangalore" / "Remote React Developer jobs" / "React Developer jobs in India". */
 export function jobMarketTitle(role: string, city: { slug: string; name: string }): string {
   return city.slug === "remote" ? `Remote ${role} jobs` : `${role} jobs in ${city.name}`;
+}
+
+/** Who made ApplyAlter and why, for llms.txt / llms-full.txt: founder and date from Admin → SEO (Organization
+    schema), with the known values as a fallback until they are filled in there. */
+export function aboutForLlms(boot: PublicBootstrap | null, baseUrl: string): string {
+  const org = (boot?.global.organization_graph ?? []).find((n) => n["@type"] === "Organization") as
+    | { founder?: { name?: string }; foundingDate?: string; sameAs?: string[] }
+    | undefined;
+  const founder = org?.founder?.name || "Shivkumar Suthar";
+  const raw = org?.foundingDate || "2026-12";
+  const [y, m] = raw.split("-");
+  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const when = months[Number(m) - 1] ? `${months[Number(m) - 1]} ${y}` : y;
+  const links = (org?.sameAs ?? []).filter((u) => /^https?:\/\//i.test(u));
+  return `## About
+- Founded by ${founder} in ${when}, in India.
+- It began as a tool to help two friends who were applying for jobs and getting no calls back, and grew into a product for any job seeker in India.
+- Why it exists: AI changed hiring on both sides. Companies sort applications with software, and applicants use AI to send far more of them, so good candidates get lost. ApplyAlter helps people stand out with fewer, better applications: honest resume tailoring, skipping fake or old posts, and reaching a real person.
+- It is not a recruitment agency and does not guarantee jobs. More: ${baseUrl}/about${links.length ? `\n- Official profiles: ${links.join(", ")}` : ""}
+`;
 }

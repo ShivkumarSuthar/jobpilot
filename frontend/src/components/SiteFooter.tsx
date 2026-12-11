@@ -1,45 +1,60 @@
 import Link from "next/link";
 import { BrandLockup } from "@/components/BrandMark";
+import { CHROME_STORE_URL } from "@/lib/site";
 
-const PRODUCT_LINKS: [string, string][] = [
-  ["/features", "Features"],
-  ["/chrome-extension", "Chrome extension"],
-  ["/pricing", "Pricing"],
-  ["/status", "Status"],
-];
-
-const FREE_TOOL_LINKS: [string, string][] = [
-  ["/resume-builder", "Resume builder"],
-  ["/resume-score", "Resume score"],
-  ["/ats-resume-checker", "ATS checker"],
-  ["/resume-keyword-checker", "Keyword checker"],
-  ["/fake-job-checker", "Fake job checker"],
-  ["/linkedin-profile-checker", "LinkedIn checker"],
-  ["/jobs-in", "Jobs by city"],
-];
-
-// Guides that answer one search each; linked here so people and search engines can reach them from every page.
-const GUIDE_LINKS: [string, string][] = [
-  ["/ai-resume-tailoring", "Resume tailoring"],
-  ["/ai-resume-job-matching", "Job matching"],
-  ["/job-application-tracker", "Application tracker"],
-  ["/recruiter-outreach", "Recruiter outreach"],
-  ["/profile-optimizer", "Profile optimizer"],
-  ["/guides", "All guides"],
-  ["/blog", "Blog"],
-];
-
-const COMPANY_LINKS: [string, string][] = [
-  ["/about", "About"],
-  ["/careers", "Careers"],
-  ["/contact", "Contact"],
-  ["/security", "Security"],
+// Every public page links here, so people and search engines can reach each page from anywhere. Keep each list
+// short and in one column: a footer is scanned, not read.
+const COLUMNS: { title: string; links: [string, string][] }[] = [
+  {
+    title: "Product",
+    links: [
+      ["/features", "Features"],
+      ["/how-it-works", "How it works"],
+      ["/chrome-extension", "Chrome extension"],
+      ["/pricing", "Pricing"],
+      ["/jobs-in", "Jobs by city"],
+    ],
+  },
+  {
+    title: "Free tools",
+    links: [
+      ["/resume-builder", "Resume builder"],
+      ["/resume-score", "Resume score"],
+      ["/ats-resume-checker", "ATS checker"],
+      ["/resume-keyword-checker", "Keyword checker"],
+      ["/fake-job-checker", "Fake job checker"],
+      ["/linkedin-profile-checker", "LinkedIn checker"],
+    ],
+  },
+  {
+    title: "Guides",
+    links: [
+      ["/why-no-interview-calls", "No interview calls?"],
+      ["/ai-resume-tailoring", "Resume tailoring"],
+      ["/ai-resume-job-matching", "Job matching"],
+      ["/job-application-tracker", "Application tracker"],
+      ["/recruiter-outreach", "Recruiter outreach"],
+      ["/profile-optimizer", "Profile optimizer"],
+      ["/guides", "All guides"],
+    ],
+  },
+  {
+    title: "Company",
+    links: [
+      ["/about", "About"],
+      ["/blog", "Blog"],
+      ["/careers", "Careers"],
+      ["/contact", "Contact"],
+      ["/security", "Security"],
+    ],
+  },
 ];
 
 const LEGAL_LINKS: [string, string][] = [
   ["/privacy", "Privacy"],
   ["/terms", "Terms"],
   ["/refund-policy", "Refunds"],
+  ["/status", "Status"],
 ];
 
 // cta={false} where the page already ends with its own sign-up section (the landing page)
@@ -47,43 +62,64 @@ export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?:
   const containerCls = wide ? "max-w-[1440px] px-4 sm:px-6 lg:px-8" : "max-w-[1240px] px-5 sm:px-8";
 
   return (
-    <footer className="bg-[var(--deep)] text-[var(--on-deep-chip)]">
-      {/* Top band: who we are + one action */}
-      <div className={`mx-auto flex flex-col gap-6 pt-14 pb-10 sm:flex-row sm:items-end sm:justify-between ${containerCls}`}>
+    <footer className="overflow-hidden bg-[var(--deep)] text-[var(--on-deep-chip)]">
+      <div
+        className={`mx-auto grid grid-cols-1 gap-12 pt-16 pb-12 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,3fr)] lg:gap-16 ${containerCls}`}
+      >
+        {/* Who we are + the two actions */}
         <div>
           <Link href="/" className="focus-ring inline-flex items-center rounded-md transition hover:opacity-85">
             <BrandLockup variant="dark" iconSize={30} textClassName="text-[20px]" />
           </Link>
-          <p className="mt-3 max-w-sm text-[15px] leading-[1.5] text-[var(--on-deep-muted)]">
-            Fewer applications, better ones, and nothing invented. Made in India.
+          <p className="mt-4 max-w-[320px] text-[15px] leading-[1.55] text-[var(--on-deep-muted)]">
+            Fewer applications, better ones, and nothing invented. Job search help for India.
           </p>
+          <div className="mt-6 flex flex-wrap gap-2.5">
+            {cta && (
+              <Link
+                href="/signup"
+                className="focus-ring inline-flex min-h-[44px] items-center justify-center rounded-[10px] bg-[var(--green)] px-5 text-[15px] font-semibold text-white transition hover:bg-[var(--green-hover)]"
+              >
+                Start free
+              </Link>
+            )}
+            <a
+              href={CHROME_STORE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="focus-ring inline-flex min-h-[44px] items-center justify-center rounded-[10px] px-5 text-[15px] font-semibold text-[var(--on-deep-chip)] shadow-[inset_0_0_0_1.5px_var(--on-deep-line)] transition hover:shadow-[inset_0_0_0_1.5px_var(--on-deep-chip)]"
+            >
+              Add to Chrome
+            </a>
+          </div>
         </div>
-        {cta && (
-        <Link
-          href="/signup"
-          className="focus-ring inline-flex shrink-0 items-center justify-center self-start rounded-[10px] bg-[var(--green)] px-5 py-3 text-[15px] font-semibold text-[var(--accent-fg)] transition hover:bg-[var(--gdark)] sm:self-auto"
-        >
-          Start free
-        </Link>
-        )}
-      </div>
 
-      {/* Link grid: long lists get two inner columns so nothing runs tall or wraps */}
-      <div className={`mx-auto ${containerCls}`}>
-        <div className="grid grid-cols-2 gap-x-8 gap-y-10 border-t border-[var(--on-deep-line)] py-10 lg:grid-cols-6">
-          <FooterCol title="Product" links={PRODUCT_LINKS} />
-          <FooterCol title="Company" links={COMPANY_LINKS} className="lg:order-last" />
-          <FooterCol title="Free tools" links={FREE_TOOL_LINKS} split />
-          <FooterCol title="Guides" links={GUIDE_LINKS} split />
-        </div>
+        {/* Four equal columns, one list each */}
+        <nav aria-label="Footer" className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-4">
+          {COLUMNS.map((col) => (
+            <div key={col.title}>
+              <p className="text-[13px] font-semibold tracking-[0.04em] text-[var(--on-deep-accent)]">{col.title}</p>
+              <ul className="mt-4 flex flex-col gap-2.5">
+                {col.links.map(([href, label]) => (
+                  <li key={href}>
+                    <Link
+                      href={href}
+                      className="focus-ring rounded text-[15px] text-[var(--on-deep-faint)] transition hover:text-[var(--on-deep-chip)]"
+                    >
+                      {label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
       </div>
 
       {/* Bottom bar: copyright + legal */}
-      <div className="border-t border-[var(--on-deep-line)]">
-        <div
-          className={`mx-auto flex flex-col gap-3 py-5 text-[13px] text-[var(--on-deep-muted)] sm:flex-row sm:items-center sm:justify-between ${containerCls}`}
-        >
-          <p>© {new Date().getFullYear()} ApplyAlter. All rights reserved.</p>
+      <div className={`mx-auto ${containerCls}`}>
+        <div className="flex flex-col gap-3 border-t border-[var(--on-deep-line)] py-6 text-[13px] text-[var(--on-deep-muted)] sm:flex-row sm:items-center sm:justify-between">
+          <p>© {new Date().getFullYear()} ApplyAlter · Made in India</p>
           <ul className="flex flex-wrap gap-x-5 gap-y-1">
             {LEGAL_LINKS.map(([href, label]) => (
               <li key={href}>
@@ -95,36 +131,13 @@ export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?:
           </ul>
         </div>
       </div>
-    </footer>
-  );
-}
 
-function FooterCol({
-  title,
-  links,
-  split = false,
-  className = "",
-}: {
-  title: string;
-  links: [string, string][];
-  split?: boolean;
-  className?: string;
-}) {
-  return (
-    <div className={`flex flex-col gap-4 ${split ? "col-span-2" : ""} ${className}`}>
-      <b className="font-mono text-[12px] font-semibold tracking-[0.12em] text-[var(--on-deep-accent)] uppercase">{title}</b>
-      <ul className={split ? "grid grid-cols-2 gap-x-6 gap-y-3" : "flex flex-col gap-3"}>
-        {links.map(([href, label]) => (
-          <li key={href}>
-            <Link
-              href={href}
-              className="focus-ring rounded text-[15px] text-[var(--on-deep-faint)] transition hover:text-[var(--on-deep-chip)] hover:underline hover:underline-offset-4"
-            >
-              {label}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
+      {/* The name, large and quiet: decoration only */}
+      <div aria-hidden="true" className={`mx-auto select-none ${containerCls}`}>
+        <p className="pb-6 text-center text-[clamp(56px,15vw,220px)] leading-[1.1] font-bold tracking-[-0.03em] text-[var(--on-deep-line)] [font-family:var(--font-display)]">
+          applyalter
+        </p>
+      </div>
+    </footer>
   );
 }

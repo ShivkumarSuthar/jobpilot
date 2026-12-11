@@ -87,7 +87,8 @@ def _clear_rate_limits():
     """Rate limiters are process-wide; start every test with a clean slate."""
     from agent import api
 
-    for lim in (api.LIMITER, api.IP_LIMITER, api.EMAIL_LIMITER, api.SIGNUP_LIMITER, api.REPORT_LIMITER):
+    for lim in (api.LIMITER, api.IP_LIMITER, api.EMAIL_LIMITER, api.SIGNUP_LIMITER, api.REPORT_LIMITER,
+                api.MFA_USER_LIMITER):
         lim.fails.clear()
     yield
 

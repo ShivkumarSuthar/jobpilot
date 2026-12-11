@@ -12,7 +12,12 @@ import type { JobMarketPage } from "@/lib/types";
 
 /* /jobs-in/<city>/<role>: what recent job posts for one role in one city ask for, from ApplyAlter's job pool
    (agent/seo_jobs.py). Counts and links only; no job description is republished. Thin pages are noindex. */
-export const dynamic = "force-dynamic";
+// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
+export const revalidate = 60;
+// No pages at build time: each one is rendered on its first visit, then cached like the others.
+export async function generateStaticParams() {
+  return [];
+}
 
 type Params = { params: Promise<{ city: string; role: string }> };
 
@@ -95,8 +100,12 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const g = boot?.global;
   const title = jobMarketTitle(p.role.name, p.city);
   const month = new Date(p.updated_at).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
-  const fullTitle = `${title}: ${p.openings} openings & top skills (${month}) · ${g?.brand_name || SITE.name}`;
-  const description = summary(p, title).slice(0, 300);
+  // Google shows about 60 characters: the role, city, count and month first; the brand only if it still fits.
+  const core = `${title}: ${p.openings} openings (${month})`;
+  const branded = `${core} · ${g?.brand_name || SITE.name}`;
+  const fullTitle = branded.length <= 62 ? branded : core;
+  const full = summary(p, title);
+  const description = full.length <= 160 ? full : `${full.slice(0, 157).replace(/\s+\S*$/, "")}…`;
   const url = `${base}/jobs-in/${p.city.slug}/${p.role.slug}`;
   const image = `${base}/og-image?market=${encodeURIComponent(`${p.city.slug}/${p.role.slug}`)}`;
   const index = p.indexable && (g ? g.default_index : true);
@@ -281,7 +290,7 @@ export default async function JobMarketRolePage({ params }: Params) {
           <aside className="space-y-6">
             <div className="rounded-2xl bg-[var(--deep)] p-6 text-white">
               <h2 className="text-lg font-bold">Does your resume match these jobs?</h2>
-              <p className="mt-1.5 text-sm text-white/80">
+              <p className="mt-1.5 text-sm text-[var(--on-deep-faint)]">
                 Score your resume against real {p.role.name} posts: the skills you show, the ones you&apos;re missing, and what to
                 fix. Free to check.
               </p>

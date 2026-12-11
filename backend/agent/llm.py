@@ -3,11 +3,45 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import anthropic
 
+# Seconds to wait for one AI reply (env AI_TIMEOUT_SECONDS).
+AI_TIMEOUT_SECONDS = float(os.getenv("AI_TIMEOUT_SECONDS", "180") or 180)
+
 log = logging.getLogger(__name__)
+
+# At most this many AI calls for people's clicks run at once (env AI_MAX_CONCURRENT); more wait in line up to
+# AI_QUEUE_WAIT_SECONDS, then get BUSY_MSG (the route gives the sparks back). Keeps logins and pages answering
+# when many people write resumes at the same moment. Background runs (daily run, cron, "Run now") don't queue
+# here: they have their own worker limits.
+AI_MAX_CONCURRENT = max(1, int(os.getenv("AI_MAX_CONCURRENT", "12") or 12))
+AI_QUEUE_WAIT_SECONDS = float(os.getenv("AI_QUEUE_WAIT_SECONDS", "45") or 45)
+BACKGROUND_THREADS = ("daily-", "cron-", "user-run")
+_SLOTS = threading.BoundedSemaphore(AI_MAX_CONCURRENT)
+
+
+@contextmanager
+def ai_turn():
+    """Around every call to an AI provider. The database connection goes back to the pool while the reply is
+    awaited (when it holds no unsaved writes; agent/pg.py), and calls for people's clicks take a slot."""
+    from . import pg
+
+    pg.park_current()
+    if threading.current_thread().name.startswith(BACKGROUND_THREADS):
+        yield
+        return
+    if not _SLOTS.acquire(timeout=AI_QUEUE_WAIT_SECONDS):
+        log.warning("AI queue full: %s calls running, waited %ss", AI_MAX_CONCURRENT, AI_QUEUE_WAIT_SECONDS)
+        raise LLMError(BUSY_MSG)
+    try:
+        yield
+    finally:
+        _SLOTS.release()
 
 # USD per 1M tokens: (input, output, cache read). Cache writes (5-minute cache) cost 1.25x input.
 # Opus/Sonnet cache-read prices are Anthropic's published rates; Haiku's is assumed at 0.1x input.
@@ -116,7 +150,9 @@ class Claude:
         # first request, so check up front.
         if not api_key:
             raise LLMError(NO_KEY_MSG)
-        self.client = anthropic.Anthropic(api_key=api_key)
+        # A bounded wait (SDK default is 10 minutes): a stuck call must not hold the request's database
+        # connection for that long. Long documents finish well inside this.
+        self.client = anthropic.Anthropic(api_key=api_key, timeout=AI_TIMEOUT_SECONDS, max_retries=2)
         self.cost = CostTracker()
 
     def ask(
@@ -144,12 +180,13 @@ class Claude:
         )
 
         try:
-            if model in FALLBACK_MODELS:
-                resp = self.client.beta.messages.create(
-                    betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs
-                )
-            else:
-                resp = self.client.messages.create(**kwargs)
+            with ai_turn():
+                if model in FALLBACK_MODELS:
+                    resp = self.client.beta.messages.create(
+                        betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs
+                    )
+                else:
+                    resp = self.client.messages.create(**kwargs)
         except anthropic.AuthenticationError as e:
             from . import errors  # the admin sees it under Admin -> Errors and gets an email (once a day)
             errors.record("ai", "platform AI key rejected (Claude)", e, kind="AIKeyRejected",

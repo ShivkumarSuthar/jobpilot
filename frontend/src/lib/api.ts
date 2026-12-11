@@ -1,3 +1,4 @@
+import { trackStep, tracked } from "./analytics";
 import type {
   GithubRepo,
   PortalFreshness,
@@ -41,7 +42,11 @@ import type {
   AutofillStats,
   SavedAnswer,
   AppErrorRow,
+  AdminFeedbackList,
+  FeedbackInput,
+  FeedbackPrompt,
   FollowUp,
+  MyFeedback,
   Funnel,
   Job,
   MarketScore,
@@ -100,6 +105,7 @@ import type {
   TailoredResume,
   LoginResponse,
   User,
+  UserWithRecoveryCodes,
   WarmResponse,
 } from "./types";
 
@@ -298,12 +304,19 @@ async function request<T>(path: string, init?: RequestInit, opts: { redirectOn40
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
+/** Fired after a result worth asking about (Interview / Offer, a tailored resume): FeedbackPrompt checks then. */
+export const FEEDBACK_EVENT = "applyalter:feedback-check";
+const feedbackCheck = () => {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(FEEDBACK_EVENT));
+};
+
 export const api = {
   // auth
   signup: (name: string, email: string, password: string) =>
     request<User>("/auth/signup", json("POST", { name, email, password }), { redirectOn401: false }),
   login: (email: string, password: string) =>
     request<LoginResponse>("/auth/login", json("POST", { email, password }), { redirectOn401: false }),
+  /** mfa_token is empty after Google/GitHub sign-in: the server reads it from its own httpOnly cookie. */
   mfaVerify: (mfa_token: string, code: string) =>
     request<User>("/auth/mfa/verify", json("POST", { mfa_token, code }), { redirectOn401: false }),
   logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }).finally(() => setAccount(null)),
@@ -341,7 +354,10 @@ export const api = {
       { redirectOn401: false },
     ),
   verifyEmail: (token: string) =>
-    request<{ ok: boolean; email: string }>("/auth/verify", json("POST", { token }), { redirectOn401: false }),
+    tracked(
+      request<{ ok: boolean; email: string }>("/auth/verify", json("POST", { token }), { redirectOn401: false }),
+      (r) => r.ok && trackStep("email_verified"),
+    ),
   resendVerification: () => request<{ ok: boolean; message: string }>("/auth/resend-verification", { method: "POST" }),
 
   // dashboard + jobs
@@ -354,10 +370,17 @@ export const api = {
     return request<Job[]>(`/jobs${qs ? `?${qs}` : ""}`);
   },
   job: (id: number) => request<Job>(`/jobs/${id}`),
-  scoreJob: (id: number) => request<Job>(`/jobs/${id}/score`, { method: "POST" }),
+  scoreJob: (id: number) =>
+    tracked(request<Job>(`/jobs/${id}/score`, { method: "POST" }), (j) => trackStep("job_scored", { score: j.score ?? null })),
   checkOpen: (id: number, force = false) =>
     request<LiveCheck>(`/jobs/${id}/check-open${force ? "?force=true" : ""}`, { method: "POST" }),
-  setStatus: (id: number, status: JobStatus, note = "") => request<Job>(`/jobs/${id}`, json("PATCH", { status, note })),
+  setStatus: (id: number, status: JobStatus, note = "") =>
+    tracked(request<Job>(`/jobs/${id}`, json("PATCH", { status, note })), () => {
+      // applied → interview → offer is the outcome we optimise for; count each job's step once
+      if (status === "applied" || status === "interview" || status === "offer")
+        trackStep("application_status", { status }, `status:${id}:${status}`);
+      if (status === "interview" || status === "offer") feedbackCheck();
+    }),
   setReplied: (id: number, replied: boolean) => request<Job>(`/jobs/${id}/replied`, json("POST", { replied })),
   funnel: (days = 0) => request<Funnel>(`/stats/funnel?days=${days}`),
   followups: () => request<FollowUp[]>("/followups"),
@@ -478,7 +501,9 @@ export const api = {
   changePasswordWithCode: (code: string, new_password: string) =>
     request<User>("/account/password", json("POST", { code, new_password })),
   mfaSetup: () => request<{ secret: string; otpauth_url: string }>("/account/mfa/setup", { method: "POST" }),
-  mfaEnable: (code: string) => request<User>("/account/mfa/enable", json("POST", { code })),
+  mfaEnable: (code: string) => request<UserWithRecoveryCodes>("/account/mfa/enable", json("POST", { code })),
+  mfaRecoveryCodes: (code: string) =>
+    request<UserWithRecoveryCodes>("/account/mfa/recovery-codes", json("POST", { code })),
   mfaDisable: (password: string, code: string) =>
     request<User>("/account/mfa/disable", json("POST", { password, code })),
   legalInfo: () =>
@@ -531,7 +556,7 @@ export const api = {
     id: number,
     body?: { session_id?: string; confirmations?: TailorConfirmations; save_to_master?: boolean },
   ) =>
-    request<{
+    tracked(request<{
       tailored_resume: TailoredResume;
       master_resume?: TailoredResume | null;
       coverage?: TailorCoverage;
@@ -540,7 +565,10 @@ export const api = {
       master_changes?: string[];
       cost_usd: number;
       cost_summary: string;
-    }>(`/jobs/${id}/resume`, body ? json("POST", body) : { method: "POST" }),
+    }>(`/jobs/${id}/resume`, body ? json("POST", body) : { method: "POST" }), () => {
+      trackStep("resume_tailored", {}, `tailor:${id}`);
+      feedbackCheck();
+    }),
   resumeQuestions: (id: number) => request<{ questions: StrongerQuestion[] }>(`/jobs/${id}/resume/questions`, { method: "POST" }),
   refineJobResume: (id: number, body: { updates: TailorConfirmations; save_to_master?: boolean }) =>
     request<{
@@ -661,7 +689,10 @@ export const api = {
       preview: string;
       text: string;
       personalized: { role: string | null; skills: string[]; keywords: string[]; experience_years: number | null } | null;
-    }>("/resume", json("PUT", { text, name })),
+    }>("/resume", json("PUT", { text, name })).then((r) => {
+      trackStep("resume_uploaded", { method: "paste" });
+      return r;
+    }),
   uploadResume: (file: File) => {
     const form = new FormData();
     form.append("file", file);
@@ -674,11 +705,22 @@ export const api = {
     }>("/resume", {
       method: "POST",
       body: form,
+    }).then((r) => {
+      trackStep("resume_uploaded", { method: "file" });
+      return r;
     });
   },
 
   // admin
+  feedbackPrompt: () => request<FeedbackPrompt>("/feedback/prompt"),
+  sendFeedback: (body: FeedbackInput) => request<{ saved: boolean; public_ok: boolean }>("/feedback", json("POST", body)),
+  dismissFeedback: (reason: string) => request<{ ok: boolean }>("/feedback/dismiss", json("POST", { reason })),
+  myFeedback: () => request<MyFeedback[]>("/feedback/mine"),
+  deleteFeedback: (id: number) => request<{ deleted: boolean }>(`/feedback/${id}`, { method: "DELETE" }),
   admin: {
+    feedback: () => request<AdminFeedbackList>("/admin/feedback"),
+    setFeedback: (id: number, status: "new" | "approved" | "hidden") =>
+      request<{ id: number; status: string }>(`/admin/feedback/${id}`, json("PATCH", { status })),
     overview: () => request<AdminOverview>("/admin/overview"),
     users: (p: { q?: string; plan?: string; status?: string; sort?: string; limit?: number; offset?: number } = {}) => {
       const qs = new URLSearchParams(

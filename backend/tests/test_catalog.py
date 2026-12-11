@@ -111,6 +111,7 @@ def test_careers_page_reads_job_pages(monkeypatch):
         return Resp(text=job_page if "data-engineer" in url else listing)
 
     monkeypatch.setattr(sources, "_get", fake)
+    monkeypatch.setattr(sources, "_check_public", lambda u: None)
     monkeypatch.setattr(sources, "_robots", lambda u: _robots_allowing())
     monkeypatch.setattr(sources, "CAREERS_DELAY", 0)
     jobs = sources.fetch_careers_page("https://acme.com/careers")
@@ -124,6 +125,7 @@ def test_careers_page_honours_robots(monkeypatch):
     rp = RobotFileParser()
     rp.parse(["User-agent: *", "Disallow: /careers"])
     monkeypatch.setattr(sources, "_robots", lambda u: rp)
+    monkeypatch.setattr(sources, "_check_public", lambda u: None)
     monkeypatch.setattr(sources, "_get", lambda *a, **k: pytest.fail("must not fetch a disallowed page"))
     with pytest.raises(ValueError):
         sources.fetch_careers_page("https://acme.com/careers")
@@ -176,7 +178,10 @@ def _job(i, title, location, remote=False, source="greenhouse"):
 
 
 def test_sweep_reads_due_companies_and_records_counts(conn, monkeypatch):
+    # Every seed batch counts as added, so only the two companies below are in the catalog.
     conn.execute("INSERT INTO app_settings (key, value) VALUES (?, ?)", (catalog.SEEDED_KEY, json.dumps({"at": "x"})))
+    conn.execute("INSERT INTO app_settings (key, value) VALUES (?, ?)",
+                 (catalog.BATCHES_KEY, json.dumps(sorted(catalog._seed_batches()))))
     for ident in ("alpha", "beta"):
         conn.execute("INSERT INTO company_catalog (name, system, ident, created_at) VALUES (?, 'greenhouse', ?, '2026-01-01')",
                      (ident.title(), ident))
@@ -219,7 +224,8 @@ def test_jobs_for_finds_only_what_fits_in_sql(conn):
 
 def test_seed_runs_once(conn):
     n = catalog.ensure_seed(conn)
-    assert n == sum(len(v) for v in sources.BUILTIN_COMPANIES.values()) + len(catalog.EXTRA_SEED)
+    # Every batch, once; a company in two batches is added once.
+    assert n == len({(system, ident) for rows in catalog._seed_batches().values() for _name, system, ident in rows})
     conn.execute("DELETE FROM company_catalog")
     conn.commit()
     assert catalog.ensure_seed(conn) == 0  # an admin's removals stay removed
@@ -244,3 +250,32 @@ def test_admin_adds_and_manages_catalog(conn, monkeypatch):
     user = TestClient(api.app)
     user.post("/api/auth/signup", json={"name": "U", "email": "u@x.com", "password": "password123"})
     assert user.get("/api/admin/catalog").status_code == 403
+
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1/careers", "http://10.0.0.5/jobs", "http://169.254.169.254/latest/meta-data",
+                                 "http://localhost:8000/api/admin"])
+def test_careers_page_refuses_private_addresses(monkeypatch, url):
+    """A careers URL is typed by a user: it must never reach the server's own network."""
+    monkeypatch.setattr(sources, "_get", lambda *a, **k: pytest.fail("must not fetch a private address"))
+    monkeypatch.setattr(sources, "_robots", lambda *a, **k: pytest.fail("must not fetch a private address"))
+    with pytest.raises(ValueError):
+        sources.fetch_careers_page(url)
+
+
+def test_careers_page_redirect_to_private_address_is_refused(monkeypatch):
+    class Hop:
+        status_code, headers, text = 302, {"Location": "http://169.254.169.254/latest/meta-data"}, ""
+
+    checked = []
+
+    def check(u):
+        checked.append(u)
+        if "169.254" in u:
+            raise ValueError("private")
+
+    monkeypatch.setattr(sources, "_check_public", check)
+    monkeypatch.setattr(sources, "_robots", lambda u: _robots_allowing())
+    monkeypatch.setattr(sources, "_get", lambda *a, **k: Hop())
+    with pytest.raises(ValueError):
+        sources.fetch_careers_page("https://acme.com/careers")
+    assert checked[-1].startswith("http://169.254")

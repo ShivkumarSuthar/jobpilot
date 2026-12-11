@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import threading
+import weakref
 from decimal import Decimal
 
 import psycopg
@@ -17,9 +18,23 @@ from psycopg_pool import ConnectionPool
 # Tables with an `id SERIAL` column: an INSERT into one gets `RETURNING id` so `cursor.lastrowid` works.
 ID_TABLES = {"users", "jobs", "resume_scores", "payments", "passes", "admin_audit", "pass_packs", "alert_inbox",
              "coin_lots", "coin_ledger",
-             "curated_jobs", "usage", "applications", "saved_answers", "company_catalog"}
+             "curated_jobs", "usage", "applications", "saved_answers", "company_catalog", "feedback"}
 
 IntegrityError = psycopg.IntegrityError
+
+# The connection this thread used last, so a slow outside call (AI) can hand it back to the pool while it waits.
+_local = threading.local()
+_READ_ONLY = re.compile(r"^\s*(SELECT|SHOW)\b", re.IGNORECASE)
+# reads that lock rows or change state: they must stay in their transaction, like a write
+_HOLDS = re.compile(r"\bFOR\s+(UPDATE|SHARE|NO\s+KEY\s+UPDATE|KEY\s+SHARE)\b|advisory|nextval|setval", re.IGNORECASE)
+
+
+def park_current() -> bool:
+    """Before a slow outside call: give this thread's connection back to the pool if it holds no unsaved writes.
+    The next query takes one again. With unsaved writes it is kept, exactly as before. True when parked."""
+    ref = getattr(_local, "conn", None)
+    conn = ref() if ref else None
+    return conn.park() if conn is not None else False
 
 
 def schema_sql(schema: str) -> str:
@@ -133,10 +148,33 @@ class Connection:
     def __init__(self, pool: ConnectionPool):
         self._pool = pool
         self._conn = pool.getconn()
+        self._dirty = False  # a write since the last commit / rollback
+        self._parked = False  # handed back by park(): the next use takes a connection again
+
+    def _c(self):
+        if self._conn is None and self._parked:
+            self._conn = self._pool.getconn()
+            self._parked = False
+        _local.conn = weakref.ref(self)
+        return self._conn
+
+    def park(self) -> bool:
+        """Give the connection back to the pool for now (only with no unsaved writes); used again on the next query."""
+        if self._conn is None or self._dirty:
+            return False
+        try:
+            self._conn.rollback()  # ends the read-only transaction the last SELECT opened
+        finally:
+            self._pool.putconn(self._conn)
+            self._conn = None
+            self._parked = True
+        return True
 
     def execute(self, sql: str, params=None):
+        if not _READ_ONLY.match(sql) or _HOLDS.search(sql):
+            self._dirty = True
         sql, params, returns_id = translate(sql, params)
-        cur = self._conn.cursor()
+        cur = self._c().cursor()
         cur.execute(sql, params)
         lastrowid = None
         if returns_id:
@@ -153,20 +191,28 @@ class Connection:
         pg_sql, _, returns_id = translate(sql, rows[0])
         if returns_id:  # the ids of a batch aren't asked for
             pg_sql = re.sub(r"\s+RETURNING id$", "", pg_sql)
-        cur = self._conn.cursor()
+        self._dirty = True
+        cur = self._c().cursor()
         cur.executemany(pg_sql, [translate(sql, p)[1] for p in rows])
         return Cursor(_NoRows(cur), None)
 
     def executescript(self, script: str) -> None:
-        self._conn.execute(script)
+        self._dirty = True
+        self._c().execute(script)
 
     def commit(self) -> None:
-        self._conn.commit()
+        if self._conn is not None:
+            self._conn.commit()
+        self._dirty = False
 
     def rollback(self) -> None:
-        self._conn.rollback()
+        if self._conn is not None:
+            self._conn.rollback()
+        self._dirty = False
 
     def close(self) -> None:
+        self._parked = False
+        self._dirty = False
         if self._conn is None:
             return
         try:

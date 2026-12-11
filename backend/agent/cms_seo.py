@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import urlparse
 
-from . import db, platform_settings
+from . import db, htmlsafe, platform_settings
 
 RESERVED_PREFIXES = (
     "/api",
@@ -46,8 +46,25 @@ RESERVED_PREFIXES = (
 )
 
 # Search results cut descriptions at about 155 characters; the old home text (176) lost its ending.
-HOME_DESCRIPTION = ("AI job search for India: jobs ranked against your resume every morning, honest tailored resumes, "
-                    "verified recruiter emails and follow-up reminders.")
+# Says what the product does in plain words (no "AI-powered"): the pain, then what happens.
+HOME_DESCRIPTION = ("Applying but getting no interview calls? ApplyAlter finds fresh jobs in India that fit your resume, "
+                    "tailors it honestly and fills forms. Start free.")
+HOME_TITLE = "ApplyAlter: get more interview calls from job applications"
+HOME_EXCERPT = ("Fresh jobs in India matched to your resume every morning, an honest tailored resume for each one, "
+                "forms filled in Chrome (you press Submit), the recruiter to contact, and follow-up reminders.")
+# Earlier defaults: stored copies that still equal these are moved to the new text (admin edits are kept).
+_PREV_HOME_DESCRIPTION = ("AI job search for India: jobs ranked against your resume every morning, honest tailored resumes, "
+                          "verified recruiter emails and follow-up reminders.")
+_PREV_HOME_TITLE = "ApplyAlter: AI job search, tailored resumes and recruiter outreach"
+_PREV_HOME_EXCERPT = ("Fresh jobs every morning ranked against your resume, tailored resumes for each role, application "
+                      "form autofill, recruiter & alumni outreach, and follow-up reminders.")
+DEFAULT_TITLE = HOME_TITLE
+DEFAULT_DESCRIPTION = ("ApplyAlter helps job seekers in India get interview calls: jobs matched to your resume, an honest "
+                       "tailored resume per job and forms filled in Chrome.")
+DEFAULT_OG_IMAGE_ALT = "ApplyAlter: jobs matched to your resume, a tailored resume and the form filled"
+_PREV_DEFAULT_DESCRIPTION = ("ApplyAlter finds fresh jobs in India, ranks them against your resume, tailors your resume "
+                             "and cover letter to each role, and finds recruiters and alumni to contact.")
+_PREV_DEFAULT_OG_IMAGE_ALT = "ApplyAlter AI job search and resume tailoring preview"
 _OLD_HOME_DESCRIPTION = ("A job-hunting agent for India: fresh jobs every morning ranked against your resume, a tailored "
                          "resume for each role, form autofill, recruiter contacts, and follow-up reminders.")
 
@@ -78,13 +95,10 @@ ALLOWED_SCHEMA_TYPES = ("", "WebPage", "Article", "ContactPage", "FAQPage", "Sof
 DEFAULT_SEO_GLOBAL: dict[str, Any] = {
     "brand_name": "ApplyAlter",
     "canonical_domain": "",
-    "default_title": "ApplyAlter: AI job search, tailored resumes and recruiter outreach",
-    "default_description": (
-        "ApplyAlter finds fresh jobs in India, ranks them against your resume, tailors your resume and cover "
-        "letter to each role, and finds recruiters and alumni to contact."
-    ),
+    "default_title": DEFAULT_TITLE,
+    "default_description": DEFAULT_DESCRIPTION,
     "default_og_image": "/opengraph-image",
-    "default_og_image_alt": "ApplyAlter AI job search and resume tailoring preview",
+    "default_og_image_alt": DEFAULT_OG_IMAGE_ALT,
     "default_language": "en-IN",
     "default_index": True,
     "default_follow": True,
@@ -116,13 +130,10 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "builtin_key": "home",
         "slug": "/",
         "title": "Get shortlisted, not just applied",
-        "excerpt": (
-            "Fresh jobs every morning ranked against your resume, tailored resumes for each role, application form "
-            "autofill, recruiter & alumni outreach, and follow-up reminders."
-        ),
-        "seo_title": "ApplyAlter: AI job search, tailored resumes and recruiter outreach",
+        "excerpt": HOME_EXCERPT,
+        "seo_title": HOME_TITLE,
         "meta_description": HOME_DESCRIPTION,
-        "focus_keyword": "AI job search India",
+        "focus_keyword": "no interview calls after applying",
         "robots_index": 1,
         "robots_follow": 1,
         "schema_type": "SoftwareApplication",
@@ -293,7 +304,7 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
             "and recruiter contacts."
         ),
         "focus_keyword": "ApplyAlter signup",
-        "robots_index": 1,
+        "robots_index": 0,  # a form with no content of its own: crawlable (links), not a search result
         "robots_follow": 1,
         "schema_type": "WebPage",
     },
@@ -503,6 +514,36 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "robots_index": 1,
         "robots_follow": 1,
         "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "how-it-works",
+        "slug": "/how-it-works",
+        "title": "How ApplyAlter works",
+        "excerpt": "From fresh jobs every morning to a tailored resume, a filled form and a follow-up. You submit.",
+        "seo_title": "How ApplyAlter works: from fresh jobs to interview calls",
+        "meta_description": (
+            "How ApplyAlter finds fresh jobs in India that fit your resume, scores them, tailors your resume honestly, "
+            "fills forms and reminds you to follow up. You submit."
+        ),
+        "focus_keyword": "how ApplyAlter works",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "no-interview-calls",
+        "slug": "/why-no-interview-calls",
+        "title": "Why you're not getting interview calls",
+        "excerpt": "The 8 most common reasons applications get no reply, how to tell which is yours, and how to fix each.",
+        "seo_title": "Applying but not getting interview calls? 8 reasons and fixes",
+        "meta_description": (
+            "Sent dozens of applications and no interview calls? The 8 most common reasons in India, how to tell which "
+            "one is yours, and free tools to fix each."
+        ),
+        "focus_keyword": "not getting interview calls",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "Article",
     },
 ]
 
@@ -732,9 +773,8 @@ def _run_seed(conn) -> None:
             ("main", None, "Pricing", "", None, "/#pricing", 3),
             ("main", None, "Blog", "", page_by_key.get("blog"), "", 4),
             ("main", None, "Careers", "", page_by_key.get("careers"), "", 5),
-            ("tools", None, "Resume builder", "3 ATS templates & live A4 preview", page_by_key.get("builder"), "", 1),
-            ("tools", None, "Resume score", "Benchmark against real job posts", page_by_key.get("score"), "", 2),
-            ("tools", None, "Chrome extension", "Autofill forms & side panel", None, "/#extension", 3),
+            *[("tools", None, label, sub, page_by_key.get(key), "", i + 1) for i, (key, label, sub) in enumerate(TOOL_NAV)],
+            ("tools", None, "Chrome extension", "Autofill forms & side panel", None, "/#extension", len(TOOL_NAV) + 1),
             ("pages_guide", None, "How it works", "Setup to morning shortlist", None, "/#how", 1),
             ("pages_guide", None, "FAQ", "Common questions answered", None, "/#faq", 2),
             ("pages_legal", None, "Contact us", "Support & business details", page_by_key.get("contact"), "", 1),
@@ -791,7 +831,69 @@ def _run_seed(conn) -> None:
                 )
         db.set_setting(conn, "cms_careers_nav_seeded", True)
     _seed_2026_12(conn, now)
+    _seed_2026_12_positioning(conn, now)
+    _seed_2026_12_signup_noindex(conn, now)
     conn.commit()
+
+
+# The free tools in the header's Tools menu: (builtin page key, label, subtitle).
+TOOL_NAV = (
+    ("ats-checker", "ATS resume checker", "Can ATS software read your resume?"),
+    ("keyword-checker", "Resume keyword checker", "Skills a job asks for that you're missing"),
+    ("profile-checker", "LinkedIn & Naukri profile checker", "Headline, About and skills, scored"),
+    ("fake-job-checker", "Fake job checker", "Red flags in a job post or offer"),
+    ("score", "Resume score", "Benchmark against real job posts"),
+    ("builder", "Resume builder", "3 ATS templates & live A4 preview"),
+)
+
+
+def _seed_2026_12_signup_noindex(conn, now: str) -> None:
+    """Once: the sign-up form leaves search results and the sitemap (it has no content of its own). An admin who
+    wants it indexed can switch it back afterwards; this runs only once."""
+    if db.get_setting(conn, "cms_seed_2026_12_signup_noindex"):
+        return
+    conn.execute("UPDATE cms_pages SET robots_index = 0, updated_at = ? WHERE builtin_key = 'signup' AND robots_index = 1",
+                 (now,))
+    db.set_setting(conn, "cms_seed_2026_12_signup_noindex", True)
+
+
+def _seed_2026_12_positioning(conn, now: str) -> None:
+    """Once: the plain-words home title/description (only where the stored text is still an old default) and
+    the free checkers in the Tools menu (only those the menu doesn't link yet)."""
+    if db.get_setting(conn, "cms_seed_2026_12_positioning"):
+        return
+    for col, new, old in (("meta_description", HOME_DESCRIPTION, _PREV_HOME_DESCRIPTION),
+                          ("seo_title", HOME_TITLE, _PREV_HOME_TITLE),
+                          ("excerpt", HOME_EXCERPT, _PREV_HOME_EXCERPT)):
+        conn.execute(f"UPDATE cms_pages SET {col} = ?, updated_at = ? WHERE builtin_key = 'home' AND {col} = ?",
+                     (new, now, old))
+    saved = db.get_setting(conn, "seo_global")
+    if isinstance(saved, dict):
+        changed = False
+        for key, new, old in (("default_title", DEFAULT_TITLE, _PREV_HOME_TITLE),
+                              ("default_description", DEFAULT_DESCRIPTION, _PREV_DEFAULT_DESCRIPTION),
+                              ("default_og_image_alt", DEFAULT_OG_IMAGE_ALT, _PREV_DEFAULT_OG_IMAGE_ALT)):
+            if saved.get(key) == old:
+                saved[key], changed = new, True
+        if changed:
+            db.set_setting(conn, "seo_global", saved)
+            _GLOBAL_SEO_CACHE.clear()
+    if conn.execute("SELECT COUNT(*) FROM cms_nav_items WHERE menu_group = 'tools'").fetchone()[0]:
+        order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) FROM cms_nav_items "
+                             "WHERE menu_group = 'tools'").fetchone()[0]
+        for key, label, sub in TOOL_NAV:
+            page = conn.execute("SELECT id, slug FROM cms_pages WHERE builtin_key = ?", (key,)).fetchone()
+            if not page or conn.execute("SELECT 1 FROM cms_nav_items WHERE page_id = ? OR external_url = ?",
+                                        (page["id"], page["slug"])).fetchone():
+                continue
+            order += 1
+            conn.execute(
+                """INSERT INTO cms_nav_items (
+                       menu_group, parent_id, label, subtitle, page_id, external_url,
+                       sort_order, visible, open_in_new_tab, updated_at
+                   ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                ("tools", None, label, sub, page["id"], "", order, 1, 0, now))
+    db.set_setting(conn, "cms_seed_2026_12_positioning", True)
 
 
 def _seed_2026_12(conn, now: str) -> None:
@@ -1341,7 +1443,7 @@ def audit_page(
             issues.append({"code": "invalid_schema", "severity": "critical", "message": f"Invalid JSON-LD syntax: {e.msg}."})
 
     # Indexing alignment
-    if is_published and not is_indexable and page.get("builtin_key") != "login":
+    if is_published and not is_indexable and page.get("builtin_key") not in ("login", "signup"):
         issues.append({"code": "noindex_public", "severity": "warning", "message": "Published page is set to noindex and will be excluded from sitemap.xml."})
 
     counts = {
@@ -1549,7 +1651,7 @@ def _prepare_page_fields(body: dict[str, Any], *, is_builtin: bool, existing_slu
         "slug": slug,
         "title": title,
         "excerpt": str(body.get("excerpt") or "").strip()[:500],
-        "content_html": str(body.get("content_html") or "")[:100_000],
+        "content_html": htmlsafe.sanitize(str(body.get("content_html") or "")[:100_000]),  # rendered as-is publicly
         "status": status,
         "is_public": 1 if body.get("is_public", True) else 0,
         "seo_title": str(body.get("seo_title") or "").strip()[:160],
@@ -1861,7 +1963,7 @@ def record_redirect_hit(conn, source_path: str) -> None:
 # Public feature landing pages: product pages, so they rank and refresh like the other main pages.
 FREE_TOOL_PAGES = ("keyword-checker", "fake-job-checker", "ats-checker", "profile-checker")
 FEATURE_PAGES = ("ai-resume-job-matching", "ai-resume-tailoring", "job-application-tracker", "recruiter-outreach",
-                 "profile-optimizer")
+                 "profile-optimizer", "how-it-works", "no-interview-calls")
 
 
 def get_sitemap_entries(conn) -> list[dict[str, Any]]:
@@ -1942,7 +2044,7 @@ def get_robots_config(conn) -> dict[str, Any]:
     return {
         "base_url": base,
         "sitemap_url": f"{base}/sitemap.xml" if global_seo.get("sitemap_enabled", True) else None,
-        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/careers", "/blog", "/guides", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/security", "/status", "/signup", "/ai-resume-job-matching", "/ai-resume-tailoring", "/job-application-tracker", "/recruiter-outreach", "/profile-optimizer", "/talent/", "/authors/", "/jobs-in", "/resume-keyword-checker", "/fake-job-checker", "/ats-resume-checker", "/linkedin-profile-checker", "/llms.txt", "/llms-full.txt"],
+        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/careers", "/blog", "/guides", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/security", "/status", "/signup", "/how-it-works", "/why-no-interview-calls", "/ai-resume-job-matching", "/ai-resume-tailoring", "/job-application-tracker", "/recruiter-outreach", "/profile-optimizer", "/talent/", "/authors/", "/jobs-in", "/resume-keyword-checker", "/fake-job-checker", "/ats-resume-checker", "/linkedin-profile-checker", "/llms.txt", "/llms-full.txt"],
         "disallow": list(PROTECTED_ROBOTS_DISALLOW),
         "custom_rules": global_seo.get("robots_custom_rules") or "",
     }

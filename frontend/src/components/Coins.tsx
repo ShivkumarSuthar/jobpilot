@@ -1,5 +1,6 @@
 "use client";
 
+import { useUrlParam } from "@/lib/useUrlParam";
 import { Accordion } from "./Accordion";
 import { DailyCoinsCard } from "./DailyCoins";
 import { Check, Coins as CoinsIcon, History, ListChecks, Plus } from "lucide-react";
@@ -329,7 +330,7 @@ function lastsFor(days: number) {
 
 /** Where the coins went (and came from). */
 export function CoinHistory({ rows }: { rows: CoinMove[] }) {
-  const [kindFilter, setKindFilter] = useState<"all" | "added" | "spent" | "refunded">("all");
+  const [kindFilter, setKindFilter] = useUrlParam<"all" | "added" | "spent" | "refunded">("sparks", "all", ["all", "added", "spent", "refunded"]);
   if (!rows.length) return <p className="text-sm text-muted">Nothing yet.</p>;
   const shown = rows.filter((r) => {
     if (kindFilter === "added") return r.delta > 0 && !r.refunded;

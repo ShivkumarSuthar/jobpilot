@@ -60,7 +60,12 @@ def legal_info(conn=Depends(get_lazy_conn)):
             "refund_hours": coins.REFUND_HOURS,
             "refund_max_use_pct": int(coins.REFUND_MAX_USE * 100),
             "daily_enabled": bool(cfg["daily_enabled"]),
+            "daily_coins": cfg["daily_coins"],    # free Sparks per weekday claim (Mon-Fri, India time)
+            "streak_days": cfg["streak_days"],    # weekdays in a row for the streak bonus
+            "streak_bonus": cfg["streak_bonus"],
         },
+        "auto_run_hour": int(st.get("auto_run_hour", 6)),  # daily job search, India time
+
     }
     if use_cache:
         with _LEGAL_LOCK:

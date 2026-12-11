@@ -141,11 +141,41 @@ export default function JobsPage() {
     } catch {
       /* no storage or bad JSON: keep defaults */
     }
-    restored.current = true;
+    // The address wins over what was remembered: a shared or refreshed /jobs?status=applied&sort=newest opens that
     const q = new URLSearchParams(window.location.search);
     if (q.get("add")) setAdding(true);
     if (q.get("today")) setOnlyToday(true);
+    const st = q.get("status");
+    if (st && st in TAB_LABEL) setFilter(st as Filter);
+    const so = q.get("sort");
+    if (so && SORT_OPTIONS.some(([v]) => v === so)) setSortBy(so as SortBy);
+    if (q.get("q")) setQuery((q.get("q") || "").slice(0, 200));
+    if (q.get("remote") === "1") setOnlyRemote(true);
+    if (q.get("fresh") === "1") setOnlyFresh(true);
+    if (q.get("direct") === "1") setOnlyDirect(true);
+    const min = Number(q.get("min"));
+    if (Number.isFinite(min) && min > 0 && min <= 100) setMinScore(min);
+    restored.current = true;
   }, []);
+
+  // ...and the filters in use stay in the address, so the list can be refreshed, bookmarked or shared as it is
+  useEffect(() => {
+    if (!restored.current) return;
+    const q = new URLSearchParams(window.location.search);
+    const put = (k: string, v: string | null) => (v ? q.set(k, v) : q.delete(k));
+    put("status", filter !== "all" ? filter : null);
+    put("sort", sortBy !== "match" ? sortBy : null);
+    put("q", query.trim() || null);
+    put("today", onlyToday ? "1" : null);
+    put("remote", onlyRemote ? "1" : null);
+    put("fresh", onlyFresh ? "1" : null);
+    put("direct", onlyDirect ? "1" : null);
+    put("min", minScore > 0 ? String(minScore) : null);
+    const next = `${window.location.pathname}${q.toString() ? `?${q}` : ""}${window.location.hash}`;
+    if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.replaceState(window.history.state, "", next);
+    }
+  }, [filter, sortBy, query, onlyToday, onlyRemote, onlyFresh, onlyDirect, minScore]);
 
   const activeFilters =
     Number(filter !== "all") + Number(minScore > 0) + Number(!hideScam) + Number(onlyDirect) +
@@ -670,10 +700,10 @@ export default function JobsPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="hidden px-3 py-3.5 text-[var(--foreground)]/85 lg:table-cell">
+                      <td className="hidden px-3 py-3.5 text-body lg:table-cell">
                         {j.location || "—"}
                       </td>
-                      <td className="order-3 pl-[50px] text-[14px] whitespace-nowrap text-[var(--muted)] sm:order-none sm:pl-3 sm:px-3 sm:py-3.5 sm:text-[var(--foreground)]/85">
+                      <td className="order-3 pl-[50px] text-[14px] whitespace-nowrap text-[var(--muted)] sm:order-none sm:pl-3 sm:px-3 sm:py-3.5 sm:text-body">
                         {j.salary || <span className="text-[var(--muted)]">Not listed</span>}
                       </td>
                       <td className="hidden px-3 py-3.5 text-[13px] text-[var(--muted)] lg:table-cell">

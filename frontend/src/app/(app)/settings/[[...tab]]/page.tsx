@@ -779,7 +779,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 }
 
 const inputCls =
-  "focus-ring h-11 w-full rounded-[12px] border-[1.5px] border-[var(--border-strong)] bg-[var(--surface)] px-[13px] text-[15px] text-[var(--ink)] transition placeholder:text-[var(--grey)]/70 focus:border-[var(--green)] dark:border-border";
+  "focus-ring h-11 w-full rounded-[12px] border-[1.5px] border-[var(--border-strong)] bg-[var(--surface)] px-[13px] text-[15px] text-[var(--ink)] transition placeholder:text-[var(--grey)] focus:border-[var(--green)] dark:border-border";
 
 function TextInput({
   value,
@@ -851,7 +851,7 @@ function TagInput({
         onKeyDown={onKey}
         onBlur={() => text.trim() && add(text)}
         placeholder={value.length ? "" : placeholder}
-        className="h-7 min-w-24 flex-1 bg-transparent px-1.5 text-sm outline-none placeholder:text-muted/70"
+        className="h-7 min-w-24 flex-1 bg-transparent px-1.5 text-sm outline-none placeholder:text-muted"
       />
     </div>
   );

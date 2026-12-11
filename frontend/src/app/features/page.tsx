@@ -23,7 +23,7 @@ import { buildRouteMetadata, buildSoftwareApplicationJsonLd } from "@/lib/seo";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/features", {
-    title: "Features · AI Job Matching, Tailored Resumes & Form Autofill",
+    title: "Features · Job Matching, Tailored Resumes & Form Autofill",
     description:
       "Explore every ApplyAlter feature: daily ranked job matches in India, honest resume tailoring, verified recruiter emails, Naukri & LinkedIn profile optimizer, Chrome extension autofill, and application tracking.",
   });
@@ -32,23 +32,23 @@ export async function generateMetadata(): Promise<Metadata> {
 const CORE_FEATURES = [
   {
     icon: <Search className="h-5 w-5" aria-hidden />,
-    title: "Daily ranked job shortlist",
+    title: "Daily job shortlist",
     summary: "Wake up to relevant openings without scrolling five portals.",
     points: [
       "Collects listings from Google Jobs, Adzuna, Jooble, Greenhouse, Lever, Ashby, Recruitee, Remotive, RemoteOK, Himalayas, We Work Remotely, and company career sites.",
-      "Deduplicates repeat postings and ranks every role against your uploaded resume and city/remote preferences.",
+      "Deduplicates repeat postings and keeps the roles that match your skills, experience and city/remote preferences, newest first. No Sparks needed.",
       "Supports pasting any job URL or forwarding Naukri/LinkedIn/Indeed job alert emails.",
       "Company career boards come first when the same job is posted twice, remote roles open only to the US or Europe are left out, and \"Direct companies only\" hides recruitment-agency reposts.",
     ],
   },
   {
     icon: <Sparkles className="h-5 w-5" aria-hidden />,
-    title: "AI match score & skill gap check",
+    title: "Match score & skill gap check",
     summary: "Know why a job fits—or why it might skip your resume.",
     points: [
-      "Shows matching skills vs missing keywords against the job description.",
+      "A 0–100 score for any job you pick, with the skills you have and the ones the job asks for that you're missing. 1 Spark per job.",
       "Flags red flags automatically: registration-fee scams, WhatsApp-only contacts, stale ghost jobs, and closed listings.",
-      "Also available free without logging in via our public Resume Score tool.",
+      "For a quick free check, paste a job description into the free resume keyword checker.",
     ],
   },
   {
@@ -130,7 +130,7 @@ export default async function FeaturesPage() {
         data={buildSoftwareApplicationJsonLd({
           path: "/features",
           description:
-            "Daily ranked job matches in India, honest AI resume tailoring, Chrome extension form autofill, recruiter search, and application tracking.",
+            "Daily job matches in India, honest resume tailoring, Chrome extension form autofill, recruiter search, and application tracking.",
         })}
       />
       <PublicHeader />

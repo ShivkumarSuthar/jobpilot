@@ -205,7 +205,7 @@ export function TailorReviewDiffPanel({
       >
         {master?.skills?.length ? (
           <p className="rounded-lg bg-surface-2/50 px-3 py-1.5 text-[11px] text-muted">
-            <span className="font-semibold text-foreground/70">Before: </span>
+            <span className="font-semibold text-body">Before: </span>
             {master.skills.map((g) => `${g.group ? `${g.group}: ` : ""}${g.items.join(", ")}`).join(" · ")}
           </p>
         ) : null}
@@ -615,13 +615,13 @@ function BeforeRow({ text, onRevert }: { text: string; onRevert: () => void }) {
   return (
     <div className="flex items-start justify-between gap-2 rounded-md bg-surface-2/60 px-2.5 py-1.5 text-[11px] text-muted">
       <span className="min-w-0 flex-1">
-        <strong className="font-semibold text-foreground/70">Before: </strong>
+        <strong className="font-semibold text-body">Before: </strong>
         <span className="line-through opacity-80">{text}</span>
       </span>
       <button
         type="button"
         onClick={onRevert}
-        className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground/80 hover:text-foreground"
+        className="inline-flex shrink-0 items-center gap-1 font-medium text-body hover:text-foreground"
         title="Restore original wording"
       >
         <RotateCcw className="h-3 w-3" /> Revert

@@ -225,6 +225,39 @@ Open **Admin** (the sidebar) as the admin. The page lists anything still missing
 4. After the first daily search (6:00 AM India time by default), check **Ops & Health**: every job source should
    return jobs, and errors users hit are listed there.
 
+## Every key in the admin panel
+
+Keys and secrets are entered in the web app (Admin), stored encrypted in the database; none of them go in `.env`.
+Only `ADMIN_EMAILS`, `DATABASE_URL`, `APP_SECRET` (and `CRON_SECRET` if an outside cron starts the daily search)
+belong on the server.
+
+**Needed for the main features:**
+
+| Key | What stops working without it |
+|---|---|
+| `anthropic_key` **or** `gemini_key` (at least one) | Every AI feature: match score, tailored resume, cover letter, recruiter email |
+| `razorpay_key_id`, `razorpay_key_secret`, `razorpay_webhook_secret` (live mode) | Buying spark packs; without the webhook secret a paid order adds no sparks |
+| `resend_api_key` | Sign-up confirmation and password reset (nobody can confirm an account) |
+| `brevo_api_key` | Daily job emails, spark reminders, announcements |
+| `adzuna_app_id` + `adzuna_app_key`, `jooble_key`, `jsearch_key`, `serper_key` | The daily job search (each one is a source; more sources, more jobs) |
+| `google_client_id` + `google_client_secret` | "Continue with Google" and sending recruiter mail from the user's Gmail |
+
+**Optional:**
+
+| Key | Used for |
+|---|---|
+| `hunter_key` | Finding a recruiter's verified email |
+| `linkedin_client_id` + `linkedin_client_secret` | "Continue with LinkedIn" |
+| `github_client_id` + `github_client_secret` | "Continue with GitHub" |
+| `anthropic_admin_key` | Showing the Claude bill in Admin |
+| `pagespeed_api_key` | Admin → PageSpeed |
+| `google_service_account_json` | Search Console data in Admin |
+| `dataforseo_login` + `dataforseo_password` | Keyword data in the SEO tools |
+| `inbound_email_secret` | Job-alert forwarding (below) |
+
+For each paid provider (AI, job sources, Hunter), check the plan's monthly quota and set a spend limit at the
+provider: the daily search stops finding jobs when a source's quota runs out.
+
 ## Email: Resend and Brevo
 
 Two providers, each with one job, never standing in for each other:
@@ -334,6 +367,19 @@ exactly, and the **Site address** in Email & site must be `https://your-domain`.
 Only emails the provider has verified are accepted. An existing account with that email is logged in; otherwise a
 new, already-verified account is made (no password: "Forgot password" sets one).
 
+## Sending recruiter mail from the user's Gmail
+
+The Outreach tab can send the recruiter email from the user's own Gmail (scope `gmail.send` only: it can send,
+not read). It uses the same Google OAuth client as "Continue with Google". In Google Cloud:
+
+1. Enable the **Gmail API** for the project.
+2. Add one more redirect URI: `https://your-domain/api/mail/google/callback`.
+3. On the OAuth consent screen, add the `gmail.send` scope and **Publish** the app.
+4. **Apply for Google verification.** `gmail.send` is a sensitive scope: until Google verifies the app, only the
+   test users listed on the consent screen (up to 100) can connect Gmail; everyone else sees an "unverified app"
+   error. Verification asks for a verified domain, the privacy policy link (`https://your-domain/privacy`), why the
+   scope is needed and a short demo video, and can take several weeks: start it before launch.
+
 ## Job-alert forwarding (optional)
 
 Users can always paste or upload alert emails. Automatic forwarding gives each user a private address
@@ -379,6 +425,34 @@ Mailgun (form posts) and Postmark (JSON) inbound webhooks work too: point them a
 A `?secret=...` in the URL is **not** accepted: URLs are written to access logs. Gmail's forwarding-confirmation
 email arrives like any other, and its confirm link is shown to the user on the Job portals page.
 
+## Cloudflare (speed and AI crawlers)
+
+When the site is behind Cloudflare:
+
+- **Cache public pages.** Without a cache rule every visit and every crawler reaches the server (a check on
+  2026-12-11 saw the live home page take 1–10 s, once over 60 s, with `cf-cache-status: DYNAMIC`). Add a Cache
+  Rule for the public pages (`/`, `/features`, `/pricing`, the free tools, `/blog`, `/guides`, `/jobs-in`...):
+  eligible for cache, **respect the origin's Cache-Control** (the site sends `s-maxage=60`), and **bypass when the
+  `session` cookie is present**. Never cache `/api/*` or the app pages.
+- **Don't block AI crawlers.** Security → Bots / **AI Crawl Control**: make sure GPTBot, OAI-SearchBot,
+  PerplexityBot, ClaudeBot and Google-Extended are allowed, and that Cloudflare's "managed robots.txt" is off (the
+  site serves its own `robots.txt` and `llms.txt`).
+- SSL/TLS mode **Full (strict)**.
+
+## Search engines and AI search
+
+1. Google Search Console and Bing Webmaster Tools: verify the site (Admin → SEO has fields for the verification
+   codes) and submit `https://your-domain/sitemap.xml`. ChatGPT search uses Bing's index, so Bing matters.
+2. Admin → SEO → IndexNow key: new and changed pages are then sent to Bing and others automatically.
+3. Admin → SEO → Organization: **founder name** (`Shivkumar Suthar`), **founding date** (`2026-12`), and the
+   **social profile URLs** (Instagram, LinkedIn, the Chrome Web Store listing), one per line. These become the
+   Organization schema (`founder`, `foundingDate`, `sameAs`) and the profile buttons on `/about`. Until they are
+   filled, `/about` and `llms.txt` show the founder and date from code.
+4. Admin → Pages → `/about`: the CMS title and description win over the code's. Set title
+   `About ApplyAlter: who built it and why` and description `ApplyAlter was founded in December 2026 by Shivkumar
+   Suthar to help job seekers in India stand out in an AI-filtered hiring market. Our story and principles.`
+5. Optional: add an author named Shivkumar Suthar (bio and profile links) so the founder links to an author page.
+
 ## Monitoring
 
 - **Uptime:** add `https://your-domain/api/health` to an uptime monitor (UptimeRobot, Better Stack). It answers
@@ -391,6 +465,26 @@ email arrives like any other, and its confirm link is shown to the user on the J
 
 ## Go-live checklist
 
+**Required settings** (the app refuses to start, or the build fails, without them):
+
+| Where | Setting | Why |
+|---|---|---|
+| Backend | `APPLYALTER_ENV=production` | Strict startup checks. Set in both compose files. |
+| Backend | `APP_URL=https://your-domain` (or Admin → site address) | Email links, Google/GitHub login, canonical URLs. The backend won't start in production with a non-https address. |
+| Backend | `DATABASE_URL`, `ADMIN_EMAILS`, `APP_SECRET` | Database; the owner's address; a fixed secret (losing it logs everyone out and makes saved keys unreadable). |
+| Frontend (Vercel / CI) | `BACKEND_URL`, `NEXT_PUBLIC_SITE_URL` | Without them every `/api` call, the sitemap, canonical and OpenGraph tags point at localhost. A Vercel/CI build now fails if they're missing. |
+| Backend, optional | `AI_TIMEOUT_SECONDS` (default 180), `DB_POOL_MAX` (default 20) | One AI call never holds a database connection longer than this. |
+
+**Before opening signups:** set up the account email (Resend). On a public site, new accounts must confirm their
+email before they get welcome Sparks or can use AI; without Resend nobody can confirm. An `ADMIN_EMAILS` address
+also becomes admin only after its confirmation link is opened (so nobody can claim it by signing up first).
+Without email set up, only the very first admin on a public site is trusted: sign up with your owner address
+before you share the link.
+
+**Chrome extension:** upload the zip that `npm run build` (or `npm run build:extension -- https://your-domain`)
+writes to `frontend/dist/`. The `applyalter-extension/` folder and `applyalter-extension.zip` at the repo root
+are an old build (3.5.0, still says "coins"): don't upload those.
+
 - [ ] HTTPS works, `https://your-domain/api/health` answers 200.
 - [ ] `APP_SECRET` is fixed and a copy is kept off the server, away from the backups.
 - [ ] Signed up with an `ADMIN_EMAILS` address; the Admin page shows nothing under "Fix before going live".
@@ -402,8 +496,17 @@ email arrives like any other, and its confirm link is shown to the user on the J
 - [ ] The extension, downloaded from `/extension/download`, logs in, saves a job and fills an application form.
 - [ ] Backups run (Docker: a file appears in `./backups` the next day; Neon: restore history on) and are copied
       somewhere else.
-- [ ] Payments: a test-mode purchase adds coins, then live keys and **Sell coins** on.
+- [ ] Payments: a test-mode purchase adds Sparks, then live keys and **Sell coins** on.
 - [ ] Render + Vercel: the cron calls `/api/cron/daily` every 15 minutes.
+- [ ] Gmail sending: Gmail API on, `/api/mail/google/callback` added, Google verification for `gmail.send` applied
+      for (until approved only consent-screen test users can connect).
+- [ ] Razorpay in live mode with the webhook URL and secret; a real purchase adds Sparks.
+- [ ] Each provider's quota and spend limit checked (AI, job sources, Hunter).
+- [ ] Cloudflare: cache rule for public pages, AI crawlers allowed, SSL Full (strict).
+- [ ] Search Console and Bing: site verified, sitemap submitted; IndexNow key set.
+- [ ] Admin → SEO: founder, founding date and social profile URLs filled in; `/about` title and description set.
+- [ ] Extension 3.8.1 (from `frontend/dist/`) uploaded to the Chrome Web Store.
+- [ ] An outside uptime monitor watches `/api/health`.
 
 ## Limits of this setup
 

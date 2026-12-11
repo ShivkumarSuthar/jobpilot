@@ -6,6 +6,7 @@
    rewritten per visitor, so this script writes the production address into panel.js and zips the result.
 
    Usage:  npm run build:extension                       -> dist/applyalter-extension-<version>.zip
+           npm run build:extension -- --local            -> dist/applyalter-extension-<version>-local.zip (http://localhost:3000)
            npm run build:extension -- https://example.com (or EXTENSION_SITE_URL=...) for another address */
 
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -20,8 +21,13 @@ const DEV_BASE = "http://localhost:3000";
 const SKIP = new Set(["README.md"]);
 const SKIP_DIRS = new Set(["test"]);
 
-const site = (process.argv[2] || process.env.EXTENSION_SITE_URL || "https://applyalter.in").trim().replace(/\/+$/, "");
-if (!/^https:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(site)) {
+const isLocal = process.argv.includes("--local") || process.env.npm_config_local === "true";
+const argSite = process.argv.slice(2).find((a) => !a.startsWith("-"));
+const site = isLocal
+  ? DEV_BASE
+  : (argSite || process.env.EXTENSION_SITE_URL || "https://applyalter.in").trim().replace(/\/+$/, "");
+const localUrl = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/i.test(site);
+if (!localUrl && !/^https:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(site)) {
   console.error(`Site address must look like https://example.com (got "${site}").`);
   process.exit(1);
 }
@@ -109,7 +115,7 @@ let replaced = false;
 const files = await Promise.all(
   (await listFiles(SRC)).map(async (rel) => {
     let data = await readFile(path.join(SRC, rel));
-    if (rel === "manifest.json") {
+    if (rel === "manifest.json" && !localUrl) {
       // localhost / 127.0.0.1 are for local development only; Web Store reviewers ask why a store build needs them.
       const m = JSON.parse(data.toString("utf8"));
       m.host_permissions = (m.host_permissions || []).filter((p) => !/^http:\/\/(localhost|127\.0\.0\.1)\//.test(p));
@@ -117,8 +123,9 @@ const files = await Promise.all(
     }
     if (rel === "panel.js") {
       const text = data.toString("utf8");
-      const next = text.replace(`const DEFAULT_BASE_URL = "${DEV_BASE}";`, `const DEFAULT_BASE_URL = ${JSON.stringify(site)};`);
-      replaced = next !== text;
+      const target = `const DEFAULT_BASE_URL = "${DEV_BASE}";`;
+      const next = text.replace(target, `const DEFAULT_BASE_URL = ${JSON.stringify(site)};`);
+      replaced = text.includes(target);
       data = Buffer.from(next, "utf8");
     }
     return { name: rel, data }; // manifest.json at the zip root, as the Web Store expects
@@ -130,6 +137,7 @@ if (!replaced) {
 }
 
 await mkdir(OUT_DIR, { recursive: true });
-const out = path.join(OUT_DIR, `applyalter-extension-${manifest.version}.zip`);
+const suffix = isLocal ? "-local" : "";
+const out = path.join(OUT_DIR, `applyalter-extension-${manifest.version}${suffix}.zip`);
 await writeFile(out, zip(files));
 console.log(`Built ${path.relative(ROOT, out)} (${files.length} files, site ${site}).`);

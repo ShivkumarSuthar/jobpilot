@@ -3,6 +3,7 @@ import { AccessGate } from "@/components/AccessGate";
 import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { AppRouteViewport } from "@/components/AppRouteViewport";
 import { CommandPalette } from "@/components/CommandPalette";
+import { FeedbackPrompt } from "@/components/FeedbackPrompt";
 import { AppRail, MobileNav, Sidebar, UserModeBanner } from "@/components/Nav";
 import { SafeSection } from "@/components/SafeSection";
 import { UpgradeModal } from "@/components/UpgradeModal";
@@ -21,6 +22,9 @@ export default function AppLayout({ children }: Readonly<{ children: React.React
       </SafeSection>
       <SafeSection name="Coins popup" quiet>
         <UpgradeModal />
+      </SafeSection>
+      <SafeSection name="Feedback" quiet>
+        <FeedbackPrompt />
       </SafeSection>
       <div className="aa-app-bg">
         <div className="aa-wrap">

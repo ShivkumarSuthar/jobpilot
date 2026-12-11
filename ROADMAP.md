@@ -3,7 +3,56 @@
 Ideas that were discussed and planned but are not built yet. Each one says why it is waiting and what should
 trigger it, so it is picked up when it is worth the effort rather than as soon as it is possible.
 
-Last updated: 2026-12-07.
+Last updated: 2026-12-11.
+
+---
+
+## Open items (as of 2026-12-11)
+
+Left over from the December 2026 work (URLs, profile menu, mobile landing, link wrapping, About page, GEO check).
+Deploy steps, every admin key and the third-party setup are in `DEPLOY.md` (sections "Every key in the admin
+panel", "Sending recruiter mail from the user's Gmail", "Cloudflare", "Search engines and AI search" and the
+go-live checklist).
+
+### Before deploy (code)
+- [x] **Full backend test suite** after the AI-wait fix and the feedback system: 611 passed on 2026-12-11
+      (`.venv/bin/python -m pytest`, about 8 minutes).
+- [ ] **First git commit.** The repo has staged files and no commits.
+- [ ] **`llms.txt` / `llms-full.txt` fallback.** When the backend doesn't answer while the page is regenerated, the
+      default pricing lines (for example "Bought sparks do not expire") can be cached and may not match the real
+      settings. Leave those lines out when the billing config can't be read.
+
+### SEO / GEO (code)
+- [ ] Code fallback titles over 60 characters: `/features`, `/recruiter-outreach`, `/profile-optimizer`,
+      `/resume-keyword-checker`, `/linkedin-profile-checker`, `/resume-builder`, `/pricing`, `/ats-resume-checker`
+      (the CMS titles in Admin → Pages are separate).
+- [ ] Real "last updated" dates: show one on the feature pages and guides, and stop the sitemap giving every static
+      page today's date as `lastmod`.
+- [ ] `/refund-policy` meta description is 190 characters (keep under 160); `/careers` JobPosting has no
+      `validThrough`.
+- [ ] `/why-no-interview-calls` Article author is the Organization: point it at a named person (the founder's
+      author page) once that author exists.
+- [ ] `/about`: the story says "two friends"; add Kartik's and Pradeep's names only if they agree to be named.
+
+### Mobile / UI
+- [x] Chrome extension colours (done 2026-12-11, extension 3.8.1): dark `--green` darkened in all 3 palettes, new
+      `--brand-text` and `--green-hover` tokens, riso light `--muted` fixed. All 3 palettes × light/dark × 4 tabs pass
+      WCAG AA (checked with stub data, so mostly empty states). Also fixed a stray "null" on the empty Jobs tab.
+- [ ] Pricing on phones: the four plans stack into a long scroll; make them side-swipe cards or a compact table, and
+      lighten the "Choose" buttons.
+- [ ] Audit the app pages on a phone with real data (dashboard, tracker, settings, resume builder); they were only
+      checked with sample data.
+- [ ] Lighthouse run (speed and accessibility) on the landing and free-tool pages.
+- [ ] Remove the unused imports in `frontend/src/app/(app)/jobs/[id]/page.tsx` (lint warnings).
+- [ ] Admin panels: a search typed in one panel can still show after switching panels and back, while the address
+      no longer has it.
+- [ ] Optional: the tracker's mobile stage in the address.
+- [ ] Frontend error reporting in production (the hydration error fixed on 2026-12-11 had gone unnoticed).
+
+### Waiting on a decision
+- [ ] **Worker scaling:** move the background work to its own worker when users grow (planned, postponed).
+- [ ] **Short demo video for the landing page:** record it by hand (Screenity/OBS), or script a recording. The
+      landing sections are laid out so a recording can replace each visual.
 
 ---
 
@@ -110,6 +159,13 @@ writer can do these today.
 
 **First small step:** if Hindi blog posts are written, add a per-post language setting so the page's `lang` is
 right.
+
+## SEO / GEO: data report from our own job data
+
+**What:** a page such as "Most requested skills in Bengaluru, 2026", built only from the `/jobs-in` data, updated
+on a schedule, with the date and how it was counted. Original data is what AI search engines quote.
+
+**Condition:** numbers come from the database, never estimated.
 
 ## SEO: comparison pages ("ApplyAlter vs X", "best free resume builders in India")
 

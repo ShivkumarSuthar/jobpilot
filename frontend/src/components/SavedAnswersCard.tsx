@@ -1,5 +1,6 @@
 "use client";
 
+import { LinkedText } from "@/components/Url";
 import { Accordion } from "./Accordion";
 import { Check, MessageSquareText, Pencil, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -13,7 +14,7 @@ import { Button, ErrorBox, Skeleton } from "./ui";
    on. An answer that names a company is used for that company only. Free. */
 
 const inputCls =
-  "focus-ring w-full rounded-xl border border-border bg-background px-3 py-2 text-sm transition placeholder:text-muted/70 focus:border-accent";
+  "focus-ring w-full rounded-xl border border-border bg-background px-3 py-2 text-sm transition placeholder:text-muted focus:border-accent";
 
 export function SavedAnswersCard() {
   const [rows, setRows] = useState<SavedAnswer[] | null>(null);
@@ -167,7 +168,7 @@ export function SavedAnswersCard() {
                     </div>
                   </div>
                 ) : (
-                  <p className="text-sm whitespace-pre-line text-foreground/85">{r.answer}</p>
+                  <p className="text-sm whitespace-pre-line text-body"><LinkedText text={r.answer} /></p>
                 )}
                 <p className="text-xs text-muted">
                   {r.company ? `For ${r.company} only` : "Any job"}

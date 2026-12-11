@@ -1,7 +1,8 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { ADMIN_ITEM_EVENT, itemFromLocation, showAdminItem } from "@/lib/adminTabs";
 
 type GroupCtx = {
   openId: string | null;
@@ -11,7 +12,8 @@ type GroupCtx = {
 
 const AccordionCtx = createContext<GroupCtx | null>(null);
 
-/** Groups Admin sections into a clean single-open accordion stack with lazy mounting. */
+/** Groups Admin sections into a clean single-open accordion stack with lazy mounting. The open panel is in the
+    address (/admin/ops/errors), so refresh, back/forward and shared links open the same panel. */
 export function AdminAccordionGroup({
   defaultOpen,
   children,
@@ -19,19 +21,35 @@ export function AdminAccordionGroup({
   defaultOpen: string;
   children: ReactNode;
 }) {
-  const [openId, setOpenId] = useState<string | null>(defaultOpen);
+  const [openId, setOpenId] = useState<string | null>(defaultOpen || null);
   const [opened, setOpened] = useState<Record<string, boolean>>(() =>
     defaultOpen ? { [defaultOpen]: true } : {},
   );
 
+  const openPanel = (next: string | null) => {
+    setOpenId(next);
+    if (next) setOpened((prev) => (prev[next] ? prev : { ...prev, [next]: true }));
+  };
+
+  // The panel named in the address wins over the default; follow it on back/forward and on links that open one
+  useEffect(() => {
+    const sync = () => {
+      const item = itemFromLocation(window.location.pathname);
+      if (item) openPanel(item);
+    };
+    sync();
+    window.addEventListener("popstate", sync);
+    window.addEventListener(ADMIN_ITEM_EVENT, sync);
+    return () => {
+      window.removeEventListener("popstate", sync);
+      window.removeEventListener(ADMIN_ITEM_EVENT, sync);
+    };
+  }, []);
+
   function toggle(id: string) {
-    setOpenId((curr) => {
-      const next = curr === id ? null : id;
-      if (next) {
-        setOpened((prev) => (prev[next] ? prev : { ...prev, [next]: true }));
-      }
-      return next;
-    });
+    const next = openId === id ? null : id;
+    openPanel(next);
+    showAdminItem(next);
   }
 
   return (

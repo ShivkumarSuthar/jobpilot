@@ -15,7 +15,7 @@ import { Select } from "@/components/Select";
    birth date...) are never stored or filled: the user answers those on the form. */
 
 const inputCls =
-  "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3.5 text-sm transition placeholder:text-muted/70 focus:border-accent";
+  "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3.5 text-sm transition placeholder:text-muted focus:border-accent";
 
 type Key = Exclude<keyof ApplyProfile, "skill_years">;
 type SkillYears = ApplyProfile["skill_years"];

@@ -60,7 +60,8 @@ export function swalErrorModal(message: string, title?: string) {
 
   void Swal.fire({
     icon: "error",
-    title: title || "Something went wrong",
+    // titleText, never title: SweetAlert2 renders `title` as HTML, and titles carry user-chosen names.
+    titleText: title || "Something went wrong",
     text: message,
     confirmButtonText: "OK",
     buttonsStyling: false,
@@ -111,7 +112,7 @@ export async function swalConfirm({
   if (typeof window === "undefined") return false;
   const res = await Swal.fire({
     icon,
-    title,
+    titleText: title,
     text,
     showCancelButton: true,
     confirmButtonText: confirmText,
@@ -151,7 +152,7 @@ export async function swalPrompt({
   if (typeof window === "undefined") return null;
   const res = await Swal.fire({
     icon: "warning",
-    title,
+    titleText: title,
     text,
     input: inputType,
     inputValue: defaultValue,
@@ -186,7 +187,7 @@ export async function swalGrantCoins(
   let mode: "add" | "deduct" = bulk ? "add" : initialMode;
   const maxDeduct = Math.max(0, currentBalance ?? 0);
   const res = await Swal.fire({
-    title: `Adjust sparks · ${userName}`,
+    titleText: `Adjust sparks · ${userName}`,
     html:
       '<div class="space-y-3 text-left text-sm">' +
       (bulk

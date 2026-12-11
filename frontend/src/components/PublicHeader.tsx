@@ -1,12 +1,12 @@
 "use client";
 
-import { ChevronDown, FileCheck2, FilePenLine, Menu, Puzzle, X } from "lucide-react";
+import { ChevronDown, FileCheck2, FilePenLine, ListChecks, Menu, Puzzle, ScanSearch, ShieldAlert, UserCheck, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { BrandLockup } from "@/components/BrandMark";
 import { Portal } from "@/components/Portal";
-import { ThemeToggleButton } from "@/components/ThemeControl";
+import { ThemeSwitch, ThemeToggleButton } from "@/components/ThemeControl";
 import type { CmsNavItem } from "@/lib/types";
 
 export type HeaderSection = "home" | "builder" | "score" | "legal" | "auth";
@@ -29,6 +29,34 @@ const DEFAULT_MAIN_LINKS: MenuLink[] = [
 ];
 
 const DEFAULT_TOOL_LINKS: MenuLink[] = [
+  {
+    href: "/ats-resume-checker",
+    label: "ATS resume checker",
+    note: "Can ATS software read your resume?",
+    matchPrefixes: ["/ats-resume-checker"],
+    icon: <ScanSearch className="h-4 w-4" aria-hidden />,
+  },
+  {
+    href: "/resume-keyword-checker",
+    label: "Resume keyword checker",
+    note: "Skills a job asks for that you're missing",
+    matchPrefixes: ["/resume-keyword-checker"],
+    icon: <ListChecks className="h-4 w-4" aria-hidden />,
+  },
+  {
+    href: "/linkedin-profile-checker",
+    label: "LinkedIn & Naukri profile checker",
+    note: "Headline, About and skills, scored",
+    matchPrefixes: ["/linkedin-profile-checker"],
+    icon: <UserCheck className="h-4 w-4" aria-hidden />,
+  },
+  {
+    href: "/fake-job-checker",
+    label: "Fake job checker",
+    note: "Red flags in a job post or offer",
+    matchPrefixes: ["/fake-job-checker"],
+    icon: <ShieldAlert className="h-4 w-4" aria-hidden />,
+  },
   {
     href: "/resume-builder",
     label: "Resume builder",
@@ -102,6 +130,10 @@ function iconForHref(href: string): ReactNode {
   if (href.includes("resume-builder")) return <FilePenLine className="h-4 w-4" aria-hidden />;
   if (href.includes("resume-score")) return <FileCheck2 className="h-4 w-4" aria-hidden />;
   if (href.includes("extension")) return <Puzzle className="h-4 w-4" aria-hidden />;
+  if (href.includes("ats-resume-checker")) return <ScanSearch className="h-4 w-4" aria-hidden />;
+  if (href.includes("keyword-checker")) return <ListChecks className="h-4 w-4" aria-hidden />;
+  if (href.includes("profile-checker")) return <UserCheck className="h-4 w-4" aria-hidden />;
+  if (href.includes("fake-job-checker")) return <ShieldAlert className="h-4 w-4" aria-hidden />;
   return undefined;
 }
 
@@ -140,7 +172,7 @@ function MenuItemRow({
       onClick={onSelect}
       className={`focus-ring flex items-center gap-3 rounded-xl transition ${
         comfortable ? "px-3.5 py-3" : "px-2.5 py-2"
-      } ${active ? "bg-surface-2 text-foreground" : "text-foreground/90 hover:bg-surface-2/60"}`}
+      } ${active ? "bg-surface-2 text-foreground" : "text-body hover:bg-surface-2/60"}`}
     >
       {item.icon && (
         <span
@@ -254,7 +286,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
 
   const navTabCls = (isActive: boolean) =>
     `focus-ring inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[15px] font-medium whitespace-nowrap transition ${
-      isActive ? "bg-[var(--mint)] text-[var(--foreground)] font-semibold" : "text-[var(--foreground)]/80 hover:text-[var(--foreground)] hover:bg-[var(--mint)]/50"
+      isActive ? "bg-[var(--mint)] text-[var(--foreground)] font-semibold" : "text-body hover:text-[var(--foreground)] hover:bg-[var(--mint)]/50"
     }`;
 
   return (
@@ -383,7 +415,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
             </Link>
             <Link
               href="/signup"
-              className="focus-ring inline-flex items-center justify-center rounded-[10px] bg-[var(--green)] px-[18px] py-3 text-[15px] font-semibold text-white transition hover:bg-[var(--gdark)]"
+              className="focus-ring inline-flex items-center justify-center rounded-[10px] bg-[var(--green)] px-[18px] py-3 text-[15px] font-semibold text-white transition hover:bg-[var(--green-hover)]"
             >
               Start free
             </Link>
@@ -519,7 +551,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
                         <div className="mt-1 ml-3 space-y-2.5 border-l border-border pl-3 py-1.5">
                           {pageGroups.map((group) => (
                             <div key={group.title}>
-                              <p className="px-2 text-[11px] font-semibold tracking-wider text-muted/80 uppercase">
+                              <p className="px-2 text-[11px] font-semibold tracking-wider text-muted uppercase">
                                 {group.title}
                               </p>
                               <div className="mt-1 space-y-0.5">
@@ -553,8 +585,8 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
                 {/* Theme & Account CTA directly below links */}
                 <div className="mt-auto space-y-3 border-t border-border/70 pt-4">
                   <div className="flex items-center justify-between px-1">
-                    <span className="text-xs font-medium text-muted">Appearance</span>
-                    <ThemeToggleButton variant="pill" />
+                    <span className="text-[14px] font-medium text-muted">Theme</span>
+                    <ThemeSwitch labels />
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <Link
@@ -567,7 +599,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
                     <Link
                       href="/signup"
                       onClick={() => setMenuOpen(false)}
-                      className="focus-ring inline-flex min-h-[48px] items-center justify-center rounded-[12px] bg-[var(--green)] text-sm font-semibold text-white transition hover:bg-[var(--gdark)]"
+                      className="focus-ring inline-flex min-h-[48px] items-center justify-center rounded-[12px] bg-[var(--green)] text-sm font-semibold text-white transition hover:bg-[var(--green-hover)]"
                     >
                       Start free
                     </Link>

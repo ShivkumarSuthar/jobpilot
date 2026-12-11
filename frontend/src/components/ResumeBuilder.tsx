@@ -670,7 +670,7 @@ export function ResumeBuilder({
                               setOpenSection("extra");
                               setMobilePane("edit");
                             }}
-                            className="font-medium text-foreground/80 underline-offset-2 hover:underline"
+                            className="font-medium text-body underline-offset-2 hover:underline"
                           >
                             ATS {health.passed}/{health.total}
                           </button>
@@ -1650,7 +1650,7 @@ export function ResumeBuilder({
               <div className={`min-h-0 min-w-0 @5xl:sticky @5xl:top-6 @5xl:h-[min(calc(100vh-3rem),900px)] ${mobilePane === "edit" ? "hidden @5xl:block" : ""}`}>
                 <div className="flex h-full min-w-0 flex-col rounded-2xl border border-border bg-surface-2/70 p-3">
                   <div className="mb-2 flex shrink-0 items-center justify-between gap-2 text-[11px] text-muted">
-                    <span className="font-medium text-foreground/85">
+                    <span className="font-medium text-body">
                       {previewHasContent ? "Live A4 preview" : "Sample A4 preview"}
                     </span>
                     <div className="flex items-center gap-2">

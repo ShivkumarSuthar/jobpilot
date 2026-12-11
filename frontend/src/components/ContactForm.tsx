@@ -1,5 +1,6 @@
 "use client";
 
+import { Url } from "@/components/Url";
 import { CheckCircle2, Send } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useLegalInfo } from "@/components/LegalPage";
@@ -53,7 +54,7 @@ export function ContactForm() {
       <div className="mt-6 flex items-start gap-3 rounded-[22px] border border-border p-5 text-sm">
         <CheckCircle2 className="h-5 w-5 shrink-0 text-accent" />
         <span>
-          Thanks, your message is on its way. We reply to <b>{form.email}</b> within 2 working days (check spam too).
+          Thanks, your message is on its way. We reply to <b><Url text={form.email} /></b> within 2 working days (check spam too).
         </span>
       </div>
     );

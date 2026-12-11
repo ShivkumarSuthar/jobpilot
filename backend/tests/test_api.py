@@ -202,13 +202,13 @@ def test_forgot_password_is_honest_without_email(client):
 
 def test_builtin_company_count_is_real(client):
     """The count shown to users is the companies really in the catalog (agent/catalog.py)."""
-    from agent.catalog import EXTRA_SEED
-    from agent.sources import BUILTIN_COMPANIES
+    from agent.catalog import _seed_batches
 
     signup(client, "a@x.com")
     r = client.get("/api/sources/companies").json()
-    seeded = sum(len(b) for b in BUILTIN_COMPANIES.values()) + len(EXTRA_SEED)
-    assert r["count"] == seeded == len(r["companies"])
+    # Every seed batch is added on first use; the endpoint lists distinct company names.
+    seeded = {name for rows in _seed_batches().values() for name, _system, _ident in rows}
+    assert r["count"] == len(seeded) == len(r["companies"])
 
 
 @pytest.mark.blank_new_user
@@ -239,3 +239,16 @@ def test_resume_fills_empty_search_for_new_user(client):
     s = client.get("/api/config").json()["search"]
     assert s["keywords"] and s["skills"] and s["title_must_include"]
     assert s["locations"] == []  # cities are never guessed
+
+
+def test_me_reports_setup_steps(client):
+    signup(client, "setup@x.com")
+    setup = client.get("/api/auth/me").json()["setup"]
+    assert setup == {"resume": False, "target_role": False, "apply_profile": False}
+    r = client.post("/api/resume", files={"file": ("cv.txt", b"Experienced React developer. " * 20, "text/plain")})
+    assert r.status_code == 200, r.text
+    assert client.get("/api/auth/me").json()["setup"]["resume"] is True
+    cfg = client.get("/api/config").json()
+    cfg["search"]["keywords"] = ["Data Analyst"]
+    assert client.put("/api/config", json=cfg).status_code == 200
+    assert client.get("/api/auth/me").json()["setup"]["target_role"] is True

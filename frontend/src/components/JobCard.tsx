@@ -170,7 +170,7 @@ export function JobCard({
                 <ShareTag job={job} className="relative z-[1]" />
               </div>
               <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] text-muted">
-                <span className="truncate font-medium text-foreground/80">{job.company}</span>
+                <span className="truncate font-medium text-body">{job.company}</span>
                 <Dot />
                 <span className="truncate">{job.location || "Location n/a"}</span>
                 {job.salary && (
@@ -223,7 +223,7 @@ export function JobCard({
                 </span>
               )}
               <ChevronRight
-                className="ml-1 hidden h-4 w-4 text-muted/60 transition group-hover:translate-x-0.5 group-hover:text-foreground sm:block"
+                className="ml-1 hidden h-4 w-4 text-muted transition group-hover:translate-x-0.5 group-hover:text-foreground sm:block"
                 aria-hidden
               />
             </span>
@@ -362,7 +362,7 @@ function PostedAgo({ job, dot = false }: { job: Job; dot?: boolean }) {
 
 function Dot() {
   return (
-    <span className="text-muted/50" aria-hidden>
+    <span className="text-muted" aria-hidden>
       ·
     </span>
   );

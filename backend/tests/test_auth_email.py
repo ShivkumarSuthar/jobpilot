@@ -28,10 +28,17 @@ def smtp(monkeypatch):
     monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
 
 
-def signup(email: str, name: str = "T") -> TestClient:
+def signup(email: str, name: str = "T", confirm_owner: bool = True) -> TestClient:
     c = TestClient(api.app)
+    sent = len(mailer.OUTBOX)
     r = c.post("/api/auth/signup", json={"name": name, "email": email, "password": "password123"})
     assert r.status_code == 200, r.text
+    # With email set up, an ADMIN_EMAILS address becomes admin only after opening its confirmation link (the
+    # owner does that once). Do it here, and drop that email so tests see only their own mail.
+    if confirm_owner and email in account.admin_emails() and len(mailer.OUTBOX) > sent:
+        token = link_token("verify-email")
+        mailer.OUTBOX.pop()
+        assert TestClient(api.app).post("/api/auth/verify", json={"token": token}).status_code == 200
     return c
 
 
@@ -88,8 +95,20 @@ def test_tokens_are_stored_hashed(env, smtp):
     signup("boss@x.com")
     TestClient(api.app).post("/api/auth/forgot", json={"email": "boss@x.com"})
     token = link_token("reset-password")
-    stored = db.connect().execute("SELECT token_hash FROM auth_tokens").fetchone()[0]
+    stored = db.connect().execute("SELECT token_hash FROM auth_tokens WHERE purpose = 'reset'").fetchone()[0]
     assert token not in stored and stored == security.hash_one_time_token(token)
+
+
+def test_owner_address_becomes_admin_only_after_confirming(env, smtp):
+    """With email set up, signing up with an ADMIN_EMAILS address proves nothing: whoever got there first
+    must not become admin. The role comes once the confirmation link is opened."""
+    squatter = signup("boss@x.com", confirm_owner=False)
+    me = squatter.get("/api/auth/me").json()
+    assert me["role"] == "user" and me["email_verified"] is False
+    assert squatter.get("/api/admin/overview").status_code in (401, 403)
+    token = link_token("verify-email")
+    TestClient(api.app).post("/api/auth/verify", json={"token": token})
+    assert squatter.get("/api/auth/me").json()["role"] == "admin"
 
 
 # ------------------------------------------------------------------ email verification
@@ -578,7 +597,8 @@ def test_contact_form(providers, monkeypatch):
 def test_admin_sees_todays_email_figures(providers):
     admin = signup("boss@x.com")
     conn = db.connect()
-    platform_settings.save_settings(conn, {"general_daily_limit": 2, "app_url": "https://applyalter.in"})
+    platform_settings.save_settings(conn, {"general_daily_limit": 2, "app_url": "https://applyalter.in",
+                                          "admin_mfa_required": False})
     conn.close()
     mailer.reset_cache()
     for i in range(2):

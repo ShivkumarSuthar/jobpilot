@@ -35,24 +35,71 @@
       </main>
     </div>
 
-    <!-- Bottom tabs: the 4 places in the panel (menu and settings live under Me). Shown once signed in. -->
-    <nav id="tabbar" class="tabbar hidden" aria-label="ApplyAlter">
-      <button type="button" data-view="tab" aria-current="page">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18" /></svg>
-        This tab
-      </button>
-      <button type="button" data-view="today">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-        Today<span id="today-dot" class="tab-dot hidden"></span>
-      </button>
-      <button type="button" data-view="jobs">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
-        Jobs
-      </button>
-      <button type="button" data-view="me">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>
-        Me
-      </button>
+    <!-- Sidebar: every place in the panel, shown once signed in. Narrow panels get an icon rail with short labels;
+         wide ones (or "Expand") show full labels and group names. -->
+    <nav id="rail" class="rail hidden" aria-label="ApplyAlter">
+      <div class="rail-head">
+        <svg width="22" height="22" viewBox="0 0 64 64" class="logo-svg" aria-hidden="true">
+          <polygon class="logo-wing-riso" points="32,6 4,58 19,58 32,31"></polygon>
+          <polygon class="logo-wing-forest" points="32,6 45,58 60,58 32,31"></polygon>
+          <polygon class="logo-spear-slate" points="32,24 19,58 28.5,58 32,46 35.5,58 45,58"></polygon>
+        </svg>
+        <span class="rail-word">apply<i>alter</i></span>
+      </div>
+      <div class="rail-scroll">
+        <div class="rail-group" role="group" aria-labelledby="rail-main-h">
+          <p class="rail-h" id="rail-main-h">Job search</p>
+          <button type="button" class="rail-item" data-view="tab" aria-label="This tab" aria-current="page">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18" /></svg>
+            <span class="rail-label">This tab</span><span class="rail-short" aria-hidden="true">This tab</span>
+          </button>
+          <button type="button" class="rail-item" data-view="today" aria-label="Today">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5" /><path d="M5 10v10h14V10" /><path d="M10 20v-5h4v5" /></svg>
+            <span class="rail-label">Today</span><span class="rail-short" aria-hidden="true">Today</span><span id="today-dot" class="rail-badge hidden"></span>
+          </button>
+          <button type="button" class="rail-item" data-view="new" aria-label="New jobs">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3" /><circle cx="12" cy="12" r="4" /></svg>
+            <span class="rail-label">New jobs</span><span class="rail-short" aria-hidden="true">New</span><span id="new-count" class="rail-badge hidden"></span>
+          </button>
+          <button type="button" class="rail-item" data-view="jobs" aria-label="Tracker">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="11" rx="1.5" /><rect x="17" y="4" width="4" height="7" rx="1.5" /></svg>
+            <span class="rail-label">Tracker</span><span class="rail-short" aria-hidden="true">Tracker</span><span id="jobs-count" class="rail-count hidden"></span>
+          </button>
+        </div>
+        <div class="rail-group" role="group" aria-labelledby="rail-setup-h">
+          <p class="rail-h" id="rail-setup-h">Your setup</p>
+          <button type="button" class="rail-item" data-view="resume" aria-label="Resume">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /><path d="M9 13h6M9 17h4" /></svg>
+            <span class="rail-label">Resume</span><span class="rail-short" aria-hidden="true">Resume</span><span id="resume-dot" class="rail-warn hidden" title="Add your resume"></span>
+          </button>
+          <button type="button" class="rail-item" data-view="settings" aria-label="Settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+            <span class="rail-label">Settings</span><span class="rail-short" aria-hidden="true">Settings</span><span id="settings-dot" class="rail-warn hidden" title="Something to finish"></span>
+          </button>
+          <button type="button" class="rail-item" data-view="profile" aria-label="Profile check">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="8" r="4" /><path d="M3 20c1.2-3.6 3.8-5.5 7-5.5 1.4 0 2.7.4 3.8 1.1" /><path d="m15 19 2 2 4-4" /></svg>
+            <span class="rail-label">Profile check</span><span class="rail-short" aria-hidden="true">Profile</span>
+          </button>
+        </div>
+      </div>
+      <div class="rail-foot" role="group" aria-label="Panel">
+        <button type="button" id="rail-size" class="rail-item rail-size" aria-label="Expand sidebar" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /><path class="rail-size-arrow" d="m13 10 2 2-2 2" /></svg>
+          <span class="rail-label">Collapse</span><span class="rail-short" aria-hidden="true">Expand</span>
+        </button>
+        <button type="button" id="toggle-theme" class="rail-item" aria-label="Switch theme">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" /></svg>
+          <span class="rail-label">Theme</span><span class="rail-short" aria-hidden="true">Theme</span>
+        </button>
+        <button type="button" id="rail-help" class="rail-item" aria-label="Report a problem">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /><path d="M12 8v4M12 15.5h.01" /></svg>
+          <span class="rail-label">Report a problem</span><span class="rail-short" aria-hidden="true">Report</span>
+        </button>
+        <button type="button" class="rail-item rail-me" data-view="me" aria-label="Account">
+          <span id="rail-avatar" class="rail-avatar" aria-hidden="true">A</span>
+          <span class="rail-label">Account</span><span class="rail-short" aria-hidden="true">Account</span>
+        </button>
+      </div>
     </nav>
 
     <!-- Bottom sheet (PDF Layout Picker / AI Tweak) -->

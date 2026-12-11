@@ -1,6 +1,6 @@
 "use client";
 
-import { useUrlParam } from "@/lib/useUrlParam";
+import { getUrlParam, setUrlParam, useUrlParam, useUrlText } from "@/lib/useUrlParam";
 import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, Image as ImageIcon, Info, Monitor, Newspaper, Plus, Search, Send, Smartphone, Sparkles, Trash2, Upload, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BlogArticleView } from "@/components/BlogArticleView";
@@ -13,7 +13,7 @@ import { Select } from "@/components/Select";
 import { BulkPill, RowBox, SelectAllBox, runEach, useSelection } from "./TableKit";
 
 const INPUT =
-  "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
+  "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted focus:border-accent";
 
 type AdminBlogView = "list" | "ai-studio" | "media";
 const BLOG_VIEWS: AdminBlogView[] = ["list", "ai-studio", "media"];
@@ -60,6 +60,7 @@ function toLocalInput(iso: string | null | undefined): string {
 }
 
 type PostState = "Draft" | "Scheduled" | "Published";
+const POST_STATES: PostState[] = ["Draft", "Scheduled", "Published"];
 
 /** Published with a future publish time = Scheduled: it goes live by itself at that time. */
 function postState(p: Pick<CmsPost, "status" | "published_at">): PostState {
@@ -197,10 +198,13 @@ export function AdminBlogManager() {
   const [globalSeo, setGlobalSeo] = useState<SeoGlobalConfig | null>(null);
   const [media, setMedia] = useState<CmsMediaItem[]>([]);
 
-  const [stateFilter, setStateFilter] = useState<"all" | PostState>("all");
+  // filter, search and the open post live in the address: /admin/blog?state=draft&q=resume&post=12
+  const [stateRaw, setStateRaw] = useUrlText("state");
+  const stateFilter: "all" | PostState = POST_STATES.find((x) => x.toLowerCase() === stateRaw) ?? "all";
+  const setStateFilter = (v: "all" | PostState) => setStateRaw(v === "all" ? "" : v.toLowerCase());
   const [sortKey, setSortKey] = useState<SortKey>("updated_at");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useUrlText("q");
   const [draft, setDraft] = useState<PostDraft | null>(null);
   const [editorTab, setEditorTab] = useState<PostEditorTab>("content");
   const [previewViewport, setPreviewViewport] = useState<"desktop" | "mobile">("desktop");
@@ -248,6 +252,21 @@ export function AdminBlogManager() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  // ?post=<id> (or ?post=new) reopens that editor after a refresh or from a shared link
+  const postRestored = useRef(false);
+  useEffect(() => {
+    if (postRestored.current || !posts) return;
+    postRestored.current = true;
+    const want = getUrlParam("post");
+    const hit = want ? posts.find((p) => String(p.id) === want) : undefined;
+    if (hit) setDraft(toDraft(hit));
+    else if (want === "new") setDraft(emptyDraft());
+  }, [posts]);
+  const draftKey = draft ? (draft.id ? String(draft.id) : "new") : "";
+  useEffect(() => {
+    if (postRestored.current) setUrlParam("post", draftKey || null);
+  }, [draftKey]);
 
   const sortedPosts = useMemo(() => {
     if (!posts) return [];

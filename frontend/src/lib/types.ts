@@ -472,7 +472,18 @@ export interface User {
   act_as_user?: boolean;
   interview_prep_enabled?: boolean;
   mfa_enabled?: boolean;
+  /** What the user has set up (backend api._setup): drives the "finish setting up" checklist. */
+  setup?: { resume: boolean; target_role: boolean; apply_profile: boolean };
+  /** Unused 2FA recovery codes left (0 when 2FA is off). */
+  recovery_codes_left?: number;
+  /** Admin on the live site without 2FA: the admin panel stays closed until it is turned on. */
+  admin_mfa_required?: boolean;
+  /** Set on the 2FA login answer when a recovery code (not the app) was used. */
+  used_recovery_code?: boolean;
 }
+
+/** Shown once, right after turning on 2FA or making new codes. */
+export type UserWithRecoveryCodes = User & { recovery_codes: string[] };
 
 export type LoginResponse = User | { mfa_required: true; mfa_token: string };
 
@@ -566,6 +577,7 @@ export interface EmailStatus {
 export interface PlatformSettings {
   brand_palette: "" | "riso" | "slate" | "forest";
   signup_open: boolean;
+  admin_mfa_required?: boolean;
   smtp_host: string;
   smtp_port: number;
   smtp_user: string;
@@ -1895,3 +1907,48 @@ export type PublicScoreLocked = ToolLock & {
   market: { n: number; enough: boolean };
   fixes: number;
 };
+
+/** User feedback (backend agent/feedback.py). */
+export type FeedbackReason = "offer" | "interview" | "tailored" | "manual";
+export interface FeedbackPrompt {
+  ask: boolean;
+  reason: FeedbackReason | null;
+  /** "Priya S.": what the review would be signed with unless they change it */
+  name: string;
+}
+export interface FeedbackInput {
+  rating: number;
+  body: string;
+  public_ok: boolean;
+  display_name: string;
+  role_label: string;
+  reason: FeedbackReason;
+}
+export interface MyFeedback {
+  id: number;
+  rating: number;
+  body: string;
+  public_ok: boolean;
+  display_name: string;
+  role_label: string;
+  status: "new" | "approved" | "hidden";
+  created_at: string;
+}
+export interface AdminFeedback extends MyFeedback {
+  email: string;
+  reason: string;
+  reviewed_at: string | null;
+}
+export interface AdminFeedbackList {
+  items: AdminFeedback[];
+  count: number;
+  average: number | null;
+  by_star: Record<string, number>;
+}
+export interface Testimonial {
+  name: string;
+  role: string;
+  rating: number;
+  text: string;
+  month: string;
+}

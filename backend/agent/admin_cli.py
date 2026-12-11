@@ -3,6 +3,7 @@
     npm run admin -- list
     npm run admin -- add you@example.com
     npm run admin -- remove someone@example.com
+    npm run admin -- reset-2fa you@example.com   (lost phone and recovery codes: turns 2FA off, logs out everywhere)
 
 Or directly from backend/: python -m agent.admin_cli list
 Admins can also promote other users on the Admin page, and ADMIN_EMAILS in backend/.env makes those
@@ -21,7 +22,7 @@ def main(argv: list[str]) -> int:
 
     host = urlparse(db.DATABASE_URL).hostname if db.DATABASE_URL else None
     print(f"Environment: {APP_ENV} (Postgres at {host or 'nowhere: DATABASE_URL is not set'})")
-    if not argv or argv[0] not in ("list", "add", "remove") or (argv[0] != "list" and len(argv) != 2):
+    if not argv or argv[0] not in ("list", "add", "remove", "reset-2fa") or (argv[0] != "list" and len(argv) != 2):
         print(__doc__.strip())
         return 2
     conn = db.connect()
@@ -38,6 +39,12 @@ def main(argv: list[str]) -> int:
     if not user:
         print(f"No account with the email {email}. Sign up first, then run this again.")
         return 1
+    if argv[0] == "reset-2fa":
+        conn.execute("UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_last_step = NULL, "
+                     "mfa_recovery = NULL, session_epoch = session_epoch + 1 WHERE id = ?", (user["id"],))
+        conn.commit()
+        print(f"2FA is off for {email} and every session is logged out. Log in and set up 2FA again.")
+        return 0
     if argv[0] == "add":
         conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (user["id"],))
         conn.commit()

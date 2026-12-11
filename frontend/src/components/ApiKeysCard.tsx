@@ -178,7 +178,7 @@ function SecretInput({
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
         style={masked ? ({ WebkitTextSecurity: "disc" } as React.CSSProperties) : undefined}
-        className="focus-ring h-10 w-full rounded-xl border border-border bg-background px-3.5 pr-10 font-mono text-sm placeholder:font-sans placeholder:text-muted/70 focus:border-accent"
+        className="focus-ring h-10 w-full rounded-xl border border-border bg-background px-3.5 pr-10 font-mono text-sm placeholder:font-sans placeholder:text-muted focus:border-accent"
       />
       {secret && (
         <button

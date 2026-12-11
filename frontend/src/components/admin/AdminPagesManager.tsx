@@ -1,5 +1,6 @@
 "use client";
 
+import { getUrlParam, setUrlParam, useUrlParam, useUrlText } from "@/lib/useUrlParam";
 import {
   AlertCircle,
   AlertTriangle,
@@ -18,7 +19,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, EmptyState, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { CMS_EDIT_PAGE_EVENT, consumePendingCmsPageId } from "@/lib/adminTabs";
@@ -28,11 +29,14 @@ import { Select } from "@/components/Select";
 import { SortTh, useClientSort } from "./TableKit";
 
 const INPUT =
-  "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
+  "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted focus:border-accent";
 
 const SCHEMA_TYPES = ["", "WebPage", "Article", "ContactPage", "FAQPage", "SoftwareApplication", "Product"];
 
 type EditorTab = "content" | "seo" | "preview";
+type PageFilter = "all" | "published" | "draft" | "noindex" | "issues";
+const PAGE_FILTERS: readonly PageFilter[] = ["all", "published", "draft", "noindex", "issues"];
+const EDITOR_TABS: readonly EditorTab[] = ["content", "seo", "preview"];
 
 type PageDraft = {
   id?: number;
@@ -154,8 +158,9 @@ export function AdminPagesManager() {
   const [globalSeo, setGlobalSeo] = useState<SeoGlobalConfig | null>(null);
   const [draft, setDraft] = useState<PageDraft | null>(null);
   const [editorTab, setEditorTab] = useState<EditorTab>("content");
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | "published" | "draft" | "noindex" | "issues">("all");
+  // search, filter and the open page editor live in the address: /admin/pages?filter=issues&edit=7&tab=seo
+  const [search, setSearch] = useUrlText("q");
+  const [filter, setFilter] = useUrlParam<PageFilter>("filter", "all", PAGE_FILTERS);
   const [saving, setSaving] = useState(false);
   const [auditing, setAuditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -174,6 +179,7 @@ export function AdminPagesManager() {
     }
   }, []);
 
+  const editRestored = useRef(false);
   useEffect(() => {
     load().then((loaded) => {
       const pendingId = consumePendingCmsPageId();
@@ -183,9 +189,26 @@ export function AdminPagesManager() {
           setDraft(toDraft(found));
           setEditorTab("seo");
         }
+      } else if (loaded) {
+        // ?edit=<id> (or ?edit=new) reopens that editor after a refresh or from a shared link
+        const want = getUrlParam("edit");
+        const found = want ? loaded.find((p) => String(p.id) === want) : undefined;
+        const tab = getUrlParam("tab") as EditorTab;
+        if (found || want === "new") {
+          setDraft(found ? toDraft(found) : emptyDraft());
+          setEditorTab(EDITOR_TABS.includes(tab) ? tab : "content");
+        }
       }
+      editRestored.current = true;
     });
   }, [load]);
+
+  const editKey = draft ? (draft.id ? String(draft.id) : "new") : "";
+  useEffect(() => {
+    if (!editRestored.current) return;
+    setUrlParam("edit", editKey || null);
+    setUrlParam("tab", editKey && editorTab !== "content" ? editorTab : null);
+  }, [editKey, editorTab]);
 
   useEffect(() => {
     const onJump = (e: Event) => {

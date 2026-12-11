@@ -57,7 +57,7 @@ function Proof({
   onAnswer: (has: boolean) => void;
   onFix: () => void;
 }) {
-  const link = "text-[12px] font-semibold text-[var(--green)] underline disabled:opacity-50";
+  const link = "text-[12px] font-semibold text-[var(--accent)] underline disabled:opacity-50";
   if (r.state === "found")
     return <p className="text-[var(--foreground)]">{r.evidence ? `“${r.evidence}”` : "Shown in your resume."}</p>;
   if (r.state === "confirmed") {

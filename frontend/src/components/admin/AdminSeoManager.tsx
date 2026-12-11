@@ -1,6 +1,7 @@
 "use client";
 
-import { useUrlParam } from "@/lib/useUrlParam";
+import { Url } from "@/components/Url";
+import { useUrlParam, useUrlText } from "@/lib/useUrlParam";
 import {
   ChevronDown,
   Activity,
@@ -45,7 +46,7 @@ import type {
 import { Select } from "@/components/Select";
 
 const INPUT =
-  "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
+  "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted focus:border-accent";
 
 type SeoSubTab =
   | "dashboard"
@@ -92,13 +93,13 @@ export function AdminSeoManager() {
   const [runningAudit, setRunningAudit] = useState(false);
 
   // Redirect manager filters & editor
-  const [redirSearch, setRedirSearch] = useState("");
-  const [redirStatusFilter, setRedirStatusFilter] = useState<"all" | "301" | "302" | "disabled">("all");
+  const [redirSearch, setRedirSearch] = useUrlText("q");
+  const [redirStatusFilter, setRedirStatusFilter] = useUrlParam<"all" | "301" | "302" | "disabled">("redirects", "all", ["all", "301", "302", "disabled"]);
   const [redirDraft, setRedirDraft] = useState<RedirectDraft | null>(null);
   const [savingRedir, setSavingRedir] = useState(false);
 
   // Audit filter
-  const [auditFilter, setAuditFilter] = useState<"all" | "critical" | "warning" | "recommendation">("all");
+  const [auditFilter, setAuditFilter] = useUrlParam<"all" | "critical" | "warning" | "recommendation">("issues", "all", ["all", "critical", "warning", "recommendation"]);
   const [socialUrlsText, setSocialUrlsText] = useState("");
 
   const toast = useToast();
@@ -309,7 +310,7 @@ export function AdminSeoManager() {
               </div>
 
               {/* min-w-0: a long URL in a list must wrap, not push the card past the screen */}
-              <div className="grid gap-[14px] lg:grid-cols-2 lg:items-start [&>*]:min-w-0 [&_a]:break-all">
+              <div className="grid gap-[14px] lg:grid-cols-2 lg:items-start [&>*]:min-w-0 [&_a]:[overflow-wrap:anywhere]">
                 <Card>
                   <SectionTitle
                     icon={<AlertTriangle className="h-4 w-4" />}
@@ -758,9 +759,9 @@ export function AdminSeoManager() {
                   <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <code className="font-semibold">{r.source_path}</code>
+                        <code className="font-semibold"><Url text={r.source_path} /></code>
                         <span className="text-muted">→</span>
-                        <code className="text-muted">{r.destination_url}</code>
+                        <code className="text-muted"><Url text={r.destination_url} /></code>
                         <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-semibold">{r.status_code}</span>
                         {!r.enabled && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-muted">Disabled</span>}
                         {r.chain_target && (
@@ -838,7 +839,7 @@ export function AdminSeoManager() {
                 <div key={e.url} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
                   <div>
                     <p className="font-medium">{e.title}</p>
-                    <code className="text-xs text-muted">{e.url}</code>
+                    <code className="text-xs text-muted"><Url text={e.url} /></code>
                   </div>
                   <div className="text-right text-xs text-muted tabular-nums">
                     <span>priority {e.priority} · {e.changeFrequency}</span>

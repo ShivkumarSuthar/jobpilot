@@ -187,10 +187,11 @@ def test_starter_guides_seed_idempotent(cms_env):
     r2 = admin.post("/api/admin/blog/seed-guides")
     assert r2.status_code == 200 and r2.json()["created"] == 0
 
-    pub = TestClient(api.app).get("/api/public/blog/posts?per_page=20").json()
-    assert pub["total"] == len(cms_guides_seed.STARTER_GUIDES)
+    pub = TestClient(api.app).get("/api/public/blog/posts?limit=100").json()
+    assert len(pub["posts"]) == len(cms_guides_seed.STARTER_GUIDES)
     for p in pub["posts"]:
-        assert p["status"] == "published" and p["structured_data"]["@type"] == "BlogPosting"
+        types = {d.get("@type") for d in p["structured_data"]}  # a list of JSON-LD docs (article, breadcrumbs...)
+        assert p["status"] == "published" and "BlogPosting" in types
         assert not [i for i in p["seo_check"]["issues"] if i["severity"] == "error"]
 
 
@@ -352,3 +353,58 @@ def test_refund_page_old_default_text_is_replaced(cms_env):
     cms_seo._rename_coins_to_sparks(conn)
     md = conn.execute("SELECT meta_description FROM cms_pages WHERE builtin_key = 'refund-policy'").fetchone()[0]
     assert "no refunds" in md and "7-day" not in md
+
+
+def test_plain_words_positioning_upgrade(cms_env):
+    """Old default home title/description move to the new text (admin edits stay); the Tools menu gets the free
+    checkers once, without duplicates."""
+    conn = db.connect()
+    cms_seo.ensure_seed(conn)
+    conn.execute("UPDATE cms_pages SET seo_title = ?, meta_description = ? WHERE builtin_key = 'home'",
+                 (cms_seo._PREV_HOME_TITLE, "My own description"))
+    conn.execute("DELETE FROM cms_nav_items WHERE menu_group = 'tools' AND label <> 'Chrome extension'")
+    db.set_setting(conn, "seo_global", {"default_title": cms_seo._PREV_HOME_TITLE, "default_description": "Mine"})
+    db.set_setting(conn, "cms_seed_2026_12_positioning", False)
+    conn.commit()
+    for _ in range(2):  # runs once; a second call changes nothing
+        cms_seo._seed_2026_12_positioning(conn, "2026-12-11T00:00:00")
+        conn.commit()
+    home = conn.execute("SELECT seo_title, meta_description FROM cms_pages WHERE builtin_key = 'home'").fetchone()
+    assert home["seo_title"] == cms_seo.HOME_TITLE and home["meta_description"] == "My own description"
+    saved = db.get_setting(conn, "seo_global")
+    assert saved["default_title"] == cms_seo.DEFAULT_TITLE and saved["default_description"] == "Mine"
+    labels = [r[0] for r in conn.execute("SELECT label FROM cms_nav_items WHERE menu_group = 'tools'")]
+    for _key, label, _sub in cms_seo.TOOL_NAV:
+        assert labels.count(label) == 1, labels
+    assert len(cms_seo.HOME_DESCRIPTION) <= 155 and "AI-powered" not in cms_seo.HOME_DESCRIPTION
+
+
+def test_fresh_install_tools_menu_lists_free_checkers(cms_env):
+    conn = db.connect()
+    cms_seo.ensure_seed(conn)
+    labels = [r[0] for r in conn.execute("SELECT label FROM cms_nav_items WHERE menu_group = 'tools' ORDER BY sort_order")]
+    assert labels[:4] == ["ATS resume checker", "Resume keyword checker", "LinkedIn & Naukri profile checker",
+                          "Fake job checker"]
+    assert len(labels) == len(set(labels))
+
+
+def test_signup_leaves_sitemap_and_new_guides_join_it(cms_env):
+    """The sign-up form is noindex (once, also on existing sites); /how-it-works and the no-calls guide are listed."""
+    conn = db.connect()
+    cms_seo.ensure_seed(conn)
+    conn.execute("UPDATE cms_pages SET robots_index = 1 WHERE builtin_key = 'signup'")  # as on a site seeded earlier
+    db.set_setting(conn, "cms_seed_2026_12_signup_noindex", False)
+    conn.commit()
+    cms_seo._seed_2026_12_signup_noindex(conn, "2026-12-11T00:00:00")
+    conn.commit()
+    urls = {e["slug"]: e for e in cms_seo.get_sitemap_entries(conn)}
+    assert "/signup" not in urls
+    assert urls["/how-it-works"]["priority"] == 0.9 and urls["/why-no-interview-calls"]["priority"] == 0.9
+    # runs only once: an admin who turns indexing back on keeps that choice
+    conn.execute("UPDATE cms_pages SET robots_index = 1 WHERE builtin_key = 'signup'")
+    cms_seo._seed_2026_12_signup_noindex(conn, "2026-12-12T00:00:00")
+    conn.commit()
+    assert conn.execute("SELECT robots_index FROM cms_pages WHERE builtin_key = 'signup'").fetchone()[0] == 1
+    for p in cms_seo.BUILTIN_PAGES:
+        if p["builtin_key"] in ("how-it-works", "no-interview-calls"):
+            assert len(p["meta_description"]) <= 160 and len(p["seo_title"]) <= 65, p["builtin_key"]
