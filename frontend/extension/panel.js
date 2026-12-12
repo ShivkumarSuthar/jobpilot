@@ -153,6 +153,45 @@ function link(href, label, cls = "btn sec-btn sm") {
   return url ? h("a", { class: cls, href: url, target: "_blank", rel: "noopener noreferrer" }, label) : null;
 }
 
+/* "Send" for an email draft: a small sheet to pick where to write it. Gmail and Outlook open their compose page
+   in a new tab with the draft filled in, which works on any computer. "Email app" uses mailto:, which Chrome
+   blocks inside a side panel, so it goes through the active tab; it needs a default email app on the computer. */
+function mailButton(cls, label, subject, body, to = "") {
+  const q = encodeURIComponent;
+  const ways = [
+    ["gmail", "Gmail", "Opens Gmail with the email ready to send", `https://mail.google.com/mail/?view=cm&fs=1&to=${q(to)}&su=${q(subject || "")}&body=${q(body || "")}`],
+    ["outlook", "Outlook", "Opens Outlook on the web with the email ready", `https://outlook.live.com/mail/0/deeplink/compose?to=${q(to)}&subject=${q(subject || "")}&body=${q(body || "")}`],
+    ["app", "Email app on this computer", "Only if you've set a default email app", `mailto:${q(to)}?subject=${q(subject || "")}&body=${q(body || "")}`],
+  ];
+  const open = async (id, url) => {
+    try { localStorage.setItem("applyalter:mail-way", id); } catch { /* ignore */ }
+    closeExtSheet();
+    if (id === "app") {
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tab?.id != null) { await chrome.tabs.update(tab.id, { url }); return; }
+      } catch { /* fall through */ }
+    } else if (chrome?.tabs?.create) {
+      chrome.tabs.create({ url });
+      return;
+    }
+    window.open(url, "_blank", "noopener");
+  };
+  return h("button", {
+    type: "button",
+    class: cls,
+    onclick: () => openExtSheet("Send with", (box) => {
+      let last = "";
+      try { last = localStorage.getItem("applyalter:mail-way") || ""; } catch { /* ignore */ }
+      box.append(h("div", { class: "stack" }, ...ways.map(([id, title, sub, url]) =>
+        h("button", { type: "button", class: `tpl-opt${last === id ? " on" : ""}`, onclick: () => open(id, url) },
+          h("div", null, h("b", { style: "display:block", text: title }), h("span", { class: "small muted", text: sub })),
+          last === id ? h("span", { class: "pill pill-good", text: "Last used" }) : null),
+      )));
+    }),
+  }, ...iconize(label));
+}
+
 /* global Swal */
 
 let toastTimer;
@@ -283,6 +322,87 @@ async function api(path, { method = "GET", body } = {}) {
   }
   if (!res.ok) throw new ApiError(proxyFailed(res) ? MSG.busy : errorText(data, res.status), res.status);
   return data;
+}
+
+/* Reads an NDJSON stream (POST): emits each parsed object to onEvent(ev) as it arrives and resolves with the
+   final "done" payload. Falls back cleanly to a plain JSON response if the runtime buffers or doesn't stream. */
+async function apiStream(path, { body, onEvent } = {}) {
+  let res = null;
+  try {
+    res = await fetch(`${state.baseUrl}${path}`, {
+      method: "POST",
+      credentials: "include",
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    res = null;
+  }
+  if (!res) throw new ApiError(navigator.onLine === false ? MSG.offline : MSG.busy, 0);
+  if (res.status === 401) {
+    state.me = null;
+    render();
+    throw new ApiError("Please log in to ApplyAlter.", 401);
+  }
+  if (res.status === 403 && res.headers.get("X-Next-Step") === "verify_email" && state.me) {
+    state.me.next_step = "verify_email";
+    setTimeout(render, 0);
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(proxyFailed(res) ? MSG.busy : errorText(data, res.status), res.status);
+  }
+
+  let done = null;
+  const handle = (ev) => {
+    if (!ev || typeof ev !== "object") return;
+    if (ev.t === "done") { done = ev.data; return; }
+    if (ev.t === "error") {
+      const err = new ApiError(errorText({ detail: ev.detail }, ev.status || 500), ev.status || 500);
+      err.fromStream = true; // the route exists; the work itself failed
+      throw err;
+    }
+    if (typeof onEvent === "function") {
+      try { onEvent(ev); } catch (e) { reportPanelBug(e); } // a preview glitch must never fail the paid work
+    }
+  };
+
+  if (res.body && typeof res.body.getReader === "function") {
+    const reader = res.body.getReader();
+    const dec = new TextDecoder("utf-8");
+    let buf = "";
+    while (true) {
+      const { value, done: ended } = await reader.read();
+      if (value) buf += dec.decode(value, { stream: !ended });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        let ev = null;
+        try { ev = JSON.parse(line); } catch { /* ignore partial/non-json */ }
+        if (ev) handle(ev);
+      }
+      if (ended) break;
+    }
+    const tail = buf.trim();
+    if (tail) {
+      let ev = null;
+      try { ev = JSON.parse(tail); } catch { /* ignore */ }
+      if (ev) handle(ev);
+    }
+    if (!done) throw new ApiError(MSG.busy, 0); // connection dropped before the result came
+    return done;
+  }
+
+  const text = await res.text().catch(() => "");
+  for (const line of text.split("\n")) {
+    let ev = null;
+    try { ev = JSON.parse(line.trim()); } catch { /* ignore */ }
+    if (ev) handle(ev);
+  }
+  if (!done) throw new ApiError(MSG.busy, 0);
+  return done;
 }
 
 /* A bug in the panel itself (not the server): tell the admin, show the user calm words. */
@@ -3287,9 +3407,9 @@ async function refreshCoins() {
   }
 }
 
-async function checkLogin() {
+async function checkLogin(waits = [0, 2000, 5000]) {
   // "offline": no internet or wrong site address; "busy": the site answers but the server is waking up/overloaded
-  for (const wait of [0, 2000, 5000]) {
+  for (const wait of waits) {
     if (wait) await sleep(wait);
     let res;
     try {
@@ -3324,10 +3444,15 @@ async function checkLogin() {
   return navigator.onLine === false ? "offline" : "busy";
 }
 
-async function start() {
-  renderLoading("Connecting to ApplyAlter…");
-  const s = await checkLogin();
+/* quiet: a re-check from the "can't reach" page; it stays on screen (button spins) instead of the skeleton. */
+async function start(opts = {}) {
+  const quiet = !!(opts.quiet && state.down);
+  clearTimeout(state.downTimer);
+  if (!quiet) renderLoading();
+  const s = await checkLogin(quiet ? [0] : undefined);
   if (s !== "ok") return renderAuth(s);
+  state.down = null;
+  state.masterText = undefined; // the Quick look reads the main resume fresh after each sign-in check
   applyPalette(state.me.brand_palette);
   showWho();
   loadTodayDue(); // quietly: the badge on Today in the sidebar
@@ -3512,32 +3637,29 @@ function mountView(...nodes) {
 }
 
 /* A skeleton of the job screen, so the wait shows the shape of what is coming. */
-function renderLoading(text) {
+/* Loading skeleton, drawn like the website's dashboard skeleton: a soft accent hero (the match card), two stat
+   tiles and a list of job rows, with the same slow shimmer. */
+function renderLoading() {
+  $("auth-pill")?.classList.add("hidden"); // a "Server busy" left from before must not sit over a fresh load
+  const sk = (cls, style) => h("div", { class: `skel${cls ? ` ${cls}` : ""}`, style });
+  const jobRow = () =>
+    h("div", { class: "sk-job" }, sk("tint", "width:40px;height:40px;border-radius:12px"),
+      h("div", { class: "sk-col" }, sk("", "height:13px;width:62%"), sk("", "height:10px;width:40%"),
+        h("div", { class: "sk-chips" }, sk("tint", "height:18px;width:52px;border-radius:6px"), sk("tint", "height:18px;width:64px;border-radius:6px"))));
   mount(
-    h("div", { class: "skel-status", "aria-busy": "true" }, h("span", { class: "spinner sm" }), h("span", { text })),
-    h(
-      "section",
-      { class: "card stack", style: "gap:10px" },
-      h("div", { class: "skel", style: "height:15px;width:74%" }),
-      h("div", { class: "skel", style: "height:11px;width:46%" }),
-      h("div", { class: "row", style: "gap:6px" }, h("div", { class: "skel", style: "height:22px;width:68px;border-radius:999px" }), h("div", { class: "skel", style: "height:22px;width:92px;border-radius:999px" })),
-    ),
-    h(
-      "section",
-      { class: "card stack", style: "gap:12px" },
-      h(
-        "div",
-        { class: "skel-row" },
-        h("div", { class: "skel skel-ring" }),
-        h("div", { class: "stack grow", style: "gap:7px" }, h("div", { class: "skel", style: "height:13px;width:62%" }), h("div", { class: "skel", style: "height:10px;width:42%" })),
-      ),
-      h("div", { class: "skel skel-btn" }),
-    ),
-    h(
-      "section",
-      { class: "card stack", style: "gap:9px" },
-      h("div", { class: "skel", style: "height:13px;width:54%" }),
-      h("div", { class: "skel", style: "height:10px;width:82%" }),
+    h("div", { class: "sk-wrap", "aria-busy": "true", "aria-label": "Loading" },
+      h("section", { class: "sk-card sk-hero" },
+        h("div", { class: "sk-between" }, sk("tint", "height:12px;width:96px"), sk("tint", "height:12px;width:40px")),
+        sk("tint", "height:44px;width:76px;border-radius:12px;margin-top:12px"),
+        sk("", "height:16px;width:70%;margin-top:14px"),
+        sk("", "height:11px;width:48%;margin-top:8px"),
+        h("div", { class: "sk-chips", style: "margin-top:12px" }, sk("tint", "height:22px;width:54px;border-radius:6px"), sk("tint", "height:22px;width:62px;border-radius:6px"), sk("tint", "height:22px;width:48px;border-radius:6px")),
+        h("div", { class: "sk-chips", style: "margin-top:16px;gap:8px" }, sk("tint", "height:38px;flex:1;border-radius:12px"), sk("", "height:38px;width:96px;border-radius:12px"))),
+      h("div", { class: "sk-tiles" },
+        ...[0, 1].map(() => h("section", { class: "sk-card" }, sk("", "height:11px;width:60%"), sk("", "height:28px;width:46px;margin-top:10px;border-radius:8px"), sk("", "height:6px;width:100%;margin-top:12px;border-radius:4px")))),
+      h("section", { class: "sk-card" },
+        h("div", { class: "sk-between", style: "margin-bottom:4px" }, sk("", "height:13px;width:110px"), sk("", "height:24px;width:72px;border-radius:9px")),
+        jobRow(), jobRow(), jobRow()),
     ),
   );
 }
@@ -3566,20 +3688,8 @@ function renderAuth(kind) {
     pill.classList.toggle("hidden", !offline);
   }
   const address = siteAddressBox();
-  if (offline) {
-    mount(
-      emptyState(
-        busy ? "clock" : "globe",
-        busy ? "ApplyAlter is waking up" : "You seem to be offline",
-        busy ? MSG.busy : "Check your internet connection, then try again.",
-        h("button", { class: "pri-btn full", type: "button", onclick: start }, icon("refresh-cw"), "Try again"),
-        busy ? link(b, "Open ApplyAlter ↗", "btn sec-btn full") : null,
-        busy ? reportButton(MSG.busy) : null,
-      ),
-      address,
-    );
-    return;
-  }
+  if (offline) return renderDown(busy ? "busy" : "offline", address);
+  state.down = null;
   const perk = (ic, title, text) => h("div", { class: "perk-row" }, h("span", { class: "perk-ic" }, icon(ic)), h("div", { class: "min0" }, h("strong", { text: title }), h("span", { text })));
   mount(
     h(
@@ -3605,6 +3715,50 @@ function renderAuth(kind) {
         link(`${b}/signup`, "Create a free account ↗", "btn sec-btn full"),
       ),
       h("p", { class: "foot-note" }, "Logged in on the website already? ", h("button", { class: "link", type: "button", onclick: start }, "Check again")),
+    ),
+    address,
+  );
+}
+
+/* Can't reach ApplyAlter: no internet, or the server is down / waking up. Checks again by itself (sooner at
+   first, then less often) while the panel is open, and right away on "Try again", without the loading skeleton. */
+function renderDown(kind, address) {
+  const off = kind === "offline";
+  state.downTries = state.down === kind ? (state.downTries || 0) + 1 : 0;
+  state.down = kind;
+  const secs = [10, 20, 30, 60][Math.min(state.downTries, 3)];
+  const count = h("span", { class: "dn-count" });
+  const retry = h("button", { class: "pri-btn full", type: "button" }, icon("refresh-cw"), "Try again now");
+  retry.addEventListener("click", () => {
+    retry.disabled = true;
+    retry.replaceChildren(h("span", { class: "spinner xs", "aria-hidden": "true" }), "Checking…");
+    count.textContent = "";
+    start({ quiet: true });
+  });
+  let left = secs;
+  const tickDown = () => {
+    if (!count.isConnected) return;
+    if (document.visibilityState === "visible") left--;
+    if (left <= 0) { retry.click(); return; }
+    count.textContent = `Checking again in ${left}s`;
+    state.downTimer = setTimeout(tickDown, 1000);
+  };
+  count.textContent = `Checking again in ${left}s`;
+  clearTimeout(state.downTimer);
+  state.downTimer = setTimeout(tickDown, 1000);
+  mount(
+    h("section", { class: "card dn" },
+      h("div", { class: "dn-ic" }, icon(off ? "wifi-off" : "cloud-off")),
+      h("p", { class: "dn-title", text: off ? "You're offline" : "ApplyAlter isn't answering" }),
+      h("p", { class: "dn-text", text: off
+        ? "Check your internet connection. We'll reconnect as soon as you're back."
+        : "Our server is down or waking up. Nothing is lost: your jobs and resumes are safe." }),
+      h("div", { class: "dn-live" }, h("span", { class: `dn-dot${off ? " off" : ""}` }), count),
+      h("div", { class: "dn-acts" },
+        retry,
+        off ? null : link(state.baseUrl, "Open ApplyAlter ↗", "btn sec-btn full"),
+      ),
+      off ? null : h("div", { class: "dn-foot" }, reportButton(MSG.busy)),
     ),
     address,
   );
@@ -3751,6 +3905,55 @@ function changedBanner() {
   );
 }
 
+/* Skills the "Quick look" knows, as [shown name, pattern]. A free, rough check (no AI): which of these the job
+   names, and which of those the user's main resume has. */
+const QL_SKILLS = [
+  ["JavaScript", "javascript|\\bjs\\b"], ["TypeScript", "typescript"], ["React", "react(\\.js|js)?(?!\\s*native)"], ["React Native", "react\\s*native"], ["Next.js", "next\\.?js"],
+  ["Vue", "vue(\\.js|js)?"], ["Angular", "angular"], ["Svelte", "svelte"], ["Redux", "redux"], ["HTML", "html5?"], ["CSS", "css3?"], ["Tailwind", "tailwind"],
+  ["Sass", "sass|scss"], ["Bootstrap", "bootstrap"], ["Node.js", "node(\\.js|js)?\\b"], ["Express", "express(\\.js|js)?"], ["NestJS", "nest\\.?js"],
+  ["Python", "python"], ["Django", "django"], ["Flask", "flask"], ["FastAPI", "fastapi"], ["Java", "java(?!script)"], ["Spring Boot", "spring\\s*boot|\\bspring\\b"],
+  ["Kotlin", "kotlin"], ["Swift", "swift"], ["Go", "golang|\\bgo\\b(?=\\s*(lang|developer|,|/))"], ["Rust", "\\brust\\b"], ["C#", "c#|\\.net|dotnet"], ["C++", "c\\+\\+"],
+  ["PHP", "\\bphp\\b"], ["Laravel", "laravel"], ["Ruby", "\\bruby\\b|rails"], ["SQL", "\\bsql\\b"], ["MySQL", "mysql"], ["PostgreSQL", "postgres(ql)?"],
+  ["MongoDB", "mongo(db)?"], ["Redis", "redis"], ["GraphQL", "graphql"], ["REST APIs", "rest(ful)?\\s*api"], ["Microservices", "micro-?services"],
+  ["AWS", "\\baws\\b|amazon web services"], ["Azure", "azure"], ["GCP", "\\bgcp\\b|google cloud"], ["Docker", "docker"], ["Kubernetes", "kubernetes|\\bk8s\\b"],
+  ["CI/CD", "ci\\s*/\\s*cd|jenkins|github actions"], ["Git", "\\bgit\\b|github|gitlab"], ["Linux", "linux"], ["Jest", "\\bjest\\b"], ["Testing", "unit test|testing|cypress|playwright|selenium"],
+  ["Figma", "figma"], ["UI/UX", "ui\\s*/\\s*ux|user experience"], ["Agile", "agile|scrum"], ["Machine Learning", "machine learning|\\bml\\b"], ["AI / LLMs", "\\bllms?\\b|generative ai|openai|langchain"],
+  ["Data analysis", "data analy"], ["Excel", "excel"], ["Power BI", "power\\s*bi"], ["Tableau", "tableau"], ["Pandas", "pandas"], ["TensorFlow", "tensorflow"], ["PyTorch", "pytorch"],
+  ["Android", "android"], ["iOS", "\\bios\\b"], ["Flutter", "flutter"], ["Three.js", "three\\.?js"], ["WebSockets", "websocket|socket\\.io"], ["Performance", "web vitals|performance optimi"],
+  ["SEO", "\\bseo\\b"], ["Salesforce", "salesforce"], ["SAP", "\\bsap\\b"], ["Communication", "communication skills"], ["Leadership", "leadership|team lead"],
+];
+
+async function fillQuickLook(box, jdText) {
+  try {
+    if (state.masterText === undefined) {
+      const info = await api("/api/resume").catch(() => null);
+      state.masterText = String(info?.text || "");
+    }
+  } catch { state.masterText = ""; }
+  if (!box.isConnected && !document.body.contains(box)) { /* re-rendered meanwhile: still fill, harmless */ }
+  const asked = QL_SKILLS.filter(([, re]) => new RegExp(re, "i").test(jdText));
+  const resume = state.masterText || "";
+  if (!asked.length) {
+    box.replaceChildren(h("p", { class: "nq-line", text: "No named skills found in this post. The check reads the whole description." }));
+    return;
+  }
+  if (!resume) {
+    box.replaceChildren(h("p", { class: "nq-line" }, h("b", { text: `${asked.length} skills` }), " this job asks for"),
+      h("div", { class: "nq-chips" }, ...asked.slice(0, 10).map(([n]) => h("span", { class: "nq-chip", text: n }))));
+    return;
+  }
+  const have = asked.filter(([, re]) => new RegExp(re, "i").test(resume));
+  const miss = asked.filter((x) => !have.includes(x));
+  box.replaceChildren(
+    h("div", { class: "nq-score" },
+      h("p", { class: "nq-line" }, "You have ", h("b", { text: `${have.length} of ${asked.length}` }), " skills it names"),
+      h("span", { class: "nq-bar" }, h("i", { style: `width:${Math.round((have.length / asked.length) * 100)}%` }))),
+    have.length ? h("div", { class: "nq-chips" }, ...have.slice(0, 10).map(([n]) => h("span", { class: "nq-chip ok" }, icon("check"), n))) : null,
+    miss.length ? h("div", { class: "nq-chips" }, ...miss.slice(0, 8).map(([n]) => h("span", { class: "nq-chip no", text: n }))) : null,
+    h("p", { class: "nq-hint", text: "A rough word check of your resume. The exact match % comes with the check." }),
+  );
+}
+
 /* ---- not saved yet: Preview-First Card + Expandable Edit Fallback */
 function renderForm() {
   const p = state.page || {};
@@ -3771,11 +3974,24 @@ function renderForm() {
 
   const good = (p.description || "").trim().length >= MIN_DESC && !!(p.title || "").trim() && !!(p.company || "").trim();
   // Title and company show in the header (and change there as the user edits them), not again in this card.
+  const words = (p.description || "").trim().split(/\s+/).filter(Boolean).length;
+  const jdText = `${p.title || ""}\n${p.description || ""}`;
+  const facts = [
+    p.location ? [icon("map-pin"), p.location] : null,
+    /\bremote\b|work from home|\bwfh\b/i.test(jdText) ? [icon("globe"), "Remote"] : /\bhybrid\b/i.test(jdText) ? [icon("house"), "Hybrid"] : /\bon[- ]?site\b|in[- ]office|work from office/i.test(jdText) ? [icon("briefcase-business"), "On-site"] : null,
+    /\bintern(ship)?\b/i.test(jdText) ? [icon("clock"), "Internship"] : /\bcontract\b/i.test(jdText) ? [icon("clock"), "Contract"] : /\bfull[- ]?time\b/i.test(jdText) ? [icon("clock"), "Full-time"] : null,
+    (jdText.match(/(\d{1,2})\s*(?:\+|-\s*\d{1,2})?\s*(?:years?|yrs)/i) || [])[0] ? [icon("star"), (jdText.match(/(\d{1,2})\s*(?:\+|-\s*\d{1,2})?\s*(?:years?|yrs)/i) || [])[0].replace(/\s+/g, " ")] : null,
+  ].filter(Boolean);
+  const quick = h("div", { class: "nq-quick" }, h("div", { class: "skel", style: "height:12px;width:58%" }), h("div", { class: "skel", style: "height:22px;width:86%;margin-top:8px;border-radius:7px" }));
+  fillQuickLook(quick, jdText);
   const previewBox = h(
     "div",
-    { class: `stack-8${good ? "" : " hidden"}` },
-    p.location ? h("div", { class: "facts" }, h("span", { class: "fact" }, icon("map-pin"), p.location)) : null,
-    h("div", { class: "jd-ok" }, h("span", { class: "meta-ok" }, icon("circle-check"), `Job description read · ${(p.description || "").trim().split(/\s+/).filter(Boolean).length.toLocaleString()} words`), h("button", { class: "link small", type: "button", onclick: () => toggleEdit() }, "Check or edit")),
+    { class: `nq-body${good ? "" : " hidden"}` },
+    facts.length ? h("div", { class: "nq-facts" }, ...facts.map((f) => h("span", { class: "nq-fact" }, ...f))) : null,
+    quick,
+    words < 150
+      ? h("div", { class: "nq-jd warn" }, icon("triangle-alert"), h("span", { class: "grow", text: `Short description (${words} words). Select the full job text on the page, then ↻, for a true score.` }), h("button", { class: "link small", type: "button", onclick: () => toggleEdit() }, "Edit"))
+      : h("div", { class: "nq-jd" }, icon("circle-check"), h("span", { class: "grow", text: `Description read · ${words.toLocaleString()} words` }), h("button", { class: "link small", type: "button", onclick: () => toggleEdit() }, "Check or edit")),
   );
   const editFields = h(
     "div",
@@ -3800,7 +4016,7 @@ function renderForm() {
   }
 
   const errorSpot = h("div");
-  const saveBtn = h("button", { class: "pri-btn full lg", type: "submit" }, icon("sparkles"), `Save & check my fit${cost("score")}`);
+  const saveBtn = h("button", { class: "pri-btn full lg", type: "submit" }, icon("sparkles"), `Check my fit${cost("score")}`);
   const laterBtn = h("button", { class: "sec-btn grow", type: "button", title: "Save now, check your fit later. Uses no AI." }, icon("bookmark"), "Save for later");
   laterBtn.addEventListener("click", () => { if (desc.value.trim().length < MIN_DESC) toggleEdit(true); saveJob(laterBtn, errorSpot, false); });
   const skipBtn = h("button", { class: "sec-btn grow", type: "button", title: "Mark skipped so it stays dimmed on searches" }, icon("thumbs-down"), "Not for me");
@@ -3816,7 +4032,7 @@ function renderForm() {
     h(
       "div",
       { class: "row between" },
-      h("span", { class: good ? "pill pill-good" : "pill pill-warn" }, icon(good ? "circle-check" : "circle-alert"), p.site ? `Job found on ${p.site}` : good ? "Job found on this page" : "Check the job details"),
+      good ? h("p", { class: "nq-kicker", text: "Quick look · free" }) : h("span", { class: "pill pill-warn" }, icon("circle-alert"), "Check the job details"),
       h("div", { class: "row", style: "gap:2px" }, editToggle, h("button", { class: "icon-btn", type: "button", onclick: detect, title: "Read the page again", "aria-label": "Read the page again" }, icon("refresh-cw"))),
     ),
     previewBox,
@@ -3827,7 +4043,7 @@ function renderForm() {
     "section",
     { class: "nj-actions" },
     saveBtn,
-    h("p", { class: "nj-note" }, icon("info"), "You get your match %, the skills you're missing and a scam check."),
+    h("div", { class: "nq-gets" }, h("span", null, icon("target"), "Exact match %"), h("span", null, icon("list-checks"), "Skill gaps"), h("span", null, icon("shield-check"), "Scam check")),
     h("div", { class: "grid-2" }, laterBtn, skipBtn),
   );
   const form = h("form", { class: "nj-form stack", novalidate: true }, card, actions);
@@ -4581,7 +4797,7 @@ function resumeTab() {
       ? ["Reading the job post", "Matching your skills", "Rewriting your resume", "Writing the recruiter email"]
       : ["Reading the job post", "Matching your skills", "Rewriting your resume", "Checking the new score"];
     // The page becomes a live progress screen (ring, stage, then each real change) until the result is in.
-    const run = startTailorRun(j.id, steps);
+    const run = startTailorRun(j.id, steps, { master: j.master_resume || state.resumeStruct || null });
     state.tailorRun = run;
     renderJob();
     let ok = false;
@@ -4594,10 +4810,25 @@ function resumeTab() {
             ...(preNote ? { custom_notes: preNote } : {}),
           }
         : null;
-      const res = await api(`/api/jobs/${j.id}/resume`, {
-        method: "POST",
+      let res;
+      const streamOpts = {
         ...(confirmations ? { body: { confirmations } } : {}),
-      });
+        onEvent: (ev) => {
+          if (state.tailorRun === run) run.onStream(ev, j.master_resume || state.resumeStruct || null);
+        },
+      };
+      try {
+        res = await apiStream(`/api/jobs/${j.id}/resume/stream`, streamOpts);
+      } catch (streamErr) {
+        if (streamErr instanceof ApiError && !streamErr.fromStream && (streamErr.status === 404 || streamErr.status === 405)) {
+          res = await api(`/api/jobs/${j.id}/resume`, {
+            method: "POST",
+            ...(confirmations ? { body: { confirmations } } : {}),
+          });
+        } else {
+          throw streamErr;
+        }
+      }
       state.job = { ...state.job, tailored_resume: res.tailored_resume, ...(res.master_resume !== undefined && { master_resume: res.master_resume }), has_tailored_resume: true };
       if (isBundle && !state.job.hr_email) {
         try {
@@ -4624,7 +4855,7 @@ function resumeTab() {
       const fresh = state.job;
       const items = fresh?.tailored_resume ? tailorChangeItems(fresh.master_resume || null, fresh.tailored_resume) : [];
       const newScore = fresh?.tailored_match?.score;
-      if (state.tailorRun === run) await run.reveal(items, typeof newScore === "number" ? `Done · ${Math.round(newScore)}% match` : "Done");
+      if (state.tailorRun === run) await run.finish(items, typeof newScore === "number" ? `Done · ${Math.round(newScore)}% match` : "Done");
       ok = true;
       if (state.tailorRun === run) state.tailorRun = null;
       renderJob();
@@ -4860,6 +5091,94 @@ const tHasKw = (text, kw) => {
   }
 };
 
+/* The resume page exactly as the PDF draws it (backend agent/pdf.py resume_pdf): same font (Noto Sans), sizes in
+   points, colours, margins, line height, section names and order for each style (classic, modern, compact).
+   Drawn at real A4 size (595pt wide, 1px = 1pt) and scaled down to fit, so the preview is the download.
+   Keep in step with pdf.py when its layout changes. */
+function pdfPreview(r, tpl, keywords) {
+  const t = ["classic", "modern", "compact"].includes(tpl) ? tpl : "classic";
+  const compact = t === "compact";
+  const S = (v) => String(v ?? "").trim();
+  const L = (v) => (Array.isArray(v) ? v : []);
+  const hl = (text) => hlKeywords(text, keywords);
+  const c = r.contact || {};
+  const contact = [c.email, c.phone, c.location, ...L(c.links)].map(S).filter(Boolean);
+  const head = (text) => h("div", { class: "pp-h" }, h("span", { text: text.toUpperCase() }));
+  const para = (text, cls = "") => h("p", { class: `pp-p ${cls}` }, ...(cls.includes("muted") ? [text] : hl(text)));
+  const bullet = (text, cls = "") => h("p", { class: `pp-b ${cls}` }, ...hl(text));
+  const lr = (left, right) => h("div", { class: "pp-lr" }, h("b", { text: left }), right ? h("span", { text: right }) : null);
+  const out = [];
+
+  if (t === "modern") {
+    out.push(h("div", { class: "pp-head" }, h("p", { class: "pp-name", text: S(r.name) || "Resume" }),
+      S(r.headline) ? h("p", { class: "pp-role", text: S(r.headline) }) : null,
+      contact.length ? h("p", { class: "pp-contact", text: contact.join("  |  ") }) : null));
+  } else {
+    out.push(h("p", { class: "pp-name", text: S(r.name) || "Resume" }),
+      S(r.headline) ? h("p", { class: "pp-role", text: S(r.headline) }) : null,
+      contact.length ? h("p", { class: "pp-contact", text: contact.join("  |  ") }) : null);
+  }
+
+  const summary = () => S(r.summary) ? [head(compact ? "Summary" : "Professional Summary"), para(S(r.summary))] : [];
+  const skills = () => {
+    const gs = L(r.skills).filter((g) => g && L(g.items).some(S));
+    return gs.length ? [head(compact ? "Skills" : "Technical Skills"), ...gs.map((g) =>
+      h("p", { class: "pp-b pp-skill" }, S(g.group) ? h("b", { text: `${S(g.group)}: ` }) : null, ...hl(L(g.items).map(S).filter(Boolean).join(", "))))] : [];
+  };
+  const experience = () => {
+    const jobs = L(r.experience).filter((e) => e && (S(e.title) || S(e.company) || L(e.bullets).some(S)));
+    if (!jobs.length) return [];
+    return [head(compact ? "Experience" : "Work Experience"), ...jobs.map((e) => {
+      const title = [S(e.title), S(e.company)].filter(Boolean).join(", ");
+      const dates = [S(e.start), S(e.end)].filter(Boolean).join(" – ");
+      const loc = S(e.location);
+      return h("div", { class: "pp-item" },
+        ...(compact
+          ? [lr(title, dates), loc ? para(loc, "pp-muted pp-sub") : null]
+          : [title ? h("p", { class: "pp-title", text: title }) : null, [dates, loc].filter(Boolean).length ? para([dates, loc].filter(Boolean).join("  |  "), "pp-muted pp-sub pp-gap") : null]),
+        ...L(e.bullets).map(S).filter(Boolean).map((b) => bullet(b, compact ? "" : "pp-spaced")));
+    })];
+  };
+  const projects = () => {
+    const ps = L(r.projects).filter((p) => p && (S(p.name) || L(p.bullets).some(S)));
+    if (!ps.length) return [];
+    return [head("Projects"), ...ps.map((p) => h("div", { class: "pp-item" }, lr(S(p.name), S(p.link)),
+      L(p.tech).some(S) ? para(L(p.tech).map(S).filter(Boolean).join(", "), "pp-muted pp-sub") : null,
+      ...L(p.bullets).map(S).filter(Boolean).map((b) => bullet(b))))];
+  };
+  out.push(...(compact ? [...skills(), ...summary()] : [...summary(), ...skills()]));
+  out.push(...(r.layout === "projects_first" ? [...projects(), ...experience()] : [...experience(), ...projects()]));
+  const edu = L(r.education).filter((e) => e && (S(e.degree) || S(e.school) || S(e.year) || S(e.details)));
+  if (edu.length) {
+    out.push(head("Education"), ...edu.map((e) => h("div", { class: "pp-item pp-edu" },
+      ...(compact
+        ? [lr([S(e.degree), S(e.school)].filter(Boolean).join(", "), S(e.year))]
+        : [h("p", { class: "pp-title", text: S(e.degree) || S(e.school) }), [S(e.degree) ? S(e.school) : "", S(e.year)].filter(Boolean).length ? para([S(e.degree) ? S(e.school) : "", S(e.year)].filter(Boolean).join("  |  "), "pp-muted pp-sub") : null]),
+      S(e.details) ? para(S(e.details), compact ? "pp-muted pp-sub" : "pp-sub") : null)));
+  }
+  if (L(r.certifications).some(S)) out.push(head("Certifications"), ...L(r.certifications).map(S).filter(Boolean).map((x) => bullet(x, "pp-b12")));
+  for (const sec of L(r.other_sections)) {
+    if (sec && S(sec.title) && L(sec.items).some(S)) out.push(head(S(sec.title)), ...L(sec.items).map(S).filter(Boolean).map((x) => bullet(x, "pp-b12")));
+  }
+
+  // A whole A4 page (595 x 842pt), shrunk to fit the card's height and centred, like a page on a desk.
+  const page = h("div", { class: `pp pp-${t}` }, ...out.filter(Boolean));
+  const more = h("span", { class: "pp-more hidden" });
+  const box = h("div", { class: "pp-box" }, page);
+  const stage = h("div", { class: "pp-stage" }, box, more);
+  const fit = () => {
+    const H = stage.clientHeight - 36, W = stage.clientWidth - 36;
+    if (H <= 0 || W <= 0) return;
+    stage.style.setProperty("--pp-s", String(Math.min(H / 842, W / 595)));
+    const pages = Math.ceil(page.scrollHeight / 842);
+    more.textContent = `Page 1 of ${pages}`;
+    more.classList.toggle("hidden", pages < 2);
+  };
+  new ResizeObserver(fit).observe(stage);
+  requestAnimationFrame(fit);
+  return stage;
+}
+
 function hlKeywords(text, keywords) {
   const src = String(text || "");
   const ks = (keywords || []).filter((k) => String(k || "").trim().length > 1).sort((a, b) => b.length - a.length);
@@ -4910,8 +5229,8 @@ function tailorFeedItem(it) {
   );
 }
 
-/* Live tailoring screen. While the AI works the ring fills slowly and the stage names move on (timed, the server
-   sends no steps); when the result is in, reveal() plays the real changes one by one, then resolves. */
+/* Live tailoring screen: reads streaming pass/line/stage events from /resume/stream as the AI writes each bullet,
+   and falls back to timed simulation + reveal() for non-streaming calls like Save & check my fit. */
 function startTailorRun(jobId, steps, opts = {}) {
   const pctEl = h("span", { class: "tr-pct", text: "0%" });
   const ring = h("div", { class: "tr-ring", "aria-hidden": "true" }, pctEl);
@@ -4923,16 +5242,165 @@ function startTailorRun(jobId, steps, opts = {}) {
   const errSpot = h("div", { class: "tr-err" });
   const node = h("section", { class: "tr-run", role: "status", "aria-live": "polite" }, h("div", { class: "tr-hero" }, ring, title, dots, sub), feedHead, feed, errSpot);
   const run = { jobId, node, errSpot, timers: [], pct: 0, stage: 0 };
-  const setPct = (v) => { run.pct = v; ring.style.setProperty("--p", `${v}%`); pctEl.textContent = `${Math.round(v)}%`; };
-  const setStage = (i) => { run.stage = i; title.textContent = steps[i]; [...dots.children].forEach((d, k) => d.classList.toggle("on", k <= i)); };
+  const setPct = (v) => {
+    const next = Math.max(run.pct, v);
+    run.pct = next;
+    ring.style.setProperty("--p", `${next}%`);
+    pctEl.textContent = `${Math.round(next)}%`;
+  };
+  const setStage = (i, customTitle) => {
+    const idx = Math.max(0, Math.min(steps.length - 1, i));
+    run.stage = Math.max(run.stage, idx);
+    title.textContent = customTitle || steps[idx];
+    [...dots.children].forEach((d, k) => d.classList.toggle("on", k <= run.stage));
+  };
   const t0 = Date.now();
+  let streaming = false;
+  // Without a live stream the ring runs on a timer. With one, it follows the real phase: planning (the AI writes
+  // nothing yet) → writing (each line moves it) → polishing → score, easing toward each phase's ceiling so it
+  // never claims "almost done" while most of the work is still ahead.
+  const CEIL = { plan: 24, write: 70, polish: 86, score: 96 };
+  let phase = null;
+  let expected = Math.max(8, ((opts.master?.experience || []).reduce((n, e) => n + (e?.bullets?.length || 0), 0)) + ((opts.master?.projects || []).reduce((n, e) => n + (e?.bullets?.length || 0), 0)) + 4);
   const tick = setInterval(() => {
-    const v = Math.min(88, 88 * (1 - Math.exp(-(Date.now() - t0) / 14000)));
-    setPct(v);
-    const st = Math.min(steps.length - 2, v < 20 ? 0 : v < 50 ? 1 : 2);
-    if (st > run.stage) setStage(st);
+    if (!phase) {
+      const v = Math.min(82, 82 * (1 - Math.exp(-(Date.now() - t0) / 14000)));
+      setPct(v);
+      const st = Math.min(steps.length - 2, v < 20 ? 0 : v < 50 ? 1 : 2);
+      if (st > run.stage) setStage(st);
+      return;
+    }
+    setPct(run.pct + (CEIL[phase] - run.pct) * 0.012);
+    if (phase === "plan" && Date.now() - t0 > 9000 && run.stage < 1) setStage(1);
   }, 250);
   const stop = () => { clearInterval(tick); run.timers.forEach(clearTimeout); };
+
+  const liveNodes = new Map();
+  const liveSkillsAdded = [];
+  const liveNames = {};
+  const liveUsed = {}; // streamed role index -> master role index
+  let liveCount = 0;
+
+  const upsertLive = (it) => {
+    const el = tailorFeedItem(it);
+    const prev = liveNodes.get(it.key);
+    if (prev && prev.isConnected) {
+      prev.replaceWith(el);
+    } else {
+      feed.prepend(el);
+      liveCount++;
+    }
+    liveNodes.set(it.key, el);
+    feedHead.textContent = `Changes · ${liveCount}`;
+    feedHead.classList.remove("hidden");
+  };
+
+  run.onStream = (ev, master) => {
+    if (!ev || ev.t === "ping") return;
+    if (ev.t === "pass") {
+      if (ev.n === 1) {
+        phase = "plan";
+        sub.textContent = "The AI is reading the job and planning your changes. Each change shows up here as it's written.";
+      } else {
+        phase = "polish";
+        setPct(72);
+        setStage(Math.min(2, steps.length - 1), "Polishing wording & verifying facts");
+        sub.textContent = "A second pass to tighten the wording. Lines it changes update below.";
+      }
+      return;
+    }
+    if (ev.t === "writing" && ev.n === 1) {
+      phase = "write";
+      setPct(Math.max(run.pct, 26));
+      setStage(Math.min(2, steps.length - 1), "Writing your new resume");
+      sub.textContent = "Each change shows up here as it's written.";
+      return;
+    }
+    if (ev.t === "stage") {
+      if (ev.s === "polish") {
+        phase = "polish";
+        setPct(72);
+        setStage(Math.min(2, steps.length - 1), "Polishing wording & verifying facts");
+      } else if (ev.s === "score") {
+        phase = "score";
+        setPct(88);
+        const si = steps.indexOf("Checking the new score");
+        setStage(si >= 0 ? si : Math.min(2, steps.length - 1), "Calculating new match score");
+        sub.textContent = "Scoring the new resume against this job.";
+      }
+      return;
+    }
+    if (ev.t === "line" && Array.isArray(ev.path) && ev.text) {
+      streaming = true;
+      const p = ev.path;
+      const text = String(ev.text).trim();
+      if (!text) return;
+      let item = null;
+      if (p[0] === "headline" && p.length === 1) {
+        const before = master?.headline || "";
+        if (tNorm(before) !== tNorm(text)) item = { type: before ? "up" : "add", key: "headline", group: "Headline", before, after: text };
+      } else if (p[0] === "summary" && p.length === 1) {
+        const before = master?.summary || "";
+        if (tNorm(before) !== tNorm(text)) item = { type: before ? "up" : "add", key: "summary", group: "Summary", before, after: text };
+      } else if ((p[0] === "experience" || p[0] === "projects") && p.length === 3 && (p[2] === "company" || p[2] === "name")) {
+        liveNames[`${p[0]}-${p[1]}`] = text; // the role/project name comes before its bullets
+      } else if ((p[0] === "experience" || p[0] === "projects") && p[2] === "bullets" && typeof p[1] === "number" && typeof p[3] === "number") {
+        const exp = p[0] === "experience";
+        const nameKey = exp ? "company" : "name";
+        const name = liveNames[`${p[0]}-${p[1]}`] || "";
+        const list = master?.[p[0]] || [];
+        const same = (x) => !!x && !!name && tNorm(x[nameKey]) === tNorm(name);
+        const used = liveUsed[p[0]] || (liveUsed[p[0]] = {});
+        let si = same(list[p[1]]) ? p[1] : used[p[1]] ?? list.findIndex((x, k) => same(x) && !Object.values(used).includes(k));
+        if (si < 0 || si === undefined) si = p[1];
+        used[p[1]] = si;
+        const src = list[si];
+        const old = src?.bullets || [];
+        if (!old.some((x) => tNorm(x) === tNorm(text))) { // the same line, only moved, is not a change
+          const words = (v) => new Set(tNorm(v).split(/[^a-z0-9+#.]+/).filter((w) => w.length > 2));
+          const tw = words(text);
+          let before = "", best = 0;
+          for (const x of old) {
+            const xw = words(x);
+            let n = 0;
+            xw.forEach((w) => { if (tw.has(w)) n++; });
+            const c = n / Math.max(1, Math.min(xw.size, tw.size));
+            if (c > best) { best = c; before = x; }
+          }
+          if (best < 0.35) before = "";
+          const label = name || src?.[nameKey] || (exp ? `Role ${p[1] + 1}` : `Project ${p[1] + 1}`);
+          item = { type: before ? "up" : "add", key: `${exp ? "exp" : "proj"}-${p[1]}-${p[3]}`, group: `${exp ? "Experience" : "Project"} · ${label}`, before, after: text };
+        }
+      } else if (p[0] === "skills" && p[2] === "items") {
+        const had = new Set(tFlatSkills(master).map(tNorm));
+        if (!had.has(tNorm(text)) && !liveSkillsAdded.some((s) => tNorm(s) === tNorm(text))) {
+          liveSkillsAdded.push(text);
+          item = { type: "add", key: "skills-add", group: "Skills", before: "", after: liveSkillsAdded.join(", ") };
+        }
+      }
+      if (item) upsertLive(item);
+      if (phase === "write") { // every written line (changed or not) is real progress through the resume
+        run.lines = (run.lines || 0) + 1;
+        if (run.lines > expected) expected = run.lines + 4;
+        setPct(Math.min(CEIL.write, 26 + (CEIL.write - 26) * (run.lines / expected)));
+      }
+    }
+  };
+
+  run.finish = (items, doneText) => {
+    if (!streaming || liveCount === 0) return run.reveal(items, doneText);
+    return new Promise((resolve) => {
+      clearInterval(tick);
+      feed.replaceChildren(...items.map(tailorFeedItem));
+      feedHead.textContent = `Changes · ${items.length}`;
+      feedHead.classList.toggle("hidden", !items.length);
+      sub.textContent = items.length ? "Everything updated and verified." : "";
+      setStage(steps.length - 1, doneText);
+      setPct(100);
+      ring.classList.add("done");
+      run.timers.push(setTimeout(resolve, 750));
+    });
+  };
 
   run.reveal = (items, doneText) =>
     new Promise((resolve) => {
@@ -5909,7 +6377,7 @@ function resumeReady(gen, err) {
           ...tpls.map(([id, title, sub]) =>
             h(
               "button",
-              { type: "button", class: `tpl-opt${cur === id ? " on" : ""}`, onclick: () => { cur = id; try { localStorage.setItem(tplKey, id); } catch { /* ignore */ } savedTpl = id; renderOpts(); } },
+              { type: "button", class: `tpl-opt${cur === id ? " on" : ""}`, onclick: () => { cur = id; try { localStorage.setItem(tplKey, id); } catch { /* ignore */ } savedTpl = id; renderOpts(); renderJob(); } },
               h("div", null, h("b", { style: "display:block", text: title }), h("span", { class: "small muted", text: sub })),
               cur === id ? h("span", { class: "pill pill-good", text: "Selected" }) : null,
             ),
@@ -5963,21 +6431,7 @@ function resumeReady(gen, err) {
     const previewFrame = h(
       "div",
       { class: "paper-pad-frame" },
-      h(
-        "div",
-        { class: "paper-sheet" },
-        h("p", { class: "ps-name", text: r.name || "Your Resume" }),
-        r.headline ? h("p", { class: "ps-role" }, headChanged ? h("mark", { class: "hl-kw", text: r.headline }) : r.headline) : null,
-        contactParts.length ? h("p", { class: "ps-meta", text: contactParts.join(" · ") }) : null,
-        r.summary ? h("div", { class: "ps-h", text: "SUMMARY" }) : null,
-        r.summary ? h("p", { class: "ps-p" }, ...hlKeywords(r.summary, keywords)) : null,
-        firstRole ? h("div", { class: "ps-h", text: "EXPERIENCE" }) : null,
-        roleHead ? h("p", { class: "ps-p", style: "font-weight:700;color:#0f172a", text: roleHead }) : null,
-        firstBullets.length ? h("ul", { class: "ps-ul" }, ...firstBullets.map((b) => h("li", null, ...hlKeywords(b, keywords)))) : null,
-        skillLine ? h("div", { class: "ps-h", text: "SKILLS" }) : null,
-        skillLine ? h("p", { class: "ps-p" }, ...hlKeywords(skillLine, keywords)) : null,
-        h("div", { class: "ps-fade" }),
-      ),
+      pdfPreview(r, savedTpl, keywords),
       items.length ? h("span", { class: "rr-pill", text: `${items.length} change${items.length > 1 ? "s" : ""}` }) : null,
       // Bottom-right: read it here (eye) or open it in a new tab.
       h(
@@ -6818,7 +7272,7 @@ function outreachTab() {
           "div",
           { class: "ro-acts" },
           h("button", { type: "button", class: "p", onclick: () => copy(`Subject: ${email.subject}\n\n${email.body}`, "Email copied") }, "Copy"),
-          h("a", { class: "g", href: `mailto:?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}` }, "Send ↗"),
+          mailButton("g", "Send ↗", email.subject, email.body),
           re,
         ),
       ];
@@ -6910,14 +7364,13 @@ function docCard(kind) {
   }
   if (kind === "hr_email") {
     const text = `Subject: ${value.subject}\n\n${value.body}`;
-    const mailto = `mailto:?subject=${encodeURIComponent(value.subject)}&body=${encodeURIComponent(value.body)}`;
     box.append(
       h("div", { class: "doc" }, h("b", { text: value.subject }), "\n\n", value.body),
       h(
         "div",
         { class: "row wrap" },
         h("button", { class: "pri-btn sm", type: "button", onclick: () => copy(text, "Email copied") }, "Copy"),
-        h("a", { class: "btn sec-btn sm", href: mailto }, "Open in email app"),
+        mailButton("btn sec-btn sm", "Open in email app", value.subject, value.body),
         gen,
       ),
       err,
@@ -7131,9 +7584,9 @@ function interviewTab() {
 }
 
 /* ------------------------------------------------------------------ follow the browser */
-/* ---- Bottom tabs: This tab · Today · Jobs · Me. New jobs and Tracker sit under Jobs; Resume, Settings and
-   Profile check under Me, so the tab that holds the open place stays lit. */
-const TAB_OF_VIEW = { tab: "tab", today: "today", new: "jobs", jobs: "jobs", me: "me", resume: "me", settings: "me", profile: "me" };
+/* ---- Side menu: This tab · Today · Jobs · Resume · Profile check · Apply answers · Me. New jobs and Tracker
+   sit under Jobs, so the item that holds the open place stays lit. */
+const TAB_OF_VIEW = { tab: "tab", today: "today", new: "jobs", jobs: "jobs", resume: "resume", profile: "profile", settings: "settings", me: "me" };
 
 function renderTabbar() {
   updateHeader();
@@ -7164,9 +7617,11 @@ function renderTabbar() {
     nb.setAttribute("aria-label", `${fresh} new job${fresh === 1 ? "" : "s"}`);
   }
   const setup = state.me.setup;
-  const meDue = !!(setup && (!setup.resume || !setup.target_role || !setup.apply_profile));
-  $("me-dot")?.classList.toggle("hidden", !meDue);
-  $("menu-dot")?.classList.toggle("hidden", !(due || fresh || meDue)); // something waits inside the closed menu
+  const resumeDue = !!(setup && !setup.resume);
+  const settingsDue = !!(setup && setup.resume && (!setup.target_role || !setup.apply_profile));
+  $("resume-dot")?.classList.toggle("hidden", !resumeDue);
+  $("settings-dot")?.classList.toggle("hidden", !settingsDue);
+  $("menu-dot")?.classList.toggle("hidden", !(due || fresh || resumeDue || settingsDue)); // something waits inside the closed menu
   const name = meName();
   const av = $("tab-avatar");
   if (av) av.textContent = initialsOf(name);
@@ -7181,10 +7636,10 @@ function headerInfo() {
     today: { ic: "house", title: "Today", sub: new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) },
     new: { ic: "briefcase-business", title: "Jobs", sub: "New for you" },
     jobs: { ic: "briefcase-business", title: "Jobs", sub: "Tracking" },
+    resume: { ic: "file-text", title: "Resume", sub: "Main & tailored versions" },
+    profile: { ic: "user-round-check", title: "Profile check", sub: "LinkedIn & Naukri audit" },
+    settings: { ic: "settings", title: "Apply answers", sub: "Roles, cities & autofill profile" },
     me: { ic: "user", title: "Me", sub: state.me.email || "" },
-    resume: { ic: "file-text", title: "Resume", sub: "Me" },
-    settings: { ic: "settings", title: "Job search & answers", sub: "Me" },
-    profile: { ic: "user-round-check", title: "Profile check", sub: "Me" },
   };
   if (pages[v]) return pages[v];
   const j = state.job;
@@ -7206,8 +7661,9 @@ function headerInfo() {
   const prof = profilePortal(u);
   if (prof) return { ic: "user-round-check", title: `Your ${prof.name} profile`, sub: "Profile check" };
   const portal = detectJobPortalSite(u);
+  // A job open on the page (also a job pane inside a search list) comes before "search".
+  if (p && looksLikeJob(p) && (p.title || p.company)) return { letter: (p.company || p.title || "J").trim().charAt(0).toUpperCase(), title: p.title || "Job on this page", sub: [p.company, p.location].filter(Boolean).join(" · ") };
   if (isSearchResultsUrl(u)) return { ic: "search", title: `${portal ? portal.name : "Job"} search`, sub: host };
-  if (p && looksLikeJob(p)) return { letter: (p.company || p.title || "J").trim().charAt(0).toUpperCase(), title: p.title || "Job on this page", sub: [p.company, "not saved yet"].filter(Boolean).join(" · ") };
   if (portal) return { ic: "globe", title: portal.name, sub: "Open a job post" };
   if (host) return { ic: "globe", title: host, sub: "Not a job post" };
   return { ic: "scan-text", title: "This tab", sub: "" };
@@ -7259,6 +7715,7 @@ function initTabbar() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && document.body.classList.contains("rail-open")) { setMenu(false); $("menu-btn")?.focus(); }
   });
+  $("open-app-link")?.addEventListener("click", () => setMenu(false)); // the site opens in a new tab; the menu closes
   for (const b of bar.querySelectorAll("button[data-view]")) {
     b.addEventListener("click", () => {
       setMenu(false);
@@ -7337,19 +7794,17 @@ async function loadSavedJobs(force) {
   state.jobsAt = Date.now();
 }
 
-/* The title row of a tab's page. Resume, Settings and Profile check get a back arrow to Me; New jobs and Tracker
-   share one "Jobs" page with a switch between them. */
+/* The title row of a page: only the page's own buttons (every page is in the side menu, so no back arrow).
+   New jobs and Tracker share one "Jobs" page with a switch between them. */
 function viewHead(title, right) {
-  const underMe = ["resume", "settings", "profile"].includes(state.view);
   const inJobs = state.view === "new" || state.view === "jobs";
-  // The page's name is in the header now; this row only holds the way back and the page's own buttons.
+  // The page's name is in the header now; this row only holds page-specific buttons.
   const head =
-    underMe || (right && !inJobs)
+    right && !inJobs
       ? h(
           "div",
           { class: "view-head" },
-          underMe ? h("button", { class: "back-btn", type: "button", onclick: () => setView("me") }, icon("arrow-left"), "Me") : null,
-          right && !inJobs ? h("div", { class: "view-head-right" }, right) : null,
+          h("div", { class: "view-head-right" }, right),
         )
       : null;
   if (!inJobs) return head;
@@ -7568,8 +8023,10 @@ function themePicker() {
   );
 }
 
-/* Also on the login and offline screens: a wrong address is exactly what keeps a user from signing in. */
+/* Which ApplyAlter server the panel talks to. Only for development (the local build points at localhost:3000):
+   the store build is fixed to applyalter.in, so real users never see this box. */
 function siteAddressBox() {
+  if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(state.baseUrl || "")) return null;
   const input = h("input", { type: "url", placeholder: "https://applyalter.in", value: state.baseUrl, "aria-label": "Site address" });
   const save = h("button", { class: "sec-btn sm", type: "button" }, "Save");
   save.addEventListener("click", async () => {
@@ -7591,7 +8048,7 @@ function siteAddressBox() {
     { class: "menu-adv fold" },
     h("summary", null, icon("settings"), h("span", { text: "Site address" }), h("span", { class: "fold-val", text: state.baseUrl.replace(/^https?:\/\//, "") }), icon("chevron-down")),
     h("div", { class: "row" }, input, save),
-    h("p", { class: "hint", text: "Only change this if you use ApplyAlter at a different address." }),
+    h("p", { class: "hint", text: "Developer only: the server this panel talks to. Hidden in the store build." }),
   );
 }
 
@@ -8146,7 +8603,6 @@ function renderMe() {
   const me = state.me || {};
   const name = meName();
   const b = state.baseUrl;
-  const setup = me.setup || {};
   const row = (ic, title, sub, { onclick, href, warn } = {}) =>
     h(
       href ? "a" : "button",
@@ -8174,16 +8630,13 @@ function renderMe() {
         : null,
     ),
     group(
-      "Your setup",
-      row("file-text", "Resume", "Your main resume and tailored versions", { onclick: () => setView("resume"), warn: setup.resume === false ? "Add" : null }),
-      row("settings", "Job search & apply answers", "Roles, cities and the answers used to fill forms", { onclick: () => setView("settings"), warn: setup.resume && (!setup.target_role || !setup.apply_profile) ? "Finish" : null }),
-      row("user-round-check", "Profile check", "Free check of your LinkedIn and Naukri profile", { onclick: () => setView("profile") }),
+      "Billing & account",
+      row("lock", "Account & billing", "Plan, sparks history, password, 2-step login", { href: `${b}/account` }),
     ),
     group("Appearance", h("div", { class: "nav-row static" }, h("span", { class: "nav-row-ic" }, icon("sun")), h("span", { class: "nav-row-txt" }, h("strong", { text: "Theme" })), themePicker())),
     group(
       "On the website",
       row("layout-dashboard", "Open ApplyAlter", "Board, interview practice and more", { href: `${b}/dashboard` }),
-      row("lock", "Account & billing", "Plan, sparks history, password, 2-step login", { href: `${b}/account` }),
       row("send", "Get found", "An open-to-work post written from your resume", { href: `${b}/share` }),
       row("list-checks", "Daily guide", "A step-by-step plan for your job search", { href: `${b}/guide` }),
     ),
@@ -8420,7 +8873,7 @@ async function init() {
   // Coming back to the panel after logging in on the site
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
-    if (!state.me) start();
+    if (!state.me) start({ quiet: true }); // on the "can't reach" page this re-checks in place
     else refreshCoins(); // back from buying coins on the site
   });
 
@@ -8428,3 +8881,18 @@ async function init() {
 }
 
 init();
+
+/* Development only (the local build ships dev-stamp.txt): while the panel is open, a new build in the folder
+   reloads the extension and the open tab. The background script does the same, but Chrome puts it to sleep. */
+(async () => {
+  const read = () => fetch(chrome.runtime.getURL("dev-stamp.txt"), { cache: "no-store" }).then((r) => (r.ok ? r.text() : null)).catch(() => null);
+  const first = await read();
+  if (!first) return;
+  setInterval(async () => {
+    const now = await read();
+    if (!now || now === first) return;
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+    if (tab?.id != null && /^https?:/.test(tab.url || "")) await chrome.storage.local.set({ devReloadTab: tab.id });
+    chrome.runtime.reload();
+  }, 1500);
+})();

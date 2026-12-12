@@ -757,7 +757,15 @@ def _live_lines(llm_mod, pass_no: int):
         return nullcontext()
     llm_mod.emit({"t": "pass", "n": pass_no})
     parser = ResumeLines(lambda path, text: llm_mod.emit({"t": "line", "path": path, "text": text}))
-    return llm_mod.stream_text(parser.feed)
+    started = []
+
+    def feed(chunk: str) -> None:
+        if not started:  # the AI has finished planning and starts writing: the page can say so
+            started.append(1)
+            llm_mod.emit({"t": "writing", "n": pass_no})
+        parser.feed(chunk)
+
+    return llm_mod.stream_text(feed)
 
 
 def tailor_resume(
@@ -790,23 +798,27 @@ def tailor_resume(
     return _with_tidy_headline(raw)
 
 
-def refine_resume(llm, model: str, cfg: dict, resume: str, current_resume: dict, row, updates: dict) -> dict:
+def refine_resume(llm, model: str, cfg: dict, resume: str, current_resume: dict, row, updates: dict, *, live_pass: int = 0) -> dict:
     """Surgically update an existing tailored resume with user-confirmed skills, projects, metrics, or layout."""
     import json as _json
+    from contextlib import nullcontext
+    from . import llm as llm_mod
 
     max_chars = max(int(cfg["ai"]["max_description_chars"]), TAILOR_DESC_CAP)
-    return _with_tidy_headline(llm.ask(
-        model=model,
-        system=build_writer_prompt(cfg, resume),
-        user=REFINE_TASK.format(
-            job=format_job(row, max_chars),
-            current_resume=_json.dumps(current_resume, ensure_ascii=False),
-            requested_updates=_format_confirmations(updates) or "\n<confirmed_additions>\nApply layout/formatting refresh.\n</confirmed_additions>\n",
-        ),
-        effort="high",
-        max_tokens=16000,
-        schema=RESUME_SCHEMA,
-    ))
+    ctx_mgr = _live_lines(llm_mod, live_pass) if live_pass else nullcontext()
+    with ctx_mgr:
+        return _with_tidy_headline(llm.ask(
+            model=model,
+            system=build_writer_prompt(cfg, resume),
+            user=REFINE_TASK.format(
+                job=format_job(row, max_chars),
+                current_resume=_json.dumps(current_resume, ensure_ascii=False),
+                requested_updates=_format_confirmations(updates) or "\n<confirmed_additions>\nApply layout/formatting refresh.\n</confirmed_additions>\n",
+            ),
+            effort="high",
+            max_tokens=16000,
+            schema=RESUME_SCHEMA,
+        ))
 
 
 def tailor_resume_verified(
@@ -873,7 +885,7 @@ def tailor_resume_verified(
         try:
             from . import llm as llm_mod
             llm_mod.emit({"t": "stage", "s": "polish"})
-            polished_raw = refine_resume(llm, model, cfg, resume, doc, row, polish_updates)
+            polished_raw = refine_resume(llm, model, cfg, resume, doc, row, polish_updates, live_pass=2)
             polished = clean_resume(polished_raw)
             if confirmations and confirmations.get("strategy") == "hybrid_projects_first":
                 polished["layout"] = "projects_first"

@@ -80,3 +80,24 @@ chrome.action.onClicked.addListener((tab) => {
   chrome.sidePanel.open({ tabId: tab.id }).catch(() => {});
   saveEnabledTabs();
 });
+
+/* Development only: the local build ships dev-stamp.txt. An unpacked extension reads its files straight from the
+   folder, so when a new build lands there the stamp changes, and the extension reloads itself and the open tab.
+   The store build has no stamp file: the first check fails and nothing more runs. */
+(async () => {
+  const read = () => fetch(chrome.runtime.getURL("dev-stamp.txt"), { cache: "no-store" }).then((r) => (r.ok ? r.text() : null)).catch(() => null);
+  const first = await read();
+  if (!first) return;
+  const { devReloadTab } = await chrome.storage.local.get("devReloadTab");
+  if (devReloadTab) { // the tab that was open when the last build landed: reload it so its page script is fresh
+    chrome.storage.local.remove("devReloadTab");
+    chrome.tabs.reload(devReloadTab).catch(() => {});
+  }
+  setInterval(async () => {
+    const now = await read();
+    if (!now || now === first) return;
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+    if (tab?.id != null && /^https?:/.test(tab.url || "")) await chrome.storage.local.set({ devReloadTab: tab.id });
+    chrome.runtime.reload();
+  }, 1500);
+})();

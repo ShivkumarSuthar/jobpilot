@@ -2097,11 +2097,19 @@ def create_job_resume_stream(job_id: int, body: TailorResumeBody | None = Body(d
     from . import llm as _llm
 
     events: _queue.Queue = _queue.Queue()
+    t0 = time.monotonic()
+    marks: dict = {}
+
+    def put(ev: dict) -> None:
+        ms = int((time.monotonic() - t0) * 1000)
+        key = ev.get("t") + (str(ev.get("n") or ev.get("s") or "") if ev.get("t") != "line" else "")
+        marks.setdefault(key, ms)  # first time each kind of event happened, for the timing log below
+        events.put({**ev, "ms": ms})
 
     def work():
         conn = db.connect()
         try:
-            with _llm.listen(events.put):
+            with _llm.listen(put):
                 res = create_job_resume(job_id, body, uid, conn)
             events.put({"t": "done", "data": jsonable_encoder(res)})
         except HTTPException as e:
@@ -2111,9 +2119,14 @@ def create_job_resume_stream(job_id: int, body: TailorResumeBody | None = Body(d
             events.put({"t": "error", "status": 500, "detail": _llm.FAILED_MSG})
         finally:
             conn.close()
+            log.info("tailor stream job=%s timings(ms)=%s total=%s", job_id, marks, int((time.monotonic() - t0) * 1000))
             events.put(None)
 
-    threading.Thread(target=work, name=f"tailor-stream-{job_id}", daemon=True).start()
+    import contextvars
+
+    # The work runs in its own thread with a copy of this request's contextvars. Live progress (llm._live) is
+    # thread-local, so listen() must stay inside work().
+    threading.Thread(target=contextvars.copy_context().run, args=(work,), name=f"tailor-stream-{job_id}", daemon=True).start()
 
     def lines():
         while True:
@@ -2127,7 +2140,7 @@ def create_job_resume_stream(job_id: int, body: TailorResumeBody | None = Body(d
             yield (json.dumps(ev, ensure_ascii=False) + "\n").encode()
 
     return StreamingResponse(lines(), media_type="application/x-ndjson",
-                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+                             headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"})
 
 
 class RefineResumeBody(BaseModel):

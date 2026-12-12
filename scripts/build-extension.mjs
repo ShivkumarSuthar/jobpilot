@@ -131,6 +131,8 @@ const files = await Promise.all(
     return { name: rel, data }; // manifest.json at the zip root, as the Web Store expects
   }),
 );
+// Local build only: a build stamp the background script watches, so the unpacked extension reloads itself.
+if (isLocal) files.push({ name: "dev-stamp.txt", data: Buffer.from(String(Date.now()), "utf8") });
 if (!replaced) {
   console.error(`Could not find DEFAULT_BASE_URL = "${DEV_BASE}" in panel.js; nothing written.`);
   process.exit(1);
