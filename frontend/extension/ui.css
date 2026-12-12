@@ -4005,3 +4005,8 @@ html, body { overflow-x: hidden; }
 .ls-font.pp-f-poppins { --pf-head: "PDF Poppins"; } .ls-font.pp-f-inter { --pf-head: "PDF Inter"; }
 .ls-font.pp-f-lato { --pf-head: "PDF Lato"; } .ls-font.pp-f-serif { --pf-head: "PDF Source Serif"; }
 .ls-note { margin: 10px 0; font-size: 11.5px; color: var(--muted); text-align: center; }
+
+/* Preview button in the resume dock: same size as Edit */
+.rr-dock { gap: 8px; }
+.rr-dock > .sec-btn { flex: 1; height: 44px; min-height: 44px; justify-content: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--border); font-weight: 600; white-space: nowrap; }
+.rr-dock > .sec-btn:hover { background: var(--surface-2); }

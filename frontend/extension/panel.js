@@ -5180,7 +5180,7 @@ function openPdfStyleSheet(doneLabel, onDone) {
           h("span", { class: "ls-aa", text: "Aa" }), label, h("small", { text: sub }))));
     };
     draw();
-    const done = h("button", { class: "pri-btn full", type: "button" }, icon(doneLabel === "Download PDF" ? "download" : "check"), doneLabel);
+    const done = h("button", { class: "pri-btn full", type: "button" }, icon(doneLabel === "Download PDF" ? "download" : doneLabel === "Preview PDF" ? "eye" : "check"), doneLabel);
     done.addEventListener("click", () => { save(); onDone(done); });
     box.append(
       h("p", { class: "ls-lbl", text: "Style" }), tplRow,
@@ -6473,6 +6473,12 @@ function resumeReady(gen, err) {
     h("span", { class: "min0 grow" }, "Style: ", h("b", { text: pdfStyleLabel() })),
     h("button", { class: "link small", type: "button", onclick: () => openPdfStyleSheet("Use this look", () => closeExtSheet()) }, "Aa Change"));
   const dlSplit = h("div", { class: "split-btn", style: "flex:1" }, dlMainBtn);
+  // Preview: the real PDF in a new tab, in the saved look (asked the first time, like Download)
+  const pvBtn = h("button", { class: "sec-btn", type: "button", title: "Open the PDF to check it", "aria-label": "Preview the PDF" }, icon("eye"), "Preview");
+  pvBtn.addEventListener("click", () => {
+    if (pdfStyleChosen()) return openPdfPreview(j.tailored_resume, pvBtn);
+    openPdfStyleSheet("Preview PDF", (btn) => openPdfPreview(j.tailored_resume, btn).then(() => closeExtSheet()));
+  });
 
   const openBuilderInNewTab = () => {
     if (chrome?.tabs?.create) chrome.tabs.create({ url: editUrl });
@@ -6639,7 +6645,7 @@ function resumeReady(gen, err) {
         : [emptyState("circle-check", "Nothing changed", "This resume reads the same as your main one.")];
     }
 
-    const dock = h("div", { class: "rr-dock" }, link(editUrl, "Edit", "btn sec-btn"), dlSplit, portalUpBtn);
+    const dock = h("div", { class: "rr-dock" }, link(editUrl, "Edit", "btn sec-btn"), pvBtn, dlSplit, portalUpBtn);
     return [h("section", { class: "rr" }, scoreBlock, tabsEl, h("div", { class: "rt-body" }, ...content.filter(Boolean)), dock, err)];
   }
 
