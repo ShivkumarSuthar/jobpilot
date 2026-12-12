@@ -347,9 +347,9 @@ def file_name(profile: dict, fallback_name: str, company: str | None) -> str:
 def build_file(kind: str, snapshot: dict) -> bytes:
     """The PDF for an application, from its saved snapshot (so a download later gives the same file)."""
     if kind == "tailored":
-        return pdf.resume_pdf(snapshot, snapshot.get("template", "classic"))
+        return pdf.resume_pdf(snapshot, snapshot.get("template", "classic"), snapshot.get("font"))
     if isinstance(snapshot.get("structured"), dict):
-        return pdf.resume_pdf(snapshot["structured"], snapshot.get("template", "classic"))
+        return pdf.resume_pdf(snapshot["structured"], snapshot.get("template", "classic"), snapshot.get("font"))
     return pdf.text_pdf(snapshot.get("name", ""), snapshot.get("text", ""))
 
 

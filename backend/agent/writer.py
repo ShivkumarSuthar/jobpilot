@@ -936,7 +936,7 @@ def clean_resume(data) -> dict:
         raise ValueError("Resume must be an object")
     c = data.get("contact") if isinstance(data.get("contact"), dict) else {}
     n = data.get("notes") if isinstance(data.get("notes"), dict) else {}
-    return {
+    out = {
         "name": s(data.get("name"), 120),
         "headline": s(data.get("headline"), 200),
         "contact": {"email": s(c.get("email"), 200), "phone": s(c.get("phone"), 60),
@@ -958,6 +958,71 @@ def clean_resume(data) -> dict:
             "shortlist_tip": s(n.get("shortlist_tip"), 400),
         },
     }
+    out["summary"] = fix_summary_years(out["summary"], out["experience"])
+    return out
+
+
+_MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
+_NOW_WORDS = re.compile(r"^(present|current|now|today|till date|ongoing)$", re.I)
+
+
+def _month_index(text: str, *, end: bool = False, today=None) -> int | None:
+    """'May 2024' / '05/2024' / '2024' / 'Present' -> months since year 0 (None when it can't be read)."""
+    import datetime as _dt
+    t = str(text or "").strip().lower().replace(".", "")
+    if not t:
+        return None
+    if _NOW_WORDS.match(t):
+        d = today or _dt.date.today()
+        return d.year * 12 + d.month
+    m = re.match(r"^([a-z]{3})[a-z]*[\s,'-]*(\d{4})$", t)
+    if m and m.group(1) in _MONTHS:
+        return int(m.group(2)) * 12 + _MONTHS[m.group(1)]
+    m = re.match(r"^(\d{1,2})\s*[/-]\s*(\d{4})$", t)
+    if m and 1 <= int(m.group(1)) <= 12:
+        return int(m.group(2)) * 12 + int(m.group(1))
+    m = re.match(r"^(\d{4})$", t)
+    if m:
+        return int(m.group(1)) * 12 + (12 if end else 1)
+    return None
+
+
+def experience_years(experience: list, today=None) -> int | None:
+    """Whole years the job dates add up to (overlaps counted once). None if any job's dates can't be read."""
+    spans = []
+    for e in experience or []:
+        if not (e.get("start") or e.get("end")):
+            continue
+        a = _month_index(e.get("start"), today=today)
+        b = _month_index(e.get("end") or "present", end=True, today=today)
+        if a is None or b is None or b < a:
+            return None
+        spans.append((a, b))
+    if not spans:
+        return None
+    spans.sort()
+    months, cur_a, cur_b = 0, *spans[0]
+    for a, b in spans[1:]:
+        if a <= cur_b + 1:
+            cur_b = max(cur_b, b)
+        else:
+            months += cur_b - cur_a + 1
+            cur_a, cur_b = a, b
+    months += cur_b - cur_a + 1
+    return months // 12
+
+
+_YEARS_CLAIM = re.compile(r"\b(\d{1,2})\s*\+?\s*(years?|yrs?)\b", re.I)
+
+
+def fix_summary_years(summary: str, experience: list, today=None) -> str:
+    """The summary's "N+ years" must match the job dates (the AI tends to copy an old number from the master
+    resume). Only the first claim is checked, and only when every job's dates can be read."""
+    m = _YEARS_CLAIM.search(summary or "")
+    yrs = experience_years(experience, today=today)
+    if not m or yrs is None or yrs < 1 or int(m.group(1)) == yrs:
+        return summary
+    return summary[: m.start()] + f"{yrs}+ {'years' if yrs > 1 else 'year'}" + summary[m.end():]
 
 
 # ================================================================== cover letter + email to HR (on demand)

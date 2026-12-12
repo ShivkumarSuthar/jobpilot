@@ -3875,7 +3875,6 @@ function renderNotAJob() {
   }
   // Any other site (Gmail, Docs, a new tab...): say what the panel needs, then the user's own jobs and job sites.
   const jobs = state.savedJobs || [];
-  const newCount = jobs.filter((j) => j.status === "new").length;
   const trackedCount = jobs.filter((j) => j.status && j.status !== "new" && j.status !== "skipped").length;
   const stat = (num, label, go) => h("button", { class: "stat-btn", type: "button", onclick: go }, h("b", { text: state.jobsAt ? String(num) : "–" }), h("span", { text: label }));
   return mount(
@@ -3887,7 +3886,7 @@ function renderNotAJob() {
         "ApplyAlter works beside any job on LinkedIn, Naukri, Indeed or a company careers page: fit score, tailored resume and form filling.",
         p.readable ? h("button", { class: "sec-btn", type: "button", onclick: detect }, icon("refresh-cw"), "Read this tab again") : null,
       ),
-      h("div", { class: "stat-row two" }, stat(newCount, "New for you", () => setView("new")), stat(trackedCount, "Tracking", () => setView("jobs"))),
+      h("div", { class: "stat-row", style: "grid-template-columns:1fr" }, stat(trackedCount, "Tracking", () => setView("jobs"))),
       findJobsCard(),
       h("p", { class: "foot-note" }, "Found a job somewhere else? ", link(`${state.baseUrl}/jobs`, "Add it by hand ↗", "link")),
     ].filter(Boolean),
@@ -5038,7 +5037,7 @@ async function downloadPdf(btn, template) {
   await act(btn, "Making PDF…", async () => {
     const res = await fetch(`${state.baseUrl}/api/resume/pdf`, {
       method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ resume: j.tailored_resume, template }),
+      body: JSON.stringify({ resume: j.tailored_resume, template, font: pdfFont(template) }),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
@@ -5093,7 +5092,7 @@ async function uploadPdfToPortal(btn, template, errSpot) {
   await act(btn, "Uploading to portal…", async () => {
     const res = await fetch(`${state.baseUrl}/api/resume/pdf`, {
       method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ resume: j.tailored_resume, template }),
+      body: JSON.stringify({ resume: j.tailored_resume, template, font: pdfFont(template) }),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
@@ -5135,6 +5134,63 @@ const tHasKw = (text, kw) => {
    points, colours, margins, line height, section names and order for each style (classic, modern, compact).
    Drawn at real A4 size (595pt wide, 1px = 1pt) and scaled down to fit, so the preview is the download.
    Keep in step with pdf.py when its layout changes. */
+/* PDF look: template + font, the same sets as the server (agent/pdf.py FONT_SETS). Saved, so preview, download
+   and upload all use the one the user picked. */
+const PDF_FONTS = [
+  ["poppins", "Poppins + Inter", "Modern, tech"],
+  ["inter", "Inter", "Clean"],
+  ["lato", "Lato", "Warm, corporate"],
+  ["serif", "Serif + Sans", "Classic, formal"],
+];
+const PDF_TEMPLATE_FONT = { classic: "serif", modern: "poppins", compact: "inter" };
+const PDF_TEMPLATES = [["classic", "Classic", "Centered"], ["modern", "Modern", "Accent line"], ["compact", "Compact", "Fits more"]];
+function pdfTemplate() {
+  try { const t = localStorage.getItem("applyalter:pdf-template"); return PDF_TEMPLATES.some(([k]) => k === t) ? t : "classic"; } catch { return "classic"; }
+}
+function pdfFont(tpl = pdfTemplate()) {
+  try { const f = localStorage.getItem("applyalter:pdf-font"); if (PDF_FONTS.some(([k]) => k === f)) return f; } catch { /* ignore */ }
+  return PDF_TEMPLATE_FONT[tpl] || "serif";
+}
+function pdfStyleLabel() {
+  const t = pdfTemplate();
+  return `${(PDF_TEMPLATES.find(([k]) => k === t) || PDF_TEMPLATES[0])[1]} · ${(PDF_FONTS.find(([k]) => k === pdfFont(t)) || PDF_FONTS[0])[1]}`;
+}
+const pdfStyleChosen = () => { try { return !!localStorage.getItem("applyalter:pdf-style-set"); } catch { return false; } };
+
+/* "Choose a look": style + font cards. onDone runs with the button the user pressed (Download or Use this look). */
+function openPdfStyleSheet(doneLabel, onDone) {
+  openExtSheet("Choose a look", (box) => {
+    let tpl = pdfTemplate();
+    let font = pdfFont(tpl);
+    const save = () => {
+      try {
+        localStorage.setItem("applyalter:pdf-template", tpl);
+        localStorage.setItem("applyalter:pdf-font", font);
+        localStorage.setItem("applyalter:pdf-style-set", "1");
+      } catch { /* ignore */ }
+      if (state.job && state.view === "tab") renderJob(); // the preview behind the sheet follows at once
+    };
+    const tplRow = h("div", { class: "ls-seg" });
+    const fontRow = h("div", { class: "ls-fonts" });
+    const draw = () => {
+      tplRow.replaceChildren(...PDF_TEMPLATES.map(([k, label, sub]) =>
+        h("button", { type: "button", class: `ls-opt${tpl === k ? " on" : ""}`, "aria-pressed": tpl === k ? "true" : "false", onclick: () => { tpl = k; save(); draw(); } }, label, h("small", { text: sub }))));
+      fontRow.replaceChildren(...PDF_FONTS.map(([k, label, sub]) =>
+        h("button", { type: "button", class: `ls-opt ls-font pp-f-${k}${font === k ? " on" : ""}`, "aria-pressed": font === k ? "true" : "false", onclick: () => { font = k; save(); draw(); } },
+          h("span", { class: "ls-aa", text: "Aa" }), label, h("small", { text: sub }))));
+    };
+    draw();
+    const done = h("button", { class: "pri-btn full", type: "button" }, icon(doneLabel === "Download PDF" ? "download" : "check"), doneLabel);
+    done.addEventListener("click", () => { save(); onDone(done); });
+    box.append(
+      h("p", { class: "ls-lbl", text: "Style" }), tplRow,
+      h("p", { class: "ls-lbl", text: "Font" }), fontRow,
+      h("p", { class: "ls-note", text: "Saved for next time. Preview and download both use it." }),
+      done,
+    );
+  });
+}
+
 function pdfPreview(r, tpl, keywords) {
   const t = ["classic", "modern", "compact"].includes(tpl) ? tpl : "classic";
   const compact = t === "compact";
@@ -5142,7 +5198,10 @@ function pdfPreview(r, tpl, keywords) {
   const L = (v) => (Array.isArray(v) ? v : []);
   const hl = (text) => hlKeywords(text, keywords);
   const c = r.contact || {};
-  const contact = [c.email, c.phone, c.location, ...L(c.links)].map(S).filter(Boolean);
+  const short = (u) => S(u).replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/+$/, "");
+  const contact = [c.email, c.phone, c.location, ...L(c.links).map(short)].map(S).filter(Boolean);
+  // parts never split: a line breaks only between them, like the PDF
+  const contactLine = () => h("p", { class: "pp-contact" }, ...contact.flatMap((x, i) => [i ? h("span", { class: "pp-sep", text: "  |  " }) : null, h("span", { class: "pp-cpart", text: x })]).filter(Boolean));
   const head = (text) => h("div", { class: "pp-h" }, h("span", { text: text.toUpperCase() }));
   const para = (text, cls = "") => h("p", { class: `pp-p ${cls}` }, ...(cls.includes("muted") ? [text] : hl(text)));
   const bullet = (text, cls = "") => h("p", { class: `pp-b ${cls}` }, ...hl(text));
@@ -5152,11 +5211,11 @@ function pdfPreview(r, tpl, keywords) {
   if (t === "modern") {
     out.push(h("div", { class: "pp-head" }, h("p", { class: "pp-name", text: S(r.name) || "Resume" }),
       S(r.headline) ? h("p", { class: "pp-role", text: S(r.headline) }) : null,
-      contact.length ? h("p", { class: "pp-contact", text: contact.join("  |  ") }) : null));
+      contact.length ? contactLine() : null));
   } else {
     out.push(h("p", { class: "pp-name", text: S(r.name) || "Resume" }),
       S(r.headline) ? h("p", { class: "pp-role", text: S(r.headline) }) : null,
-      contact.length ? h("p", { class: "pp-contact", text: contact.join("  |  ") }) : null);
+      contact.length ? contactLine() : null);
   }
 
   const summary = () => S(r.summary) ? [head(compact ? "Summary" : "Professional Summary"), para(S(r.summary))] : [];
@@ -5169,20 +5228,18 @@ function pdfPreview(r, tpl, keywords) {
     const jobs = L(r.experience).filter((e) => e && (S(e.title) || S(e.company) || L(e.bullets).some(S)));
     if (!jobs.length) return [];
     return [head(compact ? "Experience" : "Work Experience"), ...jobs.map((e) => {
-      const title = [S(e.title), S(e.company)].filter(Boolean).join(", ");
+      const title = [S(e.title), S(e.company)].filter(Boolean).join(" · ");
       const dates = [S(e.start), S(e.end)].filter(Boolean).join(" – ");
       const loc = S(e.location);
       return h("div", { class: "pp-item" },
-        ...(compact
-          ? [lr(title, dates), loc ? para(loc, "pp-muted pp-sub") : null]
-          : [title ? h("p", { class: "pp-title", text: title }) : null, [dates, loc].filter(Boolean).length ? para([dates, loc].filter(Boolean).join("  |  "), "pp-muted pp-sub pp-gap") : null]),
+        lr(title, dates), loc ? para(loc, `pp-muted pp-sub${compact ? "" : " pp-gap"}`) : null,
         ...L(e.bullets).map(S).filter(Boolean).map((b) => bullet(b, compact ? "" : "pp-spaced")));
     })];
   };
   const projects = () => {
     const ps = L(r.projects).filter((p) => p && (S(p.name) || L(p.bullets).some(S)));
     if (!ps.length) return [];
-    return [head("Projects"), ...ps.map((p) => h("div", { class: "pp-item" }, lr(S(p.name), S(p.link)),
+    return [head("Projects"), ...ps.map((p) => h("div", { class: "pp-item" }, lr(S(p.name), short(p.link)),
       L(p.tech).some(S) ? para(L(p.tech).map(S).filter(Boolean).join(", "), "pp-muted pp-sub") : null,
       ...L(p.bullets).map(S).filter(Boolean).map((b) => bullet(b))))];
   };
@@ -5191,9 +5248,8 @@ function pdfPreview(r, tpl, keywords) {
   const edu = L(r.education).filter((e) => e && (S(e.degree) || S(e.school) || S(e.year) || S(e.details)));
   if (edu.length) {
     out.push(head("Education"), ...edu.map((e) => h("div", { class: "pp-item pp-edu" },
-      ...(compact
-        ? [lr([S(e.degree), S(e.school)].filter(Boolean).join(", "), S(e.year))]
-        : [h("p", { class: "pp-title", text: S(e.degree) || S(e.school) }), [S(e.degree) ? S(e.school) : "", S(e.year)].filter(Boolean).length ? para([S(e.degree) ? S(e.school) : "", S(e.year)].filter(Boolean).join("  |  "), "pp-muted pp-sub") : null]),
+      lr(S(e.degree) || S(e.school), S(e.year)),
+      S(e.degree) && S(e.school) ? para(S(e.school), "pp-muted pp-sub") : null,
       S(e.details) ? para(S(e.details), compact ? "pp-muted pp-sub" : "pp-sub") : null)));
   }
   if (L(r.certifications).some(S)) out.push(head("Certifications"), ...L(r.certifications).map(S).filter(Boolean).map((x) => bullet(x, "pp-b12")));
@@ -5202,7 +5258,7 @@ function pdfPreview(r, tpl, keywords) {
   }
 
   // A whole A4 page (595 x 842pt), shrunk to fit the card's height and centred, like a page on a desk.
-  const page = h("div", { class: `pp pp-${t}` }, ...out.filter(Boolean));
+  const page = h("div", { class: `pp pp-${t} pp-f-${pdfFont(t)}` }, ...out.filter(Boolean));
   const more = h("span", { class: "pp-more hidden" });
   const box = h("div", { class: "pp-box" }, page);
   const stage = h("div", { class: "pp-stage" }, box, more);
@@ -5210,7 +5266,16 @@ function pdfPreview(r, tpl, keywords) {
     const H = stage.clientHeight - 36, W = stage.clientWidth - 36;
     if (H <= 0 || W <= 0) return;
     stage.style.setProperty("--pp-s", String(Math.min(H / 842, W / 595)));
-    const pages = Math.ceil(page.scrollHeight / 842);
+    // a little onto page 2: tighten in the same steps as the PDF (agent/pdf.py FIT_STEPS)
+    page.style.setProperty("--k", "1");
+    let pages = Math.ceil(page.scrollHeight / 842);
+    if (pages === 2) {
+      for (const k of [0.95, 0.9, 0.86]) {
+        page.style.setProperty("--k", String(k));
+        if (Math.ceil(page.scrollHeight / 842) === 1) { pages = 1; break; }
+      }
+      if (pages === 2) page.style.setProperty("--k", "1");
+    }
     more.textContent = `Page 1 of ${pages}`;
     more.classList.toggle("hidden", pages < 2);
   };
@@ -6397,38 +6462,16 @@ function resumeReady(gen, err) {
   gen.title = `Tailor again from your main resume${cost("resume")}`;
   gen.setAttribute("aria-label", "Tailor again from your main resume");
 
-  const tplKey = "applyalter:pdf-template";
-  let savedTpl = "classic";
-  try { savedTpl = localStorage.getItem(tplKey) || "classic"; } catch { /* ignore */ }
-  // Download asks for the PDF style first (the last one picked is ready), then downloads.
+  const savedTpl = pdfTemplate();
+  // Download asks for the look the first time; after that it downloads in the saved look ("Aa Change" to switch).
   const dlMainBtn = h("button", { class: "pri-btn split-main", style: "flex:1;justify-content:center", type: "button" }, icon("download"), "Download PDF");
   dlMainBtn.addEventListener("click", () => {
-    let cur = savedTpl;
-    openExtSheet("Choose PDF layout & download", (box) => {
-      const tpls = [
-        ["classic", "Classic (ATS safe)", "Clean 1-column · best for Workday & Greenhouse"],
-        ["modern", "Modern", "Coloured headers · balanced visual hierarchy"],
-        ["compact", "Compact (1-page fit)", "Tighter spacing to fit more on one page"],
-      ];
-      const optsWrap = h("div", { class: "stack" });
-      const confirmBtn = h("button", { class: "pri-btn full", type: "button" }, icon("download"), "Download PDF");
-      const renderOpts = () => {
-        optsWrap.replaceChildren(
-          ...tpls.map(([id, title, sub]) =>
-            h(
-              "button",
-              { type: "button", class: `tpl-opt${cur === id ? " on" : ""}`, onclick: () => { cur = id; try { localStorage.setItem(tplKey, id); } catch { /* ignore */ } savedTpl = id; renderOpts(); renderJob(); } },
-              h("div", null, h("b", { style: "display:block", text: title }), h("span", { class: "small muted", text: sub })),
-              cur === id ? h("span", { class: "pill pill-good", text: "Selected" }) : null,
-            ),
-          ),
-        );
-      };
-      renderOpts();
-      confirmBtn.addEventListener("click", () => downloadPdf(confirmBtn, cur).then(() => closeExtSheet()));
-      box.append(optsWrap, confirmBtn);
-    });
+    if (pdfStyleChosen()) return downloadPdf(dlMainBtn, pdfTemplate());
+    openPdfStyleSheet("Download PDF", (btn) => downloadPdf(btn, pdfTemplate()).then(() => closeExtSheet()));
   });
+  const styleChip = h("div", { class: "ls-chip" },
+    h("span", { class: "min0 grow" }, "Style: ", h("b", { text: pdfStyleLabel() })),
+    h("button", { class: "link small", type: "button", onclick: () => openPdfStyleSheet("Use this look", () => closeExtSheet()) }, "Aa Change"));
   const dlSplit = h("div", { class: "split-btn", style: "flex:1" }, dlMainBtn);
 
   const openBuilderInNewTab = () => {
@@ -6537,6 +6580,7 @@ function resumeReady(gen, err) {
           h("span", { text: "Saved for this job" }),
           h("button", { type: "button", class: `rt-sw${hlOff ? "" : " on"}`, role: "switch", "aria-checked": hlOff ? "false" : "true", onclick: () => { ts.hlOff = !hlOff; renderJob(); } }, "Show changes", h("b", { "aria-hidden": "true" })),
         ),
+        styleChip,
         previewFrame,
       ];
     } else if (rtab === "fix") {
@@ -7653,7 +7697,7 @@ function renderTabbar() {
   const nb = $("new-count");
   if (nb) {
     nb.textContent = fresh > 99 ? "99+" : String(fresh);
-    nb.classList.toggle("hidden", !fresh);
+    nb.classList.toggle("hidden", true); // no "New for you" list in the panel for now
     nb.setAttribute("aria-label", `${fresh} new job${fresh === 1 ? "" : "s"}`);
   }
   const setup = state.me.setup;
@@ -7761,12 +7805,13 @@ function initTabbar() {
       setMenu(false);
       const v = b.dataset.view;
       // Jobs opens where the user was last (New or Tracking); a second press on This tab reads the tab again.
-      setView(v === "jobs" ? state.jobsTab || (state.savedJobs.some((j) => j.status === "new") ? "new" : "jobs") : v);
+      setView(v);
     });
   }
 }
 
 function setView(v) {
+  if (v === "new") v = "jobs"; // "New for you" (jobs our search found) is hidden in the panel for now
   // "This tab" again after looking at a job from a list: read the real browser tab.
   const reread = v === "tab" && (state.view !== "tab" || state.jobFrom) && (state.jobFrom || !state.page);
   if (v !== state.view && v === "resume") state.resumeInfo = null;
@@ -7858,7 +7903,8 @@ function viewHead(title, right) {
       label,
       known ? h("span", { class: "seg-n", text: String(n) }) : null,
     );
-  return h("div", { class: "seg", role: "tablist", "aria-label": "Jobs" }, seg("new", "New for you", fresh), seg("jobs", "Tracking", tracked));
+  void seg; void fresh; void tracked; // the New / Tracking switch comes back with "New for you"
+  return null;
 }
 
 function viewError(e, retry) {
@@ -7950,7 +7996,7 @@ async function renderToday(force) {
   const stats = h(
     "div",
     { class: "stat-row" },
-    stat(n("new"), "New jobs", () => setView("new")),
+    stat(n("interview", "offer"), "Interviews", toTracker("interview")),
     stat(n("shortlisted"), "Saved", toTracker("shortlisted")),
     stat(n("applied", "interview", "offer"), "Applied", toTracker("applied")),
   );
@@ -7960,7 +8006,7 @@ async function renderToday(force) {
     stats,
     followCard,
     topCard,
-    top.length ? null : h("button", { class: "tab-strip", type: "button", style: "width:100%;cursor:pointer", onclick: () => setView("new") }, h("span", { text: n("new") ? `${n("new")} new jobs found for you` : "Find new jobs for your roles" }), h("strong", { style: "color:var(--brand-text)", text: "New jobs →" })),
+    top.length ? null : findJobsCard(),
     h("div", { class: "row between small muted", style: "padding:0 2px" }, h("span", { text: "Want a step-by-step plan?" }), link(`${state.baseUrl}/guide`, "Daily guide ↗", "link small")),
   );
 }
@@ -8028,10 +8074,10 @@ async function renderJobs(force) {
           "section",
           { class: "card stack" },
           h("p", { class: "big", text: "Nothing tracked yet" }),
-          h("p", { class: "small muted", text: "Save a job from New jobs, or open any job post and press Save. It shows up here with its stage and next step." }),
-          h("button", { class: "pri-btn sm", type: "button", onclick: () => setView("new") }, "See new jobs →"),
+          h("p", { class: "small muted", text: "Open any job post and press Save. It shows up here with its stage and next step." }),
         ),
     all.length ? h("div", { class: "row between small muted", style: "padding:0 2px" }, h("span", { text: shown.length > 60 ? `Showing 60 of ${shown.length}` : "Board view, notes & reply rate" }), link(`${state.baseUrl}/tracker`, "Open board ↗", "link small")) : null,
+    findJobsCard(),
   );
 }
 
@@ -8299,11 +8345,11 @@ async function renderNew(force) {
 /* ------------------------------------------------------------------ Resume: the master resume and tailored ones */
 /* Editing happens in the website's resume builder (room for the full editor); the panel shows, previews and uploads. */
 async function openPdfPreview(resume, btn) {
-  const template = localStorage.getItem("applyalter:pdf-template") || "classic";
+  const template = pdfTemplate();
   await act(btn, "Opening…", async () => {
     const res = await fetch(`${state.baseUrl}/api/resume/pdf`, {
       method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ resume, template }),
+      body: JSON.stringify({ resume, template, font: pdfFont(template) }),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));

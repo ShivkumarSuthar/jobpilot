@@ -3951,3 +3951,57 @@ a.ap-done:hover { background: var(--surface-2); }
 .sw-note { margin: 0; text-align: center; font-size: var(--fs-sm); color: var(--muted); }
 .sw-actions { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; margin-top: 14px !important; }
 .sw-actions button { width: 100%; margin: 0 !important; justify-content: center; }
+
+/* ---------------------------------------------------------------- long job titles in lists wrap, never push the panel wide */
+.lrow, .lrow-head { min-width: 0; max-width: 100%; }
+.lrow-head { align-items: flex-start; white-space: normal; }
+.lrow-head > strong { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.lrow-head > :not(strong) { flex: none; margin-top: 1px; }
+.lrow > .small { overflow-wrap: anywhere; }
+html, body { overflow-x: hidden; }
+
+/* ---------------------------------------------------------------- PDF fonts (same files as agent/fonts, OFL) */
+@font-face { font-family: "PDF Inter"; font-weight: 400; font-display: swap; src: url("fonts/Inter-Regular.woff") format("woff"); }
+@font-face { font-family: "PDF Inter"; font-weight: 700; font-display: swap; src: url("fonts/Inter-Bold.woff") format("woff"); }
+@font-face { font-family: "PDF Lato"; font-weight: 400; font-display: swap; src: url("fonts/Lato-Regular.woff") format("woff"); }
+@font-face { font-family: "PDF Lato"; font-weight: 700; font-display: swap; src: url("fonts/Lato-Bold.woff") format("woff"); }
+@font-face { font-family: "PDF Source Sans"; font-weight: 400; font-display: swap; src: url("fonts/SourceSans3-Regular.woff") format("woff"); }
+@font-face { font-family: "PDF Source Sans"; font-weight: 700; font-display: swap; src: url("fonts/SourceSans3-Bold.woff") format("woff"); }
+@font-face { font-family: "PDF Poppins"; font-weight: 400 700; font-display: swap; src: url("fonts/Poppins-SemiBold.woff") format("woff"); }
+@font-face { font-family: "PDF Source Serif"; font-weight: 400 700; font-display: swap; src: url("fonts/SourceSerif4-SemiBold.woff") format("woff"); }
+.pp { --k: 1; --pf-body: "Noto Sans PDF"; --pf-head: "Noto Sans PDF"; }
+.pp-f-poppins { --pf-body: "PDF Inter"; --pf-head: "PDF Poppins"; }
+.pp-f-inter { --pf-body: "PDF Inter"; --pf-head: "PDF Inter"; }
+.pp-f-lato { --pf-body: "PDF Lato"; --pf-head: "PDF Lato"; }
+.pp-f-serif { --pf-body: "PDF Source Sans"; --pf-head: "PDF Source Serif"; }
+.pp, .pp * { font-family: var(--pf-body), "Noto Sans PDF", Arial, sans-serif !important; }
+.pp .pp-name, .pp .pp-h, .pp .pp-h span { font-family: var(--pf-head), "Noto Sans PDF", Arial, sans-serif !important; }
+/* fit steps: text, gaps and the top margin shrink by --k (agent/pdf.py _resume_doc) */
+.pp { padding-top: calc(44px * var(--k)); padding-bottom: calc(44px * var(--k)); --lead: calc(1.4 * (1 - (1 - var(--k)) * .5)); --base: calc(10px * var(--k)); --sub: calc(9.5px * var(--k)); --title: calc(10.5px * var(--k)); --hgap: calc(11px * var(--k)); }
+.pp-compact { padding-top: calc(36px * var(--k)); padding-bottom: calc(36px * var(--k)); --lead: calc(1.24 * (1 - (1 - var(--k)) * .5)); --base: calc(9.5px * var(--k)); --sub: calc(9px * var(--k)); --title: calc(10px * var(--k)); --hgap: calc(7.5px * var(--k)); }
+.pp .pp-name { font-size: calc(20px * var(--k)); line-height: calc(24px * var(--k)) !important; }
+.pp-compact .pp-name { font-size: calc(17.5px * var(--k)); line-height: calc(20px * var(--k)) !important; }
+.pp .pp-h { font-size: calc(11.5px * var(--k)); line-height: calc(16.1px * var(--k)) !important; }
+.pp-compact .pp-h { font-size: calc(10.5px * var(--k)); line-height: calc(13px * var(--k)) !important; }
+.pp-contact { white-space: normal; }
+.pp-cpart { white-space: nowrap; }
+.pp-sep { white-space: pre; }
+.pp-lr b { min-width: 0; }
+
+/* ---------------------------------------------------------------- "Choose a look" sheet + style chip */
+.ls-chip { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: var(--r-md); background: var(--surface-2); font-size: var(--fs-sm); color: var(--muted); }
+.ls-chip b { color: var(--fg); font-weight: 600; }
+.ls-lbl { margin: 4px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.ls-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ls-fonts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ls-opt { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 8px 6px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--fg); font: 600 var(--fs-sm) / 1.25 var(--font); cursor: pointer; text-align: center; }
+.ls-opt small { font-weight: 400; font-size: 11px; color: var(--muted); }
+.ls-opt:hover { background: var(--surface-2); }
+.ls-opt.on { border-color: var(--green); background: var(--accent-soft); color: var(--green); }
+.ls-opt:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); }
+.ls-font { align-items: flex-start; text-align: left; padding: 8px 10px; }
+.ls-aa { font-size: 18px; line-height: 1.1; font-weight: 700; color: var(--fg); font-family: var(--pf-head), var(--font); }
+.ls-opt.on .ls-aa { color: var(--green); }
+.ls-font.pp-f-poppins { --pf-head: "PDF Poppins"; } .ls-font.pp-f-inter { --pf-head: "PDF Inter"; }
+.ls-font.pp-f-lato { --pf-head: "PDF Lato"; } .ls-font.pp-f-serif { --pf-head: "PDF Source Serif"; }
+.ls-note { margin: 10px 0; font-size: 11.5px; color: var(--muted); text-align: center; }

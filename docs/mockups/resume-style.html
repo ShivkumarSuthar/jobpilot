@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Resume style picker – mockup</title>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Inter:wght@400;700&family=Poppins:wght@600&family=Lato:wght@400;700&family=Source+Sans+3:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,600&family=Noto+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{--green:#4f46e5;--mint:#e0e7ff;--bg:#f5f6f8;--surface:#fff;--surface-2:#eceef2;--fg:#151a23;--muted:#5b6474;--border:#e1e4ea}
+  *{box-sizing:border-box}
+  body{margin:0;padding:28px;display:flex;justify-content:center;background:#d9dce3;font:14px/1.45 "Golos Text",system-ui,sans-serif;color:var(--fg)}
+  .panel{width:400px;background:var(--bg);border-radius:14px;overflow:hidden;box-shadow:0 10px 30px rgba(21,26,35,.15)}
+  .sheet-h{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;background:var(--surface);border-bottom:1px solid var(--border);font-weight:700}
+  .body{padding:14px;display:flex;flex-direction:column;gap:12px}
+  .lbl{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+  .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .opt{border:1px solid var(--border);background:var(--surface);border-radius:10px;padding:8px 6px;font:600 12.5px "Golos Text";cursor:pointer;color:var(--fg);text-align:center}
+  .opt small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
+  .opt.on{border-color:var(--green);background:var(--mint);color:var(--green)}
+  .fonts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .fonts .opt{text-align:left;padding:8px 10px}
+  .fonts .opt .aa{font-size:17px;line-height:1.1;display:block;color:var(--fg)}
+  .fonts .opt.on .aa{color:var(--green)}
+  .stage{background:var(--surface-2);border-radius:14px;padding:14px;display:flex;justify-content:center}
+  .btn{border:0;border-radius:10px;padding:11px;font:600 13px "Golos Text";background:var(--green);color:#fff;cursor:pointer;width:100%}
+  .note{font-size:11.5px;color:var(--muted);text-align:center;margin:0}
+
+  /* ---- the A4 page (scaled) */
+  .page{width:595px;height:842px;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.12);padding:44px 48px;transform:scale(.55);transform-origin:top center;margin-bottom:-379px;color:#18181b;font-family:var(--body);font-size:10px;line-height:1.4}
+  .page.compact{padding:36px 38px;line-height:1.24;font-size:9.5px}
+  .nm{font-family:var(--head);font-weight:700;font-size:22px;line-height:1.15}
+  .hl{font-size:11px;color:#646469;margin-top:2px}
+  .ct{font-size:9.5px;color:#646469;margin-top:5px}
+  .ct a{color:#18181b;text-decoration:none}
+  .classic .nm,.classic .hl,.classic .ct{text-align:center}
+  .modern header{border-left:2.5px solid #1e40af;padding-left:10px}
+  .modern .hl{color:#1e40af}
+  .h{font-family:var(--head);font-weight:700;font-size:11.5px;letter-spacing:.8px;text-transform:uppercase;margin:12px 0 4px;padding-bottom:2px;border-bottom:.5px solid #e0e0e0}
+  .modern .h{color:#1e40af;border-bottom:.75px solid #bfdbfe}
+  .compact .h{font-size:10.5px;margin-top:8px}
+  .role{display:flex;justify-content:space-between;gap:10px;font-weight:700;font-size:10.5px;margin-top:7px}
+  .role span{font-weight:400;color:#646469;font-size:9.5px;white-space:nowrap}
+  .sub{color:#646469;font-size:9.5px}
+  ul{margin:3px 0 0;padding-left:16px}li{margin:1px 0}
+  p{margin:0}
+  .yrs{background:#fef3c7;border-radius:2px;padding:0 2px}
+
+  .wrap{position:relative;width:400px;height:640px;background:var(--bg);border-radius:14px;overflow:hidden;box-shadow:0 10px 30px rgba(21,26,35,.15)}
+  .card{margin:14px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+  .card h3{margin:0;font-size:15px}.card .m{color:var(--muted);font-size:12.5px;margin:0}
+  .chip{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-radius:10px;background:var(--surface-2);font-size:12.5px}
+  .chip b{font-weight:600}.chip a{color:var(--green);font-weight:600;cursor:pointer}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .btn.ghost{background:var(--surface);color:var(--fg);border:1px solid var(--border)}
+  .ov{position:absolute;inset:0;background:rgba(21,26,35,.4);display:flex;align-items:flex-end;animation:f .18s}
+  .ov.hidden{display:none}
+  .ov .panel{width:100%;border-radius:18px 18px 0 0;box-shadow:none;animation:up .25s cubic-bezier(.2,.8,.2,1)}
+  @keyframes f{from{opacity:0}}@keyframes up{from{transform:translateY(40px);opacity:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h3>Your tailored resume is ready</h3>
+    <p class="m">Frontend Engineer · KTech Products · match 86%</p>
+    <div class="chip"><span>Style: <b id="cur">Modern · Poppins + Inter</b></span><a onclick="ov.classList.remove('hidden')">Aa Change</a></div>
+    <div class="row2"><button class="btn ghost" onclick="ov.classList.remove('hidden')">Preview</button><button class="btn" onclick="ov.classList.remove('hidden')">Download PDF</button></div>
+    <p class="note" style="text-align:left">First time you press Preview or Download, it asks which style. After that it remembers; change it any time with "Aa Change".</p>
+  </div>
+  <div class="ov" id="ov"><div class="panel">
+  <div class="sheet-h">Choose a look <span style="color:var(--muted);cursor:pointer" onclick="ov.classList.add('hidden')">✕</span></div>
+  <div class="body">
+    <div>
+      <p class="lbl">Style</p>
+      <div class="seg" id="tpl">
+        <button class="opt" data-t="classic">Classic<small>Centered</small></button>
+        <button class="opt on" data-t="modern">Modern<small>Accent line</small></button>
+        <button class="opt" data-t="compact">Compact<small>Fits more</small></button>
+      </div>
+    </div>
+    <div>
+      <p class="lbl">Font</p>
+      <div class="fonts" id="fnt">
+        <button class="opt on" data-h="Poppins" data-b="Inter"><span class="aa" style="font-family:Poppins">Aa</span>Poppins + Inter<small>Modern, tech</small></button>
+        <button class="opt" data-h="Inter" data-b="Inter"><span class="aa" style="font-family:Inter;font-weight:700">Aa</span>Inter<small>Clean</small></button>
+        <button class="opt" data-h="Lato" data-b="Lato"><span class="aa" style="font-family:Lato;font-weight:700">Aa</span>Lato<small>Warm, corporate</small></button>
+        <button class="opt" data-h="Source Serif 4" data-b="Source Sans 3"><span class="aa" style="font-family:'Source Serif 4'">Aa</span>Serif + Sans<small>Classic, formal</small></button>
+      </div>
+    </div>
+    <p class="note">Your choice is saved. Preview and download both use it.</p>
+    <button class="btn" onclick="done()">Download PDF</button>
+  </div>
+</div></div>
+</div>
+<script>
+  for(const id of ['tpl','fnt']) document.querySelectorAll('#'+id+' .opt').forEach(b=>b.onclick=()=>{document.querySelectorAll('#'+id+' .opt').forEach(x=>x.classList.remove('on'));b.classList.add('on');});
+  function done(){const t=document.querySelector('#tpl .on').childNodes[0].textContent.trim();const f=document.querySelector('#fnt .on').childNodes[1].textContent.trim();cur.textContent=t+' · '+f;ov.classList.add('hidden');}
+</script>
+</body>

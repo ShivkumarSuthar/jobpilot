@@ -25,6 +25,30 @@ MODERN_ACCENT = (30, 64, 175)
 MODERN_RULE = (191, 219, 254)
 LEAD = 1.40  # line height as a multiple of the font size
 
+# Fonts a resume can use (agent/fonts, all SIL Open Font License). Each set: (label, body regular, body bold,
+# heading font). The extension shows the same sets in its preview (frontend/extension/fonts, ui.css .pp-f-*).
+FONT_SETS = {
+    "poppins": ("Poppins + Inter", "Inter-Regular", "Inter-Bold", "Poppins-SemiBold"),
+    "inter": ("Inter", "Inter-Regular", "Inter-Bold", "Inter-Bold"),
+    "lato": ("Lato", "Lato-Regular", "Lato-Bold", "Lato-Bold"),
+    "serif": ("Serif + Sans", "SourceSans3-Regular", "SourceSans3-Bold", "SourceSerif4-SemiBold"),
+    "noto": ("Noto Sans", "NotoSans-Regular", "NotoSans-Bold", "NotoSans-Bold"),
+}
+TEMPLATE_FONT = {"classic": "serif", "modern": "poppins", "compact": "inter"}
+
+
+def normalize_font(font: str | None, template: str = "classic") -> str:
+    f = str(font or "").strip().lower()
+    return f if f in FONT_SETS else TEMPLATE_FONT.get(template, "serif")
+
+
+def short_link(text: str) -> str:
+    """https://www.github.com/me/ -> github.com/me: what a reader needs, and it never splits mid-word."""
+    t = re.sub(r"^https?://", "", text.strip(), flags=re.I)
+    t = re.sub(r"^www\.", "", t, flags=re.I)
+    return t.rstrip("/")
+
+
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _URLISH = re.compile(r"^(https?://)?([\w-]+\.)+[a-z]{2,}(/\S*)?$", re.I)
 
@@ -51,7 +75,7 @@ class Doc(FPDF):
 
     def __init__(self, title: str, author: str, *, margin_x: float = MARGIN_X, margin_y: float = MARGIN_TOP,
                  lead: float = LEAD, heading_color=INK, rule_color=RULE, heading_gap: float = 11.0,
-                 heading_size: float = 11.5, heading_track: float = 0.8):
+                 heading_size: float = 11.5, heading_track: float = 0.8, font_set: str = "noto"):
         super().__init__(orientation="portrait", unit="pt", format="A4")
         self._lead = lead
         self._heading_color = heading_color
@@ -67,7 +91,17 @@ class Doc(FPDF):
         self.add_font("Noto", "B", FONT_DIR / "NotoSans-Bold.ttf")
         self.add_font("NotoDeva", "", FONT_DIR / "NotoSansDevanagari-Regular.ttf")
         self.add_font("NotoDeva", "B", FONT_DIR / "NotoSansDevanagari-Bold.ttf")
-        self.set_fallback_fonts(["NotoDeva"])  # Hindi / Marathi text in a resume
+        _, reg, bold, head = FONT_SETS.get(font_set, FONT_SETS["noto"])
+        if font_set == "noto":
+            self._body, self._head = "Noto", "Noto"
+        else:
+            self.add_font("Body", "", FONT_DIR / f"{reg}.ttf")
+            self.add_font("Body", "B", FONT_DIR / f"{bold}.ttf")
+            self.add_font("Head", "", FONT_DIR / f"{head}.ttf")
+            self.add_font("Head", "B", FONT_DIR / f"{head}.ttf")
+            self._body, self._head = "Body", "Head"
+        # Hindi / Marathi text, and any sign a Latin-only font lacks, print in Noto
+        self.set_fallback_fonts(["Noto", "NotoDeva"] if font_set != "noto" else ["NotoDeva"])
         self.set_text_shaping(True)            # correct Devanagari conjuncts and matras
         self.set_title(title)
         self.set_author(author)
@@ -80,8 +114,8 @@ class Doc(FPDF):
     def width(self) -> float:
         return self.w - self.l_margin - self.r_margin
 
-    def font(self, size: float, bold: bool = False, color=INK) -> None:
-        self.set_font("Noto", "B" if bold else "", size)
+    def font(self, size: float, bold: bool = False, color=INK, head: bool = False) -> None:
+        self.set_font(self._head if head else self._body, "B" if bold else "", size)
         self.set_text_color(*color)
 
     def need(self, height: float) -> None:
@@ -128,7 +162,7 @@ class Doc(FPDF):
     def heading(self, text: str) -> None:
         self.need(38)
         self.gap(self._heading_gap)
-        self.font(self._heading_size, True, self._heading_color)
+        self.font(self._heading_size, True, self._heading_color, head=True)
         self.set_char_spacing(self._heading_track)
         self.cell(0, self._heading_size * self._lead, text.upper(), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         self.set_char_spacing(0)
@@ -160,69 +194,94 @@ class Doc(FPDF):
             self.set_xy(self.l_margin, below)
 
     def contact_line(self, parts: list[str], size: float = 9.5, align: str = "L") -> None:
-        """Email · phone · city · links, wrapped, with emails and links clickable."""
+        """Email | phone | city | links. A line breaks only between parts (never inside a link), and a centred
+        header centres every line. Emails and links are clickable."""
         h = size * self._lead
-        self.need(h)
-        if align == "C":
-            total_w = 0.0
-            self.font(size, False, MUTED)
-            sep_w = self.get_string_width("  |  ")
-            for i, part in enumerate(parts):
+        self.font(size, False, MUTED)
+        sep = "  |  "
+        sep_w = self.get_string_width(sep)
+        lines: list[list[str]] = [[]]
+        used = 0.0
+        for part in parts:
+            w = self.get_string_width(part)
+            add = w + (sep_w if lines[-1] else 0)
+            if lines[-1] and used + add > self.width:
+                lines.append([])
+                used, add = 0.0, w
+            lines[-1].append(part)
+            used += add
+        for line in lines:
+            self.need(h)
+            line_w = sum(self.get_string_width(p) for p in line) + sep_w * (len(line) - 1)
+            self.set_x(self.l_margin + max(0.0, (self.width - line_w) / 2) if align == "C" else self.l_margin)
+            for i, part in enumerate(line):
                 if i:
-                    total_w += sep_w
-                total_w += self.get_string_width(part)
-            start_x = max(self.l_margin, self.l_margin + (self.width - total_w) / 2)
-            self.set_x(start_x)
-        else:
-            self.set_x(self.l_margin)
-        for i, part in enumerate(parts):
-            if i:
-                self.font(size, False, MUTED)
-                self.write(h, "  |  ")
-            link = _link_for(part)
-            self.font(size, False, INK if link else MUTED)
-            self.write(h, part, link=link or "")
-        self.ln(h)
+                    self.font(size, False, MUTED)
+                    self.write(h, sep)
+                link = _link_for(part)
+                self.font(size, False, INK if link else MUTED)
+                self.write(h, part, link=link or "")
+            self.ln(h)
 
 
-def resume_pdf(r: dict, template: str = "classic") -> bytes:
-    """A structured resume as a one-column, ATS-friendly PDF in one of 3 templates: classic, modern, compact."""
+# A resume that runs a little onto page 2 is tightened step by step to fit one page (the extension preview uses
+# the same steps). A long resume keeps its normal size: shrinking it would only make it hard to read.
+FIT_STEPS = (0.95, 0.9, 0.86)
+
+
+def resume_pdf(r: dict, template: str = "classic", font: str | None = None) -> bytes:
+    """A structured resume as a one-column, ATS-friendly PDF in one of 3 templates (classic, modern, compact)
+    and one of the FONT_SETS (default: the template's own)."""
     from .resume_builder import normalize_template
 
     tpl = normalize_template(template)
+    fset = normalize_font(font, tpl)
+    doc = _resume_doc(r, tpl, fset, 1.0)
+    if doc.page_no() == 2:
+        for k in FIT_STEPS:
+            tight = _resume_doc(r, tpl, fset, k)
+            if tight.page_no() == 1:
+                doc = tight
+                break
+    return bytes(doc.output())
+
+
+def _resume_doc(r: dict, tpl: str, fset: str, k: float) -> "Doc":
     name = _s(r.get("name")) or "Resume"
     compact = tpl == "compact"
     modern = tpl == "modern"
-    base_size = 9.5 if compact else 10.0
-    sub_size = 9.0 if compact else 9.5
-    title_size = 10.0 if compact else 10.5
+    base_size = (9.5 if compact else 10.0) * k
+    sub_size = (9.0 if compact else 9.5) * k
+    title_size = (10.0 if compact else 10.5) * k
+    g = k  # vertical gaps shrink with the text
 
     doc = Doc(
         title=f"{name} - Resume",
         author=name,
         margin_x=38.0 if compact else MARGIN_X,
-        margin_y=36.0 if compact else MARGIN_TOP,
-        lead=1.24 if compact else LEAD,
+        margin_y=(36.0 if compact else MARGIN_TOP) * k,
+        lead=(1.24 if compact else LEAD) * (1 - (1 - k) * 0.5),
         heading_color=MODERN_ACCENT if modern else INK,
         rule_color=MODERN_RULE if modern else RULE,
-        heading_gap=7.5 if compact else 11.0,
-        heading_size=10.5 if compact else 11.5,
+        heading_gap=(7.5 if compact else 11.0) * g,
+        heading_size=(10.5 if compact else 11.5) * k,
         heading_track=0.6 if compact else 0.8,
+        font_set=fset,
     )
 
     c = r.get("contact") or {}
     contact = [x for x in (_s(c.get("email")), _s(c.get("phone")), _s(c.get("location")),
-                           *[_s(x) for x in _items(c.get("links"))]) if x]
+                           *[short_link(_s(x)) for x in _items(c.get("links"))]) if x]
 
     if modern:
         header_top = doc.get_y()
         doc.set_x(doc.l_margin + 10)
-        doc.font(20, True, INK)
-        doc.multi_cell(doc.width - 10, 24, name, align="L", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        doc.font(20 * k, True, INK, head=True)
+        doc.multi_cell(doc.width - 10, 24 * k, name, align="L", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         if _s(r.get("headline")):
             doc.set_x(doc.l_margin + 10)
-            doc.font(11, False, MODERN_ACCENT)
-            doc.multi_cell(doc.width - 10, 14, _s(r["headline"]), align="L", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            doc.font(11 * k, False, MODERN_ACCENT)
+            doc.multi_cell(doc.width - 10, 14 * k, _s(r["headline"]), align="L", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         if contact:
             doc.gap(2)
             doc.l_margin += 10
@@ -233,20 +292,20 @@ def resume_pdf(r: dict, template: str = "classic") -> bytes:
         doc.set_line_width(2.5)
         doc.line(doc.l_margin + 1.5, header_top + 2, doc.l_margin + 1.5, max(header_top + 18, header_bottom - 2))
     elif compact:
-        doc.font(17.5, True)
-        doc.multi_cell(0, 20, name, align="L", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        doc.font(17.5 * k, True, head=True)
+        doc.multi_cell(0, 20 * k, name, align="L", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         if _s(r.get("headline")):
-            doc.paragraph(_s(r["headline"]), size=10, color=MUTED)
+            doc.paragraph(_s(r["headline"]), size=10 * k, color=MUTED)
         if contact:
             doc.gap(1)
-            doc.contact_line(contact, size=8.8, align="L")
+            doc.contact_line(contact, size=8.8 * k, align="L")
     else:
-        doc.font(20, True)
-        doc.multi_cell(0, 24, name, align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        doc.font(20 * k, True, head=True)
+        doc.multi_cell(0, 24 * k, name, align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         if _s(r.get("headline")):
             doc.gap(1)
-            doc.font(11, False, MUTED)
-            doc.multi_cell(0, 14, _s(r["headline"]), align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            doc.font(11 * k, False, MUTED)
+            doc.multi_cell(0, 14 * k, _s(r["headline"]), align="C", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         if contact:
             doc.gap(2)
             doc.contact_line(contact, size=sub_size, align="C")
@@ -281,27 +340,21 @@ def resume_pdf(r: dict, template: str = "classic") -> bytes:
         doc.heading("Experience" if compact else "Work Experience")
         for i, e in enumerate(jobs):
             if i:
-                doc.gap(5 if compact else 8)
-            title = ", ".join(x for x in (_s(e.get("title")), _s(e.get("company"))) if x)
+                doc.gap((5 if compact else 8) * g)
+            # "Role · Company" left, dates right on the same line, location under it: the usual resume layout
+            title = " · ".join(x for x in (_s(e.get("title")), _s(e.get("company"))) if x)
             dates = " – ".join(x for x in (_s(e.get("start")), _s(e.get("end"))) if x)
             loc = _s(e.get("location"))
-            if compact:
-                doc.line_with_right(title, dates, size=title_size)
-                if loc:
-                    doc.paragraph(loc, size=sub_size, color=MUTED)
-            else:
-                doc.need(base_size * doc._lead * 3.5)
-                if title:
-                    doc.paragraph(title, size=title_size, bold=True)
-                sub = "  |  ".join(x for x in (dates, loc) if x)
-                if sub:
-                    doc.paragraph(sub, size=sub_size, color=MUTED)
-                doc.gap(2)
+            doc.line_with_right(title, dates, size=title_size)
+            if loc:
+                doc.paragraph(loc, size=sub_size, color=MUTED)
+            if not compact:
+                doc.gap(2 * g)
             for b in _items(e.get("bullets")):
                 if _s(b):
                     doc.paragraph(_s(b), size=base_size, indent=16, bullet=True)
                     if not compact:
-                        doc.gap(1)
+                        doc.gap(1 * g)
 
     def render_projects() -> None:
         projects = [p for p in _items(r.get("projects")) if isinstance(p, dict)
@@ -312,8 +365,8 @@ def resume_pdf(r: dict, template: str = "classic") -> bytes:
         doc.heading("Projects")
         for i, p in enumerate(projects):
             if i:
-                doc.gap(5 if compact else 8)
-            link = _s(p.get("link"))
+                doc.gap((5 if compact else 8) * g)
+            link = short_link(_s(p.get("link")))
             doc.line_with_right(_s(p.get("name")), link, size=title_size, right_link=_link_for(link) if link else None)
             if _items(p.get("tech")):
                 doc.paragraph(", ".join(_s(t) for t in p["tech"]), size=sub_size, color=MUTED)
@@ -334,16 +387,11 @@ def resume_pdf(r: dict, template: str = "classic") -> bytes:
         doc.heading("Education")
         for i, e in enumerate(edu):
             if i:
-                doc.gap(3 if compact else 5)
+                doc.gap((3 if compact else 5) * g)
             deg, sch, yr = _s(e.get("degree")), _s(e.get("school")), _s(e.get("year"))
-            if compact:
-                doc.line_with_right(", ".join(x for x in (deg, sch) if x), yr, size=title_size)
-            else:
-                doc.need(base_size * doc._lead * 2.5)
-                doc.paragraph(deg or sch, size=title_size, bold=True)
-                sub = "  |  ".join(x for x in (sch if deg else "", yr) if x)
-                if sub:
-                    doc.paragraph(sub, size=sub_size, color=MUTED)
+            doc.line_with_right(deg or sch, yr, size=title_size)
+            if deg and sch:
+                doc.paragraph(sch, size=sub_size, color=MUTED)
             if _s(e.get("details")):
                 doc.paragraph(_s(e["details"]), size=sub_size, color=MUTED if compact else INK)
 
@@ -358,7 +406,7 @@ def resume_pdf(r: dict, template: str = "classic") -> bytes:
             doc.heading(_s(sec["title"]))
             for it in sec["items"]:
                 doc.paragraph(_s(it), size=base_size, indent=12, bullet=True)
-    return bytes(doc.output())
+    return doc
 
 
 _HEADING = re.compile(r"^(summary|profile|objective|about me|skills|technical skills|key skills|experience|work experience|"

@@ -47,6 +47,7 @@ from .prefilter import skill_matches
 from .scorer import build_system_prompt, score_job
 from .sources import Job
 from .resume import ResumeError, extract_text
+from .writer import fix_summary_years as _fix_years
 from .writer import (
     analyze_tailor_fit,
     clean_email,
@@ -879,6 +880,10 @@ def _job_dict(row, full: bool = False) -> dict:
             except json.JSONDecodeError:
                 d[k] = None
     if full and isinstance(d.get("tailored_resume"), dict):
+        # resumes saved before the years check: the summary's "N+ years" follows the job dates here too
+        tr = d["tailored_resume"]
+        if isinstance(tr.get("summary"), str) and isinstance(tr.get("experience"), list):
+            tr["summary"] = _fix_years(tr["summary"], [e for e in tr["experience"] if isinstance(e, dict)])
         # The match card judged the master resume; this is the same card for the tailored one. Skills are re-counted
         # on every read (free), the score comes from the re-score after the last tailor/refine.
         ts = (d.get("tailor_audit") or {}).get("tailored_score") if isinstance(d.get("tailor_audit"), dict) else None
@@ -3301,6 +3306,7 @@ def get_resume_builder(uid: int = Depends(current_user), conn=Depends(get_conn))
 class ResumeBuilderBody(BaseModel):
     resume: dict
     template: str = Field(default="classic", max_length=24)
+    font: str = Field(default="", max_length=24)  # one of pdf.FONT_SETS; blank = the template's own
 
 
 @app.put("/api/resume/builder")
@@ -3562,7 +3568,9 @@ def render_resume_pdf(body: ResumeBuilderBody, uid: int = Depends(current_user),
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     tpl = resume_builder.normalize_template(body.template)
-    pdf_bytes = pdf.resume_pdf(cleaned, tpl)
+    if isinstance(cleaned.get("summary"), str) and isinstance(cleaned.get("experience"), list):
+        cleaned["summary"] = _fix_years(cleaned["summary"], [e for e in cleaned["experience"] if isinstance(e, dict)])
+    pdf_bytes = pdf.resume_pdf(cleaned, tpl, body.font)
     filename = apply.file_name({}, cleaned.get("name") or (u["name"] if u else "") or "Resume", None)
     return Response(
         pdf_bytes,
