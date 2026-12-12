@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "ApplyAlter: Job Application Assistant",
+  "name": "ApplyAlter: AI-Powered Resume Tailor, Cover Letter & Job Autofill",
   "version": "3.9.1",
-  "description": "Beside any job post: see how well it matches your resume, tailor your resume and fill the form. You check and press Submit.",
+  "description": "AI-powered job application assistant: check your fit, tailor an ATS-friendly resume, write cover letters and autofill forms fast.",
   "minimum_chrome_version": "120",
   "permissions": [
     "activeTab",
