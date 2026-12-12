@@ -1,7 +1,9 @@
 """AI step 2 (on demand only): tailored resume points, cover letter, HR message."""
 from __future__ import annotations
 
+import json as _json
 import re
+import requests
 
 from .scorer import format_job
 
@@ -692,6 +694,72 @@ def _with_tidy_headline(raw):
     return raw
 
 
+class ResumeLines:
+    """Reads a resume's JSON while the AI is still writing it and calls on_line(path, text) for each string as
+    soon as it is complete, e.g. (["experience", 0, "bullets", 2], "Built ..."). Lets the page show each new
+    line live. Keys are not reported, only values."""
+
+    def __init__(self, on_line):
+        self.on_line = on_line
+        self.stack: list[list] = []  # ["o", current key] or ["a", index]
+        self.in_str = False
+        self.esc = False
+        self.buf: list[str] = []
+
+    def feed(self, chunk: str) -> None:
+        for ch in chunk:
+            if self.in_str:
+                if self.esc:
+                    self.buf.append("\\" + ch)
+                    self.esc = False
+                elif ch == "\\":
+                    self.esc = True
+                elif ch == '"':
+                    self.in_str = False
+                    self._done("".join(self.buf))
+                else:
+                    self.buf.append(ch)
+            elif ch == '"':
+                self.in_str, self.buf = True, []
+            elif ch == "{":
+                self.stack.append(["o", None])
+            elif ch == "[":
+                self.stack.append(["a", 0])
+            elif ch in "}]":
+                if self.stack:
+                    self.stack.pop()
+            elif ch == "," and self.stack:
+                top = self.stack[-1]
+                if top[0] == "a":
+                    top[1] += 1
+                else:
+                    top[1] = None
+
+    def _done(self, raw: str) -> None:
+        import json as _json
+
+        try:
+            text = _json.loads('"' + raw + '"')
+        except ValueError:
+            return
+        top = self.stack[-1] if self.stack else None
+        if top and top[0] == "o" and top[1] is None:
+            top[1] = text  # a key
+        elif text.strip():
+            self.on_line([f[1] for f in self.stack], text)
+
+
+def _live_lines(llm_mod, pass_no: int):
+    """While someone listens (a streaming route), stream this AI call and report each finished line."""
+    from contextlib import nullcontext
+
+    if not llm_mod.listening():
+        return nullcontext()
+    llm_mod.emit({"t": "pass", "n": pass_no})
+    parser = ResumeLines(lambda path, text: llm_mod.emit({"t": "line", "path": path, "text": text}))
+    return llm_mod.stream_text(parser.feed)
+
+
 def tailor_resume(
     llm,
     model: str,
@@ -702,20 +770,24 @@ def tailor_resume(
     audit: dict | None = None,
 ) -> dict:
     """A complete resume tailored to one job, as structured data (rendered and edited in the web app)."""
+    from . import llm as llm_mod
+
     max_chars = max(int(cfg["ai"]["max_description_chars"]), TAILOR_DESC_CAP)
-    return _with_tidy_headline(llm.ask(
-        model=model,
-        system=build_writer_prompt(cfg, resume),
-        user=TAILOR_TASK.format(
-            job=format_job(row, max_chars),
-            audit_hints_block=_format_audit_hints(audit),
-            score_hints_block=_format_score_hints(row),
-            confirmations_block=_format_confirmations(confirmations),
-        ),
-        effort="high",
-        max_tokens=16000,
-        schema=RESUME_SCHEMA,
-    ))
+    with _live_lines(llm_mod, 1):
+        raw = llm.ask(
+            model=model,
+            system=build_writer_prompt(cfg, resume),
+            user=TAILOR_TASK.format(
+                job=format_job(row, max_chars),
+                audit_hints_block=_format_audit_hints(audit),
+                score_hints_block=_format_score_hints(row),
+                confirmations_block=_format_confirmations(confirmations),
+            ),
+            effort="high",
+            max_tokens=16000,
+            schema=RESUME_SCHEMA,
+        )
+    return _with_tidy_headline(raw)
 
 
 def refine_resume(llm, model: str, cfg: dict, resume: str, current_resume: dict, row, updates: dict) -> dict:
@@ -799,6 +871,8 @@ def tailor_resume_verified(
             ).strip(),
         }
         try:
+            from . import llm as llm_mod
+            llm_mod.emit({"t": "stage", "s": "polish"})
             polished_raw = refine_resume(llm, model, cfg, resume, doc, row, polish_updates)
             polished = clean_resume(polished_raw)
             if confirmations and confirmations.get("strategy") == "hybrid_projects_first":
@@ -1127,3 +1201,225 @@ def stronger_questions(llm, model: str, cfg: dict, resume: str, tailored: dict, 
             "follow": {"q": str(f.get("q") or "").strip()[:120], "options": fopts[:5]} if (fopts and not multi and str(f.get("q") or "").strip()) else None,
         })
     return out[:7]
+
+
+# ------------------------------------------------------------------ GitHub Project Importer + Existing Projects Reviewer
+def parse_github_input(raw: str) -> dict | None:
+    """Parse a GitHub repo URL, profile URL, owner/repo, or username cleanly."""
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    s = re.sub(r"\.git/?$", "", s, flags=re.I)
+    m_repo = re.match(
+        r"^(?:https?://)?(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:/.*)?$",
+        s,
+        flags=re.I,
+    )
+    if m_repo and m_repo.group(1).lower() not in {"settings", "topics", "explore", "orgs", "features", "marketplace"}:
+        return {"kind": "repo", "owner": m_repo.group(1), "repo": m_repo.group(2)}
+    m_prof = re.match(r"^(?:https?://)?(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/?(?:\?.*)?$", s, flags=re.I)
+    if m_prof:
+        return {"kind": "profile", "username": m_prof.group(1)}
+    m_short = re.match(r"^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$", s)
+    if m_short:
+        return {"kind": "repo", "owner": m_short.group(1), "repo": m_short.group(2)}
+    if re.match(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$", s):
+        return {"kind": "profile", "username": s}
+    return None
+
+
+def fetch_github_repo(owner: str, repo: str, *, get=requests.get) -> dict:
+    """Fetch public GitHub repo metadata, languages, and README excerpt."""
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "ApplyAlter"}
+    r = get(f"https://api.github.com/repos/{owner}/{repo}", headers=headers, timeout=10)
+    if r.status_code == 404:
+        raise ValueError("GitHub repository not found (make sure it is public).")
+    if r.status_code in (403, 429):
+        raise ValueError("GitHub rate limit reached. Try again in a bit.")
+    r.raise_for_status()
+    info = r.json() or {}
+
+    langs: list[str] = []
+    try:
+        rl = get(f"https://api.github.com/repos/{owner}/{repo}/languages", headers=headers, timeout=8)
+        if rl.ok and isinstance(rl.json(), dict):
+            langs = [str(k) for k in list(rl.json().keys())[:10]]
+    except Exception:
+        pass
+    if not langs and info.get("language"):
+        langs = [str(info["language"])]
+
+    readme = ""
+    try:
+        rr = get(
+            f"https://api.github.com/repos/{owner}/{repo}/readme",
+            headers={"Accept": "application/vnd.github.raw", "User-Agent": "ApplyAlter"},
+            timeout=8,
+        )
+        if rr.ok:
+            readme = (rr.text or "").strip()[:3500]
+    except Exception:
+        pass
+
+    home = str(info.get("homepage") or "").strip()
+    return {
+        "name": str(info.get("name") or repo).strip()[:120],
+        "owner": owner,
+        "url": str(info.get("html_url") or f"https://github.com/{owner}/{repo}"),
+        "homepage": home if re.match(r"^https?://", home) else "",
+        "description": str(info.get("description") or "").strip()[:400],
+        "languages": langs,
+        "topics": [str(t) for t in (info.get("topics") or [])[:12]],
+        "stars": int(info.get("stargazers_count") or 0),
+        "readme": readme,
+    }
+
+
+GITHUB_PROJECT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "tech": {"type": "array", "items": {"type": "string"}},
+        "bullets": {"type": "array", "items": {"type": "string"}},
+        "summary": {"type": "string"},
+    },
+    "required": ["name", "tech", "bullets", "summary"],
+}
+
+GITHUB_PROJECT_TASK = """Write 1 strong, ATS-friendly resume project entry from ONLY the verified GitHub repository facts below, tailored toward the target job.
+
+<job>
+{job}
+</job>
+
+<github_repo>
+Name: {name}
+URL: {url}
+Homepage: {homepage}
+Description: {description}
+Languages: {languages}
+Topics: {topics}
+README excerpt:
+{readme}
+</github_repo>
+
+Rules:
+- Use ONLY verified facts, frameworks, and features explicitly shown in description/languages/topics/README. Never invent metrics, users, percentages, or unmentioned tools.
+- "name": Clean human-readable project title (keep repo name or readable title from README, <= 80 chars).
+- "tech": 3 to 7 verified technical stack tags from languages/topics/README matching the target job where truthful.
+- "bullets": 2 or 3 concise, strong resume bullet points (action verb + what was built + how/tech stack + outcome/capability shown in README). Under 220 chars each.
+- "summary": 1 crisp sentence explaining what this project proves for this target job."""
+
+
+def draft_github_project(llm, model: str, cfg: dict, repo_ctx: dict, row) -> dict:
+    """Draft a tailored project entry from fetched GitHub repository facts."""
+    raw = llm.ask(
+        model=model,
+        system="You write truthful, ATS-friendly software engineering resume projects strictly grounded in repository documentation.",
+        user=GITHUB_PROJECT_TASK.format(
+            job=format_job(row, int(cfg["ai"]["max_description_chars"])),
+            name=repo_ctx.get("name") or "",
+            url=repo_ctx.get("url") or "",
+            homepage=repo_ctx.get("homepage") or "none",
+            description=repo_ctx.get("description") or "none",
+            languages=", ".join(repo_ctx.get("languages") or []) or "none",
+            topics=", ".join(repo_ctx.get("topics") or []) or "none",
+            readme=repo_ctx.get("readme") or "No README provided.",
+        ),
+        effort="low",
+        max_tokens=2000,
+        schema=GITHUB_PROJECT_SCHEMA,
+    )
+    bullets = [str(b or "").strip()[:260] for b in (raw or {}).get("bullets") or [] if str(b or "").strip()][:4]
+    tech = [str(t or "").strip()[:40] for t in (raw or {}).get("tech") or [] if str(t or "").strip()][:10]
+    if not tech:
+        tech = (repo_ctx.get("languages") or [])[:6]
+    if not bullets:
+        desc = repo_ctx.get("description") or f"Built {repo_ctx.get('name')} using {', '.join(tech) or 'modern tooling'}."
+        bullets = [desc[:240]]
+    return {
+        "name": str((raw or {}).get("name") or repo_ctx.get("name") or "Project").strip()[:120],
+        "link": str(repo_ctx.get("homepage") or repo_ctx.get("url") or "").strip()[:300],
+        "tech": tech,
+        "bullets": bullets,
+        "summary": str((raw or {}).get("summary") or "").strip()[:260],
+    }
+
+
+PROJECT_REVIEW_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string"},
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "verdict": {"type": "string", "enum": ["strong", "needs_work"]},
+                    "feedback": {"type": "string"},
+                    "improved_tech": {"type": "array", "items": {"type": "string"}},
+                    "improved_bullets": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["name", "verdict", "feedback", "improved_tech", "improved_bullets"],
+            },
+        },
+    },
+    "required": ["summary", "items"],
+}
+
+PROJECT_REVIEW_TASK = """Review the candidate's existing resume Projects section against this job posting.
+
+<job>
+{job}
+</job>
+
+<existing_projects>
+{projects}
+</existing_projects>
+
+Rules:
+- Evaluate EACH project strictly on relevance, ATS clarity, and proof of skills required by this job.
+- Mark "verdict" as "strong" if bullets are clear, technical, and job-aligned; otherwise "needs_work".
+- "feedback": 1 concise actionable sentence telling the candidate why it is strong or how to sharpen it.
+- If "needs_work", provide "improved_bullets" (2-3 sharpened, truthful rewrites of their SAME existing project facts using the job's ATS vocabulary; never invent features/metrics/tools not in their existing project or resume!) and "improved_tech". If "strong", keep improved_bullets/improved_tech empty [].
+- "summary": 1 overall sentence on their Projects section for this job."""
+
+
+def review_resume_projects(llm, model: str, cfg: dict, resume_text: str, tailored: dict, row) -> dict:
+    """Review existing projects on the resume and suggest concrete ATS rewrites where weak."""
+    projects = [p for p in (tailored.get("projects") or []) if isinstance(p, dict) and (p.get("name") or p.get("bullets"))]
+    if not projects:
+        return {
+            "should_add": True,
+            "summary": "Your resume has no Projects yet — adding a relevant GitHub project will boost technical proof.",
+            "items": [],
+        }
+    raw = llm.ask(
+        model=model,
+        system=build_writer_prompt(cfg, resume_text),
+        user=PROJECT_REVIEW_TASK.format(
+            job=format_job(row, int(cfg["ai"]["max_description_chars"])),
+            projects=_json.dumps(projects, ensure_ascii=False),
+        ),
+        effort="low",
+        max_tokens=3000,
+        schema=PROJECT_REVIEW_SCHEMA,
+    )
+    items = []
+    for it in (raw or {}).get("items") or []:
+        if not isinstance(it, dict) or not str(it.get("name") or "").strip():
+            continue
+        verdict = "needs_work" if it.get("verdict") == "needs_work" else "strong"
+        items.append({
+            "name": str(it["name"]).strip()[:140],
+            "verdict": verdict,
+            "feedback": str(it.get("feedback") or "").strip()[:300],
+            "improved_tech": [str(t).strip()[:40] for t in (it.get("improved_tech") or []) if str(t).strip()][:10],
+            "improved_bullets": [str(b).strip()[:260] for b in (it.get("improved_bullets") or []) if str(b).strip()][:4],
+        })
+    return {
+        "should_add": False,
+        "summary": str((raw or {}).get("summary") or "Reviewed your projects against this role.").strip()[:300],
+        "items": items,
+    }

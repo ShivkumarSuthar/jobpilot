@@ -64,7 +64,10 @@ Choice answers are matched to options by exact text, then starts-with, then a nu
 ## How it's built
 
 ```
-panel.html / panel.css   the panel
+panel.html / panel.css   the panel (header, bottom tabs This tab · Today · Jobs · Me, palette tokens)
+ui.css                   design system v3: type scale, buttons, cards, tabs, job hub. Loaded after panel.css
+icons.js                 Lucide icons (ISC), generated from frontend/node_modules/lucide-react; use icon("name")
+fonts/                   Golos Text (body) and Cal Sans (titles), latin subsets, same as the website
 panel.js                 everything the panel does (no build step, no dependencies besides SweetAlert2)
 background.js            opens the side panel when the icon is clicked
 manifest.json            permissions, side panel, version

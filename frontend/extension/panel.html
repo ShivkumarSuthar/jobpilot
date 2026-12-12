@@ -7,20 +7,25 @@
     <!-- light / dark / system: set by the theme buttons in settings (panel.js applyExtensionTheme) -->
     <meta name="color-scheme" content="light dark" />
     <link rel="stylesheet" href="panel.css" />
+    <link rel="stylesheet" href="ui.css" />
   </head>
   <body>
     <header class="top">
-      <div class="brand">
-        <svg width="20" height="20" viewBox="0 0 64 64" class="logo-svg" aria-hidden="true">
-          <polygon class="logo-wing-riso" points="32,6 4,58 19,58 32,31"></polygon>
-          <polygon class="logo-wing-forest" points="32,6 45,58 60,58 32,31"></polygon>
-          <polygon class="logo-spear-slate" points="32,24 19,58 28.5,58 32,46 35.5,58 45,58"></polygon>
-        </svg>
-        <h1>apply<i>alter</i></h1>
+      <!-- Where the user is (the job, page or site), set by panel.js updateHeader(). Chrome's own panel bar already
+           shows the ApplyAlter logo and name, so the header doesn't repeat them. -->
+      <button id="menu-btn" class="icon-btn menu-btn hidden" type="button" aria-label="Open menu" aria-controls="tabbar" aria-expanded="false">
+        <span data-icon="layout-dashboard"></span><span id="menu-dot" class="menu-dot hidden" aria-hidden="true"></span>
+      </button>
+      <div class="top-ctx">
+        <span id="top-ic" class="top-ic" aria-hidden="true"></span>
+        <div class="top-txt">
+          <h1 id="header-title">Loading…</h1>
+          <p id="header-sub" class="top-sub hidden"></p>
+        </div>
       </div>
-      <span id="auth-pill" class="header-status hidden">Not signed in</span>
-      <!-- the sparks pill is added here by panel.js (showWho) -->
-      <div class="top-actions hidden" id="top-tools"></div>
+      <div class="top-right">
+        <span id="auth-pill" class="header-status hidden">Not signed in</span>
+      </div>
     </header>
 
     <div class="panel-body">
@@ -35,71 +40,24 @@
       </main>
     </div>
 
-    <!-- Sidebar: every place in the panel, shown once signed in. Narrow panels get an icon rail with short labels;
-         wide ones (or "Expand") show full labels and group names. -->
-    <nav id="rail" class="rail hidden" aria-label="ApplyAlter">
-      <div class="rail-head">
-        <svg width="22" height="22" viewBox="0 0 64 64" class="logo-svg" aria-hidden="true">
-          <polygon class="logo-wing-riso" points="32,6 4,58 19,58 32,31"></polygon>
-          <polygon class="logo-wing-forest" points="32,6 45,58 60,58 32,31"></polygon>
-          <polygon class="logo-spear-slate" points="32,24 19,58 28.5,58 32,46 35.5,58 45,58"></polygon>
-        </svg>
-        <span class="rail-word">apply<i>alter</i></span>
-      </div>
-      <div class="rail-scroll">
-        <div class="rail-group" role="group" aria-labelledby="rail-main-h">
-          <p class="rail-h" id="rail-main-h">Job search</p>
-          <button type="button" class="rail-item" data-view="tab" aria-label="This tab" aria-current="page">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18" /></svg>
-            <span class="rail-label">This tab</span><span class="rail-short" aria-hidden="true">This tab</span>
-          </button>
-          <button type="button" class="rail-item" data-view="today" aria-label="Today">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5" /><path d="M5 10v10h14V10" /><path d="M10 20v-5h4v5" /></svg>
-            <span class="rail-label">Today</span><span class="rail-short" aria-hidden="true">Today</span><span id="today-dot" class="rail-badge hidden"></span>
-          </button>
-          <button type="button" class="rail-item" data-view="new" aria-label="New jobs">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3" /><circle cx="12" cy="12" r="4" /></svg>
-            <span class="rail-label">New jobs</span><span class="rail-short" aria-hidden="true">New</span><span id="new-count" class="rail-badge hidden"></span>
-          </button>
-          <button type="button" class="rail-item" data-view="jobs" aria-label="Tracker">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="11" rx="1.5" /><rect x="17" y="4" width="4" height="7" rx="1.5" /></svg>
-            <span class="rail-label">Tracker</span><span class="rail-short" aria-hidden="true">Tracker</span><span id="jobs-count" class="rail-count hidden"></span>
-          </button>
-        </div>
-        <div class="rail-group" role="group" aria-labelledby="rail-setup-h">
-          <p class="rail-h" id="rail-setup-h">Your setup</p>
-          <button type="button" class="rail-item" data-view="resume" aria-label="Resume">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /><path d="M9 13h6M9 17h4" /></svg>
-            <span class="rail-label">Resume</span><span class="rail-short" aria-hidden="true">Resume</span><span id="resume-dot" class="rail-warn hidden" title="Add your resume"></span>
-          </button>
-          <button type="button" class="rail-item" data-view="settings" aria-label="Settings">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
-            <span class="rail-label">Settings</span><span class="rail-short" aria-hidden="true">Settings</span><span id="settings-dot" class="rail-warn hidden" title="Something to finish"></span>
-          </button>
-          <button type="button" class="rail-item" data-view="profile" aria-label="Profile check">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="8" r="4" /><path d="M3 20c1.2-3.6 3.8-5.5 7-5.5 1.4 0 2.7.4 3.8 1.1" /><path d="m15 19 2 2 4-4" /></svg>
-            <span class="rail-label">Profile check</span><span class="rail-short" aria-hidden="true">Profile</span>
-          </button>
-        </div>
-      </div>
-      <div class="rail-foot" role="group" aria-label="Panel">
-        <button type="button" id="rail-size" class="rail-item rail-size" aria-label="Expand sidebar" aria-expanded="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /><path class="rail-size-arrow" d="m13 10 2 2-2 2" /></svg>
-          <span class="rail-label">Collapse</span><span class="rail-short" aria-hidden="true">Expand</span>
-        </button>
-        <button type="button" id="toggle-theme" class="rail-item" aria-label="Switch theme">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" /></svg>
-          <span class="rail-label">Theme</span><span class="rail-short" aria-hidden="true">Theme</span>
-        </button>
-        <button type="button" id="rail-help" class="rail-item" aria-label="Report a problem">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /><path d="M12 8v4M12 15.5h.01" /></svg>
-          <span class="rail-label">Report a problem</span><span class="rail-short" aria-hidden="true">Report</span>
-        </button>
-        <button type="button" class="rail-item rail-me" data-view="me" aria-label="Account">
-          <span id="rail-avatar" class="rail-avatar" aria-hidden="true">A</span>
-          <span class="rail-label">Account</span><span class="rail-short" aria-hidden="true">Account</span>
-        </button>
-      </div>
+    <div id="rail-dim" class="rail-dim" aria-hidden="true"></div>
+    <!-- Side menu, opened from the ☰ button in the header once signed in. Every place in the panel sits under one of these four. -->
+    <nav id="tabbar" class="tabbar hidden" aria-label="ApplyAlter">
+      <button type="button" class="tabbar-item" data-view="tab" aria-current="page">
+        <span data-icon="scan-text"></span><span class="tabbar-label">This tab</span>
+      </button>
+      <button type="button" class="tabbar-item" data-view="today">
+        <span data-icon="house"></span><span class="tabbar-label">Today</span><span id="today-dot" class="tabbar-badge hidden"></span>
+      </button>
+      <button type="button" class="tabbar-item" data-view="jobs">
+        <span data-icon="briefcase-business"></span><span class="tabbar-label">Jobs</span><span id="new-count" class="tabbar-badge hidden"></span>
+      </button>
+      <a id="open-app-link" class="tabbar-item tabbar-link hidden" href="#" target="_blank" rel="noopener noreferrer">
+        <span data-icon="globe"></span><span class="tabbar-label">Open ApplyAlter</span><span data-icon="arrow-up-right"></span>
+      </a>
+      <button type="button" class="tabbar-item" data-view="me">
+        <span id="tab-avatar" class="tabbar-avatar" aria-hidden="true">A</span><span class="tabbar-label">Me</span><span id="me-dot" class="tabbar-dot hidden"></span>
+      </button>
     </nav>
 
     <!-- Bottom sheet (PDF Layout Picker / AI Tweak) -->
@@ -107,7 +65,7 @@
       <div class="sheet-drawer">
         <div class="sheet-head">
           <strong id="sheet-title">Options</strong>
-          <button id="sheet-close" class="sec-btn sm" type="button" aria-label="Close">✕</button>
+          <button id="sheet-close" class="icon-btn" type="button" aria-label="Close"><span data-icon="x"></span></button>
         </div>
         <div id="sheet-body" class="sheet-body"></div>
       </div>
@@ -116,6 +74,7 @@
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
     <script src="sweetalert2.all.min.js"></script>
+    <script src="icons.js"></script>
     <script src="panel.js"></script>
   </body>
 </html>

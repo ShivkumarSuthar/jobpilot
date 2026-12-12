@@ -32,6 +32,7 @@ from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Re
 from pydantic import BaseModel, Field
 
 from . import requirements as jd_reqs
+from . import talent
 from . import versions
 from . import resume_rules
 from . import feedback  # noqa: E402 - the router is included below
@@ -39,7 +40,7 @@ from . import account, contact_email, mail_send, admin_api, apply, paths, alerts
 from .account import AccountError
 from .config import ConfigError, blank_template_search, search_ready
 from .deps import COOKIE, admin_cost_fields, current_user, get_conn
-from .llm import LLMError, verify_api_key  # noqa: F401  (admin_api validates platform keys through api.*)
+from .llm import LLMError, verify_api_key, emit as llm_emit  # noqa: F401  (admin_api validates platform keys through api.*)
 from .providers import BUDGET_MSG, choose, gemini_models, make_ai, no_key_message, over_budget  # noqa: F401
 from .dedupe import Seen
 from .prefilter import skill_matches
@@ -51,10 +52,14 @@ from .writer import (
     clean_email,
     clean_resume,
     compute_jd_coverage,
+    draft_github_project,
     evaluate_tailor_quality,
+    fetch_github_repo,
+    parse_github_input,
     refine_resume,
     stronger_questions,
     rescore_tailored,
+    review_resume_projects,
     tailor_resume,
     tailor_resume_verified,
     tailored_skill_match,
@@ -2017,6 +2022,7 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
             master_struct=_best_master_resume_struct(conn, uid),
         )
         quality_holder["report"] = q_report
+        llm_emit({"t": "stage", "s": "score"})
         quality_holder["rescore"] = rescore_tailored(ai.llm, getattr(ai, "scoring_model", ai.writing_model), _ctx.cfg, cleaned, r)
         return cleaned
 
@@ -2073,6 +2079,55 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
         "master_changes": master_changes,
         **cost,
     }
+
+
+@app.post("/api/jobs/{job_id}/resume/stream")
+def create_job_resume_stream(job_id: int, body: TailorResumeBody | None = Body(default=None),
+                             uid: int = Depends(current_user)):
+    """The same as POST /api/jobs/{job_id}/resume, sent as it happens (one JSON object per line), so the page
+    can show each line of the new resume while the AI writes it:
+      {"t":"pass","n":1}  {"t":"line","path":["experience",0,"bullets",2],"text":"..."}
+      {"t":"stage","s":"polish"|"score"}  {"t":"ping"}
+      last: {"t":"done","data":{...same as the normal route...}} or {"t":"error","status":400,"detail":"..."}"""
+    import queue as _queue
+
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import StreamingResponse
+
+    from . import llm as _llm
+
+    events: _queue.Queue = _queue.Queue()
+
+    def work():
+        conn = db.connect()
+        try:
+            with _llm.listen(events.put):
+                res = create_job_resume(job_id, body, uid, conn)
+            events.put({"t": "done", "data": jsonable_encoder(res)})
+        except HTTPException as e:
+            events.put({"t": "error", "status": e.status_code, "detail": e.detail})
+        except Exception as e:  # noqa: BLE001 - the browser still gets a clear ending
+            log.exception("tailor stream failed")
+            events.put({"t": "error", "status": 500, "detail": _llm.FAILED_MSG})
+        finally:
+            conn.close()
+            events.put(None)
+
+    threading.Thread(target=work, name=f"tailor-stream-{job_id}", daemon=True).start()
+
+    def lines():
+        while True:
+            try:
+                ev = events.get(timeout=15)
+            except _queue.Empty:
+                yield b'{"t":"ping"}\n'  # keeps proxies from closing a quiet connection
+                continue
+            if ev is None:
+                return
+            yield (json.dumps(ev, ensure_ascii=False) + "\n").encode()
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 class RefineResumeBody(BaseModel):
@@ -2260,6 +2315,93 @@ def job_resume_questions(job_id: int, uid: int = Depends(current_user), conn=Dep
     audit["stronger"] = {"key": key, "questions": questions}
     db.save_job_doc(conn, uid, job_id, "tailor_audit", audit)
     return {"questions": questions}
+
+
+class ProjectAssistBody(BaseModel):
+    action: Literal["review", "import"] = "review"
+    github_url: str = Field(default="", max_length=300)
+
+
+@app.post("/api/jobs/{job_id}/resume/projects-assist")
+def job_resume_projects_assist(job_id: int, body: ProjectAssistBody,
+                               uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Review existing projects or draft a tailored project entry directly from a GitHub repo/profile URL."""
+    ctx = account.context(conn, uid)
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if not row["tailored_resume"]:
+        raise HTTPException(400, "Tailor a resume first before reviewing or adding projects.")
+
+    try:
+        tailored = clean_resume(json.loads(row["tailored_resume"]))
+    except (ValueError, json.JSONDecodeError) as e:
+        raise HTTPException(400, "Could not read the current tailored resume.") from e
+
+    if body.action == "import" or body.github_url.strip():
+        parsed = parse_github_input(body.github_url)
+        if not parsed:
+            raise HTTPException(400, "Enter a valid GitHub repository or profile URL (e.g. https://github.com/user/repo).")
+        if parsed["kind"] == "profile":
+            try:
+                repos, _ = talent.github_repos(conn, parsed["username"])
+            except talent.TalentError as e:
+                raise HTTPException(400, str(e)) from e
+            except Exception as e:
+                raise HTTPException(502, "Could not fetch repositories from GitHub.") from e
+            return {"kind": "profile", "username": parsed["username"], "repos": repos[:10]}
+
+        try:
+            repo_ctx = fetch_github_repo(parsed["owner"], parsed["repo"])
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        except Exception as e:
+            raise HTTPException(502, "Could not fetch repository details from GitHub.") from e
+
+        try:
+            ai = make_ai(ctx)
+        except LLMError as e:
+            raise HTTPException(400, str(e)) from e
+        ok = False
+        try:
+            project = draft_github_project(ai.llm, ai.writing_model, ctx.cfg, repo_ctx, row)
+            ok = True
+        except LLMError as e:
+            raise HTTPException(400, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+        finally:
+            db.record_usage(conn, uid, _counted("resume", ok), ai.billing, ai.provider, ai.writing_model,
+                            ai.llm.cost, job_id=job_id)
+        return {"kind": "repo", "project": project, **admin_cost_fields(conn, uid, ai.llm)}
+
+    projects = [p for p in (tailored.get("projects") or []) if isinstance(p, dict) and (p.get("name") or p.get("bullets"))]
+    if not projects:
+        return {
+            "kind": "review",
+            "should_add": True,
+            "summary": "Your resume has no Projects yet — adding a relevant GitHub project will strengthen technical proof.",
+            "items": [],
+        }
+
+    try:
+        ai = make_ai(ctx)
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    model = getattr(ai, "scoring_model", ai.writing_model)
+    ok = False
+    try:
+        review = review_resume_projects(ai.llm, model, ctx.cfg, _best_master_resume_text(conn, uid, ctx.resume or ""),
+                                        tailored, row)
+        ok = True
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+    finally:
+        db.record_usage(conn, uid, _counted("resume_questions", ok), ai.billing, ai.provider, model, ai.llm.cost,
+                        job_id=job_id)
+    return {"kind": "review", **review}
 
 
 @app.put("/api/jobs/{job_id}/resume")

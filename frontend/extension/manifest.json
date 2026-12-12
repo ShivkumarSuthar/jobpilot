@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ApplyAlter: Job Application Assistant",
-  "version": "3.8.1",
+  "version": "3.9.0",
   "description": "Beside any job post: see how well it matches your resume, tailor your resume and fill the form. You check and press Submit.",
   "minimum_chrome_version": "120",
   "permissions": [

@@ -61,6 +61,46 @@ class LLMError(Exception):
     pass
 
 
+# Live progress for one request, kept per thread. A streaming route sets listen(fn); code deep inside the work
+# calls emit(event) and the route sends it on to the browser. stream_text(fn) makes the next Claude calls in
+# this thread stream their text to fn as it is written. Nothing is sent or streamed when no one listens.
+_live = threading.local()
+
+
+@contextmanager
+def listen(fn):
+    prev = getattr(_live, "listen", None)
+    _live.listen = fn
+    try:
+        yield
+    finally:
+        _live.listen = prev
+
+
+def listening() -> bool:
+    return getattr(_live, "listen", None) is not None
+
+
+def emit(event: dict) -> None:
+    fn = getattr(_live, "listen", None)
+    if fn is None:
+        return
+    try:
+        fn(event)
+    except Exception:  # progress must never break the work itself
+        log.exception("live progress event failed")
+
+
+@contextmanager
+def stream_text(fn):
+    prev = getattr(_live, "text", None)
+    _live.text = fn
+    try:
+        yield
+    finally:
+        _live.text = prev
+
+
 NO_KEY_MSG = "AI isn't set up on this site yet."
 
 # What users see when an AI call fails. Never the provider's own error text (status codes, model names, raw
@@ -179,9 +219,12 @@ class Claude:
             output_config=output_config,
         )
 
+        on_text = getattr(_live, "text", None)
         try:
             with ai_turn():
-                if model in FALLBACK_MODELS:
+                if on_text is not None:
+                    resp = self._stream(model, kwargs, on_text)
+                elif model in FALLBACK_MODELS:
                     resp = self.client.beta.messages.create(
                         betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs
                     )
@@ -218,3 +261,22 @@ class Claude:
             except json.JSONDecodeError as e:
                 raise failed("Claude answer not JSON", e, message=f"Could not parse JSON from {model}: {text[:200]}") from e
         return text
+
+    def _stream(self, model: str, kwargs: dict, on_text):
+        """Same request as ask(), streamed: each piece of text goes to on_text as it arrives. Returns the final
+        message, so the caller treats it exactly like a normal reply."""
+        ctx = None
+        if model in FALLBACK_MODELS:
+            try:
+                ctx = self.client.beta.messages.stream(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs)
+            except TypeError:  # an SDK without the fallback option on streams: stream without it
+                ctx = None
+        if ctx is None:
+            ctx = self.client.messages.stream(**kwargs)
+        with ctx as stream:
+            for piece in stream.text_stream:
+                try:
+                    on_text(piece)
+                except Exception:
+                    log.exception("live text listener failed")
+            return stream.get_final_message()
