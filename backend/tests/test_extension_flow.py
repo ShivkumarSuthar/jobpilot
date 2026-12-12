@@ -79,7 +79,7 @@ def test_new_user_gets_welcome_coins_and_runs_out(env):
     again = save(c, 1)                                    # same job again: opens the saved one, no coins
     assert again["duplicate"] and again["job"]["id"] == first["job"]["id"]
     later = save(c, 3, score=False)                       # Save for later: no AI, no coins
-    assert later["note"] == "Saved for later."
+    assert later["note"] == api.SUBMITTED_NOTE  # saved; shared with others only after review
 
     conn = db.connect()                                   # coins used up
     from agent import platform_settings
@@ -109,6 +109,7 @@ def test_every_action_costs_its_coins(env):
     c = env.c
     conn = db.connect()
     coins.grant(conn, env.uid, 1000, "purchase")
+    platform_settings.save_settings(conn, {"interview_prep_enabled": True})  # off by default ("coming soon")
     start = coins.balance(conn, env.uid)
     j = save(c, 1)["job"]["id"]
     for path in ("resume", "email", "cover-letter", "interview-prep"):
@@ -146,7 +147,7 @@ def test_a_failed_ai_call_gives_the_coins_back(env, monkeypatch):
     assert coins.balance(conn, env.uid) == before                           # coins back
     assert conn.execute("SELECT COUNT(*) FROM usage WHERE kind = 'score_failed'").fetchone()[0] == 1  # cost kept
 
-    monkeypatch.setattr(api, "tailor_resume", broken)
+    monkeypatch.setattr(api, "tailor_resume_verified", broken)
     j = first["job"]["id"]
     assert env.c.post(f"/api/jobs/{j}/resume").status_code == 400
     assert coins.balance(db.connect(), env.uid) == before

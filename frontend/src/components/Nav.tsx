@@ -31,7 +31,7 @@ import { api, COINS_EVENT } from "@/lib/api";
 import type { Stats, User } from "@/lib/types";
 import { sparks } from "@/lib/sparks";
 import { DailyCoinsPill } from "./DailyCoins";
-import { ThemeToggleButton } from "./ThemeControl";
+import { ThemeSwitch } from "./ThemeControl";
 import { swalConfirm } from "./Toast";
 
 const TOP_USER_LINKS = [
@@ -162,7 +162,7 @@ export function ModeSwitch({
   }
   const cls =
     variant === "menu"
-      ? "focus-ring flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] font-medium text-[var(--ink)] hover:bg-[var(--mint)] disabled:opacity-60"
+      ? "focus-ring flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-left text-[13.5px] font-medium text-[var(--foreground)] transition hover:bg-surface-2 disabled:opacity-60"
       : variant === "topbar"
       ? "focus-ring inline-flex h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-[11px] border-[1.5px] border-[var(--deep-hover)] bg-[var(--on-deep-line)]/70 px-3 text-[13px] font-semibold whitespace-nowrap text-[var(--mint)] transition hover:bg-[var(--on-deep-line)] disabled:opacity-60"
       : `focus-ring flex items-center justify-center gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] font-medium text-[var(--foreground)] transition hover:bg-[var(--mint)] disabled:opacity-60 ${
@@ -266,7 +266,7 @@ function TopUserMenu({ coins, adminMode }: { coins: Stats["coins"] | null; admin
   const name = user ? displayName(user.name, user.email) : "";
   const initials = getInitials(name);
   const itemCls =
-    "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-[var(--ink)] hover:bg-[var(--mint)]";
+    "focus-ring flex h-10 items-center gap-3 rounded-[10px] px-3 text-[13.5px] font-medium text-[var(--foreground)] transition hover:bg-surface-2";
 
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
@@ -303,24 +303,35 @@ function TopUserMenu({ coins, adminMode }: { coins: Stats["coins"] | null; admin
       {open && (
         <div
           role="menu"
-          className="card absolute top-full right-0 z-[100] mt-2.5 w-64 border border-[var(--line)] bg-[var(--surface)] p-2 text-[var(--ink)]"
+          className="menu-pop absolute top-full right-0 z-[100] mt-2 w-[280px] origin-top-right rounded-[18px] border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[var(--foreground)]"
           style={{ boxShadow: "var(--shadow-lg)" }}
         >
-          <div className="flex items-center gap-3 px-2 pt-1.5 pb-3">
-            <span className="aa-av h-10 w-10 shrink-0 text-[14px]">{initials}</span>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold">{name}</p>
-              <p className="truncate text-xs text-[var(--muted)]">{user?.email}</p>
+          {/* who is signed in, and the spark balance in one place */}
+          <div className="rounded-[13px] bg-surface-2 p-3">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--deep)] text-[14px] font-bold text-white ring-1 ring-[var(--line)]">
+                {initials}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-[14px] font-semibold leading-tight">{name}</p>
+                <p className="mt-0.5 truncate text-[12.5px] text-[var(--muted)]">{user?.email}</p>
+              </div>
             </div>
+            {coins && !coins.admin && (
+              <Link
+                href="/account#coins"
+                role="menuitem"
+                className="focus-ring mt-3 flex items-center justify-between rounded-[10px] bg-[var(--surface)] px-3 py-2 text-[13px] shadow-[0_0_0_1px_var(--line)] transition hover:shadow-[0_0_0_1px_var(--border-strong)]"
+              >
+                <span className="text-[var(--muted)]">Spark balance</span>
+                <span className="font-semibold tabular-nums">{sparks(coins.balance)}</span>
+              </Link>
+            )}
           </div>
-          <div className="space-y-0.5 border-t border-[var(--line)] pt-1.5">
+
+          <div className="py-1.5">
             <Link href="/account" role="menuitem" className={itemCls}>
               <UserRound className="h-4 w-4 text-[var(--muted)]" /> Account
-              {coins && !coins.admin && (
-                <span className="ml-auto rounded-full bg-[var(--mint)] px-2 py-0.5 text-[11px] font-semibold tabular-nums">
-                  {sparks(coins.balance)}
-                </span>
-              )}
             </Link>
             <Link href="/settings" role="menuitem" className={itemCls}>
               <Settings className="h-4 w-4 text-[var(--muted)]" /> Settings
@@ -331,25 +342,26 @@ function TopUserMenu({ coins, adminMode }: { coins: Stats["coins"] | null; admin
             <Link href="/guide" role="menuitem" className={itemCls}>
               <BookOpen className="h-4 w-4 text-[var(--muted)]" /> Daily guide
             </Link>
-            <div className={`${itemCls} justify-between pr-1 hover:bg-transparent`}>
-              <span className="flex items-center gap-2.5">
-                <SunMoon className="h-4 w-4 text-[var(--muted)]" /> Theme
-              </span>
-              <ThemeToggleButton variant="pill" />
-            </div>
             {user?.role === "admin" && <ModeSwitch variant="menu" />}
           </div>
-          <div className="mt-1.5 border-t border-[var(--line)] pt-1.5">
+
+          <div className="flex items-center justify-between border-t border-[var(--line)] px-3 py-2.5">
+            <span className="flex items-center gap-2.5 text-[13.5px] font-medium">
+              <SunMoon className="h-4 w-4 text-[var(--muted)]" /> Theme
+            </span>
+            <ThemeSwitch />
+          </div>
+
+          <div className="border-t border-[var(--line)] pt-1.5">
             <button
               type="button"
               role="menuitem"
               onClick={() => (setOpen(false), logout())}
-              className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+              className="focus-ring flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-[13.5px] font-medium text-[var(--danger)] transition hover:bg-[var(--danger-soft)]"
             >
               <LogOut className="h-4 w-4" /> Log out
             </button>
           </div>
-          <LegalLinks className="mt-1 border-t border-[var(--line)] px-2.5 pt-2 pb-1" />
         </div>
       )}
     </div>
@@ -519,7 +531,7 @@ export function MobileNav() {
     `focus-ring flex h-11 items-center gap-3 rounded-xl px-3 text-[15px] transition-colors ${
       active
         ? "bg-[var(--mint)] font-semibold text-[var(--foreground)]"
-        : "font-medium text-[var(--foreground)]/75 active:bg-[var(--panel)] [@media(hover:hover)]:hover:bg-[var(--panel)] [@media(hover:hover)]:hover:text-[var(--foreground)]"
+        : "font-medium text-body active:bg-[var(--panel)] [@media(hover:hover)]:hover:bg-[var(--panel)] [@media(hover:hover)]:hover:text-[var(--foreground)]"
     }`;
 
   return (
@@ -610,9 +622,9 @@ export function MobileNav() {
 
           <div className="shrink-0 space-y-1 border-t border-[var(--line)] px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <ModeSwitch />
-            <div className="flex h-11 items-center justify-between px-3 text-[15px] font-medium text-[var(--foreground)]/75">
+            <div className="flex h-11 items-center justify-between px-3 text-[15px] font-medium text-body">
               Theme
-              <ThemeToggleButton variant="pill" />
+              <ThemeSwitch labels />
             </div>
             <DrawerLogout />
           </div>
@@ -683,7 +695,7 @@ function DrawerLogout() {
     <button
       type="button"
       onClick={logout}
-      className="focus-ring flex h-11 w-full items-center gap-3 rounded-xl px-3 text-[15px] font-medium text-[var(--foreground)]/75 active:bg-[var(--panel)]"
+      className="focus-ring flex h-11 w-full items-center gap-3 rounded-xl px-3 text-[15px] font-medium text-body active:bg-[var(--panel)]"
     >
       <LogOut className="h-[18px] w-[18px]" /> Log out
     </button>

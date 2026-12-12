@@ -126,6 +126,14 @@ def test_totp_unit_vectors_and_mfa_flow(tmp_path, monkeypatch):
     assert not security.verify_totp(rfc_secret, "000000", for_time=59)
 
     c = _fresh_client(tmp_path, monkeypatch)
+    # A code works once, so each step below moves the clock to the next 30-second code.
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(security, "time", type("T", (), {"time": staticmethod(lambda: clock[0])}))
+
+    def code_now():
+        clock[0] += 30
+        return security.totp_code(secret)
+
     _signup(c, "boss@x.com")
     assert c.get("/api/auth/me").json()["mfa_enabled"] is False
 
@@ -136,8 +144,7 @@ def test_totp_unit_vectors_and_mfa_flow(tmp_path, monkeypatch):
     # Wrong code fails
     assert c.post("/api/account/mfa/enable", json={"code": "000000"}).status_code == 400
     # Valid code enables MFA
-    code = security.totp_code(secret)
-    en = c.post("/api/account/mfa/enable", json={"code": code})
+    en = c.post("/api/account/mfa/enable", json={"code": code_now()})
     assert en.status_code == 200 and en.json()["mfa_enabled"] is True
 
     c.post("/api/auth/logout")
@@ -148,11 +155,11 @@ def test_totp_unit_vectors_and_mfa_flow(tmp_path, monkeypatch):
 
     mfa_token = r_login.json()["mfa_token"]
     assert c.post("/api/auth/mfa/verify", json={"mfa_token": mfa_token, "code": "000000"}).status_code == 401
-    r_ver = c.post("/api/auth/mfa/verify", json={"mfa_token": mfa_token, "code": security.totp_code(secret)})
+    r_ver = c.post("/api/auth/mfa/verify", json={"mfa_token": mfa_token, "code": code_now()})
     assert r_ver.status_code == 200 and r_ver.json()["email"] == "boss@x.com"
     assert c.get("/api/auth/me").status_code == 200
 
     # Disable MFA requires valid password and code
-    assert c.post("/api/account/mfa/disable", json={"password": "wrong", "code": security.totp_code(secret)}).status_code == 400
-    dis = c.post("/api/account/mfa/disable", json={"password": "password123", "code": security.totp_code(secret)})
+    assert c.post("/api/account/mfa/disable", json={"password": "wrong", "code": code_now()}).status_code == 400
+    dis = c.post("/api/account/mfa/disable", json={"password": "password123", "code": code_now()})
     assert dis.status_code == 200 and dis.json()["mfa_enabled"] is False

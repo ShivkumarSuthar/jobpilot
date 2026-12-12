@@ -50,12 +50,17 @@ class Doc(FPDF):
     """An A4 page flow: wrapped paragraphs, section headings with a rule, bullets, a line with right-aligned dates."""
 
     def __init__(self, title: str, author: str, *, margin_x: float = MARGIN_X, margin_y: float = MARGIN_TOP,
-                 lead: float = LEAD, heading_color=INK, rule_color=RULE, heading_gap: float = 11.0):
+                 lead: float = LEAD, heading_color=INK, rule_color=RULE, heading_gap: float = 11.0,
+                 heading_size: float = 11.5, heading_track: float = 0.8):
         super().__init__(orientation="portrait", unit="pt", format="A4")
         self._lead = lead
         self._heading_color = heading_color
         self._rule_color = rule_color
         self._heading_gap = heading_gap
+        # Section headings are the largest text after the name and headline (bigger than a job title, spaced
+        # capitals), so the page reads Section > Role > text. The extension preview copies these numbers.
+        self._heading_size = heading_size
+        self._heading_track = heading_track
         self.set_margins(margin_x, margin_y, margin_x)
         self.set_auto_page_break(True, margin=margin_y)
         self.add_font("Noto", "", FONT_DIR / "NotoSans-Regular.ttf")
@@ -123,8 +128,10 @@ class Doc(FPDF):
     def heading(self, text: str) -> None:
         self.need(38)
         self.gap(self._heading_gap)
-        self.font(10.0, True, self._heading_color)
-        self.cell(0, 10.0 * self._lead, text.upper(), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        self.font(self._heading_size, True, self._heading_color)
+        self.set_char_spacing(self._heading_track)
+        self.cell(0, self._heading_size * self._lead, text.upper(), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        self.set_char_spacing(0)
         self.gap(2.0)
         self.set_draw_color(*self._rule_color)
         self.set_line_width(0.75 if self._rule_color != RULE else 0.5)
@@ -199,6 +206,8 @@ def resume_pdf(r: dict, template: str = "classic") -> bytes:
         heading_color=MODERN_ACCENT if modern else INK,
         rule_color=MODERN_RULE if modern else RULE,
         heading_gap=7.5 if compact else 11.0,
+        heading_size=10.5 if compact else 11.5,
+        heading_track=0.6 if compact else 0.8,
     )
 
     c = r.get("contact") or {}

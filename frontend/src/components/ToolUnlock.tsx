@@ -33,7 +33,7 @@ export function ToolUnlock({
       <p className="flex items-center gap-2 text-base font-semibold">
         <Lock className="h-4 w-4" aria-hidden /> {title}
       </p>
-      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/85">
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[var(--on-deep-faint)]">
         {points.map((p) => (
           <li key={p}>{p}</li>
         ))}
@@ -49,7 +49,7 @@ export function ToolUnlock({
           I have an account
         </Link>
       </div>
-      <p className="mt-3 text-xs text-white/70">
+      <p className="mt-3 text-xs text-[var(--on-deep-muted)]">
         Free, no card. What you entered stays in this browser and the full check runs as soon as you&apos;re back.
       </p>
     </div>

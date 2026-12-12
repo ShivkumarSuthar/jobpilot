@@ -152,3 +152,16 @@ def test_bad_code_shows_error(app_env, monkeypatch):
     assert loc.startswith("/login?oauth_error=") and "bad_verification_code" not in loc  # users see no codes
     from agent import errors
     assert any("bad_verification_code" in e["message"] for e in errors.recent(db.connect()))
+
+
+@pytest.mark.parametrize("bad", ["//evil.com", "/\\evil.com", "/\\/evil.com", "/\tevil", "/a\nb", "https://evil.com", "", None])
+def test_safe_next_refuses_other_sites(bad):
+    from agent.oauth import safe_next
+
+    assert safe_next(bad) == "/dashboard"
+
+
+def test_safe_next_keeps_own_paths():
+    from agent.oauth import safe_next
+
+    assert safe_next("/jobs?tab=new") == "/jobs?tab=new"

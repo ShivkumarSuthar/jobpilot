@@ -79,14 +79,47 @@ export function FollowUps({ refreshKey = 0, onSent }: { refreshKey?: number; onS
   );
 }
 
+/* The same follow-up, on the job's own page: shown only when this job's follow-up is due. */
+export function JobFollowUp({ jobId, onSent }: { jobId: number; onSent?: () => void }) {
+  const [item, setItem] = useState<FollowUp | null>(null);
+  useEffect(() => {
+    api
+      .followups()
+      .then((f) => setItem(f.find((x) => x.job.id === jobId) ?? null))
+      .catch(() => setItem(null));
+  }, [jobId]);
+  if (!item) return null;
+  return (
+    <div className="rounded-xl border border-[var(--line)] bg-warning-soft/40 px-3.5 py-1">
+      <p className="flex items-center gap-2 pt-2.5 text-sm font-semibold">
+        <AlarmClock className="h-4 w-4 text-warning" /> No reply yet: a follow-up is ready (free)
+      </p>
+      <ul>
+        <FollowUpItem
+          item={item}
+          open
+          hideHeader
+          onToggle={() => undefined}
+          onSent={() => {
+            setItem(null);
+            onSent?.();
+          }}
+        />
+      </ul>
+    </div>
+  );
+}
+
 function FollowUpItem({
   item,
   open,
   onToggle,
   onSent,
+  hideHeader = false,
 }: {
   item: FollowUp;
   open: boolean;
+  hideHeader?: boolean;
   onToggle: () => void;
   onSent: () => void;
 }) {
@@ -134,6 +167,7 @@ function FollowUpItem({
 
   return (
     <li className="py-3">
+      {!hideHeader && (
       <button onClick={onToggle} className="focus-ring flex w-full items-center gap-3 rounded-lg text-left" aria-expanded={open}>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold">{job.title}</span>
@@ -143,9 +177,10 @@ function FollowUpItem({
         </span>
         <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition ${open ? "rotate-180" : ""}`} />
       </button>
+      )}
 
       {open && (
-        <div className="mt-3 space-y-2.5">
+        <div className={`${hideHeader ? "" : "mt-3 "}space-y-2.5`}>
           {mail && (
             <p className="text-xs text-muted">
               To <span className="font-medium text-foreground">{mail.to.join(", ")}</span>, as a reply in the same Gmail
@@ -167,7 +202,13 @@ function FollowUpItem({
             className={`${inputCls} leading-relaxed`}
             aria-label="Message"
           />
-          {!mail && (
+          {!mail && hideHeader && (
+            <p className="text-xs text-muted">
+              Send it to the recruiter or hiring manager (see &quot;Who to contact&quot; below), by email or LinkedIn. Then
+              mark it as sent.
+            </p>
+          )}
+          {!mail && !hideHeader && (
             <p className="text-xs text-muted">
               Send it to the recruiter or hiring manager (find them on the{" "}
             <Link href={`/jobs/${job.id}`} className="font-medium text-foreground underline">

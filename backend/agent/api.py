@@ -32,13 +32,15 @@ from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Re
 from pydantic import BaseModel, Field
 
 from . import requirements as jd_reqs
+from . import talent
 from . import versions
 from . import resume_rules
+from . import feedback  # noqa: E402 - the router is included below
 from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, routes_tools, runs, scheduler, security, seo_routes, trust
 from .account import AccountError
-from .config import ConfigError, search_ready
+from .config import ConfigError, blank_template_search, search_ready
 from .deps import COOKIE, admin_cost_fields, current_user, get_conn
-from .llm import LLMError, verify_api_key  # noqa: F401  (admin_api validates platform keys through api.*)
+from .llm import LLMError, verify_api_key, emit as llm_emit  # noqa: F401  (admin_api validates platform keys through api.*)
 from .providers import BUDGET_MSG, choose, gemini_models, make_ai, no_key_message, over_budget  # noqa: F401
 from .dedupe import Seen
 from .prefilter import skill_matches
@@ -50,10 +52,14 @@ from .writer import (
     clean_email,
     clean_resume,
     compute_jd_coverage,
+    draft_github_project,
     evaluate_tailor_quality,
+    fetch_github_repo,
+    parse_github_input,
     refine_resume,
     stronger_questions,
     rescore_tailored,
+    review_resume_projects,
     tailor_resume,
     tailor_resume_verified,
     tailored_skill_match,
@@ -87,8 +93,21 @@ async def lifespan(_app: FastAPI):
         problems = paths.storage_problems(db.DATABASE_URL, os.getenv("APP_SECRET", ""))
         if problems and APP_ENV == "production":
             raise RuntimeError("Not starting: " + "; ".join(problems) + ".")
+        if APP_ENV == "production":
+            if not mailer.app_url().startswith("https://"):
+                # Email links, Google/GitHub login and canonical URLs would point at localhost.
+                raise RuntimeError("Not starting: set APP_URL (or Admin → Settings → site address) to the live "
+                                   "https:// address, e.g. https://applyalter.in.")
+            if not account.admin_emails():
+                log.warning("ADMIN_EMAILS is empty: nobody can become admin except with `npm run admin -- add`.")
         for p in problems:
             log.warning("Data would be lost on restart: %s.", p)
+        # Routes run in worker threads (40 by default). An AI reply keeps its thread waiting up to minutes, so allow
+        # more: the waiting threads hold no database connection (agent/llm.ai_turn), and logins stay quick.
+        import anyio.to_thread
+
+        anyio.to_thread.current_default_thread_limiter().total_tokens = max(
+            40, int(os.getenv("API_THREADS", "100") or 100))
         scheduler.start()  # daily automatic run (no-op when APPLYALTER_SCHEDULER=off)
         yield
     finally:
@@ -106,6 +125,7 @@ app.include_router(routes_profile.router)
 app.include_router(routes_talent.router)
 app.include_router(seo_routes.router)
 app.include_router(routes_tools.router)
+app.include_router(feedback.router)
 
 
 def _request_info(request: Request) -> dict:
@@ -141,7 +161,8 @@ def _is_admin_session(request: Request) -> bool:
         conn = db.connect()
         try:
             u = db.user_by_id(conn, sess[0])
-            return bool(u and not u["disabled"] and sess[1] == u["session_epoch"] and u["role"] == "admin")
+            return bool(u and not u["disabled"] and sess[1] == u["session_epoch"] and u["role"] == "admin"
+                        and not account.admin_needs_mfa(conn, u))
         finally:
             conn.close()
     except Exception:  # noqa: BLE001
@@ -333,6 +354,9 @@ class LoginLimiter:
 
 
 LIMITER = LoginLimiter()
+# 2FA codes for one account from any number of addresses: 20 wrong codes per 15 min, then wait.
+MFA_USER_LIMITER = LoginLimiter(max_fails=20, message="Too many wrong codes. Try again in 15 minutes.")
+MFA_COOKIE = "aa_mfa"  # the pending 2FA step after a Google/GitHub sign-in (httpOnly, 5 minutes)
 # Password spraying (many emails from one address): 30 failed logins per IP per 15 min.
 IP_LIMITER = LoginLimiter(max_fails=30, message="Too many failed logins from your network. Try again in 15 minutes.")
 # Each email costs us a send and could be used to spam someone: 3 per address+IP per hour.
@@ -356,6 +380,22 @@ class LoginBody(BaseModel):
     password: str = Field(max_length=200)
 
 
+def _setup(conn, uid: int) -> dict:
+    """What the user has set up, so the website and the extension can show one checklist ("next: add your
+    resume") instead of letting an action fail. Cheap: one row each."""
+    row = conn.execute("SELECT resume_text, config_json FROM user_settings WHERE user_id = ?", (uid,)).fetchone()
+    try:
+        cfg = json.loads(row["config_json"] or "{}") if row else {}
+    except (TypeError, ValueError):
+        cfg = {}
+    apply_saved = conn.execute("SELECT 1 FROM apply_profiles WHERE user_id = ? AND data != '{}'", (uid,)).fetchone()
+    return {
+        "resume": bool(row and (row["resume_text"] or "").strip()),
+        "target_role": search_ready(blank_template_search(cfg) if isinstance(cfg, dict) else {}),
+        "apply_profile": apply_saved is not None,
+    }
+
+
 def _me(conn, uid: int) -> dict:
     u = db.user_by_id(conn, uid)
     # next_step: what the user must do before the app opens ("verify_email"), or None
@@ -365,6 +405,10 @@ def _me(conn, uid: int) -> dict:
     return {"id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"],
             "email_verified": bool(u["email_verified"]), "next_step": step,
             "mfa_enabled": bool(u["totp_enabled"]),
+            "setup": _setup(conn, uid),
+            "recovery_codes_left": account.recovery_codes_left(conn, uid) if u["totp_enabled"] else 0,
+            # an admin on the live site must turn on 2FA before the admin panel opens
+            "admin_mfa_required": account.admin_needs_mfa(conn, u),
             "act_as_user": bool(u["act_as_user"]) if u["role"] == "admin" else False,
             "coins": coins.balance(conn, uid),
             "interview_prep_enabled": bool(platform_settings.settings(conn).get("interview_prep_enabled")),
@@ -440,32 +484,40 @@ def login(body: LoginBody, request: Request, response: Response, conn=Depends(ge
 
 
 class MfaVerifyBody(BaseModel):
-    mfa_token: str = Field(max_length=1000)
-    code: str = Field(max_length=16)
+    # From the password login answer; after Google/GitHub sign-in it comes in the aa_mfa cookie instead.
+    mfa_token: str = Field(default="", max_length=1000)
+    code: str = Field(max_length=32)  # a 6-digit authenticator code or a recovery code (abcd-efgh)
 
 
 @app.post("/api/auth/mfa/verify")
 def verify_mfa_login(body: MfaVerifyBody, request: Request, response: Response, conn=Depends(get_conn)):
     ip = _client(request)
     IP_LIMITER.check(f"ip|{ip}")
-    parsed = security.read_mfa_token(body.mfa_token)
+    parsed = security.read_mfa_token(body.mfa_token or request.cookies.get(MFA_COOKIE) or "")
     if not parsed:
         raise HTTPException(401, "Your login verification expired. Please log in again.")
     uid, epoch = parsed
     key = f"mfa|{uid}|{ip}"
     LIMITER.check(key)
+    MFA_USER_LIMITER.check(f"mfa|{uid}")
     u = db.user_auth_by_id(conn, uid)
     if not u or u["disabled"] or epoch != u["session_epoch"] or not u["totp_enabled"]:
         raise HTTPException(401, "Please log in again.")
-    secret = security.decrypt(u["totp_secret"])
-    if not security.verify_totp(secret, body.code):
+    used = account.check_second_factor(conn, uid, body.code)
+    if not used:
         LIMITER.fail(key)
+        MFA_USER_LIMITER.fail(f"mfa|{uid}")
         IP_LIMITER.fail(f"ip|{ip}")
-        raise HTTPException(401, "Invalid 6-digit authenticator code.")
+        raise HTTPException(401, "Wrong or already used code. Enter the current code from your authenticator "
+                                 "app, or one of your recovery codes.")
     LIMITER.reset(key)
     db.touch_user(conn, uid)
     _set_session(response, conn, uid)
-    return _me(conn, uid)
+    response.delete_cookie(MFA_COOKIE, path="/api/auth/mfa")
+    me = _me(conn, uid)
+    if used == "recovery":
+        me["used_recovery_code"] = True  # the app nudges: you have N codes left, make new ones
+    return me
 
 
 @app.post("/api/auth/logout")
@@ -542,10 +594,18 @@ def oauth_callback(provider: str, request: Request, code: str = Query("", max_le
         return _oauth_fail(str(e))
     if is_new:
         SIGNUP_LIMITER.fail(ip)
-    db.touch_user(conn, uid)
     u = db.user_by_id(conn, uid)
     # Admins land on the admin panel (as with an email login), others where they were going.
     dest = "/admin" if u["role"] == "admin" and not u["act_as_user"] and next_path == "/dashboard" else next_path
+    auth = db.user_auth_by_id(conn, uid)
+    if auth["totp_enabled"] and auth["totp_secret"]:
+        # Google/GitHub proved the email, not the second factor: ask for the authenticator code first.
+        resp = RedirectResponse(f"/login?{urlencode({'mfa': '1', 'next': dest})}", status_code=303)
+        resp.delete_cookie(oauth.STATE_COOKIE, path="/api/auth/oauth")
+        resp.set_cookie(MFA_COOKIE, security.create_mfa_token(uid, auth["session_epoch"]), max_age=5 * 60,
+                        httponly=True, samesite="lax", secure=_cookie_secure(), path="/api/auth/mfa")
+        return resp
+    db.touch_user(conn, uid)
     resp = RedirectResponse(dest, status_code=303)
     resp.delete_cookie(oauth.STATE_COOKIE, path="/api/auth/oauth")
     _set_session(resp, conn, uid)
@@ -1962,6 +2022,7 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
             master_struct=_best_master_resume_struct(conn, uid),
         )
         quality_holder["report"] = q_report
+        llm_emit({"t": "stage", "s": "score"})
         quality_holder["rescore"] = rescore_tailored(ai.llm, getattr(ai, "scoring_model", ai.writing_model), _ctx.cfg, cleaned, r)
         return cleaned
 
@@ -2018,6 +2079,68 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
         "master_changes": master_changes,
         **cost,
     }
+
+
+@app.post("/api/jobs/{job_id}/resume/stream")
+def create_job_resume_stream(job_id: int, body: TailorResumeBody | None = Body(default=None),
+                             uid: int = Depends(current_user)):
+    """The same as POST /api/jobs/{job_id}/resume, sent as it happens (one JSON object per line), so the page
+    can show each line of the new resume while the AI writes it:
+      {"t":"pass","n":1}  {"t":"line","path":["experience",0,"bullets",2],"text":"..."}
+      {"t":"stage","s":"polish"|"score"}  {"t":"ping"}
+      last: {"t":"done","data":{...same as the normal route...}} or {"t":"error","status":400,"detail":"..."}"""
+    import queue as _queue
+
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import StreamingResponse
+
+    from . import llm as _llm
+
+    events: _queue.Queue = _queue.Queue()
+    t0 = time.monotonic()
+    marks: dict = {}
+
+    def put(ev: dict) -> None:
+        ms = int((time.monotonic() - t0) * 1000)
+        key = ev.get("t") + (str(ev.get("n") or ev.get("s") or "") if ev.get("t") != "line" else "")
+        marks.setdefault(key, ms)  # first time each kind of event happened, for the timing log below
+        events.put({**ev, "ms": ms})
+
+    def work():
+        conn = db.connect()
+        try:
+            with _llm.listen(put):
+                res = create_job_resume(job_id, body, uid, conn)
+            events.put({"t": "done", "data": jsonable_encoder(res)})
+        except HTTPException as e:
+            events.put({"t": "error", "status": e.status_code, "detail": e.detail})
+        except Exception as e:  # noqa: BLE001 - the browser still gets a clear ending
+            log.exception("tailor stream failed")
+            events.put({"t": "error", "status": 500, "detail": _llm.FAILED_MSG})
+        finally:
+            conn.close()
+            log.info("tailor stream job=%s timings(ms)=%s total=%s", job_id, marks, int((time.monotonic() - t0) * 1000))
+            events.put(None)
+
+    import contextvars
+
+    # The work runs in its own thread with a copy of this request's contextvars. Live progress (llm._live) is
+    # thread-local, so listen() must stay inside work().
+    threading.Thread(target=contextvars.copy_context().run, args=(work,), name=f"tailor-stream-{job_id}", daemon=True).start()
+
+    def lines():
+        while True:
+            try:
+                ev = events.get(timeout=15)
+            except _queue.Empty:
+                yield b'{"t":"ping"}\n'  # keeps proxies from closing a quiet connection
+                continue
+            if ev is None:
+                return
+            yield (json.dumps(ev, ensure_ascii=False) + "\n").encode()
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"})
 
 
 class RefineResumeBody(BaseModel):
@@ -2205,6 +2328,93 @@ def job_resume_questions(job_id: int, uid: int = Depends(current_user), conn=Dep
     audit["stronger"] = {"key": key, "questions": questions}
     db.save_job_doc(conn, uid, job_id, "tailor_audit", audit)
     return {"questions": questions}
+
+
+class ProjectAssistBody(BaseModel):
+    action: Literal["review", "import"] = "review"
+    github_url: str = Field(default="", max_length=300)
+
+
+@app.post("/api/jobs/{job_id}/resume/projects-assist")
+def job_resume_projects_assist(job_id: int, body: ProjectAssistBody,
+                               uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Review existing projects or draft a tailored project entry directly from a GitHub repo/profile URL."""
+    ctx = account.context(conn, uid)
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if not row["tailored_resume"]:
+        raise HTTPException(400, "Tailor a resume first before reviewing or adding projects.")
+
+    try:
+        tailored = clean_resume(json.loads(row["tailored_resume"]))
+    except (ValueError, json.JSONDecodeError) as e:
+        raise HTTPException(400, "Could not read the current tailored resume.") from e
+
+    if body.action == "import" or body.github_url.strip():
+        parsed = parse_github_input(body.github_url)
+        if not parsed:
+            raise HTTPException(400, "Enter a valid GitHub repository or profile URL (e.g. https://github.com/user/repo).")
+        if parsed["kind"] == "profile":
+            try:
+                repos, _ = talent.github_repos(conn, parsed["username"])
+            except talent.TalentError as e:
+                raise HTTPException(400, str(e)) from e
+            except Exception as e:
+                raise HTTPException(502, "Could not fetch repositories from GitHub.") from e
+            return {"kind": "profile", "username": parsed["username"], "repos": repos[:10]}
+
+        try:
+            repo_ctx = fetch_github_repo(parsed["owner"], parsed["repo"])
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        except Exception as e:
+            raise HTTPException(502, "Could not fetch repository details from GitHub.") from e
+
+        try:
+            ai = make_ai(ctx)
+        except LLMError as e:
+            raise HTTPException(400, str(e)) from e
+        ok = False
+        try:
+            project = draft_github_project(ai.llm, ai.writing_model, ctx.cfg, repo_ctx, row)
+            ok = True
+        except LLMError as e:
+            raise HTTPException(400, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+        finally:
+            db.record_usage(conn, uid, _counted("resume", ok), ai.billing, ai.provider, ai.writing_model,
+                            ai.llm.cost, job_id=job_id)
+        return {"kind": "repo", "project": project, **admin_cost_fields(conn, uid, ai.llm)}
+
+    projects = [p for p in (tailored.get("projects") or []) if isinstance(p, dict) and (p.get("name") or p.get("bullets"))]
+    if not projects:
+        return {
+            "kind": "review",
+            "should_add": True,
+            "summary": "Your resume has no Projects yet — adding a relevant GitHub project will strengthen technical proof.",
+            "items": [],
+        }
+
+    try:
+        ai = make_ai(ctx)
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    model = getattr(ai, "scoring_model", ai.writing_model)
+    ok = False
+    try:
+        review = review_resume_projects(ai.llm, model, ctx.cfg, _best_master_resume_text(conn, uid, ctx.resume or ""),
+                                        tailored, row)
+        ok = True
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
+    finally:
+        db.record_usage(conn, uid, _counted("resume_questions", ok), ai.billing, ai.provider, model, ai.llm.cost,
+                        job_id=job_id)
+    return {"kind": "review", **review}
 
 
 @app.put("/api/jobs/{job_id}/resume")
@@ -2672,7 +2882,7 @@ class MfaCodeBody(BaseModel):
 
 class MfaDisableBody(BaseModel):
     password: str = Field(default="", max_length=200)
-    code: str = Field(max_length=16)
+    code: str = Field(max_length=32)  # authenticator code or a recovery code (lost phone)
 
 
 @app.post("/api/account/mfa/setup")
@@ -2689,12 +2899,27 @@ def mfa_enable(body: MfaCodeBody, request: Request, uid: int = Depends(current_u
     key = f"mfa-enable|{uid}|{_client(request)}"
     LIMITER.check(key)
     try:
-        account.enable_mfa(conn, uid, body.code)
+        codes = account.enable_mfa(conn, uid, body.code)
     except AccountError as e:
         LIMITER.fail(key)
         raise HTTPException(400, str(e)) from e
     LIMITER.reset(key)
-    return _me(conn, uid)
+    return {**_me(conn, uid), "recovery_codes": codes}
+
+
+@app.post("/api/account/mfa/recovery-codes")
+def mfa_recovery_codes(body: MfaCodeBody, request: Request, uid: int = Depends(current_user),
+                       conn=Depends(get_conn)):
+    """New set of 10 recovery codes; the old ones stop working. Needs a current authenticator code."""
+    key = f"mfa-codes|{uid}|{_client(request)}"
+    LIMITER.check(key)
+    try:
+        codes = account.regenerate_recovery_codes(conn, uid, body.code)
+    except AccountError as e:
+        LIMITER.fail(key)
+        raise HTTPException(400, str(e)) from e
+    LIMITER.reset(key)
+    return {**_me(conn, uid), "recovery_codes": codes}
 
 
 @app.post("/api/account/mfa/disable")

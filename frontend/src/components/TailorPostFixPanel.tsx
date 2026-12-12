@@ -156,7 +156,7 @@ export function TailorPostFixPanel({
           value={note}
           onChange={(e) => setNote(e.target.value)}
           placeholder="Add a project, cert, metric (e.g. 'Built Docker setup' or '40% faster load')..."
-          className="focus-ring flex-1 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-foreground placeholder:text-muted/70"
+          className="focus-ring flex-1 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-foreground placeholder:text-muted"
         />
         <button
           type="button"

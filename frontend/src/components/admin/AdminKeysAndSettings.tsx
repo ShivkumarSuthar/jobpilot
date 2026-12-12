@@ -469,6 +469,16 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
                   <option value="closed">Closed — existing users only</option>
                 </Select>
               </Labeled>
+              <Labeled label="Admin 2FA" hint="On the live site, admins must use an authenticator app before the admin panel opens">
+                <Select
+                  className={INPUT}
+                  value={s.admin_mfa_required === false ? "off" : "on"}
+                  onChange={(e) => set("admin_mfa_required", e.target.value === "on")}
+                >
+                  <option value="on">Required for every admin</option>
+                  <option value="off">Optional (not recommended)</option>
+                </Select>
+              </Labeled>
               <Labeled label="Site operator name" hint="Shown on legal pages.">
                 <input className={INPUT} value={s.operator_name} maxLength={120} placeholder="e.g. Asha Labs" onChange={(e) => set("operator_name", e.target.value)} />
               </Labeled>

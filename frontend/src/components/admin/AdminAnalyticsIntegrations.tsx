@@ -1,5 +1,6 @@
 "use client";
 
+import { Url } from "@/components/Url";
 import {
   BarChart3,
   Check,
@@ -17,7 +18,7 @@ import type { Ga4ReportResult, SearchConsoleStatusResult, SeoGlobalConfig } from
 import { Select } from "@/components/Select";
 
 const INPUT =
-  "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
+  "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted focus:border-accent";
 
 interface AdminAnalyticsIntegrationsProps {
   globalCfg: SeoGlobalConfig | null;
@@ -376,7 +377,7 @@ export function AdminAnalyticsIntegrations({
               <div className="mt-2 divide-y divide-border text-xs">
                 {gscStatus.sitemaps.map((sm, i) => (
                   <div key={i} className="flex items-center justify-between py-1.5">
-                    <span className="font-mono">{sm.path}</span>
+                    <Url className="font-mono" text={sm.path} />
                     <span className="text-muted">Last submitted: {sm.lastSubmitted || "Recent"}</span>
                   </div>
                 ))}

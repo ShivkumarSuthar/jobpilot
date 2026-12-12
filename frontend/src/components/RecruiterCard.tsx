@@ -15,9 +15,11 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { confirmCoinAction } from "@/lib/coinConfirm";
+import { confirmCoinAction, costLabel, sparkCost } from "@/lib/coinConfirm";
+import { sparks } from "@/lib/sparks";
 import { useTask } from "@/lib/tasks";
 import type { Job, PeopleResponse, Person } from "@/lib/types";
+import { useUser } from "./Nav";
 import { useToast } from "./Toast";
 import { LiveProgress } from "./LiveProgress";
 import { Button, buttonClass } from "./ui";
@@ -69,6 +71,7 @@ const Label = ({ children }: { children: React.ReactNode }) => (
 
 export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (email: string, name: string) => void }) {
   const toast = useToast();
+  const user = useUser();
   const name = company(job);
   const q = `"${name}"`;
   const emails = hiringEmails(job.description);
@@ -195,6 +198,7 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
         title="Looks for a verified work email. Sparks only if one is found."
       >
         {lookingUp !== p.url && <MailSearch className="h-3.5 w-3.5" />} Find verified email
+        {sparkCost(user, ["email_find"]) ? ` (${sparks(sparkCost(user, ["email_find"]) ?? 0)} if found)` : ""}
       </Button>
     );
   };
@@ -216,16 +220,25 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
           <span className="text-xs text-muted tabular-nums">
             {note.length}/{NOTE_LIMIT}
           </span>
-          <Button size="sm" className="ml-auto" onClick={() => copy(note, "Note")}>
+          <Button size="sm" variant={profileUrl ? "ghost" : "primary"} className="ml-auto" onClick={() => copy(note, "Note")}>
             <Copy className="h-3.5 w-3.5" /> Copy
           </Button>
           {profileUrl && (
-            <a href={profileUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "sm")}>
-              Open profile <ArrowUpRight className="h-3.5 w-3.5" />
+            // one click: the note is on the clipboard and their profile opens, ready to paste
+            <a
+              href={profileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => copy(note, "Note")}
+              className={buttonClass("primary", "sm")}
+            >
+              Copy &amp; open profile <ArrowUpRight className="h-3.5 w-3.5" />
             </a>
           )}
         </div>
-        <p className="text-[11px] text-muted">On LinkedIn: Connect → Add a note → paste.</p>
+        <p className="text-[11px] text-muted">
+          On LinkedIn: Connect → Add a note → paste{profileUrl ? " (it's already copied)" : ""}.
+        </p>
       </div>
     );
 
@@ -267,13 +280,13 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
           <div className="skeleton h-10" />
         ) : !data.configured && !result ? (
           <p className="text-xs leading-relaxed text-muted">
-            The recruiter list is not set up on this platform yet (the admin adds a Serper.dev key). Use the LinkedIn
-            searches below.
+            Finding people here isn’t available right now. The LinkedIn searches below find recruiters and hiring
+            managers at {name} using your own network.
           </p>
         ) : !result ? (
           <div className="space-y-2.5">
             <Button className="w-full" loading={searching} onClick={find}>
-              {!searching && <Search className="h-4 w-4" />} Find recruiters &amp; hiring managers
+              {!searching && <Search className="h-4 w-4" />} Find recruiters &amp; hiring managers{costLabel(user, ["people"])}
             </Button>
             <LiveProgress
               active={searching}
@@ -334,7 +347,7 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
                         loading={writing === p.url}
                         disabled={!!writing}
                         onClick={() => writeNote(p.url, p)}
-                        title="AI writes a connection note to this person"
+                        title={`AI writes a connection note to this person${costLabel(user, ["linkedin_note"])}`}
                       >
                         {writing !== p.url && <PenLine className="h-3.5 w-3.5" />} Note
                       </Button>
@@ -363,6 +376,7 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
           onClick={() => writeNote("general")}
         >
           {writing !== "general" && <PenLine className="h-4 w-4" />} Write LinkedIn connection note
+          {costLabel(user, ["linkedin_note"])}
         </Button>
         <LiveProgress
           active={!!writing}

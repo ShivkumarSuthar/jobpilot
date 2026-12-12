@@ -10,6 +10,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/signup", {
     title: "Sign up",
     description: "Create a free ApplyAlter account.",
+    noindex: true, // a form, not a search result; links from it are still followed
   });
 }
 

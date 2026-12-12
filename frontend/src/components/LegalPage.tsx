@@ -1,5 +1,6 @@
 "use client";
 
+import { Url } from "@/components/Url";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { PublicHeader } from "./PublicHeader";
@@ -43,7 +44,7 @@ export function Contact() {
   const { contact_email } = useContext(InfoCtx);
   return contact_email ? (
     <a href={`mailto:${contact_email}`} className="font-semibold underline">
-      {contact_email}
+      <Url text={contact_email} />
     </a>
   ) : (
     <span>the site admin (contact email not published yet)</span>

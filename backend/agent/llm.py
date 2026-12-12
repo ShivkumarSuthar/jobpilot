@@ -3,11 +3,45 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import anthropic
 
+# Seconds to wait for one AI reply (env AI_TIMEOUT_SECONDS).
+AI_TIMEOUT_SECONDS = float(os.getenv("AI_TIMEOUT_SECONDS", "180") or 180)
+
 log = logging.getLogger(__name__)
+
+# At most this many AI calls for people's clicks run at once (env AI_MAX_CONCURRENT); more wait in line up to
+# AI_QUEUE_WAIT_SECONDS, then get BUSY_MSG (the route gives the sparks back). Keeps logins and pages answering
+# when many people write resumes at the same moment. Background runs (daily run, cron, "Run now") don't queue
+# here: they have their own worker limits.
+AI_MAX_CONCURRENT = max(1, int(os.getenv("AI_MAX_CONCURRENT", "12") or 12))
+AI_QUEUE_WAIT_SECONDS = float(os.getenv("AI_QUEUE_WAIT_SECONDS", "45") or 45)
+BACKGROUND_THREADS = ("daily-", "cron-", "user-run")
+_SLOTS = threading.BoundedSemaphore(AI_MAX_CONCURRENT)
+
+
+@contextmanager
+def ai_turn():
+    """Around every call to an AI provider. The database connection goes back to the pool while the reply is
+    awaited (when it holds no unsaved writes; agent/pg.py), and calls for people's clicks take a slot."""
+    from . import pg
+
+    pg.park_current()
+    if threading.current_thread().name.startswith(BACKGROUND_THREADS):
+        yield
+        return
+    if not _SLOTS.acquire(timeout=AI_QUEUE_WAIT_SECONDS):
+        log.warning("AI queue full: %s calls running, waited %ss", AI_MAX_CONCURRENT, AI_QUEUE_WAIT_SECONDS)
+        raise LLMError(BUSY_MSG)
+    try:
+        yield
+    finally:
+        _SLOTS.release()
 
 # USD per 1M tokens: (input, output, cache read). Cache writes (5-minute cache) cost 1.25x input.
 # Opus/Sonnet cache-read prices are Anthropic's published rates; Haiku's is assumed at 0.1x input.
@@ -25,6 +59,46 @@ FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5"}
 
 class LLMError(Exception):
     pass
+
+
+# Live progress for one request, kept per thread. A streaming route sets listen(fn); code deep inside the work
+# calls emit(event) and the route sends it on to the browser. stream_text(fn) makes the next Claude calls in
+# this thread stream their text to fn as it is written. Nothing is sent or streamed when no one listens.
+_live = threading.local()
+
+
+@contextmanager
+def listen(fn):
+    prev = getattr(_live, "listen", None)
+    _live.listen = fn
+    try:
+        yield
+    finally:
+        _live.listen = prev
+
+
+def listening() -> bool:
+    return getattr(_live, "listen", None) is not None
+
+
+def emit(event: dict) -> None:
+    fn = getattr(_live, "listen", None)
+    if fn is None:
+        return
+    try:
+        fn(event)
+    except Exception:  # progress must never break the work itself
+        log.exception("live progress event failed")
+
+
+@contextmanager
+def stream_text(fn):
+    prev = getattr(_live, "text", None)
+    _live.text = fn
+    try:
+        yield
+    finally:
+        _live.text = prev
 
 
 NO_KEY_MSG = "AI isn't set up on this site yet."
@@ -116,7 +190,9 @@ class Claude:
         # first request, so check up front.
         if not api_key:
             raise LLMError(NO_KEY_MSG)
-        self.client = anthropic.Anthropic(api_key=api_key)
+        # A bounded wait (SDK default is 10 minutes): a stuck call must not hold the request's database
+        # connection for that long. Long documents finish well inside this.
+        self.client = anthropic.Anthropic(api_key=api_key, timeout=AI_TIMEOUT_SECONDS, max_retries=2)
         self.cost = CostTracker()
 
     def ask(
@@ -143,13 +219,17 @@ class Claude:
             output_config=output_config,
         )
 
+        on_text = getattr(_live, "text", None)
         try:
-            if model in FALLBACK_MODELS:
-                resp = self.client.beta.messages.create(
-                    betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs
-                )
-            else:
-                resp = self.client.messages.create(**kwargs)
+            with ai_turn():
+                if on_text is not None:
+                    resp = self._stream(model, kwargs, on_text)
+                elif model in FALLBACK_MODELS:
+                    resp = self.client.beta.messages.create(
+                        betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs
+                    )
+                else:
+                    resp = self.client.messages.create(**kwargs)
         except anthropic.AuthenticationError as e:
             from . import errors  # the admin sees it under Admin -> Errors and gets an email (once a day)
             errors.record("ai", "platform AI key rejected (Claude)", e, kind="AIKeyRejected",
@@ -181,3 +261,22 @@ class Claude:
             except json.JSONDecodeError as e:
                 raise failed("Claude answer not JSON", e, message=f"Could not parse JSON from {model}: {text[:200]}") from e
         return text
+
+    def _stream(self, model: str, kwargs: dict, on_text):
+        """Same request as ask(), streamed: each piece of text goes to on_text as it arrives. Returns the final
+        message, so the caller treats it exactly like a normal reply."""
+        ctx = None
+        if model in FALLBACK_MODELS:
+            try:
+                ctx = self.client.beta.messages.stream(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs)
+            except TypeError:  # an SDK without the fallback option on streams: stream without it
+                ctx = None
+        if ctx is None:
+            ctx = self.client.messages.stream(**kwargs)
+        with ctx as stream:
+            for piece in stream.text_stream:
+                try:
+                    on_text(piece)
+                except Exception:
+                    log.exception("live text listener failed")
+            return stream.get_final_message()

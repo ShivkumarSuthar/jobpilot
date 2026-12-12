@@ -1,5 +1,6 @@
 "use client";
 
+import { Url } from "@/components/Url";
 import { Accordion } from "@/components/Accordion";
 import {
   BadgeCheck,
@@ -14,6 +15,7 @@ import {
 import { useEffect, useState } from "react";
 import { AccountDataCard } from "@/components/AccountDataCard";
 import { MfaCard } from "@/components/MfaCard";
+import { MyFeedbackCard } from "@/components/MyFeedbackCard";
 import { inputCls } from "@/components/AuthForm";
 import { CoinsSection, fmtDay, useCheckout } from "@/components/Coins";
 import { LegalLinks, primeUserCache, resetUserCache } from "@/components/Nav";
@@ -71,6 +73,9 @@ export default function AccountPage() {
         )}
         <SafeSection name="Payments">
           <Payments />
+        </SafeSection>
+        <SafeSection name="Your feedback">
+          <MyFeedbackCard />
         </SafeSection>
         <SafeSection name="Your data">
           <AccountDataCard />
@@ -137,7 +142,7 @@ function ProfileCard({
         <div className="text-sm">
           <span className="font-medium">Email</span>
           <p className="mt-1 flex flex-wrap items-center gap-2">
-            <span>{user.email}</span>
+            <Url text={user.email} />
             {user.email_verified ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium">
                 <BadgeCheck className="h-3.5 w-3.5" /> Confirmed
@@ -393,7 +398,7 @@ function Payments() {
                     ₹{Math.round(p.amount_paise / 100).toLocaleString("en-IN")}
                   </td>
                   <td data-label="Status" className="py-2">{STATUS[p.status] ?? p.status}</td>
-                  <td data-label="Order" className="py-2 text-right font-mono text-xs break-all text-muted">
+                  <td data-label="Order" className="wrap-url py-2 text-right font-mono text-xs text-muted">
                     {p.order_id}
                   </td>
                 </tr>

@@ -78,8 +78,14 @@ def current_user(request: Request, response: Response, session: str | None = Coo
 
 
 def require_admin(uid: int = Depends(current_user), conn=Depends(get_conn)) -> int:
-    if db.user_by_id(conn, uid)["role"] != "admin":
+    from . import account  # late import, as in current_user
+
+    user = db.user_by_id(conn, uid)
+    if user["role"] != "admin":
         raise HTTPException(403, "Admins only.")
+    if account.admin_needs_mfa(conn, user):
+        raise HTTPException(403, "Turn on two-factor authentication (Account -> 2FA) to open the admin panel.",
+                            headers={"X-Next-Step": "setup_mfa"})
     return uid
 
 

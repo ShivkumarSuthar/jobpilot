@@ -352,13 +352,20 @@ def public_serve_media(media_id: int, filename: str = "", conn=Depends(get_conn)
     if not blob:
         raise HTTPException(404, "Media not found")
     stored_name, mime, raw = blob
+    headers = {
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "Content-Disposition": f'inline; filename="{stored_name}"',
+        "X-Content-Type-Options": "nosniff",
+    }
+    if mime == "image/svg+xml":
+        # An SVG opened directly runs its scripts on our origin. As an <img> it still shows; opened as a page,
+        # the sandbox CSP stops any script in it.
+        headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
     return Response(
         content=raw,
         media_type=mime,
         headers={
-            "Cache-Control": "public, max-age=31536000, immutable",
-            "Content-Disposition": f'inline; filename="{stored_name}"',
-            "X-Content-Type-Options": "nosniff",
+            **headers,
         },
     )
 

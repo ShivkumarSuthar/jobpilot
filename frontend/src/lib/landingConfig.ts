@@ -21,14 +21,18 @@ export type ApiPricing = {
   purchase_days: number;
   refund_hours: number;
   refund_max_use_pct: number;
+  daily_enabled: boolean;
+  daily_coins: number;
+  streak_days: number;
+  streak_bonus: number;
 };
 
 // Fallback defaults when backend API is temporarily unreachable (matches backend/agent/coins.py).
 export const FALLBACK_PRICING: ApiPricing = {
   packs: [
-    { code: "c99", name: "Starter", price_inr: 99, coins: 300 },
-    { code: "c199", name: "Popular", price_inr: 349, coins: 1000 },
-    { code: "c499", name: "Pro", price_inr: 449, coins: 2700 },
+    { code: "c99", name: "Starter", price_inr: 99, coins: 450 },
+    { code: "c199", name: "Popular", price_inr: 199, coins: 1000 },
+    { code: "c499", name: "Pro", price_inr: 499, coins: 2700 },
   ],
   rates: {
     score: 1,
@@ -52,11 +56,15 @@ export const FALLBACK_PRICING: ApiPricing = {
     people: "Recruiter search",
     mock_interview: "Mock interview",
   },
-  signup_coins: 50,
+  signup_coins: 100,
   signup_days: 0,
   purchase_days: 0,
-  refund_hours: 24,
-  refund_max_use_pct: 10,
+  refund_hours: 0,
+  refund_max_use_pct: 0,
+  daily_enabled: true,
+  daily_coins: 5,
+  streak_days: 5,
+  streak_bonus: 10,
 };
 
 const TAGS: Record<string, string> = {
@@ -70,6 +78,8 @@ export interface LandingConfig {
   billing: ApiPricing;
   billingEnabled: boolean;
   interviewPrepEnabled: boolean;
+  /** Hour (India time, 0-23) the daily job search runs. */
+  runHour: number;
   operatorName: string;
   contactEmail: string;
   operatorAddress: string;
@@ -80,6 +90,7 @@ export interface LandingConfig {
 export async function loadLandingConfig(): Promise<LandingConfig> {
   let b: ApiPricing = FALLBACK_PRICING;
   let interviewPrepEnabled = false;
+  let runHour = 6;
   let billingEnabled = true;
   let operatorName = "";
   let contactEmail = "";
@@ -94,6 +105,7 @@ export async function loadLandingConfig(): Promise<LandingConfig> {
     const data = r.ok ? await r.json() : null;
     if (data) {
       interviewPrepEnabled = Boolean(data.interview_prep_enabled);
+      if (Number.isInteger(data.auto_run_hour) && data.auto_run_hour >= 0 && data.auto_run_hour <= 23) runHour = data.auto_run_hour;
       operatorName = String(data.operator_name || "");
       contactEmail = String(data.contact_email || "");
       operatorAddress = String(data.operator_address || "");
@@ -122,7 +134,10 @@ export async function loadLandingConfig(): Promise<LandingConfig> {
       tag: "Try everything",
       points: [
         `${b.signup_coins} free sparks when you sign up (about ${Math.max(1, Math.floor(b.signup_coins / Math.max(1, perApp)))} full applications)${freeDays > 0 ? `, valid ${duration(freeDays)}` : ""}`,
-        "Every matching job, the tracker and follow-ups",
+        ...(b.daily_enabled && b.daily_coins > 0
+          ? [`+${sparks(b.daily_coins)} free to collect every weekday (Mon–Fri)`]
+          : []),
+        "Daily job matches by skills, city and experience, the tracker and follow-up reminders",
         "Chrome extension, and forms filled from your profile",
         "Searches never cost sparks",
       ],
@@ -153,6 +168,7 @@ export async function loadLandingConfig(): Promise<LandingConfig> {
     billing: b,
     billingEnabled,
     interviewPrepEnabled,
+    runHour,
     operatorName,
     contactEmail,
     operatorAddress,

@@ -48,9 +48,28 @@ export const ADMIN_TABS: { id: AdminTab; label: string; icon: LucideIcon; sub?: 
   { id: "audit", label: "Audit log", icon: History, sub: "Every admin change, newest first" },
 ];
 
-/** The address of an Admin section: every section has its own URL (/admin/users). */
-export function adminHref(id: AdminTab): string {
-  return `/admin/${id}`;
+/** The address of an Admin section: every section has its own URL (/admin/users), and an open panel inside it
+    too (/admin/ops/errors). */
+export function adminHref(id: AdminTab, item?: string | null): string {
+  return item ? `/admin/${id}/${item}` : `/admin/${id}`;
+}
+
+/** The panel named in the address (/admin/ops/errors → "errors"), or null. The old /admin/errors opens Ops → Errors. */
+export function itemFromLocation(pathname: string): string | null {
+  const [seg, item] = pathname.replace(/^\/admin\/?/, "").split("/");
+  if (seg === "errors") return "errors";
+  return item && /^[a-z0-9-]{1,40}$/.test(item) ? item : null;
+}
+
+/** Fired when the open panel inside an Admin section changes. */
+export const ADMIN_ITEM_EVENT = "applyalter:admin-item";
+
+/** Open (or with null, close) a panel in the current Admin section and put it in the address. */
+export function showAdminItem(item: string | null) {
+  const tab = tabFromLocation(window.location.pathname, window.location.hash);
+  const href = adminHref(tab, item);
+  if (window.location.pathname !== href) window.history.replaceState(window.history.state, "", href);
+  window.dispatchEvent(new Event(ADMIN_ITEM_EVENT));
 }
 
 function toTab(name: string): AdminTab | null {

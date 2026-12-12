@@ -5,7 +5,12 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { fetchPublicBlogPost, serializeJsonLd } from "@/lib/seo";
 import { SITE } from "@/lib/site";
 
-export const dynamic = "force-dynamic";
+// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
+export const revalidate = 60;
+// No pages at build time: each one is rendered on its first visit, then cached like the others.
+export async function generateStaticParams() {
+  return [];
+}
 
 import { notFound } from "next/navigation";
 

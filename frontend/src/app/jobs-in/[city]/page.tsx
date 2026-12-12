@@ -8,7 +8,12 @@ import { buildBreadcrumbJsonLd, fetchJobMarketCity, fetchPublicBootstrap } from 
 import { SITE, SITE_URL } from "@/lib/site";
 
 /* /jobs-in/<city>: every role with recent openings in one city, linking to its /jobs-in/<city>/<role> page. */
-export const dynamic = "force-dynamic";
+// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
+export const revalidate = 60;
+// No pages at build time: each one is rendered on its first visit, then cached like the others.
+export async function generateStaticParams() {
+  return [];
+}
 
 type Params = { params: Promise<{ city: string }> };
 
@@ -28,7 +33,14 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     description,
     alternates: { canonical: url },
     robots: { index: c.indexable && (boot ? boot.global.default_index : true), follow: true },
-    openGraph: { type: "website", title, description, url, siteName: boot?.global.brand_name || SITE.name },
+    openGraph: {
+      type: "website",
+      title,
+      description,
+      url,
+      siteName: boot?.global.brand_name || SITE.name,
+      images: [{ url: `${base}/opengraph-image`, width: 1200, height: 630 }],
+    },
   };
 }
 

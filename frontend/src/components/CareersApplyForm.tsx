@@ -1,5 +1,6 @@
 "use client";
 
+import { Url } from "@/components/Url";
 import { CheckCircle2, Mail, Send } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Button, ErrorBox } from "@/components/ui";
@@ -96,7 +97,7 @@ export function CareersApplyForm({
           <p className="font-semibold">Application sent</p>
           <p className="mt-1 text-muted">
             Thanks for applying for <b>{roleTitle}</b>. We read every note ourselves and will reply to{" "}
-            <b>{form.email}</b> if there&apos;s a fit.
+            <b><Url text={form.email} /></b> if there&apos;s a fit.
           </p>
         </div>
       </div>
@@ -115,7 +116,7 @@ export function CareersApplyForm({
               {" "}
               to{" "}
               <a href={mailtoHref} className="font-semibold text-foreground underline underline-offset-2">
-                {contactEmail}
+                <Url text={contactEmail} />
               </a>
               .
             </>
@@ -230,7 +231,7 @@ export function CareersApplyForm({
         </Button>
         {mailtoHref && (
           <a href={mailtoHref} className="text-xs text-muted underline underline-offset-2 hover:text-foreground">
-            Or email {contactEmail} directly
+            Or email <Url text={contactEmail} /> directly
           </a>
         )}
       </div>

@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import urlparse
 
-from . import cms_seo, db
+from . import cms_seo, db, htmlsafe
 from .llm import LLMError
 
 POST_TYPES = ("blog", "news")
@@ -606,7 +606,7 @@ def _prepare_post_fields(body: dict[str, Any]) -> dict[str, Any]:
     if status not in POST_STATUSES:
         raise ValueError("Status must be 'draft' or 'published'.")
     category = str(body.get("category") or ("Hiring News" if post_type == "news" else "Career Guides")).strip()[:60]
-    content_html = str(body.get("content_html") or "")[:200_000]
+    content_html = htmlsafe.sanitize(str(body.get("content_html") or "")[:200_000])  # rendered as-is publicly
     if status == "published" and "[VERIFY" in content_html + json.dumps(body.get("faqs") or ""):
         raise ValueError("This post still has [VERIFY: ...] notes from the AI draft. Check those facts, remove the "
                          "notes, then publish.")

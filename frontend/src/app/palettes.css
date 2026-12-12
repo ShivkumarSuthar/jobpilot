@@ -12,7 +12,7 @@
   --mint-mid: #d9c59c;
   --off: #f1e6cf;
   --canvas: #e9dcc0;
-  --grey: #56696e;
+  --grey: #526569;
   --panel: #eadfc6;
   --line: #d8c8a6;
   --brand: #b9482f;
@@ -22,11 +22,11 @@
   --surface-2: #eadfc6;
   --sidebar: #24414a;
   --foreground: #1f3a42;
-  --muted: #56696e;
+  --muted: #526569;
   --border: #d8c8a6;
   --border-strong: #b9a27a;
   --card-edge: #1f3a42;
-  --accent: #b9482f;
+  --accent: #ae442c;
   --accent-2: #9a3a25;
   --accent-3: #f0d9c8;
   --accent-soft: #f0d9c8;
@@ -54,7 +54,7 @@
   --anav-hover-bg: rgba(255, 250, 240, 0.6);
   --anav-on-bg: #f7eedb;
   --anav-on-text: #1f3a42;
-  --struck: #a3957a;
+  --struck: #72664f;
   --on-deep-muted: #c9bfa6;
   --on-deep-faint: #e4d9bf;
   --on-deep-chip: #f1e6cf;
@@ -70,7 +70,7 @@
 
 :root[data-palette="riso"][data-theme="dark"] {
   --deep: #0e1b1f;
-  --green: #c4553a;
+  --green: #bf5339;
   --gdark: #d8694c;
   --mint: #2c4248;
   --mint-mid: #3a545a;
@@ -118,7 +118,7 @@
   --anav-hover-bg: rgba(255, 255, 255, 0.06);
   --anav-on-bg: #213940;
   --anav-on-text: #efe3c8;
-  --struck: #6e7b78;
+  --struck: #95a09d;
   --on-deep-line: #2e464c;
   --deep-hover: #1f3a40;
   --riso-grain-blend: soft-light;
@@ -128,7 +128,7 @@
 @media (prefers-color-scheme: dark) {
   :root[data-palette="riso"]:not([data-theme="light"]) {
     --deep: #0e1b1f;
-    --green: #c4553a;
+    --green: #bf5339;
     --gdark: #d8694c;
     --mint: #2c4248;
     --mint-mid: #3a545a;
@@ -176,7 +176,7 @@
     --anav-hover-bg: rgba(255, 255, 255, 0.06);
     --anav-on-bg: #213940;
     --anav-on-text: #efe3c8;
-    --struck: #6e7b78;
+    --struck: #95a09d;
     --on-deep-line: #2e464c;
     --deep-hover: #1f3a40;
     --riso-grain-blend: soft-light;
@@ -235,7 +235,7 @@
   --anav-hover-bg: rgba(255, 255, 255, 0.6);
   --anav-on-bg: #ffffff;
   --anav-on-text: #151a23;
-  --struck: #9aa3b2;
+  --struck: #657185;
   --on-deep-muted: #a7b0bf;
   --on-deep-faint: #d5dae3;
   --on-deep-chip: #f5f6f8;
@@ -251,7 +251,7 @@
 
 :root[data-palette="slate"][data-theme="dark"] {
   --deep: #0a0c10;
-  --green: #6366f1;
+  --green: #5f62f1;
   --gdark: #818cf8;
   --mint: #272c45;
   --mint-mid: #323863;
@@ -299,7 +299,7 @@
   --anav-hover-bg: rgba(255, 255, 255, 0.06);
   --anav-on-bg: #1f232c;
   --anav-on-text: #e8eaee;
-  --struck: #6b7280;
+  --struck: #838a97;
   --on-deep-line: #2a2f3a;
   --deep-hover: #1c2029;
   --riso-grain-blend: soft-light;
@@ -309,7 +309,7 @@
 @media (prefers-color-scheme: dark) {
   :root[data-palette="slate"]:not([data-theme="light"]) {
     --deep: #0a0c10;
-    --green: #6366f1;
+    --green: #5f62f1;
     --gdark: #818cf8;
     --mint: #272c45;
     --mint-mid: #323863;
@@ -357,7 +357,7 @@
     --anav-hover-bg: rgba(255, 255, 255, 0.06);
     --anav-on-bg: #1f232c;
     --anav-on-text: #e8eaee;
-    --struck: #6b7280;
+    --struck: #838a97;
     --on-deep-line: #2a2f3a;
     --deep-hover: #1c2029;
     --riso-grain-blend: soft-light;
@@ -416,7 +416,7 @@
   --anav-hover-bg: rgba(255, 255, 255, 0.6);
   --anav-on-bg: #fbfcf7;
   --anav-on-text: #1a2a20;
-  --struck: #9aa596;
+  --struck: #677362;
   --on-deep-muted: #b4c2b0;
   --on-deep-faint: #dfe7d8;
   --on-deep-chip: #f3f5ee;
@@ -432,7 +432,7 @@
 
 :root[data-palette="forest"][data-theme="dark"] {
   --deep: #0b110d;
-  --green: #3a9a63;
+  --green: #328455;
   --gdark: #57b980;
   --mint: #2b3d1f;
   --mint-mid: #3a5229;
@@ -480,7 +480,7 @@
   --anav-hover-bg: rgba(255, 255, 255, 0.06);
   --anav-on-bg: #1e2a21;
   --anav-on-text: #e5eee1;
-  --struck: #6b7a6e;
+  --struck: #829285;
   --on-deep-line: #2a372d;
   --deep-hover: #1d2a20;
   --riso-grain-blend: soft-light;
@@ -490,7 +490,7 @@
 @media (prefers-color-scheme: dark) {
   :root[data-palette="forest"]:not([data-theme="light"]) {
     --deep: #0b110d;
-    --green: #3a9a63;
+    --green: #328455;
     --gdark: #57b980;
     --mint: #2b3d1f;
     --mint-mid: #3a5229;
@@ -538,7 +538,7 @@
     --anav-hover-bg: rgba(255, 255, 255, 0.06);
     --anav-on-bg: #1e2a21;
     --anav-on-text: #e5eee1;
-    --struck: #6b7a6e;
+    --struck: #829285;
     --on-deep-line: #2a372d;
     --deep-hover: #1d2a20;
     --riso-grain-blend: soft-light;

@@ -2,7 +2,7 @@ import { cachedUser } from "@/components/Nav";
 import { swalConfirm } from "@/components/Toast";
 import { api } from "@/lib/api";
 import { sparks } from "@/lib/sparks";
-import type { CoinKind } from "@/lib/types";
+import type { CoinKind, User } from "@/lib/types";
 
 const DEFAULT_COIN_COSTS: Record<CoinKind, number> = {
   score: 1,
@@ -26,6 +26,18 @@ const DEFAULT_COIN_COSTS: Record<CoinKind, number> = {
   mock_interview: 8,
 };
 
+/** Sparks an action costs this user, or null when it is free for them (admins not acting as a user). */
+export function sparkCost(user: User | null | undefined, kinds: CoinKind[]): number | null {
+  if (!user || (user.role === "admin" && !user.act_as_user)) return null;
+  return kinds.reduce((sum, k) => sum + (user.coin_rates?.[k] ?? DEFAULT_COIN_COSTS[k] ?? 1), 0);
+}
+
+/** " · 3 sparks" to put on a button, or "" when it is free or unknown. */
+export function costLabel(user: User | null | undefined, kinds: CoinKind[]): string {
+  const n = sparkCost(user, kinds);
+  return n ? ` · ${sparks(n)}` : "";
+}
+
 export interface CoinConfirmOptions {
   /** Coin action(s) triggered by this click. */
   kinds: CoinKind[];
@@ -35,6 +47,8 @@ export interface CoinConfirmOptions {
   isRedo?: boolean;
   /** Optional short context line shown before the coin notice. */
   summary?: string;
+  /** The button already showed the cost: skip the dialog for a 1-spark first run the balance covers. */
+  quick?: boolean;
 }
 
 /**
@@ -44,7 +58,7 @@ export interface CoinConfirmOptions {
 /** How long the dialog waits for fresh coin numbers before opening without them. */
 const FRESH_WAIT_MS = 300;
 
-export async function confirmCoinAction({ kinds, action, isRedo = false, summary }: CoinConfirmOptions): Promise<boolean> {
+export async function confirmCoinAction({ kinds, action, isRedo = false, summary, quick: skipCheap = false }: CoinConfirmOptions): Promise<boolean> {
   if (kinds.length === 0) return true;
   // Never keep the click waiting on the server: fresh numbers if they arrive within FRESH_WAIT_MS, otherwise
   // the user already loaded for this page (its rates; its balance may be old, so it isn't shown), otherwise a
@@ -89,6 +103,8 @@ export async function confirmCoinAction({ kinds, action, isRedo = false, summary
       icon: "question",
     });
   }
+
+  if (skipCheap && !isRedo && totalCoins <= 1 && exact && typeof user.coins === "number" && user.coins >= totalCoins) return true;
 
   const coinWord = sparks(totalCoins);
   let balanceNote = "";

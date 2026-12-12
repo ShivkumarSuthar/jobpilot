@@ -1,5 +1,6 @@
 "use client";
 
+import { useUrlParam, useUrlText } from "@/lib/useUrlParam";
 import { Building2, ExternalLink, Pause, Play, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { swalConfirm, useToast } from "@/components/Toast";
@@ -25,7 +26,7 @@ const SYSTEM_NAMES: Record<string, string> = {
 };
 
 const inputCls =
-  "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3.5 text-sm transition placeholder:text-muted/70 focus:border-accent";
+  "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3.5 text-sm transition placeholder:text-muted focus:border-accent";
 
 const when = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "never";
@@ -36,9 +37,9 @@ export function CatalogCard() {
   const [url, setUrl] = useState("");
   const [name, setName] = useState("");
   const [adding, setAdding] = useState(false);
-  const [q, setQ] = useState("");
-  const [systemFilter, setSystemFilter] = useState("");
-  const [healthFilter, setHealthFilter] = useState<"all" | "active" | "errors" | "paused">("all");
+  const [q, setQ] = useUrlText("q");
+  const [systemFilter, setSystemFilter] = useUrlText("system");
+  const [healthFilter, setHealthFilter] = useUrlParam<"all" | "active" | "errors" | "paused">("health", "all", ["all", "active", "errors", "paused"]);
   const [busy, setBusy] = useState<number | null>(null);
   const toast = useToast();
 

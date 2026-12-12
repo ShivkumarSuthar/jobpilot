@@ -77,6 +77,11 @@ export default function PrivacyPage() {
           <b>Fake-job reports</b> you submit. Other users see only the count of reports on a job, never who reported
           it.
         </li>
+        <li>
+          <b>Feedback and reviews</b> you send: your rating, what you wrote, and the name and role you chose. It is shown
+          on our website only if you tick &quot;Show my words on applyalter.in&quot; and we approve it, exactly as you
+          wrote it, never with your email. You can delete it any time under Account → Your feedback.
+        </li>
       </List>
       <p>
         We never store your card, UPI or bank details, your browsing history, your passwords for other sites, or your

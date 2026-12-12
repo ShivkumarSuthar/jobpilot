@@ -31,11 +31,57 @@ export function ThemeToggleButton({
       onClick={(e) => toggle(e)}
       title={label}
       aria-label={label}
-      className={`focus-ring inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--surface)] text-foreground shadow-[0_1px_0_var(--border-strong)] transition hover:border-foreground hover:bg-surface-2 active:scale-90 ${className}`}
+      className={`focus-ring inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[var(--line)] bg-transparent text-foreground transition hover:bg-surface-2 active:scale-95 ${className}`}
     >
       <Sun className={`theme-show-dark theme-icon-pop ${iconCls}`} aria-hidden />
       <Moon className={`theme-show-light theme-icon-pop ${iconCls}`} aria-hidden />
     </button>
+  );
+}
+
+const THEME_OPTIONS: { id: ThemePreference; label: string; icon: typeof Monitor }[] = [
+  { id: "light", label: "Light", icon: Sun },
+  { id: "dark", label: "Dark", icon: Moon },
+  { id: "system", label: "System", icon: Monitor },
+];
+
+/**
+ * Light / Dark / System as one small segmented switch, for menus and drawers: every choice is visible,
+ * the current one sits on a raised knob. `labels` shows the words next to the icons (wider rows).
+ */
+export function ThemeSwitch({ labels = false, className = "" }: { labels?: boolean; className?: string }) {
+  const { preference, setPreference } = useTheme();
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Theme"
+      className={`inline-flex shrink-0 items-center gap-0.5 rounded-full bg-surface-2 p-[3px] shadow-[inset_0_0_0_1px_var(--line)] ${className}`}
+    >
+      {THEME_OPTIONS.map(({ id, label, icon: Icon }) => {
+        const on = preference === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            aria-label={label}
+            title={label}
+            onClick={(e) => setPreference(id, e)}
+            className={`focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded-full text-[12px] font-semibold transition ${
+              labels ? "px-2.5" : "w-8"
+            } ${
+              on
+                ? "bg-[var(--surface)] text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.12),0_0_0_1px_var(--line)]"
+                : "text-[var(--muted)] hover:text-foreground"
+            }`}
+          >
+            <Icon className="h-3.5 w-3.5" aria-hidden />
+            {labels && label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { Url } from "@/components/Url";
 import { CheckCircle2, Loader2, MailX, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -65,13 +66,13 @@ function Unsubscribe() {
           {state.kind === "loading" && "Checking your link..."}
           {state.kind === "ask" && (
             <>
-              Stop daily job emails and announcements to <b>{state.email}</b>? Account emails (password resets, email
+              Stop daily job emails and announcements to <b><Url text={state.email} /></b>? Account emails (password resets, email
               confirmation) still arrive.
             </>
           )}
           {state.kind === "done" && (
             <>
-              <b>{state.email}</b> won&apos;t get job emails or announcements any more. Turn them back on any time in
+              <b><Url text={state.email} /></b> won&apos;t get job emails or announcements any more. Turn them back on any time in
               Settings → Daily search.
             </>
           )}

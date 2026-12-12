@@ -1,14 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { BlogCard } from "@/components/BlogCard";
 import { BrandLogoIcon } from "@/components/BrandMark";
 import { JsonLd } from "@/components/JsonLd";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
-import { loadLandingConfig } from "@/lib/landingConfig";
+import { loadLandingConfig, type ApiPricing } from "@/lib/landingConfig";
 import { sparks } from "@/lib/sparks";
-import { buildRouteMetadata, buildSoftwareApplicationJsonLd, fetchPublicBlogPage, fetchPublicBootstrap } from "@/lib/seo";
+import {
+  buildRouteMetadata,
+  buildSoftwareApplicationJsonLd,
+  fetchPublicBootstrap,
+  fetchPublicTestimonials,
+} from "@/lib/seo";
 import { CHROME_STORE_URL } from "@/lib/site";
 
 /* Public home page for logged-out visitors, aligned pixel-for-pixel with ApplyAlter Brand Board
@@ -16,47 +20,17 @@ import { CHROME_STORE_URL } from "@/lib/site";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/", {
-    title: "Get shortlisted, not just applied",
+    title: "Get more interview calls from job applications",
     description:
-      "AI job search for India: jobs ranked against your resume every morning, honest tailored resumes, verified recruiter emails and follow-up reminders.",
+      "Applying but getting no interview calls? ApplyAlter finds fresh jobs in India that fit your resume, tailors it honestly and fills forms. Start free.",
   });
 }
 
-const BEFORE_AFTER: { before: string; after: string }[] = [
-  { before: "Scroll five job portals every morning", after: "One shortlist, ranked against your resume" },
-  { before: "Same resume sent to every job", after: "A resume rewritten for each job" },
-  { before: "Type the same details into every form", after: "Forms filled from your profile. You press Submit." },
-  { before: "Apply and hope someone reads it", after: "The recruiter and alumni to message, note ready" },
-  { before: "Forget who you applied to last week", after: "A tracker that reminds you to follow up" },
-  { before: "Fall for a fee-charging ‘job’", after: "Scams, ghost jobs and closed posts cut" },
-];
-
-const MORNING_TIMELINE = [
-  {
-    time: "7:00 AM",
-    title: "It reads the market",
-    body: "Job boards, Google Jobs and company career pages. Duplicates, scams and closed posts cut.",
-    note: "38 read, 11 cut",
-  },
-  {
-    time: "7:05 AM",
-    title: "Your shortlist is ready",
-    body: "The jobs that fit your resume, best first, each with the skills you have and the ones you’re missing.",
-    note: "4 worth your time",
-  },
-  {
-    time: "9:30 AM",
-    title: "You apply to the good ones",
-    body: "Resume tailored, form filled by the Chrome extension, recruiter named. You check and press Submit.",
-    note: "about 30 minutes, not 3 hours",
-  },
-  {
-    time: "Day 7",
-    title: "You follow up",
-    body: "No reply in a week? A follow-up is drafted. Your tracker shows what is getting replies.",
-    note: "at most twice, then it lets go",
-  },
-];
+/** "6:00 AM" style label for an hour in India time. */
+function clock(hour: number, minute = 0): string {
+  const h = ((hour % 24) + 24) % 24;
+  return `${h % 12 || 12}:${String(minute).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
 
 const EXTENSION_FIELDS = [
   { label: "Full name", value: "Asha Rao" },
@@ -66,62 +40,106 @@ const EXTENSION_FIELDS = [
   { label: "Why do you want to join Lumen Health?", value: "I’ve built payment flows for 4 years and…" },
 ];
 
-const FAQ: { q: string; a: ReactNode }[] = [
+type Faq = { q: string; a: ReactNode; /** Plain text for the FAQ structured data, when `a` has links. */ text?: string };
+
+/** Answers to what people actually ask search engines and AI assistants. Prices and Sparks come from the
+    live config, so the answers never go stale. */
+function buildFaq(b: ApiPricing): Faq[] {
+  const daily = b.daily_enabled && b.daily_coins > 0 ? b.daily_coins : 0;
+  const packs = [...b.packs].sort((x, y) => x.price_inr - y.price_inr);
+  const cheapest = packs[0];
+  return [
+    {
+      q: "What is ApplyAlter?",
+      a: "ApplyAlter is a job search tool for India, on the web and as a Chrome extension. Every morning it finds fresh jobs that match your resume. Then it helps you apply to the good ones: a resume tailored to each job, the application form filled in for you to check, the recruiter to contact, and a reminder to follow up. It works best for tech and office roles in Indian cities, for freshers and experienced people, and remote roles open to India.",
+    },
+    {
+      q: "Is ApplyAlter free?",
+      a: `Yes, to start. Daily job matches, the tracker, follow-up reminders, form filling in the Chrome extension and the free checkers cost nothing. Writing and scoring work (match scores, tailored resumes, cover letters, recruiter search) uses Sparks. New accounts get ${sparks(b.signup_coins)}${daily ? `, and you can collect ${sparks(daily)} more every weekday` : ""}.${cheapest ? ` After that, packs start at ₹${cheapest.price_inr.toLocaleString("en-IN")}, paid once. Nothing renews.` : ""}`,
+    },
+    {
+      q: "Will it apply to jobs for me?",
+      a: "It does everything up to the Submit button. You check the form and press it. Auto-apply bots get accounts flagged, and recruiters can tell.",
+    },
+    {
+      q: "Does the tailored resume make things up?",
+      a: "No. It reorders and rewrites only facts from your resume, and you can edit every line before you download the PDF.",
+    },
+    {
+      q: "Does it cover Naukri and LinkedIn?",
+      a: "LinkedIn jobs arrive through Google Jobs. For Naukri, open the job and click the extension, or paste the link. ApplyAlter never logs in to your Naukri or LinkedIn account.",
+    },
+    {
+      q: "Who sees my resume?",
+      a: (
+        <>
+          Only you, until you submit an application. Never sold or shared. Delete everything any time. Details in{" "}
+          <Link href="/privacy" className="font-semibold text-[var(--foreground)] underline underline-offset-2">
+            Privacy
+          </Link>
+          .
+        </>
+      ),
+      text: "Only you, until you submit an application. Never sold or shared. Delete everything any time.",
+    },
+  ];
+}
+
+/** Why applications get no reply, each with the free check that shows it. The page's answer to the question
+    people actually search for. */
+const NO_CALL_REASONS: { t: string; b: string; href: string; cta: string }[] = [
   {
-    q: "Is it really free?",
-    a: "Matches, the tracker and follow-ups are always free. New accounts get 50 sparks for AI work. After that, one UPI payment for a pack. Nothing renews.",
+    t: "Your resume misses the job’s words",
+    b: "Recruiters and ATS filters look for the skills named in the job post. If they aren’t in your resume, it gets skipped.",
+    href: "/resume-keyword-checker",
+    cta: "Resume keyword checker, free",
   },
   {
-    q: "Does it cover Naukri and LinkedIn?",
-    a: "LinkedIn jobs arrive through Google Jobs. For Naukri, open the job and click the extension, or paste the link.",
+    t: "Software can’t read your resume",
+    b: "Tables, two columns, missing sections and no numbers make an ATS read your resume badly or not at all.",
+    href: "/ats-resume-checker",
+    cta: "ATS resume checker, free",
   },
   {
-    q: "Will it apply for me?",
-    a: "It does everything up to the Submit button. You press it. Auto-apply bots get accounts flagged.",
-  },
-  {
-    q: "Does the tailored resume make things up?",
-    a: "No. It reorders and rewrites only facts from your resume, and you can edit every line.",
-  },
-  {
-    q: "Who sees my resume?",
-    a: (
-      <>
-        Only you, until you submit an application. Never sold or shared. Delete everything any time. Details in{" "}
-        <Link href="/privacy" className="font-semibold text-[var(--foreground)] underline underline-offset-2">
-          Privacy
-        </Link>
-        .
-      </>
-    ),
-  },
-  {
-    q: "Do you guess recruiter email addresses?",
-    a: "No. A recruiter's email is shown only when it is verified at that company, and sparks are charged only when one is found. You send it from your own Gmail.",
-  },
-  {
-    q: "Can it help recruiters find me on Naukri and LinkedIn?",
-    a: "Yes. The extension scores your own profile against live jobs for your role and suggests fixes from your resume, free. It never logs in to your account or edits LinkedIn for you.",
-  },
-  {
-    q: "Which jobs is it best for?",
-    a: "Tech and office roles in Indian cities, and remote roles.",
+    t: "The job was fake, old or already filled",
+    b: "Fee-charging “offers” and posts open for months rarely lead to a call. Fresh posts get read first.",
+    href: "/fake-job-checker",
+    cta: "Fake job checker, free",
   },
 ];
 
+const FREE_TOOLS: { href: string; label: string }[] = [
+  { href: "/ats-resume-checker", label: "ATS checker" },
+  { href: "/resume-keyword-checker", label: "Keyword checker" },
+  { href: "/linkedin-profile-checker", label: "Profile checker" },
+  { href: "/fake-job-checker", label: "Fake job checker" },
+  { href: "/resume-score", label: "Resume score" },
+];
+
+/** Everything else ApplyAlter does, one link each, so the home page stays short. */
+const MORE_LINKS = (interviewPrep: boolean): { href: string; label: string }[] => [
+  { href: "/fake-job-checker", label: "Fake job checks" },
+  { href: "/job-application-tracker", label: "Application tracker" },
+  { href: "/profile-optimizer", label: "Naukri & LinkedIn profile fixes" },
+  { href: "/recruiter-outreach", label: "Recruiter outreach" },
+  { href: "/features", label: interviewPrep ? "Interview prep" : "Interview prep (soon)" },
+  { href: "/features", label: "All features" },
+];
+
 export default async function WelcomePage() {
-  const [{ billing, interviewPrepEnabled }, blog, boot] = await Promise.all([
+  const [{ billing, interviewPrepEnabled, runHour }, boot, reviews] = await Promise.all([
     loadLandingConfig(),
-    fetchPublicBlogPage({ perPage: 3 }),
     fetchPublicBootstrap(),
+    fetchPublicTestimonials(),
   ]);
-  const latestPosts = blog?.posts ?? [];
   const homeSchema =
     boot?.pages.find((p) => p.slug === "/")?.structured_data ||
     buildSoftwareApplicationJsonLd({ baseUrl: boot?.global.resolved_base_url });
 
   const r = billing.rates;
   const perApp = Math.max(1, (r.score ?? 1) + (r.resume ?? 3) + (r.cover_letter ?? 2) + (r.email ?? 1));
+  const faq = buildFaq(billing);
+  const daily = billing.daily_enabled && billing.daily_coins > 0 ? billing.daily_coins : 0;
 
   const packTags: Record<string, string> = {
     c99: "Try it out",
@@ -134,8 +152,8 @@ export default async function WelcomePage() {
       name: "Free",
       tag: "Every new account",
       price: "₹0",
-      coins: String(billing.signup_coins ?? 50),
-      apps: String(Math.max(1, Math.floor((billing.signup_coins ?? 50) / perApp))),
+      coins: String(billing.signup_coins),
+      apps: String(Math.max(1, Math.floor(billing.signup_coins / perApp))),
       cta: "Start free",
       primary: true,
     },
@@ -148,18 +166,6 @@ export default async function WelcomePage() {
       cta: "Choose",
       primary: false,
     })),
-  ];
-
-  const smallFeatures = [
-    { t: "Fake jobs cut", b: "Fee requests, WhatsApp-only contacts, ghost jobs open for months." },
-    { t: "Your own numbers", b: "Reply rate by resume, by how early you applied, by follow-up." },
-    { t: "Save from any site", b: "Naukri, LinkedIn or a career page: one click in the extension." },
-    {
-      t: "Interview prep",
-      b: interviewPrepEnabled
-        ? "Prep packs and mock interviews tailored to the job."
-        : "Prep packs and mock interviews for the job. Coming soon.",
-    },
   ];
 
   return (
@@ -175,16 +181,10 @@ export default async function WelcomePage() {
             aria-hidden="true"
             className="hero-grid pointer-events-none absolute top-0 -bottom-24 left-1/2 -z-10 w-screen -translate-x-1/2"
           />
-          {/* Riso hanko stamp, desktop only */}
-          <div
-            aria-hidden="true"
-            className="riso-collage pointer-events-none absolute top-0 -bottom-24 left-1/2 -z-10 hidden w-screen -translate-x-1/2 lg:block"
-          >
-            <span className="riso-stamp" style={{ top: "2%", right: "max(2.5%, calc(50% - 600px))" }}>
-              採
-            </span>
-          </div>
-          <h1 className="anim-enter text-[clamp(29px,8.2vw,52px)] leading-[1.03] font-bold tracking-[-0.045em] sm:text-[clamp(48px,7.4vw,104px)] sm:leading-[1.02]">
+          <p className="anim-enter mb-4 text-[16px] font-semibold text-[var(--accent)] sm:mb-5 sm:text-[19px]">
+            Applying everywhere, but no interview calls?
+          </p>
+          <h1 className="anim-enter text-[clamp(38px,11.2vw,56px)] leading-[1.04] [word-spacing:0.04em] font-bold tracking-[-0.045em] sm:text-[clamp(48px,7.4vw,104px)] sm:leading-[1.02]">
             Don’t get{" "}
             <span className="relative inline-block text-[var(--struck)]">
               applied
@@ -228,26 +228,42 @@ export default async function WelcomePage() {
             </span>
           </h1>
 
-          <div className="anim-enter anim-enter-delay-1 mt-9 flex flex-wrap items-end justify-between gap-8 lg:gap-12">
-            <p className="max-w-[560px] text-[18px] leading-[1.55] text-pretty text-[var(--foreground)]/80 sm:text-[19px]">
-              ApplyAlter reads every fresh job against your resume, rewrites the resume for the ones worth it, fills the
-              form for you to check, and names the person who can refer you. Fewer applications. Better ones.
+          <div className="anim-enter anim-enter-delay-1 mt-7 flex flex-col items-start gap-7 sm:mt-9">
+            <p className="max-w-[620px] text-[17px] leading-[1.6] text-pretty text-body sm:text-[19px] sm:leading-[1.55]">
+              Every morning ApplyAlter finds fresh jobs in India that fit your resume. For the ones you pick, it rewrites
+              your resume from your real experience, fills the application form for you to check, and names the recruiter
+              to message. Fewer applications. Better ones.
             </p>
-            <div className="flex flex-wrap gap-3">
+            <div className="grid w-full gap-3 sm:flex sm:w-auto sm:flex-wrap">
               <Link
                 href="/signup"
-                className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--green)] px-6 py-4 text-[16px] font-semibold text-white transition hover:bg-[var(--gdark)] sm:text-[17px]"
+                className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--green)] px-6 py-[15px] text-[16px] font-semibold text-white transition hover:bg-[var(--green-hover)] sm:text-[17px]"
               >
                 Edit my first application
               </Link>
               <Link
-                href="/resume-score"
-                className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--surface)] px-6 py-4 text-[16px] font-semibold text-[var(--deep)] shadow-[inset_0_0_0_1.5px_var(--deep)] transition hover:bg-[var(--mint)] dark:text-[var(--foreground)] dark:shadow-[inset_0_0_0_1.5px_var(--border-strong)] sm:text-[17px]"
+                href="/ats-resume-checker"
+                className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--surface)] px-6 py-[15px] text-[16px] font-semibold text-[var(--deep)] shadow-[inset_0_0_0_1.5px_var(--deep)] transition hover:bg-[var(--mint)] dark:text-[var(--foreground)] dark:shadow-[inset_0_0_0_1.5px_var(--border-strong)] sm:text-[17px]"
               >
-                Score my resume, free
+                Check my resume, free
               </Link>
             </div>
           </div>
+          <nav
+            aria-label="Free job search tools"
+            className="anim-enter anim-enter-delay-1 mt-6 flex flex-wrap items-center gap-2 text-[14px] text-[var(--muted)]"
+          >
+            <span className="mr-1 w-full sm:w-auto">Free tools, no card:</span>
+            {FREE_TOOLS.map((t) => (
+              <Link
+                key={t.href}
+                href={t.href}
+                className="focus-ring rounded-full border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-[13.5px] font-semibold text-[var(--foreground)] transition hover:border-[var(--border-strong)]"
+              >
+                {t.label}
+              </Link>
+            ))}
+          </nav>
         </section>
 
         {/* 04 · Hero live editorial proof */}
@@ -280,7 +296,7 @@ export default async function WelcomePage() {
               </p>
             </div>
 
-            <div className="flex flex-col gap-[18px] border-t border-dashed border-[var(--border-strong)] pt-4 font-mono text-[12.5px] leading-[1.45] text-[var(--foreground)]/80 sm:gap-[22px] sm:border-t-0 sm:border-l sm:pt-0 sm:pl-[18px]">
+            <div className="hidden flex-col gap-[18px] border-t border-dashed border-[var(--border-strong)] pt-4 font-mono sm:flex text-[12.5px] leading-[1.45] text-body sm:gap-[22px] sm:border-t-0 sm:border-l sm:pt-0 sm:pl-[18px]">
               <p className="sm:mt-10">‸ the job asks for React + TS first. Moved up.</p>
               <p>‸ added the number already in your old resume.</p>
               <p>‸ only facts you gave. Nothing invented.</p>
@@ -292,7 +308,7 @@ export default async function WelcomePage() {
           <div className="anim-stagger flex flex-col gap-3.5">
             <div className="card-hover relative overflow-hidden rounded-[22px] bg-[var(--deep)] px-5 py-6 text-white sm:px-7 sm:py-[26px]">
               <div className="flex items-start justify-between gap-3 sm:block">
-                <p className="text-[13px] text-[var(--on-deep-muted)]">This morning, 7:00 AM</p>
+                <p className="text-[13px] text-[var(--on-deep-muted)]">This morning, {clock(runHour)}</p>
                 <div
                   aria-hidden="true"
                   className="shrink-0 -rotate-6 rounded-[6px] border-[2.5px] border-white px-2.5 py-1 text-[11px] font-extrabold tracking-[0.08em] sm:absolute sm:top-[22px] sm:right-[22px] sm:-rotate-7 sm:py-[5px] sm:text-[13px]"
@@ -332,7 +348,7 @@ export default async function WelcomePage() {
               </span>
             </div>
 
-            <div className="grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-3 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5 text-[var(--struck)] sm:flex sm:gap-[18px] sm:px-[22px] sm:py-[18px]">
+            <div className="hidden grid-cols-[44px_minmax(0,1fr)] items-center gap-x-3 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5 text-[var(--struck)] sm:flex sm:gap-[18px] sm:px-[22px] sm:py-[18px]">
               <span className="text-[28px] leading-none font-light tracking-[-0.04em] line-through decoration-[var(--foreground)] sm:w-[58px] sm:shrink-0 sm:text-[34px]">
                 —
               </span>
@@ -350,77 +366,92 @@ export default async function WelcomePage() {
           </div>
         </section>
 
-        {/* 05 · Why ApplyAlter (Before / After strikes) */}
-        <section className="bg-[var(--surface)] px-5 py-16 sm:px-8 sm:py-[88px]">
-          <div className="mx-auto grid max-w-[1240px] grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-14">
-            <div data-reveal="">
-              <h2 className="text-[28px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]">
-                A hundred applications get silence. Four good ones get calls.
-              </h2>
-              <p className="mt-5 max-w-[460px] text-[18px] leading-[1.6] text-pretty text-[var(--foreground)]/80">
-                So we edited the job hunt itself. Here is what changes.
-              </p>
-            </div>
-            <div className="flex flex-col">
-              {BEFORE_AFTER.map((row) => (
-                <div key={row.before} data-reveal="" className="border-b border-[var(--mint)] py-4">
-                  <p className="text-[15px] text-[var(--struck)] line-through decoration-[var(--foreground)] decoration-[1.5px]">
-                    {row.before}
-                  </p>
-                  <p className="mt-1 text-[18px] font-semibold tracking-[-0.01em] sm:text-[19px]">
-                    <span aria-hidden="true">‸ </span>
-                    {row.after}
-                  </p>
-                </div>
+        {/* 2 · The problem: the question people search for, the top reasons, each with its free check */}
+        <section id="no-calls" aria-labelledby="no-calls-title" className="scroll-mt-20 bg-[var(--surface)] px-5 py-16 sm:px-8 sm:py-[88px]">
+          <div className="mx-auto max-w-[1240px]">
+            <h2
+              id="no-calls-title"
+              data-reveal=""
+              className="max-w-[860px] text-[32px] leading-[1.08] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]"
+            >
+              Applied everywhere and no calls? It’s usually one of these.
+            </h2>
+            <div className="mt-10 grid grid-cols-1 gap-4 lg:grid-cols-3">
+              {NO_CALL_REASONS.map((x, i) => (
+                <Link
+                  key={x.href}
+                  href={x.href}
+                  data-reveal=""
+                  className="card-hover focus-ring flex flex-col rounded-[22px] border border-[var(--line)] bg-[var(--background)] p-6"
+                >
+                  <span className="text-[13px] font-semibold text-[var(--muted)] tabular-nums">{String(i + 1).padStart(2, "0")}</span>
+                  <h3 className="mt-2 text-[20px] leading-snug font-bold tracking-[-0.02em]">{x.t}</h3>
+                  <p className="mt-2 flex-1 text-[15px] leading-[1.55] text-body">{x.b}</p>
+                  <span className="mt-4 text-[14px] font-semibold underline underline-offset-2">{x.cta} →</span>
+                </Link>
               ))}
             </div>
-          </div>
-        </section>
-
-        {/* 05 · One morning with ApplyAlter */}
-        <section id="how" className="scroll-mt-20 px-5 py-16 sm:px-8 sm:py-[88px]">
-          <div className="mx-auto max-w-[1240px]">
-            <h2 data-reveal="" className="max-w-[760px] text-[28px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]">
-              One morning with ApplyAlter
-            </h2>
-            <p data-reveal="" className="mt-4 text-[18px] text-[var(--foreground)]/80">
-              Set up once, in about two minutes. Then every day looks like this.
+            <p data-reveal="" className="mt-8 text-[16px]">
+              <Link href="/why-no-interview-calls" className="font-semibold underline underline-offset-2">
+                All 8 reasons, and how to fix each →
+              </Link>
             </p>
-            <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4">
-              {MORNING_TIMELINE.map((step) => (
-                <div key={step.time} data-reveal="" className="border-t-[2.5px] border-[var(--foreground)] pt-[18px]">
-                  <p className="text-[34px] font-bold tracking-[-0.04em] whitespace-nowrap sm:text-[40px]">
-                    {step.time}
-                  </p>
-                  <p className="mt-2.5 text-[19px] font-bold">{step.title}</p>
-                  <p className="mt-1.5 text-[15px] leading-[1.55] text-[var(--foreground)]/80">{step.body}</p>
-                  <p className="aa-margin-note mt-3.5 text-[12.5px] text-[var(--foreground)]/80">
-                    ‸ {step.note}
-                  </p>
-                </div>
-              ))}
-            </div>
           </div>
         </section>
 
-        {/* 05 · What happens to one job you pick */}
-        <section id="features" className="scroll-mt-20 px-5 pb-20 sm:px-8 sm:pb-24">
+        {/* 3 · How it works: four steps. Each step is text + one visual, so a screen recording can replace the
+            visual later without changing the layout. Details live on /how-it-works and /features. */}
+        <section id="how" aria-labelledby="how-title" className="scroll-mt-20 px-5 py-16 sm:px-8 sm:py-[88px]">
           <div className="mx-auto max-w-[1240px]">
-            <h2 data-reveal="" className="max-w-[820px] text-[28px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]">
-              What happens to one job you pick
+            <h2
+              id="how-title"
+              data-reveal=""
+              className="max-w-[820px] text-[32px] leading-[1.08] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]"
+            >
+              How it works, in four steps
             </h2>
+            <p data-reveal="" className="mt-4 text-[18px] text-body">
+              Set up once, in about two minutes. You stay in charge of every application.
+            </p>
 
-            <div className="mt-10 grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {/* Card 1: Score */}
+            <div id="features" className="mt-10 grid scroll-mt-20 grid-cols-1 gap-4 lg:grid-cols-2">
+              {/* Step 1: the morning shortlist */}
               <div data-reveal="" className="card-hover grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-2 sm:p-8">
                 <div>
-                  <h3 className="text-[22px] font-bold tracking-[-0.02em]">It scores the job against you</h3>
-                  <p className="mt-2 text-[15px] leading-[1.55] text-[var(--foreground)]/80">
-                    With the reasons, not just a number. Jobs from the last two days come first.
+                  <p className="text-[13px] font-semibold text-[var(--muted)]">01</p>
+                  <h3 className="mt-1 text-[22px] font-bold tracking-[-0.02em]">Every morning, a shortlist</h3>
+                  <p className="mt-2 text-[15px] leading-[1.55] text-body">
+                    At {clock(runHour)} it reads job boards, Google Jobs and company career pages, cuts duplicates, scams
+                    and closed posts, and ranks the rest against your resume.
                   </p>
+                  <p className="mt-3 text-[13px] font-semibold text-[var(--muted)]">Free</p>
+                </div>
+                <div className="flex flex-col justify-center gap-3 text-[15px]">
+                  {[
+                    ["38", "jobs read"],
+                    ["11", "cut: duplicates, scams, closed"],
+                    ["4", "worth your time"],
+                  ].map(([n, t], idx) => (
+                    <p key={t} className={`flex items-baseline gap-3 ${idx < 2 ? "border-b border-[var(--mint)] pb-3" : ""}`}>
+                      <span className="w-10 text-[28px] leading-none font-light tracking-[-0.04em] tabular-nums">{n}</span>
+                      <span className={idx === 2 ? "font-semibold" : "text-body"}>{t}</span>
+                    </p>
+                  ))}
+                </div>
+              </div>
+
+              {/* Step 2: score */}
+              <div data-reveal="" className="card-hover grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-2 sm:p-8">
+                <div>
+                  <p className="text-[13px] font-semibold text-[var(--muted)]">02</p>
+                  <h3 className="mt-1 text-[22px] font-bold tracking-[-0.02em]">A match score, with the reasons</h3>
+                  <p className="mt-2 text-[15px] leading-[1.55] text-body">
+                    The skills you have, the ones you’re missing, and whether the level fits you. Not just a number.
+                  </p>
+                  <p className="mt-3 text-[13px] font-semibold text-[var(--muted)]">{sparks(r.score ?? 1)} per job</p>
                 </div>
                 <div>
-                  <p className="text-[52px] leading-none sm:text-[64px] font-light tracking-[-0.04em] tabular-nums">88</p>
+                  <p className="text-[52px] leading-none font-light tracking-[-0.04em] tabular-nums sm:text-[64px]">88</p>
                   <p className="mt-1 mb-3.5 text-[14px] text-[var(--muted)]">Fits your 4 years and the role’s level</p>
                   <div className="flex flex-wrap gap-1.5 text-[13px] font-semibold">
                     {["React", "Node.js", "REST APIs", "MongoDB"].map((sk) => (
@@ -435,64 +466,37 @@ export default async function WelcomePage() {
                 </div>
               </div>
 
-              {/* Card 2: Rewrite */}
+              {/* Step 3: tailor */}
               <div data-reveal="" className="card-hover grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-2 sm:p-8">
                 <div>
-                  <h3 className="text-[22px] font-bold tracking-[-0.02em]">It rewrites your resume for it</h3>
-                  <p className="mt-2 text-[15px] leading-[1.55] text-[var(--foreground)]/80">
-                    Only from facts already in your resume. You can edit every line, then download the PDF.
+                  <p className="text-[13px] font-semibold text-[var(--muted)]">03</p>
+                  <h3 className="mt-1 text-[22px] font-bold tracking-[-0.02em]">Your resume, rewritten for the job</h3>
+                  <p className="mt-2 text-[15px] leading-[1.55] text-body">
+                    Only from facts already in your resume. Edit any line, download the PDF, and the Chrome extension fills
+                    the form for you to check.
                   </p>
+                  <p className="mt-3 text-[13px] font-semibold text-[var(--muted)]">{sparks(r.resume ?? 3)} per resume</p>
                 </div>
                 <div className="text-[14px] leading-[1.5]">
                   <p className="aa-strike">Worked on checkout page</p>
                   <p className="mt-1 rounded-[4px] bg-[var(--mint)] px-2 py-1 font-semibold text-[var(--foreground)]">
                     Built React + TypeScript checkout used by 40k users a month
                   </p>
-                  <p className="mt-3 font-mono text-[12.5px] text-[var(--foreground)]/80">
-                    ‸ the number was in your old resume
-                  </p>
+                  <p className="mt-3 font-mono text-[12.5px] text-body">‸ the number was in your old resume</p>
                 </div>
               </div>
 
-              {/* Card 3: Referrals */}
-              <div data-reveal="" className="card-hover grid grid-cols-1 gap-6 rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:grid-cols-2 sm:p-8">
-                <div>
-                  <h3 className="text-[22px] font-bold tracking-[-0.02em]">It names who can refer you</h3>
-                  <p className="mt-2 text-[15px] leading-[1.55] text-[var(--foreground)]/80">
-                    The recruiter, the likely hiring manager, alumni of your college. A note ready to copy. You send it.
-                  </p>
-                </div>
-                <div className="flex flex-col gap-2.5 text-[14px]">
-                  {[
-                    { role: "Talent partner", note: "Recruiter at the company" },
-                    { role: "Engineering manager", note: "Likely hiring manager" },
-                    { role: "Your college alumni", note: "Can refer you" },
-                  ].map((person, idx) => (
-                    <div
-                      key={person.role}
-                      className={`flex items-start justify-between gap-2 ${
-                        idx < 2 ? "border-b border-[var(--mint)] pb-2.5" : ""
-                      }`}
-                    >
-                      <span>
-                        <b className="font-semibold">{person.role}</b>
-                        <br />
-                        <span className="text-[var(--muted)]">{person.note}</span>
-                      </span>
-                      <Link href="/signup" className="shrink-0 font-semibold underline underline-offset-2">
-                        Copy note
-                      </Link>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Card 4: Dark card — Follow up */}
+              {/* Step 4: reach out and follow up */}
               <div data-reveal="" className="card-hover grid grid-cols-1 gap-6 rounded-[22px] bg-[var(--deep)] p-6 text-white sm:grid-cols-2 sm:p-8">
                 <div>
-                  <h3 className="text-[22px] font-bold tracking-[-0.02em]">It makes sure you follow up</h3>
+                  <p className="text-[13px] font-semibold text-[var(--on-deep-muted)]">04</p>
+                  <h3 className="mt-1 text-[22px] font-bold tracking-[-0.02em]">The right person, then a follow-up</h3>
                   <p className="mt-2 text-[15px] leading-[1.55] text-[var(--on-deep-muted)]">
-                    A week of silence? A follow-up drafted for you. Twice at most, then it lets go.
+                    The recruiter, the likely hiring manager and alumni of your college, with a note ready. A verified email
+                    goes from your own Gmail. No reply in a week? A follow-up is drafted.
+                  </p>
+                  <p className="mt-3 text-[13px] font-semibold text-[var(--on-deep-muted)]">
+                    {sparks(r.people ?? 3)} per people search · follow-ups free
                   </p>
                 </div>
                 <div className="flex flex-col gap-3.5 text-[14px]">
@@ -501,11 +505,10 @@ export default async function WelcomePage() {
                     <span className="text-[var(--on-deep-muted)] line-through">Applied</span>
                   </p>
                   <p>
-                    <b className="inline-block w-16 font-bold">Day 7</b>Follow-up drafted
+                    <b className="inline-block w-16 font-bold">Day 1</b>Note to the recruiter
                   </p>
                   <p>
-                    <b className="inline-block w-16 font-bold">Day 14</b>
-                    <span className="text-[var(--on-deep-muted)]">Last nudge</span>
+                    <b className="inline-block w-16 font-bold">Day 7</b>Follow-up drafted
                   </p>
                   <p className="mt-1 inline-block self-start -rotate-6 rounded-[6px] border-2 border-white px-2 py-[3px] text-[12px] font-extrabold tracking-[0.08em]">
                     INTERVIEW
@@ -514,53 +517,25 @@ export default async function WelcomePage() {
               </div>
             </div>
 
-            {/* 4 small features */}
-            <div className="mt-10 grid grid-cols-1 gap-7 border-t border-[var(--border-strong)] pt-7 sm:grid-cols-2 lg:grid-cols-4">
-              {smallFeatures.map((s) => (
-                <div key={s.t} data-reveal="">
-                  <p className="text-[17px] font-bold">
-                    <span aria-hidden="true">‸ </span>
-                    {s.t}
-                  </p>
-                  <p className="mt-1.5 text-[15px] leading-[1.55] text-[var(--foreground)]/80">{s.b}</p>
-                </div>
+            <nav
+              aria-label="More in ApplyAlter"
+              data-reveal=""
+              className="mt-8 flex flex-wrap items-center gap-2 border-t border-[var(--border-strong)] pt-6 text-[14px]"
+            >
+              <span className="mr-1 w-full text-[var(--muted)] sm:w-auto">Also included:</span>
+              {MORE_LINKS(interviewPrepEnabled).map((l) => (
+                <Link
+                  key={l.href + l.label}
+                  href={l.href}
+                  className="focus-ring rounded-full border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-[13.5px] font-semibold transition hover:border-[var(--border-strong)]"
+                >
+                  {l.label}
+                </Link>
               ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 05 · Reach recruiters, and let them find you */}
-        <section id="get-found" className="scroll-mt-20 px-5 pb-20 sm:px-8 sm:pb-24">
-          <div className="mx-auto max-w-[1240px]">
-            <h2 data-reveal="" className="max-w-[820px] text-[28px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]">
-              Reach recruiters. And let them find you.
-            </h2>
-            <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-2">
-              <Link
-                href="/recruiter-outreach"
-                data-reveal=""
-                className="card-hover focus-ring block rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-6 sm:p-8"
-              >
-                <h3 className="text-[22px] font-bold tracking-[-0.02em]">Emails that reach a real inbox</h3>
-                <p className="mt-2 text-[15px] leading-[1.55] text-[var(--foreground)]/80">
-                  The recruiter&apos;s work email, only when it&apos;s verified. A short note from your resume, sent from your
-                  Gmail. Follow-ups in the same thread.
-                </p>
-                <p className="mt-4 text-[14px] font-semibold underline underline-offset-2">Recruiter outreach →</p>
+              <Link href="/how-it-works" className="focus-ring mt-2 w-full rounded font-semibold underline underline-offset-4 sm:mt-0 sm:ml-auto sm:w-auto sm:no-underline">
+                Step-by-step guide →
               </Link>
-              <Link
-                href="/profile-optimizer"
-                data-reveal=""
-                className="card-hover focus-ring block rounded-[22px] bg-[var(--mint)] p-6 sm:p-8"
-              >
-                <h3 className="text-[22px] font-bold tracking-[-0.02em]">A profile recruiters can find</h3>
-                <p className="mt-2 text-[15px] leading-[1.55] text-[var(--foreground)]/80">
-                  A free score for your Naukri or LinkedIn profile against live jobs for your role, fixes from your resume,
-                  and a reminder before it goes stale.
-                </p>
-                <p className="mt-4 text-[14px] font-semibold underline underline-offset-2">Profile optimizer →</p>
-              </Link>
-            </div>
+            </nav>
           </div>
         </section>
 
@@ -568,31 +543,31 @@ export default async function WelcomePage() {
         <section id="extension" className="scroll-mt-20 bg-[var(--mint)] px-5 py-20 sm:px-8 sm:py-24">
           <div className="mx-auto grid max-w-[1240px] grid-cols-1 items-center gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-14">
             <div data-reveal="">
-              <h2 className="text-[28px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]">
+              <h2 className="text-[32px] leading-[1.08] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]">
                 Found a job on Naukri? Edit the application right there.
               </h2>
-              <p className="mt-5 text-[17px] leading-[1.6] text-pretty text-[var(--foreground)]/85 sm:text-[18px]">
+              <p className="mt-5 text-[17px] leading-[1.6] text-pretty text-body sm:text-[18px]">
                 Click the ApplyAlter icon on LinkedIn, Naukri, Indeed or any career page. A side panel opens next to the
                 job: score it, tailor your resume, fill the form, find the recruiter. It never logs in, submits or
                 sends anything for you.
               </p>
-              <div className="mt-8 flex flex-wrap items-center gap-3">
+              <div className="mt-8 grid w-full gap-1 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-3">
                 <a
                   href={CHROME_STORE_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--green)] px-6 py-4 text-[16px] font-semibold text-white transition hover:bg-[var(--gdark)] sm:text-[17px]"
+                  className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--green)] px-6 py-4 text-[16px] font-semibold text-white transition hover:bg-[var(--green-hover)] sm:text-[17px]"
                 >
                   Add to Chrome, free
                 </a>
                 <Link
                   href="/chrome-extension"
-                  className="focus-ring inline-flex items-center justify-center rounded-[10px] px-2 py-4 text-[16px] font-semibold underline underline-offset-4"
+                  className="focus-ring inline-flex items-center justify-center rounded-[10px] px-2 py-3.5 text-[16px] font-semibold underline underline-offset-4 sm:py-4"
                 >
                   What it can access
                 </Link>
               </div>
-              <p className="mt-3.5 text-[14px] text-[var(--foreground)]/80">Works on Chrome, Edge and Brave.</p>
+              <p className="mt-3.5 text-[14px] text-body">Works on Chrome, Edge and Brave.</p>
             </div>
 
             <div data-reveal="" className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_230px]">
@@ -629,21 +604,52 @@ export default async function WelcomePage() {
                 </p>
                 <p className="mt-2.5 text-[12.5px] text-[var(--on-deep-muted)]">You check it and press Submit.</p>
               </div>
-              <p className="text-[13px] text-[var(--foreground)]/80 sm:col-span-2">Example company, for illustration.</p>
+              <p className="text-[13px] text-body sm:col-span-2">Example company, for illustration.</p>
             </div>
           </div>
         </section>
 
         {/* 06 · Pricing table */}
+        {/* What users say: only real reviews they allowed us to show, approved by an admin, in their own words.
+            Hidden until there is one. No star-rating schema: Google ignores a site's reviews of itself. */}
+        {reviews.length > 0 && (
+          <section id="reviews" aria-labelledby="reviews-title" className="mx-auto max-w-[1240px] scroll-mt-20 px-5 pb-20 sm:px-8 sm:pb-24">
+            <div data-reveal="" className="border-t border-[var(--border-strong)] pt-16">
+              <h2 id="reviews-title" className="text-[32px] leading-[1.05] font-bold tracking-[-0.035em] sm:text-[40px]">
+                What job seekers say
+              </h2>
+              <p className="mt-3 max-w-xl text-[15px] text-[var(--muted)]">
+                From people using ApplyAlter, shown with their permission and in their own words.
+              </p>
+            </div>
+            <ul data-reveal="" className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {reviews.map((r, i) => (
+                <li key={i} className="flex flex-col rounded-[var(--radius-card)] border border-[var(--line)] bg-[var(--surface)] p-6">
+                  <p className="text-[15px] font-semibold text-[var(--warning)]" aria-label={`${r.rating} out of 5`}>
+                    {"★".repeat(r.rating)}
+                    <span className="text-[var(--border-strong)]">{"★".repeat(5 - r.rating)}</span>
+                  </p>
+                  <blockquote className="mt-3 flex-1 text-[15px] leading-relaxed">“{r.text}”</blockquote>
+                  <p className="mt-4 text-sm font-semibold">
+                    {r.name}
+                    {r.role && <span className="font-normal text-[var(--muted)]"> · {r.role}</span>}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section id="pricing" className="scroll-mt-20 px-5 py-20 sm:px-8 sm:py-24">
           <div className="mx-auto max-w-[1240px]">
             <div data-reveal="" className="flex flex-wrap items-end justify-between gap-6">
-              <h2 className="max-w-[640px] text-[28px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]">
+              <h2 className="max-w-[640px] text-[32px] leading-[1.08] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.04]">
                 Pay for the applications you send. Nothing else.
               </h2>
-              <p className="max-w-[420px] text-[16px] leading-[1.55] text-[var(--foreground)]/80">
-                Searching, tracking and follow-up reminders are always free. AI work costs sparks. One UPI payment,
-                nothing renews.
+              <p className="max-w-[420px] text-[16px] leading-[1.55] text-body">
+                Daily job matches, tracking and follow-up reminders are always free. Writing and scoring work costs Sparks.
+                One payment by UPI, card or netbanking, nothing renews.
+                {daily > 0 && <> Plus {sparks(daily)} free to collect every weekday.</>}
               </p>
             </div>
 
@@ -658,14 +664,14 @@ export default async function WelcomePage() {
                     </div>
                     <span className="text-[26px] leading-none font-bold tracking-[-0.03em] whitespace-nowrap tabular-nums">{p.price}</span>
                   </div>
-                  <p className="mt-2.5 text-[14px] text-[var(--foreground)]/80 tabular-nums">
+                  <p className="mt-2.5 text-[14px] text-body tabular-nums">
                     {p.coins} sparks · about {p.apps} full applications
                   </p>
                   <Link
                     href="/signup"
                     className={`focus-ring mt-3.5 flex min-h-[46px] items-center justify-center rounded-[12px] text-[15px] font-semibold transition ${
                       p.primary
-                        ? "bg-[var(--green)] text-white hover:bg-[var(--gdark)]"
+                        ? "bg-[var(--green)] text-white hover:bg-[var(--green-hover)]"
                         : "bg-[var(--surface)] text-[var(--foreground)] shadow-[inset_0_0_0_1.5px_var(--foreground)] hover:bg-[var(--mint)]"
                     }`}
                   >
@@ -714,7 +720,7 @@ export default async function WelcomePage() {
                           href="/signup"
                           className={`focus-ring inline-flex items-center justify-center rounded-[10px] px-4 py-[11px] text-[15px] font-semibold whitespace-nowrap transition ${
                             p.primary
-                              ? "bg-[var(--green)] text-white hover:bg-[var(--gdark)]"
+                              ? "bg-[var(--green)] text-white hover:bg-[var(--green-hover)]"
                               : "bg-[var(--surface)] text-[var(--foreground)] shadow-[inset_0_0_0_1.5px_var(--foreground)] hover:bg-[var(--mint)]"
                           }`}
                         >
@@ -727,31 +733,12 @@ export default async function WelcomePage() {
               </table>
             </div>
 
-            <p className="mt-3.5 text-[14px] text-[var(--foreground)]/80">
+            <p className="mt-3.5 text-[14px] text-body">
               A full application is {sparks(perApp)}: match score {r.score ?? 1}, tailored resume {r.resume ?? 3}, cover
               letter {r.cover_letter ?? 2}, recruiter email {r.email ?? 1}. Spark packs are one-time payments and are not refundable.
             </p>
           </div>
         </section>
-
-        {/* Blog: latest 3 articles if published */}
-        {latestPosts.length > 0 && (
-          <section id="blog" className="mx-auto max-w-[1240px] scroll-mt-20 px-5 pb-20 sm:px-8 sm:pb-24">
-            <div data-reveal="" className="flex flex-wrap items-end justify-between gap-4 border-t border-[var(--border-strong)] pt-16">
-              <h2 className="text-[32px] leading-[1.05] font-bold tracking-[-0.035em] sm:text-[40px]">
-                Guides for your job search
-              </h2>
-              <Link href="/blog" className="focus-ring rounded text-[15px] font-semibold underline underline-offset-4">
-                See all articles →
-              </Link>
-            </div>
-            <div data-reveal="" className="mt-10 grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
-              {latestPosts.map((p) => (
-                <BlogCard key={p.id} post={p} />
-              ))}
-            </div>
-          </section>
-        )}
 
         {/* FAQ structured data */}
         <script
@@ -760,11 +747,13 @@ export default async function WelcomePage() {
             __html: JSON.stringify({
               "@context": "https://schema.org",
               "@type": "FAQPage",
-              mainEntity: FAQ.filter((f) => typeof f.a === "string").map((f) => ({
-                "@type": "Question",
-                name: f.q,
-                acceptedAnswer: { "@type": "Answer", text: f.a },
-              })),
+              mainEntity: faq
+                .filter((f) => typeof f.a === "string" || f.text)
+                .map((f) => ({
+                  "@type": "Question",
+                  name: f.q,
+                  acceptedAnswer: { "@type": "Answer", text: typeof f.a === "string" ? f.a : f.text },
+                })),
             }).replace(/</g, "\\u003c"),
           }}
         />
@@ -773,23 +762,36 @@ export default async function WelcomePage() {
         <section id="faq" className="scroll-mt-20 px-5 pb-20 sm:px-8 sm:pb-24">
           <div className="mx-auto flex max-w-[1240px] flex-wrap gap-10 border-t border-[var(--border-strong)] pt-16 lg:gap-14">
             <div data-reveal="" className="min-w-[240px] flex-[1_1_300px]">
-              <h2 className="text-[34px] leading-[1.05] font-bold tracking-[-0.035em] sm:text-[40px]">
+              <h2 className="text-[32px] leading-[1.08] font-bold tracking-[-0.035em] sm:text-[40px]">
                 Before you sign up
               </h2>
-              <p className="mt-3.5 text-[16px] text-[var(--foreground)]/80">
-                Something else?{" "}
+              <p className="mt-3.5 text-[16px] text-body">
+                More answers in the{" "}
+                <Link href="/how-it-works" className="font-semibold underline underline-offset-4">
+                  step-by-step guide
+                </Link>
+                . Something else?{" "}
                 <Link href="/contact" className="font-semibold underline underline-offset-4">
                   Write to us
                 </Link>
                 .
               </p>
             </div>
-            <div className="grid min-w-0 flex-[3_1_600px] grid-cols-1 gap-x-10 gap-y-8 sm:grid-cols-2">
-              {FAQ.map((item) => (
-                <div key={item.q} data-reveal="">
-                  <h3 className="text-[18px] font-bold">{item.q}</h3>
-                  <p className="mt-2 text-[15px] leading-[1.6] text-[var(--foreground)]/80">{item.a}</p>
-                </div>
+            {/* one question per row, answer folded: the page stays short on phones; answers stay in the HTML */}
+            <div className="min-w-0 flex-[3_1_600px] divide-y divide-[var(--line)] border-y border-[var(--line)]">
+              {faq.map((item, i) => (
+                <details key={item.q} data-reveal="" open={i === 0} className="group">
+                  <summary className="focus-ring flex cursor-pointer list-none items-center justify-between gap-4 py-5 [&::-webkit-details-marker]:hidden">
+                    <h3 className="text-[17px] font-bold sm:text-[18px]">{item.q}</h3>
+                    <span
+                      aria-hidden="true"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--line)] text-[18px] leading-none transition group-open:rotate-45"
+                    >
+                      +
+                    </span>
+                  </summary>
+                  <p className="-mt-1 pb-5 pr-10 text-[15px] leading-[1.65] text-body">{item.a}</p>
+                </details>
               ))}
             </div>
           </div>
@@ -798,13 +800,13 @@ export default async function WelcomePage() {
         {/* 06 · Final CTA + Dark Green Footer */}
         <section className="bg-[var(--deep)] px-5 pt-20 text-white sm:px-8 sm:pt-24">
           <div data-reveal="" className="mx-auto max-w-[1240px]">
-            <h2 className="max-w-[980px] text-[clamp(28px,7.5vw,44px)] leading-[1.05] font-bold tracking-[-0.045em] text-balance sm:text-[clamp(44px,6vw,84px)] sm:leading-[1.02]">
-              Tomorrow at 7 AM, your first{"\u00A0"}shortlist.
+            <h2 className="max-w-[980px] text-[clamp(32px,8.6vw,44px)] leading-[1.05] font-bold tracking-[-0.045em] text-balance sm:text-[clamp(44px,6vw,84px)] sm:leading-[1.02]">
+              Tomorrow morning, your first{"\u00A0"}shortlist.
             </h2>
-            <div className="mt-9 flex flex-wrap items-center gap-3 pb-6">
+            <div className="mt-9 grid gap-3 pb-6 sm:flex sm:flex-wrap sm:items-center">
               <Link
                 href="/signup"
-                className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--green)] px-6 py-4 text-[16px] font-semibold text-white transition hover:bg-[var(--gdark)] sm:text-[17px]"
+                className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--green)] px-6 py-4 text-[16px] font-semibold text-white transition hover:bg-[var(--green-hover)] sm:text-[17px]"
               >
                 Upload my resume
               </Link>

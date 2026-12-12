@@ -24,7 +24,8 @@
     "setup:api:deps": "node scripts/setup-api.mjs",
     "agent": "node scripts/py.mjs main.py",
     "backup": "node scripts/py.mjs -m agent.backup",
-    "build:extension": "node scripts/build-extension.mjs"
+    "build:extension": "node scripts/build-extension.mjs",
+    "build:extension:local": "node scripts/build-extension.mjs --local"
   },
   "devDependencies": {
     "concurrently": "9.1.2"

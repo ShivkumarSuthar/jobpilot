@@ -85,24 +85,31 @@ def _activate(conn, order_id: str, payment_id: str) -> dict | None:
     row = conn.execute("SELECT * FROM payments WHERE order_id = ?", (order_id,)).fetchone()
     if not row:
         return None
-    if row["status"] != "paid":
+    # Only a new order can become paid. A refunded order must never be re-activated by replaying the
+    # client's verify call or a late webhook.
+    if row["status"] == "created":
         cur = conn.execute(
-            "UPDATE payments SET status = 'paid', payment_id = ?, paid_at = ? WHERE order_id = ? AND status != 'paid'",
+            "UPDATE payments SET status = 'paid', payment_id = ?, paid_at = ? WHERE order_id = ? AND status = 'created'",
             (payment_id, datetime.now().isoformat(timespec="seconds"), order_id))
-        conn.commit()
         if cur.rowcount:  # this call won the race: activate exactly once
-            _grant(conn, row)
+            try:
+                _grant(conn, row)  # commits the status change and the Sparks together
+            except Exception:
+                conn.rollback()    # status stays 'created', so the webhook or a retry can activate it
+                raise
+        conn.commit()
     return dict(conn.execute("SELECT * FROM payments WHERE order_id = ?", (order_id,)).fetchone())
 
 
 def _grant(conn, row) -> None:
     """Add the paid order's coins (orders from the old plans give nothing: none were sold)."""
-    db.update_user(conn, row["user_id"], plan_chosen=1)
     pack = coins.config(conn)["packs"].get(row["item"] or "")
     n = row["coins"] or (pack.coins if pack else 0)
+    # grant() commits: the order's 'paid' status and its Sparks land in the same commit.
     if n:
         coins.grant(conn, row["user_id"], n, "purchase", days=coins.config(conn)["purchase_days"],
                     order_id=row["order_id"], note=f"{coins.unit(n)} (₹{round(row['amount_paise'] / 100)})")
+    db.update_user(conn, row["user_id"], plan_chosen=1)
 
 
 def verify_payment(conn, uid: int, platform_keys: dict, order_id: str, payment_id: str, signature: str) -> dict:

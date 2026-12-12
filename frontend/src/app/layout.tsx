@@ -42,7 +42,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const g = boot?.global;
   const brand = g?.brand_name || SITE.name;
   const base = g?.resolved_base_url || SITE_URL;
-  const title = g?.default_title || `${brand}: AI job search, tailored resumes and recruiter outreach`;
+  const title = g?.default_title || `${brand}: get more interview calls from job applications`;
   const description = g?.default_description || SITE.description;
   const ogImg = g?.default_og_image || "/opengraph-image";
   const ogAlt = g?.default_og_image_alt || `${brand} job search`;

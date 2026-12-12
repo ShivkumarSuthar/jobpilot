@@ -682,7 +682,8 @@ def _robots(url: str) -> RobotFileParser:
     p = urlparse(url)
     rp = RobotFileParser()
     try:
-        r = requests.get(f"{p.scheme}://{p.netloc}/robots.txt", headers=HEADERS, timeout=TIMEOUT)
+        # No redirects: a redirect could point at a private address that the careers URL check never saw.
+        r = requests.get(f"{p.scheme}://{p.netloc}/robots.txt", headers=HEADERS, timeout=TIMEOUT, allow_redirects=False)
         rp.parse(r.text.splitlines() if r.status_code == 200 else [])
     except requests.RequestException:
         rp.parse([])
@@ -756,15 +757,42 @@ def _posting_job(p: dict, page_url: str) -> Job | None:
     )
 
 
+CAREERS_MAX_REDIRECTS = 4
+
+
+def _check_public(url: str) -> None:
+    """Refuse links to private, loopback or metadata addresses (users type careers URLs). Same rule as
+    jobpage.get, which every pasted job link already goes through."""
+    from .jobpage import JobPageError, _check_url
+
+    try:
+        _check_url(url)
+    except JobPageError as e:
+        raise ValueError(f"Can't read this careers page: {e}") from e
+
+
+def _careers_get(url: str) -> requests.Response:
+    """GET a careers page, checking the address on every redirect hop."""
+    for _ in range(CAREERS_MAX_REDIRECTS + 1):
+        _check_public(url)
+        r = _get(url, allow_redirects=False)
+        loc = getattr(r, "headers", {}).get("Location") if getattr(r, "status_code", 200) in (301, 302, 303, 307, 308) else None
+        if not loc:
+            return r
+        url = urljoin(url, loc)
+    raise ValueError("Too many redirects on this careers page")
+
+
 def fetch_careers_page(url: str) -> list[Job]:
     """Jobs from a company's own careers page, read from the schema.org JobPosting data careers sites publish for
     Google's job search. Reads the page, and when it only lists jobs, up to CAREERS_MAX_PAGES of its job pages on
     the same site. Honours robots.txt and waits between requests."""
+    _check_public(url)
     rp = _robots(url)
     agent = HEADERS["User-Agent"]
     if not rp.can_fetch(agent, url):
         raise ValueError("robots.txt doesn't allow reading this careers page")
-    page = _get(url).text
+    page = _careers_get(url).text
     jobs = {j.key: j for j in (_posting_job(p, url) for b in _ld_blocks(page) for p in _postings(b)) if j}
     if not jobs:
         host = urlparse(url).netloc
@@ -779,8 +807,8 @@ def fetch_careers_page(url: str) -> list[Job]:
                 continue
             time.sleep(CAREERS_DELAY)
             try:
-                sub = _get(link).text
-            except requests.RequestException:
+                sub = _careers_get(link).text
+            except (requests.RequestException, ValueError):
                 continue
             for b in _ld_blocks(sub):
                 for p in _postings(b):

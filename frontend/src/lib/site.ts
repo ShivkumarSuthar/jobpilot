@@ -1,12 +1,16 @@
 /* Brand and site facts in one place: metadata, sitemap, structured data, emails and legal pages read these. */
 export const SITE = {
   name: "ApplyAlter",
-  tagline: "AI job search that tailors your resume and finds the recruiter",
+  tagline: "Get more interview calls from fewer, better job applications",
   description:
-    "ApplyAlter finds jobs from many sources, shows how well each one fits your resume, tailors your resume and cover letter to it, and finds the recruiters and alumni to contact. You apply yourself; nothing is sent on your behalf.",
+    "ApplyAlter helps job seekers in India get interview calls: fresh jobs matched to your resume every morning, an honest tailored resume for each one, application forms filled in Chrome, and the recruiter to contact. You press Submit; nothing is sent on your behalf.",
   keywords: [
+    "no interview calls after applying",
     "job search India",
-    "AI job matching",
+    "ATS resume checker",
+    "resume keyword checker",
+    "LinkedIn profile checker",
+    "job matching",
     "resume tailoring",
     "tailored resume",
     "cover letter generator",

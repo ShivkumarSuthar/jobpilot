@@ -160,6 +160,44 @@ def verify_totp(secret: str | None, code: str | None, *, window: int = 1, step: 
         return False
 
 
+def match_totp_step(secret: str | None, code: str | None, *, window: int = 1, step: int = 30,
+                    for_time: int | None = None) -> int | None:
+    """The 30 s step a valid code belongs to, or None. Callers store it so the same code can't be used twice."""
+    if not secret or not code:
+        return None
+    clean_code = code.strip().replace(" ", "").replace("-", "")
+    if not clean_code.isdigit() or len(clean_code) != 6:
+        return None
+    counter = int(time.time() if for_time is None else for_time) // step
+    try:
+        for offset in range(-window, window + 1):
+            if hmac.compare_digest(_totp_hotp(secret, counter + offset), clean_code):
+                return counter + offset
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"  # no 0/o, 1/l/i: easy to copy by hand
+
+
+def new_recovery_codes(n: int = 10) -> list[str]:
+    """One-time backup codes like 'k7mq-x2pf', shown once to the user; only their hashes are stored."""
+    out = []
+    for _ in range(n):
+        raw = "".join(secrets.choice(RECOVERY_ALPHABET) for _ in range(8))
+        out.append(f"{raw[:4]}-{raw[4:]}")
+    return out
+
+
+def normalize_recovery_code(code: str | None) -> str:
+    return "".join(ch for ch in (code or "").lower() if ch.isalnum())
+
+
+def hash_recovery_code(code: str | None) -> str:
+    return hashlib.sha256(("recovery:" + normalize_recovery_code(code)).encode()).hexdigest()
+
+
 def totp_uri(secret: str, email: str, issuer: str = "ApplyAlter") -> str:
     label = quote(f"{issuer}:{email}", safe=":")
     return f"otpauth://totp/{label}?secret={secret}&issuer={quote(issuer)}&algorithm=SHA1&digits=6&period=30"

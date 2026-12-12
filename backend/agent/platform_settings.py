@@ -33,6 +33,8 @@ DEFAULTS: dict = {
     "show_min_score": 60,             # jobs scoring below this are hidden from matches and digests
     "max_description_chars": 5000,    # job text sent to the AI is cut to this length
     "require_email_verification": True,  # unverified users can't use platform AI (needs Resend)
+    # Admins must turn on authenticator-app 2FA before the admin panel opens (live site only: https / production)
+    "admin_mfa_required": True,
     "auto_run_enabled": True,         # daily automatic job search for every active user
     "auto_run_hour": 6,               # India time (IST), 0-23
     "auto_run_parallel": 2,           # users searched at the same time in the daily pass (more = more RAM)
@@ -98,7 +100,8 @@ def apply_ai_settings(cfg: dict, plat: dict) -> dict:
 
 BRAND_PALETTES = ("", "riso", "slate", "forest")  # same names as frontend/src/lib/palette.ts
 
-BOOLS = ("signup_open", "require_email_verification", "auto_run_enabled", "billing_enabled", "interview_prep_enabled")
+BOOLS = ("signup_open", "require_email_verification", "auto_run_enabled", "billing_enabled", "interview_prep_enabled",
+         "admin_mfa_required")
 
 # setting name -> environment variable used as a fallback
 # (Prefixed on purpose: a developer's own ANTHROPIC_API_KEY must never silently bill every user.)

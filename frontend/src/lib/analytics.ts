@@ -51,6 +51,11 @@ export type AnalyticsEventName =
   | "ai_referral"
   | "activation_resume_score"
   | "activation_resume_check"
+  | "email_verified"
+  | "resume_uploaded"
+  | "job_scored"
+  | "resume_tailored"
+  | "application_status"
   | "enquiry_submit"
   | "contact_click"
   | "whatsapp_click"
@@ -169,6 +174,50 @@ export async function sendAiTouch(send: (t: AiTouch) => Promise<unknown>, now = 
   } catch {
     /* not logged in yet, or offline: try again later */
   }
+}
+
+const ONCE_KEY = "applyalter:events_once";
+const FIRST_KEY = "applyalter:events_first";
+
+function readSet(key: string): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A product step for the activation funnel (sign-up → verified → resume → first score → tailored → applied).
+ *  Adds `first_time: true` the first time this browser does the step, so GA4 can count activation without a
+ *  user id. With `onceKey`, the same thing (e.g. job 12 marked "applied") is counted only once. */
+export function trackStep(eventName: AnalyticsEventName, params: Record<string, unknown> = {}, onceKey?: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (onceKey) {
+      const seen = readSet(ONCE_KEY);
+      if (seen.includes(onceKey)) return;
+      localStorage.setItem(ONCE_KEY, JSON.stringify([...seen, onceKey].slice(-300)));
+    }
+    const firsts = readSet(FIRST_KEY);
+    const first = !firsts.includes(eventName);
+    if (first) localStorage.setItem(FIRST_KEY, JSON.stringify([...firsts, eventName]));
+    trackEvent(eventName, { ...params, first_time: first });
+  } catch {
+    trackEvent(eventName, params); // storage blocked: still count the step
+  }
+}
+
+/** Run an API call and record the step only when it succeeded. */
+export function tracked<T>(call: Promise<T>, step: (result: T) => void): Promise<T> {
+  return call.then((result) => {
+    try {
+      step(result);
+    } catch {
+      /* analytics must never break the app */
+    }
+    return result;
+  });
 }
 
 /**

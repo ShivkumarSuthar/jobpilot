@@ -184,7 +184,7 @@ export function JobDrawer({
                 Job {position} of {total}
               </span>
             )}
-            <span className="ml-1 hidden text-xs text-muted/80 [@media(hover:hover)_and_(pointer:fine)]:sm:inline">
+            <span className="ml-1 hidden text-xs text-muted [@media(hover:hover)_and_(pointer:fine)]:sm:inline">
               · Use ← / → keys
             </span>
           </div>
@@ -254,7 +254,7 @@ export function JobDrawer({
                   intervalMs={1800}
                 />
                 {job.reason ? (
-                  <p className="mt-2 text-sm leading-relaxed text-foreground/90">{job.reason}</p>
+                  <p className="mt-2 text-sm leading-relaxed text-body">{job.reason}</p>
                 ) : (
                   <p className="mt-2 text-sm text-muted">
                     Not scored by AI yet. Checking uses 1 of today&apos;s AI scores; the score stays saved.

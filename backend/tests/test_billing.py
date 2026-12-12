@@ -225,6 +225,21 @@ def test_full_refund_takes_back_the_unused_coins_once(env):
     assert kinds.count("revoked") == 1
 
 
+def test_refunded_order_is_never_paid_again(env):
+    """Replaying the verify call or a late webhook after a refund must not give the Sparks back."""
+    admin, user, _ = env
+    order = _paid_order(admin, user)
+    _hook("refund.processed", order, amount=19900, amount_refunded=19900, status="refunded")
+    assert bought(user) == 0
+    _hook("order.paid", order)
+    _hook("payment.captured", order)
+    user.post("/api/billing/verify", json={"razorpay_order_id": order, "razorpay_payment_id": "pay_1",
+                                           "razorpay_signature": sig(order, "pay_1")})
+    assert bought(user) == 0
+    row = db.connect().execute("SELECT status FROM payments WHERE order_id = ?", (order,)).fetchone()
+    assert row["status"] == "refunded"
+
+
 def test_refund_only_removes_that_order(env):
     admin, user, _ = env
     first = _paid_order(admin, user)

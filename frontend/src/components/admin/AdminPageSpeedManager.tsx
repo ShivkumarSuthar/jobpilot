@@ -1,5 +1,6 @@
 "use client";
 
+import { Url } from "@/components/Url";
 import {
   AlertTriangle,
   Gauge,
@@ -17,7 +18,7 @@ import type { CmsPage, PageSpeedAnalysisResult, PageSpeedStrategyReport } from "
 import { Select } from "@/components/Select";
 
 const INPUT =
-  "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
+  "focus-ring h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm transition placeholder:text-muted focus:border-accent";
 
 interface AdminPageSpeedManagerProps {
   defaultUrl: string;
@@ -159,7 +160,7 @@ export function AdminPageSpeedManager({ defaultUrl, pages }: AdminPageSpeedManag
             </div>
 
             <span className="text-xs text-muted">
-              Analyzed: <code className="font-mono text-foreground">{currentReport.final_url || result?.url}</code>
+              Analyzed: <code className="font-mono text-foreground"><Url text={currentReport.final_url || result?.url} /></code>
             </span>
           </div>
 

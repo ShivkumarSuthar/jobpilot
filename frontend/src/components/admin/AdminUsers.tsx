@@ -1,5 +1,7 @@
 "use client";
 
+import { Url } from "@/components/Url";
+import { useUrlText } from "@/lib/useUrlParam";
 import { Ban, Check, Coins, Download, KeyRound, MailCheck, MailPlus, RefreshCw, Search, ShieldCheck, Trash2, Users, X } from "lucide-react";
 import { Portal } from "@/components/Portal";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -44,12 +46,15 @@ const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(unde
 
 export function UsersTable() {
   const [data, setData] = useState<AdminUsersPage | null>(null);
-  const [q, setQ] = useState("");
+  // search, filters and the opened user live in the address: /admin/users?q=priya&status=paid&user=42
+  const [q, setQ] = useUrlText("q");
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("");
-  const [sort, setSort] = useState("");
+  const [status, setStatus] = useUrlText("status");
+  const [sort, setSort] = useUrlText("sort");
   const [limit, setLimit] = useState(PAGE);
-  const [open, setOpen] = useState<number | null>(null);
+  const [openRaw, setOpenRaw] = useUrlText("user");
+  const open = /^\d+$/.test(openRaw) ? Number(openRaw) : null;
+  const setOpen = useCallback((id: number | null) => setOpenRaw(id ? String(id) : ""), [setOpenRaw]);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState<string | null>(null);
@@ -161,7 +166,7 @@ export function UsersTable() {
       <div className="space-y-3 p-5 pb-3 sm:p-6 sm:pb-3">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="mr-2 flex items-center gap-2 text-[15px] font-semibold">
-            <Users className="h-4 w-4 text-[var(--green)]" /> Users
+            <Users className="h-4 w-4 text-[var(--accent)]" /> Users
             {data && <span className="rounded-full bg-[var(--mint)] px-2 py-0.5 text-[12px] font-semibold tabular-nums">{data.total}</span>}
           </h2>
           <div className="relative min-w-[220px] flex-1">
@@ -332,7 +337,7 @@ export function UsersTable() {
                           {u.disabled && <Chip tone="bad">Disabled</Chip>}
                           {!u.email_verified && <Chip tone="bad">Unverified</Chip>}
                         </div>
-                        <div className="text-[12px] text-[var(--grey)]">{u.email}</div>
+                        <div className="text-[12px] text-[var(--grey)]"><Url text={u.email} /></div>
                       </div>
                     </div>
                   </td>
@@ -473,7 +478,7 @@ function UserDetail({ id, row, onClose, onChanged, closable }: DetailProps & { c
             <div className="min-w-0">
               <h2 className="truncate text-[17px] font-semibold text-[var(--ink)]">{name}</h2>
               <p className="truncate text-[13px] text-[var(--grey)]">
-                {email}
+                <Url text={email} />
                 {joined ? ` · joined ${day(joined)}` : ""}
               </p>
             </div>
@@ -665,7 +670,7 @@ function UserDetail({ id, row, onClose, onChanged, closable }: DetailProps & { c
                   {d.audit.map((a, i) => (
                     <li key={i} className="flex flex-wrap justify-between gap-2">
                       <span><b>{a.action.replaceAll("_", " ")}</b>{a.detail ? ` · ${a.detail}` : ""}</span>
-                      <span className="text-muted">{a.admin_email} · {new Date(a.created_at).toLocaleString()}</span>
+                      <span className="text-muted"><Url text={a.admin_email} /> · {new Date(a.created_at).toLocaleString()}</span>
                     </li>
                   ))}
                 </ul>

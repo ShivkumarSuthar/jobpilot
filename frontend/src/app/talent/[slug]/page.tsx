@@ -1,4 +1,5 @@
 import { ExternalLink, Github, Star } from "lucide-react";
+import { LinkedText } from "@/components/Url";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { JsonLd } from "@/components/JsonLd";
@@ -113,7 +114,7 @@ export default async function TalentPublicPage({ params }: { params: Promise<{ s
 
         {(t.about || t.skills.length > 0) && (
           <section className={card}>
-            {t.about && <p className="text-[15px] leading-relaxed whitespace-pre-line">{t.about}</p>}
+            {t.about && <p className="text-[15px] leading-relaxed whitespace-pre-line"><LinkedText text={t.about} /></p>}
             {t.skills.length > 0 && (
               <>
                 <h2 className={`text-[15px] font-semibold ${t.about ? "mt-5" : ""}`}>Skills</h2>
@@ -137,7 +138,7 @@ export default async function TalentPublicPage({ params }: { params: Promise<{ s
               {t.projects.map((p, i) => (
                 <article key={i} className="rounded-[16px] border border-[var(--line)] p-4">
                   {p.title && <h3 className="font-semibold">{p.title}</h3>}
-                  {p.text && <p className="mt-1 text-[14px] text-[var(--foreground)]/85">{p.text}</p>}
+                  {p.text && <p className="mt-1 text-[14px] text-body">{p.text}</p>}
                   {p.link && (
                     <a
                       href={p.link}
@@ -193,7 +194,7 @@ export default async function TalentPublicPage({ params }: { params: Promise<{ s
                       Live
                     </a>
                   )}
-                  {r.description && <p className="w-full text-[14px] text-[var(--foreground)]/85">{r.description}</p>}
+                  {r.description && <p className="w-full text-[14px] text-body">{r.description}</p>}
                 </li>
               ))}
             </ul>

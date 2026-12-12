@@ -10,6 +10,7 @@ import {
   ChevronDown,
   CreditCard,
   Flag,
+  MessageSquareHeart,
   KeyRound,
   LogIn,
   Play,
@@ -29,6 +30,7 @@ import { AnnouncementCard, AuditCard, CoinsEditor } from "@/components/admin/Adm
 import { AdminHeaderManager } from "@/components/admin/AdminHeaderManager";
 import { PlatformKeys, PlatformSettingsCard } from "@/components/admin/AdminKeysAndSettings";
 import { BrandThemeCard } from "@/components/admin/BrandThemeCard";
+import { FeedbackCard } from "@/components/admin/AdminFeedback";
 import { AiSummary, DailyRunCard, ErrorsCard, OpsSummary, PostedJobsCard, ReportsCard, SourcesCard } from "@/components/admin/AdminOps";
 import { AdminPagesManager } from "@/components/admin/AdminPagesManager";
 import { ExpensesCard } from "@/components/admin/AdminExpenses";
@@ -38,7 +40,17 @@ import { UsersTable } from "@/components/admin/AdminUsers";
 import { AdminPageSkeleton } from "@/components/PageSkeletons";
 import { Button, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import { ADMIN_TABS, adminHref, onAdminTabChange, showAdminTab, tabFromLocation, type AdminTab } from "@/lib/adminTabs";
+import {
+  ADMIN_ITEM_EVENT,
+  ADMIN_TABS,
+  adminHref,
+  itemFromLocation,
+  onAdminTabChange,
+  showAdminItem,
+  showAdminTab,
+  tabFromLocation,
+  type AdminTab,
+} from "@/lib/adminTabs";
 import type { AdminOverview } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
 import { ClaudeBillCard } from "@/components/admin/ClaudeBill";
@@ -50,15 +62,20 @@ export default function AdminPage() {
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<AdminTab>("revenue");
-  const [opsDefaultOpen, setOpsDefaultOpen] = useState<string>("run");
   const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [needsMfa, setNeedsMfa] = useState(false);
   const router = useRouter();
 
   // Only admins may see this page: everyone else goes back to the dashboard (the API refuses them anyway).
   useEffect(() => {
     api
       .me()
-      .then((u) => (u.role === "admin" ? setAllowed(true) : (setAllowed(false), router.replace("/dashboard"))))
+      .then((u) => {
+        if (u.role !== "admin") return (setAllowed(false), router.replace("/dashboard"));
+        // On the live site an admin must turn on 2FA first; the admin APIs refuse until then.
+        if (u.admin_mfa_required) return (setNeedsMfa(true), setAllowed(false));
+        setAllowed(true);
+      })
       .catch(() => setAllowed(false));
   }, [router]);
 
@@ -87,15 +104,18 @@ export default function AdminPage() {
   // shared links work. Old /admin#users links and a bare /admin are rewritten to the section's own URL.
   useEffect(() => {
     const sync = () => {
-      const { pathname, hash } = window.location;
+      const { pathname, hash, search } = window.location;
       const t = tabFromLocation(pathname, hash);
       const named = pathname.replace(/^\/admin\/?/, "").split("/")[0];
-      if (named === "errors" || hash === "#errors") setOpsDefaultOpen("errors");
       // A hash that isn't a section (#keys) is an in-page anchor: keep it.
       const h = hash.slice(1);
       const legacyHash = !named && (ADMIN_TABS.some((x) => x.id === h) || h === "errors" || h === "settings");
-      if (pathname !== adminHref(t) || legacyHash) {
-        window.history.replaceState(window.history.state, "", adminHref(t) + (legacyHash ? "" : hash));
+      // the open panel stays in the address (/admin/ops/errors); old /admin/errors and #errors become that
+      const item = itemFromLocation(pathname) ?? (hash === "#errors" ? "errors" : null);
+      const want = adminHref(t, item);
+      if (pathname !== want || legacyHash) {
+        window.history.replaceState(window.history.state, "", want + search + (legacyHash || hash === "#errors" ? "" : hash));
+        if (item) window.dispatchEvent(new Event(ADMIN_ITEM_EVENT));
       }
       setTab(t);
     };
@@ -109,6 +129,20 @@ export default function AdminPage() {
   }
 
   if (allowed === null) return <AdminPageSkeleton />;
+  if (needsMfa)
+    return (
+      <div className="mx-auto mt-16 max-w-md rounded-2xl border border-border bg-surface p-6 text-center">
+        <KeyRound className="mx-auto h-8 w-8 text-muted" aria-hidden />
+        <h1 className="mt-3 text-lg font-semibold">Turn on two-factor authentication</h1>
+        <p className="mt-2 text-sm text-muted">
+          Admin accounts can see every user and the payment settings, so the admin panel opens only after you add an
+          authenticator app (Google Authenticator, Authy or 1Password). It takes a minute.
+        </p>
+        <Button className="mt-5" variant="primary" onClick={() => router.push("/account#mfa")}>
+          Set up 2FA
+        </Button>
+      </div>
+    );
   if (!allowed) return null;
   const currentTab = ADMIN_TABS.find((t) => t.id === tab) ?? ADMIN_TABS[0];
   if (error && !overview) return <ErrorBox message={error} />;
@@ -339,13 +373,13 @@ export default function AdminPage() {
           <OpsSummary
             overview={overview}
             onOpen={(section) => {
-              setOpsDefaultOpen(section);
+              showAdminItem(section);
               requestAnimationFrame(() => document.getElementById(`admin-acc-${section}`)?.parentElement?.scrollIntoView({ behavior: "smooth", block: "start" }));
             }}
           />
         )}
         <SafeSection name="Autofill by site"><AutofillStatsCard /></SafeSection>
-        <AdminAccordionGroup key={opsDefaultOpen} defaultOpen={opsDefaultOpen}>
+        <AdminAccordionGroup defaultOpen="run">
           {overview && (
             <AdminAccordionItem
               id="run"
@@ -386,6 +420,14 @@ export default function AdminPage() {
             icon={<Flag />}
           >
             <SafeSection name="Reports"><ReportsCard /></SafeSection>
+          </AdminAccordionItem>
+          <AdminAccordionItem
+            id="feedback"
+            title="User feedback & reviews"
+            subtitle="Every rating users sent; approve the ones allowed on the site"
+            icon={<MessageSquareHeart />}
+          >
+            <SafeSection name="Feedback"><FeedbackCard /></SafeSection>
           </AdminAccordionItem>
           <AdminAccordionItem
             id="posted"

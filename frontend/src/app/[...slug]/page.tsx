@@ -4,7 +4,12 @@ import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buildRouteMetadata, fetchPublicCmsPage, serializeJsonLd } from "@/lib/seo";
 
-export const dynamic = "force-dynamic";
+// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
+export const revalidate = 60;
+// No pages at build time: each one is rendered on its first visit, then cached like the others.
+export async function generateStaticParams() {
+  return [];
+}
 
 export async function generateMetadata({
   params,

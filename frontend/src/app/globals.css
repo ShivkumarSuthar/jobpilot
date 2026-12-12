@@ -51,6 +51,7 @@
   --color-surface-2: var(--surface-2);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
+  --color-body: var(--text-body);
   --color-border: var(--border);
   --color-accent: var(--accent);
   --color-accent-2: var(--accent-2);
@@ -76,7 +77,19 @@
   --radius-tag: var(--radius-tag);
 }
 
+:root {
+  /* Text has three levels, everywhere: --foreground (headings, key text), --text-body (paragraphs, card text)
+     and --muted (labels, hints, meta). Each passes WCAG AA (4.5:1) on every background and palette. Don't fade
+     text with opacity (text-foreground/80): it gave five slightly different greys and some failed AA. */
+  --text-body: color-mix(in srgb, var(--foreground) 82%, var(--background));
+  /* Hover for brand buttons with white text: always a shade darker (--gdark is lighter in dark mode, so white
+     text on it dropped below AA while hovering). */
+  --green-hover: color-mix(in srgb, var(--green) 86%, #000);
+}
+
 body {
+  /* A long word (URL, email, id) wraps instead of widening the page on a phone; normal words never split */
+  overflow-wrap: break-word;
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
@@ -242,8 +255,8 @@ html {
 }
 
 .btn-press-fill:hover {
-  background: var(--gdark);
-  border-color: var(--gdark);
+  background: var(--green-hover);
+  border-color: var(--green-hover);
 }
 
 .btn-soft {
@@ -429,7 +442,8 @@ html {
 .prose-kit a {
   color: var(--accent);
   text-decoration: underline;
-  word-break: break-all;
+  /* break-all split every link mid-word even when it fit; this breaks only a link too long for the line */
+  overflow-wrap: anywhere;
 }
 
 /* ------------------------------------------------------------------ tailored resume (screen + print) */
@@ -1711,4 +1725,30 @@ html[data-theme-fallback="1"] section {
   mask-size: cover;
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='r'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.2 1.9'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23r)'/%3E%3C/svg%3E");
   -webkit-mask-size: cover;
+}
+
+/* Small menus (profile menu): a short scale-and-fade from their corner */
+@keyframes menu-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+.menu-pop {
+  animation: menu-pop 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-pop {
+    animation: none;
+  }
+}
+
+/* URLs, emails, paths and code: may break inside, but only when they don't fit the line (see components/Url.tsx) */
+.wrap-url,
+pre,
+code,
+kbd,
+samp {
+  overflow-wrap: anywhere;
+  word-break: normal;
 }

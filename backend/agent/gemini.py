@@ -85,7 +85,11 @@ class Gemini:
     def __init__(self, api_key: str | None) -> None:
         if not api_key:
             raise LLMError(NO_KEY_MSG)
-        self.client = genai.Client(api_key=api_key)
+        from .llm import AI_TIMEOUT_SECONDS
+
+        # Bounded wait (milliseconds here), like the Claude client.
+        self.client = genai.Client(api_key=api_key,
+                                   http_options=genai.types.HttpOptions(timeout=int(AI_TIMEOUT_SECONDS * 1000)))
         self.cost = CostTracker()
         self.free_tier = True
 
@@ -115,9 +119,10 @@ class Gemini:
 
         resp = None
         for attempt in range(RATE_LIMIT_RETRIES + 1):
-            self._pace()
             try:
-                resp = self.client.models.generate_content(model=model, contents=user, config=config)
+                with llm.ai_turn():  # the database connection waits in the pool, not with us
+                    self._pace()
+                    resp = self.client.models.generate_content(model=model, contents=user, config=config)
                 break
             except errors.APIError as e:
                 if e.code == 429 and attempt < RATE_LIMIT_RETRIES:

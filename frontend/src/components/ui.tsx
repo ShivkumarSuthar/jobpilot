@@ -155,7 +155,7 @@ export function StatTile({
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between gap-2 text-[13px] font-medium text-muted">
         {label}
-        {icon && <span className="text-muted/70">{icon}</span>}
+        {icon && <span className="text-muted">{icon}</span>}
       </div>
       <div className="mt-2 text-[28px] leading-none font-semibold tracking-tight tabular-nums">{value}</div>
       {hint && <div className="mt-2 text-xs text-muted">{hint}</div>}

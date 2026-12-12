@@ -1,5 +1,6 @@
 "use client";
 
+import { useUrlParam, useUrlText } from "@/lib/useUrlParam";
 import { Activity, AlarmClock, Briefcase, Bug, CheckCheck, Flag, Loader2, Mail, Play, Plus, Power, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AddJob } from "@/components/AddJob";
@@ -269,8 +270,8 @@ export function ErrorsCard() {
   const [rows, setRows] = useState<AppErrorRow[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState<string>("all");
-  const [sortBy, setSortBy] = useState<"recent" | "frequent">("recent");
-  const [query, setQuery] = useState("");
+  const [sortBy, setSortBy] = useUrlParam<"recent" | "frequent">("sort", "recent", ["recent", "frequent"]);
+  const [query, setQuery] = useUrlText("q");
   const [refreshing, setRefreshing] = useState(false);
   const toast = useToast();
 
@@ -475,8 +476,8 @@ export function PostedJobsCard() {
   const [rows, setRows] = useState<PostedJob[] | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
-  const [q, setQ] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"active" | "removed" | "all">("active");
+  const [q, setQ] = useUrlText("q");
+  const [statusFilter, setStatusFilter] = useUrlParam<"active" | "removed" | "all">("status", "active", ["active", "removed", "all"]);
   const toast = useToast();
   const load = useCallback(() => {
     api.admin.postedJobs().then(setRows).catch(() => setRows([]));
@@ -689,8 +690,8 @@ export function SourcesCard() {
     null,
   );
   const [error, setError] = useState<string | null>(null);
-  const [q, setQ] = useState("");
-  const [sourceFilter, setSourceFilter] = useState<"all" | "errors" | "today">("all");
+  const [q, setQ] = useUrlText("q");
+  const [sourceFilter, setSourceFilter] = useUrlParam<"all" | "errors" | "today">("show", "all", ["all", "errors", "today"]);
   useEffect(() => {
     api.admin.sources().then(setData).catch((e) => setError(e.message));
   }, []);
@@ -879,7 +880,7 @@ export function SourcesCard() {
 export function ReportsCard() {
   const [rows, setRows] = useState<JobReportRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useUrlText("q");
   const [riskOnly, setRiskOnly] = useState(false);
   useEffect(() => {
     api.admin.reports().then(setRows).catch((e) => (setError(e.message), setRows([])));

@@ -30,7 +30,7 @@ import { swalConfirm } from "@/components/Toast";
 import { Select } from "@/components/Select";
 
 const INPUT =
-  "focus-ring h-10 w-full rounded-[12px] border border-border bg-surface px-3 text-sm transition placeholder:text-muted/70 focus:border-accent";
+  "focus-ring h-10 w-full rounded-[12px] border border-border bg-surface px-3 text-sm transition placeholder:text-muted focus:border-accent";
 
 const GROUPS: { id: CmsNavItem["menu_group"]; label: string; help: string }[] = [
   { id: "main", label: "Top navigation bar", help: "Primary links shown horizontally in the site header." },

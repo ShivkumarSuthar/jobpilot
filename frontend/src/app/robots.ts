@@ -2,7 +2,8 @@ import type { MetadataRoute } from "next";
 import { fetchPublicBootstrap } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site";
 
-export const dynamic = "force-dynamic";
+// Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
+export const revalidate = 60;
 
 const AI_CRAWLERS = [
   "GPTBot",
@@ -28,6 +29,8 @@ const AI_CRAWLERS = [
 const DEFAULT_ALLOW = [
   "/",
   "/features",
+  "/how-it-works",
+  "/why-no-interview-calls",
   "/ai-resume-job-matching",
   "/ai-resume-tailoring",
   "/recruiter-outreach",

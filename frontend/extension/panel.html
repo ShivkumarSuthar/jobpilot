@@ -7,20 +7,25 @@
     <!-- light / dark / system: set by the theme buttons in settings (panel.js applyExtensionTheme) -->
     <meta name="color-scheme" content="light dark" />
     <link rel="stylesheet" href="panel.css" />
+    <link rel="stylesheet" href="ui.css" />
   </head>
   <body>
     <header class="top">
-      <div class="brand">
-        <svg width="20" height="20" viewBox="0 0 64 64" class="logo-svg" aria-hidden="true">
-          <polygon class="logo-wing-riso" points="32,6 4,58 19,58 32,31"></polygon>
-          <polygon class="logo-wing-forest" points="32,6 45,58 60,58 32,31"></polygon>
-          <polygon class="logo-spear-slate" points="32,24 19,58 28.5,58 32,46 35.5,58 45,58"></polygon>
-        </svg>
-        <h1>apply<i>alter</i></h1>
+      <!-- Where the user is (the job, page or site), set by panel.js updateHeader(). Chrome's own panel bar already
+           shows the ApplyAlter logo and name, so the header doesn't repeat them. -->
+      <div class="top-ctx">
+        <span id="top-ic" class="top-ic" aria-hidden="true"></span>
+        <div class="top-txt">
+          <h1 id="header-title">Loading…</h1>
+          <p id="header-sub" class="top-sub hidden"></p>
+        </div>
       </div>
-      <span id="auth-pill" class="header-status hidden">Not signed in</span>
-      <!-- the sparks pill is added here by panel.js (showWho) -->
-      <div class="top-actions hidden" id="top-tools"></div>
+      <div class="top-right">
+        <span id="auth-pill" class="header-status hidden">Not signed in</span>
+        <button id="menu-btn" class="icon-btn menu-btn hidden" type="button" aria-label="Open menu" aria-controls="tabbar" aria-expanded="false">
+          <span data-icon="layout-dashboard"></span><span id="menu-dot" class="menu-dot hidden" aria-hidden="true"></span>
+        </button>
+      </div>
     </header>
 
     <div class="panel-body">
@@ -35,23 +40,32 @@
       </main>
     </div>
 
-    <!-- Bottom tabs: the 4 places in the panel (menu and settings live under Me). Shown once signed in. -->
+    <div id="rail-dim" class="rail-dim" aria-hidden="true"></div>
+    <!-- Side menu, opened from the ☰ button in the header once signed in. Core tools up top; web & billing under Me. -->
     <nav id="tabbar" class="tabbar hidden" aria-label="ApplyAlter">
-      <button type="button" data-view="tab" aria-current="page">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18" /></svg>
-        This tab
+      <button type="button" class="tabbar-item" data-view="tab" aria-current="page">
+        <span data-icon="scan-text"></span><span class="tabbar-label">This tab</span>
       </button>
-      <button type="button" data-view="today">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-        Today<span id="today-dot" class="tab-dot hidden"></span>
+      <button type="button" class="tabbar-item" data-view="today">
+        <span data-icon="house"></span><span class="tabbar-label">Today</span><span id="today-dot" class="tabbar-badge hidden"></span>
       </button>
-      <button type="button" data-view="jobs">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
-        Jobs
+      <button type="button" class="tabbar-item" data-view="jobs">
+        <span data-icon="briefcase-business"></span><span class="tabbar-label">Jobs</span><span id="new-count" class="tabbar-badge hidden"></span>
       </button>
-      <button type="button" data-view="me">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>
-        Me
+      <button type="button" class="tabbar-item" data-view="resume">
+        <span data-icon="file-text"></span><span class="tabbar-label">Resume</span><span id="resume-dot" class="tabbar-dot hidden"></span>
+      </button>
+      <button type="button" class="tabbar-item" data-view="profile">
+        <span data-icon="user-round-check"></span><span class="tabbar-label">Profile check</span>
+      </button>
+      <button type="button" class="tabbar-item" data-view="settings">
+        <span data-icon="settings"></span><span class="tabbar-label">Apply answers</span><span id="settings-dot" class="tabbar-dot hidden"></span>
+      </button>
+      <a id="open-app-link" class="tabbar-item tabbar-link hidden" href="#" target="_blank" rel="noopener noreferrer">
+        <span data-icon="globe"></span><span class="tabbar-label">Open ApplyAlter</span><span data-icon="arrow-up-right"></span>
+      </a>
+      <button type="button" class="tabbar-item" data-view="me">
+        <span id="tab-avatar" class="tabbar-avatar" aria-hidden="true">A</span><span class="tabbar-label">Me</span>
       </button>
     </nav>
 
@@ -60,7 +74,7 @@
       <div class="sheet-drawer">
         <div class="sheet-head">
           <strong id="sheet-title">Options</strong>
-          <button id="sheet-close" class="sec-btn sm" type="button" aria-label="Close">✕</button>
+          <button id="sheet-close" class="icon-btn" type="button" aria-label="Close"><span data-icon="x"></span></button>
         </div>
         <div id="sheet-body" class="sheet-body"></div>
       </div>
@@ -69,6 +83,7 @@
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
     <script src="sweetalert2.all.min.js"></script>
+    <script src="icons.js"></script>
     <script src="panel.js"></script>
   </body>
 </html>

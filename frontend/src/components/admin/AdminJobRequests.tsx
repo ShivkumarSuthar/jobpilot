@@ -1,5 +1,6 @@
 "use client";
 
+import { LinkedText } from "@/components/Url";
 import { Check, ExternalLink, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { swalPrompt, useToast } from "@/components/Toast";
@@ -159,11 +160,11 @@ export function AdminJobRequests() {
             {r.description && (
               <div className="mt-2">
                 <p
-                  className={`text-[13px] leading-relaxed whitespace-pre-line text-[var(--foreground)]/80 ${
+                  className={`text-[13px] leading-relaxed whitespace-pre-line text-body ${
                     open === r.id ? "" : "line-clamp-3"
                   }`}
                 >
-                  {r.description}
+                  <LinkedText text={r.description} />
                 </p>
                 {r.description.length > 260 && (
                   <button

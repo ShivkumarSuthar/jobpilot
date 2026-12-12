@@ -23,6 +23,11 @@ const eslintConfig = [
       "next-env.d.ts",
     ],
   },
+  {
+    // Plain Node test scripts for the extension (CommonJS, run with `node --test`).
+    files: ["extension/test/**/*.cjs"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
 ];
 
 export default eslintConfig;

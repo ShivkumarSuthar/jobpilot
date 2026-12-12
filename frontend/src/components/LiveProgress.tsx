@@ -123,7 +123,7 @@ function LiveProgressInner({
                   ? "text-foreground"
                   : active
                     ? "font-medium text-accent"
-                    : "text-muted/75"
+                    : "text-muted"
               }`}
             >
               {done ? (
