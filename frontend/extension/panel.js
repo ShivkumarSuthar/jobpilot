@@ -3304,6 +3304,8 @@ function renderProfile(portal) {
 async function detect() {
   if (!state.me) return;
   state.pageChanged = false;
+  state.formDirty = false;
+  state.switchStay = null;
   renderLoading("Reading this page…");
   const before = state.me.id;
   await sameAccount();
@@ -4047,6 +4049,7 @@ function renderForm() {
     h("div", { class: "grid-2" }, laterBtn, skipBtn),
   );
   const form = h("form", { class: "nj-form stack", novalidate: true }, card, actions);
+  form.addEventListener("input", () => { state.formDirty = true; }); // typed in the form: never auto-replace it
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     if (!good || desc.value.trim().length < MIN_DESC) toggleEdit(true);
@@ -4478,14 +4481,50 @@ const STATUS_ICONS = { new: "circle", shortlisted: "bookmark-check", applied: "s
 function statusPicker() {
   const j = state.job;
   const options = j.status === "new" || !STATUS_LABELS[j.status] ? [["new", "Not saved"], ...Object.entries(STATUS_LABELS)] : Object.entries(STATUS_LABELS);
-  const sel = h("select", { class: "stage-select", "aria-label": "Stage of this job" },
-    options.map(([key, label]) => h("option", { value: key, selected: j.status === key }, label)));
-  const wrap = h("label", { class: `stage s-${j.status || "new"}`, title: "Change the stage of this job" }, icon(STATUS_ICONS[j.status] || "circle"), h("span", { class: "stage-lbl", text: "Stage" }), sel, icon("chevron-down"));
-  sel.addEventListener("change", () => {
+  // A styled menu, not a native <select>: the browser's own option list ignores the panel's look.
+  const cur = h("span", { class: "stage-val", text: (options.find(([k]) => k === j.status) || options[0])[1] });
+  const btn = h("button", { class: `stage s-${j.status || "new"}`, type: "button", title: "Change the stage of this job", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": "Stage of this job" },
+    icon(STATUS_ICONS[j.status] || "circle"), h("span", { class: "stage-lbl", text: "Stage" }), cur, icon("chevron-down"));
+  const list = h("div", { class: "menu stage-menu hidden", role: "menu" });
+  const wrap = h("div", { class: "menu-wrap stage-wrap" }, btn, list);
+  const sel = { value: j.status, disabled: false }; // keeps the change handler below unchanged
+  const close = () => {
+    list.classList.add("hidden");
+    btn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("click", outside, true);
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const outside = (e) => { if (!wrap.contains(e.target)) close(); };
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.stopPropagation(); close(); btn.focus(); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const items = [...list.querySelectorAll(".menu-item")];
+      const i = items.indexOf(document.activeElement);
+      items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+    }
+  };
+  for (const [key, label] of options) {
+    const on = key === j.status;
+    list.append(h("button", { class: `menu-item${on ? " on" : ""}`, role: "menuitemradio", "aria-checked": on ? "true" : "false", type: "button",
+      onclick: () => { close(); if (key !== j.status && !sel.disabled) { sel.value = key; onPick(); } } },
+      icon(STATUS_ICONS[key] || "circle"), h("span", { class: "grow", text: label }), on ? icon("check") : null));
+  }
+  btn.addEventListener("click", () => {
+    if (sel.disabled) return;
+    if (!list.classList.contains("hidden")) return close();
+    list.classList.remove("hidden");
+    btn.setAttribute("aria-expanded", "true");
+    document.addEventListener("click", outside, true);
+    document.addEventListener("keydown", onKey, true);
+    (list.querySelector(".menu-item.on") || list.querySelector(".menu-item"))?.focus();
+  });
+  function onPick() {
     const key = sel.value;
     const label = STATUS_LABELS[key];
     const before = j.status;
     sel.disabled = true;
+    btn.disabled = true;
     const change = (to) =>
       api(`/api/jobs/${j.id}`, { method: "PATCH", body: { status: to } }).then((updated) => {
         if (state.job && state.job.id === j.id) state.job = { ...state.job, ...updated };
@@ -4503,10 +4542,11 @@ function statusPicker() {
       })
       .catch((e) => {
         sel.disabled = false;
+        btn.disabled = false;
         sel.value = j.status;
         showErrorModal(userMessage(e));
       });
-  });
+  }
   return wrap;
 }
 
@@ -8663,6 +8703,83 @@ function hasActiveExtensionWork() {
   return false;
 }
 
+// LinkedIn/Indeed show many jobs on one page: the job id in the URL says which one is open.
+function boardJobKey(url) {
+  const u = String(url || "");
+  const li = u.match(/linkedin\.com\/jobs\/view\/(?:[^/?#]*?-)?(\d+)/i) || (/linkedin\.com/i.test(u) && u.match(/[?&]currentJobId=(\d+)/i));
+  if (li) return `li:${li[1]}`;
+  const ind = /indeed\./i.test(u) && u.match(/[?&](?:vjk|jk)=([a-z0-9]+)/i);
+  if (ind) return `ind:${ind[1].toLowerCase()}`;
+  return "";
+}
+
+// Clicked another job in the list while only looking (new-job card untouched, nothing running): follow it.
+function canFollowJobSwitch(oldUrl, newUrl) {
+  const a = boardJobKey(oldUrl), b = boardJobKey(newUrl);
+  if (!a || !b || a === b) return false;
+  if (state.busy > 0 || state.view !== "tab" || state.jobFrom || state.formDirty) return false;
+  if (state.job) return !hasActiveExtensionWork(); // a saved job: same rule as before
+  if (state.profile && (state.profile.fields || state.profile.audit || state.profile.rewrite)) return false;
+  return true;
+}
+
+// Typed answers, a running AI call or an open form fill: switching now would throw that away.
+function wouldLoseWork() {
+  if (state.busy > 0 || state.formDirty) return true;
+  const fx = state.tailor?.fix;
+  const st = state.tailor?.strong;
+  if (fx && (Object.keys(fx.ans || {}).length || Object.keys(fx.own || {}).some((k) => (fx.own[k] || "").trim()) || (fx.extra || "").trim())) return true;
+  if (st && (Object.keys(st.ans || {}).length || (st.extra || "").trim())) return true;
+  if (state.note || state.applySession) return true;
+  if (state.profile && (state.profile.fields || state.profile.rewrite)) return true;
+  return false;
+}
+
+/* A new job opened while something is on screen: ask in a modal (job name shown) instead of a small banner.
+   "Stay" keeps everything; that URL is not asked about again and the old "Load tab" banner stays as a way back. */
+let switchAsk = 0;
+async function askSwitch(activeTab, reason) {
+  const fallback = () => {
+    state.pageChanged = reason === "activated" ? "tab" : true;
+    if (state.view === "tab") render();
+  };
+  if (typeof Swal === "undefined" || state.view !== "tab" || state.switchStay === activeTab.url) return fallback();
+  if (Swal.isVisible() && !state.switchOpen) return fallback(); // another modal (an error, log out) is open
+  const my = ++switchAsk;
+  const peek = await readTab().catch(() => null);
+  if (my !== switchAsk) return;
+  if (!peek || !peek.readable || !peek.how || !(peek.title || "").trim()) return fallback(); // not a job post
+  const lose = wouldLoseWork();
+  const running = state.busy > 0;
+  const jobBox = h("div", { class: "sw-job" }, h("b", { text: peek.title }), (peek.company || peek.location) ? h("span", { text: [peek.company, peek.location].filter(Boolean).join(" · ") }) : null);
+  const note = lose
+    ? h("p", { class: "sw-note", text: running ? "Your current work is still running. It finishes and is saved to that job in Jobs." : "What you typed on this job will be lost." })
+    : h("p", { class: "sw-note", text: "Read it and check your fit here?" });
+  state.switchOpen = true;
+  const r = await Swal.fire({
+    icon: lose ? "warning" : "question",
+    titleText: lose ? "Switch to the new job?" : "New job on this page",
+    html: h("div", { class: "sw-body" }, jobBox, note),
+    showCancelButton: true,
+    confirmButtonText: lose ? "Switch job" : "Open this job",
+    cancelButtonText: lose ? "Keep editing" : "Stay here",
+    reverseButtons: true,
+    focusCancel: lose,
+    buttonsStyling: false,
+    heightAuto: false,
+    allowOutsideClick: true,
+    allowEscapeKey: true,
+    customClass: { popup: "applyalter-ext-popup sw-popup", title: "applyalter-ext-title", htmlContainer: "applyalter-ext-msg", confirmButton: "pri-btn", cancelButton: "sec-btn", actions: "sw-actions" },
+  });
+  if (my !== switchAsk) return; // a newer switch replaced this modal
+  state.switchOpen = false;
+  if (r.isConfirmed) detect();
+  else {
+    state.switchStay = activeTab.url;
+    fallback();
+  }
+}
+
 let changeTimer;
 function onPageChange(reason = "updated") {
   clearTimeout(changeTimer);
@@ -8695,15 +8812,26 @@ function onPageChange(reason = "updated") {
       activeTab.url === state.page.tabUrl &&
       (!state.page.tabId || !activeTab.id || activeTab.id === state.page.tabId)
     ) {
+      if (state.switchOpen) {
+        // came back to the job on screen: the question is moot
+        switchAsk++;
+        state.switchOpen = false;
+        Swal.close();
+      }
       if (state.pageChanged) {
         state.pageChanged = false;
         if (state.view === "tab") render();
       }
       return;
     }
+    if (reason !== "activated" && activeTab && state.page && canFollowJobSwitch(state.page.tabUrl, activeTab.url)) {
+      detect();
+      return;
+    }
     // Switching Chrome tabs (often accidental) or navigating while active work is open:
     // NEVER wipe current work automatically — offer the "↻ Load tab" button instead.
     if ((reason === "activated" && state.page) || hasActiveExtensionWork()) {
+      if (activeTab && /^https?:/.test(activeTab.url || "")) return askSwitch(activeTab, reason);
       state.pageChanged = reason === "activated" ? "tab" : true;
       if (state.view === "tab") render();
       return;

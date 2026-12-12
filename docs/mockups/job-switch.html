@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Job switch – bar + confirm modal</title>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{--green:#4f46e5;--gdark:#4338ca;--mint:#e0e7ff;--bg:#f5f6f8;--surface:#fff;--surface-2:#eceef2;--fg:#151a23;--muted:#5b6474;--border:#e1e4ea;--ring:rgba(79,70,229,.28);--warning:#b45309;--warning-soft:#fef3c7}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;gap:32px;justify-content:center;align-items:flex-start;padding:32px;background:#d9dce3;font:14px/1.45 "Golos Text",system-ui,sans-serif;color:var(--fg)}
+  .demo{display:flex;flex-direction:column;gap:10px;align-items:center}
+  .demo h3{margin:0;font-size:13px;color:var(--muted);font-weight:600}
+  .panel{position:relative;width:380px;height:620px;background:var(--bg);border-radius:14px;overflow:hidden;box-shadow:0 10px 30px rgba(21,26,35,.15)}
+  .top{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--surface);border-bottom:1px solid var(--border)}
+  .logo{width:30px;height:30px;border-radius:8px;background:var(--mint);color:var(--green);display:grid;place-items:center;font-weight:700}
+  .top b{display:block;font-size:14px}.top small{color:var(--muted);font-size:12px}
+  .body{padding:14px;display:flex;flex-direction:column;gap:12px}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px}
+  .sk{height:10px;border-radius:6px;background:var(--surface-2);margin:8px 0}
+  .btn{border:0;border-radius:10px;padding:10px 14px;font:600 13px "Golos Text";cursor:pointer}
+  .btn.primary{background:var(--green);color:#fff}.btn.primary:hover{background:var(--gdark)}
+  .btn.ghost{background:var(--surface);color:var(--fg);border:1px solid var(--border)}.btn.ghost:hover{background:var(--surface-2)}
+  .ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+  /* ---- case 2: sticky switch bar */
+  .switch{position:sticky;top:0;z-index:5;margin:10px 12px 0;display:flex;gap:10px;align-items:center;padding:10px 10px 10px 12px;background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--green);border-radius:12px;box-shadow:0 6px 18px rgba(21,26,35,.08);animation:slide .25s cubic-bezier(.2,.8,.2,1) both}
+  .switch .ico{width:30px;height:30px;border-radius:8px;background:var(--mint);color:var(--green);display:grid;place-items:center}
+  .switch .txt{flex:1;min-width:0}
+  .switch .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+  .switch .t{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .switch .row{display:flex;gap:6px}
+  .switch .btn{padding:7px 10px;font-size:12px}
+  .x{border:0;background:none;color:var(--muted);cursor:pointer;padding:4px;border-radius:6px}.x:hover{background:var(--surface-2)}
+  @keyframes slide{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+
+  /* ---- case 3: confirm modal (swal style) */
+  .ov{position:absolute;inset:0;z-index:20;display:grid;place-items:center;padding:20px;background:rgba(21,26,35,.45);backdrop-filter:blur(2px);animation:fade .18s both}
+  .ov.hidden{display:none}
+  .modal{width:100%;max-width:320px;background:var(--surface);border-radius:18px;padding:22px 20px 18px;text-align:center;box-shadow:0 24px 60px rgba(21,26,35,.3);animation:pop .22s cubic-bezier(.2,.9,.3,1.2) both}
+  .modal .badge{width:52px;height:52px;margin:0 auto 12px;border-radius:50%;background:var(--warning-soft);color:var(--warning);display:grid;place-items:center}
+  .modal .badge .ic{width:26px;height:26px}
+  .modal h2{margin:0 0 6px;font-size:18px}
+  .modal p{margin:0 0 4px;color:var(--muted);font-size:13px}
+  .modal .job{margin:12px 0 16px;padding:10px 12px;border-radius:10px;background:var(--surface-2);text-align:left;font-size:12px;color:var(--muted)}
+  .modal .job b{display:block;color:var(--fg);font-size:13px}
+  .modal .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  @keyframes fade{from{opacity:0}}@keyframes pop{from{opacity:0;transform:scale(.92)}}
+  .again{margin-top:4px}
+</style>
+</head>
+<body>
+
+<!-- Case 2 -->
+<div class="demo">
+  <h3>Case 2 · Naya job khula (kuchh khoyega nahi)</h3>
+  <div class="panel">
+    <div class="top"><div class="logo">K</div><div><b>Frontend Engineer – Enterprise Portals</b><small>KTech Products · Jaipur</small></div></div>
+    <div class="body"><div class="card"><div class="sk" style="width:40%"></div><div class="sk"></div><div class="sk" style="width:80%"></div></div><div class="card"><div class="sk" style="width:60%"></div><div class="sk"></div></div></div>
+    <div class="ov" id="ov2">
+      <div class="modal" role="alertdialog" aria-labelledby="mt2">
+        <div class="badge" style="background:var(--mint);color:var(--green)"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg></div>
+        <h2 id="mt2">New job on this page</h2>
+        <div class="job"><b>Full Stack Developer Intern</b>Cynbit Technologies · Jaipur</div>
+        <p style="margin-bottom:16px">Read it and check your fit here?</p>
+        <div class="acts"><button class="btn ghost" onclick="ov2.classList.add('hidden')">Stay here</button><button class="btn primary" onclick="ov2.classList.add('hidden')">Open this job</button></div>
+      </div>
+    </div>
+  </div>
+  <button class="btn ghost again" onclick="ov2.classList.remove('hidden')">Show modal again</button>
+</div>
+
+<!-- Case 3 -->
+<div class="demo">
+  <h3>Case 3 · Kuchh khoyega (swal-type confirm)</h3>
+  <div class="panel">
+    <div class="top"><div class="logo">K</div><div><b>Frontend Engineer – Enterprise Portals</b><small>KTech Products · Jaipur</small></div></div>
+    <div class="body"><div class="card"><div class="sk" style="width:40%"></div><div class="sk"></div><div class="sk" style="width:80%"></div></div></div>
+    <div class="ov" id="ov">
+      <div class="modal" role="alertdialog" aria-labelledby="mt">
+        <div class="badge"><svg class="ic" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></div>
+        <h2 id="mt">Switch to the new job?</h2>
+        
+        <div class="job"><b>Full Stack Developer Intern</b>Cynbit Technologies · Jaipur</div>
+        <p style="margin-bottom:16px">What you typed on this job will be lost.</p>
+        <div class="acts"><button class="btn ghost" onclick="ov.classList.add('hidden')">Keep editing</button><button class="btn primary" onclick="ov.classList.add('hidden')">Switch job</button></div>
+      </div>
+    </div>
+  </div>
+  <button class="btn ghost again" onclick="ov.classList.remove('hidden')">Show modal again</button>
+</div>
+
+</body>
+</html>

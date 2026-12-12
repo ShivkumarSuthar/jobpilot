@@ -3929,3 +3929,25 @@ a.ap-done:hover { background: var(--surface-2); }
 .nq-gets { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; font-size: 11.5px; font-weight: 600; color: var(--muted); }
 .nq-gets span { display: inline-flex; align-items: center; gap: 5px; }
 .nq-gets .ic { width: 13px; height: 13px; color: var(--green); }
+
+/* ---------------------------------------------------------------- stage menu (replaces the native select list) */
+.stage-wrap { display: inline-flex; }
+.stage { font: inherit; }
+.stage:focus-visible { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px var(--ring); }
+.stage:disabled { opacity: .6; cursor: progress; }
+.stage-val { font: 650 var(--fs-sm) / 1.2 var(--font); color: var(--fg); pointer-events: none; }
+.stage-menu { left: 0; right: auto; min-width: 190px; }
+.stage-menu .menu-item { font: 500 var(--fs-sm) / 1.2 var(--font); color: var(--fg); background: transparent; cursor: pointer; text-align: left; }
+.stage-menu .menu-item.on { background: var(--accent-soft); font-weight: 650; }
+.stage-menu .menu-item.on .ic { color: var(--green); }
+
+/* ---------------------------------------------------------------- job switch modal (SweetAlert) */
+.sw-popup { border-radius: 18px !important; padding: 20px 18px 16px !important; }
+.sw-popup .swal2-icon { transform: scale(.72); margin: 0 auto -4px !important; }
+.sw-body { display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.sw-job { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--border); }
+.sw-job b { font: 650 var(--fs-sm) / 1.3 var(--font); color: var(--fg); overflow-wrap: anywhere; }
+.sw-job span { font-size: var(--fs-xs); color: var(--muted); }
+.sw-note { margin: 0; text-align: center; font-size: var(--fs-sm); color: var(--muted); }
+.sw-actions { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; margin-top: 14px !important; }
+.sw-actions button { width: 100%; margin: 0 !important; justify-content: center; }
