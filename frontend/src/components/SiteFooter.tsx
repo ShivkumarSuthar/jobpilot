@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { BrandLockup } from "@/components/BrandMark";
-import { CHROME_STORE_URL } from "@/lib/site";
+import { CHROME_STORE_URL, SOCIAL_LINKS } from "@/lib/site";
 
 // Every public page links here, so people and search engines can reach each page from anywhere. Keep each list
 // short and in one column: a footer is scanned, not read.
@@ -92,6 +92,19 @@ export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?:
               Add to Chrome
             </a>
           </div>
+          <nav aria-label="Social links" className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13.5px]">
+            {SOCIAL_LINKS.map((s) => (
+              <a
+                key={s.label}
+                href={s.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="focus-ring rounded text-[var(--on-deep-muted)] transition hover:text-[var(--on-deep-chip)]"
+              >
+                {s.label}
+              </a>
+            ))}
+          </nav>
         </div>
 
         {/* Four equal columns, one list each */}

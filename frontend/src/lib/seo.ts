@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { SITE, SITE_URL } from "@/lib/site";
+import { SITE, SITE_URL, SOCIAL_LINKS } from "@/lib/site";
 import type {
   CmsAuthor,
   CmsNavItem,
@@ -330,7 +330,8 @@ export function aboutForLlms(boot: PublicBootstrap | null, baseUrl: string): str
   const [y, m] = raw.split("-");
   const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const when = months[Number(m) - 1] ? `${months[Number(m) - 1]} ${y}` : y;
-  const links = (org?.sameAs ?? []).filter((u) => /^https?:\/\//i.test(u));
+  const rawLinks = (org?.sameAs ?? []).filter((u) => /^https?:\/\//i.test(u));
+  const links = rawLinks.length > 0 ? rawLinks : SOCIAL_LINKS.map((s) => s.href);
   return `## About
 - Founded by ${founder} in ${when}, in India.
 - It began as a tool to help two friends who were applying for jobs and getting no calls back, and grew into a product for any job seeker in India.

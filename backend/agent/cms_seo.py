@@ -105,7 +105,12 @@ DEFAULT_SEO_GLOBAL: dict[str, Any] = {
     "sitemap_enabled": True,
     "robots_custom_rules": "",
     "org_logo_url": "/icon-512.png",
-    "org_social_urls": [],
+    "org_social_urls": [
+        "https://x.com/applyalter",
+        "https://www.instagram.com/applyalter.jobs/",
+        "https://www.linkedin.com/company/applyalter/",
+        "https://www.producthunt.com/@applyalter",
+    ],
     # Organization schema extras (blank = left out; nothing is invented).
     "org_alternate_names": [],
     "org_founding_date": "",

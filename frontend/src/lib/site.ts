@@ -33,3 +33,11 @@ export const CHROME_STORE_URL = (
   process.env.NEXT_PUBLIC_CHROME_STORE_URL ||
   "https://chromewebstore.google.com/detail/applyalter-job-applicatio/lgfkijbljdmajelfafnemcppihnonhfm"
 ).trim();
+
+/** Official public social profiles for footer navigation, Organization schema (sameAs) & llms.txt. */
+export const SOCIAL_LINKS = [
+  { label: "X", href: "https://x.com/applyalter" },
+  { label: "Instagram", href: "https://www.instagram.com/applyalter.jobs/" },
+  { label: "LinkedIn", href: "https://www.linkedin.com/company/applyalter/" },
+  { label: "Product Hunt", href: "https://www.producthunt.com/@applyalter" },
+] as const;
