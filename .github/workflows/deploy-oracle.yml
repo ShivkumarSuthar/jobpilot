@@ -259,7 +259,7 @@ jobs:
             export BACKEND_IMAGE
             PROJECT_NAME="$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]//g')"
             docker compose -p "$PROJECT_NAME" -f deploy/docker-compose.api.yml --env-file deploy/.env up -d --no-deps --no-build backend
-            docker compose -p "$PROJECT_NAME" -f deploy/docker-compose.api.yml --env-file deploy/.env up -d --no-build
+            docker compose -p "$PROJECT_NAME" -f deploy/docker-compose.api.yml --env-file deploy/.env up -d --no-build --remove-orphans
             docker compose -p "$PROJECT_NAME" -f deploy/docker-compose.api.yml --env-file deploy/.env ps
           fi
 
