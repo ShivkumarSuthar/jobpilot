@@ -95,7 +95,7 @@ def resume_snapshot(conn, uid: int, row, kind: str, full_name: str) -> tuple[dic
     else:
         text = account.context(conn, uid).resume or ""
         if not text.strip():
-            raise HTTPException(400, "Upload your resume in Settings first.")
+            raise HTTPException(400, "Upload your resume on the Resume page first.")
         s = db.settings(conn, uid)
         structured = None
         if s and s["resume_json"]:
@@ -275,7 +275,7 @@ def ai_answers(job_id: int, body: AIQuestions, uid: int = Depends(current_user),
         raise HTTPException(404, "Job not found")
     ctx = account.context(conn, uid)
     if not ctx.resume:
-        raise HTTPException(400, "Upload your resume in Settings first: answers are written from it.")
+        raise HTTPException(400, "Upload your resume on the Resume page first: answers are written from it.")
     qs = []
     for q in body.questions:
         if q.kind not in ("text", "textarea") or apply.SENSITIVE.search(q.question):

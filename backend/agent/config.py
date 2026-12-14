@@ -37,6 +37,9 @@ SOURCE_DEFAULTS = {
     "careerjet": True,
 }
 SCHEDULE_DEFAULTS = {"daily_run": True, "email_digest": True}
+# Hours a user may pick for their daily list (India time). The search starts up to an hour before, so 0 (whose
+# search would fall on the day before) is not offered.
+DAILY_HOURS = (5, 22)
 BOARD_LISTS = ("greenhouse_companies", "lever_companies", "ashby_companies", "recruitee_companies",
                "smartrecruiters_companies", "workable_companies", "careers_companies")
 
@@ -125,6 +128,14 @@ def validate_config(cfg: dict) -> dict:
         src[k] = [x.strip() for x in val if x.strip()]
     sched = cfg.get("schedule") if isinstance(cfg.get("schedule"), dict) else {}
     cfg["schedule"] = {k: bool(sched.get(k, v)) for k, v in SCHEDULE_DEFAULTS.items()}
+    # The hour (India time) the user wants their daily list by; None = the admin's default hour.
+    hour = sched.get("hour")
+    if hour is not None and hour != "":
+        if isinstance(hour, bool) or not isinstance(hour, int) or not DAILY_HOURS[0] <= hour <= DAILY_HOURS[1]:
+            raise ConfigError(f"'schedule.hour' must be a whole hour from {DAILY_HOURS[0]} to {DAILY_HOURS[1]}")
+        cfg["schedule"]["hour"] = hour
+    else:
+        cfg["schedule"]["hour"] = None
     search = cfg["search"]
     for k in ("keywords", "locations", "skills", "title_must_include", "title_exclude"):
         val = search.get(k) or []

@@ -7,7 +7,7 @@ import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
-import type { AuditRow, CoinConfig } from "@/lib/types";
+import type { Announcement, AuditRow, CoinConfig } from "@/lib/types";
 import { CoinCalculatorModal, type PlanTarget } from "./CoinCalculatorModal";
 import { Select } from "@/components/Select";
 import { sparks } from "@/lib/sparks";
@@ -29,8 +29,20 @@ type Edits = {
   daily_days?: number;
   streak_days?: number;
   streak_bonus?: number;
+  custom_enabled?: number;
+  custom_min_inr?: number;
+  custom_max_coins?: number;
 };
-const DAILY_KEYS = ["daily_enabled", "daily_coins", "daily_days", "streak_days", "streak_bonus"] as const;
+const DAILY_KEYS = [
+  "daily_enabled",
+  "daily_coins",
+  "daily_days",
+  "streak_days",
+  "streak_bonus",
+  "custom_enabled",
+  "custom_min_inr",
+  "custom_max_coins",
+] as const;
 const EMPTY: Edits = { rates: {}, packs: {} };
 
 function NumField({ label, value, def, onChange }: { label: string; value: number; def: number; onChange: (v: number) => void }) {
@@ -160,8 +172,10 @@ export function CoinsEditor() {
             <CoinKpi
               label="AI cost per spark"
               value={costPerCoin === null ? "—" : `₹${costPerCoin.toFixed(2)}`}
-              sub={worstPerCoin !== null ? `worst day ₹${worstPerCoin.toFixed(2)}` : `last ${cfg.economics.days} days`}
-              warn={worstPerCoin !== null}
+              // worst_cost_per_coin_inr is the costliest kind of AI action per spark (not a day); it's only a warning
+              // when that action costs more than a spark earns
+              sub={worstPerCoin !== null ? `costliest action ₹${worstPerCoin.toFixed(2)}/spark` : `last ${cfg.economics.days} days`}
+              warn={worstPerCoin !== null && worstPerCoin > earned}
             />
             <CoinKpi
               label="Margin per spark"
@@ -309,6 +323,41 @@ export function CoinsEditor() {
               more doesn&apos;t change it. 0 days = never expire.
             </p>
 
+            {/* Custom amount: users type how many sparks they want; priced at the packs' rates by the server. */}
+            <div className="mt-5 rounded-[22px] border border-[var(--line)] p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-[16px] font-semibold text-[var(--ink)] min-[1440px]:text-[17px]">Custom amount of sparks</h2>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(edits.custom_enabled ?? cfg.custom_enabled)}
+                    onChange={(e) => setEdits((x) => ({ ...x, custom_enabled: e.target.checked ? 1 : 0 }))}
+                  />
+                  On
+                </label>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <NumField
+                  label="Smallest payment (₹)"
+                  value={edits.custom_min_inr ?? cfg.custom_min_inr}
+                  def={cfg.defaults.custom_min_inr}
+                  onChange={(n) => setEdits((x) => ({ ...x, custom_min_inr: n }))}
+                />
+                <NumField
+                  label="Most sparks in one buy"
+                  value={edits.custom_max_coins ?? cfg.custom_max_coins}
+                  def={cfg.defaults.custom_max_coins}
+                  onChange={(n) => setEdits((x) => ({ ...x, custom_max_coins: n }))}
+                />
+              </div>
+              <p className="mt-3 text-xs text-[var(--grey)]">
+                Users type how many sparks they want. The price uses the rate of the biggest pack that number reaches
+                (below the smallest pack, its rate), rounded up to whole rupees, so a custom amount never costs less per
+                spark than a pack. When a pack gives as many sparks for no more money, users are pointed to the pack.
+                Razorpay keeps about 2.4% of every payment, so very small payments earn little.
+              </p>
+            </div>
+
             {/* Daily coins: claimed Monday to Friday (India time), never at weekends; a bonus after a streak. */}
             <div className="mt-5 rounded-[22px] border border-[var(--line)] p-5">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -420,7 +469,12 @@ export function AnnouncementCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recent, setRecent] = useState<AuditRow[] | null>(null);
+  const [live, setLive] = useState<Announcement | null | undefined>(undefined); // the banner users see now
   const toast = useToast();
+  const loadLive = useCallback(() => {
+    api.announcement().then((r) => setLive(r.announcement), () => setLive(undefined));
+  }, []);
+  useEffect(loadLive, [loadLive]);
 
   const loadRecent = useCallback(() => {
     api.admin
@@ -453,6 +507,7 @@ export function AnnouncementCard() {
       setText("");
       setSubject("");
       loadRecent();
+      loadLive();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed");
     } finally {
@@ -461,9 +516,14 @@ export function AnnouncementCard() {
   }
 
   async function clear() {
-    await api.admin.clearAnnouncement();
-    toast("Banner removed", "info");
-    loadRecent();
+    try {
+      await api.admin.clearAnnouncement();
+      toast("Banner removed", "info");
+      loadRecent();
+      loadLive();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't remove the banner", "error");
+    }
   }
 
   const INPUT = "focus-ring h-10 w-full rounded-[10px] border-[1.5px] border-[var(--line)] bg-[var(--surface)] px-3 text-[14px]";
@@ -519,10 +579,19 @@ export function AnnouncementCard() {
     <section className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-[16px] font-semibold text-[var(--ink)] min-[1440px]:text-[17px]">Recent announcements</h2>
-        <Button size="sm" variant="ghost" onClick={clear}>
-          <Trash2 className="h-3.5 w-3.5" /> Remove live banner
-        </Button>
+        {live && (
+          <Button size="sm" variant="ghost" onClick={clear}>
+            <Trash2 className="h-3.5 w-3.5" /> Remove live banner
+          </Button>
+        )}
       </div>
+      <p className="mt-1 text-[13px] text-[var(--grey)]">
+        {live === undefined
+          ? ""
+          : live
+            ? <>Live now: “{live.text}”{live.until && <> · until {new Date(live.until).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</>}</>
+            : "No banner is live right now."}
+      </p>
       {!recent ? (
         <Skeleton className="mt-3 h-24 !rounded-xl" />
       ) : recent.length === 0 ? (
@@ -564,13 +633,15 @@ const AUDIT_GROUPS = [
   { id: "settings", label: "Settings & Keys" },
   { id: "jobs", label: "Jobs & Catalog" },
   { id: "cms", label: "CMS / Blog / SEO" },
+  { id: "other", label: "Other" },
 ] as const;
 
 function auditGroup(action: string): string {
   const a = action.toLowerCase();
   if (a.includes("coin") || a.includes("refund")) return "coins";
-  if (a.includes("user") || a.includes("verify") || a.includes("reset") || a.includes("disable")) return "users";
-  if (a.includes("setting") || a.includes("key") || a.includes("announce")) return "settings";
+  if (a.includes("user") || a.includes("verify") || a.includes("reset") || a.includes("disable") || a === "enable" ||
+      a === "role" || a.includes("phone")) return "users";
+  if (a.includes("setting") || a.includes("key") || a.includes("announce") || a.includes("expense") || a.includes("email")) return "settings";
   if (a.includes("job") || a.includes("catalog") || a.includes("error")) return "jobs";
   if (a.includes("cms") || a.includes("blog") || a.includes("seo") || a.includes("nav") || a.includes("redirect") || a.includes("media")) return "cms";
   return "other";
@@ -581,8 +652,12 @@ export function AuditCard() {
   const [q, setQ] = useState("");
   const [group, setGroup] = useState<string>("all");
 
+  const [loadError, setLoadError] = useState<string | null>(null);
   const load = useCallback(() => {
-    api.admin.audit(200).then(setRows).catch(() => setRows([]));
+    api.admin
+      .audit(200)
+      .then((r) => (setRows(r), setLoadError(null)))
+      .catch((e) => (setLoadError(e instanceof Error ? e.message : "Couldn't load the audit log"), setRows([])));
   }, []);
 
   useEffect(() => {
@@ -682,7 +757,11 @@ export function AuditCard() {
         {!rows ? (
           <Skeleton className="mt-3 h-32 !rounded-xl" />
         ) : filtered.length === 0 ? (
-          <p className="mt-3 text-sm text-muted">{rows.length === 0 ? "Nothing yet." : "No matching activity."}</p>
+          loadError ? (
+            <div className="mt-3"><ErrorBox message={loadError} /></div>
+          ) : (
+            <p className="mt-3 text-sm text-muted">{rows.length === 0 ? "Nothing yet." : "No matching activity."}</p>
+          )
         ) : (
           <div className="mt-2 overflow-x-auto">
             <table className="rtable w-full min-w-[640px] text-[14px]">

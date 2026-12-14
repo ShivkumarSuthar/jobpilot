@@ -1,0 +1,190 @@
+"""Mobile number check: a 6-digit code by SMS (MSG91), typed back on the website.
+
+We make the code ourselves and MSG91 only delivers it, through a DLT-approved template (Indian SMS rules). Set up:
+  Admin -> Keys: msg91_auth_key (or MSG91_AUTH_KEY in backend/.env)
+  Admin -> Settings: msg91_template_id (or MSG91_TEMPLATE_ID), and msg91_otp_var: the template's variable that holds
+  the code (default "otp", for ##otp## in the MSG91 template).
+The request is MSG91's Flow API (MSG91_FLOW_URL to change the address); check it against the sample request your
+MSG91 dashboard shows for the template.
+
+Development: SMS_OTP_DEV=1 (never on a public site) prints the code in the server log instead of sending an SMS.
+
+Only Indian numbers (+91): a code costs money per SMS, and foreign numbers are how "SMS pumping" fraud runs up a bill.
+Only an HMAC of the code is stored. Limits: a new code every 30 seconds at most, 5 an hour and 10 a day per account,
+5 an hour per number (any account); 5 wrong tries per code.
+"""
+from __future__ import annotations
+
+import hmac
+import logging
+import os
+import re
+import secrets
+from datetime import datetime, timedelta
+
+import requests
+
+from . import APP_ENV, db, mailer, platform_settings, security
+
+log = logging.getLogger(__name__)
+
+CODE_MINUTES = 5
+RESEND_SECONDS = 30
+MAX_PER_HOUR = 5
+MAX_PER_DAY = 10
+MAX_PER_PHONE_HOUR = 5
+MAX_TRIES = 5
+FLOW_URL = "https://control.msg91.com/api/v5/flow"
+
+OUTBOX: list[tuple[str, str]] = []  # (phone, code) in dev mode and tests only; never filled by a real send
+KEEP_IN_OUTBOX = 20
+
+_PHONE_RE = re.compile(r"[6-9]\d{9}")
+
+
+class OtpError(ValueError):
+    def __init__(self, message: str, status: int = 400) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def dev_mode() -> bool:
+    """SMS_OTP_DEV=1: codes go to the server log. Refused on a public site or in production."""
+    on = (os.getenv("SMS_OTP_DEV") or "").strip().lower() in ("1", "true", "yes", "on")
+    return on and APP_ENV != "production" and not mailer.is_public_deployment()
+
+
+def _template_id(conn) -> str:
+    return (platform_settings.settings(conn).get("msg91_template_id") or os.getenv("MSG91_TEMPLATE_ID") or "").strip()
+
+
+def configured(conn) -> bool:
+    """SMS codes can be sent (MSG91 key and template set, or dev mode)."""
+    if dev_mode():
+        return True
+    return bool(_template_id(conn) and platform_settings.key(conn, "msg91_auth_key"))
+
+
+def normalize(raw: str) -> str:
+    """'+91 98765 43210', '098765-43210', '919876543210' -> '+919876543210'. Raises OtpError if not an Indian
+    mobile number."""
+    digits = re.sub(r"\D", "", raw or "")
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if not _PHONE_RE.fullmatch(digits):
+        raise OtpError("Enter a valid 10-digit Indian mobile number.")
+    return "+91" + digits
+
+
+def mask(phone: str | None) -> str:
+    """'+919876543210' -> '+91 ******3210'."""
+    if not phone:
+        return ""
+    return f"{phone[:3]} ******{phone[-4:]}"
+
+
+def _hash(user_id: int, phone: str, code: str) -> str:
+    return security.keyed_hash("phone-otp", f"{user_id}|{phone}|{code}")
+
+
+def _ago(**kw) -> str:
+    return (datetime.now() - timedelta(**kw)).isoformat(timespec="seconds")
+
+
+def _taken(conn, user_id: int, phone: str) -> bool:
+    return conn.execute("SELECT 1 FROM users WHERE phone = ? AND id != ?", (phone, user_id)).fetchone() is not None
+
+
+def send(conn, user_id: int, raw_phone: str, ip: str = "") -> dict:
+    """Send a new code to this number for this account. Returns {"phone": masked, "resend_in": seconds}."""
+    phone = normalize(raw_phone)
+    if not configured(conn):
+        raise OtpError("SMS codes aren't set up on this server yet. Please try again later.", 503)
+    user = db.user_by_id(conn, user_id)
+    if user["phone_verified"] and user["phone"] == phone:
+        raise OtpError("This number is already verified on your account.")
+    if _taken(conn, user_id, phone):
+        raise OtpError("This mobile number is already linked to another ApplyAlter account.")
+
+    last = conn.execute("SELECT created_at FROM phone_otps WHERE user_id = ? ORDER BY id DESC LIMIT 1",
+                        (user_id,)).fetchone()
+    if last:
+        wait = RESEND_SECONDS - int((datetime.now() - datetime.fromisoformat(last["created_at"])).total_seconds())
+        if wait > 0:
+            raise OtpError(f"Please wait {wait} seconds before asking for a new code.", 429)
+    count = lambda q, *a: conn.execute(q, a).fetchone()[0]  # noqa: E731
+    if count("SELECT COUNT(*) FROM phone_otps WHERE user_id = ? AND created_at >= ?", user_id, _ago(hours=1)) >= MAX_PER_HOUR \
+            or count("SELECT COUNT(*) FROM phone_otps WHERE user_id = ? AND created_at >= ?", user_id, _ago(days=1)) >= MAX_PER_DAY:
+        raise OtpError("Too many codes asked for. Please try again in an hour.", 429)
+    if count("SELECT COUNT(*) FROM phone_otps WHERE phone = ? AND created_at >= ?", phone, _ago(hours=1)) >= MAX_PER_PHONE_HOUR:
+        raise OtpError("Too many codes sent to this number. Please try again in an hour.", 429)
+
+    code = f"{secrets.randbelow(10**6):06d}"
+    now = datetime.now()
+    conn.execute("UPDATE phone_otps SET used = 1 WHERE user_id = ? AND used = 0", (user_id,))  # older codes stop working
+    cur = conn.execute(
+        "INSERT INTO phone_otps (user_id, phone, code_hash, created_at, expires_at, ip) VALUES (?,?,?,?,?,?) RETURNING id",
+        (user_id, phone, _hash(user_id, phone, code), now.isoformat(timespec="seconds"),
+         (now + timedelta(minutes=CODE_MINUTES)).isoformat(timespec="seconds"), (ip or "")[:64]))
+    otp_id = cur.fetchone()[0]
+    conn.commit()
+    try:
+        _deliver(conn, phone, code)
+    except OtpError:
+        conn.execute("UPDATE phone_otps SET used = 1 WHERE id = ?", (otp_id,))
+        conn.commit()
+        raise
+    log.info("phone.otp_sent user=%s phone=%s", user_id, mask(phone))
+    return {"phone": mask(phone), "resend_in": RESEND_SECONDS, "expires_in": CODE_MINUTES * 60}
+
+
+def _deliver(conn, phone: str, code: str) -> None:
+    if dev_mode():
+        log.warning("SMS_OTP_DEV: code for %s is %s (not sent)", phone, code)
+        OUTBOX.append((phone, code))
+        del OUTBOX[:-KEEP_IN_OUTBOX]
+        return
+    key = platform_settings.key(conn, "msg91_auth_key")
+    plat = platform_settings.settings(conn)
+    var = plat.get("msg91_otp_var") or "otp"
+    body = {"template_id": _template_id(conn), "short_url": "0",
+            "recipients": [{"mobiles": phone.lstrip("+"), var: code}]}
+    try:
+        r = requests.post(os.getenv("MSG91_FLOW_URL") or FLOW_URL, json=body, timeout=15,
+                          headers={"authkey": key or "", "accept": "application/json", "content-type": "application/json"})
+        data = r.json() if r.content else {}
+    except (requests.RequestException, ValueError) as e:
+        log.warning("phone.otp_send_failed %s", type(e).__name__)
+        raise OtpError("We couldn't send the SMS right now. Please try again in a minute.", 502) from e
+    if r.status_code >= 400 or str(data.get("type", "")).lower() == "error":
+        # MSG91's message says what is wrong (bad key, template not approved...): for the server log, not the user
+        log.warning("phone.otp_send_failed status=%s msg91=%s", r.status_code, str(data)[:300])
+        from . import errors
+        errors.record("api", "MSG91 SMS", RuntimeError(f"MSG91 {r.status_code}: {str(data)[:300]}"))
+        raise OtpError("We couldn't send the SMS right now. Please try again in a minute.", 502)
+
+
+def verify(conn, user_id: int, code: str) -> str:
+    """Check the code; on success the number becomes the account's verified number. Returns the number."""
+    code = re.sub(r"\D", "", code or "")
+    row = conn.execute("SELECT * FROM phone_otps WHERE user_id = ? AND used = 0 ORDER BY id DESC LIMIT 1",
+                       (user_id,)).fetchone()
+    if not row or row["expires_at"] < datetime.now().isoformat(timespec="seconds"):
+        raise OtpError("This code has expired. Ask for a new one.")
+    if row["attempts"] >= MAX_TRIES:
+        raise OtpError("Too many wrong tries. Ask for a new code.", 429)
+    if len(code) != 6 or not hmac.compare_digest(_hash(user_id, row["phone"], code), row["code_hash"]):
+        conn.execute("UPDATE phone_otps SET attempts = attempts + 1 WHERE id = ?", (row["id"],))
+        conn.commit()
+        left = MAX_TRIES - row["attempts"] - 1
+        raise OtpError("Wrong code. " + (f"{left} {'try' if left == 1 else 'tries'} left." if left else "Ask for a new code."))
+    conn.execute("UPDATE phone_otps SET used = 1 WHERE id = ?", (row["id"],))
+    if _taken(conn, user_id, row["phone"]):  # someone verified it first, in between
+        conn.commit()
+        raise OtpError("This mobile number is already linked to another ApplyAlter account.")
+    conn.execute("UPDATE users SET phone = ?, phone_verified = 1 WHERE id = ?", (row["phone"], user_id))
+    conn.commit()
+    log.info("phone.verified user=%s phone=%s", user_id, mask(row["phone"]))
+    return row["phone"]

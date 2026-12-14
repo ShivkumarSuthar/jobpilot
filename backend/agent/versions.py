@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import re
 
-from . import skills as S
+from . import memo, skills as S
+
+_PROFILES = memo.new()  # profile(), by title + description: similar() compares against every earlier version
 
 SAME = 85    # at or above: the same kind of job, reuse as is
 CLOSE = 50   # at or above: close enough to adapt
@@ -27,9 +29,11 @@ def _jaccard(a: set, b: set) -> float:
 
 
 def profile(row) -> dict:
+    """What a job asks for, for closeness(). Remembered per text; read-only (frozensets)."""
     title, desc = row["title"] or "", row["description"] or ""
-    return {"skills": S.extract(f"{title}\n{desc[:12000]}"), "words": _title_words(title),
-            "years": S.job_experience(title, desc)}
+    return _PROFILES.get((title, desc), lambda: {
+        "skills": frozenset(S.extract(f"{title}\n{desc[:12000]}")), "words": frozenset(_title_words(title)),
+        "years": S.job_experience(title, desc)})
 
 
 def closeness(a: dict, b: dict) -> int:

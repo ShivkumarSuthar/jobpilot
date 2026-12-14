@@ -13,7 +13,7 @@ from .llm import Claude, LLMError
 PROVIDERS = ("claude", "gemini")
 
 NO_AI_MSG = "AI scoring is not available right now. Please try again in a little while."
-VERIFY_MSG = "Confirm your email address to use the included AI (check your inbox, or resend the link)."
+VERIFY_MSG = "Verify your account to use the included AI (your mobile number, or the email link we sent)."
 BUDGET_MSG = "The included AI has reached today's limit for the whole site. It is back tomorrow."
 
 # Available Gemini models per key, cached for the life of the process (listing is a free call).
@@ -70,7 +70,9 @@ def key_for(ctx) -> str | None:
 
 
 def needs_verification(ctx) -> bool:
-    return bool(getattr(ctx, "verification_required", False)) and not getattr(ctx, "email_verified", True)
+    """Hasn't passed the sign-up check (mobile number, or email where SMS codes aren't set up)."""
+    ok = getattr(ctx, "identity_verified", getattr(ctx, "email_verified", True))
+    return bool(getattr(ctx, "verification_required", False)) and not ok
 
 
 def over_budget(ctx) -> bool:
@@ -83,6 +85,8 @@ def no_key_message(ctx) -> str:
     if needs_verification(ctx) and has_platform_key:
         return VERIFY_MSG
     if over_budget(ctx) and has_platform_key:
+        from . import notify
+        notify.budget_hit()
         return BUDGET_MSG
     return NO_AI_MSG
 

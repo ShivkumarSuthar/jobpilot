@@ -35,7 +35,8 @@ export function RunPanel({
   config,
   onConfigSaved,
 }: {
-  onFinished?: () => void;
+  /** After a search ends; `result` is set when it finished without an error. */
+  onFinished?: (result: RunState["result"] | null) => void;
   aiReady: boolean;
   config?: AppConfig | null;
   onConfigSaved?: () => void;
@@ -94,7 +95,7 @@ export function RunPanel({
       const s = await api.runStatus();
       setState(s);
       if (wasRunning.current && !s.running) {
-        onFinished?.();
+        onFinished?.(s.error ? null : (s.result ?? null));
         if (s.error) toast(s.error || "Run failed", "error");
         else if (s.result)
           toast(

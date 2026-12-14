@@ -41,7 +41,7 @@ def viewer(request: Request, conn) -> tuple[int | None, str | None]:
     raw = request.cookies.get(COOKIE)
     sess = security.read_session(raw) if raw else None
     user = db.user_by_id(conn, sess[0]) if sess else None
-    if not user or sess[1] != user["session_epoch"] or user["disabled"]:
+    if not user or sess[1] != user["session_epoch"] or user["disabled"] or db.session_revoked(conn, raw):
         return None, None
     step = account.gate(conn, user)
     return (None, step) if step else (user["id"], None)

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Accordion } from "@/components/Accordion";
 import { AlertImport } from "@/components/AlertImport";
+import { SourcesCard } from "@/components/SourcesCard";
 import { inputCls } from "@/components/AuthForm";
 import { useToast } from "@/components/Toast";
 import { buttonClass, Card, Chip, PageHeader, Tabs } from "@/components/ui";
@@ -27,8 +28,10 @@ import {
 import { Select } from "@/components/Select";
 import { useUrlParam } from "@/lib/useUrlParam";
 
-type PortalView = PortalTier | "auto";
-const PORTAL_VIEWS: readonly PortalView[] = ["precision", "basic", "onsite", "auto"];
+// The sites ApplyAlter fetches itself are listed (and switched on/off) in "Sites we search for you" above the
+// tabs, so the tabs are only the sites you search yourself. An old ?view=auto link falls back to the first tab.
+type PortalView = PortalTier;
+const PORTAL_VIEWS: readonly PortalView[] = ["precision", "basic", "onsite"];
 const SEARCH_MODES: readonly SearchMode[] = ["all", "focused"];
 const WORK_MODES: readonly WorkMode[] = ["any", "remote", "hybrid"];
 
@@ -47,11 +50,6 @@ const VIEW_TABS: { id: PortalView; label: string; hint: string }[] = [
     id: "onsite",
     label: "Filter on Portal",
     hint: "These sites use in-app dropdowns or profile matching instead of URL parameters.",
-  },
-  {
-    id: "auto",
-    label: "Auto-Fetched in ApplyAlter",
-    hint: "ApplyAlter already sweeps these into your Jobs feed.",
   },
 ];
 
@@ -328,7 +326,6 @@ export default function PortalsPage() {
       precision: all.filter((p) => p.tier === "precision").length,
       basic: all.filter((p) => p.tier === "basic").length,
       onsite: all.filter((p) => p.tier === "onsite" && cov(p) !== "in").length,
-      auto: all.filter((p) => cov(p) === "in").length,
     };
   }, [cov]);
 
@@ -336,9 +333,7 @@ export default function PortalsPage() {
     const q = nameQuery.trim().toLowerCase();
     return PORTAL_GROUPS.flatMap((g) => g.portals.map((p) => ({ p, group: g }))).filter(({ p }) => {
       const cv = cov(p);
-      if (view === "auto") {
-        if (cv !== "in") return false;
-      } else if (view === "onsite") {
+      if (view === "onsite") {
         if (p.tier !== "onsite" || cv === "in") return false;
       } else {
         if (p.tier !== view) return false;
@@ -397,14 +392,18 @@ export default function PortalsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Job portals"
-        subtitle="Precision search links tuned from your resume & preferences — then use the Chrome extension on any listing."
+        title="Job sources"
+        subtitle="Where your jobs come from: the sites we search for you every day, the ones you can search yourself with ready links, and your job-alert emails."
         actions={
           <Link href="/jobs?add=1" className={buttonClass("primary", "sm")}>
             <Plus className="h-4 w-4" /> Add a job
           </Link>
         }
       />
+
+      <SourcesCard />
+
+      <h2 className="pt-2 text-[17px] font-semibold text-[var(--ink)]">Search more sites yourself</h2>
 
       {/* Smart Precision Launchpad */}
       <Card>

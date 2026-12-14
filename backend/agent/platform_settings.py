@@ -33,6 +33,12 @@ DEFAULTS: dict = {
     "show_min_score": 60,             # jobs scoring below this are hidden from matches and digests
     "max_description_chars": 5000,    # job text sent to the AI is cut to this length
     "require_email_verification": True,  # unverified users can't use platform AI (needs Resend)
+    # Mobile number check by SMS code (MSG91) before the app opens. Takes over from the email check once MSG91 is
+    # set up (key + template); email is then needed only for the daily search. agent/sms_otp.py
+    "require_phone_verification": True,
+    "phone_grace_days": 7,            # people who joined before phone checks may skip for this many days
+    "msg91_template_id": "",          # MSG91 Flow/template id of the DLT-approved OTP SMS
+    "msg91_otp_var": "otp",           # the template's variable that holds the code (##otp## in MSG91)
     # Admins must turn on authenticator-app 2FA before the admin panel opens (live site only: https / production)
     "admin_mfa_required": True,
     "auto_run_enabled": True,         # daily automatic job search for every active user
@@ -79,13 +85,13 @@ DEFAULTS: dict = {
 
 LIMITS = {"default_run_limit": (0, 100), "default_kit_limit": (0, 100), "max_jobs_to_score_per_run": (1, 50),
           "min_skill_matches": (0, 20), "show_min_score": (0, 100), "max_description_chars": (500, 20000),
-          "auto_run_hour": (0, 23), "auto_run_parallel": (1, 16), "default_people_limit": (0, 200),
+          "auto_run_hour": (5, 22), "auto_run_parallel": (1, 16), "default_people_limit": (0, 200),
           "jsearch_monthly_limit": (0, 1_000_000), "adzuna_daily_limit": (0, 1_000_000),
           "email_finder_monthly_limit": (0, 1_000_000), "dataforseo_daily_limit": (0, 1_000_000),
           "pro_price_inr": (1, 100_000), "pro_days": (1, 365), "pro_run_limit": (0, 100), "pro_kit_limit": (0, 200),
           "pro_people_limit": (0, 500), "refund_days": (0, 30),
           "platform_daily_budget_usd": (0, 100_000), "smtp_port": (1, 65535),
-          "auth_daily_limit": (0, 10_000_000), "general_daily_limit": (0, 10_000_000)}
+          "auth_daily_limit": (0, 10_000_000), "general_daily_limit": (0, 10_000_000), "phone_grace_days": (1, 60)}
 # Admin-only AI cost settings, copied into every user's cfg["ai"] (see apply_ai_settings).
 AI_COST_FIELDS = ("max_jobs_to_score_per_run", "min_skill_matches", "show_min_score", "max_description_chars")
 
@@ -100,7 +106,7 @@ def apply_ai_settings(cfg: dict, plat: dict) -> dict:
 
 BRAND_PALETTES = ("", "riso", "slate", "forest")  # same names as frontend/src/lib/palette.ts
 
-BOOLS = ("signup_open", "require_email_verification", "auto_run_enabled", "billing_enabled", "interview_prep_enabled",
+BOOLS = ("signup_open", "require_email_verification", "require_phone_verification", "auto_run_enabled", "billing_enabled", "interview_prep_enabled",
          "admin_mfa_required")
 
 # setting name -> environment variable used as a fallback
@@ -123,6 +129,7 @@ KEY_ENV = {
     "razorpay_webhook_secret": "RAZORPAY_WEBHOOK_SECRET",   # the secret typed when adding the Razorpay webhook
     "smtp_password": "SMTP_PASSWORD",                       # outgoing email
     "resend_api_key": "RESEND_API_KEY",                     # auth emails (confirm, reset) via Resend HTTPS API
+    "msg91_auth_key": "MSG91_AUTH_KEY",                     # SMS codes for the mobile number check (agent/sms_otp.py)
     "brevo_api_key": "BREVO_API_KEY",                       # general emails (digests, announcements) via Brevo
     "inbound_email_secret": "INBOUND_EMAIL_SECRET",         # job-alert forwarding webhook
     # "Continue with Google / GitHub / LinkedIn" (agent/oauth.py); a button shows once both of its keys are set
@@ -193,6 +200,12 @@ def save_settings(conn, patch: dict) -> dict:
     new["inbound_email_domain"] = new["inbound_email_domain"].lower().lstrip("@")
     if new["inbound_email_domain"] and not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", new["inbound_email_domain"]):
         raise SettingsError("'inbound_email_domain' must be a domain like jobs.yourdomain.com")
+    new["msg91_template_id"] = str(new.get("msg91_template_id") or "").strip()[:100]
+    if new["msg91_template_id"] and not re.fullmatch(r"[A-Za-z0-9_-]+", new["msg91_template_id"]):
+        raise SettingsError("'msg91_template_id' must be the template id from MSG91 (letters and digits)")
+    new["msg91_otp_var"] = str(new.get("msg91_otp_var") or "otp").strip()[:40]
+    if not re.fullmatch(r"[A-Za-z0-9_]+", new["msg91_otp_var"]):
+        raise SettingsError("'msg91_otp_var' must be a variable name like otp or var1")
     for k in ("gemini_scoring_model", "gemini_writing_model"):
         new[k] = (new[k] or "").strip()
         if new[k] and not GEMINI_MODEL_RE.match(new[k]):
@@ -213,6 +226,12 @@ def keys(conn) -> dict[str, str | None]:
     for field, env in KEY_ENV.items():
         out[field] = security.decrypt(stored.get(f"key:{field}")) or (os.getenv(env) or "").strip() or None
     return out
+
+
+def key(conn, field: str) -> str | None:
+    """One decrypted platform key (cheaper than keys() when a request needs just one)."""
+    env = KEY_ENV[field]
+    return security.decrypt(db.get_setting(conn, f"key:{field}")) or (os.getenv(env) or "").strip() or None
 
 
 def set_key(conn, field: str, value: str | None) -> None:

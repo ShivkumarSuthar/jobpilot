@@ -86,3 +86,16 @@ def test_admin_settings_and_api(uid, monkeypatch):
     assert r.json()["coins"] == 5
     assert c.post("/api/coins/daily").status_code == 400
     assert c.get("/api/billing").json()["coins"]["daily"]["claimed_today"] is True
+
+
+def test_daily_sparks_are_for_users_not_admins(tmp_path, monkeypatch):
+    """Admins don't see or collect daily sparks: they give their own account sparks from Admin -> Users."""
+    monkeypatch.setattr(security, "SECRET_FILE", tmp_path / "secret.key")
+    monkeypatch.setattr(security, "DATA_DIR", tmp_path)
+    monkeypatch.setattr("agent.account.BASE_DIR", tmp_path)
+    monkeypatch.setattr(coins, "india_today", lambda now=None: WED)
+    c = TestClient(api.app)
+    assert c.post("/api/auth/signup", json={"name": "A", "email": "admin@x.com", "password": "password123"}).status_code == 200
+    assert c.get("/api/billing").json()["coins"]["daily"] is None
+    r = c.post("/api/coins/daily")
+    assert r.status_code == 400 and "for users" in r.json()["detail"]

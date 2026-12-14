@@ -17,7 +17,7 @@ from .trust import is_scam_text, too_little_to_score
 
 log = logging.getLogger(__name__)
 
-NO_RESUME_MSG = "Upload your resume in Settings so the AI can score jobs."
+NO_RESUME_MSG = "Upload your resume on the Resume page so the AI can score jobs."
 
 
 @dataclass

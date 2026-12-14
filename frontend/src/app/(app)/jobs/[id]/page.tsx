@@ -654,6 +654,13 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                         View tailored resume
                       </Button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => setTab("email")}
+                      className="text-[13px] font-semibold text-[var(--foreground)] hover:underline sm:text-right"
+                    >
+                      Find recruiters &amp; alumni to message →
+                    </button>
                     <span className="flex justify-center gap-4 text-[13px] font-medium text-muted sm:justify-end">
                       {!job.tailored_resume && (
                         <button type="button" disabled={bundling || !!creating} onClick={() => createDoc("resume")} className="hover:text-foreground disabled:opacity-50">

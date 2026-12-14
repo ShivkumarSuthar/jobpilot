@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import { PALETTE, PALETTES, resolvePalette, type PaletteName } from "@/lib/palette";
+import { applyPalette, broadcastPalette, PALETTE, PALETTES, resolvePalette, type PaletteName } from "@/lib/palette";
 import type { PlatformSettings } from "@/lib/types";
 
 type Choice = PlatformSettings["brand_palette"];
@@ -42,8 +42,11 @@ export function BrandThemeCard() {
     try {
       const next = await api.admin.saveSettings({ brand_palette: pick });
       setSaved(next.brand_palette || "");
-      document.documentElement.dataset.palette = resolvePalette(next.brand_palette);
-      toast(`Brand theme: ${PALETTES[resolvePalette(next.brand_palette)].label}. The extension picks it up next time it opens.`);
+      applyPalette(next.brand_palette);
+      broadcastPalette(next.brand_palette || "");
+      toast(
+        `Brand theme: ${PALETTES[resolvePalette(next.brand_palette)].label}. Open tabs switch now, public pages within a minute, the extension next time it opens.`,
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Save failed");
     } finally {

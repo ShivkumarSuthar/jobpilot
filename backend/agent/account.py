@@ -38,7 +38,11 @@ class UserContext:
     platform: dict | None = None        # admin settings (limits, models, signup)
     platform_keys: dict | None = None   # decrypted platform API keys
     email_verified: bool = True
-    verification_required: bool = False  # platform setting on AND email can actually be sent
+    verification_required: bool = False  # a check (phone, else email) is on and can actually be done
+    # passed that check (phone mode: verified number or still in the grace period; else: email confirmed)
+    identity_verified: bool = True
+    phone_verified: bool = False
+    email_required: bool = False         # the daily search needs a confirmed email here (it can be confirmed)
     platform_spent_today: float = 0.0    # platform-billed AI cost today, all users (for the daily budget)
     act_as_user: bool = False            # an admin using the app as a normal user (Admin switch)
 
@@ -84,29 +88,103 @@ def signup(conn, email: str, name: str, password: str) -> int:
                          role="admin" if make_admin else "user", email_verified=verified_by_default)
     if first_user:
         _import_legacy_single_user_data(conn, uid)
+    if verified_by_default:
+        _joined_before_phone_checks(conn, uid)
     if not verified_by_default:
         send_verification(conn, uid)
     return uid
 
 
 # ------------------------------------------------------------------ first steps before the app opens
-# Turned off by the test suite (tests/conftest.py) except in tests marked `plan_gate`.
 VERIFY_FIRST_MSG = "Confirm your email first: open the link we sent you (check spam too), then come back."
+VERIFY_PHONE_MSG = "Verify your mobile number first: open ApplyAlter and enter the code we send you by SMS."
+PHONE_ROLLOUT_KEY = "phone_rollout"  # {"deadline": iso, "started_at": iso}: when joined-before users must verify
+
+
+def gate_message(step: str) -> str:
+    return VERIFY_PHONE_MSG if step == "verify_phone" else VERIFY_FIRST_MSG
+
+
+def phone_mode(conn) -> bool:
+    """The check before the app opens is the mobile number (SMS code), not the email link: the admin setting is
+    on and SMS codes can be sent (MSG91 set up). Until then the email check below stays, as before.
+    Locally it is skipped like email, unless SMS_OTP_DEV is on (to try the flow)."""
+    from . import sms_otp  # late import: sms_otp imports platform_settings, mailer
+
+    if not platform_settings.settings(conn)["require_phone_verification"] or not sms_otp.configured(conn):
+        return False
+    return not _skip_local_verification() or sms_otp.dev_mode()
+
+
+def phone_rollout(conn) -> dict | None:
+    return db.get_setting(conn, PHONE_ROLLOUT_KEY) or None
+
+
+def phone_skip_until(conn, user) -> str | None:
+    """Joined before phone checks: may skip the number until the rollout deadline. Returns "" while the admin
+    hasn't started the rollout (no deadline yet: skippable), the deadline while it runs, None when not skippable."""
+    if not user["phone_legacy"] or user["phone_verified"]:
+        return None
+    r = phone_rollout(conn)
+    if not r:
+        return ""
+    return r["deadline"] if r["deadline"] > datetime.now().isoformat(timespec="seconds") else None
 
 
 def gate(conn, user) -> str | None:
-    """What a user must do before using the app: 'verify_email', or None = nothing (coins replaced plans, so
-    there is no plan to choose).
-    Admins are never stopped. Email is required when it can be sent (the account channel, Resend, is set up),
-    and always on a public site: there, a missing email setup must not let unconfirmed sign-ups (bots) collect
-    welcome Sparks and spend the platform's AI key. Set up the account email before opening signups."""
-    if user["role"] == "admin" or _skip_local_verification():
+    """What a user must do before using the app: 'verify_phone', 'verify_email', or None = nothing.
+    Admins are never stopped.
+    Phone mode (MSG91 set up): a verified mobile number; people who joined before may skip it until the deadline
+    (phone_skip_until). The number keeps bots from collecting welcome Sparks and spending the platform's AI key.
+    Otherwise email: required when it can be sent (the account channel, Resend, is set up), and always on a public
+    site, where a missing email setup must not let unconfirmed sign-ups in. Set it up before opening signups."""
+    if user["role"] == "admin":
+        return None
+    if phone_mode(conn):
+        if user["phone_verified"] or phone_skip_until(conn, user) is not None:
+            return None
+        return "verify_phone"
+    if _skip_local_verification():
         return None
     plat = platform_settings.settings(conn)
     if (plat["require_email_verification"] and not user["email_verified"]
             and (mailer.auth_configured() or mailer.is_public_deployment())):
         return "verify_email"
     return None
+
+
+def phone_prompt(conn, user) -> dict | None:
+    """For a user the gate lets through without a number: ask (skippable), with the deadline if there is one."""
+    if user["role"] == "admin" or user["phone_verified"] or not phone_mode(conn):
+        return None
+    until = phone_skip_until(conn, user)
+    return None if until is None else {"deadline": until or None}
+
+
+def email_required(conn) -> bool:
+    """Can an email be confirmed here, so that the daily search may ask for it? (Locally, nobody could.)"""
+    return not _skip_local_verification() and (mailer.auth_configured() or mailer.is_public_deployment())
+
+
+def daily_needs_email(conn, user) -> bool:
+    """The daily search (and its emails) waits for a confirmed email address."""
+    return not user["email_verified"] and email_required(conn)
+
+
+def completion(conn, user, setup: dict) -> dict:
+    """Profile completion for the progress bar: {"percent", "items": [{key, label, done}]}. 100% needs a confirmed
+    email (and a verified mobile number once SMS codes are on)."""
+    items = []
+    if phone_mode(conn) or user["phone_verified"]:
+        items.append(("phone", "Verify your mobile number", bool(user["phone_verified"])))
+    if email_required(conn) or user["email_verified"]:
+        items.append(("email", "Confirm your email", bool(user["email_verified"])))
+    items += [("resume", "Add your resume", bool(setup.get("resume"))),
+              ("target_role", "Choose the jobs you want", bool(setup.get("target_role"))),
+              ("apply_profile", "Fill your apply profile", bool(setup.get("apply_profile")))]
+    done = sum(1 for _, _, d in items if d)
+    return {"percent": round(100 * done / len(items)) if items else 100,
+            "items": [{"key": k, "label": label, "done": d} for k, label, d in items]}
 
 
 def choose_free_plan(conn, user_id: int) -> None:
@@ -180,6 +258,7 @@ def oauth_login(conn, email: str, name: str) -> tuple[int, bool]:
                          role="admin" if make_admin else "user", email_verified=True)
     if first_user:
         _import_legacy_single_user_data(conn, uid)
+    _joined_before_phone_checks(conn, uid)
     return uid, True
 
 
@@ -197,7 +276,7 @@ def delete_account(conn, user_id: int, password: str) -> None:
     conn.execute("DELETE FROM app_errors WHERE source = 'report' AND last_user = ?", (user_id,))
     conn.execute("UPDATE app_errors SET last_user = NULL WHERE last_user = ?", (user_id,))
     conn.execute("UPDATE admin_audit SET target_email = NULL WHERE target_user = ?", (user_id,))
-    conn.execute("DELETE FROM users WHERE id = ?", (user_id,))  # the rest cascades (foreign keys)
+    db.delete_user(conn, user_id)  # the rest cascades (foreign keys); payments stay, unlinked
     conn.commit()
 
 
@@ -245,6 +324,15 @@ def context(conn, user_id: int) -> UserContext:
     s = db.settings(conn, user_id)
     u = db.user_by_id(conn, user_id)
     plat = platform_settings.settings(conn)
+    pm = phone_mode(conn)
+    email_check = (bool(plat["require_email_verification"]) and not _skip_local_verification()
+                   and (mailer.auth_configured() or mailer.is_public_deployment()))
+    if not u or u["role"] == "admin":
+        identity = True
+    elif pm:
+        identity = bool(u["phone_verified"]) or phone_skip_until(conn, u) is not None
+    else:
+        identity = bool(u["email_verified"])
     return UserContext(
         user_id=user_id,
         cfg=platform_settings.apply_ai_settings(blank_template_search(fill_defaults(json.loads(s["config_json"]))), plat),
@@ -255,9 +343,10 @@ def context(conn, user_id: int) -> UserContext:
         email_verified=bool(u["email_verified"]) if u else False,
         # Locally without auth email (Resend) nobody could ever verify, so it's skipped there. On a public site it stays on
         # even without it: unverified accounts then simply don't get the platform's AI.
-        verification_required=bool(plat["require_email_verification"])
-        and not _skip_local_verification()
-        and (mailer.auth_configured() or mailer.is_public_deployment()),
+        verification_required=pm or email_check,
+        identity_verified=identity,
+        phone_verified=bool(u["phone_verified"]) if u else False,
+        email_required=email_required(conn),
         platform_spent_today=db.platform_cost_since(conn, db.today()),
         act_as_user=bool(u["act_as_user"]) if u else False,
     )
@@ -425,11 +514,18 @@ The link expires in {VERIFY_HOURS} hours.
 """, kind="verify", button=("Confirm my email", link), template=template)
 
 
+def _joined_before_phone_checks(conn, uid: int) -> None:
+    """Confirmed the email while SMS codes weren't on yet: counts as joined before phone checks (grace period)."""
+    if not phone_mode(conn):
+        db.update_user(conn, uid, phone_legacy=1)
+
+
 def verify_email(conn, token: str) -> int:
     uid = db.use_auth_token(conn, security.hash_one_time_token(token), "verify")
     if uid is None:
         raise AccountError("This verification link is invalid or has expired. Send a new one from the app.")
     db.update_user(conn, uid, email_verified=1)
+    _joined_before_phone_checks(conn, uid)
     user = db.user_by_id(conn, uid)
     if user and user["role"] != "admin" and user["email"] in admin_emails():
         conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (uid,))  # the owner proved the address

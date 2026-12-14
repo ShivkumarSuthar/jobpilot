@@ -273,14 +273,17 @@ export function ErrorsCard() {
   const [sortBy, setSortBy] = useUrlParam<"recent" | "frequent">("sort", "recent", ["recent", "frequent"]);
   const [query, setQuery] = useUrlText("q");
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const toast = useToast();
 
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
       setRows(await api.admin.errors());
-    } catch {
-      setRows([]);
+      setLoadError(null);
+    } catch (e) {
+      // never "No open errors" when we simply couldn't check
+      setLoadError(e instanceof Error ? e.message : "Couldn't load the error list");
     } finally {
       setRefreshing(false);
     }
@@ -405,8 +408,9 @@ export function ErrorsCard() {
         </div>
       )}
 
+      {loadError && <ErrorBox message={loadError} />}
       {!rows ? (
-        <Skeleton className="h-16" />
+        loadError ? null : <Skeleton className="h-16" />
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted">No open errors. Unexpected backend, AI, scheduler, or browser failures show up here with full tracebacks.</p>
       ) : filtered.length === 0 ? (
@@ -479,8 +483,12 @@ export function PostedJobsCard() {
   const [q, setQ] = useUrlText("q");
   const [statusFilter, setStatusFilter] = useUrlParam<"active" | "removed" | "all">("status", "active", ["active", "removed", "all"]);
   const toast = useToast();
+  const [loadError, setLoadError] = useState<string | null>(null);
   const load = useCallback(() => {
-    api.admin.postedJobs().then(setRows).catch(() => setRows([]));
+    api.admin
+      .postedJobs()
+      .then((r) => (setRows(r), setLoadError(null)))
+      .catch((e) => (setLoadError(e instanceof Error ? e.message : "Couldn't load posted jobs"), setRows([])));
   }, []);
   useEffect(load, [load]);
 
@@ -563,6 +571,7 @@ export function PostedJobsCard() {
           </p>
         </Card>
       )}
+      {loadError && <ErrorBox message={loadError} />}
       {rows && rows.length > 0 && (
         <Card padded={false}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-6">
@@ -1011,10 +1020,12 @@ export function OpsSummary({ overview, onOpen }: { overview: AdminOverview; onOp
   const [sources, setSources] = useState<SourceHealth[] | null>(null);
   const [errors, setErrors] = useState<AppErrorRow[] | null>(null);
   const [reports, setReports] = useState<JobReportRow[] | null>(null);
+  const [failed, setFailed] = useState<Set<string>>(new Set()); // tiles whose numbers couldn't be loaded: "—", not 0
   useEffect(() => {
-    api.admin.sources().then((d) => setSources(d.sources)).catch(() => setSources([]));
-    api.admin.errors().then(setErrors).catch(() => setErrors([]));
-    api.admin.reports().then(setReports).catch(() => setReports([]));
+    const fail = (k: string) => () => setFailed((f) => new Set(f).add(k));
+    api.admin.sources().then((d) => setSources(d.sources)).catch(fail("sources"));
+    api.admin.errors().then(setErrors).catch(fail("errors"));
+    api.admin.reports().then(setReports).catch(fail("reports"));
   }, []);
 
   const a = overview.auto_run;
@@ -1028,8 +1039,9 @@ export function OpsSummary({ overview, onOpen }: { overview: AdminOverview; onOp
     : null;
   const filled = pct === null ? (a.last_report ? 10 : 0) : Math.round(pct / 10);
   const weekAgo = Date.now() - 7 * 864e5;
-  const working = sources?.filter((s) => s.jobs_week > 0).length;
-  const jobsToday = sources?.reduce((n, s) => n + s.jobs_today, 0);
+  const jobSources = sources?.filter((s) => s.jobs_source !== false); // not company discovery (calls only)
+  const working = jobSources?.filter((s) => s.jobs_week > 0).length;
+  const jobsToday = jobSources?.reduce((n, s) => n + s.jobs_today, 0);
   const reportsWeek = reports?.filter((r) => Date.parse(r.last_at) >= weekAgo).length;
   const r = a.last_report;
 
@@ -1075,11 +1087,11 @@ export function OpsSummary({ overview, onOpen }: { overview: AdminOverview; onOp
         <Num
           label="Sources working"
           section="sources"
-          value={working === undefined ? undefined : (<>{working}<small className="text-[0.5em]"> / {sources?.length ?? 0}</small></>)}
+          value={failed.has("sources") ? "—" : working === undefined ? undefined : (<>{working}<small className="text-[0.5em]"> / {jobSources?.length ?? 0}</small></>)}
         />
-        <Num label="Open errors" section="errors" value={errors?.length} danger={!!errors?.length} />
-        <Num label="Jobs found today" section="sources" value={jobsToday?.toLocaleString("en-IN")} />
-        <Num label="Reports this week" section="reports" value={reportsWeek} />
+        <Num label="Open errors" section="errors" value={failed.has("errors") ? "—" : errors?.length} danger={!!errors?.length} />
+        <Num label="Jobs found today" section="sources" value={failed.has("sources") ? "—" : jobsToday?.toLocaleString("en-IN")} />
+        <Num label="Reports this week" section="reports" value={failed.has("reports") ? "—" : reportsWeek} />
       </div>
     </div>
   );
@@ -1103,8 +1115,9 @@ export function AiSummary() {
       })
       .catch(() => setModel(null));
   }, []);
-  const working = sources?.filter((s) => s.jobs_week > 0).length ?? 0;
-  const idle = (sources?.length ?? 0) - working;
+  const jobSources = sources?.filter((s) => s.jobs_source !== false); // not company discovery (calls only)
+  const working = jobSources?.filter((s) => s.jobs_week > 0).length ?? 0;
+  const idle = (jobSources?.length ?? 0) - working;
   const tile = "rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]";
   return (
     <div className="grid gap-[14px] sm:grid-cols-2">
@@ -1115,7 +1128,7 @@ export function AiSummary() {
         ) : (
           <p className="mt-2.5 text-[34px] font-light leading-none tracking-[-0.035em] tabular-nums min-[1440px]:text-[40px]">
             {working}
-            <small className="text-[0.5em] text-[var(--grey)]"> / {sources.length}</small>
+            <small className="text-[0.5em] text-[var(--grey)]"> / {jobSources?.length ?? 0}</small>
           </p>
         )}
         <span

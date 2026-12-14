@@ -12,7 +12,7 @@ import { JobCardSkeleton, Skeleton } from "./ui";
 export function DashboardBentoBody() {
   return (
     <div aria-busy="true" aria-label="Loading dashboard" className="mt-5 grid grid-cols-12 gap-[14px]">
-      {/* Best match gradient hero (s5) + 7-day timeline (s7) */}
+      {/* Best match hero (5 of 12) */}
       <div
         className="col-span-12 rounded-[22px] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-5"
         style={{ background: "linear-gradient(140deg, var(--mint) 0%, var(--surface) 65%)" }}
@@ -35,52 +35,33 @@ export function DashboardBentoBody() {
         </div>
       </div>
 
+      {/* Best / new / saved matches (7 of 12) */}
       <div className="col-span-12 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-7">
-        <div className="flex justify-between">
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-3.5 w-24" />
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <Skeleton className="h-8 w-52 !rounded-[11px]" />
+          <Skeleton className="h-3.5 w-14" />
         </div>
-        <Skeleton className="mt-4 h-[230px] w-full !rounded-[14px]" />
+        <JobCardSkeleton />
+        <JobCardSkeleton />
+        <JobCardSkeleton />
       </div>
 
-      {/* 4 KPI tiles (s3 x 4) */}
-      {[0, 1, 2, 3].map((i) => (
-        <div key={i} className="col-span-6 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] sm:col-span-3">
+      {/* 3 number tiles: new today, reply rate, interviews / follow-ups */}
+      {[0, 1, 2].map((i) => (
+        <div
+          key={i}
+          className={`rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] sm:col-span-4 ${i === 2 ? "col-span-12" : "col-span-6"}`}
+        >
           <Skeleton className="h-3.5 w-20" />
           <Skeleton className="mt-3 h-9 w-16" />
-          <Skeleton className="mt-3.5 h-2 w-full !rounded-[4px]" />
+          <Skeleton className="mt-3.5 h-3 w-32" />
         </div>
       ))}
-
-      {/* Recent matches (s8) + Skills in demand (s4) */}
-      <div className="col-span-12 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-8">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-8 w-52 !rounded-[11px]" />
-        </div>
-        <JobCardSkeleton />
-        <JobCardSkeleton />
-        <JobCardSkeleton />
-      </div>
-
-      <div className="col-span-12 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-4">
-        <Skeleton className="h-4 w-36" />
-        <div className="mt-4 space-y-3.5">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <div key={i} className="grid grid-cols-[80px_1fr_32px] items-center gap-2.5">
-              <Skeleton className="h-3.5 w-16" />
-              <Skeleton className="h-2 w-full !rounded-[6px]" />
-              <Skeleton className="h-3.5 w-7" />
-            </div>
-          ))}
-        </div>
-        <Skeleton className="mt-5 h-10 w-full !rounded-[10px]" />
-      </div>
     </div>
   );
 }
 
-/** Full Dashboard page skeleton with header + right .aa-side profile/pipeline column. */
+/** Full Dashboard page skeleton with header + right .aa-side column (your search, sparks). */
 export function DashboardShellSkeleton() {
   return (
     <div aria-busy="true" aria-label="Loading dashboard" className="aa-dash-grid">
@@ -119,20 +100,6 @@ export function DashboardShellSkeleton() {
           <Skeleton tone="mint" className="h-3.5 w-20" />
           <Skeleton tone="mint" className="mt-2.5 h-10 w-16" />
           <Skeleton tone="mint" className="mt-3 h-3 w-40" />
-        </div>
-        {/* Pipeline: 2x2 grid in one card */}
-        <div className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)]">
-          <Skeleton className="h-4 w-20" />
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-[58px] w-full !rounded-[14px]" />
-            ))}
-          </div>
-        </div>
-        <div className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]">
-          <Skeleton className="h-4 w-28" />
-          <Skeleton className="mt-3 h-2 w-full !rounded-[4px]" />
-          <Skeleton className="mt-3 h-3.5 w-32" />
         </div>
       </aside>
     </div>

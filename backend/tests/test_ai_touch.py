@@ -38,7 +38,8 @@ def test_new_account_is_credited_once_and_shows_in_admin(signup):
     conn.execute("UPDATE users SET role = 'admin' WHERE email = 'boss@x.com'")
     conn.commit()
     stats = boss.get("/api/admin/overview").json()["ai_signups"]
-    assert stats["total"] == 1 and stats["all_signups"] == 2 and stats["days"] == 30
+    # The admin (boss) is left out of signup counts.
+    assert stats["total"] == 1 and stats["all_signups"] == 1 and stats["days"] == 30
     assert stats["by_source"] == [{"source": "chatgpt", "n": 1}]
     assert stats["by_landing"] == [{"path": "/fake-job-checker", "n": 1}]
 

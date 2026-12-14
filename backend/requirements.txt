@@ -21,6 +21,8 @@ cryptography==50.0.2
 # Postgres (only used when DATABASE_URL is set)
 psycopg[binary]==3.3.9
 psycopg-pool==3.3.3
+# IP -> country / state / city, offline (agent/geo.py)
+maxminddb==3.3.0
 
 # tests
 pytest==9.2.0

@@ -68,7 +68,9 @@ export const ADMIN_ITEM_EVENT = "applyalter:admin-item";
 export function showAdminItem(item: string | null) {
   const tab = tabFromLocation(window.location.pathname, window.location.hash);
   const href = adminHref(tab, item);
-  if (window.location.pathname !== href) window.history.replaceState(window.history.state, "", href);
+  // null, not window.history.state: given Next.js's own state, Next ignores the change and usePathname() (the
+  // sidebar's active link) keeps the old address. Given anything else, it copies its state in and follows.
+  if (window.location.pathname !== href) window.history.replaceState(null, "", href);
   window.dispatchEvent(new Event(ADMIN_ITEM_EVENT));
 }
 
@@ -84,6 +86,9 @@ export function tabFromLocation(pathname: string, hash = ""): AdminTab {
   return toTab(seg) ?? toTab(hash.replace(/^#/, "")) ?? "revenue";
 }
 
+/** The Admin header's "Refresh": cards that load their own data (Revenue, Payments...) reload on it. */
+export const ADMIN_REFRESH_EVENT = "applyalter:admin-refresh";
+
 /** Fired when the admin section changes without a page load (tab click, sidebar link on /admin). */
 export const ADMIN_TAB_EVENT = "applyalter:admin-tab";
 
@@ -91,7 +96,7 @@ export const ADMIN_TAB_EVENT = "applyalter:admin-tab";
     refresh and sharing work) without reloading the page, and tells the page and the sidebar. */
 export function showAdminTab(id: AdminTab) {
   if (window.location.pathname !== adminHref(id)) {
-    window.history.pushState(window.history.state, "", adminHref(id));
+    window.history.pushState(null, "", adminHref(id)); // null: see showAdminItem (keeps the active link right)
   }
   window.dispatchEvent(new Event(ADMIN_TAB_EVENT));
 }

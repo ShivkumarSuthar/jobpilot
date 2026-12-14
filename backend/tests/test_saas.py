@@ -163,7 +163,8 @@ def test_usage_shows_in_admin_users(admin, user):
     assert rows["u@x.com"]["paid"] is False and rows["u@x.com"]["docs_today"] == 0
     assert rows["u@x.com"]["platform_cost_month"] == pytest.approx(0.0123)
     ov = admin.get("/api/admin/overview").json()
-    assert ov["users"] == 2 and ov["searches_today"] == 1 and ov["ai_docs_today"] == 0
+    # Admins are left out of user counts.
+    assert ov["users"] == 1 and ov["searches_today"] == 1 and ov["ai_docs_today"] == 0
 
 
 # ------------------------------------------------------------------ AI cost settings are admin-only

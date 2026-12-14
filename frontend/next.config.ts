@@ -5,6 +5,24 @@ import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from "next/constants
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
 
+/* Content-Security-Policy: which sites the pages may load code, frames and data from, so injected HTML can't pull in
+   a stranger's script. Allowed: our own origin (the API is proxied at /api), Razorpay Checkout, Google Tag Manager /
+   GA4 and Microsoft Clarity (admin's analytics). 'unsafe-inline' scripts: Next.js and the analytics snippets are
+   inline. A tag added inside GTM that loads from another site needs its host in CSP_EXTRA_HOSTS (space-separated). */
+const EXTRA = process.env.CSP_EXTRA_HOSTS ?? "";
+const CSP = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"} https://checkout.razorpay.com https://www.googletagmanager.com https://www.google-analytics.com https://*.clarity.ms ${EXTRA}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  `connect-src 'self' https://*.razorpay.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://*.clarity.ms ${EXTRA}`,
+  "frame-src 'self' blob: data: https://*.razorpay.com https://www.googletagmanager.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+].join("; ").replace(/ +/g, " ");
+
 /* The project keeps its settings in backend/.env.<mode>; Next.js only reads frontend/.env*. Read the brand
    variant (NEXT_PUBLIC_PALETTE, see src/lib/palette.ts) from there too, unless it is already set. */
 function backendEnv(key: string, dev: boolean): string | undefined {
@@ -72,6 +90,7 @@ export default function nextConfig(phase: string): NextConfig {
             { key: "X-Frame-Options", value: "DENY" },
             { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
             { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+            { key: "Content-Security-Policy", value: CSP },
           ],
         },
       ];

@@ -8,7 +8,7 @@ from fastapi import Cookie, Depends, HTTPException, Request, Response
 from . import db, security
 
 COOKIE = "session"
-# Reachable before the user has confirmed their email and chosen a plan: the steps themselves (auth, billing,
+# Reachable before the user has verified their mobile number / email and chosen a plan: the steps themselves (auth, billing,
 # choosing Free), and their own data (export / delete). Everything else answers 403 until then.
 GATE_FREE = ("/api/auth/", "/api/billing", "/api/account/", "/api/admin/")
 
@@ -58,6 +58,8 @@ def current_user(request: Request, response: Response, session: str | None = Coo
     user = db.user_by_id(conn, sess[0]) if sess else None
     if not user or sess[1] != user["session_epoch"]:  # epoch changes on password reset
         raise HTTPException(401, "Please log in.")
+    if db.session_revoked(conn, session):  # logged out in this browser
+        raise HTTPException(401, "Please log in.")
     if user["disabled"]:
         raise HTTPException(403, "This account is disabled. Contact the admin.")
     # Which account answered: a browser tab (or the extension) opened as another account notices that someone
@@ -68,12 +70,15 @@ def current_user(request: Request, response: Response, session: str | None = Coo
 
         step = account.gate(conn, user)
         if step:
-            msg = account.VERIFY_FIRST_MSG
+            msg = account.gate_message(step)
             raise HTTPException(403, msg, headers={"X-Next-Step": step})
     # "Last active" drives who gets the daily automatic run; write it at most once an hour.
     seen = user["last_seen_at"]
     if not seen or datetime.fromisoformat(seen) < datetime.now() - TOUCH_EVERY:
         db.touch_user(conn, user["id"])
+        from . import geo  # where they are now (country / state / city; the IP is not kept)
+
+        geo.remember(conn, user["id"], geo.client_ip(request))
     return user["id"]
 
 

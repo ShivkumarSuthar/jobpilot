@@ -16,7 +16,7 @@ export default function PrivacyPage() {
   return (
     <>
       <BreadcrumbJsonLd items={[{ name: "Privacy Policy", path: "/privacy" }]} />
-      <LegalPage title="Privacy Policy" updated="2 December 2026">
+      <LegalPage title="Privacy Policy" updated="14 December 2026">
       <p>
         ApplyAlter is run by <Operator />. This page explains what we store about you, what the ApplyAlter Chrome
         extension reads and does, who else receives your data, how long we keep it, and how you can see, correct or
@@ -29,6 +29,18 @@ export default function PrivacyPage() {
           <b>Account:</b> your name and email address, and your password stored only as a salted bcrypt hash that
           nobody can read. If you sign in with Google, GitHub or LinkedIn, we receive your name and verified email
           from them; no password is stored until you set one.
+        </li>
+        <li>
+          <b>Approximate location and how you found us:</b> when you sign up and log in, we work out your country,
+          state and city from your IP address, using an offline database on our own server (IP Geolocation by{" "}
+          <a href="https://db-ip.com" className="underline">DB-IP</a>). We keep only the place, never the IP address.
+          If you allow analytics, we also note how your first visit reached us (for example Google, LinkedIn or a
+          shared link) and the first page you saw. We use this only to understand where our users come from.
+        </li>
+        <li>
+          <b>Mobile number:</b> the Indian mobile number you verify with a one-time SMS code. It is used only to keep
+          accounts real (one number, one account) and is never shared or used for marketing. We keep a scrambled copy
+          of each code (not the code itself) for a short time to check it.
         </li>
         <li>
           <b>Resume and job preferences:</b> the text of the resume you upload (the file itself is not kept) and your
@@ -198,6 +210,9 @@ export default function PrivacyPage() {
           <b>Email delivery</b> (the site&apos;s email provider): your email address and the message.
         </li>
         <li>
+          <b>SMS delivery</b> (MSG91): your mobile number and the one-time code.
+        </li>
+        <li>
           <b>Payments</b> (Razorpay, only if you buy sparks): Razorpay handles your card, UPI or bank details; we never
           see or store them.
         </li>
@@ -230,7 +245,9 @@ export default function PrivacyPage() {
         error records are kept to fix the bug but no longer linked to you, and records of actions our staff took on
         your account (for example sparks given) keep no email address. Copies in backups disappear as the backups
         expire, within 30 days. Shared job listings and saved public recruiter search results are not personal data
-        about you and stay. Razorpay keeps its own payment records as the law requires it to.
+        about you and stay. Your payment records (order and payment IDs, amount and date) are kept for our accounts
+        and tax records as the law requires, without your name, email or anything else that links them to you.
+        Razorpay keeps its own payment records as the law requires it to.
       </p>
 
       <H>Your rights</H>
@@ -240,7 +257,7 @@ export default function PrivacyPage() {
           you, including your Apply profile, saved answers and the forms filled).
         </li>
         <li>
-          <b>Correct it:</b> edit your profile, resume and preferences in Settings, and your Apply profile and saved
+          <b>Correct it:</b> edit your resume on the Resume page, your profile and preferences in Settings, and your Apply profile and saved
           answers in Settings → Apply profile, at any time.
         </li>
         <li>

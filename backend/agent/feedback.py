@@ -15,7 +15,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import db
+from . import db, notify
 from .deps import current_user, get_conn, get_lazy_conn, require_admin
 
 router = APIRouter()
@@ -111,6 +111,9 @@ def send(body: FeedbackIn, uid: int = Depends(current_user), conn=Depends(get_co
          _now().isoformat(timespec="seconds")),
     )
     conn.commit()
+    stars = f"{body.rating}★ " if body.rating else ""
+    notify.push_admins(conn, "admin_feedback", f"feedback:{uid}:{_now():%Y%m%d}", f"New feedback {stars}".strip(),
+                       (text or "")[:140], "/admin/ops")
     return {"saved": True, "public_ok": public_ok}
 
 

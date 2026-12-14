@@ -3,7 +3,7 @@
 import Script from "next/script";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { CONSENT_EVENT, getStoredConsent, sendAiTouch, trackAiReferralOnce, type ConsentStatus } from "@/lib/analytics";
+import { CONSENT_EVENT, getStoredConsent, sendAiTouch, sendFirstTouch, trackAiReferralOnce, trackFirstTouchOnce, type ConsentStatus } from "@/lib/analytics";
 
 interface AnalyticsScriptsProps {
   ga4Id?: string | null;
@@ -39,7 +39,9 @@ export function AnalyticsScripts({
   useEffect(() => {
     if (!consentRequired || consent === "granted") {
       trackAiReferralOnce();
+      trackFirstTouchOnce();
       void sendAiTouch(api.aiTouch);  // after a sign-up on a public page (tools, OAuth return)
+      void sendFirstTouch(api.firstTouch);
     }
   }, [consentRequired, consent]);
 

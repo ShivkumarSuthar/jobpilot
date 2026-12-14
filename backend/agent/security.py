@@ -43,6 +43,12 @@ def _derive(purpose: str) -> bytes:
     return hashlib.sha256(purpose.encode() + b":" + _server_secret()).digest()
 
 
+def keyed_hash(purpose: str, text: str) -> str:
+    """HMAC-SHA256 of text with a key for this purpose: for short secrets (SMS codes) that a plain hash
+    would not protect (a million guesses), stored without the server secret being useful to a reader."""
+    return hmac.new(_derive(purpose), text.encode(), hashlib.sha256).hexdigest()
+
+
 def unsubscribe_token(user_id: int) -> str:
     """Signs one-click unsubscribe links (agent/mailer.py): only the server can make one for a user."""
     return hmac.new(_derive("unsubscribe"), str(int(user_id)).encode(), hashlib.sha256).hexdigest()[:32]

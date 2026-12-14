@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BUY_COINS_EVENT, UPGRADE_EVENT } from "@/lib/api";
 import { duration } from "@/lib/coinValidity";
-import { PackGrid, SoonNote, useCheckout } from "./Coins";
+import { CustomBuy, PackGrid, shortfallFrom, SoonNote, useCheckout } from "./Coins";
 import { Portal } from "./Portal";
 import { ErrorBox, Skeleton } from "./ui";
 
@@ -27,6 +27,8 @@ function Packs({ mode, onDone }: { mode: Mode; onDone: () => void }) {
         </div>
       )}
       <PackGrid b={b} busy={busy} buy={buy} showFree={false} />
+      {/* "need": start the custom amount at the sparks still missing for what they tried */}
+      <CustomBuy b={b} busy={busy} buy={buy} initial={mode.kind === "need" ? shortfallFrom(mode.message) : null} />
       <ErrorBox message={error} />
       <p className="mt-5 text-center text-xs leading-relaxed text-muted">
         {b.purchase_days > 0 ? `Bought sparks stay valid for ${duration(b.purchase_days)}.` : "Bought sparks never expire."}{" "}

@@ -20,6 +20,11 @@ import json
 import re
 from datetime import datetime, timezone
 
+from . import memo
+
+_FLAGS_MEMO = memo.new()   # text_flags, by post text
+_AGENCY_MEMO = memo.new()  # agency_reason, by company + text
+
 # Jobs from these come straight from the employer's own applicant-tracking system:
 # only the company itself can publish there.
 COMPANY_BOARDS = {"greenhouse", "lever", "ashby", "recruitee", "smartrecruiters", "workable"}
@@ -96,7 +101,11 @@ AGENCY_TEXT = re.compile(
 
 
 def agency_reason(company: str | None, description: str | None) -> str | None:
-    """Why this looks like a recruitment agency's post, or None."""
+    """Why this looks like a recruitment agency's post, or None. Remembered per text (memo.py)."""
+    return _AGENCY_MEMO.get((company, description), lambda: _agency_reason(company, description))
+
+
+def _agency_reason(company: str | None, description: str | None) -> str | None:
     c = norm(company)
     if c in KNOWN_AGENCIES or any(c.startswith(a + " ") for a in KNOWN_AGENCIES):
         return "Posted by a recruitment / staffing agency"
@@ -135,7 +144,13 @@ def _sentence_around(text: str, start: int, end: int) -> str:
 
 
 def text_flags(title: str | None, company: str | None, description: str | None) -> dict[str, list[str]]:
-    """{"scam": [...], "ghost": [...], "caution": [...]} reasons found in the post's own text."""
+    """{"scam": [...], "ghost": [...], "caution": [...]} reasons found in the post's own text. Remembered per text
+    (memo.py); each caller gets its own lists."""
+    found = _FLAGS_MEMO.get((title, company, description), lambda: _text_flags(title, company, description))
+    return {k: list(v) for k, v in found.items()}
+
+
+def _text_flags(title: str | None, company: str | None, description: str | None) -> dict[str, tuple[str, ...]]:
     text = f"{title or ''}\n{description or ''}"
     out: dict[str, list[str]] = {"scam": [], "ghost": [], "caution": []}
     for pat, kind, why in SCAM_PATTERNS:
@@ -154,7 +169,7 @@ def text_flags(title: str | None, company: str | None, description: str | None) 
     recruiting_role = re.search(r"\b(talent|recruit|sourc|hr\b|human\s+resources)", title or "", _I)
     out["ghost"] = list(dict.fromkeys(why for pat, why in GHOST_PATTERNS
                                       if pat.search(text) and not (recruiting_role and "talent pool" in why)))
-    return out
+    return {k: tuple(v) for k, v in out.items()}  # kept in the memo: never changed in place
 
 
 # Sources that give only the listing (title, company, place), no job description.

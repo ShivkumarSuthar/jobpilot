@@ -11,6 +11,7 @@ backend/.env, if present, is read after the chosen file for settings shared by b
 On a host (Render) there are no files: its dashboard sets the variables, and those always win over files.
 """
 import os
+import time
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -26,3 +27,11 @@ load_dotenv(_BACKEND / ".env")
 DEV_DATABASE_URL = "postgresql://applyalter:applyalter@localhost:5433/applyalter"
 if APP_ENV == "development" and not (os.getenv("DATABASE_URL") or "").strip():
     os.environ["DATABASE_URL"] = DEV_DATABASE_URL
+
+# The server's clock is India time, whatever the host's is (Render runs on UTC). Every timestamp the app writes is
+# a plain datetime.now() string with no zone, and the browser shows it as local time; "today" and "this month" in
+# SQL filters (db.today(), db.month_start()) start at midnight IST. Without this, admin times were 5:30 h off and
+# "today" began at 5:30 am. APP_TZ changes it. Rows written before this change keep their UTC times.
+os.environ["TZ"] = (os.getenv("APP_TZ") or "Asia/Kolkata").strip()
+if hasattr(time, "tzset"):
+    time.tzset()

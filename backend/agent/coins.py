@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import json
+import math
 import threading
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -137,10 +138,16 @@ RAZORPAY_FEE = 0.0236         # 2% + 18% GST on the fee
 CONFIG_KEY = "coins_config"
 LIMITS = {"rate": (0, 1000), "price_inr": (1, 100_000), "coins": (1, 1_000_000), "signup_coins": (0, 10_000),
           "signup_days": (0, 3650), "purchase_days": (0, 3650), "daily_enabled": (0, 1), "daily_coins": (1, 1000),
-          "daily_days": (0, 365), "streak_days": (2, 30), "streak_bonus": (0, 10_000)}
+          "daily_days": (0, 365), "streak_days": (2, 30), "streak_bonus": (0, 10_000),
+          "custom_enabled": (0, 1), "custom_min_inr": (1, 100_000), "custom_max_coins": (1, 1_000_000)}
 DAILY_DEFAULTS = {"daily_enabled": DEFAULT_DAILY_ENABLED, "daily_coins": DEFAULT_DAILY_COINS,
                   "daily_days": DEFAULT_DAILY_DAYS, "streak_days": DEFAULT_STREAK_DAYS,
                   "streak_bonus": DEFAULT_STREAK_BONUS}
+# Custom amount: the user types how many sparks they want; the price follows the packs' rates (see custom_quote).
+# The admin sets the smallest payment (Razorpay's fee makes tiny ones not worth it) and the most sparks at once.
+CUSTOM_DEFAULTS = {"custom_enabled": 1, "custom_min_inr": 50, "custom_max_coins": 25_000}
+# Admin-editable whole-number settings next to the rates and packs (daily sparks + custom amount).
+EXTRA_DEFAULTS = {**DAILY_DEFAULTS, **CUSTOM_DEFAULTS}
 
 _user_locks: dict[int, threading.RLock] = {}
 _locks_lock = threading.Lock()
@@ -195,8 +202,53 @@ def config(conn) -> dict:
         "signup_coins": int(raw.get("signup_coins", DEFAULT_SIGNUP_COINS)),
         "signup_days": int(raw.get("signup_days", DEFAULT_SIGNUP_DAYS)),
         "purchase_days": int(raw.get("purchase_days", DEFAULT_PURCHASE_DAYS)),
-        **{k: int(raw.get(k, d)) for k, d in DAILY_DEFAULTS.items()},
+        **{k: int(raw.get(k, d)) for k, d in EXTRA_DEFAULTS.items()},
     }
+
+
+def _custom_price(packs: list[Pack], n: int) -> int:
+    """Whole rupees for n sparks: the rate of the biggest pack n reaches (below the smallest pack, its rate),
+    rounded up. So a custom amount never costs less per spark than the pack of that size."""
+    tier = packs[0]
+    for p in packs:
+        if p.coins <= n:
+            tier = p
+    return math.ceil(n * tier.price_inr / tier.coins)
+
+
+def custom_limits(cfg: dict) -> dict:
+    """The smallest and largest custom amount in sparks (the smallest is the first count reaching the minimum
+    payment)."""
+    packs = sorted(cfg["packs"].values(), key=lambda p: p.coins)
+    low = packs[0]
+    n = max(1, (cfg["custom_min_inr"] - 1) * low.coins // low.price_inr + 1)
+    while n < cfg["custom_max_coins"] and _custom_price(packs, n) < cfg["custom_min_inr"]:
+        n += 1
+    return {"enabled": bool(cfg["custom_enabled"]), "min_inr": cfg["custom_min_inr"], "min_coins": n,
+            "max_coins": cfg["custom_max_coins"]}
+
+
+def custom_quote(cfg: dict, n) -> dict:
+    """Price of n sparks bought as a custom amount, and a pack that gives at least as many for no more money
+    (shown as "take this instead"). Raises CoinError when custom amounts are off or n is out of range."""
+    lim = custom_limits(cfg)
+    if not lim["enabled"]:
+        raise CoinError("Custom amounts aren't on sale right now. Pick one of the packs.")
+    try:
+        n = int(n)
+    except (TypeError, ValueError) as e:
+        raise CoinError("Enter how many sparks you want, as a whole number.") from e
+    if n > lim["max_coins"]:
+        raise CoinError(f"You can buy up to {lim['max_coins']:,} sparks at a time.")
+    packs = sorted(cfg["packs"].values(), key=lambda p: p.coins)
+    price = _custom_price(packs, n)
+    if price < lim["min_inr"]:
+        raise CoinError(f"The smallest custom buy is ₹{lim['min_inr']} ({lim['min_coins']:,} sparks).")
+    better = [p for p in packs if p.coins >= n and p.price_inr <= price]
+    best = min(better, key=lambda p: (p.price_inr, -p.coins)) if better else None
+    return {"coins": n, "price_inr": price,
+            "better": {"code": best.code, "name": best.name, "coins": best.coins, "price_inr": best.price_inr}
+            if best else None}
 
 
 def rate(conn, kind: str) -> int:
@@ -209,7 +261,7 @@ def save_config(conn, patch: dict) -> dict:
     expire. Coins already given keep their expiry."""
     cur = db.get_setting(conn, CONFIG_KEY) or {}
     out = {"rates": dict(cur.get("rates") or {}), "packs": {k: dict(v) for k, v in (cur.get("packs") or {}).items()}}
-    for k in ("signup_coins", "signup_days", "purchase_days", *DAILY_DEFAULTS):
+    for k in ("signup_coins", "signup_days", "purchase_days", *EXTRA_DEFAULTS):
         if k in cur:
             out[k] = cur[k]
 
@@ -247,7 +299,7 @@ def save_config(conn, patch: dict) -> dict:
         else:
             out["packs"].pop(code, None)
     defaults = {"signup_coins": DEFAULT_SIGNUP_COINS, "signup_days": DEFAULT_SIGNUP_DAYS,
-                "purchase_days": DEFAULT_PURCHASE_DAYS, **DAILY_DEFAULTS}
+                "purchase_days": DEFAULT_PURCHASE_DAYS, **EXTRA_DEFAULTS}
     for k, d in defaults.items():
         if k in patch:
             v = num(k.replace("_", " ").capitalize(), patch[k], k)
@@ -291,8 +343,9 @@ def has_purchased(conn, uid: int) -> bool:
                         (uid,)).fetchone() is not None
 
 
-def summary(conn, uid: int, is_admin: bool = False, now: datetime | None = None) -> dict:
-    """What the app shows next to the user's name: balance, what expires soon, the price list."""
+def summary(conn, uid: int, is_admin: bool = False, now: datetime | None = None, daily: bool = True) -> dict:
+    """What the app shows next to the user's name: balance, what expires soon, the price list. `daily`: False for
+    admins (daily sparks are a gift for users; an admin gives their own account sparks from Admin -> Users)."""
     now = _now(now)
     cfg = config(conn)
     soon = _iso(now + timedelta(days=EXPIRING_SOON_DAYS))
@@ -310,7 +363,7 @@ def summary(conn, uid: int, is_admin: bool = False, now: datetime | None = None)
         "expiring_at": row[1],
         "rates": cfg["rates"],
         "labels": {k: LABELS[k] for k in DEFAULT_RATES},
-        "daily": None if is_admin else daily_status(conn, uid, cfg=cfg),
+        "daily": None if is_admin or not daily else daily_status(conn, uid, cfg=cfg),
     }
 
 
@@ -503,7 +556,11 @@ def spend(conn, uid: int, kind: str, *, job_id: int | None = None, is_admin: boo
         cur = conn.execute("INSERT INTO coin_ledger (user_id, delta, kind, job_id, lots, created_at) "
                            "VALUES (?,?,?,?,?,?)", (uid, -need, kind, job_id, json.dumps(taken), _iso(now)))
         conn.commit()
-        return cur.lastrowid
+    if have - need < need:  # not enough left to do this again: say so once (a purchase clears it)
+        from . import notify
+        notify.push(conn, uid, "sparks_low", "low_sparks", f"Only {unit(have - need)} left",
+                    "Add more before your next AI action so it doesn't stop halfway.", "/account?buy=1", once=True)
+    return cur.lastrowid
 
 
 def refund(conn, ledger_id: int | None, now: datetime | None = None) -> None:

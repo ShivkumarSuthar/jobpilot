@@ -188,22 +188,28 @@ def fake_jobs(monkeypatch):
     monkeypatch.setattr(pipeline, "plan", lambda cfg, keys: ([Query("t:react", "t", lambda: jobs)], []))
 
 
-def test_tick_runs_once_per_day_after_the_hour(env, fake_jobs, monkeypatch):
+def test_tick_runs_each_user_once_a_day_in_their_slot(env, fake_jobs, monkeypatch):
     signup("boss@x.com")
     signup("u@x.com")
     calls = []
-    monkeypatch.setattr(scheduler, "run_pass", lambda force=False: calls.append(1))
-    morning = datetime.now().replace(hour=5, minute=0)
-    assert scheduler.tick(morning) is False                    # before 6:00
-    assert scheduler.tick(morning.replace(hour=6)) is True
-    assert scheduler.tick(morning.replace(hour=9)) is False    # already ran today
-    assert calls == [1]
+    monkeypatch.setattr(scheduler, "_run_one", lambda uid, force, report, lock: calls.append(uid))
+
+    class Now:  # run submitted work at once, so the test sees it
+        def submit(self, fn, *a):
+            fn(*a)
+    monkeypatch.setattr(scheduler, "_executor", lambda size: Now())
+    monkeypatch.setattr(scheduler, "_sweep_catalog", lambda: None)
+    day = datetime.now().replace(minute=0, second=0, microsecond=0)
+    assert scheduler.tick(day.replace(hour=4, minute=59)) is False   # default list by 6:00 -> searches from 5:00
+    assert scheduler.tick(day.replace(hour=6)) is True
+    assert scheduler.tick(day.replace(hour=9)) is False              # already ran today
+    assert sorted(calls) == sorted(r[0] for r in db.connect().execute("SELECT id FROM users").fetchall())
 
 
 def test_tick_respects_admin_switch(env, monkeypatch):
     admin = signup("boss@x.com")
     admin.put("/api/admin/settings", json={"auto_run_enabled": False})
-    monkeypatch.setattr(scheduler, "run_pass", lambda force=False: pytest.fail("must not run"))
+    monkeypatch.setattr(scheduler, "_run_one", lambda *a: pytest.fail("must not run"))
     assert scheduler.tick(datetime.now().replace(hour=23)) is False
 
 

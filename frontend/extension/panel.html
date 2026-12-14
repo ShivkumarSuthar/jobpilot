@@ -41,10 +41,15 @@
     </div>
 
     <div id="rail-dim" class="rail-dim" aria-hidden="true"></div>
-    <!-- Side menu, opened from the ☰ button in the header once signed in. Core tools up top; web & billing under Me. -->
+    <!-- Side menu. Signed in, it is a slim strip down the left edge, always visible (unless the user hides it, or the
+         panel is too narrow: then the ☰ button in the header opens it over the page). Core tools up top; web & billing
+         under Me. -->
     <nav id="tabbar" class="tabbar hidden" aria-label="ApplyAlter">
       <button type="button" class="tabbar-item" data-view="tab" aria-current="page">
         <span data-icon="scan-text"></span><span class="tabbar-label">This tab</span>
+      </button>
+      <button type="button" class="tabbar-item" data-view="daily">
+        <span data-icon="calendar-clock"></span><span class="tabbar-label">Daily jobs</span><span id="daily-count" class="tabbar-badge hidden"></span>
       </button>
       <button type="button" class="tabbar-item" data-view="today">
         <span data-icon="house"></span><span class="tabbar-label">Today</span><span id="today-dot" class="tabbar-badge hidden"></span>
@@ -59,11 +64,14 @@
         <span data-icon="user-round-check"></span><span class="tabbar-label">Profile check</span>
       </button>
       <button type="button" class="tabbar-item" data-view="settings">
-        <span data-icon="settings"></span><span class="tabbar-label">Apply answers</span><span id="settings-dot" class="tabbar-dot hidden"></span>
+        <span data-icon="settings"></span><span class="tabbar-label">Search &amp; answers</span><span id="settings-dot" class="tabbar-dot hidden"></span>
       </button>
       <a id="open-app-link" class="tabbar-item tabbar-link hidden" href="#" target="_blank" rel="noopener noreferrer">
-        <span data-icon="globe"></span><span class="tabbar-label">Open ApplyAlter</span><span data-icon="arrow-up-right"></span>
+        <span data-icon="globe"></span><span class="tabbar-label">Website</span><span data-icon="arrow-up-right"></span>
       </a>
+      <button id="rail-pin" type="button" class="tabbar-item rail-pin" title="Hide this strip (the ☰ button brings it back)">
+        <span data-icon="chevron-left"></span><span class="tabbar-label">Hide</span>
+      </button>
       <button type="button" class="tabbar-item" data-view="me">
         <span id="tab-avatar" class="tabbar-avatar" aria-hidden="true">A</span><span class="tabbar-label">Me</span>
       </button>

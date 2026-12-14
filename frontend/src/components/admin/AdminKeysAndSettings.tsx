@@ -7,7 +7,7 @@ import { resetUserCache } from "@/components/Nav";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { EmailChannel, EmailChannelStatus, EmailStatus, EmailTransport, PlatformKeyName, PlatformKeyStatus, PlatformSettings } from "@/lib/types";
+import type { EmailChannel, EmailChannelStatus, EmailStatus, EmailTransport, PhoneRolloutStatus, PlatformKeyName, PlatformKeyStatus, PlatformSettings } from "@/lib/types";
 import { Select } from "@/components/Select";
 
 const CLAUDE_MODELS = [
@@ -23,6 +23,7 @@ const KEY_GROUP: Record<string, KeyGroup> = {
   google_client_id: "login",
   github_client_id: "login",
   linkedin_client_id: "login",
+  msg91_auth_key: "login",
   anthropic_key: "ai",
   gemini_key: "ai",
   anthropic_admin_key: "ai",
@@ -134,6 +135,13 @@ const KEY_ROWS: {
     tag: { label: "Payments", tone: "neutral" },
   },
   {
+    title: "MSG91 auth key (mobile number SMS codes)",
+    help: "Sends the 6-digit code that verifies each account's mobile number. Also set the DLT-approved OTP template id under Site -> Mobile number check. Until both are set, the email link stays the sign-up check.",
+    link: { href: "https://control.msg91.com/app/", label: "MSG91 dashboard" },
+    fields: [{ name: "msg91_auth_key", placeholder: "MSG91 auth key", secret: true }],
+    tag: { label: "SMS", tone: "good" },
+  },
+  {
     title: "Resend API key (account emails)",
     help: "Sends sign-up confirmations, password resets and error alerts, from the no-reply sender above. Verify your domain in Resend first. Account emails are never sent through Brevo.",
     link: { href: "https://resend.com/api-keys", label: "Resend API keys" },
@@ -211,10 +219,14 @@ const KEY_NOTES: Record<KeyGroup, string> = {
 
 export function PlatformKeys({ group }: { group: KeyGroup }) {
   const [status, setStatus] = useState<PlatformKeyStatus | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const toast = useToast();
 
   useEffect(() => {
-    api.admin.keys().then(setStatus).catch(() => {});
+    api.admin
+      .keys()
+      .then(setStatus)
+      .catch((e) => setLoadError(e instanceof Error ? e.message : "Couldn't load the keys"));
   }, []);
 
   return (
@@ -223,7 +235,9 @@ export function PlatformKeys({ group }: { group: KeyGroup }) {
       <p className="-mt-2 mb-4 text-sm text-muted">
         {KEY_NOTES[group]} Stored encrypted; never shown again in full. No server restart or .env file needed.
       </p>
-      {!status ? (
+      {loadError && !status ? (
+        <ErrorBox message={loadError} />
+      ) : !status ? (
         <Skeleton className="h-40 !rounded-xl" />
       ) : (
         <div className="space-y-4">
@@ -479,6 +493,28 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
                   <option value="off">Optional (not recommended)</option>
                 </Select>
               </Labeled>
+              <Labeled label="Mobile number check" hint="SMS code before the app opens (needs the MSG91 key + template)">
+                <Select
+                  className={INPUT}
+                  value={s.require_phone_verification === false ? "off" : "on"}
+                  onChange={(e) => set("require_phone_verification", e.target.value === "on")}
+                >
+                  <option value="on">Required for new users</option>
+                  <option value="off">Off — email link only</option>
+                </Select>
+              </Labeled>
+              <Labeled label="MSG91 OTP template id" hint="The DLT-approved OTP template in MSG91">
+                <input className={INPUT} value={s.msg91_template_id ?? ""} maxLength={100} placeholder="e.g. 65f1c0d2a1b2c3..." onChange={(e) => set("msg91_template_id", e.target.value)} />
+              </Labeled>
+              <Labeled label="Template variable for the code" hint="otp for ##otp## in the template">
+                <input className={INPUT} value={s.msg91_otp_var ?? "otp"} maxLength={40} placeholder="otp" onChange={(e) => set("msg91_otp_var", e.target.value)} />
+              </Labeled>
+              <Labeled label="Grace period for existing users" hint="1-60 days to verify after you start the rollout">
+                <input type="number" min={1} max={60} className={INPUT} value={s.phone_grace_days ?? 7} onChange={(e) => set("phone_grace_days", Number(e.target.value))} />
+              </Labeled>
+              <div className="col-span-full">
+                <PhoneRolloutPanel />
+              </div>
               <Labeled label="Site operator name" hint="Shown on legal pages.">
                 <input className={INPUT} value={s.operator_name} maxLength={120} placeholder="e.g. Asha Labs" onChange={(e) => set("operator_name", e.target.value)} />
               </Labeled>
@@ -502,9 +538,9 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
                   <option value="off">Off — users click &quot;Find jobs now&quot; themselves</option>
                 </Select>
               </Labeled>
-              <Labeled label="Time of the daily search" hint="India time (IST)">
+              <Labeled label="Usual time for the daily list" hint="India time. Users can pick their own; searches start in the hour before, spread out.">
                 <Select className={INPUT} value={s.auto_run_hour} onChange={(e) => set("auto_run_hour", Number(e.target.value))}>
-                  {Array.from({ length: 24 }, (_, h) => (
+                  {Array.from({ length: 18 }, (_, i) => i + 5).map((h) => (
                     <option key={h} value={h}>{hourLabel(h)}</option>
                   ))}
                 </Select>
@@ -711,6 +747,70 @@ function EmailGroup({
           Send me a test email
         </Button>
         <span className="text-xs text-muted">{note}. Save changes first.</span>
+      </div>
+    </div>
+  );
+}
+
+/* Existing users and the mobile number check: status, and "start" = they must verify within the grace period
+   (skippable until then), with an optional email telling them (backend admin_api.start_phone_rollout). */
+function PhoneRolloutPanel() {
+  const [st, setSt] = useState<PhoneRolloutStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const load = () => api.admin.phoneRollout().then(setSt).catch((e) => setError(e.message));
+  useEffect(() => {
+    void load();
+  }, []);
+  if (!st) return <ErrorBox message={error} />;
+  const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+
+  async function start() {
+    const again = !!st?.rollout;
+    const ok = await swalConfirm({
+      title: again ? "Move the deadline?" : "Start the rollout?",
+      text: `Existing users must verify their mobile number within ${st?.grace_days} days; they can skip until then. ${
+        st?.pending_existing
+      } of them will get an email about it.`,
+      confirmText: again ? "Move deadline and email" : "Start and email them",
+      cancelText: "Cancel",
+      icon: "question",
+    });
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.admin.startPhoneRollout(true);
+      toast(
+        r.email_configured
+          ? `Deadline ${day(r.deadline)}. Emailing ${r.emails} user${r.emails === 1 ? "" : "s"}.`
+          : `Deadline ${day(r.deadline)}. Job emails (Brevo) aren't set up, so no email was sent.`,
+      );
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not start");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-border px-4 py-3 text-sm">
+      <p className="font-semibold">
+        Mobile number check:{" "}
+        {st.active ? (st.dev_mode ? "on (dev mode: codes in the server log)" : "on") : st.sms_configured ? "off" : "waiting for MSG91 key + template id"}
+      </p>
+      <p className="mt-1 text-muted">
+        {st.verified_users} verified number{st.verified_users === 1 ? "" : "s"} · {st.pending_existing} existing user
+        {st.pending_existing === 1 ? "" : "s"} without one
+        {st.rollout ? ` · deadline ${day(st.rollout.deadline)}` : " · existing users can still skip (no deadline yet)"}
+      </p>
+      <Button size="sm" className="mt-3" onClick={start} loading={busy} disabled={!st.active}>
+        {st.rollout ? "Move deadline and email again" : `Start: ${st.grace_days} days for existing users + email`}
+      </Button>
+      <div className="mt-2">
+        <ErrorBox message={error} />
       </div>
     </div>
   );

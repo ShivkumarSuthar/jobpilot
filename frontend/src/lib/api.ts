@@ -1,5 +1,8 @@
 import { trackStep, tracked } from "./analytics";
 import type {
+  NotificationList,
+  DailyJob,
+  DailyStatus,
   GithubRepo,
   PortalFreshness,
   ProofPost,
@@ -22,6 +25,8 @@ import type {
   AdminRevenue,
   AdminUserDetail,
   AdminUsersPage,
+  PhoneRolloutStatus,
+  SignupInsights,
   Announcement,
   AuditRow,
   CoinConfig,
@@ -128,6 +133,7 @@ let myAccount: string | null = null;
 
 function leaveAccount(loggedOut: boolean) {
   if (typeof window === "undefined") return;
+  forgetMe();
   try {
     sessionStorage.setItem(SWITCHED_KEY, loggedOut ? "out" : "switched");
   } catch {
@@ -136,9 +142,43 @@ function leaveAccount(loggedOut: boolean) {
   window.location.href = loggedOut ? "/login" : "/dashboard";
 }
 
+/* The last /api/auth/me answer, kept for this tab (sessionStorage: gone when the tab closes). After a refresh the
+   app draws at once from it while the fresh answer loads, instead of a blank skeleton. It only decides what to
+   draw: the backend still checks every request. Dropped on logout and on an account switch. */
+const ME_KEY = "applyalter:me";
+
+export function rememberMe(u: unknown) {
+  try {
+    sessionStorage.setItem(ME_KEY, JSON.stringify(u));
+  } catch {
+    /* storage blocked: the app just waits for /me as before */
+  }
+}
+
+export function rememberedMe<T>(): T | null {
+  try {
+    const raw = sessionStorage.getItem(ME_KEY);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function forgetMe() {
+  try {
+    sessionStorage.removeItem(ME_KEY);
+  } catch {
+    /* nothing kept */
+  }
+}
+
 /** This tab is now this account (after login, signup or the first answer); other tabs hear about it. */
 export function setAccount(id: number | string | null) {
-  myAccount = id === null ? null : String(id);
+  const next = id === null ? null : String(id);
+  // Logged out, or someone else: never draw the old person's details.
+  const kept = rememberedMe<{ id?: number }>();
+  if (kept && String(kept.id) !== next) forgetMe();
+  myAccount = next;
   try {
     if (myAccount) localStorage.setItem(ACCOUNT_KEY, myAccount);
     else localStorage.removeItem(ACCOUNT_KEY);
@@ -231,7 +271,22 @@ function proxyFailed(res: Response): boolean {
   return res.status >= 500 && !(res.headers.get("content-type") || "").includes("application/json");
 }
 
-async function request<T>(path: string, init?: RequestInit, opts: { redirectOn401?: boolean } = {}): Promise<T> {
+/* Reads already on their way, by path. When two parts of a page ask for the same thing at once (the top bar and
+   the dashboard both want /stats), they share one request instead of sending two. */
+const inFlight = new Map<string, Promise<unknown>>();
+
+function request<T>(path: string, init?: RequestInit, opts: { redirectOn401?: boolean } = {}): Promise<T> {
+  const plainRead = (!init?.method || init.method.toUpperCase() === "GET") && !init?.body && !init?.signal;
+  if (!plainRead) return send<T>(path, init, opts);
+  const key = `${path}|${opts.redirectOn401 === false ? 0 : 1}`;
+  const going = inFlight.get(key);
+  if (going) return going as Promise<T>;
+  const p = send<T>(path, init, opts).finally(() => inFlight.delete(key));
+  inFlight.set(key, p);
+  return p;
+}
+
+async function send<T>(path: string, init?: RequestInit, opts: { redirectOn401?: boolean } = {}): Promise<T> {
   let res: Response | null = null;
   const method = (init?.method || "GET").toUpperCase();
   // Reading is safe to repeat: when the server is waking up (free hosting sleeps) or overloaded, wait and retry
@@ -333,6 +388,12 @@ export const api = {
     request<{ coins: number; bonus: number; streak: number; balance: number; daily: DailyCoins }>("/coins/daily", {
       method: "POST",
     }),
+  firstTouch: (t: { source: string; medium: string; campaign: string; referrer: string; landing: string }) =>
+    request<{ saved: boolean }>(
+      "/auth/first-touch",
+      json("POST", { source: t.source, medium: t.medium, campaign: t.campaign, referrer: t.referrer, landing: t.landing }),
+      { redirectOn401: false },
+    ),
   aiTouch: (t: { source: string; landing: string }) =>
     request<{ saved: boolean }>("/auth/ai-touch", json("POST", { source: t.source, landing: t.landing }), { redirectOn401: false }),
   forgotPassword: (email: string) =>
@@ -359,6 +420,11 @@ export const api = {
       (r) => r.ok && trackStep("email_verified"),
     ),
   resendVerification: () => request<{ ok: boolean; message: string }>("/auth/resend-verification", { method: "POST" }),
+  // mobile number: an SMS code, then verified (backend agent/sms_otp.py)
+  phoneSend: (phone: string) =>
+    request<{ ok: boolean; phone: string; resend_in: number; expires_in: number }>("/auth/phone/send", json("POST", { phone })),
+  phoneVerify: (code: string) =>
+    tracked(request<User>("/auth/phone/verify", json("POST", { code })), (u) => u.phone_verified && trackStep("phone_verified")),
 
   // dashboard + jobs
   stats: () => request<Stats>("/stats"),
@@ -384,6 +450,12 @@ export const api = {
   setReplied: (id: number, replied: boolean) => request<Job>(`/jobs/${id}/replied`, json("POST", { replied })),
   funnel: (days = 0) => request<Funnel>(`/stats/funnel?days=${days}`),
   followups: () => request<FollowUp[]>("/followups"),
+  notifications: (admin = false) => request<NotificationList>(`/notifications${admin ? "?admin=1" : ""}`),
+  notificationsRead: (ids: number[], admin = false) =>
+    request<{ ok: boolean }>("/notifications/read", json("POST", { ids, admin })),
+  notificationSettings: (off: string[]) => request<{ off: string[] }>("/notifications/settings", json("PUT", { off })),
+  notifyTaskDone: (title: string, link: string) =>
+    request<{ ok: boolean }>("/notifications/task-done", json("POST", { title, link })),
   resumeCheck: () => request<ResumeCheckResult>("/resume/check"),
   resumeReview: () => request<{ review: ResumeAiReview; cost_summary: string }>("/resume/review", { method: "POST" }),
   marketScore: () => request<MarketScore>("/resume/market-score"),
@@ -431,7 +503,7 @@ export const api = {
   billing: () => request<BillingStatus>("/billing"),
   announcement: () => request<{ announcement: Announcement | null }>("/announcement"),
   sourcesStatus: () => request<SourcesStatus>("/sources/status"),
-  billingOrder: (item: string) =>
+  billingOrder: (item: string, sparks?: number) =>
     request<{
       order_id: string;
       amount: number;
@@ -442,7 +514,7 @@ export const api = {
       label: string;
       name: string;
       email: string;
-    }>("/billing/order", json("POST", { item })),
+    }>("/billing/order", json("POST", sparks ? { item, sparks } : { item })),
   billingVerify: (r: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
     request<BillingStatus>("/billing/verify", json("POST", r)),
   alertSettings: () => request<AlertSettings>("/alerts"),
@@ -630,6 +702,10 @@ export const api = {
   runStatus: () => request<RunState>("/run"),
 
   // settings
+  daily: () => request<DailyStatus>("/daily"),
+  saveDaily: (b: { on?: boolean; hour?: number; default_hour?: boolean; email_digest?: boolean }) =>
+    request<DailyStatus>("/daily", json("PUT", b)),
+  dailyJobs: () => request<{ date: string | null; finished_at?: string | null; jobs: DailyJob[] }>("/daily/jobs"),
   config: () => request<AppConfig>("/config"),
   saveConfig: (cfg: AppConfig) => request<AppConfig>("/config", json("PUT", cfg)),
   resume: () =>
@@ -730,6 +806,14 @@ export const api = {
     },
     user: (id: number) => request<AdminUserDetail>(`/admin/users/${id}`),
     verifyUser: (id: number) => request<AdminUser>(`/admin/users/${id}/verify`, { method: "POST" }),
+    clearPhone: (id: number) => request<AdminUser>(`/admin/users/${id}/clear-phone`, { method: "POST" }),
+    phoneRollout: () => request<PhoneRolloutStatus>("/admin/phone-rollout"),
+    signupInsights: (days = 30) => request<SignupInsights>(`/admin/signup-insights?days=${days}`),
+    startPhoneRollout: (email: boolean) =>
+      request<{ ok: boolean; deadline: string; emails: number; email_configured: boolean }>(
+        "/admin/phone-rollout",
+        json("POST", { email }),
+      ),
     resendVerification: (id: number) =>
       request<{ ok: boolean; email_configured: boolean }>(`/admin/users/${id}/resend-verification`, { method: "POST" }),
     sendReset: (id: number) =>

@@ -13,7 +13,7 @@ const field = "focus-ring w-full rounded-xl border border-border bg-background p
 
 /** Get found: the opt-in public talent page. Private until "Publish"; Google may list it only with "Let search
  *  engines find it". Everything on it is backed by the resume (the server checks project cards and skills). */
-export function TalentPageEditor() {
+export function TalentPageEditor({ onlyIfPublished = false }: { onlyIfPublished?: boolean } = {}) {
   const [view, setView] = useState<TalentOwnerView | null>(null);
   const [s, setS] = useState<TalentSettings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -32,6 +32,9 @@ export function TalentPageEditor() {
       .catch((e) => setLoadError(e instanceof Error ? e.message : "Couldn't load"));
   }, []);
 
+  // Parked feature: shown only to someone whose page is already live, so they can still edit or unpublish it.
+  // Checked against what the server has saved (view), not the form, so unticking "Publish" keeps the card open.
+  if (onlyIfPublished && (loadError || !view || !view.settings.published)) return null;
   if (loadError) {
     return (
       <Card>

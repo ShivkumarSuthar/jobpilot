@@ -184,7 +184,9 @@ The free Render plan sleeps, so its built-in scheduler can't be trusted to wake 
 (cron-job.org is free):
 
 - **POST** `https://your-domain/api/cron/daily`, header `X-Cron-Secret: <CRON_SECRET from Render>`, every
-  **15 minutes**. It starts today's search only once, at the admin's chosen hour, and sends the reminder emails.
+  **5-10 minutes**. Each user picks the hour their daily list should be ready by, and their search starts at a fixed
+  minute in the hour before it; every call starts the searches that are due (each user once a day) and sends the
+  reminder emails. With 15 minutes between calls a list can arrive a few minutes after the chosen hour.
 
 ### B5. Keep it awake (optional)
 

@@ -9,7 +9,6 @@ import base64
 import hashlib
 from datetime import datetime, timedelta
 import hmac
-import ipaddress
 import json
 import logging
 import os
@@ -36,7 +35,7 @@ from . import talent
 from . import versions
 from . import resume_rules
 from . import feedback  # noqa: E402 - the router is included below
-from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, market, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, routes_tools, runs, scheduler, security, seo_routes, trust
+from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, market, notify, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, routes_tools, runs, scheduler, security, seo_routes, sms_otp, trust, geo
 from .account import AccountError
 from .config import ConfigError, blank_template_search, search_ready
 from .deps import COOKIE, admin_cost_fields, current_user, get_conn
@@ -110,6 +109,7 @@ async def lifespan(_app: FastAPI):
         anyio.to_thread.current_default_thread_limiter().total_tokens = max(
             40, int(os.getenv("API_THREADS", "100") or 100))
         scheduler.start()  # daily automatic run (no-op when APPLYALTER_SCHEDULER=off)
+        geo.start_background_update()  # the IP -> city file, when missing or a month old (agent/geo.py)
         yield
     finally:
         from . import pg
@@ -117,7 +117,10 @@ async def lifespan(_app: FastAPI):
         pg.close_pools()
 
 
-app = FastAPI(title="ApplyAlter - Job Search AI Agent", version="0.4.0", lifespan=lifespan)
+# The API docs (/docs, /openapi.json) list every route: off unless API_DOCS=1 (set it locally when you want them).
+_DOCS = os.getenv("API_DOCS") == "1"
+app = FastAPI(title="ApplyAlter - Job Search AI Agent", version="0.4.0", lifespan=lifespan,
+              docs_url="/docs" if _DOCS else None, redoc_url=None, openapi_url="/openapi.json" if _DOCS else None)
 app.include_router(admin_api.router)
 app.include_router(routes_public.router)
 app.include_router(routes_apply.router)
@@ -163,7 +166,7 @@ def _is_admin_session(request: Request) -> bool:
         try:
             u = db.user_by_id(conn, sess[0])
             return bool(u and not u["disabled"] and sess[1] == u["session_epoch"] and u["role"] == "admin"
-                        and not account.admin_needs_mfa(conn, u))
+                        and not db.session_revoked(conn, raw) and not account.admin_needs_mfa(conn, u))
         finally:
             conn.close()
     except Exception:  # noqa: BLE001
@@ -238,8 +241,8 @@ def ping():
 
 @app.post("/api/cron/daily", status_code=202)
 def cron_daily(request: Request):
-    """For an outside cron service (cron-job.org) on hosts that may sleep: starts today's automatic run if it is
-    due (same hour and once-a-day rules as the built-in scheduler) and the coin expiry reminder emails. Needs the
+    """For an outside cron service (cron-job.org) on hosts that may sleep: starts the daily searches that are due
+    (each user's own slot, as the built-in scheduler; call it every 15 minutes or more often) and the reminder emails. Needs the
     header `X-Cron-Secret: <CRON_SECRET>`; without CRON_SECRET set on the server it is switched off."""
     secret = os.getenv("CRON_SECRET", "")
     given = request.headers.get("x-cron-secret", "")
@@ -247,7 +250,8 @@ def cron_daily(request: Request):
         raise HTTPException(403, "Forbidden")
 
     def work():
-        for name, fn in (("cron daily run", scheduler.tick), ("cron coin reminders", scheduler.send_coin_reminders),
+        for name, fn in (("cron daily run", scheduler.tick), ("cron pause notices", scheduler.send_pause_notices),
+                         ("cron coin reminders", scheduler.send_coin_reminders),
                          ("cron email queue", mailer.flush_queue)):
             try:
                 fn()
@@ -281,6 +285,8 @@ def report_problem(body: ProblemReport, request: Request, conn=Depends(get_conn)
     page = re.sub(r"/\d+", "/{id}", (body.page or "unknown page").split("?")[0])[:200]
     errors.record("report", f"User report: {page}", kind="UserReport", message=body.message or "(no message)",
                   detail=f"What the user wrote: {body.note.strip() or '(nothing)'}\n", user_id=uid)
+    notify.push_admins(conn, "admin_report", f"report:{datetime.now():%Y%m%d%H%M%S}:{uid or ip}",
+                       f"Problem reported on {page}", (body.note.strip() or body.message or "")[:140], "/admin/ops")
     reward = 0
     u = db.user_by_id(conn, uid) if uid else None
     if u and not u["disabled"] and not (u["role"] == "admin" and not u["act_as_user"]):
@@ -399,14 +405,21 @@ def _setup(conn, uid: int) -> dict:
 
 def _me(conn, uid: int) -> dict:
     u = db.user_by_id(conn, uid)
-    # next_step: what the user must do before the app opens ("verify_email"), or None
+    # next_step: what the user must do before the app opens ("verify_phone" / "verify_email"), or None
     step = account.gate(conn, u)
     if step is None:
         coins.ensure_signup(conn, uid)  # the welcome coins, once the account may use AI (admins too)
+    setup = _setup(conn, uid)
     return {"id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"],
             "email_verified": bool(u["email_verified"]), "next_step": step,
+            "phone": sms_otp.mask(u["phone"]), "phone_verified": bool(u["phone_verified"]),
+            # joined before phone checks: asked (skippable) to add a number, with the deadline if one is set
+            "phone_prompt": account.phone_prompt(conn, u),
+            # the daily search waits for a confirmed email
+            "daily_needs_email": account.daily_needs_email(conn, u),
+            "profile": account.completion(conn, u, setup),
             "mfa_enabled": bool(u["totp_enabled"]),
-            "setup": _setup(conn, uid),
+            "setup": setup,
             "recovery_codes_left": account.recovery_codes_left(conn, uid) if u["totp_enabled"] else 0,
             # an admin on the live site must turn on 2FA before the admin panel opens
             "admin_mfa_required": account.admin_needs_mfa(conn, u),
@@ -429,38 +442,18 @@ def signup(body: SignupBody, request: Request, response: Response, conn=Depends(
     except AccountError as e:
         raise HTTPException(400, str(e)) from e
     SIGNUP_LIMITER.fail(ip)  # counts successful signups
+    geo.remember(conn, uid, ip, signup=True)
     _set_session(response, conn, uid)
     return _me(conn, uid)
 
 
 def _is_local(host: str) -> bool:
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return ip.is_loopback or ip.is_private
+    return geo.is_local(host)
 
 
 def _client(request: Request) -> str:
-    """The visitor's IP address, for rate limits.
-
-    The browser talks to the Next.js server, which forwards /api/* here, so the direct peer is that server.
-    In production a reverse proxy in front (Caddy / nginx, for HTTPS) adds the visitor's address as the
-    last entry of X-Forwarded-For. That header is only trusted when the request came from our own
-    server (a local / private address); a request reaching the backend directly can't fake it.
-    """
-    peer = request.client.host if request.client else ""
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded and _is_local(peer):
-        # PROXY_HOPS=2 when two proxies add an entry (Vercel -> Render): the visitor is 2nd from the end.
-        parts = [p.strip() for p in forwarded.split(",")]
-        hops = max(1, int(os.getenv("PROXY_HOPS") or 1))
-        last = parts[-hops] if len(parts) >= hops else parts[0]
-        try:
-            return str(ipaddress.ip_address(last))
-        except ValueError:
-            pass
-    return peer
+    """The visitor's IP address, for rate limits (agent/geo.py explains which header is trusted)."""
+    return geo.client_ip(request, _is_local)
 
 
 @app.post("/api/auth/login")
@@ -480,6 +473,7 @@ def login(body: LoginBody, request: Request, response: Response, conn=Depends(ge
     if u and u["totp_enabled"] and u["totp_secret"]:
         return {"mfa_required": True, "mfa_token": security.create_mfa_token(uid, u["session_epoch"])}
     db.touch_user(conn, uid)
+    geo.remember(conn, uid, ip)
     _set_session(response, conn, uid)
     return _me(conn, uid)
 
@@ -513,6 +507,7 @@ def verify_mfa_login(body: MfaVerifyBody, request: Request, response: Response, 
                                  "app, or one of your recovery codes.")
     LIMITER.reset(key)
     db.touch_user(conn, uid)
+    geo.remember(conn, uid, ip)
     _set_session(response, conn, uid)
     response.delete_cookie(MFA_COOKIE, path="/api/auth/mfa")
     me = _me(conn, uid)
@@ -522,7 +517,10 @@ def verify_mfa_login(body: MfaVerifyBody, request: Request, response: Response, 
 
 
 @app.post("/api/auth/logout")
-def logout(response: Response):
+def logout(response: Response, request: Request, conn=Depends(get_conn)):
+    token = request.cookies.get(COOKIE) or ""
+    if token and security.read_session(token):  # end it on the server too, not only in this browser
+        db.revoke_session(conn, token, security.SESSION_DAYS)
     response.delete_cookie(COOKIE, path="/")
     return {"ok": True}
 
@@ -595,6 +593,7 @@ def oauth_callback(provider: str, request: Request, code: str = Query("", max_le
         return _oauth_fail(str(e))
     if is_new:
         SIGNUP_LIMITER.fail(ip)
+    geo.remember(conn, uid, ip, signup=is_new)
     u = db.user_by_id(conn, uid)
     # Admins land on the admin panel (as with an email login), others where they were going.
     dest = "/admin" if u["role"] == "admin" and not u["act_as_user"] and next_path == "/dashboard" else next_path
@@ -642,6 +641,43 @@ def ai_touch(body: AiTouchBody, uid: int = Depends(current_user), conn=Depends(g
         return {"saved": False}
     conn.execute("UPDATE users SET ai_source = ?, ai_landing = ? WHERE id = ? AND ai_source IS NULL",
                  (source, landing or None, uid))
+    conn.commit()
+    return {"saved": True}
+
+
+class FirstTouchBody(BaseModel):
+    source: str = Field(max_length=100)
+    medium: str = Field(default="", max_length=100)
+    campaign: str = Field(default="", max_length=150)
+    referrer: str = Field(default="", max_length=255)
+    landing: str = Field(default="", max_length=500)
+
+
+def _tag(v: str, n: int = 60) -> str:
+    """A source / medium / campaign tag: lower case letters, digits and . _ - only."""
+    return re.sub(r"[^a-z0-9._-]+", "_", (v or "").strip().lower()).strip("_")[:n]
+
+
+@app.post("/api/auth/first-touch")
+def first_touch(body: FirstTouchBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """How a new account found us: the first visit in this browser (lib/analytics.ts trackFirstTouchOnce): utm tags,
+    else the referring site (google, linkedin, whatsapp...), else 'direct'. Kept once, for an account made in the
+    last two days (an old user's visit is not a sign-up source)."""
+    source = _tag(body.source)
+    if not source:
+        raise HTTPException(400, "Missing source.")
+    landing = body.landing.split("?", 1)[0].split("#", 1)[0].strip()[:200]
+    if not landing.startswith("/") or landing.startswith("//"):
+        landing = ""
+    referrer = re.sub(r"[^a-z0-9.-]", "", (body.referrer or "").strip().lower())[:120]  # a host name only
+    u = conn.execute("SELECT created_at, signup_source FROM users WHERE id = ?", (uid,)).fetchone()
+    created = datetime.fromisoformat(u["created_at"]) if u and u["created_at"] else None
+    if not u or u["signup_source"] or not created or datetime.now() - created.replace(tzinfo=None) > AI_TOUCH_MAX_AGE:
+        return {"saved": False}
+    conn.execute("""UPDATE users SET signup_source = ?, signup_medium = ?, signup_campaign = ?, signup_referrer = ?,
+                    signup_landing = ? WHERE id = ? AND signup_source IS NULL""",
+                 (source, _tag(body.medium) or None, _tag(body.campaign, 100) or None, referrer or None,
+                  landing or None, uid))
     conn.commit()
     return {"saved": True}
 
@@ -705,6 +741,46 @@ def resend_verification(request: Request, uid: int = Depends(current_user), conn
     EMAIL_LIMITER.fail(key)
     account.send_verification(conn, uid)
     return {"ok": True, "message": "Confirmation link sent. Check your inbox (and spam folder)."}
+
+
+# ================================================================== mobile number (SMS code)
+class PhoneBody(BaseModel):
+    phone: str = Field(max_length=24)
+
+
+class PhoneCodeBody(BaseModel):
+    code: str = Field(max_length=12)
+
+
+# Each SMS costs money: 15 code requests per visitor address per hour (agent/sms_otp.py limits each account/number)
+PHONE_IP_LIMITER = LoginLimiter(window=3600, max_fails=15, message="Too many codes asked for from your network. "
+                                                                   "Try again in an hour.")
+PHONE_CODE_LIMITER = LoginLimiter(max_fails=15, message="Too many wrong codes. Try again in 15 minutes.")
+
+
+@app.post("/api/auth/phone/send")
+def phone_send(body: PhoneBody, request: Request, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    ip = _client(request)
+    PHONE_IP_LIMITER.check(ip)
+    try:
+        out = sms_otp.send(conn, uid, body.phone, ip)
+    except sms_otp.OtpError as e:
+        raise HTTPException(e.status, str(e)) from e
+    PHONE_IP_LIMITER.fail(ip)  # counts codes sent
+    return {"ok": True, **out}
+
+
+@app.post("/api/auth/phone/verify")
+def phone_verify(body: PhoneCodeBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    key = f"phone|{uid}"
+    PHONE_CODE_LIMITER.check(key)
+    try:
+        sms_otp.verify(conn, uid, body.code)
+    except sms_otp.OtpError as e:
+        PHONE_CODE_LIMITER.fail(key)
+        raise HTTPException(e.status, str(e)) from e
+    PHONE_CODE_LIMITER.reset(key)
+    return _me(conn, uid)
 
 
 # ================================================================== email: unsubscribe and the contact form
@@ -1366,6 +1442,8 @@ def claim_daily_coins(uid: int = Depends(current_user), conn=Depends(get_conn)):
     ctx = account.context(conn, uid)
     if ctx.coin_free:
         raise HTTPException(400, "Your account doesn't use sparks.")
+    if ctx.is_admin:
+        raise HTTPException(400, "Daily sparks are for users. Give your own account sparks from Admin -> Users.")
     try:
         return coins.claim_daily(conn, uid)
     except coins.DailyError as e:
@@ -1385,11 +1463,12 @@ def billing_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
     return {
         "enabled": billing.enabled(s, platform_settings.keys(conn)),
         "interview_prep_enabled": bool(s.get("interview_prep_enabled")),
-        "coins": coins.summary(conn, uid, ctx.coin_free),
+        "coins": coins.summary(conn, uid, ctx.coin_free, daily=not ctx.is_admin),
         "lots": coins.lots(conn, uid),
         "history": coins.history(conn, uid, 100),
         "payments": payments,
         "packs": _packs(conn),
+        "custom": coins.custom_limits(cfg),
         "signup_coins": cfg["signup_coins"],
         "signup_days": cfg["signup_days"],      # 0 = free coins never expire
         "purchase_days": cfg["purchase_days"],  # 0 = bought coins never expire
@@ -1398,8 +1477,18 @@ def billing_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
     }
 
 
+@app.get("/api/billing/quote")
+def billing_quote(sparks: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Price of a custom number of sparks (the page works it out too; this is the figure the order will use)."""
+    try:
+        return coins.custom_quote(coins.config(conn), sparks)
+    except coins.CoinError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 class OrderBody(BaseModel):
     item: str = Field(default="c199", max_length=20)
+    sparks: int | None = Field(default=None, ge=1, le=10_000_000)  # for item "custom"
 
 
 @app.post("/api/billing/order")
@@ -1408,9 +1497,11 @@ def billing_order(body: OrderBody | None = None, uid: int = Depends(current_user
     if not billing.enabled(s, keys):
         raise HTTPException(400, "Payments aren't switched on for this site.")
     try:
-        order = billing.create_order(conn, uid, (body or OrderBody()).item, s, keys)
+        body = body or OrderBody()
+        order = billing.create_order(conn, uid, body.item, s, keys, sparks=body.sparks)
     except billing.BillingError as e:
-        raise HTTPException(400 if "isn't" in str(e) or "Unknown" in str(e) else 502, str(e)) from e
+        bad_input = isinstance(e.__cause__, coins.CoinError) or "isn't" in str(e) or "Unknown" in str(e)
+        raise HTTPException(400 if bad_input else 502, str(e)) from e
     user = db.user_by_id(conn, uid)
     return {**order, "name": user["name"], "email": user["email"]}
 
@@ -1458,7 +1549,7 @@ def resume_market_score(uid: int = Depends(current_user), conn=Depends(get_conn)
     ctx = account.context(conn, uid)
     if not ctx.resume:
         raise HTTPException(400, "Upload your resume first.")
-    result = market.evaluate(conn, ctx.resume, ctx.cfg)
+    result = market.evaluate_saved(conn, ctx.resume, ctx.cfg)  # same inputs + same pool: answered from memory
     rhash = hashlib.sha1(ctx.resume.encode()).hexdigest()[:16]
     last = conn.execute("SELECT total, resume_hash FROM resume_scores WHERE user_id = ? ORDER BY id DESC LIMIT 1",
                         (uid,)).fetchone()
@@ -1518,6 +1609,50 @@ def public_resume_score(request: Request, role: str = Form(..., min_length=2, ma
     return {"total": r["total"], "parts": r["parts"], "weights": r["weights"], "band": r["band"], "years": r["years"],
             "role": role, "market": {**r["market"], "demand": r["market"]["demand"][:10]}, "fit": r["fit"],
             "actions": r["actions"], "more_actions": 0, "locked": False}
+
+
+class NotifyRead(BaseModel):
+    ids: list[int] = Field(default_factory=list, max_length=100)  # empty = all of this side
+    admin: bool = False
+
+
+class NotifyPrefs(BaseModel):
+    off: list[str] = Field(default_factory=list, max_length=20)
+
+
+class TaskDone(BaseModel):
+    title: str = Field(max_length=120)
+    link: str = Field(default="", max_length=300)
+
+
+def _admin_side(conn, uid: int, admin: bool) -> bool:
+    return bool(admin) and db.user_by_id(conn, uid)["role"] == "admin"
+
+
+@app.get("/api/notifications")
+def notifications(admin: bool = False, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The bell: newest notices and the unread count (admin=1: the site's admin notices, admins only)."""
+    return notify.listing(conn, uid, _admin_side(conn, uid, admin))
+
+
+@app.post("/api/notifications/read")
+def notifications_read(body: NotifyRead, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    notify.mark_read(conn, uid, body.ids, _admin_side(conn, uid, body.admin))
+    return {"ok": True}
+
+
+@app.put("/api/notifications/settings")
+def notifications_settings(body: NotifyPrefs, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    return {"off": notify.set_off(conn, uid, body.off)}
+
+
+@app.post("/api/notifications/task-done")
+def notifications_task_done(body: TaskDone, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """An AI task finished while the user was on another page (the browser says so): kept in the bell too, so a
+    missed toast isn't lost. Only ever about the caller, and only links inside the site."""
+    link = body.link if body.link.startswith("/") and not body.link.startswith("//") else ""
+    notify.push(conn, uid, "task_done", f"task:{link or body.title}", body.title, "", link)
+    return {"ok": True}
 
 
 @app.get("/api/followups")
@@ -3193,7 +3328,7 @@ def stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
         "ai_key_set": choice is not None,
         "ai_billing": choice.billing if choice else "none",
         "adzuna_key_set": bool(pipeline.source_keys(ctx).adzuna_app_id),
-        "coins": coins.summary(conn, uid, ctx.coin_free),
+        "coins": coins.summary(conn, uid, ctx.coin_free, daily=not ctx.is_admin),
         "is_admin": ctx.is_admin,
         "act_as_user": ctx.act_as_user and ctx.is_admin,
         # New users start from example search settings; ask them to review until they save their own.
@@ -3204,11 +3339,55 @@ def stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
         "verification_required": ctx.verification_required,
         "interview_prep_enabled": bool((ctx.platform or {}).get("interview_prep_enabled")),
         # When the automatic daily search runs (admin setting, India time), for "Next search ..." on the dashboard
-        "daily_search": {"on": bool((ctx.platform or {}).get("auto_run_enabled", True))
-                               and bool((ctx.cfg.get("schedule") or {}).get("daily_run", True)),
-                         "hour_ist": int((ctx.platform or {}).get("auto_run_hour", 6))},
+        "daily_search": _daily_brief(conn, ctx),
         "ai_blocked_reason": None if choice else no_key_message(ctx),
     }
+
+
+def _daily_brief(conn, ctx) -> dict:
+    st = scheduler.user_status(conn, ctx)
+    return {"on": st["on"], "needs_email": not st["steps"]["email"], "hour_ist": st["hour"]}
+
+
+class DailySettings(BaseModel):
+    model_config = {"extra": "forbid"}
+    on: bool | None = None
+    hour: int | None = None
+    default_hour: bool = False   # true: follow the site's default time again
+    email_digest: bool | None = None
+
+
+@app.get("/api/daily")
+def daily_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The daily job search for this user: on or not, what's missing, next list time, how the last one went."""
+    return scheduler.user_status(conn, account.context(conn, uid))
+
+
+@app.put("/api/daily")
+def daily_save(body: DailySettings, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    ctx = account.context(conn, uid)
+    cfg = ctx.cfg
+    sched = dict(cfg.get("schedule") or {})
+    if body.on is not None:
+        sched["daily_run"] = body.on
+    if body.email_digest is not None:
+        sched["email_digest"] = body.email_digest
+    if body.default_hour:
+        sched["hour"] = None
+    elif body.hour is not None:
+        sched["hour"] = body.hour
+    cfg["schedule"] = sched
+    try:
+        account.save_config(conn, uid, cfg)
+    except ConfigError as e:
+        raise HTTPException(400, str(e)) from e
+    return scheduler.user_status(conn, account.context(conn, uid))
+
+
+@app.get("/api/daily/jobs")
+def daily_jobs(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The jobs the latest daily search found, for the in-app daily list (the email shows the top few)."""
+    return scheduler.latest_jobs(conn, uid)
 
 
 @app.get("/api/config")

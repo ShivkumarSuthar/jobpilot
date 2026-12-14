@@ -1,23 +1,26 @@
 "use client";
 
 import { useUrlParam } from "@/lib/useUrlParam";
-import { Clock, MapPin, Pencil, Plus, Search, Target } from "lucide-react";
+import { Clock, MapPin, Pencil, Plus, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AddJob } from "@/components/AddJob";
 import { JobDrawer } from "@/components/JobDrawer";
 import { DashboardBentoBody } from "@/components/PageSkeletons";
 import { QuickSetup } from "@/components/QuickSetup";
+import { DailySearchCard } from "@/components/DailySearchCard";
+import { DailyPrompt } from "@/components/DailyPrompt";
+import { ProfileCompletion } from "@/components/PhoneVerify";
+import { useUser } from "@/components/Nav";
 import { RunPanel } from "@/components/RunPanel";
 import { useToast } from "@/components/Toast";
 import { ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import { isFresh, isNewToday, postedShort } from "@/lib/freshness";
-import type { AppConfig, FollowUp, Funnel, Job, MarketScore, PortalFreshness, Stats } from "@/lib/types";
+import type { AppConfig, FollowUp, Funnel, Job, PortalFreshness, Stats } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
 
 const DEFAULT_MIN_SCORE = 60;
-const DEFAULT_WEEKLY_GOAL = 10;
 
 function greeting() {
   const h = new Date().getHours();
@@ -44,45 +47,39 @@ function getInitials(name?: string | null) {
 }
 
 const MATCH_TABS = ["best", "new", "saved"] as const;
+const NO_FOLLOWUPS: FollowUp[] = [];
 
 export default function DashboardPage() {
   const toast = useToast();
+  const me = useUser();
   const [stats, setStats] = useState<Stats | null>(null);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [allJobs, setAllJobs] = useState<Job[]>([]);
-  const [followUps, setFollowUps] = useState<FollowUp[]>([]);
-  const [funnel, setFunnel] = useState<Funnel | null>(null);
-  const [market, setMarket] = useState<MarketScore | null>(null);
+  // undefined / null below = still loading: those cards show "…" until their own answer comes in.
+  const [followUpsData, setFollowUps] = useState<FollowUp[] | null>(null);
+  const followUps = followUpsData ?? NO_FOLLOWUPS;
+  const [funnel, setFunnel] = useState<Funnel | null | undefined>(undefined);
   const [portals, setPortals] = useState<PortalFreshness[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [addingJob, setAddingJob] = useState(false);
   const [showRunPanel, setShowRunPanel] = useState(false);
+  // New jobs from a search the user just ran here: asks once whether they want it every day (DailyPrompt).
+  const [justFound, setJustFound] = useState<number | null>(null);
   const [startingRun, setStartingRun] = useState(false);
   const [matchTab, setMatchTab] = useUrlParam<"best" | "new" | "saved">("matches", "best", MATCH_TABS);
-  const [editingGoal, setEditingGoal] = useState(false);
-  const [goalInput, setGoalInput] = useState(String(DEFAULT_WEEKLY_GOAL));
-  const [savingGoal, setSavingGoal] = useState(false);
 
   const load = useCallback(async () => {
+    // The side cards load on their own, so a slow one never holds up the page: each shows
+    // its old value, or "…", until its answer comes in. Only stats, settings and jobs are waited for together.
+    api.followups().then(setFollowUps, () => setFollowUps([]));
+    api.funnel(30).then(setFunnel, () => setFunnel(null));
+    api.portalFreshness().then((r) => setPortals(r.portals), () => setPortals([]));
     try {
-      const [s, cfg, all, fups, fnl, mkt, fresh] = await Promise.all([
-        api.stats(),
-        api.config(),
-        api.jobs(),
-        api.followups().catch(() => [] as FollowUp[]),
-        api.funnel(30).catch(() => null),
-        api.marketScore().catch(() => null),
-        api.portalFreshness().then((r) => r.portals).catch(() => [] as PortalFreshness[]),
-      ]);
+      const [s, cfg, all] = await Promise.all([api.stats(), api.config(), api.jobs()]);
       setStats(s);
       setConfig(cfg);
       setAllJobs(all);
-      setFollowUps(fups);
-      setFunnel(fnl);
-      setMarket(mkt);
-      setPortals(fresh);
-      setGoalInput(String(cfg.profile.weekly_goal || DEFAULT_WEEKLY_GOAL));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load");
@@ -188,7 +185,7 @@ export default function DashboardPage() {
         key: "portal",
         title: `Update your ${stale.name} profile`,
         detail: `Last updated ${stale.days} days ago · fresh profiles show up first`,
-        href: "/share",
+        href: "/score?tab=found",
       });
     }
     const fresh = allJobs.filter((j) => isNewToday(j) && j.status === "new" && j.trust?.level !== "scam").length;
@@ -203,84 +200,11 @@ export default function DashboardPage() {
     return out.slice(0, 3);
   }, [followUps, allJobs, rankedMatches, portals]);
 
-  const appliedThisWeek = useMemo(() => {
-    const monday = new Date();
-    monday.setHours(0, 0, 0, 0);
-    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-    return allJobs.filter((j) => j.applied_at && Date.parse(j.applied_at) >= monday.getTime()).length;
-  }, [allJobs]);
-
-  const goal = config?.profile.weekly_goal || DEFAULT_WEEKLY_GOAL;
-  const appliedSegs = Math.min(10, Math.round((appliedThisWeek / Math.max(1, goal)) * 10));
-
   const replyRate = funnel ? Math.round(funnel.rates.reply) : 0;
   const interviewCount = stats?.counts.interview ?? 0;
   const nextInterviewJob = useMemo(
     () => allJobs.find((j) => j.status === "interview") ?? null,
     [allJobs],
-  );
-
-  // Next 7 calendar days for the timeline / phone agenda
-  const weekDays = useMemo(() => {
-    const out: { label: string; iso: string }[] = [];
-    const base = new Date();
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(base);
-      d.setDate(base.getDate() + i);
-      const dayName = d.toLocaleDateString("en-IN", { weekday: "short" });
-      out.push({ label: `${dayName} ${d.getDate()}`, iso: d.toISOString().slice(0, 10) });
-    }
-    return out;
-  }, []);
-
-  // Only things with a real day: today's best match to apply to, and follow-ups on the day they fall due
-  // (7 days after applying or after the last follow-up, at most 2: the same rule as backend followup.py).
-  // Interviews have no saved date, so they aren't placed on a day (the Interviews card shows them).
-  const timelineEvents = useMemo(() => {
-    const DAY = 86_400_000;
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const evs: { label: string; idx: number; bg: string; color: string; href: string }[] = [];
-    if (bestMatch) {
-      evs.push({ label: `Apply · ${bestMatch.company}`, idx: 0, bg: "var(--mint)", color: "var(--foreground)", href: `/jobs/${bestMatch.id}` });
-    }
-    for (const j of allJobs) {
-      if (j.status !== "applied" || !j.applied_at || j.replied_at || (j.followup_count ?? 0) >= 2) continue;
-      const base = Date.parse(j.followup_at || j.applied_at);
-      if (Number.isNaN(base)) continue;
-      const idx = Math.max(0, Math.floor((base + 7 * DAY - start.getTime()) / DAY)); // overdue = today
-      if (idx > 6) continue;
-      evs.push({ label: `Follow up · ${j.company}`, idx, bg: "var(--warning-soft)", color: "var(--warning)", href: "/tracker#follow-ups" });
-    }
-    evs.sort((a, b) => a.idx - b.idx);
-    const col = 100 / 7;
-    return evs.slice(0, 4).map((e, i) => {
-      const leftPct = e.idx * col + 0.5;
-      return {
-        ...e,
-        dayLabel: e.idx === 0 ? "Today" : (weekDays[e.idx]?.label ?? ""),
-        leftPct,
-        widthPct: Math.min(col * 2 - 1, 99.5 - leftPct),
-        topPx: 40 + i * 52,
-      };
-    });
-  }, [bestMatch, allJobs, weekDays]);
-
-  // Skills in demand (prefer live marketScore demand, fallback to top_missing_skills + user skills)
-  const demandRows = useMemo(() => {
-    if (market?.market?.demand?.length) {
-      return market.market.demand.slice(0, 5).map((d) => ({
-        skill: d.skill,
-        pct: Math.round(d.pct),
-        have: d.have,
-      }));
-    }
-    return []; // no market data yet: say so (below) rather than show made-up percentages
-  }, [market]);
-
-  const missingSkillNames = useMemo(
-    () => demandRows.filter((d) => !d.have).map((d) => d.skill),
-    [demandRows],
   );
 
   // Recent activity items
@@ -333,32 +257,6 @@ export default function DashboardPage() {
         )
       : 7;
   const appsLeft = coinsBalance !== null ? Math.floor(coinsBalance / perAppCost) : 0;
-
-  const healthScore = market?.total ?? null; // only a real market score, never a placeholder
-  const healthLabel =
-    healthScore === null
-      ? stats?.resume_found
-        ? "Not scored yet"
-        : "Add resume"
-      : healthScore >= 80
-        ? "Strong"
-        : healthScore >= 60
-          ? "Good"
-          : "Needs work";
-  const healthTip = market?.actions?.[0]?.title || (stats?.resume_found ? "Tailor bullets with metrics to boost match scores." : "Upload your resume to unlock your market score.");
-
-  async function saveGoal() {
-    const n = Math.round(Number(goalInput));
-    if (!(n >= 1 && n <= 100) || !config) return;
-    setSavingGoal(true);
-    try {
-      const fresh = await api.config();
-      setConfig(await api.saveConfig({ ...fresh, profile: { ...fresh.profile, weekly_goal: n } }));
-      setEditingGoal(false);
-    } finally {
-      setSavingGoal(false);
-    }
-  }
 
   return (
     <div className="aa-dash-grid">
@@ -431,6 +329,28 @@ export default function DashboardPage() {
           <DashboardBentoBody />
         ) : (
           <>
+            {!needsOnboarding && (
+              <div className="mt-5">
+                <ProfileCompletion user={me} />
+              </div>
+            )}
+
+            {justFound != null && (
+              <div className="mt-5">
+                <SafeSection name="Daily search question">
+                  <DailyPrompt found={justFound} onClose={() => setJustFound(null)} />
+                </SafeSection>
+              </div>
+            )}
+
+            {!needsOnboarding && (
+              <div className="mt-5">
+                <SafeSection name="Daily job list">
+                  <DailySearchCard />
+                </SafeSection>
+              </div>
+            )}
+
             {needsOnboarding && config && (
               <div className="mt-5">
                 <SafeSection name="Quick setup">
@@ -443,9 +363,10 @@ export default function DashboardPage() {
               <div className="mt-5">
                 <SafeSection name="Job search">
                   <RunPanel
-                    onFinished={() => {
+                    onFinished={(result) => {
                       load();
                       setShowRunPanel(false);
+                      if (result) setJustFound(result.new_jobs);
                     }}
                     aiReady={!!stats?.ai_key_set}
                     config={config}
@@ -483,7 +404,7 @@ export default function DashboardPage() {
 
             {/* 12-Col Soft Finance Bento Grid */}
             <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-6 sm:gap-[14px] lg:grid-cols-12">
-              {/* 1. Best match today (s5 on desktop, full width on tablet/phone, hero mint gradient) */}
+              {/* Best match today (5 of 12 columns on desktop, next to the list; full width on tablet/phone) */}
               <div
                 className="col-span-2 rounded-[20px] border border-[var(--line)] p-4 sm:col-span-6 sm:rounded-[22px] sm:p-5 lg:col-span-5"
                 style={{ background: "linear-gradient(140deg, var(--mint) 0%, var(--surface) 65%)" }}
@@ -587,211 +508,8 @@ export default function DashboardPage() {
                 )}
               </div>
 
-              {/* 2. Next 7 days (s7) */}
+              {/* Best / new / saved matches (7 of 12) */}
               <div className="col-span-2 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:col-span-6 sm:rounded-[22px] sm:p-5 lg:col-span-7">
-                <div className="flex items-baseline justify-between gap-2.5">
-                  <h2 className="text-[15px] font-semibold sm:text-[17px]">Next 7 days</h2>
-                  <Link href="/tracker" className="text-[13px] font-semibold text-[var(--foreground)] hover:underline">
-                    Open tracker
-                  </Link>
-                </div>
-
-                {/* Desktop / Tablet 7-col timeline */}
-                <div className="relative mt-3.5 hidden h-[210px] grid-cols-7 border-t border-[var(--line)] sm:grid lg:h-[250px]">
-                  {weekDays.map((d) => (
-                    <span
-                      key={d.iso}
-                      className="border-l border-[var(--line)] pt-1.5 pl-1.5 text-[13px] text-[var(--muted)] first:border-l-0"
-                    >
-                      {d.label}
-                    </span>
-                  ))}
-                  <div className="absolute top-0 bottom-0 left-[0.6%] w-[2px] bg-[var(--foreground)]">
-                    <b className="absolute -top-3 -left-0.5 rounded-[6px] bg-[var(--foreground)] px-1.5 py-[1px] text-[12px] text-[var(--surface)]">
-                      Today
-                    </b>
-                  </div>
-                  {timelineEvents.length > 0 ? (
-                    timelineEvents.map((ev) => (
-                      <Link
-                        key={ev.label}
-                        href={ev.href}
-                        className="focus-ring absolute truncate rounded-[10px] px-2.5 py-1.5 text-[12.5px] font-semibold transition hover:opacity-90 lg:text-[13px]"
-                        style={{
-                          left: `${ev.leftPct}%`,
-                          width: `${ev.widthPct}%`,
-                          top: `${ev.topPx}px`,
-                          background: ev.bg,
-                          color: ev.color,
-                        }}
-                      >
-                        {ev.label}
-                      </Link>
-                    ))
-                  ) : (
-                    <p className="col-span-7 self-center text-center text-[13px] text-[var(--muted)]">
-                      Your upcoming follow-ups and interviews will appear here.
-                    </p>
-                  )}
-                </div>
-
-                {/* Phone agenda list */}
-                <div className="mt-2.5 sm:hidden">
-                  {timelineEvents.length > 0 ? (
-                    timelineEvents.map((ev, idx) => (
-                      <Link
-                        key={ev.label}
-                        href={ev.href}
-                        className={`grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2.5 py-2 ${
-                          idx > 0 ? "border-t border-[var(--line)]" : ""
-                        }`}
-                      >
-                        <span className="text-[12.5px] leading-tight text-[var(--muted)]">
-                          <b className="block text-[13px] text-[var(--foreground)]">{ev.dayLabel}</b>
-                        </span>
-                        <span
-                          className="truncate rounded-[10px] px-2.5 py-2 text-[14px] font-semibold"
-                          style={{ background: ev.bg, color: ev.color }}
-                        >
-                          {ev.label}
-                        </span>
-                      </Link>
-                    ))
-                  ) : (
-                    <p className="py-3 text-[13px] text-[var(--muted)]">
-                      No deadlines in the next 7 days.
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* 3. KPI: New jobs today (s3) */}
-              <Link
-                href="/jobs?today=1"
-                className="focus-ring col-span-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 transition hover:border-[var(--border-strong)] sm:col-span-3 sm:rounded-[22px] sm:p-5"
-              >
-                <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">New jobs today</span>
-                <p className="mt-2.5 text-[38px] leading-none font-light tracking-[-0.04em] tabular-nums sm:text-[48px] xl:text-[54px]">
-                  {todayJobs.length}
-                </p>
-                <p className="mt-2.5 text-[12px] text-[var(--muted)] sm:text-[13px]">
-                  {scamJobs.length} scams flagged · {reviewable.length} to review
-                </p>
-              </Link>
-
-              {/* 4. KPI: Applied this week with 10-segment bar (s3) */}
-              <div className="col-span-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:col-span-3 sm:rounded-[22px] sm:p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">Applied this week</span>
-                  <button
-                    type="button"
-                    onClick={() => setEditingGoal((v) => !v)}
-                    aria-label="Edit weekly goal"
-                    title="Change weekly goal"
-                    className="focus-ring rounded p-1 text-[var(--muted)] hover:text-[var(--foreground)]"
-                  >
-                    <Target className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-
-                {editingGoal ? (
-                  <div className="mt-2.5 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min={1}
-                        max={100}
-                        value={goalInput}
-                        onChange={(e) => setGoalInput(e.target.value)}
-                        onKeyDown={(e) => (e.key === "Enter" ? saveGoal() : e.key === "Escape" && setEditingGoal(false))}
-                        className="focus-ring h-9 w-16 rounded-lg border border-[var(--line)] bg-[var(--off)] px-2.5 text-sm tabular-nums"
-                        aria-label="Weekly application goal"
-                        autoFocus
-                      />
-                      <span className="text-xs text-[var(--muted)]">/ wk</span>
-                    </div>
-                    <div className="flex gap-2.5 text-xs font-semibold">
-                      <button type="button" onClick={saveGoal} disabled={savingGoal} className="underline">
-                        {savingGoal ? "Saving…" : "Save"}
-                      </button>
-                      <button type="button" onClick={() => setEditingGoal(false)} className="text-[var(--muted)]">
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <p className="mt-2.5 text-[38px] leading-none font-light tracking-[-0.04em] tabular-nums sm:text-[48px] xl:text-[54px]">
-                      {appliedThisWeek}
-                      <span className="text-[18px] text-[var(--muted)] sm:text-[22px]"> / {goal}</span>
-                    </p>
-                    <div className="mt-3 flex gap-1" aria-hidden="true">
-                      {Array.from({ length: 10 }, (_, i) => (
-                        <span
-                          key={i}
-                          className={`h-2 flex-1 rounded-[4px] ${
-                            i < appliedSegs ? "bg-[var(--green)]" : "bg-[var(--border)] dark:bg-[var(--surface-2)]"
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* 5. KPI: Reply rate (s3) */}
-              <Link
-                href="/tracker"
-                className="focus-ring col-span-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 transition hover:border-[var(--border-strong)] sm:col-span-3 sm:rounded-[22px] sm:p-5"
-              >
-                <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">Reply rate</span>
-                <p className="mt-2.5 text-[38px] leading-none font-light tracking-[-0.04em] tabular-nums sm:text-[48px] xl:text-[54px]">
-                  {replyRate}
-                  <span className="text-[18px] text-[var(--muted)] sm:text-[22px]">%</span>
-                </p>
-                <p className="mt-2.5 text-[12px] text-[var(--muted)] sm:text-[13px]">
-                  {funnel && funnel.totals.applied > 0
-                    ? `${funnel.totals.replied} of ${funnel.totals.applied} replied · last 30 days`
-                    : "No applications in the last 30 days"}
-                </p>
-              </Link>
-
-              {/* 6. KPI Dark Card: Next interview / Follow-ups (s3 dark) */}
-              <Link
-                href={nextInterviewJob ? `/jobs/${nextInterviewJob.id}` : followUps.length > 0 ? "/tracker#follow-ups" : "/tracker"}
-                className="focus-ring col-span-1 rounded-[20px] bg-[var(--deep)] p-4 text-white transition hover:bg-[var(--deep-hover)] dark:bg-[var(--deep-hover)] dark:hover:bg-[var(--deep-hover)] sm:col-span-3 sm:rounded-[22px] sm:p-5"
-              >
-                <span className="text-[12.5px] text-[var(--on-deep-muted)] sm:text-[13px]">
-                  {nextInterviewJob ? "Interviews" : "Follow-ups due"}
-                </span>
-                <p className="mt-2.5 text-[32px] leading-none font-light tracking-[0.01em] tabular-nums sm:text-[38px] xl:text-[42px]">
-                  {nextInterviewJob ? `${interviewCount} active` : followUps.length}
-                </p>
-                <p className="mt-2.5 text-[13px] leading-snug text-[var(--border-strong)] sm:text-[14px]">
-                  {nextInterviewJob ? (
-                    <>
-                      {nextInterviewJob.company}
-                      <br />
-                      {nextInterviewJob.has_interview_prep ? "Prep pack ready" : "Open interview prep"}
-                    </>
-                  ) : followUps.length > 0 ? (
-                    <>
-                      {followUps[0].job.company}
-                      <br />
-                      {followUps[0].mail ? "Send in the same Gmail thread →" : "Review & send →"}
-                    </>
-                  ) : (
-                    <>
-                      All caught up
-                      <br />
-                      Open tracker
-                    </>
-                  )}
-                </p>
-              </Link>
-
-              {/* 7. Tabbed Matches List (s8) */}
-              <div className="col-span-2 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:col-span-6 sm:rounded-[22px] sm:p-5 lg:col-span-8">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex gap-1 overflow-x-auto rounded-[12px] bg-[var(--surface-2)] p-[3px] dark:bg-[var(--surface-2)]">
                     {(
@@ -921,48 +639,73 @@ export default function DashboardPage() {
                 </p>
               </div>
 
-              {/* 8. Skills in demand (s4) */}
-              <div className="col-span-2 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:col-span-6 sm:rounded-[22px] sm:p-5 lg:col-span-4">
-                <div className="flex items-baseline justify-between gap-2.5">
-                  <h2 className="text-[15px] font-semibold sm:text-[17px]">Skills in demand</h2>
-                  <span className="text-[13px] text-[var(--muted)]">{stats?.total_jobs ?? 0} jobs</span>
-                </div>
+              {/* Three numbers: new today, reply rate, interviews or follow-ups */}
+              <Link
+                href="/jobs?today=1"
+                className="focus-ring col-span-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 transition hover:border-[var(--border-strong)] sm:col-span-2 lg:col-span-4 sm:rounded-[22px] sm:p-5"
+              >
+                <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">New jobs today</span>
+                <p className="mt-2.5 text-[38px] leading-none font-light tracking-[-0.04em] tabular-nums sm:text-[48px] xl:text-[54px]">
+                  {todayJobs.length}
+                </p>
+                <p className="mt-2.5 text-[12px] text-[var(--muted)] sm:text-[13px]">
+                  {scamJobs.length} scams flagged · {reviewable.length} to review
+                </p>
+              </Link>
 
-                {demandRows.length > 0 ? (
-                  <div className="mt-2">
-                    {demandRows.map((row) => (
-                      <div
-                        key={row.skill}
-                        className="mt-[11px] grid grid-cols-[86px_minmax(0,1fr)_40px] items-center gap-2.5 text-[14px]"
-                      >
-                        <b className={`truncate font-semibold ${row.have ? "" : "text-warning dark:text-warning"}`}>
-                          {row.skill}
-                        </b>
-                        <div className="h-2 overflow-hidden rounded-[6px] bg-[var(--surface-2)] dark:bg-[var(--surface-2)]">
-                          <i
-                            className="block h-2 rounded-[6px]"
-                            style={{
-                              width: `${Math.min(100, Math.max(8, row.pct))}%`,
-                              background: row.have ? "var(--success)" : "var(--warning)",
-                            }}
-                          />
-                        </div>
-                        <span className="text-right text-[13px] text-[var(--muted)] tabular-nums">{row.pct}%</span>
-                      </div>
-                    ))}
-                    {missingSkillNames.length > 0 && (
-                      <p className="mt-3.5 rounded-[10px] bg-warning-soft px-3 py-2.5 text-[13px] text-warning">
-                        {missingSkillNames.join(" and ")} {missingSkillNames.length === 1 ? "is" : "are"} missing from
-                        your resume.
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <p className="mt-4 text-[13px] text-[var(--muted)]">
-                    Run a job search to see which skills appear most across matches.
-                  </p>
-                )}
-              </div>
+              <Link
+                href="/tracker"
+                className="focus-ring col-span-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 transition hover:border-[var(--border-strong)] sm:col-span-2 lg:col-span-4 sm:rounded-[22px] sm:p-5"
+              >
+                <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">Reply rate</span>
+                <p className="mt-2.5 text-[38px] leading-none font-light tracking-[-0.04em] tabular-nums sm:text-[48px] xl:text-[54px]">
+                  {funnel === undefined ? "…" : replyRate}
+                  <span className="text-[18px] text-[var(--muted)] sm:text-[22px]">%</span>
+                </p>
+                <p className="mt-2.5 text-[12px] text-[var(--muted)] sm:text-[13px]">
+                  {funnel === undefined
+                    ? "Loading…"
+                    : funnel && funnel.totals.applied > 0
+                    ? `${funnel.totals.replied} of ${funnel.totals.applied} replied · last 30 days`
+                    : "No applications in the last 30 days"}
+                </p>
+              </Link>
+
+              <Link
+                href={nextInterviewJob ? `/jobs/${nextInterviewJob.id}` : followUps.length > 0 ? "/tracker#follow-ups" : "/tracker"}
+                className="focus-ring col-span-2 rounded-[20px] bg-[var(--deep)] p-4 text-white transition hover:bg-[var(--deep-hover)] dark:bg-[var(--deep-hover)] dark:hover:bg-[var(--deep-hover)] sm:col-span-2 lg:col-span-4 sm:rounded-[22px] sm:p-5"
+              >
+                <span className="text-[12.5px] text-[var(--on-deep-muted)] sm:text-[13px]">
+                  {nextInterviewJob ? "Interviews" : "Follow-ups due"}
+                </span>
+                <p className="mt-2.5 text-[32px] leading-none font-light tracking-[0.01em] tabular-nums sm:text-[38px] xl:text-[42px]">
+                  {nextInterviewJob ? `${interviewCount} active` : followUpsData === null ? "…" : followUps.length}
+                </p>
+                <p className="mt-2.5 text-[13px] leading-snug text-[var(--border-strong)] sm:text-[14px]">
+                  {nextInterviewJob ? (
+                    <>
+                      {nextInterviewJob.company}
+                      <br />
+                      {nextInterviewJob.has_interview_prep ? "Prep pack ready" : "Open interview prep"}
+                    </>
+                  ) : followUpsData === null ? (
+                    <>Checking follow-ups…</>
+                  ) : followUps.length > 0 ? (
+                    <>
+                      {followUps[0].job.company}
+                      <br />
+                      {followUps[0].mail ? "Send in the same Gmail thread →" : "Review & send →"}
+                    </>
+                  ) : (
+                    <>
+                      All caught up
+                      <br />
+                      Open tracker
+                    </>
+                  )}
+                </p>
+              </Link>
+
             </div>
 
           </>
@@ -970,14 +713,14 @@ export default function DashboardPage() {
       </div>
 
       {/* Right Panel (.aa-side: 300px on desktop, 272px on laptop, grid below on tablet/phone) */}
-      <aside className="aa-side" aria-label="Account summary and pipeline">
+      <aside className="aa-side" aria-label="Your search, sparks and recent activity">
         {/* Your search: what we look for, where, and when (name already lives in the top bar) */}
         <div className="card-hover rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-4">
           <div className="flex items-start justify-between gap-2.5">
             <div className="min-w-0">
               <p className="text-[13px] text-[var(--muted)]">Searching for</p>
               <b className="mt-0.5 block truncate text-[17px] font-semibold capitalize">
-                {market?.role || config?.search.keywords?.[0] || "Set your role"}
+                {config?.search.keywords?.[0] || "Set your role"}
               </b>
               {config?.profile.experience_years != null && (
                 <span className="text-[13px] text-[var(--muted)]">{config.profile.experience_years} years experience</span>
@@ -1008,7 +751,7 @@ export default function DashboardPage() {
               <span className="truncate">
                 {stats?.daily_search
                   ? stats.daily_search.on
-                    ? `Daily search at ${new Date(2000, 0, 1, stats.daily_search.hour_ist).toLocaleTimeString("en-IN", { hour: "numeric", hour12: true })} (India time)`
+                    ? `Daily list by ${new Date(2000, 0, 1, stats.daily_search.hour_ist).toLocaleTimeString("en-IN", { hour: "numeric", hour12: true })} (India time)`
                     : "Daily search off"
                   : config?.schedule?.daily_run
                     ? "Daily search on"
@@ -1038,50 +781,6 @@ export default function DashboardPage() {
             </p>
           </div>
         )}
-
-        {/* Pipeline: one gradient row per stage, as in the design */}
-        <div className="flex flex-col gap-2.5">
-          <div className="flex items-baseline justify-between gap-2.5">
-            <h2 className="text-[13px] font-normal text-[var(--muted)]">Pipeline</h2>
-            <Link href="/tracker" className="text-[13px] font-semibold text-[var(--foreground)] hover:underline">
-              Open tracker
-            </Link>
-          </div>
-          {[
-            { label: "Saved", count: stats?.counts.shortlisted ?? 0, bg: "var(--panel)" },
-            { label: "Applied", count: stats?.counts.applied ?? 0, bg: "var(--mint)" },
-            { label: "Replied", count: funnel?.totals.replied ?? 0, bg: "var(--mint-mid)" },
-            { label: "Interview", count: stats?.counts.interview ?? 0, bg: "var(--warning-soft)" },
-          ].map((p) => (
-            <Link
-              key={p.label}
-              href="/tracker"
-              className="focus-ring card-hover flex items-center justify-between rounded-[16px] border border-[var(--line)] px-4 py-2 text-[15px] text-[var(--foreground)] transition hover:opacity-90"
-              style={{ background: `linear-gradient(110deg, var(--surface), ${p.bg})` }}
-            >
-              <span>{p.label}</span>
-              <b className="text-[26px] font-light tracking-[-0.03em] tabular-nums">{p.count}</b>
-            </Link>
-          ))}
-        </div>
-
-        {/* Resume health */}
-        <div className="card-hover rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-5">
-          <div className="flex items-baseline justify-between gap-2.5">
-            <h2 className="text-[15px] font-semibold">Resume health</h2>
-            <Link href="/score" className="text-[13px] font-semibold text-[var(--foreground)] hover:underline">
-              Improve
-            </Link>
-          </div>
-          <p className="mt-2">
-            <span className="text-[34px] font-light tracking-[-0.03em] tabular-nums">{healthScore ?? "—"}</span>
-            <span className="text-[13px] text-[var(--muted)]">
-              {healthScore !== null ? " / 100 · " : " "}
-              {healthLabel}
-            </span>
-          </p>
-          <p className="mt-1.5 text-[13px] text-[var(--muted)]">{healthTip}</p>
-        </div>
 
         {/* Recent activity */}
         {activityFeed.length > 0 && (

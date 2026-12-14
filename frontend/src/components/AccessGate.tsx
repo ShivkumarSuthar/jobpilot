@@ -1,20 +1,27 @@
 "use client";
 
 import { Url } from "@/components/Url";
-import { MailCheck } from "lucide-react";
+import { MailCheck, Smartphone } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { sendAiTouch } from "@/lib/analytics";
-import { api, SWITCHED_KEY } from "@/lib/api";
+import { sendAiTouch, sendFirstTouch } from "@/lib/analytics";
+import { api, rememberedMe, SWITCHED_KEY } from "@/lib/api";
+import { applyPalette } from "@/lib/palette";
 import type { User } from "@/lib/types";
 import { primeUserCache, resetUserCache } from "./Nav";
+import { deadlineLabel, PhoneVerifyForm } from "./PhoneVerify";
 import { AppShellSkeleton } from "./PageSkeletons";
 import { ThemeToggleButton } from "./ThemeControl";
 import { swalConfirm, useToast } from "./Toast";
 import { Button, ErrorBox } from "./ui";
 
-/* Before the app opens, a new user confirms their email (when the site requires it); then they get their
-   welcome coins. The backend enforces the same step (account.gate): until it's done, other API calls answer 403. */
+/* Before the app opens, a new user verifies their mobile number by SMS code (or, where SMS codes aren't set up,
+   confirms their email); then they get their welcome coins. The backend enforces the same step (account.gate):
+   until it's done, other API calls answer 403. People who joined before phone checks are asked too, but may skip
+   (once per browser session) until the deadline (user.phone_prompt).
+   After a refresh the app opens at once from the user kept from the last /me answer (rememberMe) and swaps in
+   the fresh answer when it comes, instead of holding every page behind a skeleton until /me returns. */
+const PHONE_SKIP_KEY = "aa_phone_skip";
 export function AccessGate({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const pathname = usePathname();
@@ -28,11 +35,12 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
 
   const toast = useToast();
   const load = useCallback(async () => {
-    resetUserCache();
     const u = await api.me();
-    primeUserCache(u);
+    primeUserCache(u, true);
+    applyPalette(u.brand_palette);  // the admin's latest theme, even if this page's HTML was cached
     setUser(u);
     void sendAiTouch(api.aiTouch, true);  // a new account that came from an AI answer
+    void sendFirstTouch(api.firstTouch, true);  // ...and how any new account found us
     try {
       if (sessionStorage.getItem(SWITCHED_KEY) === "switched") {
         sessionStorage.removeItem(SWITCHED_KEY);
@@ -44,13 +52,79 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
   }, [toast]);
 
   useEffect(() => {
+    const kept = rememberedMe<User>();
+    if (kept) {
+      primeUserCache(kept);
+      setUser(kept);
+    }
     load().catch(() => { }); // 401 redirects to login inside api
   }, [load]);
 
   if (!user) return <AppShellSkeleton pathname={pathname} />;
+  if (user.next_step === "verify_phone") return <PhoneStep onDone={load} />;
   if (user.next_step === "verify_email") return <VerifyStep user={user} onDone={load} />;
+  if (user.phone_prompt && !phoneSkipped() && !(adminMode && userPage))
+    return <PhoneStep onDone={load} deadline={user.phone_prompt.deadline} />;
   if (adminMode && userPage) return <AppShellSkeleton pathname={pathname} />;
   return <>{children}</>;
+}
+
+function phoneSkipped(): boolean {
+  try {
+    return sessionStorage.getItem(PHONE_SKIP_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/* The mobile number step. With `deadline` (joined before phone checks) it can be skipped for now. */
+function PhoneStep({ onDone, deadline }: { onDone: () => Promise<void>; deadline?: string | null }) {
+  const skippable = deadline !== undefined;
+  const by = deadlineLabel(deadline);
+  const toast = useToast();
+  function skip() {
+    try {
+      sessionStorage.setItem(PHONE_SKIP_KEY, "1");
+    } catch {
+      /* no storage: asked again next time */
+    }
+    void onDone();
+  }
+  return (
+    <Shell>
+      <div className="mx-auto max-w-md rounded-[22px] border border-border bg-surface p-6 text-center sm:p-8">
+        <Smartphone className="mx-auto h-10 w-10" />
+        <h1 className="mt-4 text-xl font-semibold">Verify your mobile number</h1>
+        <p className="mt-2 text-sm text-muted">
+          We&apos;ll send a 6-digit code by SMS. It keeps ApplyAlter free of fake accounts. We never share your number.
+        </p>
+        {skippable && (
+          <p className="mt-3 rounded-[12px] bg-warning-soft px-3 py-2 text-sm text-foreground">
+            {by ? (
+              <>
+                Please verify by <b>{by}</b>. After that, ApplyAlter will ask for it before opening.
+              </>
+            ) : (
+              <>New: we now verify each account&apos;s mobile number. It takes under a minute.</>
+            )}
+          </p>
+        )}
+        <div className="mt-6">
+          <PhoneVerifyForm
+            onVerified={async () => {
+              toast("Mobile number verified.");
+              await onDone();
+            }}
+          />
+        </div>
+        {skippable && (
+          <Button variant="ghost" className="mt-2 w-full" onClick={skip}>
+            Skip for now
+          </Button>
+        )}
+      </div>
+    </Shell>
+  );
 }
 
 function Shell({ children }: { children: React.ReactNode }) {

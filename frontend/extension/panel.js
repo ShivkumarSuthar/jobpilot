@@ -148,6 +148,9 @@ function safeUrl(u) {
   return /^https?:\/\//i.test(u || "") ? u : null;
 }
 
+/* What the server may ask for before the app works (backend account.gate, header X-Next-Step). */
+const GATE_STEPS = ["verify_phone", "verify_email"];
+
 function link(href, label, cls = "btn sec-btn sm") {
   const url = safeUrl(href);
   return url ? h("a", { class: cls, href: url, target: "_blank", rel: "noopener noreferrer" }, label) : null;
@@ -315,9 +318,9 @@ async function api(path, { method = "GET", body } = {}) {
     render();
     throw new ApiError("Please log in to ApplyAlter.", 401);
   }
-  if (res.status === 403 && res.headers.get("X-Next-Step") === "verify_email" && state.me) {
-    // The account must confirm its email before AI actions: show how, instead of a bare error.
-    state.me.next_step = "verify_email";
+  if (res.status === 403 && GATE_STEPS.includes(res.headers.get("X-Next-Step")) && state.me) {
+    // The account must verify its mobile number / confirm its email first: show how, instead of a bare error.
+    state.me.next_step = res.headers.get("X-Next-Step");
     setTimeout(render, 0);
   }
   if (!res.ok) throw new ApiError(proxyFailed(res) ? MSG.busy : errorText(data, res.status), res.status);
@@ -344,8 +347,8 @@ async function apiStream(path, { body, onEvent } = {}) {
     render();
     throw new ApiError("Please log in to ApplyAlter.", 401);
   }
-  if (res.status === 403 && res.headers.get("X-Next-Step") === "verify_email" && state.me) {
-    state.me.next_step = "verify_email";
+  if (res.status === 403 && GATE_STEPS.includes(res.headers.get("X-Next-Step")) && state.me) {
+    state.me.next_step = res.headers.get("X-Next-Step");
     setTimeout(render, 0);
   }
   if (!res.ok) {
@@ -542,9 +545,9 @@ async function act(button, busyLabel, fn, errorSpot, progress) {
   } catch (e) {
     if (e.status === 402) {
       // Not enough coins: say why, with a way to buy more.
-      const buy = link(`${state.baseUrl}/account#coins`, "Get sparks", "btn pri-btn sm");
+      const buy = h("button", { class: "btn pri-btn sm", type: "button", onclick: openSparks }, "Get sparks");
       if (errorSpot) errorSpot.replaceChildren(h("div", { class: "status error" }, h("p", { text: e.message }), buy));
-      else showErrorModal(`${e.message} Open ApplyAlter → Account to get more sparks.`, "More sparks needed");
+      else openSparks();
     } else if (e.status !== 401) {
       const msg = userMessage(e);
       const ours = !(e instanceof ApiError) || e.ours;
@@ -1944,7 +1947,7 @@ function isSearchResultsUrl(u) {
 
 /* Annotates visible job cards on LinkedIn, Naukri, Indeed or Foundit with ApplyAlter tracker badges.
    Runs purely locally in the active tab; nothing from the page is uploaded. */
-function annotateSearchCardsInTab({ jobs, hideTracked, clear, profile, hideWeak }) {
+function annotateSearchCardsInTab({ jobs, hideTracked, clear, profile, hideWeak, seen }) {
   const normText = (s) => (s || "").toLowerCase().replace(/\s+/g, " ").trim();
   const extractKey = (rawUrl) => {
     if (!rawUrl) return "";
@@ -2097,6 +2100,8 @@ function annotateSearchCardsInTab({ jobs, hideTracked, clear, profile, hideWeak 
 
   let matched = 0;
   let weak = 0;
+  let fresh = 0;
+  const seenSet = new Set(seen || []);
   const scores = [];
   for (const card of cards) {
     for (const old of card.querySelectorAll("[data-applyalter-badge], [data-applyalter-match]")) old.remove();
@@ -2137,7 +2142,49 @@ function annotateSearchCardsInTab({ jobs, hideTracked, clear, profile, hideWeak 
       if (tc !== "|") hit = byTitleCo.get(tc) || null;
     }
 
-    if (!hit) continue;
+    if (!hit) {
+      /* Not tracked yet: "New" until the user opens it once, then "Seen", so a job looked at but not acted on is
+         still easy to find again (nothing is hidden). Remembered in the extension's storage, per job id. */
+      if (!cardKey) continue;
+      const opened = seenSet.has(cardKey);
+      if (!opened) fresh++;
+      const tag = document.createElement("span");
+      tag.setAttribute("data-applyalter-badge", "1");
+      const paint = (isSeen) => {
+        tag.textContent = isSeen ? "Seen" : "New";
+        tag.title = isSeen ? "ApplyAlter: you opened this job before" : "ApplyAlter: you haven't opened this job yet";
+        const [fg, bg] = isSeen ? ["#52525b", "#f4f4f5"] : ["#1d4ed8", "#dbeafe"];
+        tag.style.cssText = `display:inline-flex;align-items:center;margin:4px 0 2px;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.4;color:${fg};background:${bg};border:1px solid ${fg}33;z-index:2;`;
+      };
+      paint(opened);
+      const at = card.querySelector("h2, h3, .job-card-list__title, a.title, .jobTitle") || card.firstElementChild;
+      if (at && at.parentNode) at.parentNode.insertBefore(tag, at.nextSibling);
+      else card.prepend(tag);
+      if (!card.dataset.applyalterSeenHook) {
+        card.dataset.applyalterSeenHook = "1";
+        card.addEventListener("click", () => {
+          const k = card.dataset.applyalterKey;
+          if (!k || seenSet.has(k)) return;
+          seenSet.add(k);
+          for (const b of card.querySelectorAll("[data-applyalter-badge]")) if (/^(New|Seen)$/.test(b.textContent)) {
+            b.textContent = "Seen";
+            b.style.color = "#52525b";
+            b.style.background = "#f4f4f5";
+          }
+          try {
+            chrome.storage.local.get("applyalterSeenCards").then((o) => {
+              const list = (o.applyalterSeenCards || []).filter((x) => x !== k);
+              list.push(k);
+              chrome.storage.local.set({ applyalterSeenCards: list.slice(-3000) });
+            }).catch(() => {});
+          } catch {
+            /* the extension was reloaded */
+          }
+        }, true);
+      }
+      card.dataset.applyalterKey = cardKey;
+      continue;
+    }
     matched++;
     card.dataset.applyalterTracked = hit.status;
 
@@ -2160,7 +2207,7 @@ function annotateSearchCardsInTab({ jobs, hideTracked, clear, profile, hideWeak 
     }
   }
   const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
-  return { total: cards.length, matched, weak, scored: scores.length, avg, good: scores.filter((s) => s >= 70).length };
+  return { total: cards.length, matched, weak, fresh, scored: scores.length, avg, good: scores.filter((s) => s >= 70).length };
 }
 
 /* The same job under other names: kept in step with ROLE_FAMILIES in the web app (src/lib/portals.ts). */
@@ -2605,6 +2652,7 @@ async function runSearchHighlight(clear = false, { quiet = false } = {}) {
           hideWeak: state.searchTracker.hideWeak,
           clear,
           profile: clear ? null : await loadMatchProfile(),
+          seen: clear ? [] : ((await chrome.storage.local.get("applyalterSeenCards").catch(() => ({}))).applyalterSeenCards || []),
         },
       ],
     });
@@ -2614,6 +2662,7 @@ async function runSearchHighlight(clear = false, { quiet = false } = {}) {
     state.searchTracker.matched = out.matched || 0;
     state.searchTracker.total = out.total || 0;
     state.searchTracker.weak = out.weak || 0;
+    state.searchTracker.fresh = out.fresh || 0;
     if (!clear) reportSearchResults(tab.url, out);
     // a background refresh doesn't redraw the panel while the user is busy or typing in it
     const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
@@ -2699,6 +2748,7 @@ function searchTrackerBanner() {
     h(
       "div",
       { class: "scan-stats" },
+      h("div", { class: "stat-tile" }, h("span", { class: "stat-num", style: "color:var(--green)", text: String(st.fresh || 0) }), h("span", { class: "stat-lbl", text: "New to you" })),
       h("div", { class: "stat-tile" }, h("span", { class: "stat-num", style: "color:var(--success)", text: String(goodCount) }), h("span", { class: "stat-lbl", text: "Good fit" })),
       h("div", { class: "stat-tile" }, h("span", { class: "stat-num", text: String(st.matched || 0) }), h("span", { class: "stat-lbl", text: "Saved / Applied" })),
       h("div", { class: "stat-tile" }, h("span", { class: "stat-num muted", text: String(st.weak || 0) }), h("span", { class: "stat-lbl", text: "Low fit" })),
@@ -3551,13 +3601,18 @@ const SETUP_HIDDEN_KEY = "applyalter:setup-hidden";
 
 function setupSignature() {
   const m = state.me;
-  return m ? JSON.stringify([m.next_step || "", m.setup || null]) : "";
+  return m ? JSON.stringify([m.next_step || "", m.setup || null, m.phone_prompt || null]) : "";
 }
 
 function setupSteps() {
   const s = state.me && state.me.setup;
   if (!s) return []; // an older server: no checklist
+  const p = state.me.phone_prompt; // joined before phone checks: verify the number (skippable until the deadline)
+  const by = p && p.deadline ? new Date(p.deadline).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : null;
   return [
+    ...(p
+      ? [{ done: false, label: "Verify your mobile number", why: by ? `By ${by}. Takes under a minute.` : "Takes under a minute.", run: () => renderVerifyPhone(true) }]
+      : []),
     { done: !!s.resume, label: "Add your resume", why: "Needed to score jobs and tailor your resume.", view: "resume", must: true },
     { done: !!s.target_role, label: "Choose the roles you want", why: "For daily matches and the match % on job search pages.", view: "settings" },
     { done: !!s.apply_profile, label: "Fill your Apply profile once", why: "So application forms fill themselves.", view: "settings" },
@@ -3601,7 +3656,7 @@ function setupCard() {
       ...steps.map((x, i) =>
         h(
           x.done ? "div" : "button",
-          x.done ? { class: "setup-item done" } : { class: `setup-item${x === left[0] ? " next" : ""}`, type: "button", onclick: () => setView(x.view) },
+          x.done ? { class: "setup-item done" } : { class: `setup-item${x === left[0] ? " next" : ""}`, type: "button", onclick: () => (x.run ? x.run() : setView(x.view)) },
           h("span", { class: "step-n", "aria-hidden": "true" }, x.done ? icon("check") : String(i + 1)),
           h("span", { class: "step-txt" }, h("strong", { text: x.label }), x.done ? null : h("span", { text: x.why })),
           x.done ? null : icon("chevron-right"),
@@ -3609,6 +3664,87 @@ function setupCard() {
       ),
     ),
     h("button", { class: "link small", type: "button", onclick: () => refreshCoins().then(render) }, "Done on the website? Refresh"),
+  );
+}
+
+/* ---- the account must verify its mobile number before the app works: a 6-digit SMS code, typed here
+   (backend agent/sms_otp.py). `skippable` = joined before phone checks (state.me.phone_prompt). */
+function renderVerifyPhone(skippable = false) {
+  const err = h("div");
+  const box = h("div", { class: "stack-8" });
+  const deadline = skippable && state.me.phone_prompt && state.me.phone_prompt.deadline;
+  const by = deadline ? new Date(deadline).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : null;
+  let timer = 0;
+
+  const askNumber = () => {
+    clearInterval(timer);
+    const num = h("input", { type: "tel", inputmode: "numeric", autocomplete: "tel-national", maxlength: "14", placeholder: "98765 43210", required: true });
+    const go = h("button", { class: "pri-btn full", type: "submit" }, "Send code");
+    const form = h("form", { class: "stack-8" }, h("label", { class: "field" }, h("span", null, "Mobile number (+91)"), num), go, err);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      authAct(go, "Sending…", async () => {
+        const r = await api("/api/auth/phone/send", { method: "POST", body: { phone: num.value } });
+        askCode(r.phone, r.resend_in || 30, num.value);
+      }, err);
+    };
+    box.replaceChildren(form);
+    setTimeout(() => num.focus(), 0);
+  };
+
+  const askCode = (masked, wait, raw) => {
+    const code = h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6", placeholder: "6-digit code", required: true });
+    const go = h("button", { class: "pri-btn full", type: "submit" }, icon("circle-check"), "Verify");
+    const again = h("button", { class: "link small", type: "button", disabled: true });
+    let left = wait;
+    const tick = () => {
+      again.disabled = left > 0;
+      again.textContent = left > 0 ? `Send again in 0:${String(left).padStart(2, "0")}` : "Send the code again";
+      left--;
+      if (left < -1) clearInterval(timer);
+    };
+    clearInterval(timer);
+    timer = setInterval(tick, 1000);
+    tick();
+    again.onclick = () =>
+      authAct(again, "Sending…", async () => {
+        const r = await api("/api/auth/phone/send", { method: "POST", body: { phone: raw } });
+        askCode(r.phone, r.resend_in || 30, raw);
+      }, err);
+    const form = h(
+      "form",
+      { class: "stack-8" },
+      h("p", { class: "muted small" }, "We sent a code to ", h("b", { text: masked }), ". ", h("button", { class: "link small", type: "button", onclick: askNumber }, "Change number")),
+      code,
+      go,
+      again,
+      err,
+    );
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      authAct(go, "Checking…", async () => {
+        state.me = await api("/api/auth/phone/verify", { method: "POST", body: { code: code.value.trim() } });
+        clearInterval(timer);
+        toast("Mobile number verified.");
+        await start();
+      }, err);
+    };
+    box.replaceChildren(form);
+    setTimeout(() => code.focus(), 0);
+  };
+
+  askNumber();
+  const skip = skippable
+    ? h("button", { class: "link small", type: "button", onclick: () => { clearInterval(timer); state.phoneSkipped = true; render(); } }, "Skip for now")
+    : null;
+  mountView(
+    emptyState(
+      "shield-check",
+      "Verify your mobile number",
+      (by ? `Please verify by ${by}. ` : "") + "We'll send a 6-digit code by SMS. It keeps ApplyAlter free of fake accounts. We never share your number.",
+      box,
+      skip,
+    ),
   );
 }
 
@@ -3710,16 +3846,132 @@ function renderAuth(kind) {
         perk("wand-sparkles", "A resume for each job", "Tailored to the job's keywords, using only what's true."),
         perk("mouse-pointer-click", "Forms fill themselves", "You check every answer and press Submit."),
       ),
-      h(
-        "div",
-        { class: "stack-8" },
-        link(`${b}/login`, "Log in ↗", "btn pri-btn full"),
-        link(`${b}/signup`, "Create a free account ↗", "btn sec-btn full"),
-      ),
+      authForm(),
       h("p", { class: "foot-note" }, "Logged in on the website already? ", h("button", { class: "link", type: "button", onclick: start }, "Check again")),
     ),
     address,
   );
+}
+
+/* ---- log in / sign up right here. It is the website's own session (the same cookie), so the website is logged in
+   too. Google / LinkedIn sign-in and "forgot password" open the website. 2FA asks for the code here. */
+async function authPost(path, body) {
+  let res;
+  try {
+    res = await fetch(`${state.baseUrl}${path}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(navigator.onLine === false ? MSG.offline : MSG.busy, 0);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(proxyFailed(res) ? MSG.busy : errorText(data, res.status), res.status);
+  return data;
+}
+
+/* Like act() but for the logged-out forms: act() first checks who is logged in, which redraws this screen. */
+async function authAct(button, busyLabel, fn, errorSpot) {
+  const label = [...button.childNodes];
+  button.disabled = true;
+  button.replaceChildren(h("span", { class: "spinner xs", "aria-hidden": "true" }), busyLabel);
+  errorSpot.replaceChildren();
+  try {
+    await fn();
+  } catch (e) {
+    if (errorSpot.isConnected) errorSpot.replaceChildren(h("div", { class: "status error" }, h("p", { text: userMessage(e) })));
+  } finally {
+    if (button.isConnected) {
+      button.disabled = false;
+      button.replaceChildren(...label);
+    }
+  }
+}
+
+async function signedIn(me, isNew) {
+  state.me = me;
+  if (isNew) {
+    // how this account found us, for Admin -> "Where sign-ups come from"
+    authPost("/api/auth/first-touch", { source: "chrome_extension", medium: "extension" }).catch(() => {});
+  }
+  toast(isNew ? "Account created. Welcome to ApplyAlter!" : `Logged in as ${me.email}`);
+  await start();
+}
+
+function authForm(mode = state.authMode || "login", mfaToken = "") {
+  const b = state.baseUrl;
+  const err = h("div");
+  const wrap = h("div", { class: "stack-8 auth-form" });
+  const swap = (m) => {
+    state.authMode = m;
+    wrap.replaceWith(authForm(m));
+  };
+  const field = (label, attrs) => {
+    const input = h("input", attrs);
+    return [h("label", { class: "field" }, h("span", null, label), input), input];
+  };
+  let form;
+  if (mode === "mfa") {
+    const [codeRow, code] = field("Code from your authenticator app", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "20", required: true, placeholder: "123456 or a recovery code" });
+    const go = h("button", { class: "pri-btn full", type: "submit" }, "Verify and log in");
+    form = h("form", { class: "stack-8" }, h("p", { class: "muted small", text: "Two-factor authentication is on for this account." }), codeRow, go, err);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      authAct(go, "Checking…", async () => signedIn(await authPost("/api/auth/mfa/verify", { mfa_token: mfaToken, code: code.value.trim() }), false), err);
+    };
+    wrap.replaceChildren(form, h("button", { class: "link small", type: "button", onclick: () => swap("login") }, "Back"));
+    setTimeout(() => code.focus(), 0);
+    return wrap;
+  }
+  const signup = mode === "signup";
+  const [nameRow, name] = field("Your name", { type: "text", autocomplete: "name", maxlength: "100", required: true });
+  const [emailRow, email] = field("Email", { type: "email", autocomplete: "email", maxlength: "254", required: true });
+  const [passRow, pass] = field(signup ? "Password (8+ characters)" : "Password", {
+    type: "password", autocomplete: signup ? "new-password" : "current-password", minlength: signup ? "8" : null, maxlength: "200", required: true,
+  });
+  const go = h("button", { class: "pri-btn full", type: "submit" }, signup ? "Create my free account" : "Log in");
+  form = h(
+    "form",
+    { class: "stack-8" },
+    signup ? nameRow : null,
+    emailRow,
+    passRow,
+    go,
+    signup
+      ? h("p", { class: "muted small" }, "By signing up you agree to the ", link(`${b}/terms`, "Terms", "link small"), " and ", link(`${b}/privacy`, "Privacy Policy", "link small"), ".")
+      : link(`${b}/forgot-password`, "Forgot password? ↗", "link small"),
+    err,
+  );
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    authAct(go, signup ? "Creating…" : "Logging in…", async () => {
+      if (signup) return signedIn(await authPost("/api/auth/signup", { name: name.value.trim(), email: email.value.trim(), password: pass.value }), true);
+      const r = await authPost("/api/auth/login", { email: email.value.trim(), password: pass.value });
+      if (r.mfa_required) return wrap.replaceWith(authForm("mfa", r.mfa_token));
+      return signedIn(r, false);
+    }, err);
+  };
+  const others = h("div");
+  fetch(`${b}/api/auth/oauth/providers`, { credentials: "include" })
+    .then((r) => (r.ok ? r.json() : { providers: [] }))
+    .then((d) => {
+      const names = (d.providers || []).map((p) => p.name);
+      if (names.length) others.replaceChildren(link(`${b}/login`, `Continue with ${names.join(" / ")} ↗`, "btn sec-btn full"));
+    })
+    .catch(() => {});
+  wrap.replaceChildren(
+    form,
+    others,
+    h(
+      "p",
+      { class: "foot-note" },
+      signup ? "Already have an account? " : "New here? ",
+      h("button", { class: "link", type: "button", onclick: () => swap(signup ? "login" : "signup") }, signup ? "Log in" : "Create a free account"),
+    ),
+  );
+  return wrap;
 }
 
 /* Can't reach ApplyAlter: no internet, or the server is down / waking up. Checks again by itself (sooner at
@@ -3770,7 +4022,11 @@ function render() {
   if (!state.me) return renderAuth("logged-out");
   renderTabbar();
   if (state.view === "me") return renderMe(); // account and log out stay reachable
+  if (state.me.next_step === "verify_phone") return renderVerifyPhone();
+  // joined before phone checks: asked once per panel session, skippable until the deadline
+  if (state.me.phone_prompt && !state.phoneSkipped && state.view !== "me") return renderVerifyPhone(true);
   if (state.me.next_step === "verify_email") return renderVerifyEmail();
+  if (state.view === "daily") return renderDaily();
   if (state.view === "today") return renderToday();
   if (state.view === "jobs") return renderJobs();
   if (state.view === "new") return renderNew();
@@ -4101,6 +4357,10 @@ async function saveJob(btn, errorSpot, score = true) {
     form.classList.add("hidden");
     form.before(run.node);
     errorSpot = run.errSpot;
+    const job = { title: v("f-title"), location: v("f-location"), description: v("f-description") };
+    loadMatchProfile().then((profile) => {
+      quickFitChecks(job, profile, state.searchPlan).forEach((it, i) => run.timers.push(setTimeout(() => run.check(it), 350 * (i + 1))));
+    }, () => {});
   }
   await act(btn, "Saving…", async () => {
     const res = await api("/api/jobs/manual", {
@@ -4120,6 +4380,81 @@ async function saveJob(btn, errorSpot, score = true) {
     toast(res.duplicate ? "Already in ApplyAlter. Opened it." : res.scored ? "Saved and scored" : score ? "Saved" : "Saved for later");
   }, errorSpot, form ? null : score ? ["Saving job details", "Reading requirements", "Scoring against your resume"] : ["Saving job details"]);
   if (run && !ok && run.node.isConnected) run.fail();
+}
+
+/* Fit check, "Quick check": what the extension can read itself from the job text and your search settings while
+   the AI scores (no AI, instant, nothing leaves the panel). The AI's match % that follows is the real score. */
+function quickFitChecks(job, profile, plan) {
+  const norm = (x) => ` ${String(x || "").toLowerCase().replace(/[^a-z0-9+#./]+/g, " ").trim()} `;
+  const has = (text, term) => !!term && norm(text).includes(norm(term));
+  const title = job.title || "";
+  const text = `${title}\n${job.description || ""}`;
+  const out = [];
+  if (profile) {
+    const t = profile.titles.find((x) => has(title, x));
+    out.push(t
+      ? { ok: true, text: `Title fits your search: "${t}"`, where: "Job title" }
+      : { ok: false, text: "The title is a different role from the ones you search for", where: "Job title" });
+    const bad = [...profile.levelBad, ...profile.excludes].find((w) => has(title, w));
+    if (bad) out.push({ ok: false, text: `The title says "${bad}"`, where: "Level" });
+    const found = profile.skills.filter((k) => has(text, k));
+    const missing = profile.skills.filter((k) => !has(text, k));
+    if (profile.skills.length) {
+      out.push(found.length
+        ? { ok: found.length * 2 >= profile.skills.length ? true : null, text: `Asks for ${found.slice(0, 6).join(", ")}${found.length > 6 ? ` +${found.length - 6}` : ""}`, where: `Your skills · ${found.length} of ${profile.skills.length} in the job` }
+        : { ok: false, text: "None of your skills are named in the job text", where: "Your skills" });
+      if (found.length && missing.length) out.push({ ok: null, text: `Not mentioned: ${missing.slice(0, 5).join(", ")}`, where: "Your skills" });
+    }
+    const yrs = text.match(/(\d{1,2})\s*(?:-|–|to)\s*(\d{1,2})\s*(?:\+\s*)?(?:yrs?|years?)/i) || text.match(/(\d{1,2})\s*\+?\s*(?:yrs?|years?)/i);
+    if (yrs && typeof profile.years === "number") {
+      const lo = Number(yrs[1]), hi = yrs[2] ? Number(yrs[2]) : lo + 3;
+      const fits = profile.years >= lo - 1 && profile.years <= hi + 1;
+      out.push({ ok: fits, text: `Asks ${yrs[2] ? `${lo}-${hi}` : `${lo}+`} years, you have ${profile.years}`, where: "Experience" });
+    }
+  }
+  if (plan) {
+    const loc = `${job.location || ""} ${title}`;
+    const remote = /remote|work from home|wfh/i.test(`${loc} ${job.description || ""}`);
+    if (plan.city && has(loc, plan.city)) out.push({ ok: true, text: `In ${plan.city}`, where: "Location" });
+    else if (remote && plan.remote) out.push({ ok: true, text: "Remote, and you're open to remote", where: "Location" });
+    else if (job.location) out.push({ ok: null, text: `${job.location}${plan.city ? `, not ${plan.city}` : ""}`, where: "Location" });
+  }
+  const scam = [
+    [/(registration|training|security|joining|processing)\s*(fee|charges?|deposit)|pay\s*(?:rs\.?|₹|inr)?\s*\d+\s*(?:to|for)\s*(?:join|apply)/i, "Asks you to pay a fee"],
+    [/whats\s?app\s*(only|me|your cv|resume)/i, "WhatsApp-only contact"],
+    [/[\w.+-]+@(gmail|yahoo|outlook|hotmail|rediffmail)\.com/i, "HR email is a personal Gmail/Yahoo address"],
+    [/earn\s*(?:rs\.?|₹|inr)?\s*\d[\d,]*\s*(?:per|\/)\s*(day|week)|daily payout/i, "Promises daily earnings"],
+  ].filter(([rx]) => rx.test(text)).map(([, why]) => why);
+  out.push(scam.length
+    ? { ok: false, text: scam.join(" · "), where: "Scam signs" }
+    : { ok: true, text: "No scam signs in the text", where: "Scam signs" });
+  return out;
+}
+
+/* "Check my fit" on a job already saved: the same live screen as Save & check, with the Quick check lines while
+   the AI scores. `host` (the card with the button) makes way for it and comes back on Back after a failure. */
+async function scoreSavedJob(btn, host, j) {
+  const run = startTailorRun(null, ["Reading requirements", "Scoring against your resume", "Your fit is ready"], {
+    sub: "About 15 seconds. You get your match %, missing skills and a scam check.",
+    failTitle: "Couldn't check your fit",
+    failSub: "Your job is still saved. Try again in a moment.",
+    onBack: () => { run.node.remove(); host.classList.remove("hidden"); },
+  });
+  host.classList.add("hidden");
+  host.before(run.node);
+  loadMatchProfile().then((profile) => {
+    quickFitChecks(j, profile, state.searchPlan).forEach((it, i) => run.timers.push(setTimeout(() => run.check(it), 350 * (i + 1))));
+  }, () => {});
+  let ok = false;
+  await act(btn, "Checking your fit…", async () => {
+    const scored = await api(`/api/jobs/${j.id}/score`, { method: "POST" });
+    ok = true;
+    if (run.node.isConnected) await run.reveal([], "Your fit is ready");
+    state.job = scored;
+    state.scoreNote = null;
+    renderJob();
+  }, run.errSpot);
+  if (!ok && run.node.isConnected) run.fail();
 }
 
 function upsertSavedJobCache(job) {
@@ -4337,16 +4672,10 @@ function renderJob() {
 
   if (shownMatch.score === null) {
     const scoreBtn = h("button", { class: "pri-btn full", type: "button" }, icon("sparkles"), `Check my fit${cost("score")}`);
-    scoreBtn.addEventListener("click", () =>
-      act(scoreBtn, "Checking your fit…", async () => {
-        state.job = await api(`/api/jobs/${j.id}/score`, { method: "POST" });
-        state.scoreNote = null;
-        renderJob();
-      }, errScore, ["Reading job requirements", "Matching against your resume", "Calculating fit score"]),
-    );
+    scoreBtn.addEventListener("click", () => scoreSavedJob(scoreBtn, fitCard, j));
     fitCard.append(
       h("div", { class: "fit-empty" }, h("span", { class: "fit-empty-ic" }, icon("target")), h("div", { class: "min0" }, h("p", { class: "card-title", text: "How well do you fit?" }), h("p", { class: "muted small", text: state.scoreNote || "See your match, the skills you have and the ones missing, before you spend time applying." }))),
-      noResume ? link(`${state.baseUrl}/settings/profile`, "Add your resume first ↗", "btn pri-btn full") : scoreBtn,
+      noResume ? link(`${state.baseUrl}/score`, "Add your resume first ↗", "btn pri-btn full") : scoreBtn,
       errScore,
     );
   } else {
@@ -4433,7 +4762,7 @@ function renderJob() {
     ? h(
         "div",
         { class: "back-bar" },
-        h("button", { class: "back-btn", type: "button", onclick: () => { const v = state.jobFrom; state.jobFrom = null; if (v === "tab") { state.job = null; render(); } else setView(v); } }, icon("arrow-left"), { today: "Today", new: "New for you", jobs: "Tracking", resume: "Resume", tab: "This tab" }[state.jobFrom] || "Back"),
+        h("button", { class: "back-btn", type: "button", onclick: () => { const v = state.jobFrom; state.jobFrom = null; if (v === "tab") { state.job = null; render(); } else setView(v); } }, icon("arrow-left"), { daily: "Daily jobs", today: "Today", new: "New for you", jobs: "Tracking", resume: "Resume", tab: "This tab" }[state.jobFrom] || "Back"),
       )
     : null;
 
@@ -4575,13 +4904,7 @@ function matchTab() {
 
   if (typeof j.score !== "number") {
     const b = h("button", { class: "pri-btn full", type: "button" }, icon("sparkles"), `Check my fit${cost("score")}`);
-    b.addEventListener("click", () =>
-      act(b, "Checking your fit…", async () => {
-        state.job = await api(`/api/jobs/${j.id}/score`, { method: "POST" });
-        state.scoreNote = null;
-        renderJob();
-      }, err, ["Reading job requirements", "Matching against your resume", "Calculating fit score"]),
-    );
+    b.addEventListener("click", () => scoreSavedJob(b, wrap, j));
     wrap.append(emptyState("target", "How well do you fit?", state.scoreNote || "This job hasn't been scored yet.", b), err);
     return wrap;
   }
@@ -5528,6 +5851,22 @@ function startTailorRun(jobId, steps, opts = {}) {
       run.timers.push(setTimeout(() => { title.textContent = doneText; ring.classList.add("done"); }, end + 600));
       run.timers.push(setTimeout(resolve, end + 1500));
     });
+
+  /* A "Quick check" line (fit check): ok true = ✓, false = ✗, null = worth a look. Shown top to bottom. */
+  let checkCount = 0;
+  run.check = (it) => {
+    if (!node.isConnected) return;
+    checkCount++;
+    const kind = it.ok === true ? "add" : it.ok === false ? "rm" : "up";
+    feed.append(h(
+      "div",
+      { class: "tr-it" },
+      h("span", { class: `tr-sym ${kind}`, "aria-label": it.ok === true ? "Fits" : it.ok === false ? "Doesn't fit" : "Check" }, it.ok === true ? "✓" : it.ok === false ? "✗" : "!"),
+      h("div", { class: "min0 grow" }, h("p", { class: "tr-txt" }, h("strong", { text: it.text })), h("span", { class: "tr-where", text: it.where })),
+    ));
+    feedHead.textContent = `Quick check · ${checkCount}`;
+    feedHead.classList.remove("hidden");
+  };
 
   run.fail = () => {
     stop();
@@ -7674,9 +8013,36 @@ function interviewTab() {
 }
 
 /* ------------------------------------------------------------------ follow the browser */
-/* ---- Side menu: This tab · Today · Jobs · Resume · Profile check · Apply answers · Me. New jobs and Tracker
-   sit under Jobs, so the item that holds the open place stays lit. */
-const TAB_OF_VIEW = { tab: "tab", today: "today", new: "jobs", jobs: "jobs", resume: "resume", profile: "profile", settings: "settings", me: "me" };
+/* ---- Side menu: This tab · Daily jobs · Today · Jobs · Resume · Profile check · Search & answers · Me. New jobs
+   and Tracker sit under Jobs, so the item that holds the open place stays lit. On a wide enough panel the menu is a
+   slim strip down the left edge (applyRail); the user can hide it, and the ☰ button then opens it over the page. */
+const TAB_OF_VIEW = { tab: "tab", daily: "daily", today: "today", new: "jobs", jobs: "jobs", resume: "resume", profile: "profile", settings: "settings", me: "me" };
+const RAIL_HIDDEN_KEY = "applyalterRailHidden";
+const DAILY_SEEN_KEY = "applyalterDailySeen";
+const RAIL_MIN_WIDTH = 340; // narrower panels keep the menu over the page: a strip would leave too little room
+
+function applyRail() {
+  const signedIn = !!state.me;
+  const wide = window.innerWidth >= RAIL_MIN_WIDTH;
+  const slim = signedIn && wide && !state.railHidden;
+  if (slim && document.body.classList.contains("rail-open")) setMenu(false);
+  document.body.classList.toggle("rail-slim", slim);
+  const pin = $("rail-pin");
+  if (pin) {
+    pin.hidden = !wide; // a narrow panel can't show the strip, so there's nothing to pin
+    const label = pin.querySelector(".tabbar-label");
+    if (label) label.textContent = slim ? "Hide" : "Keep open";
+    pin.title = slim ? "Hide this strip (the ☰ button brings it back)" : "Keep this menu open as a strip on the left";
+    pin.replaceChildren(icon(slim ? "chevron-left" : "chevron-right"), label || "");
+  }
+}
+
+function setRailHidden(hidden) {
+  state.railHidden = hidden;
+  chrome.storage.local.set({ [RAIL_HIDDEN_KEY]: hidden }).catch(() => {});
+  setMenu(false);
+  applyRail();
+}
 
 function renderTabbar() {
   updateHeader();
@@ -7686,7 +8052,11 @@ function renderTabbar() {
   bar.classList.toggle("hidden", !on);
   document.body.classList.toggle("has-tabbar", on);
   $("menu-btn")?.classList.toggle("hidden", !on);
+  applyRail();
   if (!on) { setMenu(false); return; }
+  // the daily list's count, fetched in the background now and then (never blocks the panel)
+  if (!state.dailyLoading && (!state.daily || Date.now() - state.daily.at > DAILY_TTL)) loadDaily().then(updateDailyBadge, () => {});
+  updateDailyBadge();
   const here = TAB_OF_VIEW[state.view === "tab" && state.jobFrom ? state.jobFrom : state.view] || "tab"; // a job opened from a list keeps that list lit
   for (const b of bar.querySelectorAll("[data-view]")) {
     if (b.dataset.view === here) b.setAttribute("aria-current", "page");
@@ -7711,7 +8081,7 @@ function renderTabbar() {
   const settingsDue = !!(setup && setup.resume && (!setup.target_role || !setup.apply_profile));
   $("resume-dot")?.classList.toggle("hidden", !resumeDue);
   $("settings-dot")?.classList.toggle("hidden", !settingsDue);
-  $("menu-dot")?.classList.toggle("hidden", !(due || fresh || resumeDue || settingsDue)); // something waits inside the closed menu
+  $("menu-dot")?.classList.toggle("hidden", !(due || fresh || resumeDue || settingsDue || dailyFresh())); // something waits inside the closed menu
   const name = meName();
   const av = $("tab-avatar");
   if (av) av.textContent = initialsOf(name);
@@ -7724,11 +8094,12 @@ function headerInfo() {
   if (!state.me) return { ic: "lock", title: "Sign in to start" };
   const pages = {
     today: { ic: "house", title: "Today", sub: new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) },
+    daily: { ic: "calendar-clock", title: "Daily jobs", sub: "New jobs found for you every day" },
     new: { ic: "briefcase-business", title: "Jobs", sub: "New for you" },
     jobs: { ic: "briefcase-business", title: "Jobs", sub: "Tracking" },
     resume: { ic: "file-text", title: "Resume", sub: "Main & tailored versions" },
     profile: { ic: "user-round-check", title: "Profile check", sub: "LinkedIn & Naukri audit" },
-    settings: { ic: "settings", title: "Apply answers", sub: "Roles, cities & autofill profile" },
+    settings: { ic: "settings", title: "Job search & answers", sub: "Roles, cities & autofill profile" },
     me: { ic: "user", title: "Me", sub: state.me.email || "" },
   };
   if (pages[v]) return pages[v];
@@ -7806,6 +8177,8 @@ function initTabbar() {
     if (e.key === "Escape" && document.body.classList.contains("rail-open")) { setMenu(false); $("menu-btn")?.focus(); }
   });
   $("open-app-link")?.addEventListener("click", () => setMenu(false)); // the site opens in a new tab; the menu closes
+  $("rail-pin")?.addEventListener("click", () => setRailHidden(document.body.classList.contains("rail-slim")));
+  window.addEventListener("resize", applyRail); // the user widened or narrowed the side panel
   for (const b of bar.querySelectorAll("button[data-view]")) {
     b.addEventListener("click", () => {
       setMenu(false);
@@ -7923,6 +8296,203 @@ function viewError(e, retry) {
   );
 }
 
+/* ---- Daily jobs: the daily job search (backend scheduler.py) in the panel. The user picks the hour their list is
+   ready by; the server searches once a day and keeps the new matches. Here: set it up (missing steps, time, on/off,
+   email), and the latest list; a job opens in the panel like any saved job (openJobFromList). Same /api/daily as the
+   website, so a change made here shows there too. */
+const DAILY_TTL = 5 * 60_000;
+const DAILY_SHOW = 8;
+
+function indiaDay(d = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(d);
+}
+
+function hourText(n) {
+  return new Date(2000, 0, 1, n).toLocaleTimeString("en-IN", { hour: "numeric", hour12: true });
+}
+
+function dayText(iso) {
+  const day = String(iso || "").slice(0, 10);
+  if (day === indiaDay()) return "today";
+  if (day === indiaDay(new Date(Date.now() + 86_400_000))) return "tomorrow";
+  if (day === indiaDay(new Date(Date.now() - 86_400_000))) return "yesterday";
+  return day ? new Date(`${day}T12:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
+}
+
+/* Status (and, after a finished run, its jobs), kept a few minutes; one request at a time. */
+function loadDaily(force) {
+  if (state.dailyLoading) return state.dailyLoading;
+  if (!force && state.daily && Date.now() - state.daily.at < DAILY_TTL) return Promise.resolve(state.daily);
+  state.dailyLoading = (async () => {
+    try {
+      const st = await api("/api/daily");
+      const list = st.last && st.last.status === "done" ? await api("/api/daily/jobs").catch(() => ({ jobs: [] })) : { jobs: [] };
+      state.daily = { at: Date.now(), st, jobs: list.jobs || [] };
+      return state.daily;
+    } finally {
+      state.dailyLoading = null;
+    }
+  })();
+  return state.dailyLoading;
+}
+
+/* Today's list is in and the user hasn't opened Daily jobs since. */
+function dailyFresh() {
+  const d = state.daily;
+  const last = d && d.st.last;
+  return !!(last && last.status === "done" && last.date === indiaDay() && d.jobs.length && state.dailySeen !== last.date);
+}
+
+function updateDailyBadge() {
+  const b = $("daily-count");
+  if (!b) return;
+  const n = dailyFresh() ? state.daily.jobs.length : 0;
+  b.textContent = n > 99 ? "99+" : String(n);
+  b.classList.toggle("hidden", !n);
+  b.setAttribute("aria-label", `${n} new job${n === 1 ? "" : "s"} today`);
+}
+
+function dailySummary(st) {
+  if (!st.admin_on) return "Paused for now";
+  const left = Object.values(st.steps || {}).filter((v) => !v).length;
+  if (!st.ready) return `Set up: ${left} step${left === 1 ? "" : "s"} left`;
+  if (!st.chosen) return "Off";
+  return `On · ready by ${hourText(st.hour)} every day${st.last && st.last.status === "done" ? ` · last: ${st.last.new_jobs} new` : ""}`;
+}
+
+async function saveDaily(body) {
+  try {
+    const st = await api("/api/daily", { method: "PUT", body });
+    state.daily = { ...(state.daily || { jobs: [] }), at: Date.now(), st };
+    if (state.view === "daily") renderDaily();
+    updateDailyBadge();
+    toast("Saved");
+  } catch (e) {
+    showErrorModal(userMessage(e));
+    if (state.view === "daily") renderDaily();
+  }
+}
+
+async function renderDaily(force) {
+  if (force || !state.daily) mountView(viewHead("Daily jobs"), loadingCard("Getting your daily jobs…"));
+  try {
+    await loadDaily(force);
+  } catch (e) {
+    if (state.view === "daily") mountView(viewHead("Daily jobs"), viewError(e, () => renderDaily(true)));
+    return;
+  }
+  if (state.view !== "daily") return;
+  const { st, jobs } = state.daily;
+  if (st.last && st.last.status === "done" && jobs.length && state.dailySeen !== st.last.date) {
+    state.dailySeen = st.last.date; // seen: the strip's count goes away
+    chrome.storage.local.set({ [DAILY_SEEN_KEY]: st.last.date }).catch(() => {});
+  }
+  renderTabbar();
+
+  const left = Object.values(st.steps).filter((v) => !v).length;
+  const pill = !st.admin_on
+    ? h("span", { class: "pill pill-warn", text: "Paused" })
+    : !st.ready
+      ? h("span", { class: "pill pill-warn", text: `${left} step${left === 1 ? "" : "s"} left` })
+      : h("span", { class: st.on ? "pill pill-good" : "pill", text: st.on ? "On" : "Off" });
+
+  const setup = h("section", { class: "card stack" });
+  setup.append(
+    h("div", { class: "row between" }, h("p", { class: "big", text: "Fresh jobs every day" }), pill),
+    h("p", { class: "small muted", text: `We search every job source for you once a day and keep the best new matches here${st.email_digest ? " and in your inbox" : ""}.` }),
+  );
+
+  if (!st.ready) {
+    const resend = h("button", { class: "sec-btn sm", type: "button" }, "Send link");
+    resend.addEventListener("click", () =>
+      act(resend, "Sending…", async () => {
+        const r = await api("/api/auth/resend-verification", { method: "POST" });
+        toast(r.message || "Link sent. Check your email.");
+      }),
+    );
+    const step = (done, text, action) =>
+      h("div", { class: "row between", style: "gap:8px" }, h("span", { class: done ? "small muted" : "small", text: `${done ? "✓" : "○"} ${text}` }), done ? null : action);
+    setup.append(
+      h(
+        "div",
+        { class: "stack-8" },
+        step(st.steps.search, "Add the role you want", h("button", { class: "sec-btn sm", type: "button", onclick: () => setView("settings") }, "Add role")),
+        step(st.steps.verified, "Verify your mobile number", h("button", { class: "sec-btn sm", type: "button", onclick: () => renderVerifyPhone(true) }, "Verify")),
+        step(st.steps.email, "Confirm your email (the list is sent there)", resend),
+      ),
+    );
+  }
+
+  const hours = h(
+    "select",
+    { class: "status-select", "aria-label": "Have my list ready by (India time)", onchange: (e) => saveDaily(e.target.value === "default" ? { default_hour: true } : { hour: Number(e.target.value) }) },
+    h("option", { value: "default", text: `${hourText(st.default_hour)} (usual)` }),
+    ...st.hours.filter((x) => x !== st.default_hour).map((x) => h("option", { value: String(x), text: hourText(x) })),
+  );
+  hours.value = st.custom_hour ? String(st.hour) : "default";
+  const toggle = (on, label, onChange, disabled) =>
+    h("button", { type: "button", class: `ap-tg${on ? " on" : ""}`, role: "switch", "aria-checked": on ? "true" : "false", "aria-label": label, disabled: !!disabled, onclick: onChange });
+  setup.append(
+    h("div", { class: "row between" }, h("span", { class: "small", text: "Ready by (India time)" }), hours),
+    h("div", { class: "row between" }, h("span", { class: "small", text: "Search for me every day" }), toggle(st.chosen, "Search for me every day", () => saveDaily({ on: !st.chosen }))),
+    h("div", { class: "row between" }, h("span", { class: "small", text: "Also email me the list" }), toggle(st.email_digest, "Also email me the list", () => saveDaily({ email_digest: !st.email_digest }), !st.chosen)),
+  );
+
+  let next = "";
+  if (st.on && st.next_at) next = st.soon ? "Today's search starts in a minute or two." : `Next list: ${dayText(st.next_at)} by ${hourText(st.hour)}.`;
+  else if (!st.admin_on) next = "The daily search is paused for everyone right now. Your settings are kept.";
+  else if (!st.chosen) next = "Switched off. Turn it on to get fresh jobs every day.";
+  else if (!st.ready) next = `Finish the step${left === 1 ? "" : "s"} above and your first list comes by ${hourText(st.hour)}.`;
+  const last = st.last;
+  let lastText = "";
+  if (last) {
+    if (last.status === "done") lastText = `Last list: ${dayText(last.date)} · ${last.new_jobs} new job${last.new_jobs === 1 ? "" : "s"}${last.emailed ? " · emailed" : ""}`;
+    else if (last.status === "queued" || last.status === "running") lastText = "Searching for today's jobs now…";
+    else if (last.status === "skipped") lastText = `Skipped ${dayText(last.date)}: ${last.reason || "something was missing."}`;
+    else lastText = `${dayText(last.date)}'s search hit a problem. We'll try again at your next time.`;
+  }
+  if (next) setup.append(h("p", { class: "small", style: "font-weight:600", text: next }));
+  if (lastText) setup.append(h("p", { class: "small muted", text: lastText }));
+
+  let listCard = null;
+  if (jobs.length) {
+    const shown = state.dailyAll ? jobs : jobs.slice(0, DAILY_SHOW);
+    listCard = h(
+      "section",
+      { class: "card stack" },
+      h("div", { class: "row between" }, h("p", { class: "big", text: `Picked for you ${dayText(last.date)}` }), h("span", { class: "small muted", text: `${jobs.length} new` })),
+      h(
+        "div",
+        { class: "rows" },
+        shown.map((j) =>
+          h(
+            "button",
+            { class: "lrow", type: "button", onclick: () => openJobFromList(j.id, "daily") },
+            h(
+              "span",
+              { class: "row between" },
+              h("strong", { text: [j.title, j.company].filter(Boolean).join(" · ") }),
+              typeof j.score === "number" ? scorePill(j.score) : h("span", { class: "pill", text: `${j.skill_count} skill${j.skill_count === 1 ? "" : "s"}` }),
+            ),
+            h("span", { class: "small muted", text: [j.location || "Location flexible", j.skills.length ? `Matches: ${j.skills.join(", ")}` : ""].filter(Boolean).join(" · ") }),
+          ),
+        ),
+      ),
+      jobs.length > DAILY_SHOW
+        ? h("button", { class: "link small", type: "button", onclick: () => { state.dailyAll = !state.dailyAll; renderDaily(); } }, state.dailyAll ? "Show fewer" : `Show all ${jobs.length}`)
+        : null,
+      h("p", { class: "small muted", text: "Open a job to check your fit, tailor your resume and apply, right here." }),
+    );
+  }
+
+  mountView(
+    viewHead("Daily jobs", h("button", { class: "icon-btn", type: "button", title: "Refresh", "aria-label": "Refresh", onclick: () => renderDaily(true) }, icon("refresh-cw"))),
+    listCard,
+    setup,
+    jobs.length ? null : findJobsCard(),
+  );
+}
+
 async function renderToday(force) {
   const stale = force || !state.today || Date.now() - state.today.at > 60_000 || !state.jobsAt;
   if (stale) {
@@ -8013,7 +8583,6 @@ async function renderToday(force) {
     followCard,
     topCard,
     top.length ? null : findJobsCard(),
-    h("div", { class: "row between small muted", style: "padding:0 2px" }, h("span", { text: "Want a step-by-step plan?" }), link(`${state.baseUrl}/guide`, "Daily guide ↗", "link small")),
   );
 }
 
@@ -8714,8 +9283,8 @@ function renderMe() {
       h("div", { class: "min0 grow" }, h("p", { class: "me-name", text: name }), h("p", { class: "me-mail", text: me.email || "" })),
       typeof me.coins === "number"
         ? h(
-            "a",
-            { class: "me-coins", href: `${b}/account#coins`, target: "_blank", rel: "noopener noreferrer", title: "Sparks pay for AI work. Get more" },
+            "button",
+            { class: "me-coins", type: "button", onclick: openSparks, title: "Sparks pay for AI work. Get more" },
             h("strong", null, icon("sparkles"), me.coins.toLocaleString("en-IN")),
             h("span", { text: "Get more" }),
           )
@@ -8727,10 +9296,14 @@ function renderMe() {
     ),
     group("Appearance", h("div", { class: "nav-row static" }, h("span", { class: "nav-row-ic" }, icon("sun")), h("span", { class: "nav-row-txt" }, h("strong", { text: "Theme" })), themePicker())),
     group(
-      "On the website",
-      row("layout-dashboard", "Open ApplyAlter", "Board, interview practice and more", { href: `${b}/dashboard` }),
-      row("send", "Get found", "An open-to-work post written from your resume", { href: `${b}/share` }),
-      row("list-checks", "Daily guide", "A step-by-step plan for your job search", { href: `${b}/guide` }),
+      "More on ApplyAlter",
+      h("p", { class: "muted small", style: "padding:0 4px 6px", text: "Opens on the website, already logged in." }),
+      dailyRow(row("calendar-clock", "Daily job list", "Fresh matches every day", { onclick: () => setView("daily") })),
+      row("file-text", "Resume builder", "Build or rewrite your main resume", { href: `${b}/resume-builder` }),
+      row("clipboard-check", "Application tracker", "Every job you saved or applied to, by stage", { href: `${b}/tracker` }),
+      me.interview_prep_enabled ? row("mic", "Interview practice", "Questions and a mock interview for a job", { href: `${b}/dashboard` }) : null,
+      row("send", "Get found", "An open-to-work post written from your resume", { href: `${b}/score?tab=found` }),
+      row("layout-dashboard", "Open ApplyAlter", "Your dashboard", { href: `${b}/dashboard` }),
     ),
     group(
       null,
@@ -8738,6 +9311,120 @@ function renderMe() {
       h("button", { class: "nav-row danger", type: "button", onclick: logOut }, h("span", { class: "nav-row-ic" }, icon("log-out")), h("span", { class: "nav-row-txt" }, h("strong", { text: "Log out" }))),
     ),
   );
+}
+
+/* The Me tab's "Daily job list" row: its second line says how the daily search stands, filled in when /api/daily
+   answers so the tab never waits for it. It opens the panel's Daily jobs page. */
+function dailyRow(el) {
+  const sub = el.querySelector(".nav-row-txt span");
+  loadDaily()
+    .then((d) => {
+      if (sub && d) sub.textContent = dailySummary(d.st);
+    })
+    .catch(() => {});
+  return el;
+}
+
+/* Buying sparks without leaving the extension: Chrome lets an extension run no outside scripts, so Razorpay's
+   checkout can't open in the panel. It opens the website's /extension/pay page in a small popup window instead,
+   which runs the same Razorpay checkout as the website (same login cookie). The panel checks the balance every few
+   seconds; when it goes up, it closes that window and says so. */
+async function payInWindow(item, sparks) {
+  const url = `${state.baseUrl}/extension/pay?item=${encodeURIComponent(item)}${sparks ? `&sparks=${sparks}` : ""}`;
+  const before = typeof state.me?.coins === "number" ? state.me.coins : null;
+  let win = null;
+  try {
+    win = await chrome.windows.create({ url, type: "popup", width: 440, height: 720, focused: true });
+  } catch {
+    window.open(url, "_blank", "noopener"); // no popup windows here: a tab still works, the balance updates on return
+    return;
+  }
+  closeExtSheet();
+  toast("Finish the payment in the new window.");
+  const started = Date.now();
+  const timer = setInterval(async () => {
+    const open = await chrome.windows.get(win.id).then(() => true, () => false);
+    await refreshCoins();
+    const now = state.me?.coins;
+    if (before !== null && typeof now === "number" && now > before) {
+      clearInterval(timer);
+      toast(`✓ ${(now - before).toLocaleString("en-IN")} sparks added.`);
+      if (open) setTimeout(() => chrome.windows.remove(win.id).catch(() => {}), 1500);
+    } else if (!open || Date.now() - started > 30 * 60_000) {
+      clearInterval(timer); // closed without paying, or given up on
+    }
+  }, 3000);
+}
+
+/* "Your own amount" in the Sparks sheet: type a number of sparks, see the price (the website's customPrice: the
+   rate of the biggest pack it reaches, rounded up), and pay in the payment window (the server prices it again). */
+function customSparksRow(bill) {
+  const c = bill.custom;
+  if (!c || !c.enabled) return null;
+  const packs = [...bill.packs].sort((x, y) => x.coins - y.coins);
+  const price = (n) => {
+    let tier = packs[0];
+    for (const p of packs) if (p.coins <= n) tier = p;
+    return Math.ceil((n * tier.price_inr) / tier.coins);
+  };
+  const input = h("input", { type: "text", inputmode: "numeric", maxlength: "7", value: String(Math.max(c.min_coins, 500)), "aria-label": "Number of sparks", style: "width:90px" });
+  let n = 0;
+  const buy = h("button", { class: "btn pri-btn sm", type: "button", onclick: () => n && payInWindow("custom", n) });
+  const note = h("span", { class: "muted small" });
+  const update = () => {
+    input.value = input.value.replace(/[^\d]/g, "");
+    n = Number(input.value);
+    const rs = n ? price(n) : 0;
+    const bad = !n ? "Enter a number" : n > c.max_coins ? `Up to ${c.max_coins.toLocaleString("en-IN")}` : rs < c.min_inr ? `From ${c.min_coins.toLocaleString("en-IN")} sparks (₹${c.min_inr})` : "";
+    note.textContent = bad;
+    buy.textContent = bad ? "Buy" : `Buy ₹${rs.toLocaleString("en-IN")}`;
+    buy.disabled = !!bad;
+    if (bad) n = 0;
+  };
+  input.addEventListener("input", update);
+  update();
+  return h(
+    "div",
+    { class: "nav-row static" },
+    h("span", { class: "nav-row-ic" }, icon("sparkles")),
+    h("span", { class: "nav-row-txt" }, h("strong", { text: "Your own amount" }), h("span", {}, input, " sparks "), note),
+    buy,
+  );
+}
+
+/* ---- Sparks: balance and packs here; the payment opens in a small popup window (payInWindow). */
+function openSparks() {
+  const b = state.baseUrl;
+  openExtSheet("Get more sparks", (box) => {
+    const list = h("div", { class: "stack-8" }, h("span", { class: "spinner xs", "aria-hidden": "true" }));
+    const have = typeof state.me?.coins === "number" ? state.me.coins.toLocaleString("en-IN") : "?";
+    box.append(
+      h("p", { class: "muted small" }, "You have ", h("b", { text: `${have} sparks` }), ". Sparks pay for AI work; if an AI action fails, its sparks come back."),
+      list,
+      h("p", { class: "muted small", text: "Payment opens in a small window (Razorpay: UPI, cards, net banking). Your balance here updates as soon as it's paid." }),
+      link(`${b}/account#coins`, "Sparks history ↗", "link small"),
+    );
+    api("/api/billing")
+      .then((bill) => {
+        if (!bill.enabled || !(bill.packs || []).length) {
+          list.replaceChildren(h("p", { class: "muted small", text: "Buying sparks isn't open yet. Check back soon." }));
+          return;
+        }
+        list.replaceChildren(
+          ...bill.packs.map((p) =>
+            h(
+              "div",
+              { class: "nav-row static" },
+              h("span", { class: "nav-row-ic" }, icon("sparkles")),
+              h("span", { class: "nav-row-txt" }, h("strong", { text: p.name }), h("span", { text: `${p.coins.toLocaleString("en-IN")} sparks` })),
+              h("button", { class: "btn pri-btn sm", type: "button", onclick: () => payInWindow(p.code) }, `Buy ₹${p.price_inr.toLocaleString("en-IN")}`),
+            ),
+          ),
+          customSparksRow(bill),
+        );
+      })
+      .catch((e) => list.replaceChildren(h("div", { class: "status error" }, h("p", { text: userMessage(e) }))));
+  });
 }
 
 function hasActiveExtensionWork() {
@@ -8970,8 +9657,10 @@ function applyExtensionTheme(theme, origin) {
 
 async function init() {
   // applyalterBaseUrl is the current key; jobpilotBaseUrl is read once as a fallback so older installs keep their address.
-  const saved = await chrome.storage.local.get(["applyalterBaseUrl", "jobpilotBaseUrl", "applyalterTheme", "applyalterPalette", SCORE_SEARCH_KEY]);
+  const saved = await chrome.storage.local.get(["applyalterBaseUrl", "jobpilotBaseUrl", "applyalterTheme", "applyalterPalette", SCORE_SEARCH_KEY, RAIL_HIDDEN_KEY, DAILY_SEEN_KEY]);
   hydrateIcons();
+  state.railHidden = !!saved[RAIL_HIDDEN_KEY]; // the user hid the slim strip: keep it hidden
+  state.dailySeen = saved[DAILY_SEEN_KEY] || null;
   // the "Score jobs on this page" switch stays as the user left it
   state.searchTracker.active = !!saved[SCORE_SEARCH_KEY];
   if (saved.applyalterPalette) applyPalette(saved.applyalterPalette, false);

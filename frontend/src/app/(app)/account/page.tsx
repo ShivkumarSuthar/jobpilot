@@ -15,6 +15,7 @@ import {
 import { useEffect, useState } from "react";
 import { AccountDataCard } from "@/components/AccountDataCard";
 import { MfaCard } from "@/components/MfaCard";
+import { PhoneCard, ProfileCompletion } from "@/components/PhoneVerify";
 import { MyFeedbackCard } from "@/components/MyFeedbackCard";
 import { inputCls } from "@/components/AuthForm";
 import { CoinsSection, fmtDay, useCheckout } from "@/components/Coins";
@@ -58,8 +59,12 @@ export default function AccountPage() {
       <div className="space-y-3">
         {user ? (
           <>
+            <ProfileCompletion user={user} />
             <SafeSection name="Profile">
               <ProfileCard user={user} onSaved={updated} />
+            </SafeSection>
+            <SafeSection name="Mobile number">
+              <PhoneCard user={user} onSaved={updated} />
             </SafeSection>
             <SafeSection name="Password">
               <PasswordCard onSaved={updated} />

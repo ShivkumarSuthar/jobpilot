@@ -9,12 +9,14 @@ import tempfile
 
 os.environ["APPLYALTER_DATA_DIR"] = tempfile.mkdtemp(prefix="applyalter-test-")
 os.environ["APPLYALTER_SCHEDULER"] = "off"
+os.environ["GEOIP_AUTO_DOWNLOAD"] = "off"  # no 130 MB download; tests fake geo.lookup
+os.environ.pop("GEOIP_DB", None)
 # Never the real database from backend/.env*: always the test database.
 DEFAULT_TEST_DATABASE_URL = "postgresql://applyalter:applyalter@localhost:5433/applyalter_test"
 os.environ["DATABASE_URL"] = os.environ.get("APPLYALTER_TEST_DATABASE_URL") or DEFAULT_TEST_DATABASE_URL
 for _var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "APP_URL", "ADMIN_EMAIL", "RESEND_API_KEY",
              "RESEND_FROM_EMAIL", "RESEND_FROM_NAME", "BREVO_API_KEY", "BREVO_FROM_EMAIL", "BREVO_FROM_NAME",
-             "SUPPORT_REPLY_TO"):
+             "SUPPORT_REPLY_TO", "MSG91_AUTH_KEY", "MSG91_TEMPLATE_ID", "MSG91_FLOW_URL", "SMS_OTP_DEV"):
     os.environ.pop(_var, None)
 # Nobody is admin automatically: tests name their owner/admin accounts here, like ADMIN_EMAILS on a server.
 os.environ["ADMIN_EMAILS"] = "boss@x.com,admin@x.com,a@x.com"
@@ -33,7 +35,7 @@ for _env_name in (".env", ".env.development", ".env.production"):
         with open(_env_file, encoding="utf-8") as _f:
             for _line in _f:
                 _name = _line.split("=", 1)[0].strip().removeprefix("export ").strip()
-                if _name.startswith(("PLATFORM_", "SMTP_", "RESEND_", "BREVO_")) or _name in ("APP_URL", "SUPPORT_REPLY_TO"):
+                if _name.startswith(("PLATFORM_", "SMTP_", "RESEND_", "BREVO_", "MSG91_", "SMS_OTP_")) or _name in ("APP_URL", "SUPPORT_REPLY_TO"):
                     os.environ[_name] = ""
 
 
@@ -88,8 +90,14 @@ def _clear_rate_limits():
     from agent import api
 
     for lim in (api.LIMITER, api.IP_LIMITER, api.EMAIL_LIMITER, api.SIGNUP_LIMITER, api.REPORT_LIMITER,
-                api.MFA_USER_LIMITER):
+                api.MFA_USER_LIMITER, api.PHONE_IP_LIMITER, api.PHONE_CODE_LIMITER):
         lim.fails.clear()
+    from agent import market
+
+    market.clear_caches()  # the in-memory pool copy and saved scores belong to the previous test's database
+    from agent import memo
+
+    memo.clear_all()
     yield
 
 

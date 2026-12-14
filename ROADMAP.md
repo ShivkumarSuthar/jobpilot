@@ -56,6 +56,17 @@ go-live checklist).
 
 ---
 
+## Future: custom brands (decided 2026-12-14: later, not now)
+
+Today the admin picks one of three fixed palettes (riso, slate, forest: `frontend/src/app/palettes.css`).
+- **Create a brand from one colour:** the admin picks the primary colour; every other token (hover, soft fills,
+  lines, surfaces, dark mode) is computed from it by formula instead of hand-written per palette.
+- **Text contrast checked automatically:** text on the primary and on every surface must pass WCAG AA (4.5:1), in
+  light and dark; the formula darkens or lightens until it does, or the save is refused with the reason.
+- **Several saved brands** to switch between; the extension follows the chosen one, as it does today.
+
+---
+
 ## Blog: reader discussion (comments and replies)
 
 **What:** readers can comment under a blog post and reply to each other. The team can answer too.

@@ -2,8 +2,6 @@
 
 import {
   ArrowLeftRight,
-  Bell,
-  BookOpen,
   Briefcase,
   ChevronDown,
   Coins,
@@ -12,7 +10,6 @@ import {
   Home,
   KanbanSquare,
   LogOut,
-  Megaphone,
   Menu,
   Search,
   Settings,
@@ -27,10 +24,11 @@ import { useEffect, useRef, useState } from "react";
 import { BrandLockup } from "@/components/BrandMark";
 import { ADMIN_TABS, adminHref, onAdminPage, showAdminTab, tabFromLocation, type AdminTab } from "@/lib/adminTabs";
 import { usePendingPath } from "@/lib/navTransition";
-import { api, COINS_EVENT } from "@/lib/api";
+import { api, COINS_EVENT, rememberMe } from "@/lib/api";
 import type { Stats, User } from "@/lib/types";
 import { sparks } from "@/lib/sparks";
 import { DailyCoinsPill } from "./DailyCoins";
+import { NotificationBell } from "./NotificationBell";
 import { ThemeSwitch } from "./ThemeControl";
 import { swalConfirm } from "./Toast";
 
@@ -39,7 +37,8 @@ const TOP_USER_LINKS = [
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/tracker", label: "Tracker", icon: KanbanSquare },
   { href: "/score", label: "Resume", icon: FileText },
-  { href: "/portals", label: "Job portals", icon: Globe },
+  { href: "/portals", label: "Job sources", icon: Globe },
+  { href: "/settings", label: "Settings", icon: Settings },
 ];
 
 
@@ -51,11 +50,8 @@ const PRIMARY_LINKS = [
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-const TOOL_LINKS = [
-  { href: "/portals", label: "Job portals", icon: Globe },
-  { href: "/share", label: "Get found", icon: Megaphone },
-  { href: "/guide", label: "Daily guide", icon: BookOpen },
-];
+// Get found is a tab on the Resume page and the Daily guide is gone (dashboard "Do these today"): one job, one place.
+const TOOL_LINKS = [{ href: "/portals", label: "Job sources", icon: Globe }];
 
 /** Admin mode: the admin's navigation is the Admin page's sections, plus their own Account. */
 const ADMIN_LINKS = [
@@ -110,27 +106,33 @@ function useIsActive() {
   };
 }
 
+/* The balance, shared by every nav (top bar, phone tab bar). Moving between pages re-asks
+   only after a minute; a spend or a purchase sends COINS_EVENT, which always re-asks. Each figure shows as soon
+   as its own answer comes. */
+const navCounts: { coins: Stats["coins"] | null; at: number } = { coins: null, at: 0 };
+
 function useCoins() {
-  const [coins, setCoins] = useState<Stats["coins"] | null>(null);
-  const [dueFollowups, setDueFollowups] = useState(0);
+  const [coins, setCoins] = useState<Stats["coins"] | null>(navCounts.coins);
   const pathname = usePathname();
 
   useEffect(() => {
+    let alive = true;
     const load = () => {
-      Promise.all([
-        api.stats().catch(() => null),
-        api.followups().catch(() => null),
-      ]).then(([s, followUps]) => {
-        if (s) setCoins(s.coins);
-        if (followUps) setDueFollowups(followUps.length);
-      });
+      navCounts.at = Date.now();
+      api.stats().then((s) => {
+        navCounts.coins = s.coins;
+        if (alive) setCoins(s.coins);
+      }, () => {});
     };
-    load();
+    if (Date.now() - navCounts.at > 60_000) load();
     window.addEventListener(COINS_EVENT, load);
-    return () => window.removeEventListener(COINS_EVENT, load);
+    return () => {
+      alive = false;
+      window.removeEventListener(COINS_EVENT, load);
+    };
   }, [pathname]);
 
-  return { coins, dueFollowups };
+  return { coins };
 }
 
 /** Switch back to admin mode now lives directly in the top header bar instead of pushing page content down. */
@@ -195,8 +197,12 @@ export function cachedUser(): Promise<User> {
   return (mePromise ??= api.me());
 }
 
-export function primeUserCache(u: User) {
+/** The user is known (a fresh /me answer, or the copy kept from the last one). With `notify`, every useUser()
+ *  on the page picks it up now. */
+export function primeUserCache(u: User, notify = false) {
   mePromise = Promise.resolve(u);
+  rememberMe(u);
+  if (typeof window !== "undefined" && notify) window.dispatchEvent(new Event(USER_UPDATED_EVENT));
 }
 
 export function useUser() {
@@ -336,12 +342,6 @@ function TopUserMenu({ coins, adminMode }: { coins: Stats["coins"] | null; admin
             <Link href="/settings" role="menuitem" className={itemCls}>
               <Settings className="h-4 w-4 text-[var(--muted)]" /> Settings
             </Link>
-            <Link href="/share" role="menuitem" className={itemCls}>
-              <Megaphone className="h-4 w-4 text-[var(--muted)]" /> Get found
-            </Link>
-            <Link href="/guide" role="menuitem" className={itemCls}>
-              <BookOpen className="h-4 w-4 text-[var(--muted)]" /> Daily guide
-            </Link>
             {user?.role === "admin" && <ModeSwitch variant="menu" />}
           </div>
 
@@ -376,7 +376,7 @@ function TopUserMenu({ coins, adminMode }: { coins: Stats["coins"] | null; admin
 export function Sidebar() {
   const isActive = useIsActive();
   const adminMode = useAdminMode();
-  const { coins, dueFollowups } = useCoins();
+  const { coins } = useCoins();
   const topLinks = adminMode ? ADMIN_TOP_NAV : TOP_USER_LINKS;
 
   return (
@@ -429,15 +429,7 @@ export function Sidebar() {
           >
             <Search className="h-[17px] w-[17px]" aria-hidden="true" />
           </button>
-          <Link
-            href={adminMode ? "/admin/ops" : "/tracker"}
-            aria-label={dueFollowups > 0 ? `${dueFollowups} follow-ups due` : "Activity & reminders"}
-            title={dueFollowups > 0 ? `${dueFollowups} follow-ups due` : "Tracker"}
-            className="aa-ib focus-ring"
-          >
-            <Bell className="h-[17px] w-[17px]" aria-hidden="true" />
-            {(dueFollowups > 0 || !adminMode) && <i className="aa-dot" aria-hidden="true" />}
-          </Link>
+          <NotificationBell adminMode={adminMode} />
           {!adminMode && <DailyCoinsPill daily={coins?.daily} />}
           <TopUserMenu coins={coins} adminMode={adminMode} />
         </div>
@@ -504,7 +496,6 @@ export function AppRail() {
 export function MobileNav() {
   const isActive = useIsActive();
   const pathname = usePathname();
-  const { dueFollowups } = useCoins();
   const allLinks = usePrimaryLinks();
   const adminMode = useAdminMode();
   const links = adminMode ? allLinks.filter((l) => ADMIN_MOBILE.includes(l.href)) : allLinks;
@@ -541,14 +532,7 @@ export function MobileNav() {
         <Link href={adminMode ? "/admin" : "/dashboard"} className="focus-ring flex flex-1 items-center rounded-md">
           <BrandLockup variant="dark" iconSize={24} textClassName="text-[17px]" />
         </Link>
-        <Link
-          href={adminMode ? "/admin/ops" : "/tracker"}
-          aria-label="Reminders"
-          className="aa-ib focus-ring h-9 w-9"
-        >
-          <Bell className="h-4 w-4" aria-hidden="true" />
-          {(dueFollowups > 0 || !adminMode) && <i className="aa-dot" aria-hidden="true" />}
-        </Link>
+        <NotificationBell adminMode={adminMode} small />
         <button
           type="button"
           onClick={() => setMenuOpen(true)}

@@ -1752,3 +1752,37 @@ samp {
   overflow-wrap: anywhere;
   word-break: normal;
 }
+
+/* Daily gift popup (components/DailyGift.tsx): the box wiggles until opened, the lid pops, sparks burst out.
+   Only with motion allowed; otherwise everything simply appears. */
+@keyframes gift-wiggle {
+  0%, 70%, 100% { transform: rotate(0); }
+  76% { transform: rotate(-7deg); }
+  82% { transform: rotate(6deg); }
+  88% { transform: rotate(-4deg); }
+  94% { transform: rotate(2deg); }
+}
+@keyframes gift-lid-pop {
+  0% { transform: translateY(0) rotate(0); }
+  45% { transform: translateY(-34px) rotate(-14deg); }
+  100% { transform: translateY(-26px) rotate(-10deg); opacity: 0.95; }
+}
+@keyframes gift-spark {
+  0% { transform: translate(0, 0) scale(0.4); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(1); opacity: 0; }
+}
+@keyframes gift-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 45%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--green) 0%, transparent); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gift-wiggle { animation: gift-wiggle 1.8s ease-in-out 0.6s infinite; transform-origin: 50% 90%; }
+  .gift-lid-open { animation: gift-lid-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both; transform-origin: 20% 100%; }
+  .gift-spark { animation: gift-spark 0.9s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .gift-pulse { animation: gift-pulse 1.8s ease-in-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gift-lid-open { transform: translateY(-26px) rotate(-10deg); }
+  .gift-spark { display: none; }
+}

@@ -1,4 +1,4 @@
-import { ArrowRight, Lock, MailCheck } from "lucide-react";
+import { ArrowRight, Lock, MailCheck, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { unlockHref } from "@/lib/toolDraft";
 
@@ -15,6 +15,22 @@ export function ToolUnlock({
   title: string;
   points: string[];
 }) {
+  if (nextStep === "verify_phone") {
+    return (
+      <div className="rounded-[22px] border border-border bg-surface p-5">
+        <p className="flex items-center gap-2 font-semibold">
+          <Smartphone className="h-4 w-4" aria-hidden /> Verify your mobile number to see the full result
+        </p>
+        <p className="mt-1.5 text-sm text-muted">
+          <Link href="/dashboard" className="font-semibold underline underline-offset-2">
+            Open ApplyAlter
+          </Link>{" "}
+          and enter the code we send by SMS, then come back to this page. What you entered is saved in this browser and
+          the full check will run by itself.
+        </p>
+      </div>
+    );
+  }
   if (nextStep === "verify_email") {
     return (
       <div className="rounded-[22px] border border-border bg-surface p-5">

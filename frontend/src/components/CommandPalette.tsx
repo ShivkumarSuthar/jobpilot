@@ -2,7 +2,6 @@
 
 import {
   ArrowRight,
-  BookOpen,
   Briefcase,
   FileText,
   Gauge,
@@ -34,10 +33,10 @@ const NAV_COMMANDS = [
   { id: "tracker", label: "Go to Tracker", hint: "Kanban & list pipeline", href: "/tracker", icon: KanbanSquare },
   { id: "builder", label: "Resume Builder", hint: "Build with 3 templates & export PDF", href: "/score?tab=builder", icon: FileText },
   { id: "score", label: "Resume market score", hint: "Benchmark against real jobs", href: "/score?tab=score", icon: Gauge },
-  { id: "portals", label: "Job portals & alert import", hint: "Naukri, LinkedIn, Indeed", href: "/portals", icon: Globe },
-  { id: "share", label: "Get found (LinkedIn & X post)", hint: "Open-to-work generator", href: "/share", icon: Megaphone },
-  { id: "guide", label: "Daily routine guide", hint: "30-minute workflow", href: "/guide", icon: BookOpen },
-  { id: "settings", label: "Settings & resume", hint: "Profile, search, keys", href: "/settings", icon: Settings },
+  { id: "portals", label: "Job sources & alert import", hint: "Sites we search, Naukri, LinkedIn, Indeed", href: "/portals", icon: Globe },
+  { id: "share", label: "Get found (LinkedIn post)", hint: "Open-to-work post, on the Resume page", href: "/score?tab=found", icon: Megaphone },
+  { id: "resume", label: "Upload or edit resume", hint: "Resume page", href: "/score", icon: FileText },
+  { id: "settings", label: "Settings", hint: "Profile, job search, apply answers", href: "/settings", icon: Settings },
   { id: "account", label: "Account & sparks", hint: "Balance, buy sparks, payments, password", href: "/account", icon: Coins },
   { id: "theme", label: "Toggle color theme", hint: "Switch between Light and Dark", href: "__toggle_theme__", icon: Sun },
 ];

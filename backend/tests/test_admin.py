@@ -36,13 +36,21 @@ def uid(email: str) -> int:
     return db.user_by_email(db.connect(), email)["id"]
 
 
+def buy(conn, email: str, n: int, order_id: str, paise: int = 19900) -> None:
+    """A completed purchase as the app records it: the payment row and its sparks."""
+    conn.execute("INSERT INTO payments (user_id, order_id, payment_id, amount_paise, days, status, created_at, paid_at, "
+                 "item, coins) VALUES (?, ?, ?, ?, 0, 'paid', ?, ?, 'c199', ?)",
+                 (uid(email), order_id, "pay_" + order_id, paise, db._now(), db._now(), n))
+    coins.grant(conn, uid(email), n, "purchase", order_id=order_id)
+
+
 def test_users_search_filter_and_paging(env):
     for i in range(5):
         make_user(f"user{i}@x.com")
     make_user("asha@acme.in")
     conn = db.connect()
-    coins.grant(conn, uid("user1@x.com"), 1000, "purchase", order_id="o1")
-    coins.grant(conn, uid("user2@x.com"), 450, "purchase", order_id="o2")
+    buy(conn, "user1@x.com", 1000, "o1")
+    buy(conn, "user2@x.com", 450, "o2")
     r = env.get("/api/admin/users?limit=3").json()
     assert r["total"] == 7 and len(r["users"]) == 3 and r["users"][0]["email"] == "asha@acme.in"  # newest first
     assert env.get("/api/admin/users?limit=3&offset=6").json()["users"][0]["email"] == "boss@x.com"
@@ -54,6 +62,16 @@ def test_users_search_filter_and_paging(env):
     assert rows["user1@x.com"]["coins"] == 1000 and rows["user1@x.com"]["paid"] is True
     assert {u["email"] for u in env.get("/api/admin/users?status=no_coins").json()["users"]} >= {"user0@x.com"}
     assert [u["email"] for u in env.get("/api/admin/users?status=admin").json()["users"]] == ["boss@x.com"]
+
+
+def test_last_active_is_the_last_visit(env):
+    """"Last active" is when they last used the app, not their last AI action (a browsing user has none)."""
+    make_user("browser@x.com")
+    conn = db.connect()
+    conn.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", ("2026-12-13T09:30:00", uid("browser@x.com")))
+    conn.commit()
+    rows = {u["email"]: u for u in env.get("/api/admin/users").json()["users"]}
+    assert rows["browser@x.com"]["last_active"] == "2026-12-13T09:30:00"
 
 
 def test_user_detail_and_support_actions(env):
@@ -174,7 +192,7 @@ def test_announcement_banner_and_email(env):
     conn = db.connect()
     conn.execute("UPDATE users SET email_verified = 1")
     conn.commit()
-    coins.grant(conn, uid("paid@x.com"), 1000, "purchase", order_id="o_paid")
+    buy(conn, "paid@x.com", 1000, "o_paid")
     mailer.OUTBOX.clear()
     r = env.post("/api/admin/announce", json={"text": "Launch offer: Max Sprint ₹449 this week", "link": "/settings#billing",
                                               "audience": "free", "email": True, "days": 3}).json()
@@ -380,3 +398,12 @@ def test_bulk_users_endpoint(env):
     assert all(db.user_by_id(db.connect(), i) is None for i in ids)
 
     assert signup("plain@x.com").post("/api/admin/users/bulk", json={"ids": [me], "action": "verify"}).status_code == 403
+
+
+def test_every_platform_key_can_be_saved_from_admin(env):
+    """Each key in platform_settings.KEY_ENV is accepted by PUT /keys (one was missing and silently dropped)."""
+    from agent import admin_api, platform_settings
+    assert set(admin_api.PlatformKeys.model_fields) == set(platform_settings.KEY_ENV)
+    assert env.put("/api/admin/keys", json={"msg91_auth_key": "abc123"}).status_code == 200
+    assert platform_settings.key(db.connect(), "msg91_auth_key") == "abc123"
+    assert env.put("/api/admin/keys", json={"no_such_key": "x"}).status_code == 422

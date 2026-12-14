@@ -18,7 +18,7 @@
        documents, but the answer to this tab is lost) */
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import { ApiError } from "./api";
+import { api, ApiError } from "./api";
 
 export const TOAST_EVENT = "applyalter:toast";
 export interface ToastEventDetail {
@@ -132,6 +132,7 @@ function settle(entry: Entry) {
   } else if (entry.status === "done") {
     // Nobody is watching: tell the user, keep the result for when they open the page again.
     const href = entry.meta.hrefFrom?.(entry.result) ?? entry.meta.href;
+    if (!samePage(href)) void api.notifyTaskDone(entry.meta.doneMessage, href).catch(() => {});
     toast({
       message: entry.meta.doneMessage,
       tone: "success",

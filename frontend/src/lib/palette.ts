@@ -82,6 +82,39 @@ export function resolvePalette(saved?: string | null): PaletteName {
   return v in PALETTES ? (v as PaletteName) : PALETTE;
 }
 
+/* Paint a palette now, without a reload: the root layout's data-palette comes from a public bootstrap cached for
+   60 s, and in-app navigation never re-renders it, so the app also applies the one /api/auth/me returns
+   (AccessGate) and the one the admin just saved (BrandThemeCard -> other tabs via BroadcastChannel, ThemeSync). */
+const THEME_CHANNEL = "applyalter:theme";
+
+export function applyPalette(saved?: string | null): void {
+  if (typeof document === "undefined") return;
+  const p = resolvePalette(saved);
+  if (document.documentElement.dataset.palette !== p) document.documentElement.dataset.palette = p;
+}
+
+/** Tell this browser's other open tabs that the admin saved a new palette. */
+export function broadcastPalette(saved: string): void {
+  try {
+    const ch = new BroadcastChannel(THEME_CHANNEL);
+    ch.postMessage(saved);
+    ch.close();
+  } catch {
+    /* old browser: other tabs update on their next load */
+  }
+}
+
+/** Repaint when another tab saved a palette. Returns the unsubscribe function. */
+export function onPaletteBroadcast(): () => void {
+  try {
+    const ch = new BroadcastChannel(THEME_CHANNEL);
+    ch.onmessage = (e) => applyPalette(typeof e.data === "string" ? e.data : "");
+    return () => ch.close();
+  } catch {
+    return () => {};
+  }
+}
+
 /* The LOGO and everything that leaves the site (favicon, app icon, share images, manifest, extension icons)
    use these fixed colours, never the theme: the brand looks the same on social media whatever variant the
    admin picks. Concept 3 ("3-Sheet Tailored Chevron") combines all three theme accents (Riso, Slate, Forest)

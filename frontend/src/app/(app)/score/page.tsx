@@ -1,6 +1,6 @@
 "use client";
 
-import { FilePenLine, FileText, Gauge, Sparkles, Upload, Download } from "lucide-react";
+import { FilePenLine, FileText, Gauge, Megaphone, Sparkles, Upload, Download } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -9,6 +9,8 @@ import { MarketScoreView } from "@/components/MarketScoreView";
 import { ResumeSkeleton } from "@/components/PageSkeletons";
 import { ResumeBuilder } from "@/components/ResumeBuilder";
 import { ResumeCheck } from "@/components/ResumeCheck";
+import { ResumeFileCard } from "@/components/ResumeFileCard";
+import { GetFound } from "@/components/GetFound";
 import { ScaledA4Preview } from "@/components/ResumeDocument";
 import { SafeSection } from "@/components/SafeSection";
 import { SkillGaps } from "@/components/SkillGaps";
@@ -17,7 +19,7 @@ import { Button, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { Job, MarketScore, ResumeCheckResult, ResumeTemplateId, TailoredResume } from "@/lib/types";
 
-type TabId = "overview" | "builder" | "score";
+type TabId = "overview" | "builder" | "score" | "found";
 
 function hasBuilderContent(r: TailoredResume | null | undefined): r is TailoredResume {
   if (!r) return false;
@@ -45,7 +47,7 @@ function ScorePageContent() {
   const router = useRouter();
   const params = useSearchParams();
   const rawTab = params.get("tab");
-  const urlTab: TabId = rawTab === "builder" ? "builder" : rawTab === "score" ? "score" : "overview";
+  const urlTab: TabId = rawTab === "builder" || rawTab === "score" || rawTab === "found" ? rawTab : "overview";
 
   const [tab, setTab] = useState<TabId>(urlTab);
   const [s, setS] = useState<MarketScore | null>(null);
@@ -55,7 +57,11 @@ function ScorePageContent() {
   const [builderTemplate, setBuilderTemplate] = useState<ResumeTemplateId>("classic");
   const [tailoredJobs, setTailoredJobs] = useState<Job[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // Each part of the page waits only for its own answer. `loading`: the resume itself (first visit only; a
+  // reload keeps what is on screen until the new answer comes).
   const [loading, setLoading] = useState(true);
+  const [checksLoading, setChecksLoading] = useState(true);
+  const [jobsLoading, setJobsLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [downloading, setDownloading] = useState(false);
   // phone: the sheet starts cropped so health and fixes stay near the top
@@ -69,29 +75,29 @@ function ScorePageContent() {
   }, [urlTab]);
 
   const loadAll = useCallback(() => {
-    setLoading(true);
     setError(null);
-    Promise.all([
-      api.resume().catch(() => null),
-      api.marketScore().catch((e) => {
-        if (e instanceof Error && !/no resume/i.test(e.message)) setError(e.message);
-        return null;
-      }),
-      api.resumeCheck().catch(() => null),
-      api.resumeBuilder().catch(() => null),
-      api.jobs().catch(() => [] as Job[]),
-    ])
-      .then(([resMeta, scoreRes, checkRes, builderRes, jobsRes]) => {
+    setS(null); // the resume may have changed: show "analyzing" until the new score comes
+    Promise.all([api.resume().catch(() => null), api.resumeBuilder().catch(() => null)])
+      .then(([resMeta, builderRes]) => {
         if (resMeta) setResume(resMeta);
-        setS(scoreRes);
-        setChecks(checkRes);
         if (builderRes) {
           setBuilderResume(builderRes.resume);
           setBuilderTemplate(builderRes.template || "classic");
         }
-        setTailoredJobs((jobsRes ?? []).filter((j) => j.has_tailored_resume).slice(0, 6));
       })
       .finally(() => setLoading(false));
+    // The market score is the slow one: nothing else waits for it.
+    api.marketScore().then(setS, (e) => {
+      if (e instanceof Error && !/no resume/i.test(e.message)) setError(e.message);
+    });
+    api
+      .resumeCheck()
+      .then(setChecks, () => setChecks(null))
+      .finally(() => setChecksLoading(false));
+    api
+      .jobs()
+      .then((jobs: Job[]) => setTailoredJobs(jobs.filter((j) => j.has_tailored_resume).slice(0, 6)), () => {})
+      .finally(() => setJobsLoading(false));
   }, []);
 
   useEffect(() => {
@@ -198,6 +204,7 @@ function ScorePageContent() {
               { id: "overview", label: "Overview", icon: FileText },
               { id: "builder", label: "Resume Builder", icon: FilePenLine },
               { id: "score", label: "Market score & AI review", icon: Gauge },
+              { id: "found", label: "Get found", icon: Megaphone },
             ] as const
           ).map((t) => {
             const Icon = t.icon;
@@ -240,6 +247,20 @@ function ScorePageContent() {
       {/* OVERVIEW BENTO — exact 11_App_Resume */}
       {tab === "overview" && (
         <div className="grid grid-cols-12 gap-[14px]">
+          {/* The resume file itself: replace, drop a new one, paste or edit the text, preview (was in Settings) */}
+          <div className="order-first col-span-12 sm:order-none">
+            <SafeSection name="Resume file">
+              <ResumeFileCard
+                refreshKey={version}
+                onUploaded={(personalized) => {
+                  setVersion((v) => v + 1);
+                  if (personalized) {
+                    toast(`Search set from your resume: ${personalized.keywords.join(", ")}. Check it in Settings → Job Search.`);
+                  }
+                }}
+              />
+            </SafeSection>
+          </div>
           {/* Left s7: A4 stage (var(--surface-2) rounded-[22px] p-3 sm:p-7) */}
           <div className="order-2 col-span-12 self-start rounded-[20px] bg-[var(--surface-2)] p-3 sm:order-none sm:rounded-[22px] sm:p-6 dark:bg-[var(--surface-2)] lg:col-span-7 lg:p-7">
             <div className={`relative ${!sheetOpen && !loading && (hasBuilderContent(builderResume) || rawLines) ? "max-sm:max-h-[300px] max-sm:overflow-hidden" : ""}`}>
@@ -324,7 +345,7 @@ function ScorePageContent() {
 
               {/* Health checks */}
               <div className="mt-3">
-                {loading && checkItems.length === 0 ? (
+                {checksLoading && checkItems.length === 0 ? (
                   <Skeleton className="h-32" />
                 ) : checkItems.length > 0 ? (
                   <>
@@ -407,7 +428,7 @@ function ScorePageContent() {
                 <span className="text-[13px] text-[var(--grey)] tabular-nums">{tailoredJobs.length}</span>
               </div>
 
-              {loading && tailoredJobs.length === 0 ? (
+              {jobsLoading && tailoredJobs.length === 0 ? (
                 <Skeleton className="mt-3 h-36" />
               ) : tailoredJobs.length > 0 ? (
                 <div className="mt-2">
@@ -462,6 +483,12 @@ function ScorePageContent() {
       )}
 
       {/* BUILDER VIEW */}
+      {tab === "found" && (
+        <SafeSection name="Get found">
+          <GetFound />
+        </SafeSection>
+      )}
+
       {tab === "builder" && (
         <SafeSection name="Resume Builder">
           <ResumeBuilder

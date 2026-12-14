@@ -1,20 +1,19 @@
 "use client";
 
-import { Check, ClipboardList, CloudUpload, FileText, Pencil, Radar, RotateCcw, Search, User, X } from "lucide-react";
+import { Check, ClipboardList, FileText, Radar, RotateCcw, Search, User } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ApplyProfileCard } from "@/components/ApplyProfileCard";
-import { FilePreview } from "@/components/FilePreview";
 import { SettingsSkeleton } from "@/components/PageSkeletons";
 import { SavedAnswersCard } from "@/components/SavedAnswersCard";
-import { ResumeCheck } from "@/components/ResumeCheck";
-import { SourcesPanel } from "@/components/SourcesPanel";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Accordion } from "@/components/Accordion";
 import { Button, ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { AppConfig } from "@/lib/types";
+import type { AppConfig, DailyStatus } from "@/lib/types";
+import { DailySearchCard, scheduleOf } from "@/components/DailySearchCard";
 import { SafeSection } from "@/components/SafeSection";
+import { TagInput } from "@/components/TagInput";
 import { displayName, useUser } from "@/components/Nav";
 
 type SettingsTab = "profile" | "apply" | "search";
@@ -22,7 +21,7 @@ type SettingsTab = "profile" | "apply" | "search";
 const isSettingsTab = (v: string): v is SettingsTab => v === "profile" || v === "apply" || v === "search";
 
 const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
-  { id: "profile", label: "Profile & Resume", icon: <User className="h-4 w-4" /> },
+  { id: "profile", label: "Profile", icon: <User className="h-4 w-4" /> },
   { id: "apply", label: "Apply profile", icon: <ClipboardList className="h-4 w-4" /> },
   { id: "search", label: "Job Search", icon: <Search className="h-4 w-4" /> },
 ];
@@ -34,7 +33,6 @@ export default function SettingsPage() {
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [resumeVersion, setResumeVersion] = useState(0); // re-runs the resume check after an upload
   const [tab, setTab] = useState<SettingsTab>("profile");
   const toast = useToast();
 
@@ -54,10 +52,11 @@ export default function SettingsPage() {
     const sync = () => {
       const { pathname, hash } = window.location;
       if (hash === "#billing") return window.location.replace("/account#coins"); // coins and payments moved to Account
+      if (hash === "#sources") return window.location.replace("/portals"); // job sources have their own page
       const seg = pathname.replace(/^\/settings\/?/, "").split("/")[0];
-      const legacy: Record<string, SettingsTab> = { "#apply": "apply", "#search": "search", "#sources": "search" };
+      const legacy: Record<string, SettingsTab> = { "#apply": "apply", "#search": "search" };
       const t: SettingsTab = isSettingsTab(seg) ? seg : legacy[hash] ?? "profile";
-      const keepHash = legacy[hash] && hash !== "#sources" ? "" : hash; // #sources stays: it scrolls to the panel
+      const keepHash = legacy[hash] ? "" : hash;
       if (pathname !== `/settings/${t}` || keepHash !== hash) {
         window.history.replaceState(window.history.state, "", `/settings/${t}${keepHash}`);
       }
@@ -89,9 +88,12 @@ export default function SettingsPage() {
     setDirty(true);
   }
 
-  function setSchedule(key: "daily_run" | "email_digest", value: boolean) {
-    setCfg((c) => (c ? { ...c, schedule: { daily_run: true, email_digest: true, ...c.schedule, [key]: value } } : c));
-    setDirty(true);
+  /* The daily-search card saves on its own (PUT /api/daily); copy what it saved into this form and its saved copy,
+     so the form's Save neither undoes it nor counts it as an unsaved change. */
+  function syncSchedule(s: DailyStatus) {
+    const schedule = scheduleOf(s);
+    setCfg((c) => (c ? { ...c, schedule } : c));
+    setSavedCfg((c) => (c ? { ...c, schedule } : c));
   }
 
   async function save() {
@@ -130,9 +132,6 @@ export default function SettingsPage() {
   if (!cfg) {
     return error ? <ErrorBox message={error} /> : <SettingsSkeleton />;
   }
-
-  const setSources = (patch: Partial<AppConfig["sources"]>) =>
-    (Object.entries(patch) as [keyof AppConfig["sources"], unknown][]).forEach(([k, v]) => update("sources", k, v));
 
   const scoreMin = cfg.ai?.show_min_score ?? 60;
 
@@ -174,7 +173,11 @@ export default function SettingsPage() {
             </>
           ) : (
             <>
-              <b>These are starter settings.</b> Upload your resume under Profile &amp; Resume to auto-fill your role and skills, or adjust them under{" "}
+              <b>These are starter settings.</b> Upload your resume on the{" "}
+              <Link href="/score" className="font-semibold underline">
+                Resume page
+              </Link>{" "}
+              to auto-fill your role and skills, or adjust them under{" "}
               <button type="button" onClick={() => openTab("search")} className="font-semibold underline">
                 Job Search
               </button>{" "}
@@ -226,19 +229,13 @@ export default function SettingsPage() {
         <div className="col-span-12 flex flex-col gap-[14px] lg:col-span-9">
           {tab === "profile" && (
             <div className="space-y-[14px]">
-              <SafeSection name="Resume">
-                <ResumeCard
-                  refreshKey={resumeVersion}
-                  onUploaded={(personalized) => {
-                    setResumeVersion((n) => n + 1);
-                    if (personalized) {
-                      api.config().then(setCfg).catch(() => {});
-                      toast(`Search set from your resume: ${personalized.keywords.join(", ")}. Review under Job Search and save.`);
-                    }
-                  }}
-                />
-              </SafeSection>
-              <ResumeCheck refreshKey={resumeVersion} onResumeUpdated={() => setResumeVersion((n) => n + 1)} />
+              <MovedCard
+                icon={<FileText />}
+                title="Your resume"
+                desc="Upload, replace or edit your resume, and check it for mistakes, on the Resume page."
+                href="/score"
+                cta="Open Resume"
+              />
 
               <Section defaultOpen icon={<User />} title="Profile" desc="Used by the AI to judge fit and write in your voice.">
                 <Grid>
@@ -305,13 +302,12 @@ export default function SettingsPage() {
                       Upload your resume and ApplyAlter fills your role, skills and experience from it. Or type them below.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openTab("profile")}
+                  <Link
+                    href="/score"
                     className="focus-ring btn-press btn-press-fill inline-flex min-h-[40px] items-center rounded-[12px] px-4 text-[14px] font-bold"
                   >
                     Upload resume
-                  </button>
+                  </Link>
                 </div>
               )}
 
@@ -398,22 +394,7 @@ export default function SettingsPage() {
               <section className="rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:rounded-[22px] sm:p-5">
                 <h2 className="m-0 text-[15px] font-semibold text-[var(--ink)] sm:text-[17px] lg:text-[16px] min-[1440px]:text-[17px]">Daily search</h2>
                 <div className="mt-2">
-                  <div className="flex items-center justify-between gap-4 py-3.5">
-                    <div>
-                      <b className="block text-[15px] font-semibold text-[var(--ink)]">Run every morning</b>
-                      <div className="text-[13px] text-[var(--grey)]">Fresh jobs ready when you wake up</div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="rounded-full border-[1.5px] border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-[13px] font-semibold text-[var(--ink)]">
-                        7:00 AM
-                      </span>
-                      <ToggleSwitch
-                        label="Run every morning"
-                        checked={cfg.schedule?.daily_run ?? true}
-                        onChange={(v) => setSchedule("daily_run", v)}
-                      />
-                    </div>
-                  </div>
+                  <DailySearchCard variant="settings" onChange={syncSchedule} />
                   <div className="flex items-center justify-between gap-4 border-t border-[var(--line)] py-3.5">
                     <div>
                       <b className="block text-[15px] font-semibold text-[var(--ink)]">Include remote jobs</b>
@@ -455,44 +436,15 @@ export default function SettingsPage() {
                 </div>
               </section>
 
-              {/* Card 3: Notifications — exact 12_App_Settings */}
-              <section className="rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:rounded-[22px] sm:p-5">
-                <h2 className="m-0 text-[15px] font-semibold text-[var(--ink)] sm:text-[17px] lg:text-[16px] min-[1440px]:text-[17px]">Notifications</h2>
-                <div className="mt-2">
-                  <div className="flex items-center justify-between gap-4 py-3.5">
-                    <div>
-                      <b className="block text-[15px] font-semibold text-[var(--ink)]">Morning shortlist email</b>
-                      <div className="text-[13px] text-[var(--grey)]">When ApplyAlter finds strong new matches for you</div>
-                    </div>
-                    <ToggleSwitch
-                      label="Morning shortlist email"
-                      checked={cfg.schedule?.email_digest ?? true}
-                      onChange={(v) => setSchedule("email_digest", v)}
-                    />
-                  </div>
-                  <p className="border-t border-[var(--line)] pt-3 text-[12px] text-[var(--grey)]">
-                    Accounts not opened for 14 days are paused automatically until you log in again.
-                  </p>
-                </div>
-              </section>
-
-              {/* Job sources */}
-              <Section
+              {/* Job sources live on their own page (sites we search for you, sites to search yourself, alert emails) */}
+              <MovedCard
                 id="sources"
                 icon={<Radar />}
                 title="Where your jobs come from"
-                desc="Every site ApplyAlter searches for you, with a link to each, and the sites it can't search. Open to configure."
-              >
-                <SafeSection name="Job sources">
-                  <SourcesPanel
-                    cfg={cfg}
-                    set={setSources}
-                    tagInput={(value, onChange, placeholder) => (
-                      <TagInput value={value} onChange={onChange} placeholder={placeholder} />
-                    )}
-                  />
-                </SafeSection>
-              </Section>
+                desc="The sites ApplyAlter searches for you, the ones you can search yourself, and job-alert emails: all on Job sources."
+                href="/portals"
+                cta="Open Job sources"
+              />
 
               {/* Bottom right actions */}
               <div className="flex justify-end gap-2.5 pt-1">
@@ -540,202 +492,26 @@ export default function SettingsPage() {
 }
 
 /* ------------------------------------------------------------------ pieces */
-type Personalized = Awaited<ReturnType<typeof api.uploadResume>>["personalized"];
-
-function ResumeCard({
-  refreshKey = 0,
-  onUploaded,
-}: {
-  refreshKey?: number;
-  onUploaded?: (personalized: Personalized) => void;
-}) {
-  const [status, setStatus] = useState<{ found: boolean; name: string | null } | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [drag, setDrag] = useState(false);
-  const [editingText, setEditingText] = useState(false);
-  const [resumeText, setResumeText] = useState("");
-  const [savingText, setSavingText] = useState(false);
-  const [info, setInfo] = useState<{ name: string; chars: number; preview: string } | null>(null);
-  const [viewRev, setViewRev] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const toast = useToast();
-
-  useEffect(() => {
-    api
-      .resume()
-      .then((r) => {
-        const found = r.characters > 0;
-        setStatus({ found, name: r.name });
-        setResumeText(r.text || "");
-        if (found) {
-          setInfo({ name: r.name || "resume", chars: r.characters, preview: r.preview });
-        }
-      })
-      .catch(() => {});
-  }, [refreshKey]);
-
-  async function upload(file: File) {
-    setUploading(true);
-    try {
-      const r = await api.uploadResume(file);
-      setInfo({ name: r.saved_as, chars: r.characters, preview: r.preview });
-      setStatus({ found: true, name: r.saved_as });
-      setViewRev((v) => v + 1);
-      setEditingText(false);
-      if (!r.personalized) toast("Resume uploaded");
-      onUploaded?.(r.personalized);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "Upload failed", "error");
-    } finally {
-      setUploading(false);
-    }
-  }
-
-  async function saveText() {
-    if (resumeText.trim().length < 50) {
-      toast("Resume text must be at least 50 characters", "error");
-      return;
-    }
-    setSavingText(true);
-    try {
-      const r = await api.saveResumeText(resumeText);
-      setInfo({ name: r.saved_as, chars: r.characters, preview: r.preview });
-      setStatus({ found: true, name: r.saved_as });
-      setViewRev((v) => v + 1);
-      setEditingText(false);
-      if (!r.personalized) toast("Resume text saved");
-      onUploaded?.(r.personalized);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : "Save failed", "error");
-    } finally {
-      setSavingText(false);
-    }
-  }
-
-  const viewHref = `/api/resume/view?v=${viewRev}`;
-  const [preview, setPreview] = useState(false);
-
+/** A short card pointing to the page where something now lives (one job, one place). */
+function MovedCard({ id, icon, title, desc, href, cta }: { id?: string; icon: ReactNode; title: string; desc: string; href: string; cta: string }) {
   return (
-    <Section
-      icon={<FileText />}
-      title="Resume"
-      desc={!status ? "Upload a PDF, TXT or MD file, or paste the text" : status.found ? `Saved${status.name ? `: ${status.name}` : ""}` : "No resume yet: upload one to get matched"}
-      defaultOpen={!!status && !status.found}
+    <section
+      id={id}
+      className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:rounded-[22px] sm:p-5"
     >
-      {status?.found && info && !editingText ? (
-        /* The saved file as one card: click it to preview here; drop a new file on it to replace it. */
-        <div
-          onDragOver={(e) => (e.preventDefault(), setDrag(true))}
-          onDragLeave={() => setDrag(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDrag(false);
-            const f = e.dataTransfer.files?.[0];
-            if (f) upload(f);
-          }}
-          className={`flex flex-col gap-3 rounded-2xl border p-3 transition sm:flex-row sm:items-center ${
-            drag ? "border-foreground bg-accent-soft" : "border-border"
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setPreview(true)}
-            className="focus-ring group flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 text-left"
-            title="Preview resume"
-          >
-            <span className="flex h-12 w-10 shrink-0 flex-col items-center justify-end rounded-md border border-border bg-surface pb-1 shadow-[var(--shadow)]">
-              <span className="rounded-sm bg-danger px-1 text-[9px] leading-3.5 font-bold text-[var(--background)] uppercase">{fileExt(info.name)}</span>
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold group-hover:underline">{uploading ? "Uploading..." : info.name}</span>
-              <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
-                <Check className="h-3.5 w-3.5 text-success" /> Read {info.chars.toLocaleString()} characters · Click to preview
-              </span>
-            </span>
-          </button>
-          <div className="flex shrink-0 items-center gap-2 border-t border-border pt-3 sm:border-0 sm:pt-0">
-            <Button size="sm" variant="secondary" className="flex-1 sm:flex-none" loading={uploading} onClick={() => inputRef.current?.click()}>
-              <CloudUpload className="h-3.5 w-3.5" /> Replace
-            </Button>
-            <Button size="sm" variant="ghost" className="flex-1 sm:flex-none" onClick={() => setEditingText(true)}>
-              <Pencil className="h-3.5 w-3.5" /> Edit text
-            </Button>
-          </div>
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--mint)] text-[var(--ink)] [&>svg]:h-4 [&>svg]:w-4">
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <h2 className="m-0 text-[15px] font-semibold text-[var(--ink)]">{title}</h2>
+          <p className="mt-0.5 text-[13px] text-[var(--grey)]">{desc}</p>
         </div>
-      ) : editingText ? (
-        <div className="space-y-3">
-          <textarea
-            value={resumeText}
-            onChange={(e) => setResumeText(e.target.value)}
-            rows={12}
-            placeholder="Paste or edit your master resume text here..."
-            className="focus-ring w-full rounded-xl border border-border bg-background p-3.5 font-mono text-xs leading-relaxed"
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-muted">{resumeText.trim().length.toLocaleString()} characters</span>
-            <div className="flex gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setEditingText(false)}>
-                Cancel
-              </Button>
-              <Button size="sm" variant="primary" loading={savingText} onClick={saveText}>
-                Save resume text
-              </Button>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div
-          onDragOver={(e) => (e.preventDefault(), setDrag(true))}
-          onDragLeave={() => setDrag(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDrag(false);
-            const f = e.dataTransfer.files?.[0];
-            if (f) upload(f);
-          }}
-          onClick={() => inputRef.current?.click()}
-          className={`flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed px-6 py-8 text-center transition ${
-            drag ? "border-accent bg-accent-soft" : "border-border hover:border-accent/50 hover:bg-surface-2"
-          }`}
-        >
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent">
-            <CloudUpload className={`h-6 w-6 ${uploading ? "animate-bounce" : ""}`} />
-          </div>
-          <p className="text-sm font-medium">{uploading ? "Uploading..." : "Drop your resume here, or click to browse"}</p>
-          <p className="mt-1 text-xs text-muted">PDF, TXT or MD</p>
-          <button
-            type="button"
-            onClick={(e) => (e.stopPropagation(), setEditingText(true))}
-            className="mt-3 text-xs font-medium text-muted underline hover:text-foreground"
-          >
-            or paste the text instead
-          </button>
-        </div>
-      )}
-
-      <input
-        ref={inputRef}
-        type="file"
-        accept=".pdf,.txt,.md"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          e.target.value = ""; // picking the same file again still uploads
-          if (f) upload(f);
-        }}
-      />
-
-      {!editingText && (
-        <p className="mt-3 text-xs text-muted">
-          Want a cleaner resume?{" "}
-          <Link href="/score?tab=builder" className="font-medium text-foreground underline">
-            Open the Resume Builder
-          </Link>
-        </p>
-      )}
-
-      {preview && info && <FilePreview src={viewHref} name={info.name} onClose={() => setPreview(false)} />}
-    </Section>
+      </div>
+      <Link href={href} className="focus-ring btn-press inline-flex min-h-[38px] items-center rounded-[12px] px-4 text-[14px] font-bold">
+        {cta} →
+      </Link>
+    </section>
   );
 }
 
@@ -795,77 +571,26 @@ function TextInput({
   return <input type={type} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className={inputCls} />;
 }
 
-function TagInput({
-  value,
+function ToggleSwitch({
+  label,
+  checked,
   onChange,
-  placeholder = "Add...",
-  tone = "accent",
+  disabled = false,
 }: {
-  value: string[];
-  onChange: (v: string[]) => void;
-  placeholder?: string;
-  tone?: "accent" | "bad";
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
 }) {
-  const [text, setText] = useState("");
-
-  function add(raw: string) {
-    const items = raw.split(",").map((s) => s.trim()).filter(Boolean);
-    const next = [...value];
-    for (const i of items) if (!next.some((v) => v.toLowerCase() === i.toLowerCase())) next.push(i);
-    if (next.length !== value.length) onChange(next);
-    setText("");
-  }
-
-  function onKey(e: KeyboardEvent<HTMLInputElement>) {
-    if ((e.key === "Enter" || e.key === ",") && text.trim()) {
-      e.preventDefault();
-      add(text);
-    } else if (e.key === "Backspace" && !text && value.length) {
-      onChange(value.slice(0, -1));
-    }
-  }
-
-  const chip =
-    tone === "bad"
-      ? "bg-surface-2 text-foreground"
-      : "bg-accent-soft text-accent";
-
-  return (
-    <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-xl border border-border bg-background px-2 py-1.5 transition focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--ring)]">
-      {value.map((v) => (
-        <span key={v} className={`inline-flex items-center gap-1 rounded-lg py-0.5 pr-1 pl-2.5 text-xs font-medium ${chip}`}>
-          {v}
-          <button
-            type="button"
-            onClick={() => onChange(value.filter((x) => x !== v))}
-            className="rounded p-0.5 opacity-60 hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/10"
-            aria-label={`Remove ${v}`}
-          >
-            <X className="h-3 w-3" />
-          </button>
-        </span>
-      ))}
-      <input
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={onKey}
-        onBlur={() => text.trim() && add(text)}
-        placeholder={value.length ? "" : placeholder}
-        className="h-7 min-w-24 flex-1 bg-transparent px-1.5 text-sm outline-none placeholder:text-muted"
-      />
-    </div>
-  );
-}
-
-function ToggleSwitch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`focus-ring relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors ${
+      className={`focus-ring relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
         checked ? "bg-[var(--green)]" : "bg-[var(--border-strong)] dark:bg-[var(--border)]"
       }`}
     >
@@ -906,8 +631,3 @@ function SuggestColleges({ current, onAdd }: { current: string[]; onAdd: (names:
   );
 }
 
-/** "resume.pdf" -> "PDF" for the little file icon. */
-function fileExt(name: string) {
-  const m = /\.([a-z0-9]{1,4})$/i.exec(name);
-  return m ? m[1] : "file";
-}

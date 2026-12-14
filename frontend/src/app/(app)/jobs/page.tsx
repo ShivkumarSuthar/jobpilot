@@ -31,7 +31,10 @@ import { InfiniteSentinel } from "@/components/InfiniteSentinel";
 import { Select } from "@/components/Select";
 import { BulkPill } from "@/components/admin/TableKit";
 
-type Filter = JobStatus | "all";
+// Jobs is for finding and choosing jobs. Once applied, a job lives in the Tracker (applied, interview, offer,
+// rejected), so this page leaves those out instead of showing the same jobs in two places.
+type Filter = "all" | "new" | "shortlisted" | "skipped";
+const TRACKED = new Set<JobStatus>(["applied", "interview", "offer", "rejected"]);
 type SortBy = "match" | "newest" | "oldest" | "score" | "company";
 
 const PAGE = 25;
@@ -42,10 +45,17 @@ const TAB_LABEL: Record<Filter, string> = {
   all: "All",
   new: "To review",
   shortlisted: "Saved",
-  applied: "Applied",
-  interview: "Interview",
-  offer: "Offer",
-  rejected: "Rejected",
+  skipped: "Not interested",
+};
+
+// Names for the bulk "moved to …" message, which can also move jobs into the Tracker.
+const STATUS_LABEL: Record<JobStatus, string> = {
+  new: "To review",
+  shortlisted: "Saved",
+  applied: "Applied (Tracker)",
+  interview: "Interview (Tracker)",
+  offer: "Offer (Tracker)",
+  rejected: "Rejected (Tracker)",
   skipped: "Not interested",
 };
 
@@ -146,6 +156,10 @@ export default function JobsPage() {
     if (q.get("add")) setAdding(true);
     if (q.get("today")) setOnlyToday(true);
     const st = q.get("status");
+    if (st && TRACKED.has(st as JobStatus)) {
+      window.location.replace("/tracker"); // old links like /jobs?status=applied: those jobs are in the Tracker now
+      return;
+    }
     if (st && st in TAB_LABEL) setFilter(st as Filter);
     const so = q.get("sort");
     if (so && SORT_OPTIONS.some(([v]) => v === so)) setSortBy(so as SortBy);
@@ -204,24 +218,27 @@ export default function JobsPage() {
   // Searching from this page too (before, the only button was on Today); the list reloads when the search ends.
   const findJobs = useFindJobs(loadJobs);
 
+  const trackedCount = useMemo(() => (all ?? []).filter((j) => TRACKED.has(j.status)).length, [all]);
+  // Everything below counts and lists only the jobs that belong here (not yet applied to).
+  const here = useMemo(() => (all ?? []).filter((j) => !TRACKED.has(j.status)), [all]);
   const counts = useMemo(() => {
-    const c: Record<string, number> = { all: all?.length ?? 0 };
-    for (const j of all ?? []) c[j.status] = (c[j.status] ?? 0) + 1;
+    const c: Record<string, number> = { all: here.length };
+    for (const j of here) c[j.status] = (c[j.status] ?? 0) + 1;
     return c;
-  }, [all]);
+  }, [here]);
 
-  const todayCount = useMemo(() => (all ?? []).filter((j) => isNewToday(j) && j.trust?.level !== "scam").length, [all]);
-  const highMatchCount = useMemo(() => (all ?? []).filter((j) => (j.score ?? 0) >= 80 && j.trust?.level !== "scam").length, [all]);
-  const scamCount = useMemo(() => (all ?? []).filter((j) => j.trust?.level === "scam").length, [all]);
-  const agencyCount = useMemo(() => (all ?? []).filter((j) => j.trust?.agency).length, [all]);
+  const todayCount = useMemo(() => here.filter((j) => isNewToday(j) && j.trust?.level !== "scam").length, [here]);
+  const highMatchCount = useMemo(() => here.filter((j) => (j.score ?? 0) >= 80 && j.trust?.level !== "scam").length, [here]);
+  const scamCount = useMemo(() => here.filter((j) => j.trust?.level === "scam").length, [here]);
+  const agencyCount = useMemo(() => here.filter((j) => j.trust?.agency).length, [here]);
   const hiddenCount = useMemo(
-    () => (all ?? []).filter((j) => j.trust?.level === "scam" || j.status === "skipped").length,
-    [all],
+    () => here.filter((j) => j.trust?.level === "scam" || j.status === "skipped").length,
+    [here],
   );
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = (all ?? []).filter(
+    const list = here.filter(
       (j) =>
         (filter === "all" || j.status === filter) &&
         (minScore === 0 || (j.score ?? 0) >= minScore) &&
@@ -248,7 +265,7 @@ export default function JobsPage() {
         b.skill_matches.length - a.skill_matches.length
       );
     });
-  }, [all, filter, minScore, query, hideScam, onlyDirect, onlyRemote, onlyFresh, onlyToday, sortBy]);
+  }, [here, filter, minScore, query, hideScam, onlyDirect, onlyRemote, onlyFresh, onlyToday, sortBy]);
 
   const previewIdx = useMemo(() => (previewId === null ? -1 : visible.findIndex((j) => j.id === previewId)), [previewId, visible]);
 
@@ -269,7 +286,7 @@ export default function JobsPage() {
       const updated = await Promise.all(ids.map((id) => api.setStatus(id, status)));
       const map = new Map(updated.map((j) => [j.id, j]));
       setAll((prev) => (prev ?? []).map((j) => (map.has(j.id) ? { ...j, ...map.get(j.id)! } : j)));
-      toast(`${ids.length} ${ids.length === 1 ? "job" : "jobs"} moved to ${TAB_LABEL[status]}`);
+      toast(`${ids.length} ${ids.length === 1 ? "job" : "jobs"} moved to ${STATUS_LABEL[status]}`);
       setSelectedIds(new Set());
       setSelectMode(false);
     } catch (e) {
@@ -285,7 +302,7 @@ export default function JobsPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <p className="text-[14px] text-[var(--muted)] sm:text-[16px]">
-            {all === null ? "Loading jobs…" : `${all.length.toLocaleString("en-IN")} jobs from your daily search`}
+            {all === null ? "Loading jobs…" : `${here.length.toLocaleString("en-IN")} ${here.length === 1 ? "job" : "jobs"} to look through`}
           </p>
           <h1 className="mt-0.5 text-[28px] leading-[1.1] font-semibold tracking-[-0.03em] sm:text-[30px] lg:text-[32px] min-[1440px]:text-[36px]">
             Jobs
@@ -425,9 +442,14 @@ export default function JobsPage() {
           <FilterChip active={filter === "shortlisted"} onClick={() => setFilter((f) => (f === "shortlisted" ? "all" : "shortlisted"))}>
             Saved {counts.shortlisted ? `(${counts.shortlisted})` : ""}
           </FilterChip>
-          <FilterChip active={filter === "applied"} onClick={() => setFilter((f) => (f === "applied" ? "all" : "applied"))}>
-            Applied {counts.applied ? `(${counts.applied})` : ""}
-          </FilterChip>
+          {trackedCount > 0 && (
+            <Link
+              href="/tracker"
+              className="focus-ring inline-flex items-center rounded-full border-[1.5px] border-[var(--line)] bg-[var(--surface)] px-3 py-[7px] text-[13px] font-semibold whitespace-nowrap text-[var(--muted)] hover:text-[var(--foreground)]"
+            >
+              Applied ({trackedCount}) in Tracker →
+            </Link>
+          )}
           {(agencyCount > 0 || onlyDirect) && (
             <FilterChip active={onlyDirect} onClick={() => setOnlyDirect((v) => !v)}>
               Direct companies only
@@ -758,6 +780,29 @@ export default function JobsPage() {
           <InfiniteSentinel count={shown} onMore={() => setShown((n) => n + PAGE)} />
         )}
       </div>
+
+      {/* Kept from the old Daily guide page: the safety rules belong where the jobs are. */}
+      <details className="rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3 sm:rounded-[22px] sm:px-5">
+        <summary className="cursor-pointer text-[14px] font-semibold text-[var(--ink)]">Stay safe from fake hiring</summary>
+        <ul className="mt-2.5 list-disc space-y-1.5 pl-5 text-[13px] text-[var(--grey)]">
+          <li>
+            <b className="text-[var(--ink)]">A real employer never asks you to pay</b> for a job, training, a laptop or
+            &quot;registration&quot;. Never share OTPs or bank details.
+          </li>
+          <li>
+            Jobs marked <b className="text-[var(--ink)]">Scam risk</b> or <b className="text-[var(--ink)]">Check first</b> show
+            why on their page. Read it before you apply.
+          </li>
+          <li>
+            Seen a fake job? On its page, under <b className="text-[var(--ink)]">Is this hiring real?</b>, report it: it warns
+            other users too.
+          </li>
+          <li>
+            Application forms never need your Aadhaar, PAN or bank details. Share them only after an offer, with an employer
+            you&apos;ve checked. ApplyAlter never fills them.
+          </li>
+        </ul>
+      </details>
 
       <SafeSection name="Job details">
         <JobDrawer

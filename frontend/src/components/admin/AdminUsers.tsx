@@ -25,6 +25,7 @@ const FILTERS = [
   { id: "free", label: "Never paid" },
   { id: "no_coins", label: "No sparks left" },
   { id: "unverified", label: "Unverified" },
+  { id: "no_phone", label: "No mobile number" },
   { id: "disabled", label: "Disabled" },
   { id: "admin", label: "Admins" },
 ];
@@ -42,6 +43,7 @@ const SORTS = [
   { id: "active", label: "Recently active" },
 ];
 const PAGE = 25;
+const USERS_PER_REQUEST = 200; // the server's cap per call (admin_api.list_users)
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—");
 
 export function UsersTable() {
@@ -60,11 +62,20 @@ export function UsersTable() {
   const [bulkBusy, setBulkBusy] = useState<string | null>(null);
   const toast = useToast();
 
+  // The server sends at most USERS_PER_REQUEST rows a call; longer lists are read in pages (offset) and joined.
+  // (Asking for more at once stopped the list at 200 with "Showing 200 of N".)
   const load = useCallback(() => {
-    api.admin
-      .users({ q: query, status, sort, limit, offset: 0 })
-      .then((d) => (setData(d), setError(null)))
-      .catch((e) => setError(e.message));
+    (async () => {
+      const pages: AdminUsersPage[] = [];
+      for (let offset = 0; offset < limit; offset += USERS_PER_REQUEST) {
+        const want = Math.min(USERS_PER_REQUEST, limit - offset);
+        const p = await api.admin.users({ q: query, status, sort, limit: want, offset });
+        pages.push(p);
+        if (p.users.length < want) break;
+      }
+      setData({ ...pages[0], users: pages.flatMap((p) => p.users) });
+      setError(null);
+    })().catch((e) => setError(e instanceof Error ? e.message : "Couldn't load users"));
   }, [query, status, sort, limit]);
   useEffect(load, [load]);
   useEffect(() => setSelected(new Set()), [query, status, sort]);
@@ -223,12 +234,18 @@ export function UsersTable() {
               onClick={() =>
                 downloadCsv(
                   "applyalter-users.csv",
-                  ["Name", "Email", "Role", "Verified", "Disabled", "Sparks", "AI Cost Month ($)", "Paid Total (INR)", "Joined"],
+                  ["Name", "Email", "Role", "Verified", "Mobile", "Signup location", "Latest location", "Source", "Medium", "Campaign", "Disabled", "Sparks", "AI Cost Month ($)", "Paid Total (INR)", "Joined"],
                   data.users.map((u) => [
                     u.name,
                     u.email,
                     u.role,
                     u.email_verified ? "yes" : "no",
+                    u.phone_verified ? u.phone ?? "" : "",
+                    u.signup_location,
+                    u.last_location,
+                    u.source ?? "",
+                    u.signup_medium ?? "",
+                    u.signup_campaign ?? "",
                     u.disabled ? "yes" : "no",
                     u.coins,
                     u.platform_cost_month,
@@ -337,7 +354,16 @@ export function UsersTable() {
                           {u.disabled && <Chip tone="bad">Disabled</Chip>}
                           {!u.email_verified && <Chip tone="bad">Unverified</Chip>}
                         </div>
-                        <div className="text-[12px] text-[var(--grey)]"><Url text={u.email} /></div>
+                        <div className="text-[12px] text-[var(--grey)]">
+                          <Url text={u.email} />
+                          {u.phone_verified && u.phone ? ` · ${u.phone}` : ""}
+                        </div>
+                        {(u.signup_location || u.last_location || u.source) && (
+                          <div className="text-[12px] text-[var(--grey)]">
+                            {u.last_location || u.signup_location}
+                            {u.source ? `${u.last_location || u.signup_location ? " · " : ""}via ${u.source}` : ""}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </td>
@@ -502,9 +528,11 @@ function UserDetail({ id, row, onClose, onChanged, closable }: DetailProps & { c
           <div className="mt-4 space-y-7">
             <div>
               <Kv k="Sparks left" v={d.coins.balance.toLocaleString("en-IN")} />
-              <Kv k="Paid so far" v={row ? `₹${(row.paid_total_paise / 100).toLocaleString("en-IN")}` : "—"} />
-              <Kv k="AI cost this month" v={row ? money(row.platform_cost_month) : "—"} />
-              <Kv k="Applications" v={u.jobs.toLocaleString("en-IN")} />
+              {/* from the user's own row (u), not the list's: the list may not hold them (opened from a link, filtered) */}
+              <Kv k="Paid so far" v={`₹${(u.paid_total_paise / 100).toLocaleString("en-IN")}`} />
+              <Kv k="AI cost this month" v={money(u.platform_cost_month)} />
+              <Kv k="Applications" v={(u.applied ?? 0).toLocaleString("en-IN")} />
+              <Kv k="Jobs in their list" v={u.jobs.toLocaleString("en-IN")} />
               <Kv k="Last active" v={day(u.last_active)} />
             </div>
 
@@ -628,6 +656,15 @@ function UserDetail({ id, row, onClose, onChanged, closable }: DetailProps & { c
                     </Button>
                   </>
                 )}
+                {u.phone_verified && (
+                  <Button
+                    size="sm"
+                    loading={busy === "phone"}
+                    onClick={() => act("phone", () => api.admin.clearPhone(u.id), "Mobile number removed: they verify a new one at next login")}
+                  >
+                    Remove mobile number ({u.phone})
+                  </Button>
+                )}
                 <Button size="sm" loading={busy === "reset"} onClick={() => act("reset", () => api.admin.sendReset(u.id), "Password reset link sent")}>
                   Send password reset
                 </Button>
@@ -658,7 +695,7 @@ function UserDetail({ id, row, onClose, onChanged, closable }: DetailProps & { c
                 </Button>
               </div>
               <p className="text-xs text-muted">
-                Joined {day(u.created_at)} · last active {day(u.last_active)} · {u.jobs} jobs
+                Joined {day(u.created_at)} · last active {day(u.last_active)} · {u.jobs} jobs · {u.applied ?? 0} applied
               </p>
             </Section>
 

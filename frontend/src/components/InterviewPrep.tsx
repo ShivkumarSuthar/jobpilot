@@ -304,9 +304,9 @@ function LiveInterviewPrep({
         <div className="flex gap-3 rounded-xl border border-dashed border-foreground p-4 text-sm">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
           <p>
-            Upload your resume in{" "}
-            <Link href="/settings" className="font-semibold underline">
-              Settings
+            Upload your resume on the{" "}
+            <Link href="/score" className="font-semibold underline">
+              Resume page
             </Link>{" "}
             to generate a tailored prep pack or run a live mock interview.
           </p>

@@ -7,7 +7,7 @@ import type { Stats } from "@/lib/types";
 import { useToast } from "./Toast";
 import { Button } from "./ui";
 
-/** Shown until the user confirms their email. Only nags when it matters (verification required). */
+/** Shown until the user confirms their email, when it matters: the daily search (and its emails) waits for it. */
 export function VerifyBanner() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [sending, setSending] = useState(false);
@@ -17,7 +17,7 @@ export function VerifyBanner() {
     api.stats().then(setStats).catch(() => {});
   }, []);
 
-  if (!stats || stats.email_verified || !stats.verification_required) return null;
+  if (!stats || stats.email_verified || !(stats.verification_required || stats.daily_search?.needs_email)) return null;
 
   async function resend() {
     setSending(true);
@@ -35,7 +35,7 @@ export function VerifyBanner() {
       <span className="flex items-center gap-2.5 text-[var(--ink)]">
         <MailWarning className="h-4 w-4 shrink-0 text-[var(--gdark)]" />
         <span>
-          <b>Confirm your email</b> to use the included AI and get daily match emails. We sent you a link.
+          <b>Confirm your email</b> to turn on the daily job search and match emails. We sent you a link.
         </span>
       </span>
       <Button size="sm" variant="secondary" onClick={resend} loading={sending}>

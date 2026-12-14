@@ -20,9 +20,10 @@ import {
   Users,
 } from "lucide-react";
 import { AiSignupsCard } from "@/components/admin/AiSignupsCard";
+import { SignupInsightsCard } from "@/components/admin/SignupInsightsCard";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ModeSwitch } from "@/components/Nav";
+import { ModeSwitch, useUser } from "@/components/Nav";
 import { AdminAccordionGroup, AdminAccordionItem } from "@/components/admin/AdminAccordion";
 import { AdminBlogManager } from "@/components/admin/AdminBlogManager";
 import { CatalogCard } from "@/components/admin/AdminCatalog";
@@ -42,6 +43,7 @@ import { Button, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import {
   ADMIN_ITEM_EVENT,
+  ADMIN_REFRESH_EVENT,
   ADMIN_TABS,
   adminHref,
   itemFromLocation,
@@ -65,19 +67,16 @@ export default function AdminPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [needsMfa, setNeedsMfa] = useState(false);
   const router = useRouter();
+  const me = useUser(); // the account AccessGate already loaded: no second /me before the panel opens
 
   // Only admins may see this page: everyone else goes back to the dashboard (the API refuses them anyway).
   useEffect(() => {
-    api
-      .me()
-      .then((u) => {
-        if (u.role !== "admin") return (setAllowed(false), router.replace("/dashboard"));
-        // On the live site an admin must turn on 2FA first; the admin APIs refuse until then.
-        if (u.admin_mfa_required) return (setNeedsMfa(true), setAllowed(false));
-        setAllowed(true);
-      })
-      .catch(() => setAllowed(false));
-  }, [router]);
+    if (!me) return;
+    if (me.role !== "admin") return (setAllowed(false), router.replace("/dashboard"));
+    // On the live site an admin must turn on 2FA first; the admin APIs refuse until then.
+    setNeedsMfa(!!me.admin_mfa_required);
+    setAllowed(!me.admin_mfa_required);
+  }, [me, router]);
 
   const loadingOverview = useRef(false);
   const load = useCallback(async (): Promise<boolean> => {
@@ -114,7 +113,7 @@ export default function AdminPage() {
       const item = itemFromLocation(pathname) ?? (hash === "#errors" ? "errors" : null);
       const want = adminHref(t, item);
       if (pathname !== want || legacyHash) {
-        window.history.replaceState(window.history.state, "", want + search + (legacyHash || hash === "#errors" ? "" : hash));
+        window.history.replaceState(null, "", want + search + (legacyHash || hash === "#errors" ? "" : hash));
         if (item) window.dispatchEvent(new Event(ADMIN_ITEM_EVENT));
       }
       setTab(t);
@@ -145,7 +144,6 @@ export default function AdminPage() {
     );
   if (!allowed) return null;
   const currentTab = ADMIN_TABS.find((t) => t.id === tab) ?? ADMIN_TABS[0];
-  if (error && !overview) return <ErrorBox message={error} />;
 
   return (
     <div className="space-y-5">
@@ -157,7 +155,7 @@ export default function AdminPage() {
               ? currentTab.sub
               : overview
               ? tab === "revenue" && loadedAt
-                ? `${loadedAt.toLocaleDateString("en-IN", { month: "long", year: "numeric" })} · updated ${loadedAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}`
+                ? `Updated ${loadedAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}` // the card shows its own month
                 : tab === "users" && overview.new_users_week !== undefined
                 ? `${overview.users.toLocaleString("en-IN")} people · ${overview.new_users_week} joined this week`
                 : `${overview.users.toLocaleString("en-IN")} users · ${overview.active_today} active today`
@@ -169,7 +167,14 @@ export default function AdminPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           {(tab === "revenue" || tab === "users" || tab === "ops") && (
-            <Button variant="secondary" onClick={() => void load()} aria-label="Refresh overview">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                void load();
+                window.dispatchEvent(new Event(ADMIN_REFRESH_EVENT)); // the section's own cards (Revenue, Payments...)
+              }}
+              aria-label="Refresh"
+            >
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </Button>
           )}
@@ -269,6 +274,7 @@ export default function AdminPage() {
               sub={overview?.unverified_users ? "Select them below to resend" : ""}
             />
           </div>
+          <SignupInsightsCard />
           {overview?.ai_signups && <AiSignupsCard stats={overview.ai_signups} />}
           <SafeSection name="Users"><UsersTable /></SafeSection>
         </>

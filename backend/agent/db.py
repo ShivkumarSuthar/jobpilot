@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .sources import Job
 
@@ -47,7 +47,14 @@ CREATE TABLE IF NOT EXISTS users (
     totp_last_step INTEGER,                       -- last accepted 30 s step: a code works only once
     mfa_recovery  TEXT,                           -- JSON list of sha256 hashes of unused recovery codes
     ai_source     TEXT,                           -- sign-up came from an AI answer: 'chatgpt', 'perplexity', ...
-    ai_landing    TEXT                            -- ... and the page it landed on (path only)
+    ai_landing    TEXT,                           -- ... and the page it landed on (path only)
+    phone         TEXT,                           -- +91XXXXXXXXXX, set only once an SMS code proved it
+    phone_verified INTEGER NOT NULL DEFAULT 0,
+    phone_legacy  INTEGER NOT NULL DEFAULT 0,     -- joined before phone checks: may skip until the rollout deadline
+    -- where they are (agent/geo.py, from the IP; the IP itself is never stored) and how they found us
+    signup_country TEXT, signup_region TEXT, signup_city TEXT,
+    last_country  TEXT, last_region TEXT, last_city TEXT, last_geo_at TEXT,
+    signup_source TEXT, signup_medium TEXT, signup_campaign TEXT, signup_referrer TEXT, signup_landing TEXT
 );
 
 CREATE TABLE IF NOT EXISTS user_settings (
@@ -116,7 +123,7 @@ CREATE TABLE IF NOT EXISTS resume_scores (
 -- Pro pass purchases (agent/billing.py).
 CREATE TABLE IF NOT EXISTS payments (
     id           SERIAL PRIMARY KEY,
-    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id      INTEGER REFERENCES users(id) ON DELETE CASCADE,  -- NULL: the account was deleted (delete_user)
     order_id     TEXT NOT NULL UNIQUE,
     payment_id   TEXT,
     amount_paise INTEGER NOT NULL,
@@ -125,6 +132,8 @@ CREATE TABLE IF NOT EXISTS payments (
     created_at   TEXT NOT NULL,
     paid_at      TEXT,
     item         TEXT,                   -- coin pack code (agent/coins.py); older rows: a plan or pack code
+    refunded_paise INTEGER,              -- money given back (Razorpay's amount_refunded), billing._refund
+    refunded_at  TEXT,                   -- when the (latest) refund was recorded: Revenue counts it in that month
     replaces_pass INTEGER,               -- (old plans) upgrade: the pass this one replaces
     pass_id      INTEGER,                -- (old plans) pack: the pass it is added to
     coins        INTEGER                 -- coin pack: the coins this order gives (fixed when the order is made)
@@ -211,6 +220,48 @@ CREATE TABLE IF NOT EXISTS daily_claims (
     bonus      INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, day)
+);
+
+-- Daily job search (scheduler.py): one row per user, rewritten each India day. Claiming a user for today is an
+-- UPDATE that only succeeds when run_date isn't today yet, so with several server processes only one runs them.
+-- started_at also marks which jobs that run found (jobs.fetched_at >= started_at), for the in-app daily list.
+CREATE TABLE IF NOT EXISTS daily_runs (
+    user_id          INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    run_date         TEXT NOT NULL,             -- YYYY-MM-DD in India time
+    status           TEXT NOT NULL DEFAULT 'queued',  -- queued | running | done | skipped | failed
+    reason           TEXT,                      -- why it was skipped (no_role, unverified, email, busy) or the error
+    started_at       TEXT,
+    finished_at      TEXT,
+    new_jobs         INTEGER NOT NULL DEFAULT 0,
+    emailed          INTEGER NOT NULL DEFAULT 0,
+    paused_notice_at TEXT                       -- "your daily search is paused" email (away 14 days) sent
+);
+
+-- Logins ended by "Log out" (sha256 of the cookie), kept until the token would have expired anyway. Only that
+-- one browser is logged out; a password reset (session_epoch) ends all of them.
+CREATE TABLE IF NOT EXISTS revoked_sessions (
+    token_hash TEXT PRIMARY KEY,
+    expires_at TEXT NOT NULL
+);
+
+-- The bell (notify.py): things about this user that just happened and need a look. One row per key (a newer
+-- event with the same key replaces it and makes it unread again); rows go when the thing is done or after 30 days.
+CREATE TABLE IF NOT EXISTS notifications (
+    id          SERIAL PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL,                  -- daily_ready, followup, payment, ... (admin ones start with admin_)
+    key         TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    body        TEXT NOT NULL DEFAULT '',
+    link        TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    read_at     TEXT,
+    UNIQUE (user_id, key)
+);
+-- Kinds a user turned off in the bell (comma list).
+CREATE TABLE IF NOT EXISTS notify_prefs (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    off     TEXT NOT NULL DEFAULT ''
 );
 
 -- Every coin movement, for the Account page: + added (signup, purchase, admin, refund of a failed AI call),
@@ -478,7 +529,7 @@ CREATE TABLE IF NOT EXISTS run_state (
 -- One row per agent run or application kit, for limits and cost reporting.
 CREATE TABLE IF NOT EXISTS usage (
     id            SERIAL PRIMARY KEY,
-    user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id       INTEGER REFERENCES users(id) ON DELETE CASCADE,  -- NULL: the account was deleted (delete_user)
     kind          TEXT NOT NULL,        -- 'run' | 'kit'
     billing       TEXT NOT NULL,        -- 'platform' | 'own' | 'none'
     provider      TEXT,
@@ -573,6 +624,21 @@ CREATE TABLE IF NOT EXISTS job_reports (
     created_at TEXT NOT NULL,
     PRIMARY KEY (job_key, user_id)
 );
+-- SMS codes that prove a mobile number (agent/sms_otp.py). Only an HMAC of the code is stored.
+CREATE TABLE IF NOT EXISTS phone_otps (
+    id         SERIAL PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    phone      TEXT NOT NULL,
+    code_hash  TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    used       INTEGER NOT NULL DEFAULT 0,
+    ip         TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_phone_otps_user ON phone_otps(user_id, id);
+CREATE INDEX IF NOT EXISTS idx_phone_otps_phone ON phone_otps(phone, created_at);
+
 -- One-time tokens for password reset and email verification (only the SHA-256 hash is stored).
 CREATE TABLE IF NOT EXISTS auth_tokens (
     token_hash TEXT PRIMARY KEY,
@@ -814,6 +880,7 @@ def _migrate(conn) -> None:
         if pcols and col not in pcols:  # resume market score (agent/market.py)
             conn.execute(f"ALTER TABLE job_pool ADD COLUMN {col} {ddl}")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_tagged ON job_pool(tagged)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_fetched ON job_pool(fetched_at)")  # market score: recent posts
     if pcols and "first_seen" not in pcols:
         conn.execute("ALTER TABLE job_pool ADD COLUMN first_seen TEXT")
         conn.execute("UPDATE job_pool SET first_seen = fetched_at")
@@ -829,20 +896,35 @@ def _migrate(conn) -> None:
                      ("totp_secret", "TEXT"),
                      ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"),
                      ("totp_last_step", "INTEGER"), ("mfa_recovery", "TEXT"),
-                     ("ai_source", "TEXT"), ("ai_landing", "TEXT")):
+                     ("ai_source", "TEXT"), ("ai_landing", "TEXT"),
+                     ("phone", "TEXT"), ("phone_verified", "INTEGER NOT NULL DEFAULT 0"),
+                     ("phone_legacy", "INTEGER NOT NULL DEFAULT 0"),
+                     *((c, "TEXT") for c in ("signup_country", "signup_region", "signup_city", "last_country",
+                                             "last_region", "last_city", "last_geo_at", "signup_source",
+                                             "signup_medium", "signup_campaign", "signup_referrer",
+                                             "signup_landing"))):
         if ucols and col not in ucols:
             conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             if col == "email_verified":  # accounts made before verification existed count as verified
                 conn.execute("UPDATE users SET email_verified = 1")
+            if col == "phone_legacy":  # people who joined before phone checks get a grace period (agent/account.py)
+                conn.execute("UPDATE users SET phone_legacy = 1 WHERE email_verified = 1")
             if col == "plan_chosen":  # anyone who already paid has chosen; the rest pick once at next visit
                 conn.execute("UPDATE users SET plan_chosen = 1 WHERE id IN (SELECT user_id FROM passes)")
     gcols = columns(conn, "usage")
     if gcols and "job_id" not in gcols:
         conn.execute("ALTER TABLE usage ADD COLUMN job_id INTEGER")
     paycols = columns(conn, "payments")
-    for col in ("item", "replaces_pass", "pass_id", "coins"):
+    for col in ("item", "replaces_pass", "pass_id", "coins", "refunded_paise", "refunded_at"):
         if paycols and col not in paycols:
-            conn.execute(f"ALTER TABLE payments ADD COLUMN {col} {'TEXT' if col == 'item' else 'INTEGER'}")
+            conn.execute(f"ALTER TABLE payments ADD COLUMN {col} {'TEXT' if col in ('item', 'refunded_at') else 'INTEGER'}")
+    if paycols and "refunded_paise" not in paycols:  # earlier full refunds: the whole amount, dated at purchase (best known)
+        conn.execute("UPDATE payments SET refunded_paise = amount_paise, refunded_at = COALESCE(paid_at, "
+                     "created_at) WHERE status = 'refunded'")
+    if paycols:
+        # money records outlive a deleted account (delete_user unlinks them instead of letting them cascade)
+        conn.execute("ALTER TABLE payments ALTER COLUMN user_id DROP NOT NULL")
+        conn.execute("ALTER TABLE usage ALTER COLUMN user_id DROP NOT NULL")
     appcols = columns(conn, "applications")
     if appcols and "left_empty" not in appcols:
         conn.execute("ALTER TABLE applications ADD COLUMN left_empty INTEGER NOT NULL DEFAULT 0")
@@ -862,6 +944,8 @@ def _migrate(conn) -> None:
                          "VALUES (?, 'month', ?, ?, 'legacy', 'active', ?)", (r[0], now, r[1], now))
     if ucols:
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_alert_token ON users(alert_token) WHERE alert_token IS NOT NULL")
+        # one verified mobile number, one account
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone IS NOT NULL")
     # No admin yet (installs from before roles existed): only the owner's ADMIN_EMAILS accounts become admin.
     # Never "the oldest account" or "whoever signed up first"; without ADMIN_EMAILS, use `npm run admin`.
     if not conn.execute("SELECT 1 FROM users WHERE role = 'admin'").fetchone():
@@ -895,7 +979,8 @@ def user_by_email(conn, email: str):
 def user_by_id(conn, user_id: int):
     return conn.execute(
         """SELECT id, email, name, created_at, role, disabled, run_limit, kit_limit, email_verified,
-                  session_epoch, last_seen_at, plan_chosen, act_as_user, totp_enabled FROM users WHERE id = ?""",
+                  session_epoch, last_seen_at, plan_chosen, act_as_user, totp_enabled,
+                  phone, phone_verified, phone_legacy FROM users WHERE id = ?""",
         (user_id,),
     ).fetchone()
 
@@ -913,7 +998,8 @@ def user_auth_by_id(conn, user_id: int):
 def update_user(conn, user_id: int, **fields) -> None:
     allowed = {"role", "disabled", "run_limit", "kit_limit", "email_verified", "session_epoch",
                "last_seen_at", "password_hash", "plan_chosen", "name", "act_as_user",
-               "totp_secret", "totp_enabled", "totp_last_step", "mfa_recovery"}
+               "totp_secret", "totp_enabled", "totp_last_step", "mfa_recovery",
+               "phone", "phone_verified", "phone_legacy"}
     bad = set(fields) - allowed
     if bad:
         raise ValueError(f"Unknown user fields: {bad}")
@@ -1141,7 +1227,23 @@ def top_matches(conn, user_id: int, min_score: int):
     ).fetchall()
 
 
+# Big per-job documents the job list never shows: the list reads only whether each one exists ('1' or NULL),
+# instead of carrying every tailored resume and prep pack from the database just to drop it.
+LIST_SKIPS = ("kit", "tailored_resume", "tailor_audit", "cover_letter", "hr_email", "interview_prep", "mock_history")
+_job_list_cols: str | None = None
+
+
+def _job_list_select(conn) -> str:
+    global _job_list_cols
+    if _job_list_cols is None:
+        cols = sorted(columns(conn, "jobs"))
+        _job_list_cols = ", ".join(
+            f"CASE WHEN {c} IS NOT NULL AND {c} <> '' THEN '1' END AS {c}" if c in LIST_SKIPS else c for c in cols)
+    return _job_list_cols
+
+
 def search(conn, user_id: int, status: str | None = None, min_score: int | None = None, limit: int = 300):
+    """The user's jobs for list views: every field, but LIST_SKIPS only as '1' (exists) or None."""
     where, args = ["user_id = ?"], [user_id]
     if status:
         where.append("status = ?")
@@ -1149,7 +1251,7 @@ def search(conn, user_id: int, status: str | None = None, min_score: int | None 
     if min_score is not None:
         where.append("score >= ?")
         args.append(min_score)
-    q = (f"SELECT * FROM jobs WHERE {' AND '.join(where)} "
+    q = (f"SELECT {_job_list_select(conn)} FROM jobs WHERE {' AND '.join(where)} "
          "ORDER BY score IS NULL, score DESC, id DESC LIMIT ?")
     return conn.execute(q, (*args, limit)).fetchall()
 
@@ -1161,6 +1263,15 @@ def counts(conn, user_id: int) -> dict:
 
 
 # ================================================================== app settings
+def delete_user(conn, user_id: int) -> None:
+    """Delete an account and everything that is theirs, except the money records: payments and AI costs stay,
+    with user_id NULL, so past months' revenue, profit and AI cost don't change when someone leaves."""
+    conn.execute("UPDATE payments SET user_id = NULL WHERE user_id = ?", (user_id,))
+    conn.execute("UPDATE usage SET user_id = NULL WHERE user_id = ?", (user_id,))
+    conn.execute("DELETE FROM users WHERE id = ?", (user_id,))  # the rest cascades (foreign keys)
+    conn.commit()
+
+
 def get_setting(conn, key: str):
     row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
     return json.loads(row[0]) if row and row[0] is not None else None
@@ -1235,6 +1346,35 @@ def use_auth_token(conn, token_hash: str, purpose: str) -> int | None:
 
 
 # ================================================================== daily job
+def claim_daily_run(conn, user_id: int, day: str) -> bool:
+    """Book one user's daily search for `day`: True for exactly one caller, even with several server processes."""
+    cur = conn.execute(
+        """INSERT INTO daily_runs (user_id, run_date, status) VALUES (?, ?, 'queued')
+           ON CONFLICT (user_id) DO UPDATE SET run_date = excluded.run_date, status = 'queued', reason = NULL,
+             started_at = NULL, finished_at = NULL, new_jobs = 0, emailed = 0
+           WHERE daily_runs.run_date <> excluded.run_date""", (user_id, day))
+    conn.commit()
+    return cur.rowcount == 1
+
+
+def save_daily_run(conn, user_id: int, day: str, **fields) -> None:
+    """Record how a user's daily search went (also for admin "Run now", which skips the booking)."""
+    allowed = {"status", "reason", "started_at", "finished_at", "new_jobs", "emailed"}
+    fields = {k: v for k, v in fields.items() if k in allowed}
+    cols = ", ".join(fields)
+    marks = ", ".join("?" for _ in fields)
+    sets = ", ".join(f"{k} = excluded.{k}" for k in fields)
+    conn.execute(
+        f"""INSERT INTO daily_runs (user_id, run_date, {cols}) VALUES (?, ?, {marks})
+            ON CONFLICT (user_id) DO UPDATE SET run_date = excluded.run_date, {sets}""",
+        (user_id, day, *fields.values()))
+    conn.commit()
+
+
+def daily_run(conn, user_id: int):
+    return conn.execute("SELECT * FROM daily_runs WHERE user_id = ?", (user_id,)).fetchone()
+
+
 def claim_daily(conn, key: str, day: str) -> bool:
     """True for exactly one caller per day, even with several server processes."""
     conn.execute("INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT DO NOTHING", (key, json.dumps("")))
@@ -1302,3 +1442,22 @@ def delete_skill(conn, user_id: int, skill_id: int) -> bool:
     cur = conn.execute("DELETE FROM skill_bank WHERE id = ? AND user_id = ?", (skill_id, user_id))
     conn.commit()
     return bool(cur.rowcount)
+
+
+def _token_hash(token: str) -> str:
+    import hashlib
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def revoke_session(conn, token: str, days: int) -> None:
+    """Log out: this login token stops working at once (it is signed, so otherwise it would last until it expires)."""
+    now = datetime.now()
+    conn.execute("DELETE FROM revoked_sessions WHERE expires_at < ?", (now.isoformat(timespec="seconds"),))
+    conn.execute("INSERT INTO revoked_sessions (token_hash, expires_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                 (_token_hash(token), (now + timedelta(days=days)).isoformat(timespec="seconds")))
+    conn.commit()
+
+
+def session_revoked(conn, token: str) -> bool:
+    return conn.execute("SELECT 1 FROM revoked_sessions WHERE token_hash = ?", (_token_hash(token),)).fetchone() \
+        is not None

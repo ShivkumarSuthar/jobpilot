@@ -436,7 +436,8 @@ export interface RunState {
 export interface Stats {
   counts: Partial<Record<JobStatus, number>>;
   /** The automatic daily search: on for this user, and the hour it runs (India time, admin setting). */
-  daily_search?: { on: boolean; hour_ist: number };
+  /** needs_email: the daily search waits until the email is confirmed. */
+  daily_search?: { on: boolean; hour_ist: number; needs_email?: boolean };
   scored: number;
   avg_score: number;
   top_missing_skills: { skill: string; count: number }[];
@@ -463,7 +464,18 @@ export interface User {
   role: "admin" | "user";
   email_verified: boolean;
   /** What must happen before the app opens (backend account.gate). */
-  next_step?: "verify_email" | null;
+  next_step?: "verify_phone" | "verify_email" | null;
+  /** Masked verified mobile number ("+91 ******3210"), "" when none. */
+  phone?: string;
+  phone_verified?: boolean;
+  /** Joined before phone checks and no number yet: asked (skippable) until the deadline (null = none set yet). */
+  phone_prompt?: { deadline: string | null } | null;
+  /** The daily search waits until the email is confirmed. */
+  daily_needs_email?: boolean;
+  /** The admin's brand palette ("" = the .env default): applied by AccessGate without a reload. */
+  brand_palette?: string;
+  /** Profile completion (backend account.completion): 100% needs a confirmed email and a verified number. */
+  profile?: { percent: number; items: { key: string; label: string; done: boolean }[] };
   /** Coin balance (null for an admin in admin mode, who never pays). */
   coins?: number | null;
   /** Live per-action coin costs returned by /api/auth/me. */
@@ -539,6 +551,8 @@ export interface AppConfig {
   schedule?: {
     daily_run: boolean;
     email_digest: boolean;
+    /** Hour (India time) the user wants their daily list by; null = the site's default hour. */
+    hour?: number | null;
   };
   ai: {
     provider: AiProvider;
@@ -621,6 +635,12 @@ export interface PlatformSettings {
   show_min_score: number;
   max_description_chars: number;
   require_email_verification: boolean;
+  /** Mobile number check by SMS code (MSG91) before the app opens. */
+  require_phone_verification: boolean;
+  /** Days people who joined before phone checks may skip, once the rollout starts. */
+  phone_grace_days: number;
+  msg91_template_id: string;
+  msg91_otp_var: string;
   auto_run_enabled: boolean;
   auto_run_hour: number;
   auto_run_parallel: number;
@@ -652,6 +672,7 @@ export type PlatformKeyName =
   | "github_client_secret"
   | "linkedin_client_id"
   | "linkedin_client_secret"
+  | "msg91_auth_key"
   | "pagespeed_api_key"
   | "google_service_account_json";
 
@@ -668,6 +689,8 @@ export interface AdminUser {
   disabled: boolean;
   created_at: string;
   jobs: number;
+  /** jobs they marked applied */
+  applied?: number;
   coins: number;
   paid: boolean;
   coins_spent_month: number;
@@ -677,7 +700,42 @@ export interface AdminUser {
   platform_cost_month: number;
   last_active: string | null;
   email_verified: boolean;
+  phone: string | null;
+  phone_verified: boolean;
+  /** "Pune, Maharashtra" from the IP at sign-up / latest login (backend agent/geo.py); "" when unknown. */
+  signup_location: string;
+  last_location: string;
+  /** How they found us: google, linkedin, whatsapp, direct, chatgpt... (null = not recorded). */
+  source: string | null;
+  signup_medium: string | null;
+  signup_campaign: string | null;
   last_seen_at: string | null;
+}
+
+export interface SignupInsights {
+  days: number;
+  total: number;
+  located: number;
+  geo_ready: boolean;
+  attribution: string;
+  by_state: { key: string; n: number }[];
+  by_city: { key: string; n: number }[];
+  by_country: { key: string; n: number }[];
+  by_source: { key: string; n: number }[];
+  by_medium: { key: string; n: number }[];
+  by_campaign: { key: string; n: number }[];
+  by_landing: { key: string; n: number }[];
+}
+
+export interface PhoneRolloutStatus {
+  sms_configured: boolean;
+  dev_mode: boolean;
+  active: boolean;
+  rollout: { deadline: string; started_at: string } | null;
+  grace_days: number;
+  verified_users: number;
+  pending_existing: number;
+  email_configured: boolean;
 }
 
 export interface AiSignupStats {
@@ -838,6 +896,9 @@ export interface CoinConfig {
   daily_days: number;
   streak_days: number;
   streak_bonus: number;
+  custom_enabled: number;
+  custom_min_inr: number;
+  custom_max_coins: number;
   defaults: {
     signup_coins: number;
     signup_days: number;
@@ -847,6 +908,9 @@ export interface CoinConfig {
     daily_days: number;
     streak_days: number;
     streak_bonus: number;
+    custom_enabled: number;
+    custom_min_inr: number;
+    custom_max_coins: number;
   };
   economics: {
     days: number;
@@ -975,6 +1039,8 @@ export interface LiveCheck {
 
 /** Admin: job source health and API quota use (backend admin_api.sources_health). */
 export interface SourceHealth {
+  /** False for company discovery (API calls only): never counted as a source finding jobs. */
+  jobs_source?: boolean;
   source: string;
   calls_today: number;
   jobs_today: number;
@@ -1073,6 +1139,8 @@ export interface BillingStatus {
   history: CoinMove[];
   payments: { order_id: string; item: string | null; coins: number | null; amount_paise: number; status: string; created_at: string; paid_at: string | null }[];
   packs: CoinPack[];
+  /** Buying a number of sparks of your choice (priced at the packs' rates by the server). */
+  custom?: { enabled: boolean; min_inr: number; min_coins: number; max_coins: number };
   signup_coins: number;
   /** Validity in days; 0 = never expire. */
   signup_days: number;
@@ -1090,9 +1158,13 @@ export interface AdminPayments {
     paid_at: string | null;
     created_at: string;
     status: string;
-    email: string;
-    user_id: number;
+    /** null: the account was deleted (its payments are kept for the books) */
+    email: string | null;
+    user_id: number | null;
     item: string | null;
+    /** money given back so far (partial or full refund) */
+    refunded_paise?: number | null;
+    refunded_at?: string | null;
   }[];
   revenue_month_paise: number;
   paying_users: number;
@@ -1951,4 +2023,61 @@ export interface Testimonial {
   rating: number;
   text: string;
   month: string;
+}
+
+/** The daily job search for the signed-in user (GET /api/daily). */
+export interface DailyStatus {
+  /** Really running: switched on, set up, and the site's daily search is on. */
+  on: boolean;
+  /** The user's own switch. */
+  chosen: boolean;
+  admin_on: boolean;
+  ready: boolean;
+  steps: { search: boolean; verified: boolean; email: boolean };
+  /** Hour (India time) the list arrives by. */
+  hour: number;
+  custom_hour: boolean;
+  default_hour: number;
+  hours: number[];
+  email_digest: boolean;
+  next_at: string | null;
+  /** Switched on after today's slot: today's search starts in a minute or two. */
+  soon: boolean;
+  last: {
+    date: string;
+    status: "queued" | "running" | "done" | "skipped" | "failed";
+    reason: string | null;
+    new_jobs: number;
+    emailed: boolean;
+    started_at: string | null;
+    finished_at: string | null;
+  } | null;
+}
+
+export interface DailyJob {
+  id: number;
+  title: string;
+  company: string;
+  location: string | null;
+  status: JobStatus;
+  score: number | null;
+  skills: string[];
+  skill_count: number;
+}
+
+/** The bell (backend notify.py): newest notices for one side (user or admin) and the unread count. */
+export interface AppNotification {
+  id: number;
+  kind: string;
+  title: string;
+  body: string;
+  link: string;
+  created_at: string;
+  read_at: string | null;
+}
+export interface NotificationList {
+  items: AppNotification[];
+  unread: number;
+  off: string[];
+  kinds: Record<string, string>;
 }

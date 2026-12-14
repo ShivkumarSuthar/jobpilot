@@ -5,6 +5,10 @@ this module compares them with what live job posts for the user's role ask for (
 job pool). The score needs no AI and is free. Every suggestion is built only from facts in the user's resume:
 skills the resume shows, the stated experience, the target role. `rewrite()` adds an AI headline and summary, and
 anything in it that the resume doesn't support (a skill or a number) is dropped before it reaches the user.
+
+The checks follow PROFILE-RULES.md (repo root): a recruiter must first FIND the profile (role and skills in the
+indexed fields), then CLICK it (the headline), SHORTLIST it (a summary to scan) and TRUST it (numbers, skills shown
+in real work, no buzzwords). Each check carries its gate so the UI can group or order by it.
 """
 from __future__ import annotations
 
@@ -13,6 +17,7 @@ import re
 from . import market
 from . import skills as S
 from .interview import MAX_RESUME_CHARS, _clip
+from .profile_check import _BUZZ
 from .resume_check import NUMBER
 from .social import _as_written, _role
 
@@ -81,6 +86,13 @@ def variants(skill: str, profile_text: str) -> list[str]:
 
 
 # ------------------------------------------------------------------ the audit
+# PROFILE-RULES.md gate of each check: found -> clicked -> shortlisted -> trusted.
+GATE = {"headline_role": "found", "title_variants": "found", "skills_match": "found", "skills_count": "found",
+        "location": "found", "headline_front": "clicked", "headline_skills": "clicked", "headline_years": "clicked",
+        "headline_proof": "clicked", "notice": "clicked", "summary": "shortlisted", "impact": "trusted",
+        "skills_backed": "trusted", "buzzwords": "trusted"}
+GATE_ORDER = ("found", "clicked", "shortlisted", "trusted")
+
 def _check(cid: str, group: str, label: str, got: float, out_of: int, fix: str = "") -> dict:
     return {"id": cid, "group": group, "label": label, "points": round(got, 1), "max": out_of,
             "ok": got >= out_of - 0.01, "fix": "" if got >= out_of - 0.01 else fix}
@@ -138,6 +150,17 @@ def audit(conn, cfg: dict, resume: str, profile: dict) -> dict:
     if years is not None and years >= 1:
         checks.append(_check("headline_years", "headline", "Experience in the headline",
                              6 if YEARS_RX.search(headline) else 0, 6, f'Add "{_years_label(years)}".'))
+    # One proof in the headline ("Cut load time 40%"): asked only when the resume has a number to use.
+    if headline and NUMBER.search(resume):
+        rest = YEARS_RX.sub("", headline)
+        checks.append(_check("headline_proof", "headline", "One result in the headline", 3 if NUMBER.search(rest) else 0, 3,
+                             "End the headline with one real result from your resume, e.g. a % or number of users."))
+    # Recruiters search different names for the same job: the other roles in the user's search, on the profile.
+    if len(keywords) >= 2:
+        named = [k for k in keywords if re.search(rf"(?<![a-z0-9]){re.escape(k.lower())}(?![a-z0-9])", whole.lower())]
+        checks.append(_check("title_variants", "headline", "Other names for your role", 4 if len(named) >= 2 else 0, 4,
+                             "Mention one more name recruiters use for your role in the summary, e.g. "
+                             f'"{next((k for k in keywords if k not in named), keywords[1])}".'))
 
     # Skills (35): the asked-for skills the user really has, as recruiters search for them.
     on_profile = S.extract(whole if portal == "linkedin" or not skills_list else ", ".join(skills_list) + "\n" + headline)
@@ -154,6 +177,17 @@ def audit(conn, cfg: dict, resume: str, profile: dict) -> dict:
                              5 if len(skills_list) >= MIN_SKILLS[portal] else 5 * len(skills_list) / MIN_SKILLS[portal], 5,
                              f"List at least {MIN_SKILLS[portal]} skills you really use (from your resume)."))
 
+    # Skills shown in real work, not only listed (trusted): checked when the experience text was read.
+    if experience or summary:
+        listed_top = [k for k in ks[:6] if k["skill"] in on_profile]
+        used = S.extract(f"{experience}\n{summary}")
+        if listed_top:
+            backed = [k for k in listed_top if k["skill"] in used]
+            checks.append(_check("skills_backed", "skills", "Top skills shown in your work",
+                                 5 * len(backed) / len(listed_top), 5,
+                                 "Say where you used " + ", ".join(k["as_written"] for k in listed_top if k not in backed)[:120]
+                                 + " in your summary or experience."))
+
     # Completeness (30).
     checks.append(_check("summary", "details", "Summary / About filled in",
                          12 if len(summary) >= MIN_SUMMARY[portal] else 12 * len(summary) / MIN_SUMMARY[portal], 12,
@@ -161,6 +195,10 @@ def audit(conn, cfg: dict, resume: str, profile: dict) -> dict:
     checks.append(_check("impact", "details", "Measurable results (numbers)",
                          8 if NUMBER.search(f"{summary}\n{experience}") else 0, 8,
                          "Add 1-2 results with numbers from your resume (%, users, time saved)."))
+    buzz = sorted({m.lower() for m in _BUZZ.findall(f"{headline}\n{summary}")})
+    if headline or summary:
+        checks.append(_check("buzzwords", "details", "No empty buzzwords", 0 if buzz else 2, 2,
+                             f"Replace {', '.join(repr(b) for b in buzz[:3])} with something you did."))
     if portal != "linkedin" and notice is not None:
         checks.append(_check("notice", "details", "Notice period set", 6 if notice.strip() else 0, 6,
                              "Set your notice period: recruiters filter by it."))
@@ -168,6 +206,9 @@ def audit(conn, cfg: dict, resume: str, profile: dict) -> dict:
         checks.append(_check("location", "details", "Location set", 4 if location.strip() else 0, 4,
                              "Set your current city: recruiters filter by location."))
 
+    for c in checks:
+        c["gate"] = GATE.get(c["id"], "trusted")
+    checks.sort(key=lambda c: GATE_ORDER.index(c["gate"]))  # stable: keeps the order within a gate
     got_all = sum(c["points"] for c in checks)
     max_all = sum(c["max"] for c in checks)
     score = round(100 * got_all / max_all) if max_all else 0
@@ -177,7 +218,7 @@ def audit(conn, cfg: dict, resume: str, profile: dict) -> dict:
     return {
         "portal": portal,
         "score": score,
-        "label": "Strong" if score >= 80 else "Good" if score >= 60 else "Needs work",
+        "label": "Strong" if score >= 85 else "Good" if score >= 70 else "Needs work" if score >= 50 else "Weak",
         "checks": checks,
         "market": {"posts": sample, "based_on_market": bool(demand)},
         "missing_skills": [{"skill": k["as_written"], "pct": k["pct"]} for k in missing],
@@ -246,12 +287,14 @@ def rewrite(llm, model: str, conn, cfg: dict, resume: str, profile: dict) -> dic
     skills = ", ".join(result["suggested"]["skills"]) or "the skills in the resume"
     system = ("You rewrite job-portal profiles for job seekers in India so recruiters find them in keyword searches. "
               "Use ONLY facts from the candidate's resume. Never invent employers, tools, numbers, titles or results. "
-              "Plain, confident first person; no buzzwords ('passionate', 'rockstar', 'synergy'); no emojis.")
+              "Plain, confident first person; no buzzwords ('passionate', 'hardworking', 'team player', 'rockstar'); "
+              "no 'responsible for'; name where each key skill was used; no emojis.")
     user = (f"Portal: {PORTAL_NAMES[portal]}\nTarget role: {_role(cfg, resume)}\n"
             f"Experience: {_years_label(years) or 'not stated'}\n"
             f"Skills to feature, most asked-for first (all are in the resume): {skills}\n\n"
             f"Write:\n- headline: at most {HEADLINE_LIMIT[portal]} characters. Role first, then 3-4 of the skills "
-            f"above, then experience, separated by ' | '.\n"
+            f"above, then experience, then one real result with a number from the resume (only if it has one), "
+            f"separated by ' | '.\n"
             f"- summary: {'120-220 words' if portal == 'linkedin' else '60-120 words'}, at most "
             f"{SUMMARY_LIMIT[portal]} characters. What I do, the stack, 2 real results with numbers from the resume "
             f"(only if the resume has them), and the roles I'm open to. Short paragraphs.\n\n"

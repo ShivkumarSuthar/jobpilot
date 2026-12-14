@@ -101,3 +101,19 @@ def test_api(tmp_path, monkeypatch):
     r = c.post("/api/profile/rewrite", json=body)
     assert r.status_code == 200, r.text
     assert "Kafka" not in r.json()["headline"] and r.json()["summary"] == "I build React apps."
+
+
+def test_rules_checks_buzzwords_backing_and_gate_order():
+    c = cfg(experience_years=4)
+    c["search"]["keywords"] = ["React developer", "Frontend engineer"]
+    out = pa.audit(None, c, RESUME, {
+        "portal": "linkedin", "headline": "React Developer | Next.js | 4 Yrs",
+        "summary": "Passionate team player.", "skills": ["React", "Next.js", "TypeScript"],
+        "experience_text": "Built a React checkout"})
+    by = {x["id"]: x for x in out["checks"]}
+    assert not by["buzzwords"]["ok"] and "passionate" in by["buzzwords"]["fix"]
+    assert not by["title_variants"]["ok"] and "Frontend engineer" in by["title_variants"]["fix"]
+    assert not by["headline_proof"]["ok"]           # the resume has numbers the headline could use
+    assert 0 < by["skills_backed"]["points"] < 5     # React used in work, Next.js/TypeScript only listed
+    gates = [x["gate"] for x in out["checks"]]
+    assert gates == sorted(gates, key=pa.GATE_ORDER.index)

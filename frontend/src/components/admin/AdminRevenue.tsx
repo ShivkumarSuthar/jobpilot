@@ -7,6 +7,7 @@ import { MonthPicker } from "@/components/DatePicker";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { ADMIN_REFRESH_EVENT } from "@/lib/adminTabs";
 import { downloadCsv } from "@/lib/csv";
 import type { AdminPayments, AdminRevenue } from "@/lib/types";
 import { Select } from "@/components/Select";
@@ -181,7 +182,11 @@ export function RevenueCard() {
   useEffect(() => {
     load();
     window.addEventListener(EXPENSES_EVENT, load); // an expense was added or removed: profit changed
-    return () => window.removeEventListener(EXPENSES_EVENT, load);
+    window.addEventListener(ADMIN_REFRESH_EVENT, load); // the header's Refresh
+    return () => {
+      window.removeEventListener(EXPENSES_EVENT, load);
+      window.removeEventListener(ADMIN_REFRESH_EVENT, load);
+    };
   }, [load]);
 
   if (error && !r) return <ErrorBox message={error} />;
@@ -281,11 +286,13 @@ export function RevenueCard() {
 
         <section className={`${CARD} col-span-2 xl:col-span-5`}>
           <div className="flex items-baseline justify-between gap-2">
-            <h2 className={H2}>What sold this month</h2>
+            <h2 className={H2}>{month === thisMonth ? "What sold this month" : `What sold in ${monthLabel}`}</h2>
             <span className="text-[13px] text-[var(--grey)]">{payments} packs</span>
           </div>
           {r.by_item.length === 0 ? (
-            <p className="mt-3 text-[13px] text-[var(--grey)]">No sales yet this month.</p>
+            <p className="mt-3 text-[13px] text-[var(--grey)]">
+              {month === thisMonth ? "No sales yet this month." : `No sales in ${monthLabel}.`}
+            </p>
           ) : (
             <>
               <div className="mt-1.5 grid grid-cols-[minmax(0,1fr)_64px_92px] gap-3 py-2 text-[13px] text-[var(--grey)]">
@@ -388,6 +395,7 @@ const STATUSES = [
   { id: "", label: "All" },
   { id: "paid", label: "Paid" },
   { id: "created", label: "Not completed" },
+  { id: "partially_refunded", label: "Partly refunded" },
   { id: "refunded", label: "Refunded" },
 ];
 
@@ -413,17 +421,23 @@ export function PaymentsCard() {
   const [pack, setPack] = useState("");
   const [days, setDays] = useState<number>(0);
   const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
   const load = useCallback(() => {
     api.admin
       .payments(status, { q: query, pack, days })
-      .then(setData)
-      .catch(() => {});
+      .then((d) => {
+        setData(d);
+        setError(null);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Couldn't load payments"));
   }, [status, query, pack, days]);
 
   useEffect(() => {
     load();
+    window.addEventListener(ADMIN_REFRESH_EVENT, load);
+    return () => window.removeEventListener(ADMIN_REFRESH_EVENT, load);
   }, [load]);
 
   useEffect(() => {
@@ -433,14 +447,17 @@ export function PaymentsCard() {
 
   const summary = useMemo(() => {
     const rows = data?.payments ?? [];
-    const totalRs = rows.reduce((acc, p) => acc + p.amount_paise / 100, 0);
+    // money actually kept: completed payments minus what was given back (orders never paid count nothing)
+    const totalRs = rows
+      .filter((p) => p.status === "paid" || p.status === "partially_refunded" || p.status === "refunded")
+      .reduce((acc, p) => acc + (p.amount_paise - (p.refunded_paise ?? 0)) / 100, 0);
     return { count: rows.length, totalRs };
   }, [data]);
 
-  async function refunded(orderId: string, email: string) {
+  async function refunded(orderId: string, email: string | null) {
     const ok = await swalConfirm({
       title: "Record full refund?",
-      text: `Record a full refund for ${email}'s order ${orderId}? Their unused sparks from it are removed. (Make the refund in the Razorpay dashboard; this only updates ApplyAlter.)`,
+      text: `Record a full refund for ${email ?? "a deleted account"}'s order ${orderId}? Their unused sparks from it are removed. (Make the refund in the Razorpay dashboard; this only updates ApplyAlter.)`,
       confirmText: "Record refund",
     });
     if (!ok) return;
@@ -471,7 +488,7 @@ export function PaymentsCard() {
                     "applyalter-payments.csv",
                     ["Email", "Pack", "Sparks", "Amount (INR)", "Status", "Order ID", "Payment ID", "Date"],
                     data.payments.map((p) => [
-                      p.email,
+                      p.email ?? "(deleted account)",
                       p.item ?? "",
                       p.coins ?? "",
                       p.amount_paise / 100,
@@ -563,13 +580,16 @@ export function PaymentsCard() {
           </div>
           {data && (
             <span className="text-xs text-muted tabular-nums">
-              Showing {summary.count} · {inr(summary.totalRs)}
+              Showing {summary.count} · {inr(summary.totalRs)} kept
+
             </span>
           )}
         </div>
       </div>
 
-      {!data ? (
+      {error && !data ? (
+        <ErrorBox message={error} />
+      ) : !data ? (
         <Skeleton className="h-24 !rounded-xl" />
       ) : data.payments.length === 0 ? (
         <p className="text-sm text-muted">No matching payments found.</p>
@@ -578,12 +598,15 @@ export function PaymentsCard() {
           {data.payments.map((p) => (
             <li key={p.order_id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
               <span>
-                <Url className="font-medium" text={p.email} />{" "}
+                {p.email ? <Url className="font-medium" text={p.email} /> : <i className="text-muted">Deleted account</i>}{" "}
                 <span className="text-xs text-muted">· {p.coins ? `${p.coins} sparks` : p.item ?? "sparks"}</span>
               </span>
               <span className="flex flex-wrap items-center gap-2 text-xs text-muted tabular-nums">
                 <b className="text-foreground">₹{(p.amount_paise / 100).toLocaleString("en-IN")}</b>
                 <Chip tone={p.status === "paid" ? "good" : p.status === "refunded" ? "bad" : "neutral"}>{p.status.replace("_", " ")}</Chip>
+                {!!p.refunded_paise && p.status === "partially_refunded" && (
+                  <span>₹{(p.refunded_paise / 100).toLocaleString("en-IN")} back</span>
+                )}
                 {new Date(p.paid_at ?? p.created_at).toLocaleString()} · {p.payment_id ?? p.order_id}
                 {(p.status === "paid" || p.status === "partially_refunded") && (
                   <Button size="sm" variant="ghost" loading={busy === p.order_id} onClick={() => refunded(p.order_id, p.email)}>

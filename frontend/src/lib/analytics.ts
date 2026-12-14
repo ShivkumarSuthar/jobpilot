@@ -52,6 +52,7 @@ export type AnalyticsEventName =
   | "activation_resume_score"
   | "activation_resume_check"
   | "email_verified"
+  | "phone_verified"
   | "resume_uploaded"
   | "job_scored"
   | "resume_tailored"
@@ -171,6 +172,117 @@ export async function sendAiTouch(send: (t: AiTouch) => Promise<unknown>, now = 
     await send(touch);
     localStorage.removeItem(AI_TOUCH_KEY);  // saved, or the account is too old to count: done either way
     localStorage.removeItem(AI_TRY_KEY);
+  } catch {
+    /* not logged in yet, or offline: try again later */
+  }
+}
+
+/* ------------------------------------------------------------------ how a visitor found us (first visit)
+   Kept for 30 days in this browser and sent once after sign-up (backend /api/auth/first-touch), so Admin can show
+   which sources bring sign-ups. utm tags win; else the referring site; else "direct". Only when analytics is
+   allowed, like the AI referral above. */
+const FIRST_TOUCH_KEY = "applyalter:first_touch";
+const FIRST_TOUCH_TRY_KEY = "applyalter:first_touch_try";
+
+export type FirstTouch = { source: string; medium: string; campaign: string; referrer: string; landing: string; at: number };
+
+// referring host (or its end) -> [source, medium]
+const REFERRER_SOURCES: [string, string, string][] = [
+  ["google.", "google", "organic"],
+  ["bing.com", "bing", "organic"],
+  ["duckduckgo.com", "duckduckgo", "organic"],
+  ["search.yahoo.com", "yahoo", "organic"],
+  ["yandex.", "yandex", "organic"],
+  ["linkedin.com", "linkedin", "social"],
+  ["lnkd.in", "linkedin", "social"],
+  ["facebook.com", "facebook", "social"],
+  ["fb.com", "facebook", "social"],
+  ["instagram.com", "instagram", "social"],
+  ["t.co", "x", "social"],
+  ["twitter.com", "x", "social"],
+  ["x.com", "x", "social"],
+  ["whatsapp.com", "whatsapp", "social"],
+  ["wa.me", "whatsapp", "social"],
+  ["t.me", "telegram", "social"],
+  ["telegram.org", "telegram", "social"],
+  ["youtube.com", "youtube", "social"],
+  ["reddit.com", "reddit", "social"],
+  ["quora.com", "quora", "social"],
+  ["github.com", "github", "referral"],
+];
+
+function hostMatches(host: string, pattern: string): boolean {
+  if (pattern.endsWith(".")) return host.startsWith(pattern) || host.includes(`.${pattern}`); // google.co.in, www.google.com
+  return host === pattern || host.endsWith(`.${pattern}`);
+}
+
+/** Where this visit came from: utm tags, else the referring site, else direct. */
+export function detectFirstTouch(): Omit<FirstTouch, "at"> {
+  const landing = window.location.pathname;
+  const q = new URLSearchParams(window.location.search);
+  const clean = (v: string | null) => (v || "").trim().toLowerCase().slice(0, 100);
+  let referrer = "";
+  try {
+    const host = document.referrer ? new URL(document.referrer).hostname.toLowerCase() : "";
+    if (host && host !== window.location.hostname) referrer = host;
+  } catch {
+    /* malformed referrer */
+  }
+  const utm = clean(q.get("utm_source"));
+  if (utm) {
+    const ai = AI_UTM_SOURCES[utm];
+    return { source: ai || utm, medium: ai ? "ai" : clean(q.get("utm_medium")), campaign: clean(q.get("utm_campaign")), referrer, landing };
+  }
+  if (q.get("gclid")) return { source: "google", medium: "cpc", campaign: "", referrer, landing };
+  if (q.get("fbclid") && !referrer) return { source: "facebook", medium: "social", campaign: "", referrer, landing };
+  if (referrer) {
+    const ai = AI_REFERRER_HOSTS.find(([domain]) => referrer === domain || referrer.endsWith(`.${domain}`));
+    if (ai) return { source: ai[1], medium: "ai", campaign: "", referrer, landing };
+    const known = REFERRER_SOURCES.find(([pattern]) => hostMatches(referrer, pattern));
+    if (known) return { source: known[1], medium: known[2], campaign: "", referrer, landing };
+    return { source: referrer.replace(/^www\./, ""), medium: "referral", campaign: "", referrer, landing };
+  }
+  return { source: "direct", medium: "", campaign: "", referrer: "", landing };
+}
+
+function loadFirstTouch(): FirstTouch | null {
+  try {
+    const raw = localStorage.getItem(FIRST_TOUCH_KEY);
+    if (!raw) return null;
+    const t = JSON.parse(raw) as FirstTouch;
+    if (!t?.source || Date.now() - t.at > AI_TOUCH_DAYS * 86_400_000) {
+      localStorage.removeItem(FIRST_TOUCH_KEY);
+      return null;
+    }
+    return t;
+  } catch {
+    return null;
+  }
+}
+
+/** Keep the first visit's source in this browser (30 days). Runs only when analytics is allowed. */
+export function trackFirstTouchOnce(): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (loadFirstTouch()) return;
+    localStorage.setItem(FIRST_TOUCH_KEY, JSON.stringify({ ...detectFirstTouch(), at: Date.now() } satisfies FirstTouch));
+  } catch {
+    /* storage blocked */
+  }
+}
+
+/** Send the first visit's source for a new account, once (the server ignores accounts older than two days). */
+export async function sendFirstTouch(send: (t: FirstTouch) => Promise<unknown>, now = false): Promise<void> {
+  if (typeof window === "undefined") return;
+  const touch = loadFirstTouch();
+  if (!touch) return;
+  try {
+    const last = Number(localStorage.getItem(FIRST_TOUCH_TRY_KEY) || 0);
+    if (!now && Date.now() - last < 10 * 60_000) return;
+    localStorage.setItem(FIRST_TOUCH_TRY_KEY, String(Date.now()));
+    await send(touch);
+    localStorage.removeItem(FIRST_TOUCH_KEY);
+    localStorage.removeItem(FIRST_TOUCH_TRY_KEY);
   } catch {
     /* not logged in yet, or offline: try again later */
   }

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 import threading
 
-from . import cms_seo, account, catalog, coins, curated, db, errors, mailer, platform_settings, scheduler
+from . import cms_seo, account, catalog, coins, curated, db, errors, geo, mailer, platform_settings, scheduler
 from . import claude_bill
 from .llm import USD_TO_INR
 from .deps import get_conn, require_admin
@@ -54,20 +54,20 @@ def overview(_: int = Depends(require_admin), conn=Depends(get_conn)):
                   SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS new_users_today,
                   SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS new_users_week,
                   SUM(CASE WHEN COALESCE(last_seen_at, created_at) >= ? THEN 1 ELSE 0 END) AS active_week,
+                  SUM(CASE WHEN COALESCE(last_seen_at, created_at) >= ? THEN 1 ELSE 0 END) AS active_today,
                   SUM(CASE WHEN {_PAID} THEN 1 ELSE 0 END) AS paying_users
-           FROM users u""",
-        (today, week_ago, week_ago),
+           FROM users u WHERE u.role != 'admin'""",  # the admins themselves aren't users of the business
+        (today, week_ago, week_ago, today),
     ).fetchone()
     doc_placeholders = ",".join("?" * len(DOC_KINDS))
     us_row = conn.execute(
-        f"""SELECT COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS active_today,
-                   SUM(CASE WHEN kind = 'run' AND created_at >= ? THEN 1 ELSE 0 END) AS searches_today,
+        f"""SELECT SUM(CASE WHEN kind = 'run' AND created_at >= ? THEN 1 ELSE 0 END) AS searches_today,
                    SUM(CASE WHEN kind = 'score' AND created_at >= ? THEN 1 ELSE 0 END) AS ai_scores_today,
                    SUM(CASE WHEN kind IN ({doc_placeholders}) AND created_at >= ? THEN 1 ELSE 0 END) AS ai_docs_today,
                    COALESCE(SUM(CASE WHEN billing = 'platform' AND created_at >= ? THEN cost_usd ELSE 0 END), 0) AS cost_today,
                    COALESCE(SUM(CASE WHEN billing = 'platform' THEN cost_usd ELSE 0 END), 0) AS cost_month
             FROM usage WHERE created_at >= ?""",
-        (today, today, today, *DOC_KINDS, today, today, min(today, month)),
+        (today, today, *DOC_KINDS, today, today, min(today, month)),
     ).fetchone()
     pooled_jobs = conn.execute("SELECT COUNT(*) FROM job_pool").fetchone()[0]
     ai_signups = ai_signup_stats(conn)
@@ -76,7 +76,8 @@ def overview(_: int = Depends(require_admin), conn=Depends(get_conn)):
     return {
         "users": int(u_row["users"] or 0),
         "disabled_users": int(u_row["disabled_users"] or 0),
-        "active_today": int(us_row["active_today"] or 0),
+        # opened the app today (last_seen_at, noted hourly), not "used AI today"
+        "active_today": int(u_row["active_today"] or 0),
         "new_users_today": int(u_row["new_users_today"] or 0),
         "new_users_week": int(u_row["new_users_week"] or 0),
         "active_week": int(u_row["active_week"] or 0),
@@ -106,7 +107,7 @@ def ai_signup_stats(conn, days: int = AI_SIGNUP_DAYS) -> dict:
     """Sign-ups that came from an AI answer (ChatGPT, Perplexity...) in the last `days`: per assistant and per
     landing page, which shows the pages AI assistants recommend."""
     since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
-    total = conn.execute("SELECT COUNT(*) FROM users WHERE created_at >= ?", (since,)).fetchone()[0]
+    total = conn.execute("SELECT COUNT(*) FROM users WHERE created_at >= ? AND role != 'admin'", (since,)).fetchone()[0]
     by_source = conn.execute(
         """SELECT ai_source AS source, COUNT(*) AS n FROM users WHERE created_at >= ? AND ai_source IS NOT NULL
            GROUP BY ai_source ORDER BY n DESC, ai_source""", (since,)).fetchall()
@@ -117,6 +118,42 @@ def ai_signup_stats(conn, days: int = AI_SIGNUP_DAYS) -> dict:
     return {"days": days, "total": ai, "all_signups": int(total or 0),
             "by_source": [{"source": r["source"], "n": int(r["n"])} for r in by_source],
             "by_landing": [{"path": r["path"] or "(unknown)", "n": int(r["n"])} for r in by_landing]}
+
+
+def _counts(conn, expr: str, since: str, where: str = "", limit: int = 10) -> list[dict]:
+    rows = conn.execute(f"""SELECT {expr} AS k, COUNT(*) AS n FROM users
+                            WHERE created_at >= ? AND role != 'admin' {where}
+                            GROUP BY {expr} ORDER BY n DESC, k LIMIT {int(limit)}""", (since,)).fetchall()
+    return [{"key": r["k"] or "(unknown)", "n": int(r["n"])} for r in rows]
+
+
+@router.get("/signup-insights")
+def signup_insights(days: int = 30, _: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Where the last `days` of sign-ups are (state, city, country, from agent/geo.py) and how they found us
+    (source, medium, campaign, landing page, from the first visit). Admins are left out."""
+    from . import geo
+
+    days = max(1, min(int(days), 365))
+    since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    total = conn.execute("SELECT COUNT(*) FROM users WHERE created_at >= ? AND role != 'admin'", (since,)).fetchone()[0]
+    located = "AND signup_country IS NOT NULL"
+    return {
+        "days": days,
+        "total": int(total or 0),
+        "located": conn.execute(f"SELECT COUNT(*) FROM users WHERE created_at >= ? AND role != 'admin' {located}",
+                                (since,)).fetchone()[0],
+        "geo_ready": geo.available(),
+        "attribution": geo.ATTRIBUTION,
+        "by_state": _counts(conn, "signup_region", since, "AND signup_country = 'IN'"),
+        "by_city": _counts(conn, "signup_city", since, located),
+        "by_country": _counts(conn, "signup_country", since, located),
+        # an AI answer (ai_source) counts as its own source when no first visit was recorded
+        "by_source": _counts(conn, "COALESCE(signup_source, ai_source)", since),
+        "by_medium": _counts(conn, "signup_medium", since, "AND signup_medium IS NOT NULL"),
+        "by_campaign": _counts(conn, "signup_campaign", since, "AND signup_campaign IS NOT NULL"),
+        "by_landing": _counts(conn, "COALESCE(signup_landing, ai_landing)", since,
+                              "AND COALESCE(signup_landing, ai_landing) IS NOT NULL", limit=8),
+    }
 
 
 DOC_KINDS = ("kit", "resume", "cover_letter", "email", "linkedin_note", "resume_review", "resume_bullet",
@@ -180,19 +217,28 @@ def setup_warnings(conn, mail: dict | None = None) -> list[str]:
 # ------------------------------------------------------------------ users
 _BALANCE = """(SELECT COALESCE(SUM(l.remaining), 0) FROM coin_lots l WHERE l.user_id = u.id AND l.remaining > 0
                AND l.expires_at > :now)"""
-_PAID = "EXISTS (SELECT 1 FROM coin_lots l WHERE l.user_id = u.id AND l.source = 'purchase')"
+# Paying = a payment that wasn't fully refunded. (It used to be "has a bought lot": refunded buyers kept counting,
+# and Users, Announce and Revenue disagreed.)
+PAID_STATUSES = "('paid', 'partially_refunded')"
+_PAID = f"EXISTS (SELECT 1 FROM payments p WHERE p.user_id = u.id AND p.status IN {PAID_STATUSES})"
 
 
 @router.get("/users")
 def list_users(q: str = "", plan: str = "", status: str = "", sort: str = "", limit: int = 50, offset: int = 0,
-               _: int = Depends(require_admin), conn=Depends(get_conn)):
+               user_id: int | None = None, _: int = Depends(require_admin), conn=Depends(get_conn)):
     """Users, newest first (or sorted by paid / cost / coins / active). q: name or email;
     status: paid / free / admin / unverified / disabled / no_coins."""
     today, month, now = db.today(), db.month_start(), _now()
     limit, offset = max(1, min(200, limit)), max(0, offset)
     where, args = ["1 = 1"], {"now": now, "today": today, "month": month}
+    if user_id is not None:  # one user's row (the detail drawer)
+        where.append("u.id = :uid")
+        args["uid"] = user_id
     if q.strip():
-        where.append("(u.email ILIKE :q OR u.name ILIKE :q)")
+        # also by place or source: "Pune", "Bihar", "linkedin"
+        where.append("(u.email ILIKE :q OR u.name ILIKE :q OR u.signup_city ILIKE :q OR u.signup_region ILIKE :q "
+                     "OR u.last_city ILIKE :q OR u.last_region ILIKE :q OR u.signup_source ILIKE :q "
+                     "OR u.ai_source ILIKE :q OR u.signup_campaign ILIKE :q)")
         args["q"] = f"%{q.strip()}%"
     status = status or {"free": "free"}.get(plan, "paid" if plan else "")
     if status == "paid":
@@ -205,6 +251,8 @@ def list_users(q: str = "", plan: str = "", status: str = "", sort: str = "", li
         where.append("u.role = 'admin'")
     elif status == "unverified":
         where.append("u.email_verified = 0")
+    elif status == "no_phone":
+        where.append("u.phone_verified = 0")
     elif status == "disabled":
         where.append("u.disabled = 1")
     # "<key>" sorts high to low, "<key>_asc" low to high. Only whitelisted columns reach SQL.
@@ -224,7 +272,11 @@ def list_users(q: str = "", plan: str = "", status: str = "", sort: str = "", li
     total = conn.execute(f"SELECT COUNT(*) FROM users u WHERE {w}", args).fetchone()[0]
     rows = conn.execute(
         f"""SELECT u.id, u.email, u.name, u.role, u.disabled, u.created_at, u.email_verified, u.last_seen_at,
+              u.phone, u.phone_verified, u.signup_city, u.signup_region, u.signup_country,
+              u.last_city, u.last_region, u.last_country, COALESCE(u.signup_source, u.ai_source) AS source,
+              u.signup_medium, u.signup_campaign,
               (SELECT COUNT(*) FROM jobs j WHERE j.user_id = u.id) AS jobs,
+              (SELECT COUNT(*) FROM jobs j WHERE j.user_id = u.id AND j.applied_at IS NOT NULL) AS applied,
               (SELECT COUNT(*) FROM usage g WHERE g.user_id = u.id AND g.kind = 'score' AND g.created_at >= :today)
                 AS scores_today,
               (SELECT COUNT(*) FROM usage g WHERE g.user_id = u.id AND g.created_at >= :today AND g.kind IN
@@ -233,7 +285,10 @@ def list_users(q: str = "", plan: str = "", status: str = "", sort: str = "", li
                  WHERE g.user_id = u.id AND g.billing = 'platform' AND g.created_at >= :month) AS platform_cost_month,
               (SELECT COALESCE(SUM(amount_paise), 0) FROM payments y
                  WHERE y.user_id = u.id AND y.status IN ('paid', 'partially_refunded')) AS paid_total_paise,
-              (SELECT MAX(created_at) FROM usage g WHERE g.user_id = u.id) AS last_active,
+              -- last time they used the app (deps.current_user notes it hourly); before that was kept, the last
+              -- AI action (an account that only browses showed "—" or an old date)
+              COALESCE(u.last_seen_at, (SELECT MAX(created_at) FROM usage g WHERE g.user_id = u.id), u.created_at)
+                AS last_active,
               (SELECT COALESCE(-SUM(c.delta), 0) FROM coin_ledger c WHERE c.user_id = u.id AND c.delta < 0
                  AND c.refunded = 0 AND c.kind NOT IN ('revoked', 'admin_deduct') AND c.created_at >= :month) AS coins_spent_month,
               {_BALANCE} AS coins, CASE WHEN {_PAID} THEN 1 ELSE 0 END AS paid
@@ -244,6 +299,9 @@ def list_users(q: str = "", plan: str = "", status: str = "", sort: str = "", li
         d = dict(r)
         d["disabled"] = bool(d["disabled"])
         d["email_verified"] = bool(d["email_verified"])
+        d["phone_verified"] = bool(d["phone_verified"])
+        d["signup_location"] = geo.label(d.pop("signup_city"), d.pop("signup_region"), d.pop("signup_country"))
+        d["last_location"] = geo.label(d.pop("last_city"), d.pop("last_region"), d.pop("last_country"))
         d["paid"] = bool(d["paid"])
         d["platform_cost_month"] = round(d["platform_cost_month"], 4)
         out.append(d)
@@ -251,12 +309,7 @@ def list_users(q: str = "", plan: str = "", status: str = "", sort: str = "", li
 
 
 def _user_row(conn, user_id: int) -> dict:
-    rows = [u for u in list_users(limit=200, conn=conn)["users"] if u["id"] == user_id]
-    if rows:
-        return rows[0]
-    # older accounts beyond the first page
-    r = conn.execute("SELECT email FROM users WHERE id = ?", (user_id,)).fetchone()
-    return next(u for u in list_users(q=r["email"], limit=200, conn=conn)["users"] if u["id"] == user_id)
+    return list_users(user_id=user_id, limit=1, conn=conn)["users"][0]
 
 
 @router.get("/users/{user_id}")
@@ -268,8 +321,8 @@ def user_detail(user_id: int, _: int = Depends(require_admin), conn=Depends(get_
         raise HTTPException(404, "User not found")
     since = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
     usage_rows = conn.execute(
-        "SELECT kind, COUNT(*) AS n, COALESCE(SUM(cost_usd), 0) AS cost_usd FROM usage "
-        "WHERE user_id = ? AND created_at >= ? GROUP BY kind ORDER BY n DESC", (user_id, since)).fetchall()
+        "SELECT kind, COUNT(*) AS n, COALESCE(SUM(cost_usd), 0) AS cost_usd FROM usage "  # searches ('run') use no AI
+        "WHERE user_id = ? AND created_at >= ? AND kind != 'run' GROUP BY kind ORDER BY n DESC", (user_id, since)).fetchall()
     return {
         "user": _user_row(conn, user_id),
         "coins": coins.summary(conn, user_id),
@@ -327,6 +380,94 @@ def verify_user(user_id: int, admin_id: int = Depends(require_admin), conn=Depen
     return _user_row(conn, user_id)
 
 
+@router.post("/users/{user_id}/clear-phone")
+def clear_phone(user_id: int, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Remove the verified mobile number (the user lost it, or it belongs to someone else): they verify a new one.
+    Their sessions end, so the next visit asks for the number."""
+    u = db.user_by_id(conn, user_id)
+    if not u:
+        raise HTTPException(404, "User not found")
+    db.update_user(conn, user_id, phone=None, phone_verified=0, phone_legacy=0,
+                   session_epoch=(u["session_epoch"] or 0) + 1)
+    audit(conn, admin_id, "clear_phone", user_id)
+    return _user_row(conn, user_id)
+
+
+# ------------------------------------------------------------------ mobile number rollout
+class PhoneRollout(BaseModel):
+    email: bool = True
+
+
+def _phone_pending(conn) -> list[tuple[int, str, str]]:
+    """Joined before phone checks, no number yet, active, email confirmed: who the rollout email goes to."""
+    return [(r["id"], r["email"], r["name"]) for r in conn.execute(
+        "SELECT id, email, name FROM users WHERE disabled = 0 AND role != 'admin' AND phone_legacy = 1 "
+        "AND phone_verified = 0 AND email_verified = 1 ORDER BY id")]
+
+
+@router.get("/phone-rollout")
+def phone_rollout_status(_: int = Depends(require_admin), conn=Depends(get_conn)):
+    from . import sms_otp
+
+    one = lambda q: conn.execute(q).fetchone()[0]  # noqa: E731
+    return {
+        "sms_configured": sms_otp.configured(conn),
+        "dev_mode": sms_otp.dev_mode(),
+        "active": account.phone_mode(conn),
+        "rollout": account.phone_rollout(conn),
+        "grace_days": int(platform_settings.settings(conn)["phone_grace_days"]),
+        "verified_users": one("SELECT COUNT(*) FROM users WHERE phone_verified = 1"),
+        "pending_existing": len(_phone_pending(conn)),
+        "email_configured": mailer.general_configured(),
+    }
+
+
+@router.post("/phone-rollout")
+def start_phone_rollout(body: PhoneRollout, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Existing users must verify their mobile number within the grace period (Settings: phone_grace_days); until
+    then they can skip. Optionally emails them (in the background). Starting again moves the deadline."""
+    import threading
+
+    if not account.phone_mode(conn):
+        raise HTTPException(400, "Set up SMS codes first (MSG91 key and template id), with the mobile number check on.")
+    days = int(platform_settings.settings(conn)["phone_grace_days"])
+    deadline = datetime.now() + timedelta(days=days)
+    db.set_setting(conn, account.PHONE_ROLLOUT_KEY, {"deadline": deadline.isoformat(timespec="seconds"),
+                                                     "started_at": _now()})
+    to = _phone_pending(conn) if body.email else []
+    if to:
+        day = deadline.strftime("%d %b %Y")
+        url = f"{mailer.app_url()}/dashboard"
+
+        def send_all():
+            for _uid, email, name in to:
+                try:
+                    text = (f"Hi {name},\n\nTo keep ApplyAlter accounts safe and free of fake sign-ups, we now verify "
+                            f"each account's mobile number with a one-time SMS code. It takes under a minute.\n\n"
+                            f"Please verify your number by {day}. After that date ApplyAlter will ask for it before "
+                            f"opening.\n\n{url}\n\nYour number is used only to secure your account. We never "
+                            f"share it with anyone.\n")
+                    template = {"headline": "Verify your mobile number",
+                                "blocks": [{"type": "p", "text": f"Hi {name},"},
+                                           {"type": "p", "text": "To keep ApplyAlter accounts safe and free of fake "
+                                            "sign-ups, we now verify each account's mobile number with a one-time SMS "
+                                            "code. It takes under a minute."},
+                                           {"type": "p", "text": f"Please verify your number by {day}. After that "
+                                            "date ApplyAlter will ask for it before opening."},
+                                           {"type": "button", "label": "Verify my number", "url": url, "fallback": True},
+                                           {"type": "muted", "text": "Your number is used only to secure your account. "
+                                            "We never share it with anyone."}]}
+                    mailer.send_general_email(email, "Verify your mobile number on ApplyAlter", text,
+                                              kind="announcement", button=("Verify my number", url), template=template)
+                except Exception as e:  # noqa: BLE001
+                    errors.record("admin", "phone rollout email", e)
+
+        threading.Thread(target=send_all, daemon=True, name="phone-rollout").start()
+    audit(conn, admin_id, "phone_rollout", None, f"deadline {deadline:%Y-%m-%d}, emails {len(to)}")
+    return {"ok": True, "deadline": deadline.isoformat(timespec="seconds"), "emails": len(to),
+            "email_configured": mailer.general_configured()}
+
+
 @router.post("/users/{user_id}/resend-verification")
 def resend_verification(user_id: int, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
     u = db.user_by_id(conn, user_id)
@@ -369,8 +510,7 @@ def delete_user(user_id: int, body: DeleteUser, admin_id: int = Depends(require_
     if u["role"] == "admin" and db.count_admins(conn) <= 1:
         raise HTTPException(400, "This is the only admin.")
     audit(conn, admin_id, "delete_user", user_id, u["email"])
-    conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
-    conn.commit()
+    db.delete_user(conn, user_id)
     return {"ok": True}
 
 
@@ -411,6 +551,9 @@ def put_settings(patch: dict, admin_id: int = Depends(require_admin), conn=Depen
 
 
 class PlatformKeys(BaseModel):
+    # An unknown key is refused (422) instead of silently dropped: a key added to platform_settings.KEY_ENV but
+    # not here used to show "saved" in Admin while nothing was stored. tests/test_admin checks the two match.
+    model_config = {"extra": "forbid"}
     anthropic_key: str | None = Field(default=None, max_length=300)
     gemini_key: str | None = Field(default=None, max_length=300)
     anthropic_admin_key: str | None = Field(default=None, max_length=300)
@@ -437,6 +580,8 @@ class PlatformKeys(BaseModel):
     linkedin_client_secret: str | None = Field(default=None, max_length=300)
     pagespeed_api_key: str | None = Field(default=None, max_length=300)
     google_service_account_json: str | None = Field(default=None, max_length=12000)
+    careerjet_affid: str | None = Field(default=None, max_length=100)
+    msg91_auth_key: str | None = Field(default=None, max_length=200)
 
 
 @router.get("/claude-bill")
@@ -629,8 +774,15 @@ def sources_health(_: int = Depends(require_admin), conn=Depends(get_conn)):
         limit = int(s.get(key) or 0)
         quotas.append({"source": src, "period": period, "limit": limit, "used": db.source_calls(conn, src, since),
                        "setting": key})
-    return {"sources": [{k: (r[k] or 0) if k not in ("source", "last_jobs_day") else r[k] for k in r.keys()}
-                        for r in rows], "quotas": quotas, "coverage": _coverage(conn, today, week)}
+    # source_usage also holds two counters that aren't job sources: "dedupe" (its "jobs" are duplicates removed,
+    # shown under coverage) and "serper_discovery" (company discovery: API calls, never jobs). Dedupe is left out;
+    # discovery stays for its calls but with jobs_source False, so it isn't counted as a source finding no jobs.
+    out = [{**{k: (r[k] or 0) if k not in ("source", "last_jobs_day") else r[k] for k in r.keys()},
+            "jobs_source": r["source"] not in NOT_JOB_SOURCES} for r in rows if r["source"] != "dedupe"]
+    return {"sources": out, "quotas": quotas, "coverage": _coverage(conn, today, week)}
+
+
+NOT_JOB_SOURCES = {"dedupe", "serper_discovery"}
 
 
 def _coverage(conn, today: str, week: str) -> dict:
@@ -811,8 +963,8 @@ def list_payments(status: str = "", q: str = "", pack: str = "", days: int = 0,
     where = "WHERE " + " AND ".join(clauses)
     rows = conn.execute(
         f"""SELECT p.order_id, p.payment_id, p.amount_paise, p.coins, p.status, p.created_at, p.paid_at, p.item,
-                   u.email, u.id AS user_id
-            FROM payments p JOIN users u ON u.id = p.user_id {where}
+                   u.email, p.user_id, p.refunded_paise, p.refunded_at
+            FROM payments p LEFT JOIN users u ON u.id = p.user_id {where}
             ORDER BY COALESCE(p.paid_at, p.created_at) DESC LIMIT 200""", args).fetchall()
     total = conn.execute("SELECT COALESCE(SUM(amount_paise), 0) FROM payments WHERE status IN ('paid', "
                          "'partially_refunded') AND paid_at >= ?", (month,)).fetchone()[0]
@@ -937,8 +1089,7 @@ def bulk_users(body: BulkUsers, admin_id: int = Depends(require_admin), conn=Dep
             audit(conn, admin_id, "send_password_reset", uid)
         elif a == "delete":
             audit(conn, admin_id, "delete_user", uid, u["email"])
-            conn.execute("DELETE FROM users WHERE id = ?", (uid,))
-            conn.commit()
+            db.delete_user(conn, uid)
         done.append(uid)
 
     out: dict = {"done": len(done), "skipped": skipped}
@@ -971,11 +1122,15 @@ def revenue(days: int = 30, month: str = "", _: int = Depends(require_admin), co
     def one(q, *a):
         return conn.execute(q, a).fetchone()[0] or 0
 
-    paid_month = one("SELECT SUM(amount_paise) FROM payments WHERE status IN ('paid', 'partially_refunded') "
-                     "AND paid_at >= ? AND paid_at < ?", m_start, m_end) / 100
-    refunded_month = one("SELECT SUM(amount_paise) FROM payments WHERE status = 'refunded' "
-                         "AND paid_at >= ? AND paid_at < ?", m_start, m_end) / 100
-    fees = round((paid_month + refunded_month) * RAZORPAY_FEE, 2)  # Razorpay keeps its fee on refunds too
+    # Sales = every payment taken this month, refunded later or not; Refunds = money given back this month (the
+    # amount actually refunded, in the month it happened). So Sales - Refunds - fees - AI - expenses = Profit, and a
+    # refund never rewrites an earlier month. (Before, sales left refunded orders out but the refunds row was
+    # shown too, partial refunds counted in full, and refunds landed in the month of purchase.)
+    paid_month = one("SELECT SUM(amount_paise) FROM payments WHERE status IN ('paid', 'partially_refunded', "
+                     "'refunded') AND paid_at >= ? AND paid_at < ?", m_start, m_end) / 100
+    refunded_month = one("SELECT SUM(refunded_paise) FROM payments WHERE refunded_at >= ? AND refunded_at < ?",
+                         m_start, m_end) / 100
+    fees = round(paid_month * RAZORPAY_FEE, 2)  # charged on every payment taken; Razorpay keeps it on refunds
     ai_usd = one("SELECT SUM(cost_usd) FROM usage WHERE billing = 'platform' "
                  "AND created_at >= ? AND created_at < ?", m_start, m_end)
     ai_inr = round(ai_usd * USD_TO_INR, 2)
@@ -983,23 +1138,27 @@ def revenue(days: int = 30, month: str = "", _: int = Depends(require_admin), co
                     m_start, m_end) / 100
     by_item = [dict(r) for r in conn.execute(
         "SELECT COALESCE(item, 'month') AS item, COUNT(*) AS sold, SUM(amount_paise) / 100.0 AS revenue "
-        "FROM payments WHERE status IN ('paid', 'partially_refunded') AND paid_at >= ? AND paid_at < ? "
+        "FROM payments WHERE status IN ('paid', 'partially_refunded', 'refunded') AND paid_at >= ? AND paid_at < ? "
         "GROUP BY COALESCE(item, 'month') ORDER BY revenue DESC", (m_start, m_end))]
     packs = coins.config(conn)["packs"]
     for r in by_item:
         pack = packs.get(r["item"])
         r["kind"] = "coins"
-        r["name"] = f"{pack.name} ({coins.unit(pack.coins)})" if pack else str(r["item"])
+        r["name"] = (f"{pack.name} ({coins.unit(pack.coins)})" if pack
+                     else "Custom amount" if r["item"] == "custom" else str(r["item"]))
     users_total = one("SELECT COUNT(*) FROM users WHERE role != 'admin'")
     paying_ever = one("SELECT COUNT(DISTINCT user_id) FROM payments WHERE status IN ('paid', 'partially_refunded')")
     renewing = one("SELECT COUNT(*) FROM (SELECT user_id FROM payments WHERE status IN ('paid', "
                    "'partially_refunded') GROUP BY user_id HAVING COUNT(*) >= 2) AS t")
     payers_month = one("SELECT COUNT(DISTINCT user_id) FROM payments WHERE status IN ('paid', 'partially_refunded') "
                        "AND paid_at >= ? AND paid_at < ?", m_start, m_end)
+    # same statuses as payers_month, so "new" can never be more than "paying this month"
     new_payers_month = one("SELECT COUNT(*) FROM (SELECT user_id, MIN(paid_at) AS first FROM payments WHERE status "
-                           "IN ('paid', 'partially_refunded', 'refunded') GROUP BY user_id) AS t "
+                           f"IN {PAID_STATUSES} AND user_id IS NOT NULL GROUP BY user_id) AS t "
                            "WHERE first >= ? AND first < ?", m_start, m_end)
-    coins_out = one("SELECT SUM(remaining) FROM coin_lots WHERE remaining > 0 AND expires_at > ?", now)
+    # bought and not used yet: only purchased lots (free signup / daily / admin sparks aren't money owed)
+    coins_out = one("SELECT SUM(remaining) FROM coin_lots WHERE source = 'purchase' AND remaining > 0 "
+                    "AND expires_at > ?", now)
     coins_spent_month = one("SELECT -SUM(delta) FROM coin_ledger WHERE delta < 0 AND refunded = 0 AND kind NOT IN "
                             "('revoked', 'admin_deduct') AND created_at >= ? AND created_at < ?", m_start, m_end)
     start = (datetime.now() - timedelta(days=days - 1)).strftime("%Y-%m-%d")
@@ -1008,7 +1167,7 @@ def revenue(days: int = 30, month: str = "", _: int = Depends(require_admin), co
     cost = dict(conn.execute("SELECT substr(created_at, 1, 10), SUM(cost_usd) FROM usage WHERE billing = 'platform' "
                              "AND created_at >= ? GROUP BY 1", (start,)).fetchall())
     signups = dict(conn.execute("SELECT substr(created_at, 1, 10), COUNT(*) FROM users WHERE created_at >= ? "
-                                "GROUP BY 1", (start,)).fetchall())
+                                "AND role != 'admin' GROUP BY 1", (start,)).fetchall())
     series = []
     for i in range(days):
         d = (datetime.now() - timedelta(days=days - 1 - i)).strftime("%Y-%m-%d")
@@ -1017,7 +1176,7 @@ def revenue(days: int = 30, month: str = "", _: int = Depends(require_admin), co
     return {
         "month": {"sales": round(paid_month, 2), "refunds": round(refunded_month, 2), "razorpay_fees": fees,
                   "ai_cost": ai_inr, "expenses": round(other_inr, 2),
-                  "profit": round(paid_month - fees - ai_inr - other_inr, 2), "payers": payers_month,
+                  "profit": round(paid_month - refunded_month - fees - ai_inr - other_inr, 2), "payers": payers_month,
                   "new_payers": new_payers_month,
                   "arpu": round(paid_month / payers_month, 2) if payers_month else 0},
         "by_item": by_item,
@@ -1111,9 +1270,9 @@ def _coin_config(conn) -> dict:
                    "default_coins": coins.DEFAULT_PACKS[p.code].coins} for p in cfg["packs"].values()],
         "signup_coins": cfg["signup_coins"], "signup_days": cfg["signup_days"],
         "purchase_days": cfg["purchase_days"],
-        **{k: cfg[k] for k in coins.DAILY_DEFAULTS},
+        **{k: cfg[k] for k in coins.EXTRA_DEFAULTS},
         "defaults": {"signup_coins": coins.DEFAULT_SIGNUP_COINS, "signup_days": coins.DEFAULT_SIGNUP_DAYS,
-                     "purchase_days": coins.DEFAULT_PURCHASE_DAYS, **coins.DAILY_DEFAULTS},
+                     "purchase_days": coins.DEFAULT_PURCHASE_DAYS, **coins.EXTRA_DEFAULTS},
         "economics": coins.economics(conn, factor=claude_bill.factor(conn)),
     }
 

@@ -17,9 +17,12 @@ Everything here is plain Python on stored data: free and instant. Honesty rules:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
-from collections import Counter
+import threading
+import time
+from collections import Counter, OrderedDict
 from datetime import datetime, timedelta
 
 from . import resume_check, skills as S
@@ -59,7 +62,58 @@ def tag_pool(conn, batch: int = 500, limit: int | None = None) -> int:
                             exp[0] if exp else None, exp[1] if exp else None, r["job_key"]))
         conn.executemany("UPDATE job_pool SET skills = ?, exp_min = ?, exp_max = ?, tagged = 1 WHERE job_key = ?", updates)
         conn.commit()
+        _pool["checked"] = 0.0  # new posts: the next score checks the pool again instead of waiting a minute
         done += len(rows)
+
+
+# ------------------------------------------------------------------ the pool, kept in memory
+# Every score used to read every recent pool post from the database and parse its skills again (thousands of rows,
+# hundreds of ms). The pool is the same for everyone and changes only when a fetch adds or refreshes posts, so each
+# process keeps one parsed copy and re-reads it when the pool's size or newest post changes (or after POOL_TTL).
+# It holds job posts only, never anyone's resume.
+POOL_TTL = 600  # seconds: also catches edits that don't change the size or the newest date
+POOL_CHECK = 60  # seconds between "did the pool change?" queries (that count alone took ~17 ms on 20k posts)
+_pool_lock = threading.Lock()
+_pool: dict = {"key": None, "at": 0.0, "checked": 0.0, "floor": None, "rows": []}
+
+
+def _refresh_pool(conn, since: str) -> None:
+    """Re-read the pool copy if the pool changed. One small query when it didn't."""
+    floor = since[:10]  # a day's margin is loaded; `since` itself is applied in _pool_rows
+    now = time.time()
+    if _pool["floor"] == floor and now - _pool["checked"] < POOL_CHECK and now - _pool["at"] < POOL_TTL:
+        return
+    v = conn.execute("SELECT COUNT(*) AS n, MAX(fetched_at) AS last FROM job_pool WHERE tagged = 1 AND fetched_at >= ?",
+                     (floor,)).fetchone()
+    key = (v["n"], v["last"], floor)
+    if _pool["key"] != key or time.time() - _pool["at"] > POOL_TTL:
+        with _pool_lock:
+            if _pool["key"] != key or time.time() - _pool["at"] > POOL_TTL:
+                rows = conn.execute(
+                    f"""SELECT title, company, location, remote, skills, exp_min, exp_max, fetched_at FROM job_pool
+                        WHERE tagged = 1 AND fetched_at >= ? AND source NOT IN ({','.join('?' * len(SNIPPET_SOURCES))})""",
+                    (floor, *SNIPPET_SOURCES)).fetchall()
+                _pool.update(key=key, at=time.time(), floor=floor, rows=[
+                    ({k: r[k] for k in ("title", "company", "location", "remote", "exp_min", "exp_max", "fetched_at")},
+                     frozenset(json.loads(r["skills"] or "[]"))) for r in rows])
+    _pool.update(checked=now, floor=floor)
+
+
+def _pool_rows(conn, since: str) -> list[tuple[dict, frozenset]]:
+    """Tagged, readable pool posts seen since `since`, as (post, skills). Shared: callers must not change them."""
+    _refresh_pool(conn, since)
+    return [(r, js) for r, js in _pool["rows"] if (r["fetched_at"] or "") >= since]
+
+
+def pool_version() -> tuple | None:
+    """Changes whenever the in-memory pool is re-read: part of a saved score's key."""
+    return _pool["key"]
+
+
+def clear_caches() -> None:
+    """Tests: each test empties the database, so nothing read from an earlier one may be reused."""
+    _pool.update(key=None, at=0.0, checked=0.0, floor=None, rows=[])
+    _scores.clear()
 
 
 # ------------------------------------------------------------------ who is this person, market-wise
@@ -87,9 +141,16 @@ def band(years: float | None) -> str:
 
 
 # ------------------------------------------------------------------ the market for this person
+def _title_pattern(terms: list[str]) -> re.Pattern | None:
+    """One regex for all the role's words (a separate search per word per post was most of a score's time)."""
+    if not terms:
+        return None
+    return re.compile(rf"(?<![a-z0-9])(?:{'|'.join(re.escape(w) for w in terms)})(?![a-z0-9])")
+
+
 def _title_match(title: str, terms: list[str]) -> bool:
-    t = f" {(title or '').lower()} "
-    return any(re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", t) for w in terms)
+    pat = _title_pattern(terms)
+    return bool(pat and pat.search((title or "").lower()))
 
 
 PER_COMPANY = 3  # a company posting 40 similar openings must not decide what "the market" asks for
@@ -115,23 +176,25 @@ def market(conn, terms: list[str], core: set[str], years: float | None, search: 
     """Matching recent posts and what they ask for. Widens filters step by step when there are too few."""
     tag_pool(conn, limit=TAG_PER_REQUEST)  # normally nothing left: posts are read when fetched
     since = ((now or datetime.now()) - timedelta(days=POOL_DAYS)).isoformat(timespec="seconds")
-    rows = conn.execute(
-        f"""SELECT title, company, location, remote, skills, exp_min, exp_max FROM job_pool
-            WHERE tagged = 1 AND fetched_at >= ? AND source NOT IN ({','.join('?' * len(SNIPPET_SOURCES))})""",
-        (since, *SNIPPET_SOURCES)).fetchall()
+    rows = _pool_rows(conn, since)
 
     # Title words for the role: what the user typed, plus the names of the role's skills ("MERN" -> react, node...).
     terms = list(dict.fromkeys([*terms, *(re.sub(r"\.js$", "", s.lower()) for s in core)]))
+    pat = _title_pattern(terms)
     relevant = []
-    for r in rows:
-        js = set(json.loads(r["skills"] or "[]"))
+    for r, js in rows:
         overlap = len(js & core)
-        tm = _title_match(r["title"], terms)
-        if (tm and (overlap >= 1 or not core)) or overlap >= 3:
+        if overlap >= 3 or (pat and (overlap >= 1 or not core) and pat.search((r["title"] or "").lower())):
             relevant.append((r, js))
 
+    places: dict[tuple, bool] = {}  # many posts share a location: check each one once
+
     def in_place(r) -> bool:
-        return location_ok(Job("pool", "", r["title"] or "", "", r["location"] or "", "", "", remote=bool(r["remote"])), search)
+        k = (r["location"] or "", bool(r["remote"]), r["title"] or "")
+        if k not in places:
+            places[k] = location_ok(Job("pool", "", r["title"] or "", "", r["location"] or "", "", "",
+                                        remote=bool(r["remote"])), search)
+        return places[k]
 
     def at_level(r) -> bool:
         if years is None:
@@ -312,6 +375,31 @@ def score(resume: str, years: float | None, mkt: dict) -> dict:
         "level_found": [s[2] for s in found],
         "actions": actions[:10],
     }
+
+
+# A signed-in user's score, kept per process while nothing it depends on changes: the same resume, search and
+# experience against the same pool give the same answer, so opening the dashboard again doesn't redo the work.
+# Only for the user's own saved resume (never the public page's, which promises nothing is kept).
+SCORE_TTL = 1800
+_scores: OrderedDict[str, tuple[float, dict]] = OrderedDict()
+_SCORES_MAX = 500
+
+
+def evaluate_saved(conn, resume: str, cfg: dict) -> dict:
+    tag_pool(conn, limit=TAG_PER_REQUEST)
+    since = (datetime.now() - timedelta(days=POOL_DAYS)).isoformat(timespec="seconds")
+    _refresh_pool(conn, since)  # refreshes the pool copy (and its version) when the pool changed
+    k = hashlib.sha256(json.dumps([resume, cfg.get("search") or {}, (cfg.get("profile") or {}).get("experience_years"),
+                                   pool_version(), since[:10]], sort_keys=True, default=str).encode()).hexdigest()
+    hit = _scores.get(k)
+    if hit and time.time() - hit[0] < SCORE_TTL:
+        _scores.move_to_end(k)
+        return json.loads(json.dumps(hit[1]))  # a copy: the caller may add to it
+    out = evaluate(conn, resume, cfg)
+    _scores[k] = (time.time(), out)
+    while len(_scores) > _SCORES_MAX:
+        _scores.popitem(last=False)
+    return json.loads(json.dumps(out))
 
 
 def evaluate(conn, resume: str, cfg: dict, years: float | None = None, role_text: str = "") -> dict:

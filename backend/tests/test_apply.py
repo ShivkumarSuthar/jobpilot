@@ -50,7 +50,7 @@ def text_of(data: bytes) -> str:
 # ------------------------------------------------------------------ PDFs
 def test_tailored_resume_pdf_is_real_text():
     text = text_of(pdf.resume_pdf(TAILORED))
-    assert "Asha Rao" in text and "SDE 2, Acme" in text and "Built a payments dashboard" in text
+    assert "Asha Rao" in text and "SDE 2 · Acme" in text and "Built a payments dashboard" in text
     assert "₹ savings" in text  # embedded Unicode fonts: ₹ prints as written
 
 
@@ -66,7 +66,7 @@ def test_hindi_and_links_in_resume_pdf():
 
 def test_title_is_read_before_its_dates():
     text = text_of(pdf.resume_pdf(TAILORED))
-    assert text.index("SDE 2, Acme") < text.index("2022")
+    assert text.index("SDE 2 · Acme") < text.index("2022")  # "Role · Company", dates after it
 
 
 def test_long_resume_breaks_into_pages():

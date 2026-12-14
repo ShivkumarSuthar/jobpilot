@@ -101,7 +101,7 @@ def test_profile_check_teaser_then_full(client, monkeypatch):
     teaser = client.post("/api/public/tools/profile-check", data=form).json()
     assert teaser["locked"] is True and "items" not in teaser
     assert teaser["role"] == {"role": MARKET["role"], "have": 4, "missing": 1, "sample": 40}  # Excel is missing
-    assert teaser["total"] == 12 and 0 < teaser["score"] <= 100
+    assert teaser["total"] == 14 and 0 < teaser["score"] <= 100
 
     _login(client, "profile@x.com")
     full = client.post("/api/public/tools/profile-check", data=form).json()

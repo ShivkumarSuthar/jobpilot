@@ -332,3 +332,40 @@ def test_free_coins_default_and_coming_soon(env):
     assert coins.DEFAULT_SIGNUP_COINS == 100 and b["signup_coins"] == 100 and b["coins"]["balance"] == 100
     assert b["enabled"] is False and len(b["packs"]) == 3
     assert (b["signup_days"], b["purchase_days"]) == (0, 0) and b["coins"]["expiring_soon"] == 0
+
+
+# ------------------------------------------------------------------ custom number of sparks
+def test_custom_sparks_priced_by_the_server_at_pack_rates(env):
+    admin, user, sent = env
+    turn_on(admin)
+    lim = user.get("/api/billing").json()["custom"]
+    assert lim == {"enabled": True, "min_inr": 50, "min_coins": 223, "max_coins": 25_000}
+    # Below 1000: the Starter rate (450 for ₹99), from 1000 the Popular rate, from 2700 the Pro rate; rounded up.
+    assert user.get("/api/billing/quote?sparks=500").json()["price_inr"] == 110
+    assert user.get("/api/billing/quote?sparks=1500").json()["price_inr"] == 299
+    assert user.get("/api/billing/quote?sparks=5000").json()["price_inr"] == 925
+    # 950 costs more than the 1000 pack: the quote points to that pack.
+    q = user.get("/api/billing/quote?sparks=950").json()
+    assert q["price_inr"] == 209 and q["better"]["code"] == "c199"
+    assert user.get("/api/billing/quote?sparks=222").status_code == 400   # under ₹50
+    assert user.get("/api/billing/quote?sparks=25001").status_code == 400
+
+    o = user.post("/api/billing/order", json={"item": "custom", "sparks": 1500}).json()
+    assert (o["amount"], o["coins"]) == (29900, 1500) and sent[-1]["json"]["amount"] == 29900
+    user.post("/api/billing/verify", json={"razorpay_order_id": o["order_id"], "razorpay_payment_id": "pay_c",
+                                           "razorpay_signature": sig(o["order_id"], "pay_c")})
+    assert bought(user) == 1500
+    assert user.post("/api/billing/order", json={"item": "custom", "sparks": 10}).status_code == 400
+    assert user.post("/api/billing/order", json={"item": "custom"}).status_code == 400
+
+
+def test_admin_sets_custom_minimum_and_can_switch_it_off(env):
+    admin, user, _ = env
+    turn_on(admin)
+    cfg = admin.put("/api/admin/coins", json={"custom_min_inr": 100, "custom_max_coins": 5000}).json()
+    assert (cfg["custom_min_inr"], cfg["custom_max_coins"], cfg["defaults"]["custom_min_inr"]) == (100, 5000, 50)
+    assert user.get("/api/billing").json()["custom"]["min_coins"] == 451
+    assert user.get("/api/billing/quote?sparks=300").status_code == 400
+    admin.put("/api/admin/coins", json={"custom_enabled": 0})
+    assert user.get("/api/billing").json()["custom"]["enabled"] is False
+    assert user.post("/api/billing/order", json={"item": "custom", "sparks": 1000}).status_code == 400

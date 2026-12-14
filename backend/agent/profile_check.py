@@ -6,6 +6,9 @@ that says who you are, results with numbers, enough skills) plus, when a role is
 enough posts for it, which skills recent Indian job posts for that role ask for that the profile never mentions.
 
 Nothing is fetched from LinkedIn or Naukri: we only read what the visitor pastes.
+
+Scored by PROFILE-RULES.md (repo root): each check has a weight and a gate (found -> clicked -> shortlisted ->
+trusted), so being findable counts more than polish; the score is the weighted share passed.
 """
 from __future__ import annotations
 
@@ -65,6 +68,18 @@ def role_skills(conn, role_slug: str) -> dict[str, Any] | None:
             "skills": page["skills"][:TOP_ROLE_SKILLS], "window_days": seo_jobs.WINDOW_DAYS}
 
 
+# (gate, weight) per check, from PROFILE-RULES.md.
+WEIGHTS = {
+    "headline_role": ("found", 12), "role_skills": ("found", 15), "skills_count": ("found", 8),
+    "headline_front": ("clicked", 5), "headline_skills": ("clicked", 10), "headline_length": ("clicked", 4),
+    "headline_no_hunt": ("clicked", 3), "headline_proof": ("clicked", 3),
+    "about_opening": ("shortlisted", 8), "about_length": ("shortlisted", 7), "reach": ("shortlisted", 2),
+    "about_numbers": ("trusted", 10), "about_skills": ("trusted", 6), "buzzwords": ("trusted", 4),
+}
+GATES = ("found", "clicked", "shortlisted", "trusted")
+_YEARS = re.compile(r"\d{1,2}(?:\.\d)?\s*\+?\s*(?:yrs?|years?)\b", re.I)
+
+
 def report(platform: str, headline: str, about: str, skills_text: str, market: dict[str, Any] | None) -> dict[str, Any]:
     naukri = platform == "naukri"
     about_name = "Profile Summary" if naukri else "About section"
@@ -82,6 +97,12 @@ def report(platform: str, headline: str, about: str, skills_text: str, market: d
               "Headline names the job you do or want",
               "Start with a job title recruiters search for, e.g. \"Data Analyst | SQL, Power BI, Excel\", "
               "not only \"Student at XYZ\"."),
+        _item("headline_front", bool(_ROLE_WORD.search(headline[:40])),
+              "The job title comes first",
+              "Start the headline with your job title: search results show only the first few words."),
+        _item("headline_proof", bool(NUMBER.search(_YEARS.sub("", headline))),
+              "Headline ends with one result",
+              "End the headline with one real result, e.g. \"Cut report time 40%\" or \"Apps used by 50k users\"."),
         _item("headline_skills", len(hl_skills) >= 2,
               f"Headline mentions {len(hl_skills)} skill{'' if len(hl_skills) == 1 else 's'}",
               "Add 2-4 of your main skills to the headline: recruiters search by skill and the headline counts most."),
@@ -134,6 +155,11 @@ def report(platform: str, headline: str, about: str, skills_text: str, market: d
                            f"Mentions {got} of the {len(rows)} skills {market['role']['name']} posts ask for most",
                            "Add the missing skills you really have to your skills list and About section."))
 
+    for i in items:
+        i["gate"], i["weight"] = WEIGHTS.get(i["id"], ("trusted", 3))
+    items.sort(key=lambda i: GATES.index(i["gate"]))  # stable: keeps the order within a gate
     passed = sum(i["ok"] for i in items)
+    score = round(100 * sum(i["weight"] for i in items if i["ok"]) / sum(i["weight"] for i in items))
     return {"platform": "naukri" if naukri else "linkedin", "items": items, "passed": passed, "total": len(items),
-            "score": round(100 * passed / len(items)), "role": role}
+            "score": score, "role": role,
+            "label": "Strong" if score >= 85 else "Good" if score >= 70 else "Needs work" if score >= 50 else "Weak"}

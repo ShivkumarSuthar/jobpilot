@@ -5,7 +5,7 @@ import { Accordion } from "./Accordion";
 import { DailyCoinsCard } from "./DailyCoins";
 import { Check, Coins as CoinsIcon, History, ListChecks, Plus } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, COINS_EVENT, openBuyCoins } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
 import { validity } from "@/lib/coinValidity";
@@ -37,6 +37,7 @@ function loadCheckout(): Promise<void> {
 }
 
 export const POPULAR_PACK = "c199";
+export const CUSTOM = "custom";
 export const fmtDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const fmtWhen = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -45,8 +46,9 @@ const fmtWhen = (iso: string) =>
 const ORDER: CoinKind[] = ["score", "email", "linkedin_note", "social_post", "form_answer", "cover_letter", "resume_review", "resume",
   "kit", "interview_prep", "people", "warm", "email_find", "profile_rewrite", "mock_interview"];
 
-/** Load coins + payments, and buy a coin pack with Razorpay Checkout. */
-export function useCheckout() {
+/** Load coins + payments, and buy a coin pack with Razorpay Checkout. `onPaid` runs after a confirmed payment
+    (the extension's payment window shows "done" and lets the panel close it). */
+export function useCheckout(onPaid?: (coins: number) => void) {
   const [b, setB] = useState<BillingStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,12 +61,12 @@ export function useCheckout() {
     return () => window.removeEventListener(COINS_EVENT, reload);
   }, [reload]);
 
-  async function buy(item: string) {
+  async function buy(item: string, count?: number) {
     setBusy(item);
     setError(null);
     try {
       await loadCheckout();
-      const order = await api.billingOrder(item);
+      const order = await api.billingOrder(item, item === CUSTOM ? count : undefined);
       trackEvent("begin_checkout", { item_id: item, currency: order.currency, value: order.amount / 100, coins: order.coins });
       const rzp = new window.Razorpay!({
         key: order.key_id,
@@ -86,7 +88,9 @@ export function useCheckout() {
               coins: order.coins,
             });
             window.dispatchEvent(new Event(COINS_EVENT));
-            toast(`Payment received. ${sparks(order.coins)} added.`);
+            onPaid?.(order.coins);
+            const fromExt = new URLSearchParams(window.location.search).get("from") === "extension";
+            toast(`Payment received. ${sparks(order.coins)} added.${fromExt ? " You can go back to the extension." : ""}`);
           } catch (e) {
             // Money may have left the account here: never just a line on the page.
             swalError(
@@ -215,6 +219,109 @@ export function PackGrid({
       {b.packs.map((p) => (
         <PackTile key={p.code} p={p} rates={b.coins.rates} enabled={b.enabled} busy={busy === p.code} onBuy={() => buy(p.code)} />
       ))}
+    </div>
+  );
+}
+
+/** Rupees for n sparks, the way the server prices them (coins.custom_quote): the rate of the biggest pack n
+    reaches (below the smallest, its rate), rounded up. Only a preview: the order uses the server's figure. */
+export function customPrice(packs: CoinPack[], n: number) {
+  const sorted = [...packs].sort((a, b) => a.coins - b.coins);
+  let tier = sorted[0];
+  for (const p of sorted) if (p.coins <= n) tier = p;
+  return tier ? Math.ceil((n * tier.price_inr) / tier.coins) : 0;
+}
+
+/** "Not enough sparks" messages say "... costs N sparks and you have M": the sparks still missing, if readable. */
+export function shortfallFrom(message: string | undefined): number | null {
+  const m = message?.match(/costs ([\d,]+) sparks? and you have ([\d,]+)/i);
+  if (!m) return null;
+  const gap = Number(m[1].replace(/,/g, "")) - Number(m[2].replace(/,/g, ""));
+  return gap > 0 ? gap : null;
+}
+
+/** Any number of sparks (within the admin's limits), priced at the packs' rates. When a pack gives as many or
+    more for no more money, it says so and offers that pack instead. */
+export function CustomBuy({
+  b,
+  busy,
+  buy,
+  initial,
+}: {
+  b: BillingStatus;
+  busy: string | null;
+  buy: (item: string, count?: number) => void;
+  initial?: number | null;
+}) {
+  const lim = b.custom;
+  const start = lim ? Math.min(lim.max_coins, Math.max(lim.min_coins, initial ?? 500)) : 0;
+  const [text, setText] = useState(String(start));
+  if (!lim?.enabled) return null;
+  const n = Number(text.replace(/[^\d]/g, ""));
+  const price = n > 0 ? customPrice(b.packs, n) : 0;
+  const problem = !n
+    ? "Enter how many sparks you want."
+    : n > lim.max_coins
+      ? `Up to ${lim.max_coins.toLocaleString("en-IN")} sparks at a time.`
+      : price < lim.min_inr
+        ? `The smallest custom buy is ₹${lim.min_inr} (${lim.min_coins.toLocaleString("en-IN")} sparks).`
+        : null;
+  const better = problem
+    ? null
+    : [...b.packs]
+        .filter((p) => p.coins >= n && p.price_inr <= price)
+        .sort((x, y) => x.price_inr - y.price_inr || y.coins - x.coins)[0];
+  const step = (d: number) => setText(String(Math.min(lim.max_coins, Math.max(lim.min_coins, (n || 0) + d))));
+  return (
+    <div className="mt-4 rounded-[22px] border border-border bg-surface p-5">
+      <h3 className="text-base font-semibold">Choose your own amount</h3>
+      <p className="mt-0.5 text-xs text-muted">
+        Buy exactly the sparks you need, at the same rate as the packs. From {sparks(lim.min_coins)} (₹{lim.min_inr}) up to{" "}
+        {lim.max_coins.toLocaleString("en-IN")}.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="flex items-center rounded-xl border border-border">
+          <button type="button" aria-label="100 fewer sparks" onClick={() => step(-100)} className="focus-ring px-3 py-2 text-lg leading-none">
+            −
+          </button>
+          <input
+            inputMode="numeric"
+            aria-label="Number of sparks"
+            value={text}
+            onChange={(e) => setText(e.target.value.replace(/[^\d]/g, "").slice(0, 7))}
+            className="w-24 border-x border-border bg-transparent px-2 py-2 text-center text-base font-semibold tabular-nums outline-none"
+          />
+          <button type="button" aria-label="100 more sparks" onClick={() => step(100)} className="focus-ring px-3 py-2 text-lg leading-none">
+            +
+          </button>
+        </div>
+        <span className="text-sm text-muted">sparks</span>
+        <span className="ml-auto text-2xl font-semibold tabular-nums">{problem ? "—" : `₹${price.toLocaleString("en-IN")}`}</span>
+      </div>
+      {problem ? (
+        <p className="mt-2 text-xs text-warning">{problem}</p>
+      ) : better ? (
+        <p className="mt-2 text-xs">
+          <b>
+            {better.name} gives {sparks(better.coins)} for ₹{better.price_inr}
+          </b>
+          , {better.price_inr < price ? "less money" : "the same money"} for {better.coins > n ? "more sparks" : "the same sparks"}.{" "}
+          <button type="button" className="font-semibold underline" disabled={!b.enabled || !!busy} onClick={() => buy(better.code)}>
+            Take {better.name} instead
+          </button>
+        </p>
+      ) : (
+        <p className="mt-2 text-xs text-muted">About {applicationsFor(n, b.coins.rates)} full applications</p>
+      )}
+      <Button
+        variant="secondary"
+        className="mt-3 w-full"
+        loading={busy === CUSTOM}
+        disabled={!b.enabled || !!problem || (!!busy && busy !== CUSTOM)}
+        onClick={() => buy(CUSTOM, n)}
+      >
+        {b.enabled ? (problem ? "Buy sparks" : `Buy ${sparks(n)} for ₹${price.toLocaleString("en-IN")}`) : "Coming soon"}
+      </Button>
     </div>
   );
 }
@@ -393,7 +500,23 @@ export function CoinHistory({ rows }: { rows: CoinMove[] }) {
 
 /** The whole coins section: balance, packs, prices, history. Used on the Account page. */
 export function CoinsSection() {
-  const { b } = useCheckout();
+  const { b, buy } = useCheckout();
+  const started = useRef(false);
+  // /account?buy=<pack>#coins (the extension's "Buy" button): open that pack's checkout right away;
+  // /account?buy=custom&sparks=<n> does the same for a custom number of sparks
+  useEffect(() => {
+    if (!b || started.current) return;
+    const q = new URLSearchParams(window.location.search);
+    const code = q.get("buy");
+    if (!code) return;
+    started.current = true;
+    q.delete("buy");
+    const count = Number(q.get("sparks") || 0);
+    q.delete("sparks");
+    window.history.replaceState(null, "", `${window.location.pathname}${q.size ? `?${q}` : ""}${window.location.hash}`);
+    if (b.enabled && code === CUSTOM && b.custom?.enabled && count > 0) void buy(CUSTOM, count);
+    else if (b.enabled && b.packs.some((p) => p.code === code)) void buy(code);
+  }, [b, buy]);
   if (!b) return <Skeleton className="h-96 !rounded-2xl" />;
   return (
     <div className="space-y-6">

@@ -80,6 +80,7 @@ def record(source: str, place: str, exc: BaseException | None = None, *, kind: s
                      message = excluded.message, detail = excluded.detail, last_user = excluded.last_user""",
                 (fp, source, place, kind, message, detail, now, now, user_id))
             conn.commit()
+            _maybe_notify(conn, fp)
             _maybe_email(conn, fp)
         finally:
             conn.close()
@@ -108,6 +109,19 @@ def _context(req: dict | None, user_id: int | None) -> str:
         if req.get("agent"):
             lines.append(f"Browser: {req['agent'][:200]}")
     return "\n".join(lines) + "\n\n"
+
+
+def _maybe_notify(conn, fp: str) -> None:
+    """Admin bell: a new error, and again (unread) at the times it is also mailed. User reports have their own."""
+    row = conn.execute("SELECT source, place, kind, message, count FROM app_errors WHERE fingerprint = ?",
+                       (fp,)).fetchone()
+    if not row or row["source"] == "report" or not (row["count"] == 1 or row["count"] in REPEAT_ALERTS):
+        return
+    from . import notify
+    title = (f"New error in {row['place']}" if row["count"] == 1
+             else f"Error happened {row['count']} times: {row['place']}")
+    notify.push_admins(conn, "admin_error", f"err:{fp}", title, f"{row['kind']}: {row['message']}"[:200],
+                       "/admin/ops/errors")
 
 
 def _maybe_email(conn, fp: str) -> None:
@@ -183,10 +197,14 @@ def recent(conn, limit: int = 100) -> list[dict]:
 def resolve(conn, fp: str) -> bool:
     cur = conn.execute("DELETE FROM app_errors WHERE fingerprint = ?", (fp,))
     conn.commit()
+    from . import notify
+    notify.drop_everywhere(conn, f"err:{fp}")
     return cur.rowcount > 0
 
 
 def resolve_all(conn) -> int:
     cur = conn.execute("DELETE FROM app_errors")
     conn.commit()
+    from . import notify
+    notify.drop_everywhere(conn, "err:", prefix=True)
     return cur.rowcount or 0

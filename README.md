@@ -379,6 +379,8 @@ account; the shared caches and platform settings belong to no user.
 | `coin_lots`, `coin_ledger`, `payments` | Coins by expiry, every spend and refund, Razorpay orders |
 | `apply_profiles`, `saved_answers`, `applications` | Apply profile, saved answers, forms filled by the extension |
 | `run_state` | Each user's last search run, so it survives a restart |
+| `daily_runs` | Each user's daily search today: booked/ran/skipped (and why), new jobs, emailed; marks the in-app daily list |
+| `phone_otps` | SMS codes for the mobile number check (only an HMAC of each code) |
 | `resume_scores`, `alert_inbox`, `job_reports`, `auth_tokens` | Market scores, imported job-alert emails, scam reports, login / reset / verify tokens |
 | `usage`, `app_errors`, `admin_audit`, `app_settings` | AI cost per call, errors for the admin, admin actions, platform settings |
 | `job_pool`, `fetch_cache`, `people_cache`, `source_usage`, `curated_jobs` | Shared: fetched jobs and searches reused by everyone, recruiter search results, API quota use, jobs the admin posted |
@@ -397,6 +399,8 @@ backend/
     deps.py              login / admin checks shared by the routes
     account.py           signup/login, roles, per-user settings
     oauth.py             login with Google, GitHub, LinkedIn
+    sms_otp.py           mobile number check: 6-digit SMS code via MSG91 (the sign-up gate once set up)
+    geo.py               country / state / city from the IP, offline (DB-IP Lite); the IP is never stored
     security.py          password hashing, JWT sessions, key encryption
     coins.py             coin rates, packs, lots, spending, refunds (the one place for these rules)
     billing.py           Razorpay orders, payment verification, webhook

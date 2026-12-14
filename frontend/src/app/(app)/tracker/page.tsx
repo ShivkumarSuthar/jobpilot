@@ -19,7 +19,8 @@ import { FollowUps } from "@/components/FollowUps";
 import { interviewTabHref } from "@/components/InterviewPrep";
 import { useUser } from "@/components/Nav";
 import { ResultsCard } from "@/components/ResultsCard";
-import { useToast } from "@/components/Toast";
+import { swalConfirm, useToast } from "@/components/Toast";
+import { useRouter } from "next/navigation";
 import { Button, CompanyAvatar, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
@@ -74,6 +75,7 @@ export default function TrackerPage() {
   }, []);
   const toast = useToast();
   const interviewPrepEnabled = Boolean(useUser()?.interview_prep_enabled);
+  const router = useRouter();
 
   useEffect(() => {
     api.jobs().then(setJobs).catch((e) => (setError(e.message), setJobs([])));
@@ -96,6 +98,17 @@ export default function TrackerPage() {
       await api.setStatus(id, status);
       toast(`Moved to ${status}`);
       setRefresh((n) => n + 1);
+      // An interview is the moment prep matters: offer it right away instead of leaving it inside the job page.
+      if (status === "interview" && interviewPrepEnabled) {
+        const go = await swalConfirm({
+          title: `Prepare for ${job.company}?`,
+          text: "Likely questions with answers from your resume, and a mock interview.",
+          confirmText: "Start interview prep",
+          cancelText: "Later",
+          icon: "question",
+        });
+        if (go) router.push(interviewTabHref(id));
+      }
     } catch (e) {
       setJobs(prev);
       toast(e instanceof Error ? e.message : "Failed", "error");
@@ -459,7 +472,7 @@ export default function TrackerPage() {
                                 href={interviewTabHref(job.id)}
                                 className="font-bold text-[var(--on-deep-accent)] hover:underline"
                               >
-                                {interviewPrepEnabled ? "Prep" : "Open"}
+                                {interviewPrepEnabled ? "Prepare" : "Open"}
                               </Link>
                             )}
                           </div>

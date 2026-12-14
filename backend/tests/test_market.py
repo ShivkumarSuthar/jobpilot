@@ -141,6 +141,39 @@ def test_pool_retagged_when_description_changes(conn):
     assert row is not None
 
 
+def test_saved_score_reused_until_something_changes(conn, monkeypatch):
+    """The signed-in score is kept while resume, search and pool stay the same, and redone when any changes."""
+    c = cfg()
+    c["profile"]["experience_years"] = 4
+    runs = []
+    real = market.evaluate
+    monkeypatch.setattr(market, "evaluate", lambda *a, **k: runs.append(1) or real(*a, **k))
+    first = market.evaluate_saved(conn, GOOD, c)
+    first["role"] = "changed by the caller"
+    again = market.evaluate_saved(conn, GOOD, c)
+    assert len(runs) == 1 and again["role"] == "react"  # reused, and the caller's edit didn't leak into it
+    market.evaluate_saved(conn, GOOD + "\nKubernetes", c)                      # new resume
+    c2 = cfg(cities=("Chennai",))
+    c2["profile"]["experience_years"] = 4
+    market.evaluate_saved(conn, GOOD, c2)                                     # new search
+    assert len(runs) == 3
+    now = datetime.now().isoformat(timespec="seconds")                        # new posts in the pool
+    conn.execute("""INSERT INTO job_pool (job_key, source, title, company, location, description, remote, fetched_at,
+                    first_seen) VALUES ('d:1','greenhouse','React Developer','NewCo','Pune','React and GraphQL, 4 years',0,?,?)""",
+                 (now, now))
+    conn.commit()
+    market.evaluate_saved(conn, GOOD, c)
+    assert len(runs) == 4
+
+
+def test_pool_copy_matches_database(conn):
+    """The in-memory pool gives the same market as reading the rows directly would."""
+    a = market.evaluate(conn, GOOD, cfg(), years=4)
+    market.clear_caches()
+    b = market.evaluate(conn, GOOD, cfg(), years=4)
+    assert a == b and a["market"]["n"] == 41
+
+
 # ---------------------------------------------------------------- API
 @pytest.fixture()
 def client(conn, tmp_path, monkeypatch):

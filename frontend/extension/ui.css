@@ -1367,6 +1367,11 @@ body.rail-open .tabbar {
   flex: none;
   text-decoration: none;
   color: var(--fg);
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
 }
 
 .me-coins strong {
@@ -4010,3 +4015,110 @@ html, body { overflow-x: hidden; }
 .rr-dock { gap: 8px; }
 .rr-dock > .sec-btn { flex: 1; height: 44px; min-height: 44px; justify-content: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--border); font-weight: 600; white-space: nowrap; }
 .rr-dock > .sec-btn:hover { background: var(--surface-2); }
+
+/* ---------------------------------------------------------------- slim strip (signed in)
+   Wide enough panel: the side menu is a slim strip down the left edge, always visible, so every tool is one click
+   away and its badges stay in sight. body.rail-slim is set by panel.js (signed in, panel wide enough, not hidden).
+   Hidden by the user (Hide, remembered) or a narrow panel: the ☰ button opens the old menu over the page. */
+:root {
+  --rail-slim: 64px;
+}
+
+body.rail-slim {
+  padding-left: var(--rail-slim);
+}
+
+body.rail-slim .top {
+  left: var(--rail-slim);
+}
+
+body.rail-slim .toast {
+  left: calc(var(--rail-slim) + 12px);
+}
+
+body.rail-slim .menu-btn,
+body.rail-slim .rail-dim {
+  display: none;
+}
+
+body.rail-slim .tabbar {
+  inset: 0 auto 0 0;
+  z-index: 29; /* under pop-ups and sheets */
+  width: var(--rail-slim);
+  padding: 8px 5px;
+  gap: 2px;
+  border-left: 0;
+  border-right: 1px solid var(--border);
+  box-shadow: none;
+  transform: none;
+  visibility: visible;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+body.rail-slim .tabbar-item {
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 52px;
+  padding: 6px 2px;
+  font-size: 10px;
+  line-height: 1.15;
+  text-align: center;
+}
+
+body.rail-slim .tabbar-item .ic {
+  width: 19px;
+  height: 19px;
+}
+
+body.rail-slim .tabbar-label {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  font-size: 9.5px;
+}
+
+/* the website link: its ↗ and "Open ApplyAlter" don't fit a slim strip */
+body.rail-slim .tabbar-link .ic:last-child {
+  display: none;
+}
+
+body.rail-slim .tabbar-badge {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  margin: 0;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+body.rail-slim .tabbar-dot {
+  position: absolute;
+  top: 7px;
+  right: 14px;
+  margin: 0;
+}
+
+/* Hide sits just above Me; in the menu over the page (strip hidden) it reads "Keep open" */
+.rail-pin {
+  margin-top: auto;
+}
+
+.rail-pin + .tabbar-item[data-view="me"],
+.tabbar-link:not(.hidden) + .rail-pin {
+  margin-top: 0;
+}
+
+body.rail-slim .rail-pin {
+  min-height: 40px;
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+.rail-pin[hidden] {
+  display: none;
+}

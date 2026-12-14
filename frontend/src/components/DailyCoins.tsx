@@ -36,7 +36,8 @@ function useClaim() {
   return { claim, busy };
 }
 
-/* Top bar: a small "+5" button, only while today's coins (Monday to Friday) are waiting. */
+/* Top bar: a small "+5" button, only while today's coins (Monday to Friday) are waiting. It glows gently so a
+   gift put off with "Later" (DailyGift) isn't forgotten. */
 export function DailyCoinsPill({ daily }: { daily: DailyCoins | null | undefined }) {
   const { claim, busy } = useClaim();
   if (!daily?.available) return null;
@@ -46,7 +47,7 @@ export function DailyCoinsPill({ daily }: { daily: DailyCoins | null | undefined
       onClick={() => void claim()}
       disabled={busy}
       title={`Collect today's ${sparks(daily.coins)}, free`}
-      className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--mint)] px-3 text-[13px] font-bold text-[var(--deep)] transition hover:brightness-95 disabled:opacity-60"
+      className="gift-pulse focus-ring inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--mint)] px-3 text-[13px] font-bold text-[var(--deep)] transition hover:brightness-95 disabled:opacity-60"
     >
       <Gift className="h-4 w-4" aria-hidden /> +{daily.coins}
       <span className="sr-only">sparks, collect today&apos;s daily sparks</span>

@@ -925,7 +925,7 @@ export function buildPortalPrecision(portal: Portal, input: PrecisionInput): Pre
         ? more.map((c) => ({ label: `in ${c}`, url: `https://in.indeed.com/jobs?q=${enc(q)}&l=${enc(c)}&fromage=${days}&sort=date${nearbyOf(c).length && input.nearby ? "&radius=50" : ""}` }))
         : undefined,
       query: q,
-      paramsSummary: [`${terms.length} variants`, placeLabel, days === 14 ? "Last 14 days" : ageLabel],
+      paramsSummary: [`${terms.length} variants`, placeLabel, days === 14 ? "Last 14 days" : ageLabel, "Newest first"],
     };
   }
 
@@ -940,7 +940,7 @@ export function buildPortalPrecision(portal: Portal, input: PrecisionInput): Pre
     return {
       url: link(terms[0]),
       query: terms.slice(0, 5).join(", "),
-      paramsSummary: [placeLabel, ageLabel, input.workMode === "remote" ? "WFH filter" : "Titles to paste in Naukri"],
+      paramsSummary: [placeLabel, ageLabel, input.workMode === "remote" ? "WFH filter" : "Titles to paste in Naukri", "Sort by Date on Naukri"],
       variantLinks: [
         ...terms.slice(0, 4).map((t) => ({ label: t, url: link(t) })),
         ...orPlaces(4).map((c) => ({ label: `${terms[0]} in ${c}`, url: `https://www.naukri.com/${naukriPath(terms[0], c)}?jobAge=${input.freshnessDays}${expParam}${wfhParam}` })),
@@ -953,7 +953,7 @@ export function buildPortalPrecision(portal: Portal, input: PrecisionInput): Pre
     return {
       url: `https://www.google.com/search?q=${enc(q)}&udm=8`,
       query: q,
-      paramsSummary: [`${Math.min(4, terms.length)} variants`, placeLabel],
+      paramsSummary: [`${Math.min(4, terms.length)} variants`, placeLabel, "Set “Date posted” in Google Jobs"],
     };
   }
 
@@ -1016,7 +1016,7 @@ export function buildPortalPrecision(portal: Portal, input: PrecisionInput): Pre
     return {
       url: portal.search(terms[0], city),
       query: terms[0],
-      paramsSummary: [placeLabel],
+      paramsSummary: [placeLabel, "Sort by date on the site"],
       variantLinks: [
         ...terms.slice(0, 3).map((t) => ({ label: t, url: portal.search!(t, city) })),
         ...more.slice(0, 3).map((c) => ({ label: `${terms[0]} in ${c}`, url: portal.search!(terms[0], c) })),
