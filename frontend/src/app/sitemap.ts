@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { fetchJobMarketSitemap, fetchPublicBootstrap } from "@/lib/seo";
+import { COMPARE_PAGES } from "@/lib/compare";
 import { SITE_URL } from "@/lib/site";
 
 // Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
@@ -10,7 +11,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   if (boot) {
     // Job-market pages come from their own endpoint (kept out of the bootstrap the middleware reads).
     const seen = new Set(boot.sitemap.map((e) => e.url));
-    return [...boot.sitemap, ...market.filter((e) => !seen.has(e.url))].map((entry) => ({
+    const base = boot.global.resolved_base_url || SITE_URL;
+    // Comparison pages live in code (lib/compare.ts), not in the CMS page list.
+    const compare = ["/compare", ...COMPARE_PAGES.map((c) => `/compare/${c.slug}`)].map((path) => ({
+      url: `${base}${path}`,
+      lastModified: undefined as string | undefined,
+      changeFrequency: "monthly" as const,
+      priority: 0.7,
+    }));
+    const extra = [...market, ...compare].filter((e) => !seen.has(e.url));
+    return [...boot.sitemap, ...extra].map((entry) => ({
       url: entry.url,
       lastModified: entry.lastModified ? new Date(entry.lastModified) : new Date(),
       changeFrequency: entry.changeFrequency,
@@ -39,7 +49,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: "/resume-keyword-checker", priority: 0.9, freq: "monthly" },
     { path: "/fake-job-checker", priority: 0.9, freq: "monthly" },
     { path: "/ats-resume-checker", priority: 0.9, freq: "monthly" },
+    { path: "/resume-bullet-checker", priority: 0.9, freq: "monthly" },
+    { path: "/resume-length-checker", priority: 0.9, freq: "monthly" },
+    { path: "/naukri-profile-checker", priority: 0.9, freq: "monthly" },
+    { path: "/fresher-resume-checker", priority: 0.9, freq: "monthly" },
     { path: "/linkedin-profile-checker", priority: 0.9, freq: "monthly" },
+    { path: "/compare", priority: 0.7, freq: "monthly" },
+    ...COMPARE_PAGES.map((c) => ({ path: `/compare/${c.slug}`, priority: 0.7, freq: "monthly" as const })),
     { path: "/about", priority: 0.7, freq: "monthly" },
     { path: "/careers", priority: 0.7, freq: "weekly" },
     { path: "/contact", priority: 0.4, freq: "yearly" },

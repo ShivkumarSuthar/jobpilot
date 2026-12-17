@@ -32,8 +32,16 @@ const COPY: Record<ProfilePlatform, { about: string; aboutHint: string; skillsHi
 /* LinkedIn / Naukri profile checker: the visitor pastes headline, About / summary and skills (nothing is fetched
    from LinkedIn or Naukri). Without an account: the score and how many top skills for the role they show; logged
    in: every check with its fix and the role's skills one by one (agent/profile_check.py). */
-export function ProfileChecker() {
-  const [platform, setPlatform] = useState<ProfilePlatform>("linkedin");
+export function ProfileChecker({
+  initialPlatform = "linkedin",
+  path = PATH,
+}: {
+  /** /naukri-profile-checker opens with Naukri picked. */
+  initialPlatform?: ProfilePlatform;
+  /** The page to come back to after sign-up. */
+  path?: string;
+} = {}) {
+  const [platform, setPlatform] = useState<ProfilePlatform>(initialPlatform);
   const [headline, setHeadline] = useState("");
   const [about, setAbout] = useState("");
   const [skills, setSkills] = useState("");
@@ -177,7 +185,7 @@ export function ProfileChecker() {
             failed > 0 || (result.role?.missing ?? 0) > 0 ? (
               <ToolUnlock
                 nextStep={result.next_step}
-                path={PATH}
+                path={path}
                 title={failed > 0 ? `See the ${failed} thing${failed === 1 ? "" : "s"} to fix` : "See the skills you're missing"}
                 points={[
                   "Each failed check and exactly how to fix it",

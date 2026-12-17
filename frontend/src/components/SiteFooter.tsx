@@ -22,8 +22,12 @@ const COLUMNS: { title: string; links: [string, string][] }[] = [
       ["/resume-score", "Resume score"],
       ["/ats-resume-checker", "ATS checker"],
       ["/resume-keyword-checker", "Keyword checker"],
+      ["/resume-bullet-checker", "Bullet point checker"],
+      ["/resume-length-checker", "Length checker"],
       ["/fake-job-checker", "Fake job checker"],
       ["/linkedin-profile-checker", "LinkedIn checker"],
+      ["/naukri-profile-checker", "Naukri checker"],
+      ["/fresher-resume-checker", "Fresher resume checker"],
     ],
   },
   {

@@ -82,3 +82,23 @@ def test_draft_without_gemini_key_says_what_to_do(admin, monkeypatch):
     r = admin.post("/api/admin/blog/ai/draft", json={"title": "Data analyst resume for freshers"})
     assert r.status_code == 503 and "Gemini" in r.json()["detail"]
     assert admin.post("/api/admin/blog/ai/draft", json={"title": "x"}).status_code == 400
+
+
+def test_hand_written_posts_are_seeded_as_drafts_with_working_links(admin):
+    import re
+
+    from agent import blog_drafts
+
+    posts = {p["slug"]: p for p in admin.get("/api/admin/blog/posts").json()["posts"]}
+    for d in blog_drafts.POSTS:
+        assert posts[d["slug"]]["status"] == "draft"  # code never publishes a post
+        assert "[VERIFY" not in d["content_html"]
+    public = {p["slug"] for p in admin.get("/api/public/blog/posts").json()["posts"]}
+    assert not public & {d["slug"] for d in blog_drafts.POSTS}
+    # Every internal link points at a page the site has.
+    from pathlib import Path
+
+    app_dir = Path(__file__).resolve().parents[2] / "frontend" / "src" / "app"
+    for d in blog_drafts.POSTS:
+        for href in re.findall(r'href="(/[^"#?]*)"', d["content_html"]):
+            assert (app_dir / href.strip("/")).is_dir(), href

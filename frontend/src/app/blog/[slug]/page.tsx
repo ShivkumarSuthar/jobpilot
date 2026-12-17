@@ -94,6 +94,7 @@ export default async function BlogArticlePage({
             reading_time_min: post.reading_time_min,
             cover_image: post.cover_image,
             cover_image_alt: post.cover_image_alt,
+            fallback_image: post.effective_seo?.og_image,
             content_html: post.content_html,
             tags: post.tags,
             faqs: post.faqs,

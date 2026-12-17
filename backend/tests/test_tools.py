@@ -122,3 +122,60 @@ def test_profile_check_teaser_then_full(client, monkeypatch):
     assert client.post("/api/public/tools/profile-check", data={**form, "about": "short"}).status_code == 400
     roles = client.get("/api/public/tools/profile-roles").json()["roles"]
     assert {"slug": "data-analyst", "name": "Data Analyst"} in roles
+
+
+BULLETS = """- Reduced payment API p95 latency from 420ms to 180ms by adding Redis caching
+- Responsible for testing the mobile app
+- Increased revenue by 300% across 50 projects with 100% success
+Experience"""
+
+
+def test_bullet_scores_follow_the_rules():
+    from agent import bullet_check
+
+    r = bullet_check.report(BULLETS)
+    assert r["count"] == 3  # the one-word heading is not a bullet
+    good, weak, fake = r["bullets"]
+    assert good["score"] == 100
+    assert {i["id"] for i in weak["items"] if not i["ok"]} >= {"start", "result"}
+    # A made-up-looking number is neither believable nor a result.
+    assert {i["id"] for i in fake["items"] if not i["ok"]} == {"result", "believable"}
+    assert bullet_check.report("- Grew sign-ups from 2,000 to 9,000 (350%) in 6 months")["bullets"][0]["score"] == 100
+    # Three bullets opening with the same word cost points.
+    same = "\n".join(f"- Built feature {i} used by {i * 100} users every week" for i in range(1, 4))
+    assert bullet_check.report(same)["repeated"] == ["built"]
+
+
+def test_bullet_check_teaser_then_full(client):
+    teaser = client.post("/api/public/tools/bullet-check", data={"text": BULLETS}).json()
+    assert teaser["locked"] is True and teaser["count"] == 3 and "bullets" not in teaser
+    assert teaser["weakest"]["score"] < 100 and teaser["bullets_text"] == BULLETS
+    assert client.post("/api/public/tools/bullet-check", data={"text": "short"}).status_code == 400
+    _login(client, "bullets@x.com")
+    full = client.post("/api/public/tools/bullet-check", data={"text": BULLETS}).json()
+    assert full["locked"] is False and len(full["bullets"]) == 3
+
+
+def test_length_report_bands():
+    from agent import length_check
+
+    short = length_check.report(RESUME, years=3)
+    assert short["level"] == "mid" and short["verdict"] == "short" and short["fixes"]
+    assert {s["name"] for s in short["sections"]} >= {"experience", "skills", "education"}
+    long_text = RESUME + "\n" + "\n".join(f"- Built service {i} that handled 1,000 requests a minute for the payments team "
+                                          f"and reduced failures by 20% after a long migration away from the old monolith"
+                                          for i in range(40))
+    long = length_check.report(long_text, years=3)
+    assert long["verdict"] == "long" and long["long_bullet_count"] == 0
+    # A senior may use two pages; the same words for a fresher are too long.
+    senior = length_check.report(RESUME + "\n" + "word " * 600, years=8, pdf_pages=2)
+    assert senior["level"] == "senior" and senior["verdict"] == "good"
+    assert length_check.report(RESUME + "\n" + "word " * 600, years=0, pdf_pages=2)["verdict"] == "long"
+
+
+def test_length_check_teaser_then_full(client):
+    teaser = client.post("/api/public/tools/length-check", data={"text": RESUME, "years": "2"}).json()
+    assert teaser["locked"] is True and teaser["verdict"] == "short" and "fixes" not in teaser and teaser["fix_count"] >= 1
+    _login(client, "length@x.com")
+    full = client.post("/api/public/tools/length-check", data={"text": RESUME, "years": "2"}).json()
+    assert full["locked"] is False and full["fixes"]

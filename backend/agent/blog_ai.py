@@ -25,7 +25,12 @@ TOOL_LINKS = (
     ("/resume-keyword-checker", "Resume keyword checker", "matching a resume to a job description, keywords"),
     ("/resume-score", "Free resume score", "how a resume compares with recent job posts for a role"),
     ("/fake-job-checker", "Fake job checker", "job scams, fake offers, registration fees, WhatsApp jobs"),
-    ("/linkedin-profile-checker", "LinkedIn & Naukri profile checker", "LinkedIn or Naukri profile, headline, summary"),
+    ("/linkedin-profile-checker", "LinkedIn profile checker", "LinkedIn profile, headline, About section"),
+    ("/naukri-profile-checker", "Naukri profile checker", "Naukri profile, resume headline, key skills, recruiter calls"),
+    ("/resume-bullet-checker", "Resume bullet point checker", "writing resume bullets, action verbs, results, examples"),
+    ("/resume-length-checker", "Resume length checker", "1 page or 2, resume length, cutting a resume down"),
+    ("/fresher-resume-checker", "Fresher resume checker", "freshers, first job, students, projects, internships"),
+    ("/resume-keywords", "Resume keywords by role", "which skills employers ask for in a role, keywords to add"),
     ("/jobs-in", "Jobs by city and role", "openings, which cities hire, skills employers ask for"),
 )
 

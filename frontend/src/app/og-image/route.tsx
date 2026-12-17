@@ -170,6 +170,6 @@ export async function GET(req: Request) {
         </div>
       </div>
     ),
-    { ...SIZE, headers: { "Cache-Control": CACHE } },
+    { ...SIZE, headers: { "Cache-Control": CACHE, "X-Robots-Tag": "noindex, noarchive" } },
   );
 }

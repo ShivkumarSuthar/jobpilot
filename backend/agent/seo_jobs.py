@@ -38,6 +38,7 @@ SHOW_COMPANIES = 12
 SHOW_JOBS = 15
 MIN_SKILL_PCT = 8
 CACHE_TTL = 3 * 3600
+RESUME_KEYWORDS_MIN_SKILLS = 5   # /resume-keywords/<role> is indexed only with this many skills (frontend MIN_SKILLS)
 
 
 @dataclass(frozen=True)
@@ -297,6 +298,16 @@ def sitemap_entries(conn, base: str) -> list[dict[str, Any]]:
         out.append({"url": f"{base}/jobs-in/{cs}/{rs}", "lastModified": stamp, "changeFrequency": "daily",
                     "priority": 0.7, "slug": f"/jobs-in/{cs}/{rs}",
                     "title": f"{p['role']['name']} jobs in {p['city']['name']}"})
+    # /resume-keywords/<role>: India-wide pages with enough skills (same rule as the page's MIN_SKILLS).
+    kw = [(rs, p) for (cs, rs), p in snap["pages"].items()
+          if cs == "india" and p["indexable"] and len(p.get("skills") or []) >= RESUME_KEYWORDS_MIN_SKILLS]
+    if kw:
+        out.append({"url": f"{base}/resume-keywords", "lastModified": stamp, "changeFrequency": "weekly",
+                    "priority": 0.7, "slug": "/resume-keywords", "title": "Resume keywords by role"})
+        for rs, p in sorted(kw, key=lambda kv: -kv[1]["openings"]):
+            out.append({"url": f"{base}/resume-keywords/{rs}", "lastModified": stamp, "changeFrequency": "weekly",
+                        "priority": 0.7, "slug": f"/resume-keywords/{rs}",
+                        "title": f"{p['role']['name']} resume keywords"})
     if hubs:
         out.insert(0, {"url": f"{base}/jobs-in", "lastModified": stamp, "changeFrequency": "daily", "priority": 0.8,
                        "slug": "/jobs-in", "title": "Jobs by city and role"})

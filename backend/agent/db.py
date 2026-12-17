@@ -918,9 +918,9 @@ def _migrate(conn) -> None:
     for col in ("item", "replaces_pass", "pass_id", "coins", "refunded_paise", "refunded_at"):
         if paycols and col not in paycols:
             conn.execute(f"ALTER TABLE payments ADD COLUMN {col} {'TEXT' if col in ('item', 'refunded_at') else 'INTEGER'}")
-    if paycols and "refunded_paise" not in paycols:  # earlier full refunds: the whole amount, dated at purchase (best known)
-        conn.execute("UPDATE payments SET refunded_paise = amount_paise, refunded_at = COALESCE(paid_at, "
-                     "created_at) WHERE status = 'refunded'")
+            if col == "refunded_paise":  # earlier full refunds: the whole amount, dated at purchase (best known)
+                conn.execute("UPDATE payments SET refunded_paise = amount_paise, refunded_at = COALESCE(paid_at, "
+                             "created_at) WHERE status = 'refunded'")
     if paycols:
         # money records outlive a deleted account (delete_user unlinks them instead of letting them cascade)
         conn.execute("ALTER TABLE payments ALTER COLUMN user_id DROP NOT NULL")

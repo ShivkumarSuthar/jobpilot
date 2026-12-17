@@ -6,6 +6,8 @@ type ToolGuideProps = {
   steps: { title: string; detail: string }[];
   faqs: { q: string; a: string }[];
   relatedLinks: { label: string; href: string; note: string }[];
+  /** When set, the steps are also published as HowTo structured data under this name. */
+  howToName?: string;
 };
 
 /** Server-rendered "how it works" + FAQ under the free public tools (/resume-score, /resume-builder), so search
@@ -20,6 +22,17 @@ export function ToolGuide(p: ToolGuideProps) {
           mainEntity: p.faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
         }}
       />
+      {p.howToName && (
+        <JsonLd
+          data={{
+            "@context": "https://schema.org",
+            "@type": "HowTo",
+            name: p.howToName,
+            tool: { "@type": "HowToTool", name: "ApplyAlter (free, in the browser)" },
+            step: p.steps.map((s, i) => ({ "@type": "HowToStep", position: i + 1, name: s.title, text: s.detail })),
+          }}
+        />
+      )}
       <div className="mx-auto max-w-6xl px-5 py-14 sm:py-16">
         <h2 className="text-2xl font-semibold tracking-tight">{p.stepsTitle}</h2>
         <ol className="mt-6 grid gap-5 md:grid-cols-3">

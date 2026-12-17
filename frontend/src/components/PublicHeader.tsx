@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "re
 import { BrandLockup } from "@/components/BrandMark";
 import { Portal } from "@/components/Portal";
 import { ThemeSwitch, ThemeToggleButton } from "@/components/ThemeControl";
+import { CHROME_STORE_URL } from "@/lib/site";
 import type { CmsNavItem } from "@/lib/types";
 
 export type HeaderSection = "home" | "builder" | "score" | "legal" | "auth";
@@ -42,6 +43,20 @@ const DEFAULT_TOOL_LINKS: MenuLink[] = [
     note: "Skills a job asks for that you're missing",
     matchPrefixes: ["/resume-keyword-checker"],
     icon: <ListChecks className="h-4 w-4" aria-hidden />,
+  },
+  {
+    href: "/resume-bullet-checker",
+    label: "Bullet point checker",
+    note: "A score and fixes for every bullet",
+    matchPrefixes: ["/resume-bullet-checker"],
+    icon: <FilePenLine className="h-4 w-4" aria-hidden />,
+  },
+  {
+    href: "/resume-length-checker",
+    label: "Resume length checker",
+    note: "1 page or 2, for your experience",
+    matchPrefixes: ["/resume-length-checker"],
+    icon: <FileCheck2 className="h-4 w-4" aria-hidden />,
   },
   {
     href: "/linkedin-profile-checker",
@@ -413,12 +428,16 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
             >
               Log in
             </Link>
-            <Link
-              href="/signup"
+            {/* Desktop: the extension is the product, so the main header action installs it. Phones keep
+                "Start free" in the menu (Chrome extensions don't install on phones). */}
+            <a
+              href={CHROME_STORE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
               className="focus-ring inline-flex items-center justify-center rounded-[10px] bg-[var(--green)] px-[18px] py-3 text-[15px] font-semibold text-white transition hover:bg-[var(--green-hover)]"
             >
-              Start free
-            </Link>
+              Add to Chrome
+            </a>
           </div>
           <button
             type="button"

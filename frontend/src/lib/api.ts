@@ -58,6 +58,8 @@ import type {
   KeywordCheck,
   FakeJobCheck,
   AtsCheck,
+  BulletCheck,
+  LengthCheck,
   ProfileCheck,
   DailyCoins,
   PublicScoreLocked,
@@ -468,6 +470,10 @@ export const api = {
     request<FakeJobCheck>("/public/tools/fake-job-check", { method: "POST", body: form }, { redirectOn401: false }),
   atsCheck: (form: FormData) =>
     request<AtsCheck>("/public/tools/ats-check", { method: "POST", body: form }, { redirectOn401: false }),
+  bulletCheck: (form: FormData) =>
+    request<BulletCheck>("/public/tools/bullet-check", { method: "POST", body: form }, { redirectOn401: false }),
+  lengthCheck: (form: FormData) =>
+    request<LengthCheck>("/public/tools/length-check", { method: "POST", body: form }, { redirectOn401: false }),
   profileRoles: () => request<{ roles: { slug: string; name: string }[] }>("/public/tools/profile-roles", {}, { redirectOn401: false }),
   profileCheck: (form: FormData) =>
     request<ProfileCheck>("/public/tools/profile-check", { method: "POST", body: form }, { redirectOn401: false }),

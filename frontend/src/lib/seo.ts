@@ -87,7 +87,7 @@ export async function fetchPublicBootstrap(): Promise<PublicBootstrap | null> {
   try {
     const res = await fetch(`${BACKEND_URL}/api/public/seo/bootstrap`, {
       next: { revalidate: PUBLIC_REVALIDATE },
-      signal: AbortSignal.timeout(1800),
+      signal: AbortSignal.timeout(4500),
     });
     if (!res.ok) return null;
     return (await res.json()) as PublicBootstrap;

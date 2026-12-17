@@ -16,7 +16,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
-from . import account, db, profile_check, resume_check, security, seo_jobs, skills as S, trust
+from . import account, bullet_check, db, length_check, profile_check, resume_check, security, seo_jobs, skills as S, trust
 from .deps import COOKIE, get_conn
 from .personalize import _counts
 from .resume import ResumeError, extract_text
@@ -31,6 +31,7 @@ MIN_JD = 150
 MIN_POST = 80
 MIN_HEADLINE = 10
 MIN_ABOUT = 50
+MIN_BULLETS_TEXT = 20
 
 _HITS: dict[tuple[str, str], list[float]] = {}
 
@@ -165,6 +166,53 @@ def ats_check(request: Request, text: str = Form(default="", max_length=MAX_TEXT
     if uid:
         return {**r, "score": score, "locked": False}
     return locked({"score": score, "passed": r["passed"], "total": r["total"]}, step, resume_text=resume)
+
+
+# ------------------------------------------------------------------ resume bullet point checker
+@router.post("/api/public/tools/bullet-check")
+def bullet_check_route(request: Request, text: str = Form(..., max_length=20_000), conn=Depends(get_conn)):
+    if len(text.strip()) < MIN_BULLETS_TEXT:
+        raise HTTPException(400, "Paste at least one bullet point from your resume.")
+    r = bullet_check.report(text)
+    if not r["count"]:
+        raise HTTPException(400, "Paste your bullet points, one per line (at least a few words each).")
+    uid, step = gate(request, conn, "bullets")
+    if uid:
+        return {**r, "locked": False}
+    # Free without an account: the score, what to fix in how many bullets, and the weakest bullet in full.
+    weakest = min(r["bullets"], key=lambda b: b["score"])
+    return locked({"score": r["score"], "count": r["count"], "counts": r["counts"], "repeated": r["repeated"],
+                   "weakest": weakest}, step, bullets_text=text)
+
+
+# ------------------------------------------------------------------ resume length checker
+def _pdf_pages(file: UploadFile | None) -> int | None:
+    """Page count of an uploaded PDF (None otherwise); leaves the file ready to be read again."""
+    if file is None or not (file.filename or "").lower().endswith(".pdf"):
+        return None
+    import io
+
+    from pypdf import PdfReader
+
+    try:
+        n = len(PdfReader(io.BytesIO(file.file.read(5_000_001))).pages)
+    except Exception:  # noqa: BLE001 - read_resume reports a broken PDF with a proper message
+        n = None
+    file.file.seek(0)
+    return n
+
+
+@router.post("/api/public/tools/length-check")
+def length_check_route(request: Request, years: float = Form(..., ge=0, le=50), text: str = Form(default="", max_length=MAX_TEXT),
+                       file: UploadFile | None = File(default=None), conn=Depends(get_conn)):
+    pages = _pdf_pages(file)
+    resume = read_resume(file, text)
+    uid, step = gate(request, conn, "length")
+    r = length_check.report(resume, years, pages)
+    if uid:
+        return {**r, "locked": False}
+    return locked({k: r[k] for k in ("words", "est_pages", "pdf_pages", "level", "band", "verdict")}
+                  | {"fix_count": len(r["fixes"])}, step, resume_text=resume)
 
 
 # ------------------------------------------------------------------ LinkedIn / Naukri profile checker

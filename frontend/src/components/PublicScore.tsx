@@ -19,9 +19,17 @@ type Draft = { role: string; years: string; city: string; text: string };
 /* Free resume score on /resume-score. Nothing is saved. Without an account: the score and how many fixes were
    found; logged in: the full result (market, skills, every fix). The input is kept in this browser across sign-up
    so the full score runs by itself on return (lib/toolDraft.ts). */
-export function PublicScore() {
+export function PublicScore({
+  initialYears = "",
+  path = "/resume-score",
+}: {
+  /** /fresher-resume-checker starts at "0" years. */
+  initialYears?: string;
+  /** The page to come back to after sign-up. */
+  path?: string;
+} = {}) {
   const [role, setRole] = useState("");
-  const [years, setYears] = useState("");
+  const [years, setYears] = useState(initialYears);
   const [city, setCity] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState("");
@@ -184,7 +192,7 @@ export function PublicScore() {
               </Card>
               <ToolUnlock
                 nextStep={result.next_step}
-                path="/resume-score"
+                path={path}
                 title={result.fixes > 0 ? `See your ${result.fixes} fixes and where you lose points` : "See where you lose points"}
                 points={[
                   "Your score in five parts: skills, level, impact, ATS and profile",

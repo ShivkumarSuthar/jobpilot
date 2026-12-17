@@ -215,6 +215,54 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "schema_type": "WebPage",
     },
     {
+        "builtin_key": "bullet-checker",
+        "slug": "/resume-bullet-checker",
+        "title": "Resume bullet point checker",
+        "excerpt": "A score for every resume bullet, with fixes for weak verbs, missing results and numbers that look made up.",
+        "seo_title": "Resume Bullet Point Checker: Score Every Bullet (Free)",
+        "meta_description": "Free resume bullet point checker: a score for every bullet, with fixes for weak verbs, missing results, passive voice, buzzwords and numbers that look made up.",
+        "focus_keyword": "resume bullet point checker",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "length-checker",
+        "slug": "/resume-length-checker",
+        "title": "Resume length checker",
+        "excerpt": "Words, pages and words per section, checked against the right resume length for your experience.",
+        "seo_title": "Resume Length Checker: 1 Page or 2? (Free, India)",
+        "meta_description": "Free resume length checker: words, pages and words per section, checked against the right length for your experience. 1 page or 2? Find out in seconds.",
+        "focus_keyword": "resume length checker",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "naukri-checker",
+        "slug": "/naukri-profile-checker",
+        "title": "Naukri profile checker",
+        "excerpt": "Score your Naukri resume headline, profile summary and key skills, and see which skills recruiters search for.",
+        "seo_title": "Naukri Profile Checker: Score Your Naukri Profile Free",
+        "meta_description": "Free Naukri profile checker: paste your resume headline, profile summary and key skills to get a score out of 100, what to fix, and the skills recruiters search for.",
+        "focus_keyword": "naukri profile checker",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
+        "builtin_key": "fresher-checker",
+        "slug": "/fresher-resume-checker",
+        "title": "Fresher resume checker",
+        "excerpt": "A free resume score for freshers against real entry-level job posts in India, with the fresher signals recruiters look for.",
+        "seo_title": "Fresher Resume Checker: Free Score for Freshers (India)",
+        "meta_description": "Free resume checker for freshers in India: a score out of 100 against real entry-level job posts, the skills to show, and the fresher signals recruiters look for.",
+        "focus_keyword": "fresher resume checker",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "WebPage",
+    },
+    {
         "builtin_key": "profile-checker",
         "slug": "/linkedin-profile-checker",
         "title": "LinkedIn & Naukri profile checker",
@@ -689,6 +737,10 @@ def ensure_seed(conn) -> None:
             return
         _run_seed(conn)
         _SEEDED_SCOPES.add(scope)
+    # Hand-written blog drafts: after the lock (creating a post calls ensure_seed again, which now returns at once).
+    from . import blog_drafts
+
+    blog_drafts.seed(conn)
 
 
 def _old_coin_text(text: str) -> str:
@@ -2049,7 +2101,7 @@ def get_robots_config(conn) -> dict[str, Any]:
     return {
         "base_url": base,
         "sitemap_url": f"{base}/sitemap.xml" if global_seo.get("sitemap_enabled", True) else None,
-        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/careers", "/blog", "/guides", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/security", "/status", "/signup", "/how-it-works", "/why-no-interview-calls", "/ai-resume-job-matching", "/ai-resume-tailoring", "/job-application-tracker", "/recruiter-outreach", "/profile-optimizer", "/talent/", "/authors/", "/jobs-in", "/resume-keyword-checker", "/fake-job-checker", "/ats-resume-checker", "/linkedin-profile-checker", "/llms.txt", "/llms-full.txt"],
+        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/careers", "/blog", "/guides", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/security", "/status", "/signup", "/how-it-works", "/why-no-interview-calls", "/ai-resume-job-matching", "/ai-resume-tailoring", "/job-application-tracker", "/recruiter-outreach", "/profile-optimizer", "/talent/", "/authors/", "/jobs-in", "/resume-keyword-checker", "/fake-job-checker", "/ats-resume-checker", "/resume-bullet-checker", "/resume-length-checker", "/naukri-profile-checker", "/fresher-resume-checker", "/linkedin-profile-checker", "/llms.txt", "/llms-full.txt"],
         "disallow": list(PROTECTED_ROBOTS_DISALLOW),
         "custom_rules": global_seo.get("robots_custom_rules") or "",
     }

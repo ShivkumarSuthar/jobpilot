@@ -1,6 +1,7 @@
 import { ArrowLeft, Calendar, Clock, FileCheck2, FilePenLine, RefreshCw, User as UserIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { resolveBlogVisualUrl } from "@/components/BlogCard";
 import { BlogShareBar } from "@/components/BlogShareBar";
 import { buttonClass } from "@/components/ui";
 import type { CmsAuthor, CmsPost, CmsPostFaq } from "@/lib/types";
@@ -61,6 +62,8 @@ export interface BlogArticleViewData {
   reading_time_min: number;
   cover_image?: string;
   cover_image_alt?: string;
+  /** Branded social/header fallback when a post has no uploaded cover image. */
+  fallback_image?: string;
   content_html: string;
   tags: string[];
   faqs: CmsPostFaq[];
@@ -101,6 +104,7 @@ export function BlogArticleView({
   compactSidebar?: boolean;
 }) {
   const { html: renderedHtml, toc } = injectTocAndAnchors(article.content_html);
+  const heroImage = resolveBlogVisualUrl(article.cover_image, article.fallback_image);
 
   return (
     <>
@@ -187,15 +191,15 @@ export function BlogArticleView({
             </div>
           </header>
 
-          {article.cover_image && (
+          {heroImage && (
             <figure className="mt-7 overflow-hidden rounded-[22px] border border-border bg-surface-2">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={article.cover_image}
+                src={heroImage}
                 alt={article.cover_image_alt || article.title}
                 className="max-h-[460px] w-full object-cover"
               />
-              {article.cover_image_alt && (
+              {article.cover_image && article.cover_image_alt && (
                 <figcaption className="border-t border-border bg-surface px-4 py-2 text-xs text-muted">
                   {article.cover_image_alt}
                 </figcaption>

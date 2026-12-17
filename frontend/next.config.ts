@@ -82,6 +82,7 @@ export default function nextConfig(phase: string): NextConfig {
       ];
     },
     async headers() {
+      const noIndexAsset = [{ key: "X-Robots-Tag", value: "noindex, noarchive" }];
       return [
         {
           source: "/(.*)",
@@ -93,6 +94,16 @@ export default function nextConfig(phase: string): NextConfig {
             { key: "Content-Security-Policy", value: CSP },
           ],
         },
+        { source: "/og-image", headers: noIndexAsset },
+        { source: "/og-image/:path*", headers: noIndexAsset },
+        { source: "/opengraph-image", headers: noIndexAsset },
+        { source: "/twitter-image", headers: noIndexAsset },
+        { source: "/manifest.webmanifest", headers: noIndexAsset },
+        { source: "/apple-icon", headers: noIndexAsset },
+        { source: "/favicon.ico", headers: noIndexAsset },
+        { source: "/icon.svg", headers: noIndexAsset },
+        { source: "/_next/static/media/:path*", headers: noIndexAsset },
+        { source: "/blog/rss.xml", headers: [{ key: "X-Robots-Tag", value: "noindex, follow" }] },
       ];
     },
   };

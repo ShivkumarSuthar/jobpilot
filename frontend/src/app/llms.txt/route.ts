@@ -136,6 +136,10 @@ ${interviewLine}- Tracks every application (Saved, Applied, Interview, Offer) wi
 - [Free resume score](${baseUrl}/resume-score): check a resume against real job posts (score free; full breakdown with a free account)
 - [Free ATS resume checker](${baseUrl}/ats-resume-checker): can applicant tracking software read your resume, score out of 100 and fixes
 - [Free resume keyword checker](${baseUrl}/resume-keyword-checker): match a resume to a job description, missing skills and experience asked
+- [Free resume bullet point checker](${baseUrl}/resume-bullet-checker): a score per bullet with fixes for weak verbs, missing results, passive voice and numbers that look made up
+- [Free resume length checker](${baseUrl}/resume-length-checker): words, pages and words per section against the right length for your experience (1 page or 2)
+- [Free Naukri profile checker](${baseUrl}/naukri-profile-checker): score a pasted Naukri resume headline, profile summary and key skills
+- [Free fresher resume checker](${baseUrl}/fresher-resume-checker): resume score for freshers against entry-level job posts in India, with fresher signals (projects, internships, portfolio)
 - [Fake job checker](${baseUrl}/fake-job-checker): check a job post or WhatsApp offer for scam red flags common in India (fees, ID/OTP requests, no interview)
 - [Free LinkedIn & Naukri profile checker](${baseUrl}/linkedin-profile-checker): score a pasted headline, About/summary and skills, what to fix, and the skills recent Indian job posts for a role ask for
 - [Jobs by city and role](${baseUrl}/jobs-in): recent openings per role in Indian cities (and remote), the skills employers ask for, experience levels and hiring companies, updated daily from ApplyAlter's job data

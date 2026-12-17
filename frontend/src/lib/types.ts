@@ -1943,6 +1943,36 @@ export type AtsCheck =
       examples: { weak: string[]; no_numbers: string[] };
     };
 
+/** /resume-bullet-checker (agent/bullet_check.py). Without an account: the score, issue counts and the weakest bullet. */
+export type BulletItem = { id: string; ok: boolean; text: string; fix: string };
+export type BulletResult = { text: string; score: number; items: BulletItem[] };
+type BulletSummary = { score: number; count: number; counts: Record<string, number>; repeated: string[] };
+export type BulletCheck =
+  | (ToolLock & BulletSummary & { weakest: BulletResult; bullets_text?: string })
+  | (BulletSummary & { locked: false; bullets: BulletResult[] });
+
+/** /resume-length-checker (agent/length_check.py). */
+export type LengthBand = { label: string; min: number; max: number; pages: number };
+type LengthSummary = {
+  words: number;
+  est_pages: number;
+  pdf_pages: number | null;
+  level: "fresher" | "mid" | "senior";
+  band: LengthBand;
+  verdict: "short" | "good" | "long";
+};
+export type LengthCheck =
+  | (ToolLock & LengthSummary & { fix_count: number })
+  | (LengthSummary & {
+      locked: false;
+      sections: { name: string; words: number }[];
+      summary_words: number | null;
+      long_bullets: string[];
+      long_bullet_count: number;
+      paragraph_count: number;
+      fixes: string[];
+    });
+
 export type ProfilePlatform = "linkedin" | "naukri";
 type ProfileRoleRef = { slug: string; name: string };
 export type ProfileCheck =

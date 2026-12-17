@@ -3,12 +3,15 @@ import { FreeToolPage } from "@/components/FreeToolPage";
 import { ProfileChecker } from "@/components/ProfileChecker";
 import { buildRouteMetadata } from "@/lib/seo";
 
+/* Claims match backend/agent/profile_check.py `report()`: up to 14 weighted checks in 4 gates (found, clicked,
+   shortlisted, trusted, from PROFILE-RULES.md); score = weighted share passed. Keep in step with that file. */
+
 const DESCRIPTION =
   "Paste your LinkedIn or Naukri headline, About or Profile Summary and skills to get a profile score out of 100, what to fix, and the skills recent job posts in India for your role ask for. Free.";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/linkedin-profile-checker", {
-    title: "Free LinkedIn & Naukri Profile Checker",
+    title: "Free LinkedIn & Naukri Profile Checker: Score Out of 100",
     description: DESCRIPTION,
   });
 }
@@ -43,6 +46,63 @@ export default function LinkedinProfileCheckerPage() {
           },
         ],
       }}
+      article={{
+        selfCheck: {
+          title: "A 10-point LinkedIn and Naukri profile checklist",
+          intro: "Recruiters search, skim a snippet, then read. Fix the profile in that order.",
+          items: [
+            "Headline starts with the job title recruiters search for, within the first 40 characters.",
+            "Headline names 2 to 4 of your main skills.",
+            "Headline is at least 50 characters, and says what you offer, not \"looking for opportunities\".",
+            "The first 2 to 3 lines of your About or Profile Summary say your role and what you work on.",
+            "About shows 2 to 3 results with numbers: users, %, time saved, projects shipped.",
+            "About names at least 4 tools or skills you use.",
+            "At most one overused word like \"passionate\", \"hardworking\" or \"team player\".",
+            "Skills list has at least 10 skills on LinkedIn, or 8 key skills on Naukri, strongest first.",
+            "Your profile mentions most of the skills job posts for your target role ask for.",
+            "LinkedIn: About ends with how to reach you. Naukri: keep the profile updated so it shows as recent.",
+          ],
+        },
+        sections: [
+          {
+            title: "How recruiters actually find and read your profile",
+            paras: [
+              "A recruiter's process has four steps, and the score follows them. Found: they type a job title, skills and a city into LinkedIn Recruiter or Naukri's resume search. Clicked: in the results they see only your name, headline and current role. Shortlisted: they skim the first lines of your About. Trusted: they look for numbers and proof.",
+              "Fixing a later step is wasted if an earlier one fails. A perfect About section doesn't help if your headline never matches a search, so the checks for being found carry the most weight.",
+            ],
+          },
+          {
+            title: "Write a headline that gets found and clicked",
+            pairs: [
+              { bad: "Looking for opportunities | Open to work", good: "Data Analyst | SQL, Power BI, Python | Retail and sales analytics" },
+              { bad: "Student at XYZ College of Engineering", good: "Java Developer (Fresher) | Spring Boot, MySQL, REST APIs | 3 projects on GitHub" },
+              { bad: "Passionate and hardworking professional", good: "Digital Marketing Executive | SEO, Google Ads, Meta Ads | Grew leads 2x for a D2C brand" },
+            ],
+          },
+          {
+            title: "LinkedIn vs Naukri: what's different",
+            list: [
+              "LinkedIn headline: up to 220 characters. Naukri resume headline: one clear line, up to about 250.",
+              "LinkedIn About: 500 to 2,600 characters works well. Naukri Profile Summary: shorter, about 250 to 1,000 characters.",
+              "Skills: LinkedIn matches recruiter searches against your skills list, so list at least 10. On Naukri, list at least 8 Key Skills, most important first.",
+              "On LinkedIn, use the Open to Work setting instead of writing it in your headline.",
+              "On Naukri, recruiters see when the profile was last updated, so refresh it regularly while you're looking.",
+            ],
+          },
+          {
+            title: "Skills for your target role",
+            paras: [
+              "Pick a role in the checker to compare your profile with the skills recent job posts in India ask for most for that role, from the posts ApplyAlter collects for its job search. You pass this check when your profile mentions at least 60% of them. If there aren't enough recent posts for a role, we say so instead of guessing.",
+            ],
+          },
+          {
+            title: "What this checker does not do",
+            paras: [
+              "It reads only the text you paste: headline, About or Profile Summary and skills. It never logs in to LinkedIn or Naukri and doesn't see your photo, experience entries or recommendations. To check your live profile page, use the profile optimizer in the ApplyAlter Chrome extension.",
+            ],
+          },
+        ],
+      }}
       guide={{
         stepsTitle: "How the profile checker works",
         steps: [
@@ -74,8 +134,28 @@ export default function LinkedinProfileCheckerPage() {
             a: "Your role, your 2–4 strongest skills and, if you have room, one result or focus area. For example: \"Data Analyst | SQL, Power BI, Python | Retail and sales analytics\".",
           },
           {
+            q: "How is the profile score calculated?",
+            a: "Up to 14 checks, grouped in the order recruiters work: found (title and skills match searches), clicked (headline), shortlisted (first lines of your About) and trusted (results with numbers). Checks for being found carry the most weight. The score is the weighted share you pass, out of 100.",
+          },
+          {
+            q: "How long should a LinkedIn headline be?",
+            a: "At least 50 characters, so it can hold your role and 2 to 4 skills. LinkedIn allows up to 220. Put the job title first: only the start shows in some search results.",
+          },
+          {
+            q: "Should I write \"Open to work\" in my headline?",
+            a: "No. It takes the space your role and skills need, and recruiters don't search for it. On LinkedIn, turn on the Open to Work setting instead.",
+          },
+          {
+            q: "How many skills should I add?",
+            a: "At least 10 on LinkedIn and at least 8 Key Skills on Naukri, your strongest and most-asked first. Also name your main tools in your About, because recruiters search that text too.",
+          },
+          {
+            q: "Does it log in to my LinkedIn or Naukri account?",
+            a: "Never. You copy and paste the text yourself, and it's checked and not saved on our servers.",
+          },
+          {
             q: "Is it free? Do you save my profile?",
-            a: "Yes, it's free; the full list of fixes needs a free account (no card, no sparks). What you paste is checked and not saved on our servers, and we never log in to your LinkedIn or Naukri account.",
+            a: "Yes, it's free; the full list of fixes needs a free account (no card, no Sparks). What you paste is checked and not saved on our servers, and we never log in to your LinkedIn or Naukri account.",
           },
         ],
         relatedLinks: [

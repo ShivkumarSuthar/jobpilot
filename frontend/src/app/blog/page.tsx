@@ -7,7 +7,7 @@ import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buildRouteMetadata, fetchPublicBlogPage } from "@/lib/seo";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 const PER_PAGE = 6;
 

@@ -1,7 +1,8 @@
 # ApplyAlter: notes for Claude
 
 Read this before exploring. README.md has the feature tour, the "Project layout" (every backend module) and the
-table list; DEPLOY.md has hosting; ROADMAP.md has open items. **Keep this file current: when a change makes a
+table list; DEPLOY.md has hosting; ROADMAP.md has open items. Growth/SEO plans: GROWTH-PLAN.md,
+SEO-AUDIT-REPORT.md, COMPETITOR-AUTOAPPLYMAX.md (competitor audit + plan to beat it, 2026-12-15). **Keep this file current: when a change makes a
 line here wrong or adds a new rule/flow worth knowing, update it in the same change.**
 
 ## Stack and where things are
@@ -63,6 +64,31 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `/api/notifications/task-done`). Admin kinds start with `admin_` (`?admin=1`). UI: `components/NotificationBell.tsx`
   (website only; per-kind mute in its settings). Extension gets no bell/notifications (user, 2026-12-14): its Daily jobs badge is enough. No announcements or emails-in-bell.
 - Profile/resume scoring and AI rewrite prompts follow `PROFILE-RULES.md` (4 gates, 100 points, never invent facts).
+- Free tool pages use `FreeToolPage` (optional `article`: 10-point self-check + long-form sections + before/after
+  pairs) and `ToolGuide` (FAQPage + HowTo JSON-LD). Text about what a tool checks must match its backend code (ATS
+  page ↔ `resume_check.checks()`, 9 checks; keyword ↔ `routes_tools.keyword_report`; score ↔ `market.evaluate`
+  (5 parts, 60-day posts, min 15); profile ↔ `profile_check.report` (4 gates); fake job ↔ `trust.text_flags`).
+  `/resume-score` has its own layout and uses `ToolArticleView`. Page titles from code are only fallbacks: Admin →
+  SEO wins. Phase 1 of COMPETITOR-AUTOAPPLYMAX.md (long-form tool pages) done 2026-12-15, not deployed.
+- Phase 2 (2026-12-15, not deployed): `/resume-keywords` + `/resume-keywords/<role>` read the India job-market
+  snapshot (`fetchJobMarketPage("india", role)`); indexed only when indexable and >= 5 skills
+  (`seo_jobs.RESUME_KEYWORDS_MIN_SKILLS`, also in `sitemap_entries`). `/compare` + `/compare/<slug>` from
+  `lib/compare.ts` (competitor facts only from their own site, with a `checked` date; our prices from live config;
+  added to sitemap.ts). Both prefixes are in middleware OPEN_PAGES. Jobscan/Teal compare pages wait for verified prices.
+- `/resume-bullet-checker` (2026-12-15): `agent/bullet_check.py` (7 weighted checks per bullet; a made-up-looking
+  number fails both "believable" and "result"), route `/api/public/tools/bullet-check` (teaser = score, counts,
+  weakest bullet; full = every bullet), `BulletChecker.tsx`. A new free tool is listed in: middleware OPEN_PAGES,
+  robots.ts, cms_seo BUILTIN_PAGES + robots allow, sitemap.ts fallback, PublicHeader tools, SiteFooter, llms.txt.
+  `/resume-length-checker` (2026-12-15): `agent/length_check.py` (bands via `market.band`, limits inside the ATS
+  300-900 words and bullet 30 words; PDF page count from the upload), route `/api/public/tools/length-check`,
+  `LengthChecker.tsx`. Landing pages on existing tools (no new backend): `/naukri-profile-checker`
+  (`ProfileChecker initialPlatform="naukri"`) and `/fresher-resume-checker` (`PublicScore initialYears="0"`); both
+  tools take a `path` prop for the after-sign-up return. No more new tools for now (user, 2026-12-15): effort
+  goes to blogs that link to the tools.
+- Hand-written blog posts: `agent/blog_drafts.py` (POSTS), seeded once per DB as DRAFTS by `cms_seo.ensure_seed`
+  (after its lock; setting `blog_drafts_*`); an existing slug is skipped. The admin publishes them in Admin -> Blog.
+  For a new batch, add posts with a new SETTING key. `blog_ai.TOOL_LINKS` lists every tool page Gemini drafts may
+  link. Test: every internal href in a draft must be an existing `frontend/src/app` route.
 - Security (2026-12-14): "Log out" ends that login on the server (`db.revoke_session` -> `revoked_sessions`, checked in
   `deps.current_user`, `routes_tools.viewer`, `_is_admin_session`); password reset still ends all (`session_epoch`).
   API docs (/docs, /openapi.json) are off unless `API_DOCS=1`. Website CSP lives in `frontend/next.config.ts`
@@ -86,6 +112,10 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   other (user, 2026-12-14). Shared backend APIs are fine.
 - Extension = quick work beside a job post; website = setup and big tools (daily search, resume builder, tracker,
   interview prep, billing history). Me tab's "More on ApplyAlter" group links there.
+- Landing page `app/page.tsx` is extension-first (user, 2026-12-15): hero → demo video → 3 extension steps →
+  "never fake" promise → web app as "more" (daily jobs etc.) → pricing → FAQ. Few words, nothing that changes
+  daily. Demo = `DEMO_VIDEO`/`DEMO_POSTER` constants (file in `frontend/public/`; empty = placeholder frame).
+  Header main desktop button = Add to Chrome; phone menu keeps Start free.
 - Panel menu (decided 2026-12-14): signed in and panel >= 340px wide (`RAIL_MIN_WIDTH`), the `.tabbar` is a slim
   64px icon strip on the left (`body.rail-slim`, `applyRail()`); "Hide" (`#rail-pin`, saved as
   `applyalterRailHidden` in chrome.storage.local) folds it back to the ☰ slide-out menu, whose "Keep open" brings it

@@ -1,7 +1,7 @@
 import { fetchPublicBlogPosts } from "@/lib/seo";
 import { SITE, SITE_URL } from "@/lib/site";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 function escXml(str: string): string {
   return (str || "")
@@ -50,6 +50,7 @@ export async function GET() {
     headers: {
       "Content-Type": "application/rss+xml; charset=utf-8",
       "Cache-Control": "public, max-age=300",
+      "X-Robots-Tag": "noindex, follow",
     },
   });
 }
