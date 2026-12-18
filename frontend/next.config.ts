@@ -102,7 +102,6 @@ export default function nextConfig(phase: string): NextConfig {
         { source: "/apple-icon", headers: noIndexAsset },
         { source: "/favicon.ico", headers: noIndexAsset },
         { source: "/icon.svg", headers: noIndexAsset },
-        { source: "/_next/static/media/:path*", headers: noIndexAsset },
         { source: "/blog/rss.xml", headers: [{ key: "X-Robots-Tag", value: "noindex, follow" }] },
       ];
     },
