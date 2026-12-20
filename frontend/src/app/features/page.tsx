@@ -247,11 +247,11 @@ export default async function FeaturesPage() {
               <p className="mt-1 text-xs text-muted">Free profile score, resume-only fixes, talent page.</p>
             </Link>
             <Link href="/ai-resume-job-matching" className="card block p-5 transition hover:border-foreground">
-              <p className="text-sm font-semibold">AI Resume &amp; Job Matching</p>
+              <p className="text-sm font-semibold">AI-Powered Resume &amp; Job Matching</p>
               <p className="mt-1 text-xs text-muted">0–100 fit score, skill gaps, and scam/ghost-job flags.</p>
             </Link>
             <Link href="/ai-resume-tailoring" className="card block p-5 transition hover:border-foreground">
-              <p className="text-sm font-semibold">AI Resume Tailoring</p>
+              <p className="text-sm font-semibold">AI-Powered Resume Tailoring</p>
               <p className="mt-1 text-xs text-muted">Honest role-by-role rewriting and ATS PDF export.</p>
             </Link>
             <Link href="/job-application-tracker" className="card block p-5 transition hover:border-foreground">

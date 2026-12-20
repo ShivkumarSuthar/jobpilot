@@ -4,7 +4,9 @@ import {
   Chrome,
   FileCheck2,
   FilePenLine,
+  Gauge,
   LayoutDashboard,
+  ListChecks,
   Mail,
   Puzzle,
   Search,
@@ -34,9 +36,9 @@ import { CHROME_STORE_URL } from "@/lib/site";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/", {
-    title: "AI-Powered Job Assistant · Get Shortlisted Faster",
+    title: "AI-Powered Job Search Assistant for India",
     description:
-      "An AI-powered job assistant for India across web and Chrome: daily job matches, honest resume tailoring, 1-click form autofill, and recruiter outreach. Start free.",
+      "AI-powered job search assistant for India: daily matching jobs, honest tailored resumes, recruiter contacts, form autofill and a tracker. Start free.",
   });
 }
 
@@ -57,7 +59,7 @@ function buildFaq(b: ApiPricing, billingEnabled: boolean): Faq[] {
   return [
     {
       q: "What is ApplyAlter?",
-      a: "ApplyAlter is a job search tool for India, on the web and as a Chrome extension. Every morning it finds fresh jobs that match your resume. Then it helps you apply to the good ones: a resume tailored to each job, the application form filled in for you to check, the recruiter to contact, and a reminder to follow up. It works best for tech and office roles in Indian cities, for freshers and experienced people, and remote roles open to India.",
+      a: "ApplyAlter is an AI-powered job search assistant for India, on the web and as a Chrome extension. It finds fresh jobs that match your resume every morning, flags fake or closed posts, helps you write an honest tailored resume, cover letter and recruiter email for each job, finds the recruiter, alumni and ex-colleagues to contact, fills application forms in Chrome for you to check, and tracks every application with follow-up reminders. It works best for tech and office roles in Indian cities, for freshers and experienced people, and remote roles open to India.",
     },
     {
       q: "Is ApplyAlter free?",
@@ -65,7 +67,7 @@ function buildFaq(b: ApiPricing, billingEnabled: boolean): Faq[] {
     },
     {
       q: "Will it apply to jobs for me?",
-      a: "It does everything up to the Submit button. You check the form and press it. Auto-apply bots get accounts flagged, and recruiters can tell.",
+      a: "No. It fills the form and attaches your resume, then stops. You check it and press Submit. It never sends emails or LinkedIn requests for you either. Auto-apply bots get accounts flagged, and recruiters can tell.",
     },
     {
       q: "Does the tailored resume make things up?",
@@ -73,7 +75,7 @@ function buildFaq(b: ApiPricing, billingEnabled: boolean): Faq[] {
     },
     {
       q: "Does it cover Naukri and LinkedIn?",
-      a: "LinkedIn jobs arrive through Google Jobs. For Naukri, open the job and click the extension, or paste the link. ApplyAlter never logs in to your Naukri or LinkedIn account.",
+      a: "Yes. Your Naukri and LinkedIn job alerts can feed your daily list, LinkedIn jobs also arrive through Google Jobs, and the extension works on both (and on Indeed, Workday, Greenhouse, Lever, iCIMS, Taleo and career pages). The free profile checker scores your LinkedIn and Naukri profile. ApplyAlter never logs in to your Naukri or LinkedIn account.",
     },
     {
       q: "Who sees my resume?",
@@ -102,74 +104,98 @@ const FREE_TOOLS: { href: string; label: string; note: string }[] = [
 
 type SurfaceFeature = { icon: ReactNode; title: string; detail: string; badge: string };
 
-const APP_FEATURES = (runTime: string, tailorCost: number, peopleCost: number, interviewPrep: boolean): SurfaceFeature[] => [
+const APP_FEATURES = (tailorCost: number, peopleCost: number, scoreCost: number, emailCost: number): SurfaceFeature[] => [
   {
     icon: <Search className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
-    title: `Daily ${runTime} shortlist`,
-    detail: "Scans Google Jobs, Greenhouse, Lever, Ashby, Adzuna & career pages; removes duplicates and fee scams.",
+    title: "Fresh jobs every morning",
+    detail: "Jobs from Google Jobs, company career pages, job boards and your Naukri/LinkedIn job alerts, matched to your skills, city and experience. Pick the hour your list is ready (5 am to 10 pm) and get it by email.",
     badge: "Free",
   },
   {
+    icon: <ShieldAlert className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
+    title: "Fake and closed job warnings",
+    detail: "Flags fee-asking offers, WhatsApp-only contacts and old or already-filled posts before you apply.",
+    badge: "Free",
+  },
+  {
+    icon: <Gauge className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
+    title: "Match score for any job",
+    detail: "An AI-powered 0–100 score with the skills you have and the ones the job asks for that you’re missing.",
+    badge: sparks(scoreCost),
+  },
+  {
     icon: <FilePenLine className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
-    title: "Honest resume tailor & PDF builder",
-    detail: "Finds missing keywords, rewrites bullets only from your facts, and exports 3 ATS-friendly A4 templates.",
+    title: "Honest tailored resume, in your own design",
+    detail: "Your resume rewritten for the job using only facts already in it. Edit every line, download an ATS-friendly PDF, or keep your own Word or PDF design with “My design”.",
     badge: `From ${sparks(tailorCost)}`,
   },
   {
+    icon: <Mail className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
+    title: "Cover letter and recruiter email",
+    detail: "Drafted with AI help for the job and the company, ready to edit and send yourself.",
+    badge: `From ${sparks(emailCost)}`,
+  },
+  {
     icon: <UserRound className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
-    title: "Recruiter, manager & alumni finder",
-    detail: "Finds verified recruiter emails (never guessed), writes Gmail outreach & LinkedIn referral notes.",
+    title: "Recruiters, hiring managers and alumni",
+    detail: "The people hiring at the company, verified work emails when found, alumni and ex-colleagues for a referral, and a LinkedIn note to copy. We never send anything for you.",
     badge: `From ${sparks(peopleCost)}`,
   },
   {
-    icon: <Sparkles className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
-    title: "Naukri & LinkedIn profile optimizer",
-    detail: "0–100 recruiter-search score with headline, summary & skills rewrites based on real Indian JDs.",
-    badge: "Free check",
+    icon: <FileCheck2 className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
+    title: "Resume builder, review and market score",
+    detail: "Build an ATS resume from 3 templates, get a deep review with one-click fixes, and see how your resume compares with real recent job posts in India.",
+    badge: "Free to start",
   },
   {
     icon: <AlarmClock className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
-    title: interviewPrep ? "Tracker, follow-ups & interview prep" : "Application tracker & Day-7 follow-ups",
-    detail: "Tracks Saved → Applied → Interview and drafts polite follow-up messages when recruiters don’t reply.",
+    title: "Tracker, follow-ups and what works",
+    detail: "Applied, interview and offer in one place, follow-up reminders, and a report of which resume and cover letter got you replies.",
     badge: "Free",
   },
 ];
 
 const EXTENSION_FEATURES = (tailorCost: number, formCost: number): SurfaceFeature[] => [
   {
-    icon: <ShieldAlert className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
-    title: "Instant skill check on any job page",
-    detail: "Open any job on LinkedIn, Naukri, Indeed or a career site to see matching vs missing skills right away.",
-    badge: "Free",
+    icon: <ListChecks className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
+    title: "Fit check on any job post",
+    detail: "Open a job on LinkedIn, Naukri, Indeed or a career site and see the skills you match and the ones you’re missing.",
+    badge: "Free quick look",
   },
   {
     icon: <Check className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
-    title: "Live match % badges on search results",
-    detail: "Shows a match % and Applied badge right on LinkedIn, Naukri & Indeed job lists so you skip weak roles.",
+    title: "Match % on search results",
+    detail: "A quick match % and Applied / New / Seen badges on LinkedIn, Naukri and Indeed lists, so you skip weak roles.",
     badge: "Free",
   },
   {
-    icon: <FileCheck2 className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
-    title: "Side-panel fit check, tailor & cover letter",
-    detail: "Score your fit, fix missing gaps, and tailor your resume or cover letter without leaving the job tab.",
+    icon: <FilePenLine className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
+    title: "Tailor and write beside the job",
+    detail: "Tailored resume, cover letter and recruiter email without leaving the job tab.",
     badge: `From ${sparks(tailorCost)}`,
   },
   {
     icon: <Puzzle className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
-    title: "1-click smart form autofill + PDF attach",
-    detail: "Fills name, phone, CTC, notice period & links on Workday, Greenhouse, Lever, Ashby & Naukri forms.",
+    title: "Form autofill with your PDF",
+    detail: "Fills name, phone, CTC, notice period, links and past answers on LinkedIn Easy Apply, Naukri, Workday, Greenhouse, Lever, iCIMS and Taleo, and attaches your resume PDF. It never presses Submit.",
     badge: "Free",
   },
   {
     icon: <Mail className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
-    title: "AI answers for screening questions",
-    detail: "Drafts honest, role-specific answers for open-ended questions; you review everything and click Submit.",
-    badge: `${sparks(formCost)} / q`,
+    title: "Help with open questions",
+    detail: "Drafts honest answers to “Why this company?” style questions when you ask. Salary, visa and personal questions stay for you.",
+    badge: `${sparks(formCost)} / answer`,
+  },
+  {
+    icon: <Sparkles className="h-4 w-4 text-[var(--green)]" aria-hidden="true" />,
+    title: "Profile check for LinkedIn and Naukri",
+    detail: "Scores your own profile and suggests a better headline, summary and skills from your resume.",
+    badge: "Free check",
   },
 ];
 
 export default async function WelcomePage() {
-  const [{ billing, billingEnabled, custom, interviewPrepEnabled, runHour }, boot, reviews] = await Promise.all([
+  const [{ billing, billingEnabled, custom, runHour }, boot, reviews] = await Promise.all([
     loadLandingConfig(),
     fetchPublicBootstrap(),
     fetchPublicTestimonials(),
@@ -234,6 +260,10 @@ export default async function WelcomePage() {
             </p>
 
             <h1 className="anim-enter mt-5 text-[clamp(38px,9.6vw,54px)] leading-[1.06] font-bold tracking-[-0.04em] sm:text-[clamp(48px,5.6vw,74px)] sm:leading-[1.04]">
+              {/* The search phrase sits inside the H1 (what Google reads as the page's topic); the slogan stays the big line. */}
+              <span className="mb-3 block text-[15px] leading-snug font-semibold tracking-normal text-[var(--muted)] sm:text-[17px]">
+                AI-powered job search assistant for India
+              </span>
               Don’t get{" "}
               <span className="relative inline-block text-[var(--struck)]">
                 applied
@@ -279,8 +309,8 @@ export default async function WelcomePage() {
             </h1>
 
             <p className="anim-enter anim-enter-delay-1 mx-auto mt-5 max-w-[600px] text-[16.5px] leading-[1.6] text-pretty text-body sm:text-[18.5px]">
-              An <strong>AI-powered job assistant</strong> across web and Chrome: daily job matches in the web app, plus
-              fit check, honest resume tailoring &amp; 1-click autofill right inside Chrome.
+              Fresh jobs that fit your resume every morning, an honest tailored resume and cover letter for each one, the
+              recruiter to write to, and forms filled in Chrome. You stay in charge: AI helps, you decide and press Submit.
             </p>
 
             <div className="anim-enter anim-enter-delay-1 mt-7 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:flex-wrap sm:items-center">
@@ -320,17 +350,17 @@ export default async function WelcomePage() {
           <div className="mx-auto max-w-[1240px]">
             <div data-reveal="" className="max-w-[760px]">
               <p className="text-[13px] font-semibold tracking-[0.04em] text-[var(--accent)] uppercase">
-                Two tools, one simple workflow
+                One account, two places to use it
               </p>
               <h2
                 id="surfaces-title"
                 className="mt-2 text-[30px] leading-[1.08] font-bold tracking-[-0.04em] text-balance sm:text-[46px] sm:leading-[1.05]"
               >
-                Everything in the Web App, plus instant superpowers in Chrome.
+                Everything your job search needs, from finding the job to the follow-up.
               </h2>
               <p className="mt-3 text-[16.5px] leading-[1.6] text-body">
-                Use the web app to plan your search and tailor resumes, or keep the Chrome extension open beside any job
-                post while you browse. Both stay synced to one account.
+                Plan your search, build and tailor your resume and track applications in the web app. Keep the Chrome
+                extension open beside any job post to check it and fill the form. Both share one account.
               </p>
             </div>
 
@@ -343,7 +373,7 @@ export default async function WelcomePage() {
                       <LayoutDashboard className="h-3.5 w-3.5" aria-hidden="true" />
                       Web App
                     </span>
-                    <h3 className="mt-3 text-[22px] font-bold tracking-[-0.02em]">Plan, tailor &amp; reach recruiters</h3>
+                    <h3 className="mt-3 text-[22px] font-bold tracking-[-0.02em]">Find, prepare and track</h3>
                     <p className="mt-1 text-[14.5px] text-[var(--muted)]">
                       Your daily job search workspace at applyalter.in
                     </p>
@@ -351,7 +381,7 @@ export default async function WelcomePage() {
                 </header>
 
                 <ul className="mt-6 flex-1 space-y-4">
-                  {APP_FEATURES(clock(runHour), r.resume ?? 3, r.people ?? 3, interviewPrepEnabled).map((f) => (
+                  {APP_FEATURES(r.resume ?? 3, r.people ?? 3, r.score ?? 1, Math.min(r.email ?? 1, r.cover_letter ?? 2)).map((f) => (
                     <li key={f.title} className="flex items-start gap-3">
                       <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--surface)]">
                         {f.icon}
@@ -390,7 +420,7 @@ export default async function WelcomePage() {
                       <Chrome className="h-3.5 w-3.5" aria-hidden="true" />
                       Chrome Extension
                     </span>
-                    <h3 className="mt-3 text-[22px] font-bold tracking-[-0.02em]">Apply fast right on the job page</h3>
+                    <h3 className="mt-3 text-[22px] font-bold tracking-[-0.02em]">Apply faster on the job page</h3>
                     <p className="mt-1 text-[14.5px] text-[var(--muted)]">
                       Side panel on LinkedIn, Naukri, Indeed, Workday &amp; ATS forms
                     </p>
@@ -479,10 +509,10 @@ export default async function WelcomePage() {
 
             <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[
-                ["01", "Upload your resume", "Set target roles, cities or remote, and let the morning shortlist scan fresh jobs.", "2 min setup"],
-                ["02", "Check fit & gaps", "See your 0–100 score, matching skills, and missing keywords before you waste an apply.", `${sparks(r.score ?? 1)} · Free quick-look`],
-                ["03", "Tailor honestly", "Rewrite summary & bullets using only your real experience; download clean ATS PDFs.", `From ${sparks(r.resume ?? 3)}`],
-                ["04", "Autofill & follow up", "Extension fills the form & attaches your PDF. Find recruiters and send Day-7 follow-ups.", "Autofill free"],
+                ["01", "Upload your resume", "Choose roles, cities or remote, and the hour your daily list should be ready.", "2 min setup"],
+                ["02", "Get your daily shortlist", "Fresh matching jobs every morning, with fake and closed posts flagged. Score the ones you like.", "Free"],
+                ["03", "Tailor and reach out", "An honest tailored resume and cover letter, plus the recruiter or alumni to write to.", `From ${sparks(r.resume ?? 3)}`],
+                ["04", "Apply and follow up", "The extension fills the form and attaches your PDF; you press Submit. The tracker reminds you to follow up.", "Autofill free"],
               ].map(([num, title, desc, meta]) => (
                 <article
                   key={num}
@@ -497,6 +527,20 @@ export default async function WelcomePage() {
                   <p className="mt-4 text-[12.5px] font-semibold text-[var(--green)]">{meta}</p>
                 </article>
               ))}
+            </div>
+
+            {/* Get found: what helps recruiters come to the user (profile score, open-to-work posts, talent page). */}
+            <div data-reveal="" className="mt-6 flex flex-col gap-3 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+              <div className="min-w-0">
+                <h3 className="text-[18px] font-bold tracking-[-0.02em]">Let recruiters find you too</h3>
+                <p className="mt-1 max-w-[720px] text-[14px] leading-[1.55] text-body">
+                  Fix your LinkedIn and Naukri profile with a free score, write an “open to work” post for LinkedIn, X or
+                  WhatsApp, and share a public talent page.
+                </p>
+              </div>
+              <Link href="/profile-optimizer" className="focus-ring shrink-0 text-[14.5px] font-semibold underline underline-offset-4">
+                Check my profile free →
+              </Link>
             </div>
           </div>
         </section>
@@ -707,7 +751,7 @@ export default async function WelcomePage() {
               >
                 Upload my resume
               </Link>
-              <span className="text-[15px] text-[var(--on-deep-muted)]">Two minutes. No card. Delete your data any time.</span>
+              <span className="text-[15px] text-[var(--on-deep-muted)]">Pick the hour your list is ready. Free to start, no card, delete your data any time.</span>
             </div>
           </div>
         </section>

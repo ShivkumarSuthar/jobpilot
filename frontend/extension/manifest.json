@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ApplyAlter: AI-Powered Resume Tailor, Cover Letter & Job Autofill",
   "version": "3.11.0",
-  "description": "AI-powered job application assistant: check your fit, tailor an ATS-friendly resume, write cover letters and autofill forms fast.",
+  "description": "AI-powered job assistant for India: fit check, honest resume tailoring, cover letters, recruiters and job form autofill.",
   "minimum_chrome_version": "120",
   "permissions": [
     "activeTab",

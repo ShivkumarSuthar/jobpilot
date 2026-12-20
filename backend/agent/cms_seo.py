@@ -46,10 +46,25 @@ RESERVED_PREFIXES = (
 )
 
 # Search results cut descriptions at about 155 characters; the old home text (176) lost its ending.
-# Says what the product does in plain words (no "AI-powered"): the pain, then what happens.
-HOME_DESCRIPTION = ("Applying but getting no interview calls? ApplyAlter finds fresh jobs in India that fit your resume, "
-                    "tailors it honestly and fills forms. Start free.")
-HOME_TITLE = "ApplyAlter: get more interview calls from job applications"
+# Landing copy (user, 2026-12-20): lead with the phrase people search for, in our wording ("AI-powered", never
+# plain "AI"), then everything the product does. The slogan stays on the page as the big H1 line.
+HOME_DESCRIPTION = ("AI-powered job search assistant for India: daily matching jobs, honest tailored resumes, "
+                    "recruiter contacts, form autofill and a tracker. Start free.")
+HOME_TITLE = "AI-Powered Job Search Assistant for India | ApplyAlter"
+HOME_FOCUS = "AI job search assistant India"
+EXT_TITLE = "AI-Powered Resume Tailor & Job Application Autofill Chrome Extension | ApplyAlter"
+EXT_DESCRIPTION = ("Chrome extension for India: check job fit, tailor your resume honestly, write cover letters, find "
+                   "recruiters and autofill job applications on LinkedIn.")
+EXT_FOCUS = "job application autofill chrome extension"
+# The defaults these replace (2026-12-20); stored copies still equal to them move to the new text.
+_PREV2_HOME_DESCRIPTION = ("Applying but getting no interview calls? ApplyAlter finds fresh jobs in India that fit your "
+                           "resume, tailors it honestly and fills forms. Start free.")
+_PREV2_HOME_TITLE = "ApplyAlter: get more interview calls from job applications"
+_PREV2_HOME_FOCUS = "no interview calls after applying"
+_PREV2_EXT_TITLE = "ApplyAlter Chrome Extension · Job Saver & Form Autofill"
+_PREV2_EXT_DESCRIPTION = ("Save jobs from LinkedIn, Naukri, Indeed, and career pages, check match scores, and fill multi-step "
+                          "application forms from your Chrome side panel.")
+_PREV2_EXT_FOCUS = "ApplyAlter Chrome extension"
 HOME_EXCERPT = ("Fresh jobs in India matched to your resume every morning, an honest tailored resume for each one, "
                 "forms filled in Chrome (you press Submit), the recruiter to contact, and follow-up reminders.")
 # Earlier defaults: stored copies that still equal these are moved to the new text (admin edits are kept).
@@ -59,8 +74,9 @@ _PREV_HOME_TITLE = "ApplyAlter: AI job search, tailored resumes and recruiter ou
 _PREV_HOME_EXCERPT = ("Fresh jobs every morning ranked against your resume, tailored resumes for each role, application "
                       "form autofill, recruiter & alumni outreach, and follow-up reminders.")
 DEFAULT_TITLE = HOME_TITLE
-DEFAULT_DESCRIPTION = ("ApplyAlter helps job seekers in India get interview calls: jobs matched to your resume, an honest "
-                       "tailored resume per job and forms filled in Chrome.")
+DEFAULT_DESCRIPTION = HOME_DESCRIPTION
+_PREV2_DEFAULT_DESCRIPTION = ("ApplyAlter helps job seekers in India get interview calls: jobs matched to your resume, an "
+                              "honest tailored resume per job and forms filled in Chrome.")
 DEFAULT_OG_IMAGE_ALT = "ApplyAlter: jobs matched to your resume, a tailored resume and the form filled"
 _PREV_DEFAULT_DESCRIPTION = ("ApplyAlter finds fresh jobs in India, ranks them against your resume, tailors your resume "
                              "and cover letter to each role, and finds recruiters and alumni to contact.")
@@ -138,7 +154,7 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "excerpt": HOME_EXCERPT,
         "seo_title": HOME_TITLE,
         "meta_description": HOME_DESCRIPTION,
-        "focus_keyword": "no interview calls after applying",
+        "focus_keyword": HOME_FOCUS,
         "robots_index": 1,
         "robots_follow": 1,
         "schema_type": "SoftwareApplication",
@@ -153,7 +169,7 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "seo_title": "Free ATS Resume Builder · 3 Templates & Live A4 Preview | ApplyAlter",
         "meta_description": (
             "Build an ATS-friendly resume with 3 recruiter-approved templates and live A4 preview without logging in. "
-            "Sign up free to download PDFs and unlock AI review."
+            "Sign up free to download PDFs and unlock AI-powered review."
         ),
         "focus_keyword": "free ATS resume builder",
         "robots_index": 1,
@@ -381,7 +397,7 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "slug": "/features",
         "title": "Features",
         "excerpt": "Daily ranked job matches, honest resume tailoring, Chrome extension form autofill, recruiter finder, and application tracker.",
-        "seo_title": "Features · AI Job Matching, Tailored Resumes & Form Autofill | ApplyAlter",
+        "seo_title": "Features · AI-Powered Job Matching, Tailored Resumes & Form Autofill | ApplyAlter",
         "meta_description": (
             "Explore ApplyAlter features: daily job matches in India, honest resume tailoring, Chrome extension form "
             "autofill, recruiter search, and follow-up tracking."
@@ -411,12 +427,9 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "slug": "/chrome-extension",
         "title": "ApplyAlter Chrome Extension",
         "excerpt": "Side-panel Chrome extension for saving jobs and filling application forms on LinkedIn, Naukri, Indeed, Greenhouse, and Workday.",
-        "seo_title": "ApplyAlter Chrome Extension · Job Saver & Form Autofill",
-        "meta_description": (
-            "Save jobs from LinkedIn, Naukri, Indeed, and career pages, check match scores, and fill multi-step "
-            "application forms from your Chrome side panel."
-        ),
-        "focus_keyword": "ApplyAlter Chrome extension",
+        "seo_title": EXT_TITLE,
+        "meta_description": EXT_DESCRIPTION,
+        "focus_keyword": EXT_FOCUS,
         "robots_index": 1,
         "robots_follow": 1,
         "schema_type": "SoftwareApplication",
@@ -454,9 +467,9 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
     {
         "builtin_key": "ai-resume-job-matching",
         "slug": "/ai-resume-job-matching",
-        "title": "AI Resume & Job Matching",
+        "title": "AI-Powered Resume & Job Matching",
         "excerpt": "See how well your resume matches each job description with skill gaps and scam/ghost-job warnings.",
-        "seo_title": "AI Resume & Job Description Matching | ApplyAlter",
+        "seo_title": "AI-Powered Resume & Job Description Matching | ApplyAlter",
         "meta_description": (
             "Compare your resume against job descriptions with a 0-100 AI match score, matched vs missing skills, "
             "and scam or ghost-job warnings."
@@ -469,9 +482,9 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
     {
         "builtin_key": "ai-resume-tailoring",
         "slug": "/ai-resume-tailoring",
-        "title": "AI Resume Tailoring",
+        "title": "AI-Powered Resume Tailoring",
         "excerpt": "Tailor your resume and cover letter to each role using strictly facts already in your resume.",
-        "seo_title": "AI Resume Tailoring · Honest ATS Resumes Per Job | ApplyAlter",
+        "seo_title": "AI-Powered Resume Tailoring · Honest ATS Resumes Per Job | ApplyAlter",
         "meta_description": (
             "Tailor your resume and cover letter around each job description without inventing experience. Edit every "
             "line and export an ATS-ready A4 PDF."
@@ -892,6 +905,8 @@ def _run_seed(conn) -> None:
     _seed_2026_12(conn, now)
     _seed_2026_12_positioning(conn, now)
     _seed_2026_12_signup_noindex(conn, now)
+    _seed_2026_12_ai_powered(conn, now)
+    _seed_2026_12_landing_copy(conn, now)
     conn.commit()
 
 
@@ -914,6 +929,64 @@ def _seed_2026_12_signup_noindex(conn, now: str) -> None:
     conn.execute("UPDATE cms_pages SET robots_index = 0, updated_at = ? WHERE builtin_key = 'signup' AND robots_index = 1",
                  (now,))
     db.set_setting(conn, "cms_seed_2026_12_signup_noindex", True)
+
+
+# Brand wording (user, 2026-12-20): ApplyAlter is "AI-powered" (AI helps, the user decides), never plain "AI ...".
+# (builtin_key, column, old default, new default). Search phrases in focus_keyword stay as people type them.
+_AI_POWERED_RENAMES = (
+    ("features", "seo_title", "Features · AI Job Matching, Tailored Resumes & Form Autofill | ApplyAlter",
+     "Features · AI-Powered Job Matching, Tailored Resumes & Form Autofill | ApplyAlter"),
+    ("ai-resume-job-matching", "title", "AI Resume & Job Matching", "AI-Powered Resume & Job Matching"),
+    ("ai-resume-job-matching", "seo_title", "AI Resume & Job Description Matching | ApplyAlter",
+     "AI-Powered Resume & Job Description Matching | ApplyAlter"),
+    ("ai-resume-tailoring", "title", "AI Resume Tailoring", "AI-Powered Resume Tailoring"),
+    ("ai-resume-tailoring", "seo_title", "AI Resume Tailoring · Honest ATS Resumes Per Job | ApplyAlter",
+     "AI-Powered Resume Tailoring · Honest ATS Resumes Per Job | ApplyAlter"),
+)
+
+
+def _seed_2026_12_landing_copy(conn, now: str) -> None:
+    """Once: the new home and extension titles/descriptions (LANDING-COPY-DRAFT.md), only where the stored text is
+    still the previous default; an admin's own wording is kept."""
+    if db.get_setting(conn, "cms_seed_2026_12_landing_copy"):
+        return
+    for key, col, old, new in (
+        ("home", "seo_title", _PREV2_HOME_TITLE, HOME_TITLE),
+        ("home", "meta_description", _PREV2_HOME_DESCRIPTION, HOME_DESCRIPTION),
+        ("home", "focus_keyword", _PREV2_HOME_FOCUS, HOME_FOCUS),
+        ("chrome-extension", "seo_title", _PREV2_EXT_TITLE, EXT_TITLE),
+        ("chrome-extension", "meta_description", _PREV2_EXT_DESCRIPTION, EXT_DESCRIPTION),
+        ("chrome-extension", "focus_keyword", _PREV2_EXT_FOCUS, EXT_FOCUS),
+    ):
+        conn.execute(f"UPDATE cms_pages SET {col} = ?, updated_at = ? WHERE builtin_key = ? AND {col} = ?",
+                     (new, now, key, old))
+    saved = db.get_setting(conn, "seo_global")
+    if isinstance(saved, dict):
+        changed = False
+        for k, new, old in (("default_title", DEFAULT_TITLE, _PREV2_HOME_TITLE),
+                            ("default_description", DEFAULT_DESCRIPTION, _PREV2_DEFAULT_DESCRIPTION)):
+            if saved.get(k) == old:
+                saved[k], changed = new, True
+        if changed:
+            db.set_setting(conn, "seo_global", saved)
+            _GLOBAL_SEO_CACHE.clear()
+    db.set_setting(conn, "cms_seed_2026_12_landing_copy", True)
+
+
+def _seed_2026_12_ai_powered(conn, now: str) -> None:
+    """Once: move the built-in pages' titles to the "AI-powered" wording, only where the stored text is still the
+    old default (an admin's own edit is kept)."""
+    if db.get_setting(conn, "cms_seed_2026_12_ai_powered"):
+        return
+    for key, col, old, new in _AI_POWERED_RENAMES:
+        conn.execute(f"UPDATE cms_pages SET {col} = ?, updated_at = ? WHERE builtin_key = ? AND {col} = ?",
+                     (new, now, key, old))
+    # The seeded guides (cms_guides_seed) link to these pages with the old words; other text in a post is untouched.
+    for old, new in ((">AI resume &amp; job matching</a>", ">AI-powered resume &amp; job matching</a>"),
+                     (">AI resume tailoring</a>", ">AI-powered resume tailoring</a>")):
+        conn.execute("UPDATE cms_posts SET content_html = REPLACE(content_html, ?, ?) WHERE content_html LIKE ?",
+                     (old, new, f"%{old}%"))
+    db.set_setting(conn, "cms_seed_2026_12_ai_powered", True)
 
 
 def _seed_2026_12_positioning(conn, now: str) -> None:

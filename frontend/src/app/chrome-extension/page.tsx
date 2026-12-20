@@ -38,9 +38,9 @@ const DEMO_POSTER = "";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/chrome-extension", {
-    title: "ApplyAlter: AI-powered job assistant & Chrome extension for India",
+    title: "AI-Powered Resume Tailor & Job Application Autofill Chrome Extension",
     description:
-      "ApplyAlter is your AI-powered job assistant inside Chrome. Open any job on LinkedIn, Naukri or a career site to check your match, tailor your resume honestly, and fill forms fast.",
+      "Chrome extension for India: check job fit, tailor your resume honestly, write cover letters, find recruiters and autofill job applications on LinkedIn.",
   });
 }
 
@@ -59,7 +59,7 @@ function buildFaq(b: ApiPricing, billingEnabled: boolean): Faq[] {
   return [
     {
       q: "What does the Chrome extension do?",
-      a: "It opens as a side panel beside any job post. It scores your fit, flags scam or ghost-job signals, tailors your resume from your own facts, and fills the application form. You review it and press Submit.",
+      a: "It opens as a side panel beside any job post. With AI help it scores your fit, flags scam or ghost-job signals, tailors your resume from your own facts, writes a cover letter or recruiter email, finds the recruiter and fills the application form with your PDF. You review it and press Submit.",
     },
     {
       q: "Which sites and forms does it work on?",
@@ -198,7 +198,7 @@ function buildFeatures(r: Record<string, number>, runHour: number): FeatureItem[
       icon: <BriefcaseBusiness className="h-5 w-5" aria-hidden="true" />,
       badge: `${sparks(r.form_answer ?? 1)} / answer`,
       tone: "paid",
-      title: "Draft answers to custom questions",
+      title: "Help with open questions",
       body: "Writes role-specific drafts for 'Why this company?' questions when you ask, leaving salary, visa and personal fields for you.",
     },
     {
@@ -220,7 +220,7 @@ function buildFeatures(r: Record<string, number>, runHour: number): FeatureItem[
       badge: "Free",
       tone: "free",
       title: "Fresh jobs picked for you daily",
-      body: `Matching India and remote jobs appear in your Daily jobs tab every morning by ${clock(runHour)}, filtered by your skills and city.`,
+      body: `Matching India and remote jobs appear in your Daily jobs tab every morning by ${clock(runHour)}, filtered by your skills and city. Pick the hour your list is ready.`,
     },
     {
       icon: <UserCheck className="h-5 w-5" aria-hidden="true" />,
@@ -297,12 +297,16 @@ export default async function ChromeExtensionPage() {
             Chrome Extension · Free to install
           </p>
           <h1 className="anim-enter mx-auto mt-6 max-w-[920px] text-[clamp(32px,8.5vw,50px)] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[clamp(46px,5.6vw,74px)] sm:leading-[1.03]">
+            {/* The search phrase sits inside the H1 (what Google reads as the page's topic); the slogan stays the big line. */}
+            <span className="mb-3 block text-[15px] leading-snug font-semibold tracking-normal text-[var(--muted)] sm:text-[17px]">
+              AI-powered resume tailor and job application autofill for Chrome
+            </span>
             Stop applying blindly. Make yourself shortlist-ready first.
           </h1>
           <p className="anim-enter anim-enter-delay-1 mx-auto mt-5 max-w-[660px] text-[17px] leading-[1.6] text-pretty text-body sm:text-[19.5px]">
-            ApplyAlter sits cleanly beside any job on LinkedIn, Naukri, or a company site. Check your match score, tailor your
-            resume with real facts, and fill forms in one click —{" "}
-            <span className="font-semibold text-[var(--foreground)]">you review and hit Submit.</span>
+            Open any job on LinkedIn, Naukri, Indeed or a company site. ApplyAlter shows how well you fit, warns about fake
+            posts, tailors your resume from your real experience, finds who is hiring and fills the form with your PDF.{" "}
+            <span className="font-semibold text-[var(--foreground)]">AI helps, you check everything and press Submit.</span>
           </p>
           <div className="anim-enter anim-enter-delay-1 mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <ChromeButton className="w-full sm:w-auto" />
@@ -366,7 +370,7 @@ export default async function ChromeExtensionPage() {
                 id="features-title"
                 className="mt-3 text-[34px] leading-[1.06] font-bold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.02]"
               >
-                One simple assistant beside every job post.
+                Everything you need, beside every job post.
               </h2>
               <p className="mt-4 text-[16px] leading-[1.6] text-body">
                 No tab switching and no guesswork: spot real jobs faster, improve your resume honestly for each opening,

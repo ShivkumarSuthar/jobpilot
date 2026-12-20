@@ -83,7 +83,7 @@ export default function JobApplicationTrackerPage() {
       ]}
       relatedLinks={[
         { label: "Chrome Extension", href: "/chrome-extension", note: "Auto-log jobs & form submissions" },
-        { label: "AI Resume Tailoring", href: "/ai-resume-tailoring", note: "Save tailored PDFs per application" },
+        { label: "AI-Powered Resume Tailoring", href: "/ai-resume-tailoring", note: "Save tailored PDFs per application" },
         { label: "Pricing", href: "/pricing", note: "Free tracker + optional AI spark packs" },
       ]}
     />

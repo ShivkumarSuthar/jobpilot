@@ -5,7 +5,7 @@ import { buildRouteMetadata } from "@/lib/seo";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/ai-resume-tailoring", {
-    title: "AI Resume Tailoring · Honest ATS Resumes Per Job",
+    title: "AI-Powered Resume Tailoring · Honest ATS Resumes Per Job",
     description:
       "Tailor your resume and cover letter to each job description using only facts already in your resume. Edit every line and export an ATS-ready A4 PDF.",
   });
@@ -15,8 +15,8 @@ export default function AiResumeTailoringPage() {
   return (
     <FeatureShowcasePage
       slug="/ai-resume-tailoring"
-      breadcrumbLabel="AI resume tailoring"
-      eyebrow="AI resume tailoring"
+      breadcrumbLabel="AI-powered resume tailoring"
+      eyebrow="AI-powered resume tailoring"
       title="A tailored resume for every job—without inventing experience"
       lead="ApplyAlter reorders and rewrites your summary and bullet points around each job description using strictly the facts, projects, and roles already on your resume."
       primaryCta={{ label: "Try Free ATS Resume Builder", href: "/resume-builder" }}
@@ -82,7 +82,7 @@ export default function AiResumeTailoringPage() {
       ]}
       relatedLinks={[
         { label: "Free ATS Resume Builder", href: "/resume-builder", note: "Build and preview 3 templates free" },
-        { label: "AI Resume & Job Matching", href: "/ai-resume-job-matching", note: "Check score & missing skills first" },
+        { label: "AI-Powered Resume & Job Matching", href: "/ai-resume-job-matching", note: "Check score & missing skills first" },
         { label: "Pricing & Spark Packs", href: "/pricing", note: "Pay-as-you-use spark rates" },
       ]}
     />

@@ -171,7 +171,7 @@ export default function ResumeKeywordCheckerPage() {
         relatedLinks: [
           { label: "ATS Resume Checker", href: "/ats-resume-checker", note: "Can ATS software read your resume?" },
           { label: "Free Resume Score", href: "/resume-score", note: "Compare with many recent job posts" },
-          { label: "AI Resume Tailoring", href: "/ai-resume-tailoring", note: "A tailored resume for each job" },
+          { label: "AI-Powered Resume Tailoring", href: "/ai-resume-tailoring", note: "A tailored resume for each job" },
         ],
       }}
     />

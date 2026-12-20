@@ -159,7 +159,7 @@ export default function FakeJobCheckerPage() {
           },
         ],
         relatedLinks: [
-          { label: "AI Resume Job Matching", href: "/ai-resume-job-matching", note: "Jobs checked for scams and ghost posts" },
+          { label: "AI-Powered Resume & Job Matching", href: "/ai-resume-job-matching", note: "Jobs checked for scams and ghost posts" },
           { label: "Jobs by city and role", href: "/jobs-in", note: "Recent openings from real employers" },
           { label: "Resume Keyword Checker", href: "/resume-keyword-checker", note: "Match your resume to a real job" },
         ],

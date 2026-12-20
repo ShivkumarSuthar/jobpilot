@@ -376,7 +376,9 @@ def test_plain_words_positioning_upgrade(cms_env):
     labels = [r[0] for r in conn.execute("SELECT label FROM cms_nav_items WHERE menu_group = 'tools'")]
     for _key, label, _sub in cms_seo.TOOL_NAV:
         assert labels.count(label) == 1, labels
-    assert len(cms_seo.HOME_DESCRIPTION) <= 155 and "AI-powered" not in cms_seo.HOME_DESCRIPTION
+    # Brand wording (user, 2026-12-20): lead with "AI-powered", the phrase people search for, within 155 characters.
+    assert len(cms_seo.HOME_DESCRIPTION) <= 155 and cms_seo.HOME_DESCRIPTION.startswith("AI-powered")
+    assert len(cms_seo.EXT_DESCRIPTION) <= 155
 
 
 def test_fresh_install_tools_menu_lists_free_checkers(cms_env):

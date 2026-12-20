@@ -595,7 +595,7 @@ def send_coin_reminders(now: datetime | None = None) -> int:
                     {
                         "type": "highlight",
                         "title": f"Expiring balance: {amount}",
-                        "text": f"Use them before {day} on AI Resume Score, tailored resumes, cover letters, or interview prep.",
+                        "text": f"Use them before {day} on the AI-powered resume score, tailored resumes, cover letters, or interview prep.",
                     },
                     {"type": "button", "label": "Use my sparks →", "url": jobs_url, "fallback": False},
                     {"type": "secondary_link", "label": "View balance & history", "url": account_url},

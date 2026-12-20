@@ -5,7 +5,7 @@ import { buildRouteMetadata } from "@/lib/seo";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/ai-resume-job-matching", {
-    title: "AI Resume & Job Description Matching",
+    title: "AI-Powered Resume & Job Description Matching",
     description:
       "See how well your resume matches each job description: score out of 100, matched skills vs missing keywords, and scam or ghost-job warnings.",
   });
@@ -15,8 +15,8 @@ export default function AiResumeJobMatchingPage() {
   return (
     <FeatureShowcasePage
       slug="/ai-resume-job-matching"
-      breadcrumbLabel="AI resume & job matching"
-      eyebrow="AI resume & job matching"
+      breadcrumbLabel="AI-powered resume & job matching"
+      eyebrow="AI-powered resume & job matching"
       title="Know why a job fits before you spend time applying"
       lead="ApplyAlter compares your resume with each job description, scores the fit out of 100, lists matched and missing skills, and flags scam, ghost, or closed posts."
       primaryCta={{ label: "Check your resume score free", href: "/resume-score" }}
@@ -25,7 +25,7 @@ export default function AiResumeJobMatchingPage() {
         {
           icon: <Target className="h-5 w-5" aria-hidden />,
           title: "0–100 match score with reasons",
-          body: "AI compares your experience, role level, and skills against the job description and explains the verdict clearly.",
+          body: "AI-powered matching compares your experience, role level, and skills against the job description and explains the verdict clearly.",
         },
         {
           icon: <Sparkles className="h-5 w-5" aria-hidden />,
@@ -49,7 +49,7 @@ export default function AiResumeJobMatchingPage() {
           detail: "Daily search collects openings from Google Jobs, Adzuna, Jooble, Greenhouse, Lever, Ashby, Recruitee, and remote boards—or add any link via the Chrome extension.",
         },
         {
-          title: "Run AI match scoring on promising roles",
+          title: "Run AI-powered match scoring on promising roles",
           detail: "Each scored job shows your fit score, matching skills, missing keywords, and trust signals so you focus on strong fits first.",
         },
       ]}
@@ -83,7 +83,7 @@ export default function AiResumeJobMatchingPage() {
       ]}
       relatedLinks={[
         { label: "Free Resume Score", href: "/resume-score", note: "Benchmark your resume against real jobs" },
-        { label: "AI Resume Tailoring", href: "/ai-resume-tailoring", note: "Rewrite bullets around the job's skills" },
+        { label: "AI-Powered Resume Tailoring", href: "/ai-resume-tailoring", note: "Rewrite bullets around the job's skills" },
         { label: "Chrome Extension", href: "/chrome-extension", note: "Score jobs directly on LinkedIn & Naukri" },
       ]}
     />

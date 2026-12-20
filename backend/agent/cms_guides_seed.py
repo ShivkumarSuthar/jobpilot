@@ -35,7 +35,7 @@ STARTER_GUIDES: list[dict[str, Any]] = [
             "<li><strong>Domain &amp; workflow context:</strong> e.g. payment APIs, B2B SaaS, high-traffic dashboards, or CI/CD ownership.</li>"
             "<li><strong>Nice-to-haves:</strong> bonus items usually marked &ldquo;good to have&rdquo; or &ldquo;preferred.&rdquo;</li></ul>"
             "<h2>2. Check seniority and scam signals before you spend effort</h2>"
-            "<p>Verify the required years of experience and watch for red flags—registration fees, WhatsApp-only hiring contacts, or stale reposts open for months. You can check these automatically using <a href=\"/ai-resume-job-matching\">AI resume &amp; job matching</a> or benchmark your baseline on the <a href=\"/resume-score\">free Resume Score tool</a>.</p>"
+            "<p>Verify the required years of experience and watch for red flags—registration fees, WhatsApp-only hiring contacts, or stale reposts open for months. You can check these automatically using <a href=\"/ai-resume-job-matching\">AI-powered resume &amp; job matching</a> or benchmark your baseline on the <a href=\"/resume-score\">free Resume Score tool</a>.</p>"
             "<h2>3. Map your real bullets to the top requirements</h2>"
             "<p>For each must-have requirement you actually have, confirm it appears clearly in your summary, skills section, and top 1–2 roles using the same terminology the job post uses (for example, spelling out &ldquo;PostgreSQL&rdquo; if your resume only wrote &ldquo;SQL&rdquo; and you used Postgres).</p>"
         ),
@@ -65,7 +65,7 @@ STARTER_GUIDES: list[dict[str, Any]] = [
             "<li><strong>Skills grouping:</strong> move the job's required stack to the front of each skill line.</li>"
             "<li><strong>Top experience &amp; project bullets:</strong> reorder bullets so the work closest to the role appears first, keeping measurable outcomes intact.</li></ul>"
             "<h2>3. Export a clean single-column A4 PDF</h2>"
-            "<p>Avoid multi-column graphics that scramble ATS text extraction. You can generate an editable, fact-grounded version for any posting with <a href=\"/ai-resume-tailoring\">AI resume tailoring</a> and attach the PDF directly via the <a href=\"/chrome-extension\">Chrome extension</a>.</p>"
+            "<p>Avoid multi-column graphics that scramble ATS text extraction. You can generate an editable, fact-grounded version for any posting with <a href=\"/ai-resume-tailoring\">AI-powered resume tailoring</a> and attach the PDF directly via the <a href=\"/chrome-extension\">Chrome extension</a>.</p>"
         ),
     },
     {
@@ -145,7 +145,7 @@ STARTER_GUIDES: list[dict[str, Any]] = [
             "<h2>2. Apply within the first 48 hours</h2>"
             "<p>Hiring teams often shortlist from the first strong batch of candidates. Prioritize jobs posted in the last 1–2 days that match your core tech stack and experience range.</p>"
             "<h2>3. Bring portal finds into one shortlist</h2>"
-            "<p>When you spot a role on LinkedIn, Naukri, or Indeed, save it with the <a href=\"/chrome-extension\">ApplyAlter Chrome extension</a> or forward job-alert emails so every opening gets ranked in one place. See the full workflow on <a href=\"/ai-resume-job-matching\">AI resume &amp; job matching</a>.</p>"
+            "<p>When you spot a role on LinkedIn, Naukri, or Indeed, save it with the <a href=\"/chrome-extension\">ApplyAlter Chrome extension</a> or forward job-alert emails so every opening gets ranked in one place. See the full workflow on <a href=\"/ai-resume-job-matching\">AI-powered resume &amp; job matching</a>.</p>"
         ),
     },
     {

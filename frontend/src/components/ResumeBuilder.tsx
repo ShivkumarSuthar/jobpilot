@@ -437,7 +437,7 @@ export function ResumeBuilder({
   async function save() {
     if (!resume) return;
     if (isPublic) {
-      requireAccount("Save your resume, unlock AI review, and sync it with job matching.");
+      requireAccount("Save your resume, unlock AI-powered review, and sync it with job matching.");
       return;
     }
     setSaving(true);
@@ -740,7 +740,7 @@ export function ResumeBuilder({
                               type="button"
                               onClick={() => {
                                 setImportMenuOpen(false);
-                                requireAccount("Sign up free or log in to unlock AI Resume Review & Market Score.");
+                                requireAccount("Sign up free or log in to unlock AI-powered resume review & market score.");
                               }}
                               className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2"
                             >
@@ -930,7 +930,7 @@ export function ResumeBuilder({
                       <Button
                         variant="secondary"
                         size="sm"
-                        onClick={() => requireAccount("Sign up free or log in to unlock AI Resume Review & Market Score.")}
+                        onClick={() => requireAccount("Sign up free or log in to unlock AI-powered resume review & market score.")}
                       >
                         <Sparkles className="h-3.5 w-3.5" /> AI Review <Lock className="h-3 w-3 opacity-60" />
                       </Button>

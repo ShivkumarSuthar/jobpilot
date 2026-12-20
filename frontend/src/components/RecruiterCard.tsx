@@ -346,7 +346,7 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
                         loading={writing === p.url}
                         disabled={!!writing}
                         onClick={() => writeNote(p.url, p)}
-                        title={`AI writes a connection note to this person`}
+                        title={`Draft a connection note to this person with AI help`}
                       >
                         {writing !== p.url && <PenLine className="h-3.5 w-3.5" />} Note
                       </Button>

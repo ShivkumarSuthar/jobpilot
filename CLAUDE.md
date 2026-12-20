@@ -2,7 +2,8 @@
 
 Read this before exploring. README.md has the feature tour, the "Project layout" (every backend module) and the
 table list; DEPLOY.md has hosting; ROADMAP.md has open items. Growth/SEO plans: GROWTH-PLAN.md,
-SEO-AUDIT-REPORT.md, COMPETITOR-AUTOAPPLYMAX.md (competitor audit + plan to beat it, 2026-12-15). **Keep this file current: when a change makes a
+SEO-AUDIT-REPORT.md, COMPETITOR-AUTOAPPLYMAX.md (competitor audit + plan to beat it, 2026-12-15),
+COMPETITOR-SEO-2026-12.md (why the landing pages rank only for the brand name + ordered plan, 2026-12-20). **Keep this file current: when a change makes a
 line here wrong or adds a new rule/flow worth knowing, update it in the same change.**
 
 ## Stack and where things are
@@ -149,6 +150,10 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `SparksCalculator`, pricing, FAQ, Add to Chrome). `extension.<domain>/` is rewritten to `/chrome-extension` by
   `middleware.ts`; any other path there 308s to the main domain (one login cookie, one indexed copy). After login
   everyone lands in the web app.
+- Landing copy (user, 2026-12-20, LANDING-COPY-DRAFT.md): title/meta/H1 lead with the search phrase in our
+  wording ("AI-powered", never plain "AI"; AI helps, the user decides and presses Submit), the slogan stays the big
+  H1 line. Every card/FAQ line must be something the product does today (interview prep is off: don't promise it).
+  Defaults in `cms_seo` (HOME_*/EXT_*, moved once by `_seed_2026_12_landing_copy`), descriptions <= 155 chars.
 - Panel menu (decided 2026-12-14): signed in and panel >= 340px wide (`RAIL_MIN_WIDTH`), the `.tabbar` is a slim
   64px icon strip on the left (`body.rail-slim`, `applyRail()`); "Hide" (`#rail-pin`, saved as
   `applyalterRailHidden` in chrome.storage.local) folds it back to the ☰ slide-out menu, whose "Keep open" brings it

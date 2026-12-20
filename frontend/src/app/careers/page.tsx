@@ -26,7 +26,7 @@ const MARKETING_ROLE = {
   commitment: "Part-time · Flexible (~12–18 hrs/week)",
   compensation: "₹8,000 – ₹15,000 / month · Negotiable",
   summary:
-    "We built ApplyAlter to solve real job-search pain in India — honest AI resume matching, ATS resume tailoring, recruiter discovery, and a live Chrome Web Store extension. Now we need someone practical who can put the product in front of job seekers without cheesy clickbait or auto-apply hype.",
+    "We built ApplyAlter to solve real job-search pain in India — honest AI-powered resume matching, ATS resume tailoring, recruiter discovery, and a live Chrome Web Store extension. Now we need someone practical who can put the product in front of job seekers without cheesy clickbait or auto-apply hype.",
   responsibilities: [
     "Create clear, real-product demos and short-form content (LinkedIn posts, Instagram Reels, YouTube Shorts, X threads) showing how match scoring, resume tailoring, and extension autofill work.",
     "Grow organic community reach across college placement groups, early-career communities, LinkedIn, and relevant Indian career forums — sustainably and without spam.",

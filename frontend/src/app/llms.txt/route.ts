@@ -136,8 +136,8 @@ ${billingOpen
 - [Features](${baseUrl}/features): full feature breakdown
 - [How it works](${baseUrl}/how-it-works): the daily flow step by step, what is free, what costs sparks and what ApplyAlter never does
 - [Why you're not getting interview calls](${baseUrl}/why-no-interview-calls): the 8 common reasons applications get no reply in India, how to spot yours and how to fix each
-- [AI resume & job matching](${baseUrl}/ai-resume-job-matching): match scoring, skill gaps and scam/ghost-job checks
-- [AI resume tailoring](${baseUrl}/ai-resume-tailoring): honest per-job resume rewriting and ATS PDF export
+- [AI-powered resume & job matching](${baseUrl}/ai-resume-job-matching): match scoring, skill gaps and scam/ghost-job checks
+- [AI-powered resume tailoring](${baseUrl}/ai-resume-tailoring): honest per-job resume rewriting and ATS PDF export
 - [Job application tracker](${baseUrl}/job-application-tracker): pipeline stages, follow-up reminders and reply analytics
 - [Recruiter outreach](${baseUrl}/recruiter-outreach): verified recruiter emails (never guessed), short cold emails and same-thread Gmail follow-ups
 - [Naukri & LinkedIn profile optimizer](${baseUrl}/profile-optimizer): free recruiter-search score for your own profile, resume-only suggestions, freshness reminders and an opt-in talent page

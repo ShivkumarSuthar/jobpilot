@@ -163,7 +163,7 @@ function ProfileCard({
         <label className="block text-sm">
           <span className="font-medium">Name</span>
           <span className="mt-0.5 block text-xs text-muted">
-            Used in the app and in letters and emails the AI writes for you.
+            Used in the app and in letters and emails you draft with AI help.
           </span>
           <input
             className={`${inputCls} mt-1.5`}

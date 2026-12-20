@@ -148,7 +148,7 @@ export default function ResumeBulletCheckerPage() {
         relatedLinks: [
           { label: "ATS Resume Checker", href: "/ats-resume-checker", note: "Check the whole resume" },
           { label: "Resume Keyword Checker", href: "/resume-keyword-checker", note: "Match your resume to one job" },
-          { label: "AI Resume Tailoring", href: "/ai-resume-tailoring", note: "Honest rewrites for each job" },
+          { label: "AI-Powered Resume Tailoring", href: "/ai-resume-tailoring", note: "Honest rewrites for each job" },
         ],
       }}
     />

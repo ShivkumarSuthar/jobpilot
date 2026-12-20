@@ -10,7 +10,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/resume-builder", {
     title: "Free ATS resume builder",
     description:
-      "Build an ATS-friendly resume with 3 recruiter-approved templates and live A4 preview without logging in. Sign up free to download PDFs and unlock AI resume review & market score.",
+      "Build an ATS-friendly resume with 3 recruiter-approved templates and live A4 preview without logging in. Sign up free to download PDFs and unlock AI-powered resume review & market score.",
   });
 }
 
@@ -65,7 +65,7 @@ export default function PublicResumeBuilderPage() {
           ]}
           relatedLinks={[
             { label: "Free Resume Score", href: "/resume-score", note: "Check your resume against live jobs" },
-            { label: "AI Resume Tailoring", href: "/ai-resume-tailoring", note: "An honest tailored resume per job" },
+            { label: "AI-Powered Resume Tailoring", href: "/ai-resume-tailoring", note: "An honest tailored resume per job" },
             { label: "Chrome Extension", href: "/chrome-extension", note: "Attach your resume to job forms" },
           ]}
         />
