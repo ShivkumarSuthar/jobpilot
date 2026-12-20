@@ -166,6 +166,153 @@ export const COMPARE_PAGES: ComparePage[] = [
       },
     ],
   },
+  {
+    slug: "myjobb",
+    name: "myjobb",
+    title: "ApplyAlter vs myjobb: Honest Comparison for India",
+    description:
+      "ApplyAlter vs myjobb for job seekers in India: an agent that applies for you vs an AI-powered assistant where you press Submit, LinkedIn and pricing.",
+    h1: "ApplyAlter vs myjobb",
+    intro:
+      "Both are built for job seekers in India, with tailored resumes and job matching. myjobb is an AI job agent that fills in and submits applications for you on Naukri and other boards. ApplyAlter is an AI-powered assistant: it finds, scores, tailors and fills, and you check every application and press Submit.",
+    checked: "20 Dec 2026",
+    source: "https://myjobb.ai",
+    rows: [
+      { label: "Built for", us: "Job seekers in India", them: "Job seekers in India" },
+      { label: "Who presses Submit", us: "You, after checking the filled form", them: "myjobb: it submits to strong matches each morning (stated on its store listing)" },
+      { label: "LinkedIn", us: "Fit score, tailored resume and Easy Apply filling beside the job", them: "Does not apply on LinkedIn (stated on its site)" },
+      { label: "Naukri and other boards", us: "Naukri, Indeed, company career sites, Workday, Greenhouse, Lever", them: "Naukri, Workday, Greenhouse, Ashby, Hirist, Instahyre, IIM Jobs, Foundit" },
+      { label: "Your board logins", us: "Works in your own tab; never asks for or keeps portal logins", them: "Its extension keeps your board logins alive to apply (stated on its store listing)" },
+      { label: "Tailored resume", us: "Only from facts in your resume; edit every line; ATS PDF", them: "Tailored resume per application, without inventing experience; you approve each one" },
+      { label: "Recruiters and referrals", us: "Recruiter and alumni search, verified email finder, note to copy", them: "Referral finder and cold email outreach on the Max plan" },
+      { label: "Pricing model", us: "Pay once for Sparks in ₹ per action; nothing renews", them: "Prepaid monthly or quarterly plans in ₹; never auto-renew" },
+      { label: "Paid plans", us: "See the prices below", them: "Pro ₹999/month (₹2,398/quarter); Max ₹1,999/month (₹4,798/quarter)" },
+      { label: "Free", us: "Free Sparks on signup; form filling, tracker and free checkers cost nothing", them: "First 10 applications free (its pricing page says there is no free tier)" },
+    ],
+    theyAreBetter: [
+      "You want applications sent for you every morning without opening each job.",
+      "You apply mostly on Naukri, Hirist, Instahyre, IIM Jobs or Foundit and want volume there.",
+      "You want a flat monthly or quarterly plan instead of paying per action.",
+    ],
+    weAreBetter: [
+      "You want to read every application before it goes, so wrong answers never reach an employer.",
+      "You apply on LinkedIn as well as Naukri and company career sites.",
+      "You'd rather not have a tool keep your job board logins to act on your accounts.",
+      "You apply in bursts and prefer paying only for what you use, with form filling and tracking free.",
+    ],
+    pickThem: "Pick myjobb if you want an agent that applies for you on Naukri and similar boards, on a monthly or quarterly plan.",
+    pickUs: "Pick ApplyAlter if you want an AI-powered assistant that does the slow work, including on LinkedIn, while you check and submit every application.",
+    faqs: [
+      {
+        q: "Is ApplyAlter a myjobb alternative?",
+        a: "Yes, for job seekers in India who want to stay in control. Both tailor your resume and match jobs. myjobb submits applications for you; ApplyAlter fills the form and you press Submit, and it also works beside LinkedIn jobs.",
+      },
+      {
+        q: "Does ApplyAlter apply on Naukri for me?",
+        a: "No. It scores Naukri jobs, tailors your resume, helps put it on your Naukri profile (which Naukri applies with) and tracks the job. You press Apply.",
+      },
+      {
+        q: "Which costs less?",
+        a: "myjobb's paid plans start at ₹999 a month (or ₹2,398 a quarter). ApplyAlter charges Sparks per AI-powered action, and form filling, tracking and the free checkers cost nothing. If you apply in bursts, paying per action is usually cheaper; if you want daily applications sent for you, a plan may suit you better.",
+      },
+    ],
+  },
+  {
+    slug: "simplify",
+    name: "Simplify",
+    title: "ApplyAlter vs Simplify: Which Is Better in India?",
+    description:
+      "ApplyAlter vs Simplify Copilot for job seekers in India: Naukri and LinkedIn support, honest tailored resumes, daily matches in India and autofill.",
+    h1: "ApplyAlter vs Simplify",
+    intro:
+      "Simplify is a popular free autofill extension with a job tracker, AI resumes and a paid Autopilot that submits on company career sites. Its pages don't mention India or Naukri. ApplyAlter is built for job seekers in India: daily matches from Indian employers, Naukri and LinkedIn support, and you always press Submit.",
+    checked: "20 Dec 2026",
+    source: "https://simplify.jobs",
+    rows: [
+      { label: "Built for", us: "Job seekers in India", them: "No country stated; company career sites and ATS forms (Workday, iCIMS, Taleo...)" },
+      { label: "Naukri", us: "Fit score, tailored resume onto your Naukri profile, profile check", them: "Not mentioned on its site or store listing" },
+      { label: "Who presses Submit", us: "You, after checking the filled form", them: "You with Copilot; Autopilot submits jobs you select (one credit each)" },
+      { label: "Autofill", us: "Free from your saved details; AI answers to new questions use Sparks", them: "Free, with no limit on applications autofilled (stated on its store listing)" },
+      { label: "Tailored resume", us: "Only from facts in your resume; edit every line; ATS PDF", them: "Tailored ATS resumes and cover letters; never adds skills you don't have" },
+      { label: "Job matches", us: "Fresh, scam-checked jobs in India every morning", them: "Recommended openings indexed from company career pages" },
+      { label: "Recruiters", us: "Recruiter and alumni search, verified email finder, note to copy", them: "Meet people at target companies; tracks referrals" },
+      { label: "Free", us: "Free Sparks on signup; form filling, tracker and free checkers cost nothing", them: "Search, matches, Copilot autofill, tracker and resume builder free" },
+    ],
+    theyAreBetter: [
+      "You apply mostly to US or global company career sites, where Simplify's large user base and form coverage shine.",
+      "You want unlimited free autofill and a free tracker, and rarely need AI help.",
+      "You want a paid option that submits applications for jobs you pick.",
+    ],
+    weAreBetter: [
+      "You job hunt in India and want fresh matches from Indian employers every morning.",
+      "You apply on Naukri and LinkedIn as well as company career sites.",
+      "You want your resume scored against what employers in India ask for your role.",
+      "You want every application checked by you before it goes, with no auto-submit.",
+    ],
+    pickThem: "Pick Simplify if you apply mainly to US or global company career sites and want free unlimited autofill.",
+    pickUs: "Pick ApplyAlter if you are job hunting in India, on Naukri, LinkedIn and Indian company sites, and want AI-powered help with every application you send.",
+    faqs: [
+      {
+        q: "Is ApplyAlter a Simplify alternative for India?",
+        a: "Yes. Both autofill applications, track jobs and tailor resumes. ApplyAlter adds Naukri support, daily matches from employers in India and resume scoring against Indian job posts.",
+      },
+      {
+        q: "Does Simplify work on Naukri?",
+        a: "Simplify's site and Chrome Web Store listing don't mention Naukri; they list company career sites and ATS forms such as Workday, iCIMS and Taleo. Try it on the sites you use.",
+      },
+      {
+        q: "Is Simplify free?",
+        a: "Its site says search, matches, Copilot autofill and the tracker are free, with paid Simplify+ features and Autopilot credits. ApplyAlter's form filling and tracker are free too; AI-powered actions use Sparks, and new accounts get free Sparks.",
+      },
+    ],
+  },
+  {
+    slug: "jobright",
+    name: "Jobright",
+    title: "ApplyAlter vs Jobright: Honest Comparison for India",
+    description:
+      "ApplyAlter vs Jobright for job seekers in India: job matches in India vs the US, Naukri support, honest tailored resumes, referrals and autofill compared.",
+    h1: "ApplyAlter vs Jobright",
+    intro:
+      "Jobright is an AI job search copilot with job matches, tailored resumes, insider referrals and autofill, focused on the US (its job search defaults to the United States and it lists H1B jobs). ApplyAlter does the same kind of work for job seekers in India, on Naukri, LinkedIn and Indian company sites.",
+    checked: "20 Dec 2026",
+    source: "https://jobright.ai",
+    rows: [
+      { label: "Built for", us: "Job seekers in India", them: "Mainly the US: job search defaults to the United States; H1B jobs" },
+      { label: "Naukri", us: "Fit score, tailored resume onto your Naukri profile, profile check", them: "Not mentioned on its home page" },
+      { label: "Job matches", us: "Fresh, scam-checked jobs in India every morning", them: "Personalized matches from millions of jobs" },
+      { label: "Tailored resume", us: "Only from facts in your resume; edit every line; ATS PDF", them: "Job-specific tailored resume that passes ATS" },
+      { label: "Autofill", us: "Fills forms beside the job; you press Submit", them: "1-click application autofill across major ATS platforms" },
+      { label: "Referrals", us: "Recruiter and alumni search, verified email finder, note to copy", them: "Recommended insider connections and referrals" },
+      { label: "Pricing", us: "See the prices below", them: "Job-seeker prices not stated on its home page" },
+    ],
+    theyAreBetter: [
+      "You are job hunting in the US, including H1B jobs.",
+      "You want a very large job pool across US employers.",
+    ],
+    weAreBetter: [
+      "You job hunt in India and want matches from Indian employers, not a US feed.",
+      "You apply on Naukri as well as LinkedIn and company career sites.",
+      "You want your resume scored against what employers in India ask for your role.",
+      "You want prices in ₹, paid once per action, with form filling and tracking free.",
+    ],
+    pickThem: "Pick Jobright if you are job hunting in the US.",
+    pickUs: "Pick ApplyAlter if you are job hunting in India and want AI-powered help on Naukri, LinkedIn and Indian company sites, with you pressing Submit.",
+    faqs: [
+      {
+        q: "Is ApplyAlter a Jobright alternative for India?",
+        a: "Yes. Both match jobs, tailor resumes, suggest people to contact and autofill applications. ApplyAlter is built for India: matches from Indian employers, Naukri support and prices in ₹.",
+      },
+      {
+        q: "Does Jobright work in India?",
+        a: "Its home page centres on the US: the job search defaults to the United States and it highlights H1B jobs. Check its regions FAQ for the latest coverage.",
+      },
+      {
+        q: "Which is cheaper?",
+        a: "Jobright doesn't list job-seeker prices on its home page. ApplyAlter charges Sparks per AI-powered action in ₹, and form filling, tracking and the free checkers cost nothing.",
+      },
+    ],
+  },
 ];
 
 export const COMPARE_BY_SLUG = Object.fromEntries(COMPARE_PAGES.map((p) => [p.slug, p]));

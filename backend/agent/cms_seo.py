@@ -611,6 +611,51 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
         "robots_follow": 1,
         "schema_type": "Article",
     },
+    {
+        "builtin_key": "naukri-auto-apply",
+        "slug": "/naukri-auto-apply",
+        "title": "Naukri auto apply: a safer, faster way",
+        "excerpt": "What Naukri auto apply bots do, what can go wrong, and a faster way that keeps you in control.",
+        "seo_title": "Naukri Auto Apply: The Risks and a Safer, Faster Way",
+        "meta_description": (
+            "Thinking of a Naukri auto apply bot? What they really do, the risks, and a faster way that keeps you in "
+            "control: daily matches, tailored resumes, autofill."
+        ),
+        "focus_keyword": "naukri auto apply",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "Article",
+    },
+    {
+        "builtin_key": "linkedin-easy-apply-autofill",
+        "slug": "/linkedin-easy-apply-autofill",
+        "title": "LinkedIn Easy Apply autofill, without a bot",
+        "excerpt": "What LinkedIn's rules say about automation, and how to fill Easy Apply forms fast while you stay in control.",
+        "seo_title": "LinkedIn Easy Apply Autofill: Apply Faster Without a Bot",
+        "meta_description": (
+            "Fill LinkedIn Easy Apply forms faster without a bot: what LinkedIn's rules say about automation, and how "
+            "autofill works while you stay in control."
+        ),
+        "focus_keyword": "linkedin easy apply autofill",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "Article",
+    },
+    {
+        "builtin_key": "best-ai-job-search-tools-india",
+        "slug": "/best-ai-job-search-tools-india",
+        "title": "Best AI-powered job search tools for India",
+        "excerpt": "A fair roundup of AI-powered job search tools for India: who applies for you, Naukri and LinkedIn support, prices.",
+        "seo_title": "Best AI-Powered Job Search Tools for India, Compared",
+        "meta_description": (
+            "A fair look at AI-powered job search tools for India: who applies for you, who works on Naukri and "
+            "LinkedIn, prices in ₹, and which fits how you job hunt."
+        ),
+        "focus_keyword": "best AI job search tools India",
+        "robots_index": 1,
+        "robots_follow": 1,
+        "schema_type": "Article",
+    },
 ]
 
 _CACHE_LOCK = threading.Lock()
@@ -2176,7 +2221,7 @@ def get_robots_config(conn) -> dict[str, Any]:
     return {
         "base_url": base,
         "sitemap_url": f"{base}/sitemap.xml" if global_seo.get("sitemap_enabled", True) else None,
-        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/careers", "/blog", "/guides", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/security", "/status", "/signup", "/how-it-works", "/why-no-interview-calls", "/ai-resume-job-matching", "/ai-resume-tailoring", "/job-application-tracker", "/recruiter-outreach", "/profile-optimizer", "/talent/", "/authors/", "/jobs-in", "/resume-keyword-checker", "/fake-job-checker", "/ats-resume-checker", "/resume-bullet-checker", "/resume-length-checker", "/naukri-profile-checker", "/fresher-resume-checker", "/linkedin-profile-checker", "/llms.txt", "/llms-full.txt"],
+        "allow": ["/", "/features", "/pricing", "/chrome-extension", "/about", "/careers", "/blog", "/guides", "/resume-builder", "/resume-score", "/contact", "/privacy", "/terms", "/refund-policy", "/security", "/status", "/signup", "/how-it-works", "/why-no-interview-calls", "/naukri-auto-apply", "/linkedin-easy-apply-autofill", "/best-ai-job-search-tools-india", "/ai-resume-job-matching", "/ai-resume-tailoring", "/job-application-tracker", "/recruiter-outreach", "/profile-optimizer", "/talent/", "/authors/", "/jobs-in", "/resume-keyword-checker", "/fake-job-checker", "/ats-resume-checker", "/resume-bullet-checker", "/resume-length-checker", "/naukri-profile-checker", "/fresher-resume-checker", "/linkedin-profile-checker", "/llms.txt", "/llms-full.txt"],
         "disallow": list(PROTECTED_ROBOTS_DISALLOW),
         "custom_rules": global_seo.get("robots_custom_rules") or "",
     }

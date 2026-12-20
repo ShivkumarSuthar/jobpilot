@@ -99,6 +99,11 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   (`seo_jobs.RESUME_KEYWORDS_MIN_SKILLS`, also in `sitemap_entries`). `/compare` + `/compare/<slug>` from
   `lib/compare.ts` (competitor facts only from their own site, with a `checked` date; our prices from live config;
   added to sitemap.ts). Both prefixes are in middleware OPEN_PAGES. Jobscan/Teal compare pages wait for verified prices.
+- Search-intent guides (2026-12-20, `components/GuideArticle.tsx`: Article + FAQPage JSON-LD): `/naukri-auto-apply`,
+  `/linkedin-easy-apply-autofill`, `/best-ai-job-search-tools-india` (fair roundup; we say we make ApplyAlter). Rules:
+  LinkedIn quotes only from its User Agreement 8.2 + Help a1341387 (checked 2026-12-20); NO Naukri rule or daily cap
+  (we couldn't read Naukri's terms); roundup facts = the matching `lib/compare.ts` entry (myjobb, simplify, jobright
+  added 2026-12-20), keep both in step. Product claims = what panel.js does today (never presses Submit).
 - `/resume-bullet-checker` (2026-12-15): `agent/bullet_check.py` (7 weighted checks per bullet; a made-up-looking
   number fails both "believable" and "result"), route `/api/public/tools/bullet-check` (teaser = score, counts,
   weakest bullet; full = every bullet), `BulletChecker.tsx`. A new free tool is listed in: middleware OPEN_PAGES,

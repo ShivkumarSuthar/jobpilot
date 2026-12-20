@@ -32,6 +32,9 @@ TOOL_LINKS = (
     ("/fresher-resume-checker", "Fresher resume checker", "freshers, first job, students, projects, internships"),
     ("/resume-keywords", "Resume keywords by role", "which skills employers ask for in a role, keywords to add"),
     ("/jobs-in", "Jobs by city and role", "openings, which cities hire, skills employers ask for"),
+    ("/naukri-auto-apply", "Naukri auto apply, the safe way", "Naukri auto apply bots, applying faster on Naukri"),
+    ("/linkedin-easy-apply-autofill", "LinkedIn Easy Apply autofill", "LinkedIn Easy Apply, autofill extensions, LinkedIn bots"),
+    ("/best-ai-job-search-tools-india", "Best AI-powered job search tools for India", "choosing a job search tool, AI job tools, alternatives"),
 )
 
 

@@ -1,6 +1,7 @@
 import { aboutForLlms, fetchPublicBootstrap } from "@/lib/seo";
 import { CHROME_STORE_URL, SITE, SITE_URL } from "@/lib/site";
 import { sparks } from "@/lib/sparks";
+import { COMPARE_PAGES } from "@/lib/compare";
 
 /* /llms.txt: a short, plain description of ApplyAlter for AI assistants and AI search (the llms.txt convention),
    so they describe it correctly and link the right pages. Reads live base URL & billing config from backend. */
@@ -136,6 +137,8 @@ ${billingOpen
 - [Features](${baseUrl}/features): full feature breakdown
 - [How it works](${baseUrl}/how-it-works): the daily flow step by step, what is free, what costs sparks and what ApplyAlter never does
 - [Why you're not getting interview calls](${baseUrl}/why-no-interview-calls): the 8 common reasons applications get no reply in India, how to spot yours and how to fix each
+- [Naukri auto apply, the safe way](${baseUrl}/naukri-auto-apply): what Naukri auto apply bots do, the risks, and a faster routine where an AI-powered assistant finds, scores and tailors and you press Apply
+- [LinkedIn Easy Apply autofill](${baseUrl}/linkedin-easy-apply-autofill): what LinkedIn's rules say about bots, and filling the Easy Apply form you opened while you check each step and press Submit
 - [AI-powered resume & job matching](${baseUrl}/ai-resume-job-matching): match scoring, skill gaps and scam/ghost-job checks
 - [AI-powered resume tailoring](${baseUrl}/ai-resume-tailoring): honest per-job resume rewriting and ATS PDF export
 - [Job application tracker](${baseUrl}/job-application-tracker): pipeline stages, follow-up reminders and reply analytics
@@ -155,6 +158,9 @@ ${billingOpen
 - [Free LinkedIn & Naukri profile checker](${baseUrl}/linkedin-profile-checker): score a pasted headline, About/summary and skills, what to fix, and the skills recent Indian job posts for a role ask for
 - [Jobs by city and role](${baseUrl}/jobs-in): recent openings per role in Indian cities (and remote), the skills employers ask for, experience levels and hiring companies, updated daily from ApplyAlter's job data
 - [Job search guides](${baseUrl}/guides): practical ATS resume and job-hunting playbooks
+- [Best AI-powered job search tools for India](${baseUrl}/best-ai-job-search-tools-india): a fair roundup (we make ApplyAlter) of myjobb, JobHunt Assist, Simplify, Jobright, AutoApplyMax and ApplyAlter: who applies for you, Naukri/LinkedIn support, prices in ₹
+- [Comparisons](${baseUrl}/compare): honest side-by-sides with other job tools, facts from their own sites with the date checked
+${COMPARE_PAGES.map((c) => `- [ApplyAlter vs ${c.name}](${baseUrl}/compare/${c.slug}): ${c.pickUs}`).join("\n")}
 - [Career blog & hiring news](${baseUrl}/blog): ATS resume tips, job search guides, and hiring updates
 - [Full reference](${baseUrl}/llms-full.txt): extended structured reference for AI search engines
 - [About](${baseUrl}/about): principles and operator details

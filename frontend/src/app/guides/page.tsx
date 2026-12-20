@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, CheckCircle2, FileCheck2, FilePenLine, Mail, PhoneOff, Puzzle, Search, Target } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, FileCheck2, FilePenLine, Mail, PhoneOff, Puzzle, Search, Target, Zap } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BlogCard } from "@/components/BlogCard";
@@ -25,6 +25,18 @@ const PLAYBOOKS = [
     icon: <PhoneOff className="h-5 w-5" aria-hidden />,
     title: "Applying but not getting interview calls",
     body: "The 8 common reasons applications get no reply, how to tell which one is yours, and the fix for each.",
+  },
+  {
+    href: "/naukri-auto-apply",
+    icon: <Zap className="h-5 w-5" aria-hidden />,
+    title: "Naukri auto apply: a safer, faster way",
+    body: "What auto apply bots really do on Naukri, what can go wrong, and a 20-minute daily routine that keeps you in control.",
+  },
+  {
+    href: "/linkedin-easy-apply-autofill",
+    icon: <Puzzle className="h-5 w-5" aria-hidden />,
+    title: "LinkedIn Easy Apply autofill, without a bot",
+    body: "What LinkedIn's rules say about automation, and how to fill Easy Apply forms fast while you check each step and submit.",
   },
   {
     href: "/ai-resume-job-matching",

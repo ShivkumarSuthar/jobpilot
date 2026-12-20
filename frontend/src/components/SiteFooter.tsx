@@ -35,6 +35,9 @@ const COLUMNS: { title: string; links: [string, string][]; twoCol?: boolean }[] 
     title: "Guides",
     links: [
       ["/why-no-interview-calls", "No interview calls?"],
+      ["/naukri-auto-apply", "Naukri auto apply"],
+      ["/linkedin-easy-apply-autofill", "LinkedIn Easy Apply autofill"],
+      ["/best-ai-job-search-tools-india", "Best AI-powered job tools"],
       ["/ai-resume-tailoring", "Resume tailoring"],
       ["/ai-resume-job-matching", "Job matching"],
       ["/job-application-tracker", "Application tracker"],
