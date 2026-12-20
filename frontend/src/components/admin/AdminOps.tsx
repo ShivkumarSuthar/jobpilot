@@ -1,12 +1,13 @@
 "use client";
 
 import { useUrlParam, useUrlText } from "@/lib/useUrlParam";
-import { Activity, AlarmClock, Briefcase, Bug, CheckCheck, Flag, Loader2, Mail, Play, Plus, Power, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Activity, AlarmClock, Briefcase, Bug, CheckCheck, Flag, Loader2, Mail, Play, Plus, Power, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AddJob } from "@/components/AddJob";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { AdminRefreshButton, useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { usePoll } from "@/lib/usePoll";
 import type { AdminOverview, AppErrorRow, JobReportRow, PostedJob, SourceCoverage, SourceHealth, SourceQuota } from "@/lib/types";
 import { ADMIN_SETTINGS_EVENT, hourLabel } from "./AdminKeysAndSettings";
@@ -273,6 +274,7 @@ export function ErrorsCard() {
   const [sortBy, setSortBy] = useUrlParam<"recent" | "frequent">("sort", "recent", ["recent", "frequent"]);
   const [query, setQuery] = useUrlText("q");
   const [refreshing, setRefreshing] = useState(false);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const toast = useToast();
 
@@ -280,6 +282,7 @@ export function ErrorsCard() {
     setRefreshing(true);
     try {
       setRows(await api.admin.errors());
+      setLastRefreshedAt(new Date());
       setLoadError(null);
     } catch (e) {
       // never "No open errors" when we simply couldn't check
@@ -292,6 +295,7 @@ export function ErrorsCard() {
   useEffect(() => {
     void load();
   }, [load]);
+  useAdminRefresh(load);
 
   async function resolve(fp: string) {
     try {
@@ -350,9 +354,13 @@ export function ErrorsCard() {
         icon={<Bug className="h-4 w-4" />}
         aside={
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" loading={refreshing} onClick={load}>
-              <RefreshCw className="h-3.5 w-3.5" /> Refresh
-            </Button>
+            <AdminRefreshButton
+              onRefresh={load}
+              lastRefreshedAt={lastRefreshedAt}
+              label="Refresh"
+              loading={refreshing}
+              ariaLabel="Refresh errors"
+            />
             {rows && rows.length > 0 && (
               <Button size="sm" variant="ghost" onClick={resolveAll}>
                 <CheckCheck className="h-3.5 w-3.5" /> Clear all
@@ -485,12 +493,15 @@ export function PostedJobsCard() {
   const toast = useToast();
   const [loadError, setLoadError] = useState<string | null>(null);
   const load = useCallback(() => {
-    api.admin
+    return api.admin
       .postedJobs()
       .then((r) => (setRows(r), setLoadError(null)))
       .catch((e) => (setLoadError(e instanceof Error ? e.message : "Couldn't load posted jobs"), setRows([])));
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useAdminRefresh(load);
 
   const filteredRows = useMemo(() => {
     if (!rows) return [];
@@ -701,9 +712,16 @@ export function SourcesCard() {
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useUrlText("q");
   const [sourceFilter, setSourceFilter] = useUrlParam<"all" | "errors" | "today">("show", "all", ["all", "errors", "today"]);
-  useEffect(() => {
-    api.admin.sources().then(setData).catch((e) => setError(e.message));
+  const load = useCallback(() => {
+    return api.admin.sources().then((d) => {
+      setData(d);
+      setError(null);
+    }).catch((e) => setError(e.message));
   }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useAdminRefresh(load);
 
   const filteredSources = useMemo(() => {
     if (!data) return [];
@@ -891,9 +909,16 @@ export function ReportsCard() {
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useUrlText("q");
   const [riskOnly, setRiskOnly] = useState(false);
-  useEffect(() => {
-    api.admin.reports().then(setRows).catch((e) => (setError(e.message), setRows([])));
+  const load = useCallback(() => {
+    return api.admin.reports().then((r) => {
+      setRows(r);
+      setError(null);
+    }).catch((e) => (setError(e.message), setRows([])));
   }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useAdminRefresh(load);
 
   const filteredReports = useMemo(() => {
     if (!rows) return [];
@@ -1021,12 +1046,18 @@ export function OpsSummary({ overview, onOpen }: { overview: AdminOverview; onOp
   const [errors, setErrors] = useState<AppErrorRow[] | null>(null);
   const [reports, setReports] = useState<JobReportRow[] | null>(null);
   const [failed, setFailed] = useState<Set<string>>(new Set()); // tiles whose numbers couldn't be loaded: "—", not 0
-  useEffect(() => {
+  const load = useCallback(() => {
     const fail = (k: string) => () => setFailed((f) => new Set(f).add(k));
-    api.admin.sources().then((d) => setSources(d.sources)).catch(fail("sources"));
-    api.admin.errors().then(setErrors).catch(fail("errors"));
-    api.admin.reports().then(setReports).catch(fail("reports"));
+    return Promise.all([
+      api.admin.sources().then((d) => setSources(d.sources)).catch(fail("sources")),
+      api.admin.errors().then(setErrors).catch(fail("errors")),
+      api.admin.reports().then(setReports).catch(fail("reports")),
+    ]);
   }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useAdminRefresh(load);
 
   const a = overview.auto_run;
   const live = a.running ? a.live : null;
@@ -1101,20 +1132,26 @@ export function OpsSummary({ overview, onOpen }: { overview: AdminOverview; onOp
 export function AiSummary() {
   const [sources, setSources] = useState<SourceHealth[] | null>(null);
   const [model, setModel] = useState<{ provider: string; scoring: string; writing: string } | null>(null);
-  useEffect(() => {
-    api.admin.sources().then((d) => setSources(d.sources)).catch(() => setSources([]));
-    api.admin
-      .settings()
-      .then((s) => {
-        const gemini = s.ai_provider === "gemini";
-        setModel({
-          provider: gemini ? "Gemini" : "Claude",
-          scoring: gemini ? s.gemini_scoring_model : s.scoring_model,
-          writing: gemini ? s.gemini_writing_model : s.writing_model,
-        });
-      })
-      .catch(() => setModel(null));
+  const load = useCallback(() => {
+    return Promise.all([
+      api.admin.sources().then((d) => setSources(d.sources)).catch(() => setSources([])),
+      api.admin
+        .settings()
+        .then((s) => {
+          const gemini = s.ai_provider === "gemini";
+          setModel({
+            provider: gemini ? "Gemini" : "Claude",
+            scoring: gemini ? s.gemini_scoring_model : s.scoring_model,
+            writing: gemini ? s.gemini_writing_model : s.writing_model,
+          });
+        })
+        .catch(() => setModel(null)),
+    ]);
   }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useAdminRefresh(load);
   const jobSources = sources?.filter((s) => s.jobs_source !== false); // not company discovery (calls only)
   const working = jobSources?.filter((s) => s.jobs_week > 0).length ?? 0;
   const idle = (jobSources?.length ?? 0) - working;

@@ -3,6 +3,7 @@
 import { Plus, ReceiptText, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { DatePicker, MonthPicker } from "@/components/DatePicker";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -40,13 +41,16 @@ export function ExpensesCard() {
   }, [data, catFilter, q]);
 
   const load = useCallback(() => {
-    api.admin
+    return api.admin
       .expenses(month)
       .then((d) => (setData(d), setError(null)))
       .catch((e) => setError(e instanceof Error ? e.message : "Couldn't load expenses"));
   }, [month]);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useAdminRefresh(load);
 
   async function add(e: FormEvent) {
     e.preventDefault();

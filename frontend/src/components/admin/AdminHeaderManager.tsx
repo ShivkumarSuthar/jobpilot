@@ -23,6 +23,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { invalidateHeaderNavCache } from "@/components/PublicHeader";
 import { Button, Card, EmptyState, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { showAdminTab } from "@/lib/adminTabs";
 import { api } from "@/lib/api";
 import type { CmsNavItem, CmsPage, SeoGlobalConfig } from "@/lib/types";
@@ -85,6 +86,7 @@ export function AdminHeaderManager() {
   useEffect(() => {
     load();
   }, [load]);
+  useAdminRefresh(load);
 
   async function saveBrand() {
     if (!brandName.trim()) {

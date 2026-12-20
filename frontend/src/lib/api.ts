@@ -284,14 +284,41 @@ function proxyFailed(res: Response): boolean {
 /* Reads already on their way, by path. When two parts of a page ask for the same thing at once (the top bar and
    the dashboard both want /stats), they share one request instead of sending two. */
 const inFlight = new Map<string, Promise<unknown>>();
+let forceFreshDepth = 0;
+
+/** Execute a callback while bypassing in-flight GET dedupe, browser HTTP cache, and upstream caches. */
+export function withFreshFetch<T>(fn: () => T): T {
+  forceFreshDepth += 1;
+  try {
+    return fn();
+  } finally {
+    forceFreshDepth -= 1;
+  }
+}
+
+export function isFreshFetchActive(): boolean {
+  return forceFreshDepth > 0;
+}
+
+function appendCacheBuster(path: string): string {
+  const sep = path.includes("?") ? "&" : "?";
+  return `${path}${sep}_ts=${Date.now()}`;
+}
 
 function request<T>(path: string, init?: RequestInit, opts: { redirectOn401?: boolean } = {}): Promise<T> {
-  const plainRead = (!init?.method || init.method.toUpperCase() === "GET") && !init?.body && !init?.signal;
-  if (!plainRead) return send<T>(path, init, opts);
+  const fresh = forceFreshDepth > 0;
+  const method = (init?.method || "GET").toUpperCase();
+  const targetPath = fresh && method === "GET" ? appendCacheBuster(path) : path;
+  const plainRead = method === "GET" && !init?.body && !init?.signal;
   const key = `${path}|${opts.redirectOn401 === false ? 0 : 1}`;
+  if (fresh) {
+    inFlight.delete(key);
+    return send<T>(targetPath, init, { ...opts, bypassCache: true });
+  }
+  if (!plainRead) return send<T>(targetPath, init, opts);
   const going = inFlight.get(key);
   if (going) return going as Promise<T>;
-  const p = send<T>(path, init, opts).finally(() => inFlight.delete(key));
+  const p = send<T>(targetPath, init, opts).finally(() => inFlight.delete(key));
   inFlight.set(key, p);
   return p;
 }
@@ -299,7 +326,11 @@ function request<T>(path: string, init?: RequestInit, opts: { redirectOn401?: bo
 const READ_TIMEOUT_MS = 35_000;
 const WRITE_TIMEOUT_MS = 120_000;
 
-async function send<T>(path: string, init?: RequestInit, opts: { redirectOn401?: boolean } = {}): Promise<T> {
+async function send<T>(
+  path: string,
+  init?: RequestInit,
+  opts: { redirectOn401?: boolean; bypassCache?: boolean } = {},
+): Promise<T> {
   let res: Response | null = null;
   let timedOut = false;
   const method = (init?.method || "GET").toUpperCase();
@@ -320,14 +351,18 @@ async function send<T>(path: string, init?: RequestInit, opts: { redirectOn401?:
       ctrl.abort();
     }, timeoutMs);
     try {
+      const baseHeaders =
+        init?.body instanceof FormData
+          ? init.headers
+          : { "Content-Type": "application/json", ...init?.headers };
+      const headers = opts.bypassCache
+        ? { "Cache-Control": "no-cache, no-store, max-age=0", Pragma: "no-cache", ...baseHeaders }
+        : baseHeaders;
       res = await fetch(`/api${path}`, {
         ...init,
         signal: ctrl.signal,
         credentials: "same-origin",
-        headers:
-          init?.body instanceof FormData
-            ? init.headers
-            : { "Content-Type": "application/json", ...init?.headers },
+        headers,
         cache: "no-store",
       });
     } catch {
@@ -919,7 +954,8 @@ export const api = {
     settings: () => request<PlatformSettings>("/admin/settings"),
     saveSettings: (patch: Partial<PlatformSettings>) => request<PlatformSettings>("/admin/settings", json("PUT", patch)),
     autofill: (days = 30) => request<AutofillStats>(`/admin/autofill?days=${days}`),
-    claudeBill: (refresh = false) => request<ClaudeBill>(`/admin/claude-bill${refresh ? "?refresh=true" : ""}`),
+    claudeBill: (refresh = false) =>
+      request<ClaudeBill>(`/admin/claude-bill${refresh || forceFreshDepth > 0 ? "?refresh=true" : ""}`),
     keys: () => request<PlatformKeyStatus>("/admin/keys"),
     reports: () => request<JobReportRow[]>("/admin/reports"),
     sources: () =>

@@ -6,6 +6,7 @@ import { KeyRow } from "@/components/ApiKeysCard";
 import { resetUserCache } from "@/components/Nav";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { api } from "@/lib/api";
 import type { EmailChannel, EmailChannelStatus, EmailStatus, EmailTransport, PhoneRolloutStatus, PlatformKeyName, PlatformKeyStatus, PlatformSettings } from "@/lib/types";
 import { Select } from "@/components/Select";
@@ -222,12 +223,19 @@ export function PlatformKeys({ group }: { group: KeyGroup }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const toast = useToast();
 
-  useEffect(() => {
+  const load = () =>
     api.admin
       .keys()
-      .then(setStatus)
+      .then((d) => {
+        setStatus(d);
+        setLoadError(null);
+      })
       .catch((e) => setLoadError(e instanceof Error ? e.message : "Couldn't load the keys"));
+
+  useEffect(() => {
+    void load();
   }, []);
+  useAdminRefresh(load);
 
   return (
     <Card>
@@ -306,15 +314,19 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
-  useEffect(() => {
+  const loadSettings = () =>
     api
       .admin
       .settings()
       .then((x) => {
         setS(x);
         setSavedSnapshot(x);
+        setError(null);
       })
       .catch((e) => setError(e.message));
+
+  useEffect(() => {
+    void loadSettings();
     const onSync = (e: Event) => {
       const updated = (e as CustomEvent<PlatformSettings>).detail;
       if (updated) {
@@ -325,6 +337,7 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
     window.addEventListener(ADMIN_SETTINGS_EVENT, onSync);
     return () => window.removeEventListener(ADMIN_SETTINGS_EVENT, onSync);
   }, []);
+  useAdminRefresh(loadSettings, !dirty);
 
   function set<K extends keyof PlatformSettings>(k: K, v: PlatformSettings[K]) {
     setS((cur) => (cur ? { ...cur, [k]: v } : cur));
@@ -595,6 +608,7 @@ function EmailFields({
   useEffect(() => {
     refresh();
   }, []);
+  useAdminRefresh(refresh);
 
   async function test(channel: EmailChannel) {
     setTesting(channel);
@@ -787,6 +801,7 @@ function PhoneRolloutPanel() {
   useEffect(() => {
     void load();
   }, []);
+  useAdminRefresh(load);
   if (!st) return <ErrorBox message={error} />;
   const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 

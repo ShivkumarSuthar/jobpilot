@@ -15,7 +15,6 @@ import {
   LogIn,
   Play,
   ReceiptText,
-  RefreshCw,
   Settings2,
   Users,
 } from "lucide-react";
@@ -44,9 +43,9 @@ import { Button, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import {
   ADMIN_ITEM_EVENT,
-  ADMIN_REFRESH_EVENT,
   ADMIN_TABS,
   adminHref,
+  dispatchAdminRefresh,
   itemFromLocation,
   onAdminTabChange,
   showAdminItem,
@@ -54,6 +53,7 @@ import {
   tabFromLocation,
   type AdminTab,
 } from "@/lib/adminTabs";
+import { AdminRefreshButton } from "@/components/admin/AdminRefreshButton";
 import type { AdminOverview } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
 import { ClaudeBillCard } from "@/components/admin/ClaudeBill";
@@ -63,6 +63,7 @@ import { AutofillStatsCard } from "@/components/admin/AutofillStats";
 export default function AdminPage() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
+  const [lastRefreshedByTab, setLastRefreshedByTab] = useState<Partial<Record<AdminTab, Date>>>({});
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<AdminTab>("revenue");
   const [allowed, setAllowed] = useState<boolean | null>(null);
@@ -84,8 +85,11 @@ export default function AdminPage() {
     if (loadingOverview.current) return true;
     loadingOverview.current = true;
     try {
-      setOverview(await api.admin.overview());
-      setLoadedAt(new Date());
+      const next = await api.admin.overview();
+      const now = new Date();
+      setOverview(next);
+      setLoadedAt(now);
+      setLastRefreshedByTab((prev) => ({ ...prev, revenue: now, users: now, ops: now }));
       setError(null);
       return true;
     } catch (e) {
@@ -99,6 +103,16 @@ export default function AdminPage() {
   useEffect(() => {
     if (allowed) load();
   }, [allowed, load]);
+
+  useEffect(() => {
+    if (!allowed) return;
+    setLastRefreshedByTab((prev) => ({ ...prev, [tab]: new Date() }));
+  }, [allowed, tab]);
+
+  const refreshActiveTab = useCallback(async () => {
+    await Promise.all([load(), dispatchAdminRefresh()]);
+    setLastRefreshedByTab((prev) => ({ ...prev, [tab]: new Date() }));
+  }, [load, tab]);
 
   // Every section has its own address (/admin/users): the sidebar links to it, and back/forward, refresh and
   // shared links work. Old /admin#users links and a bare /admin are rewritten to the section's own URL.
@@ -167,17 +181,15 @@ export default function AdminPage() {
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          {(tab === "revenue" || tab === "users" || tab === "ops") && (
-            <Button
+          {tab !== "announce" && (
+            <AdminRefreshButton
+              onRefresh={refreshActiveTab}
+              lastRefreshedAt={lastRefreshedByTab[tab] ?? loadedAt}
+              label="Refresh"
+              size="md"
               variant="secondary"
-              onClick={() => {
-                void load();
-                window.dispatchEvent(new Event(ADMIN_REFRESH_EVENT)); // the section's own cards (Revenue, Payments...)
-              }}
-              aria-label="Refresh"
-            >
-              <RefreshCw className="h-3.5 w-3.5" /> Refresh
-            </Button>
+              ariaLabel={`Refresh ${currentTab.label}`}
+            />
           )}
           <span className="sm:hidden">
             <ModeSwitch compact />

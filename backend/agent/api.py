@@ -167,6 +167,10 @@ async def remember_request(request: Request, call_next):
         # Clear any stale/invalid session cookie on 401 so Next.js middleware won't bounce /login back to /dashboard.
         if res.status_code == 401 and request.cookies.get(COOKIE):
             res.delete_cookie(COOKIE, path="/")
+        if request.url.path.startswith("/api/admin"):
+            res.headers.setdefault("Cache-Control", "private, no-store, no-cache, must-revalidate")
+            res.headers.setdefault("Pragma", "no-cache")
+            res.headers.setdefault("Vary", "Cookie")
         return res
     finally:
         errors.REQUEST.reset(token)

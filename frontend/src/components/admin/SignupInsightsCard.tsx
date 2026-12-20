@@ -1,7 +1,8 @@
 "use client";
 
 import { MapPin } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { api } from "@/lib/api";
 import type { SignupInsights } from "@/lib/types";
 import { Card, ErrorBox } from "../ui";
@@ -70,9 +71,16 @@ export function SignupInsightsCard() {
   const [days, setDays] = useState(30);
   const [d, setD] = useState<SignupInsights | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    api.admin.signupInsights(days).then(setD).catch((e) => setError(e.message));
+  const load = useCallback(() => {
+    return api.admin.signupInsights(days).then((res) => {
+      setD(res);
+      setError(null);
+    }).catch((e) => setError(e instanceof Error ? e.message : "Failed to load signup insights"));
   }, [days]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useAdminRefresh(load);
 
   return (
     <Card>

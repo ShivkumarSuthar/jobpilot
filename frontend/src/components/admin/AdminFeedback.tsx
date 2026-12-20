@@ -2,7 +2,8 @@
 
 import { Url, LinkedText } from "@/components/Url";
 import { Star } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { api } from "@/lib/api";
 import type { AdminFeedback, AdminFeedbackList } from "@/lib/types";
 import { useToast } from "../Toast";
@@ -18,9 +19,17 @@ export function FeedbackCard() {
   const [filter, setFilter] = useState<Filter>("all");
   const toast = useToast();
 
-  useEffect(() => {
-    api.admin.feedback().then(setData).catch((e) => (setError(e.message), setData({ items: [], count: 0, average: null, by_star: {} })));
+  const load = useCallback(() => {
+    return api.admin.feedback().then((res) => {
+      setData(res);
+      setError(null);
+    }).catch((e) => (setError(e.message), setData({ items: [], count: 0, average: null, by_star: {} })));
   }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useAdminRefresh(load);
 
   const items = useMemo(() => {
     const all = data?.items ?? [];

@@ -7,6 +7,7 @@ import { BlogArticleView } from "@/components/BlogArticleView";
 import { TiptapBlogEditor } from "@/components/admin/TiptapBlogEditor";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, EmptyState, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { api } from "@/lib/api";
 import type { BlogAiTopic, CmsMediaItem, CmsPost, CmsPostFaq, SeoGlobalConfig } from "@/lib/types";
 import { Select } from "@/components/Select";
@@ -252,6 +253,7 @@ export function AdminBlogManager() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+  useAdminRefresh(loadAll);
 
   // ?post=<id> (or ?post=new) reopens that editor after a refresh or from a shared link
   const postRestored = useRef(false);

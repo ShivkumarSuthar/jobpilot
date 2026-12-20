@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Skeleton } from "@/components/ui";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { api } from "@/lib/api";
 import type { AutofillStats } from "@/lib/types";
 
@@ -12,13 +13,21 @@ export function AutofillStatsCard() {
   const [data, setData] = useState<AutofillStats | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    setData(null);
-    api.admin
+  const load = useCallback(() => {
+    return api.admin
       .autofill(days)
-      .then(setData)
+      .then((res) => {
+        setData(res);
+        setError(null);
+      })
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load autofill stats"));
   }, [days]);
+
+  useEffect(() => {
+    setData(null);
+    void load();
+  }, [load]);
+  useAdminRefresh(load);
 
   const card = "rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]";
   const tone = (n: number | null) =>

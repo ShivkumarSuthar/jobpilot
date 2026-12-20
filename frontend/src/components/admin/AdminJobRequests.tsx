@@ -5,6 +5,7 @@ import { Check, ExternalLink, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { swalPrompt, useToast } from "@/components/Toast";
 import { Button, ErrorBox, Skeleton } from "@/components/ui";
+import { AdminRefreshButton, useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { api } from "@/lib/api";
 import type { AdminJobRequest } from "@/lib/types";
 
@@ -22,22 +23,29 @@ const TABS: { id: Status; label: string }[] = [
 export function AdminJobRequests() {
   const [status, setStatus] = useState<Status>("pending");
   const [items, setItems] = useState<AdminJobRequest[] | null>(null);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [counts, setCounts] = useState<Record<Status, number>>({ pending: 0, approved: 0, rejected: 0 });
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const toast = useToast();
 
   const load = useCallback(() => {
-    api.admin
+    return api.admin
       .jobRequests(status)
-      .then((r) => (setItems(r.items), setCounts(r.counts), setError(null)))
+      .then((r) => {
+        setItems(r.items);
+        setCounts(r.counts);
+        setLastRefreshedAt(new Date());
+        setError(null);
+      })
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load requests"));
   }, [status]);
 
   useEffect(() => {
     setItems(null);
-    load();
+    void load();
   }, [load]);
+  useAdminRefresh(load);
 
   async function approve(r: AdminJobRequest) {
     try {
@@ -79,21 +87,29 @@ export function AdminJobRequests() {
             Only the user who added a job sees it until you approve it. Approved jobs go to everyone whose search fits.
           </p>
         </div>
-        <div className="inline-flex rounded-[12px] bg-[var(--surface-2)] p-[3px] dark:bg-[var(--surface-2)]" role="tablist">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={status === t.id}
-              onClick={() => setStatus(t.id)}
-              className={`focus-ring rounded-[10px] px-3 py-1.5 text-[13px] font-semibold transition ${
-                status === t.id ? "bg-[var(--surface)] text-[var(--ink)] shadow-sm" : "text-[var(--grey)] hover:text-[var(--ink)]"
-              }`}
-            >
-              {t.label} <span className="tabular-nums opacity-70">{counts[t.id]}</span>
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-[12px] bg-[var(--surface-2)] p-[3px] dark:bg-[var(--surface-2)]" role="tablist">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={status === t.id}
+                onClick={() => setStatus(t.id)}
+                className={`focus-ring rounded-[10px] px-3 py-1.5 text-[13px] font-semibold transition ${
+                  status === t.id ? "bg-[var(--surface)] text-[var(--ink)] shadow-sm" : "text-[var(--grey)] hover:text-[var(--ink)]"
+                }`}
+              >
+                {t.label} <span className="tabular-nums opacity-70">{counts[t.id]}</span>
+              </button>
+            ))}
+          </div>
+          <AdminRefreshButton
+            onRefresh={load}
+            lastRefreshedAt={lastRefreshedAt}
+            variant="ghost"
+            ariaLabel="Refresh job requests"
+          />
         </div>
       </div>
 

@@ -31,6 +31,7 @@ import { AdminAnalyticsIntegrations } from "@/components/admin/AdminAnalyticsInt
 import { AdminPageSpeedManager } from "@/components/admin/AdminPageSpeedManager";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, EmptyState, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { openCmsPageEditor } from "@/lib/adminTabs";
 import { api } from "@/lib/api";
 import type {
@@ -128,6 +129,7 @@ export function AdminSeoManager() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+  useAdminRefresh(loadAll);
 
   async function saveGlobal(patch?: Partial<SeoGlobalConfig>) {
     if (!globalCfg) return;

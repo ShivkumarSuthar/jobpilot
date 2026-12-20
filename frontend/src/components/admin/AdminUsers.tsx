@@ -2,9 +2,10 @@
 
 import { Url } from "@/components/Url";
 import { useUrlText } from "@/lib/useUrlParam";
-import { Ban, Check, Coins, Download, KeyRound, MailCheck, MailPlus, RefreshCw, Search, ShieldCheck, Trash2, Users, X } from "lucide-react";
+import { Ban, Check, Coins, Download, KeyRound, MailCheck, MailPlus, Search, ShieldCheck, Trash2, Users, X } from "lucide-react";
 import { Portal } from "@/components/Portal";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { AdminRefreshButton, useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { swalConfirm, swalGrantCoins, swalPrompt, useToast } from "@/components/Toast";
 import { neverExpires } from "@/lib/coinValidity";
 import { Button, Card, Chip, ErrorBox, Skeleton } from "@/components/ui";
@@ -48,6 +49,7 @@ const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(unde
 
 export function UsersTable() {
   const [data, setData] = useState<AdminUsersPage | null>(null);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   // search, filters and the opened user live in the address: /admin/users?q=priya&status=paid&user=42
   const [q, setQ] = useUrlText("q");
   const [query, setQuery] = useState("");
@@ -65,7 +67,7 @@ export function UsersTable() {
   // The server sends at most USERS_PER_REQUEST rows a call; longer lists are read in pages (offset) and joined.
   // (Asking for more at once stopped the list at 200 with "Showing 200 of N".)
   const load = useCallback(() => {
-    (async () => {
+    return (async () => {
       const pages: AdminUsersPage[] = [];
       for (let offset = 0; offset < limit; offset += USERS_PER_REQUEST) {
         const want = Math.min(USERS_PER_REQUEST, limit - offset);
@@ -74,10 +76,14 @@ export function UsersTable() {
         if (p.users.length < want) break;
       }
       setData({ ...pages[0], users: pages.flatMap((p) => p.users) });
+      setLastRefreshedAt(new Date());
       setError(null);
     })().catch((e) => setError(e instanceof Error ? e.message : "Couldn't load users"));
   }, [query, status, sort, limit]);
-  useEffect(load, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useAdminRefresh(load);
   useEffect(() => setSelected(new Set()), [query, status, sort]);
   useEffect(() => {
     const t = setTimeout(() => (setQuery(q), setLimit(PAGE)), 300);
@@ -258,9 +264,12 @@ export function UsersTable() {
               <Download className="h-3.5 w-3.5" /> CSV
             </Button>
           )}
-          <Button size="sm" variant="ghost" onClick={load} aria-label="Refresh users" title="Refresh">
-            <RefreshCw className="h-3.5 w-3.5" />
-          </Button>
+          <AdminRefreshButton
+            onRefresh={load}
+            lastRefreshedAt={lastRefreshedAt}
+            variant="ghost"
+            ariaLabel="Refresh users"
+          />
         </div>
       </div>
       <BulkPill

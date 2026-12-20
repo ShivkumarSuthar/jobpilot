@@ -1,7 +1,7 @@
 "use client";
 
 import { Url } from "@/components/Url";
-import { Calculator, Check, Download, Megaphone, RefreshCw, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { Calculator, Check, Download, Megaphone, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, ErrorBox, Skeleton } from "@/components/ui";
@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
 import type { Announcement, AuditRow, CoinConfig } from "@/lib/types";
 import { CoinCalculatorModal, type PlanTarget } from "./CoinCalculatorModal";
+import { AdminRefreshButton, useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { Select } from "@/components/Select";
 import { sparks } from "@/lib/sparks";
 import { SortTh, useClientSort } from "./TableKit";
@@ -85,15 +86,22 @@ export function CoinsEditor() {
   const [calcOpen, setCalcOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
-  useEffect(() => {
-    api.admin.coins().then(setCfg).catch((e) => setError(e.message));
+  const loadCoins = useCallback(() => {
+    return api.admin.coins().then((d) => {
+      setCfg(d);
+      setError(null);
+    }).catch((e) => setError(e.message));
   }, []);
+  useEffect(() => {
+    void loadCoins();
+  }, [loadCoins]);
   const dirty =
     Object.keys(edits.rates).length + Object.keys(edits.packs).length > 0 ||
     edits.signup_coins !== undefined ||
     edits.signup_days !== undefined ||
     edits.purchase_days !== undefined ||
     DAILY_KEYS.some((k) => edits[k] !== undefined);
+  useAdminRefresh(loadCoins, !dirty);
 
   async function save(patch: Edits, msg: string) {
     setSaving(true);
@@ -690,20 +698,26 @@ function auditGroup(action: string): string {
 
 export function AuditCard() {
   const [rows, setRows] = useState<AuditRow[] | null>(null);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [q, setQ] = useState("");
   const [group, setGroup] = useState<string>("all");
 
   const [loadError, setLoadError] = useState<string | null>(null);
   const load = useCallback(() => {
-    api.admin
+    return api.admin
       .audit(200)
-      .then((r) => (setRows(r), setLoadError(null)))
+      .then((r) => {
+        setRows(r);
+        setLastRefreshedAt(new Date());
+        setLoadError(null);
+      })
       .catch((e) => (setLoadError(e instanceof Error ? e.message : "Couldn't load the audit log"), setRows([])));
   }, []);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
+  useAdminRefresh(load);
 
   const filtered = useMemo(() => {
     if (!rows) return [];
@@ -780,9 +794,11 @@ export function AuditCard() {
           <Button size="sm" variant="secondary" onClick={exportCsv} disabled={!audit.sorted.length}>
             <Download className="h-3.5 w-3.5" /> Export CSV
           </Button>
-          <Button size="sm" variant="secondary" onClick={load} aria-label="Refresh audit log">
-            <RefreshCw className="h-3.5 w-3.5" />
-          </Button>
+          <AdminRefreshButton
+            onRefresh={load}
+            lastRefreshedAt={lastRefreshedAt}
+            ariaLabel="Refresh audit log"
+          />
         </div>
       </div>
 

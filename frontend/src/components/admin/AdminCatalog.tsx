@@ -5,6 +5,7 @@ import { Building2, ExternalLink, Pause, Play, Plus, RefreshCw, Search, Trash2 }
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { api } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
 import type { CatalogCompany, CatalogResponse } from "@/lib/types";
@@ -57,6 +58,7 @@ export function CatalogCard() {
   useEffect(() => {
     void load();
   }, [load]);
+  useAdminRefresh(load);
   usePoll(load, !!data?.sweeping, 5000);
 
   const systems = useMemo(

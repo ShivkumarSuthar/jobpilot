@@ -8,7 +8,6 @@ import {
   Mail,
   MessageSquare,
   Plus,
-  RefreshCw,
   RotateCcw,
   Save,
   Trash2,
@@ -17,6 +16,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, Skeleton } from "@/components/ui";
+import { AdminRefreshButton, useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { adminHref } from "@/lib/adminTabs";
 import { api } from "@/lib/api";
 import type {
@@ -79,6 +79,7 @@ export function AdminContactManager() {
   const [statusFilter, setStatusFilter] = useState<ContactMessageStatus | "">("");
   const [loading, setLoading] = useState(true);
   const [loadingInbox, setLoadingInbox] = useState(false);
+  const [inboxRefreshedAt, setInboxRefreshedAt] = useState<Date | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newTopicLabel, setNewTopicLabel] = useState("");
@@ -92,6 +93,7 @@ export function AdminContactManager() {
       const res = await api.admin.contactMessages(filter);
       setMessages(res.items);
       setCounts(res.counts);
+      setInboxRefreshedAt(new Date());
       setNoteDrafts((prev) => {
         const next = { ...prev };
         for (const m of res.items) {
@@ -126,6 +128,7 @@ export function AdminContactManager() {
         setEmailStatus(es);
         setMessages(inbox.items);
         setCounts(inbox.counts);
+        setInboxRefreshedAt(new Date());
         const notes: Record<number, string> = {};
         for (const m of inbox.items) notes[m.id] = m.admin_note;
         setNoteDrafts(notes);
@@ -133,6 +136,7 @@ export function AdminContactManager() {
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load contact settings"))
       .finally(() => setLoading(false));
   }, []);
+  useAdminRefresh(() => loadInbox(statusFilter));
 
   if (loading || !settings) {
     return (
@@ -772,9 +776,14 @@ export function AdminContactManager() {
               Every message submitted through /contact is stored here in addition to being emailed via Brevo.
             </p>
           </div>
-          <Button variant="secondary" loading={loadingInbox} onClick={() => loadInbox(statusFilter)}>
-            <RefreshCw className="h-3.5 w-3.5" /> Refresh
-          </Button>
+          <AdminRefreshButton
+            onRefresh={() => loadInbox(statusFilter)}
+            lastRefreshedAt={inboxRefreshedAt}
+            label="Refresh"
+            size="md"
+            loading={loadingInbox}
+            ariaLabel="Refresh contact inbox"
+          />
         </div>
 
         <div className="mt-3 flex flex-wrap gap-1.5">

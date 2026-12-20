@@ -89,8 +89,25 @@ export function tabFromLocation(pathname: string, hash = ""): AdminTab {
   return toTab(seg) ?? toTab(hash.replace(/^#/, "")) ?? "revenue";
 }
 
+import { withFreshFetch } from "@/lib/api";
+
 /** The Admin header's "Refresh": cards that load their own data (Revenue, Payments...) reload on it. */
 export const ADMIN_REFRESH_EVENT = "applyalter:admin-refresh";
+
+export interface AdminRefreshDetail {
+  promises: Promise<unknown>[];
+}
+
+/** Dispatch a cache-bypassing refresh across every mounted Admin card and await all card reloads. */
+export async function dispatchAdminRefresh(): Promise<void> {
+  const detail: AdminRefreshDetail = { promises: [] };
+  withFreshFetch(() => {
+    window.dispatchEvent(new CustomEvent<AdminRefreshDetail>(ADMIN_REFRESH_EVENT, { detail }));
+  });
+  if (detail.promises.length > 0) {
+    await Promise.allSettled(detail.promises);
+  }
+}
 
 /** Fired when the admin section changes without a page load (tab click, sidebar link on /admin). */
 export const ADMIN_TAB_EVENT = "applyalter:admin-tab";

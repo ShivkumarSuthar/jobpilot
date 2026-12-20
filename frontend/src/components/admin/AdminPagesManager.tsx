@@ -22,6 +22,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, EmptyState, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { CMS_EDIT_PAGE_EVENT, consumePendingCmsPageId } from "@/lib/adminTabs";
 import { api } from "@/lib/api";
 import type { CmsPage, SeoGlobalConfig, SeoIssue } from "@/lib/types";
@@ -202,6 +203,7 @@ export function AdminPagesManager() {
       editRestored.current = true;
     });
   }, [load]);
+  useAdminRefresh(load);
 
   const editKey = draft ? (draft.id ? String(draft.id) : "new") : "";
   useEffect(() => {

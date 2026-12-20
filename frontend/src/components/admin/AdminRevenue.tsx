@@ -1,13 +1,13 @@
 "use client";
 
 import { Url } from "@/components/Url";
-import { Coins, Download, RefreshCw, Search, Table2, X } from "lucide-react";
+import { Coins, Download, Search, Table2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MonthPicker } from "@/components/DatePicker";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import { ADMIN_REFRESH_EVENT } from "@/lib/adminTabs";
+import { AdminRefreshButton, useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { downloadCsv } from "@/lib/csv";
 import type { AdminPayments, AdminRevenue } from "@/lib/types";
 import { Select } from "@/components/Select";
@@ -166,28 +166,32 @@ export function RevenueCard() {
   const [days, setDays] = useState<number>(30);
   const [month, setMonth] = useState<string>(thisMonth);
   const [r, setR] = useState<AdminRevenue | null>(null);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [table, setTable] = useState(false);
 
   const load = useCallback(() => {
-    api.admin
+    return api.admin
       .revenue(days, month === thisMonth ? "" : month)
       .then((d) => {
         setR(d);
+        setLastRefreshedAt(new Date());
         setError(null);
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load revenue"));
   }, [days, month, thisMonth]);
 
   useEffect(() => {
-    load();
-    window.addEventListener(EXPENSES_EVENT, load); // an expense was added or removed: profit changed
-    window.addEventListener(ADMIN_REFRESH_EVENT, load); // the header's Refresh
+    void load();
+    const onExp = () => {
+      void load();
+    };
+    window.addEventListener(EXPENSES_EVENT, onExp); // an expense was added or removed: profit changed
     return () => {
-      window.removeEventListener(EXPENSES_EVENT, load);
-      window.removeEventListener(ADMIN_REFRESH_EVENT, load);
+      window.removeEventListener(EXPENSES_EVENT, onExp);
     };
   }, [load]);
+  useAdminRefresh(load);
 
   if (error && !r) return <ErrorBox message={error} />;
   if (!r) return <Skeleton className="h-96 !rounded-2xl" />;
@@ -243,9 +247,11 @@ export function RevenueCard() {
           >
             <Download className="h-3.5 w-3.5" /> CSV
           </Button>
-          <Button size="sm" variant="secondary" onClick={load} aria-label="Refresh revenue">
-            <RefreshCw className="h-3.5 w-3.5" />
-          </Button>
+          <AdminRefreshButton
+            onRefresh={load}
+            lastRefreshedAt={lastRefreshedAt}
+            ariaLabel="Refresh revenue"
+          />
         </div>
       </div>
       {error && <ErrorBox message={error} />}
@@ -415,6 +421,7 @@ const PACK_FILTERS = [
 
 export function PaymentsCard() {
   const [data, setData] = useState<AdminPayments | null>(null);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [status, setStatus] = useState("");
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
@@ -425,20 +432,20 @@ export function PaymentsCard() {
   const toast = useToast();
 
   const load = useCallback(() => {
-    api.admin
+    return api.admin
       .payments(status, { q: query, pack, days })
       .then((d) => {
         setData(d);
+        setLastRefreshedAt(new Date());
         setError(null);
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Couldn't load payments"));
   }, [status, query, pack, days]);
 
   useEffect(() => {
-    load();
-    window.addEventListener(ADMIN_REFRESH_EVENT, load);
-    return () => window.removeEventListener(ADMIN_REFRESH_EVENT, load);
+    void load();
   }, [load]);
+  useAdminRefresh(load);
 
   useEffect(() => {
     const t = setTimeout(() => setQuery(q), 250);
@@ -503,9 +510,12 @@ export function PaymentsCard() {
                 <Download className="h-3.5 w-3.5" /> CSV
               </Button>
             )}
-            <Button size="sm" variant="ghost" onClick={load} aria-label="Refresh payments">
-              <RefreshCw className="h-3.5 w-3.5" />
-            </Button>
+            <AdminRefreshButton
+              onRefresh={load}
+              lastRefreshedAt={lastRefreshedAt}
+              variant="ghost"
+              ariaLabel="Refresh payments"
+            />
           </div>
         }
       >

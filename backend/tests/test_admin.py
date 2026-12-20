@@ -407,3 +407,13 @@ def test_every_platform_key_can_be_saved_from_admin(env):
     assert env.put("/api/admin/keys", json={"msg91_auth_key": "abc123"}).status_code == 200
     assert platform_settings.key(db.connect(), "msg91_auth_key") == "abc123"
     assert env.put("/api/admin/keys", json={"no_such_key": "x"}).status_code == 422
+
+
+def test_admin_responses_prevent_caching(env):
+    """Admin endpoints must include strict no-cache headers so Refresh never reads proxy or browser caches."""
+    for path in ("/api/admin/overview", "/api/admin/users", "/api/admin/audit"):
+        res = env.get(path)
+        assert res.status_code == 200
+        cc = res.headers.get("cache-control", "").lower()
+        assert "no-store" in cc and "no-cache" in cc
+        assert res.headers.get("pragma", "").lower() == "no-cache"

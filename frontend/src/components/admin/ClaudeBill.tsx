@@ -1,9 +1,9 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Button, Skeleton } from "@/components/ui";
+import { Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { AdminRefreshButton, useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import type { ClaudeBill } from "@/lib/types";
 
 const inr = (usd: number, rate: number) => `₹${(usd * rate).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -14,18 +14,25 @@ const inr = (usd: number, rate: number) => `₹${(usd * rate).toLocaleString("en
  */
 export function ClaudeBillCard() {
   const [bill, setBill] = useState<ClaudeBill | null>(null);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback((refresh = false) => {
     setLoading(true);
-    api.admin
+    return api.admin
       .claudeBill(refresh)
-      .then(setBill)
+      .then((d) => {
+        setBill(d);
+        setLastRefreshedAt(d.fetched_at ? new Date(d.fetched_at) : new Date());
+      })
       .catch((e) => setBill({ connected: true, error: e instanceof Error ? e.message : "Could not load the bill", usd_to_inr: 94 }))
       .finally(() => setLoading(false));
   }, []);
 
-  useEffect(() => load(), [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useAdminRefresh(() => load(true));
 
   const card = "rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)]";
   if (!bill) return <Skeleton className="h-40 !rounded-[22px]" />;
@@ -58,9 +65,13 @@ export function ClaudeBillCard() {
             {bill.fetched_at && ` Checked ${new Date(bill.fetched_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.`}
           </p>
         </div>
-        <Button size="sm" variant="secondary" onClick={() => load(true)} loading={loading}>
-          <RefreshCw className="h-3.5 w-3.5" /> Check now
-        </Button>
+        <AdminRefreshButton
+          onRefresh={() => load(true)}
+          lastRefreshedAt={lastRefreshedAt}
+          label="Check now"
+          loading={loading}
+          ariaLabel="Refresh Claude bill"
+        />
       </div>
 
       {bill.error && (

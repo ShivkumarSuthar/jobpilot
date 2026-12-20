@@ -5,7 +5,6 @@ import {
   BarChart3,
   Check,
   ExternalLink,
-  RefreshCw,
   Search,
   Send,
   Shield,
@@ -13,6 +12,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { Button, Card, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
+import { AdminRefreshButton, useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { api } from "@/lib/api";
 import type { Ga4ReportResult, SearchConsoleStatusResult, SeoGlobalConfig } from "@/lib/types";
 import { Select } from "@/components/Select";
@@ -31,6 +31,7 @@ export function AdminAnalyticsIntegrations({
 }: AdminAnalyticsIntegrationsProps) {
   const [ga4Days, setGa4Days] = useState<number>(30);
   const [ga4Report, setGa4Report] = useState<Ga4ReportResult | null>(null);
+  const [ga4RefreshedAt, setGa4RefreshedAt] = useState<Date | null>(null);
   const [loadingGa4, setLoadingGa4] = useState<boolean>(false);
 
   const [gscStatus, setGscStatus] = useState<SearchConsoleStatusResult | null>(null);
@@ -68,6 +69,7 @@ export function AdminAnalyticsIntegrations({
     try {
       const rep = await api.admin.ga4Report(days);
       setGa4Report(rep);
+      setGa4RefreshedAt(new Date());
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load GA4 analytics");
     } finally {
@@ -88,6 +90,7 @@ export function AdminAnalyticsIntegrations({
     loadGa4(ga4Days);
     loadGsc();
   }, [ga4Days, loadGa4, loadGsc]);
+  useAdminRefresh(() => Promise.all([loadGa4(ga4Days), loadGsc()]));
 
   async function handleSaveScripts() {
     setSavingScripts(true);
@@ -192,9 +195,13 @@ export function AdminAnalyticsIntegrations({
                 <option value={30}>Last 30 days</option>
                 <option value={90}>Last 90 days</option>
               </Select>
-              <Button size="sm" variant="secondary" onClick={() => loadGa4(ga4Days)} loading={loadingGa4}>
-                <RefreshCw className="h-3.5 w-3.5" /> Refresh
-              </Button>
+              <AdminRefreshButton
+                onRefresh={() => loadGa4(ga4Days)}
+                lastRefreshedAt={ga4RefreshedAt}
+                label="Refresh"
+                loading={loadingGa4}
+                ariaLabel="Refresh GA4 analytics"
+              />
             </div>
           }
         >
