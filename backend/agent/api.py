@@ -22,11 +22,13 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Literal
 
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.gzip import GZipMiddleware
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
@@ -121,6 +123,19 @@ async def lifespan(_app: FastAPI):
 _DOCS = os.getenv("API_DOCS") == "1"
 app = FastAPI(title="ApplyAlter - Job Search AI Agent", version="0.4.0", lifespan=lifespan,
               docs_url="/docs" if _DOCS else None, redoc_url=None, openapi_url="/openapi.json" if _DOCS else None)
+
+
+class _StreamSafeGZipMiddleware(GZipMiddleware):
+    """Compress JSON payloads >= minimum_size without buffering chunked NDJSON streams."""
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and scope.get("path", "").endswith("/stream"):
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
+app.add_middleware(_StreamSafeGZipMiddleware, minimum_size=500)
 app.include_router(admin_api.router)
 app.include_router(routes_public.router)
 app.include_router(routes_apply.router)
@@ -189,6 +204,44 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
     return JSONResponse(status_code=422, content={"detail": errs})
 
 
+# What users read when anything breaks on our side (user, 2026-12-19): calm, never the real cause, so a bug never
+# looks like a broken product. The real cause goes to the admin (Admin -> Errors, email, data/logs/errors.log).
+CALM_ERROR = "Our server is under heavy load right now. Please try again in a minute."
+# 5xx texts already written for users about money ("...nothing was charged"): they reassure, so they are shown as
+# they are (still recorded for the admin).
+_MONEY_SAFE = re.compile(r"nothing was charged|no sparks were (used|taken)|not charged", re.I)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException):
+    """4xx answers are for the user (wrong input, not found, no sparks) and pass through unchanged, and so does 503:
+    it is only raised on purpose for "not set up / turned off here" with what to do instead (email us...). Any other
+    5xx (AI gave a bad format, GitHub or search down) is our problem: record it with where it was raised, and give
+    users the calm message instead of the provider's words. Admins get the real detail."""
+    if exc.status_code < 500 or exc.status_code == 503:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=getattr(exc, "headers", None))
+    route = request.scope.get("route")
+    place = f"{request.method} {getattr(route, 'path', request.url.path)}"
+    info = _request_info(request)
+    real = str(exc.detail)
+
+    def record_and_check():
+        token = errors.REQUEST.set(info)
+        try:
+            cause = exc.__cause__ or exc
+            errors.record("api", place, cause, kind=f"HTTP{exc.status_code}", message=real)
+        finally:
+            errors.REQUEST.reset(token)
+        return _is_admin_session(request)
+
+    is_admin = await run_in_threadpool(record_and_check)
+    if not is_admin:
+        shown = real if _MONEY_SAFE.search(real) else CALM_ERROR
+        return JSONResponse(status_code=exc.status_code, content={"detail": shown}, headers=getattr(exc, "headers", None))
+    return JSONResponse(status_code=exc.status_code, content={"detail": real, "admin_detail": f"{place}\nHTTP {exc.status_code}: {real}"},
+                        headers=getattr(exc, "headers", None))
+
+
 @app.exception_handler(Exception)
 async def unexpected_error(request: Request, exc: Exception):
     """A bug, not a user mistake: record it for the admin and give users a calm message.
@@ -207,7 +260,7 @@ async def unexpected_error(request: Request, exc: Exception):
         return _is_admin_session(request)
 
     is_admin = await run_in_threadpool(record_and_check)  # database write & session check off the loop
-    calm = "Something went wrong on our side. It has been reported; please try again in a moment."
+    calm = CALM_ERROR
     if not is_admin:
         return JSONResponse(status_code=500, content={"detail": calm})
 
@@ -405,6 +458,7 @@ def _setup(conn, uid: int) -> dict:
 
 def _me(conn, uid: int) -> dict:
     u = db.user_by_id(conn, uid)
+    plat = platform_settings.settings(conn)
     # next_step: what the user must do before the app opens ("verify_phone" / "verify_email"), or None
     step = account.gate(conn, u)
     if step is None:
@@ -425,12 +479,15 @@ def _me(conn, uid: int) -> dict:
             "admin_mfa_required": account.admin_needs_mfa(conn, u),
             "act_as_user": bool(u["act_as_user"]) if u["role"] == "admin" else False,
             "coins": coins.balance(conn, uid),
-            "interview_prep_enabled": bool(platform_settings.settings(conn).get("interview_prep_enabled")),
+            # sparks still owed from an AI action that cost more than the balance (paid back from daily sparks)
+            "coins_owed": coins.owed(conn, uid),
+            "interview_prep_enabled": bool(plat.get("interview_prep_enabled")),
             # the extension paints itself in the site's colour variant (Admin -> Email & site -> Brand theme)
-            "brand_palette": platform_settings.settings(conn).get("brand_palette") or "",
-            # for the extension: what each AI button costs, and today's spend
+            "brand_palette": plat.get("brand_palette") or "",
+            # for the extension: what each AI button costs, today's spend, and daily gift status
             "coin_rates": coins.config(conn)["rates"],
-            "coins_spent_today": coins.spent_today(conn, uid)}
+            "coins_spent_today": coins.spent_today(conn, uid),
+            "daily_coins": None if u["role"] == "admin" else coins.daily_status(conn, uid)}
 
 
 @app.post("/api/auth/signup")
@@ -830,7 +887,7 @@ CONTACT_DAILY_MAX = 100
 class ContactBody(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     email: str = Field(min_length=3, max_length=200)
-    topic: str = Field(default="other", max_length=20)
+    topic: str = Field(default="other", max_length=32)
     message: str = Field(min_length=10, max_length=5000)
     website: str = Field(default="", max_length=200)  # honeypot: hidden from people, filled in by bots
 
@@ -851,6 +908,9 @@ def contact(body: ContactBody, request: Request, conn=Depends(get_conn)):
     if body.website.strip():  # a bot filled the hidden field: answer as if sent, send nothing
         log.info("contact.honeypot ip=%s", _client(request))
         return {"ok": True}
+    st = platform_settings.settings(conn)
+    if not st.get("contact_form_enabled", True):
+        raise HTTPException(503, "The contact form is turned off right now. Please email us at the address on this page.")
     inbox = mailer.support_inbox()
     if not mailer.general_configured() or not inbox:
         raise HTTPException(503, "The contact form isn't available right now. Please email us at the address on "
@@ -862,7 +922,9 @@ def contact(body: ContactBody, request: Request, conn=Depends(get_conn)):
                     (since,)).fetchone()[0] >= CONTACT_DAILY_MAX:
         raise HTTPException(429, "We're getting a lot of messages right now. Please email us directly.")
     CONTACT_LIMITER.fail(key)
-    topic = CONTACT_TOPICS.get(body.topic, CONTACT_TOPICS["other"])
+    topics_map = {t["id"]: t["label"] for t in platform_settings.contact_topics_for(st)}
+    topic_id = body.topic if body.topic in topics_map else "other"
+    topic = topics_map.get(topic_id) or CONTACT_TOPICS.get(topic_id, CONTACT_TOPICS["other"])
     account_note = "has an ApplyAlter account" if db.user_by_email(conn, addr) else "no account with this email"
     template = {
         "headline": "New message from Contact form",
@@ -883,6 +945,7 @@ def contact(body: ContactBody, request: Request, conn=Depends(get_conn)):
         f"From: {name} <{addr}> ({account_note})\nTopic: {topic}\n\n{text}\n\n"
         "Reply to this email to answer them.",
         kind="contact", reply_to=addr, template=template)
+    db.insert_contact_message(conn, name=name, email=addr, topic_id=topic_id, topic_label=topic, message=text, emailed=True)
     return {"ok": True}
 
 
@@ -914,6 +977,22 @@ def _charge(conn, ctx, kind: str, job_id: int | None = None) -> int | None:
         return coins.spend(conn, ctx.user_id, kind, job_id=job_id, is_admin=ctx.coin_free)
     except coins.NotEnoughCoins as e:
         raise HTTPException(402, str(e)) from e
+
+
+def _settle_ai(conn, ctx, kind: str, charge: int | None, ai, *, job_id: int | None = None,
+               already_taken: int | None = None, extra_usd: float = 0.0) -> dict:
+    """Deduct any extra sparks required by actual token cost above the upfront minimum, capped at the
+    user's balance (any remainder is absorbed by the platform)."""
+    if ctx.coin_free or (charge is None and already_taken is None):
+        return {"charged": 0, "extra": 0, "needed": 0, "absorbed": 0}
+    return coins.settle_extra(
+        conn, ctx.user_id, kind,
+        usd=(ai.llm.cost.usd or 0.0) + extra_usd,
+        ledger_id=charge,
+        already_taken=already_taken,
+        job_id=job_id,
+        is_admin=ctx.coin_free,
+    )
 
 
 @app.post("/api/run")
@@ -1005,6 +1084,56 @@ def list_jobs(status: Status | None = None, min_score: int | None = None,
     return _jobs_out(conn, uid, rows)
 
 
+# Query parameters that name the job itself; every other one (src, sid, refId, utm_...) is tracking that changes
+# each visit, so it is left out when comparing links.
+_JOB_ID_PARAMS = {"jk", "vjk", "currentjobid", "jobid", "job_id", "gh_jid", "id", "jid", "lever-via", "reqid"}
+
+
+def _link_key(url: str) -> str:
+    """A job link without tracking: origin + path + only the query keys that pick the job."""
+    try:
+        p = urlparse((url or "").strip())
+    except ValueError:
+        return ""
+    if not p.scheme or not p.netloc:
+        return ""
+    keep = sorted((k.lower(), v) for k, v in parse_qsl(p.query) if k.lower() in _JOB_ID_PARAMS)
+    q = "&".join(f"{k}={v}" for k, v in keep)
+    return f"{p.netloc.lower()}{p.path.rstrip('/')}" + (f"?{q}" if q else "")
+
+
+def _find_saved_job(conn, uid: int, url: str, title: str, company: str, location: str):
+    """The user's job this post already is: same link (tracking ignored), else same title + company + city.
+    Searches every saved job, not only the first page the list shows."""
+    url = (url or "").strip()
+    if url:
+        row = conn.execute("SELECT id FROM jobs WHERE user_id = ? AND url = ? AND url != ''", (uid, url)).fetchone()
+        if row:
+            return row
+    key = _link_key(url)
+    if not title and not key:
+        return None
+    from .dedupe import _same_company, city_key, company_core, title_key
+
+    t_key, c_key, comp_core = title_key(title or ""), city_key(location or ""), company_core(company or "")
+    for r in conn.execute("SELECT id, url, title, company, location FROM jobs WHERE user_id = ?", (uid,)):
+        if key and r["url"] and _link_key(r["url"]) == key:
+            return r
+        if title and company and title_key(r["title"]) == t_key and city_key(r["location"]) == c_key \
+                and _same_company(comp_core, company_core(r["company"])):
+            return r
+    return None
+
+
+@app.get("/api/jobs/find")
+def find_saved_job(url: str = "", title: str = "", company: str = "", location: str = "",
+                   uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """Is the job open in the extension's tab already saved? {"id": n} or {"id": null}. Declared before
+    /api/jobs/{job_id} so "find" isn't read as an id."""
+    row = _find_saved_job(conn, uid, url[:2000], title[:200], company[:120], location[:120])
+    return {"id": row["id"] if row else None}
+
+
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
     row = db.get(conn, uid, job_id)
@@ -1093,14 +1222,7 @@ def add_manual_job(body: ManualJob, uid: int = Depends(current_user), conn=Depen
     if url and not re.match(r"^https?://", url, re.I):
         raise HTTPException(400, "The link must start with http:// or https://")
     # Same job already saved (by the agent or by hand)? Open that one instead of making a copy.
-    existing = conn.execute("SELECT id FROM jobs WHERE user_id = ? AND url = ? AND url != ''", (uid, url)).fetchone()
-    if not existing:
-        for r in conn.execute("SELECT id, title, company, location FROM jobs WHERE user_id = ?", (uid,)):
-            one = Seen()
-            one.add(r["title"], r["company"], r["location"])
-            if one.has(body.title, body.company, body.location):
-                existing = r
-                break
+    existing = _find_saved_job(conn, uid, url, body.title, body.company, body.location)
     if existing:
         cur_row = db.get(conn, uid, existing["id"])
         new_desc = body.description.strip()
@@ -1128,12 +1250,15 @@ def add_manual_job(body: ManualJob, uid: int = Depends(current_user), conn=Depen
         return {"job": _jobs_out(conn, uid, [db.get(conn, uid, job_id)])[0], "duplicate": False,
                 "scored": False, "note": SUBMITTED_NOTE}
 
+    no_sparks = False
     try:
         scored, note = _score_one(conn, uid, job_id)
     except coins.NotEnoughCoins as e:
-        scored, note = False, str(e)
+        # the job is still saved; no_sparks lets the panel ask "Add sparks?" instead of showing this text
+        scored, note, no_sparks = False, str(e), True
     return {"job": _jobs_out(conn, uid, [db.get(conn, uid, job_id)])[0], "duplicate": False,
-            "scored": scored, "note": (f"Saved and scored. {SUBMITTED_NOTE}" if scored else f"Saved. {note}")}
+            "scored": scored, "no_sparks": no_sparks,
+            "note": (f"Saved and scored. {SUBMITTED_NOTE}" if scored else f"Saved. {note}")}
 
 
 SUBMITTED_NOTE = ("Only you can see it for now. We'll check it, and once approved, others looking for this role "
@@ -1171,6 +1296,8 @@ def _score_one(conn, uid: int, job_id: int) -> tuple[bool, str]:
                         job_id=job_id)
         if not ok:
             coins.refund(conn, charge)
+        else:
+            _settle_ai(conn, ctx, "score", charge, ai, job_id=job_id)
 
 
 @app.post("/api/jobs/{job_id}/check-open")
@@ -1233,6 +1360,7 @@ def review_resume_ai(uid: int = Depends(current_user), conn=Depends(get_conn)):
         db.record_usage(conn, uid, _counted("resume_review", ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
         if not ok:
             coins.refund(conn, charge)
+    _settle_ai(conn, ctx, "resume_review", charge, ai)
     return {"review": review, **admin_cost_fields(conn, uid, ai.llm)}
 
 
@@ -1283,6 +1411,7 @@ def generate_social_post_ai(body: SocialBrief | None = None, uid: int = Depends(
         db.record_usage(conn, uid, _counted("social_post", ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
         if not ok:
             coins.refund(conn, charge)
+    _settle_ai(conn, ctx, "social_post", charge, ai)
     return {**posts, **admin_cost_fields(conn, uid, ai.llm)}
 
 
@@ -1716,6 +1845,7 @@ def generate_kit(job_id: int, uid: int = Depends(current_user), conn=Depends(get
         db.record_usage(conn, uid, _counted("kit", ok), ai.billing, ai.provider, ai.writing_model, llm.cost, job_id=job_id)
         if not ok:
             coins.refund(conn, charge)
+    _settle_ai(conn, ctx, "kit", charge, ai, job_id=job_id)
     db.save_kit(conn, uid, job_id, kit)
     if row["status"] == "new":
         db.set_status(conn, uid, job_id, "shortlisted")
@@ -1749,6 +1879,7 @@ def _create_doc(conn, uid: int, job_id: int, kind: str, write):
                         job_id=job_id)
         if not ok:
             coins.refund(conn, charge)
+    _settle_ai(conn, ctx, kind, charge, ai, job_id=job_id)
     if row["status"] == "new":
         db.set_status(conn, uid, job_id, "shortlisted")
     return doc, admin_cost_fields(conn, uid, ai.llm)
@@ -1996,6 +2127,7 @@ def check_job_requirements(job_id: int, body: RequirementsBody | None = Body(def
                         job_id=job_id)
         if not ok:
             coins.refund(conn, charge)
+    _settle_ai(conn, ctx, "score", charge, ai, job_id=job_id)
     doc.update({"desc_hash": d_hash, "res_hash": r_hash})
     db.save_job_doc(conn, uid, job_id, "jd_requirements", doc)
     return {"ready": True, "cached": False, **_requirements_view(conn, uid, doc), **admin_cost_fields(conn, uid, ai.llm)}
@@ -2100,11 +2232,14 @@ def analyze_job_resume(job_id: int, body: AnalyzeTailorBody | None = Body(defaul
         if not ok:
             coins.refund(conn, charge)
 
+    settled = _settle_ai(conn, ctx, "resume", charge, ai, job_id=job_id)
     session_id = uuid.uuid4().hex[:16]
     payload = {
         "session_id": session_id,
         "paid": True,
         "consumed": False,
+        "step1_sparks": settled["charged"] or coins.rate(conn, "resume"),
+        "step1_usd": float(ai.llm.cost.usd or 0.0),
         "desc_hash": d_hash,
         "res_hash": r_hash,
         "audit": audit,
@@ -2182,6 +2317,9 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
         finally:
             db.record_usage(conn, uid, _counted("resume", ok), ai.billing, ai.provider, ai.writing_model,
                             ai.llm.cost, job_id=job_id)
+        step1_sparks = int(existing.get("step1_sparks") or coins.rate(conn, "resume"))
+        step1_usd = float(existing.get("step1_usd") or 0.0)
+        _settle_ai(conn, ctx, "resume", None, ai, job_id=job_id, already_taken=step1_sparks, extra_usd=step1_usd)
         if row["status"] == "new":
             db.set_status(conn, uid, job_id, "shortlisted")
         cost = admin_cost_fields(conn, uid, ai.llm)
@@ -2271,7 +2409,7 @@ def create_job_resume_stream(job_id: int, body: TailorResumeBody | None = Body(d
     def lines():
         while True:
             try:
-                ev = events.get(timeout=15)
+                ev = events.get(timeout=4)
             except _queue.Empty:
                 yield b'{"t":"ping"}\n'  # keeps proxies from closing a quiet connection
                 continue
@@ -2347,6 +2485,7 @@ def reuse_resume(job_id: int, body: ReuseResumeBody, uid: int = Depends(current_
                             ai.llm.cost, job_id=job_id)
             if not ok and charge is not None:
                 coins.refund(conn, charge)
+        _settle_ai(conn, ctx, "resume_update", charge, ai, job_id=job_id)
         cost = admin_cost_fields(conn, uid, ai.llm)
 
     coverage = compute_jd_coverage(master_text, doc, None, row)
@@ -2404,6 +2543,7 @@ def refine_job_resume(job_id: int, body: RefineResumeBody,
                         ai.llm.cost, job_id=job_id)
         if not ok and charge is not None:
             coins.refund(conn, charge)
+    _settle_ai(conn, ctx, "resume_bullet", charge, ai, job_id=job_id)
 
     must_have = (existing.get("audit") or {}).get("must_have_skills") if isinstance(existing, dict) else None
     coverage = compute_jd_coverage(master_text, doc, must_have, row)
@@ -2888,6 +3028,8 @@ def mock_interview_step(job_id: int, body: MockInterviewBody, uid: int = Depends
                         job_id=job_id)
         if not ok:
             coins.refund(conn, charge)
+    if charge is not None:
+        _settle_ai(conn, ctx, kind, charge, ai, job_id=job_id)
 
     try:
         sessions = json.loads(row["mock_history"]) if row["mock_history"] else []
@@ -3446,8 +3588,11 @@ def get_resume(uid: int = Depends(current_user), conn=Depends(get_conn)):
     text = s["resume_text"] or ""
     template = resume_builder.normalize_template(s["resume_template"] if "resume_template" in s.keys() else "classic")
     has_builder = bool(s["resume_json"] if "resume_json" in s.keys() else None)
+    fm = conn.execute("SELECT resume_file_mime FROM user_settings WHERE user_id = ?", (uid,)).fetchone()
+    # file_kind: "docx" | "pdf" | None. "Mera design" (template "original") needs an uploaded Word or PDF file.
     return {"name": s["resume_name"], "characters": len(text), "preview": text[:600], "text": text,
-            "template": template, "has_builder": has_builder}
+            "template": template, "has_builder": has_builder,
+            "file_kind": apply.original_kind(fm["resume_file_mime"]) if fm else None}
 
 
 @app.get("/api/resume/builder")
@@ -3486,6 +3631,8 @@ class ResumeBuilderBody(BaseModel):
     resume: dict
     template: str = Field(default="classic", max_length=24)
     font: str = Field(default="", max_length=24)  # one of pdf.FONT_SETS; blank = the template's own
+    # a resume longer than a page: tighten it onto 1 page (True) or keep every page at normal size (False)
+    one_page: bool = True
 
 
 @app.put("/api/resume/builder")
@@ -3578,7 +3725,7 @@ def download_resume_pdf(template: str | None = None, uid: int = Depends(current_
 @app.get("/api/resume/view")
 def view_resume(uid: int = Depends(current_user), conn=Depends(get_conn)):
     """Open the user's uploaded resume file (or generated PDF fallback) inline in a new browser tab."""
-    s = db.settings(conn, uid)
+    s = db.settings(conn, uid, include_file=True)
     u = db.user_by_id(conn, uid)
     keys = s.keys()
     raw_b64 = s["resume_file_b64"] if "resume_file_b64" in keys else None
@@ -3588,6 +3735,18 @@ def view_resume(uid: int = Depends(current_user), conn=Depends(get_conn)):
             raw_bytes = base64.b64decode(raw_b64.encode("ascii"))
         except Exception:
             raw_bytes = None
+        if raw_bytes and apply.original_kind(file_mime) == "docx":
+            # a browser can't show a Word file: show it as LibreOffice prints it (else the drawn PDF below)
+            from .docx_fill import to_pdf
+
+            try:
+                raw_bytes, file_mime = to_pdf(raw_bytes), "application/pdf"
+                s_name = re.sub(r"\.docx$", ".pdf", s["resume_name"] or "resume.pdf", flags=re.I)
+                safe_name = re.sub(r'[^A-Za-z0-9._ -]+', '_', s_name).strip() or "resume.pdf"
+                return Response(raw_bytes, media_type=file_mime, headers={
+                    "Content-Disposition": f'inline; filename="{safe_name}"', "Cache-Control": "private, no-store"})
+            except Exception:  # noqa: BLE001 - no LibreOffice here, or a file it can't print
+                raw_bytes = None
         if raw_bytes:
             safe_name = re.sub(r'[^A-Za-z0-9._ -]+', '_', (s["resume_name"] or "resume")).strip() or "resume"
             return Response(
@@ -3623,6 +3782,7 @@ def _run_builder_ai(conn, uid: int, kind: str, fn):
         db.record_usage(conn, uid, _counted(kind, ok), ai.billing, ai.provider, ai.writing_model, ai.llm.cost)
         if not ok:
             coins.refund(conn, charge)
+    _settle_ai(conn, ctx, kind, charge, ai)
     return result, admin_cost_fields(conn, uid, ai.llm).get("cost_summary")
 
 
@@ -3746,16 +3906,68 @@ def render_resume_pdf(body: ResumeBuilderBody, uid: int = Depends(current_user),
         cleaned = resume_builder.clean_builder_resume(body.resume)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    tpl = resume_builder.normalize_template(body.template)
     if isinstance(cleaned.get("summary"), str) and isinstance(cleaned.get("experience"), list):
         cleaned["summary"] = _fix_years(cleaned["summary"], [e for e in cleaned["experience"] if isinstance(e, dict)])
-    pdf_bytes = pdf.resume_pdf(cleaned, tpl, body.font)
+    kept = ""
+    if body.template.strip().lower() == "original":  # "Mera design": the user's own uploaded file's look
+        pdf_bytes, pages, fitted, report = _own_design_pdf(conn, uid, cleaned, body.one_page)
+        kept = "; ".join(report.get("kept") or [])
+    else:
+        tpl = resume_builder.normalize_template(body.template)
+        pdf_bytes, pages, fitted = pdf.resume_pdf_info(cleaned, tpl, body.font, body.one_page)
     filename = apply.file_name({}, cleaned.get("name") or (u["name"] if u else "") or "Resume", None)
+    # X-Resume-Pages / X-Resume-Fit: the extension says "still 2 pages, cut a few lines" when 1 page was asked for
+    # and it didn't fit at a readable size.
     return Response(
         pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "X-Resume-Pages": str(pages),
+                 "X-Resume-Fit": "1" if fitted else "0",
+                 # own design: parts of the file we left as the user wrote them (plain ASCII words)
+                 "X-Resume-Kept": kept.encode("ascii", "ignore").decode()[:300],
+                 "Access-Control-Expose-Headers": "Content-Disposition, X-Resume-Pages, X-Resume-Fit, X-Resume-Kept"},
     )
+
+
+def _own_design_pdf(conn, uid: int, r: dict, one_page: bool):
+    from .docx_fill import DocxError, OfficeMissing
+
+    src = apply.original_file(conn, uid)
+    if not src:
+        raise HTTPException(400, "Upload your resume as a Word (.docx) or PDF file on the Resume page to use your own design.")
+    try:
+        return apply.original_resume_pdf(r, src, one_page)
+    except OfficeMissing as e:  # 503 = not set up here, passed to the user as is (see CLAUDE.md)
+        raise HTTPException(503, "Your Word design can't be turned into a PDF here yet. Download it as Word, "
+                                 "or pick Classic, Modern or Compact.") from e
+    except DocxError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/resume/docx")
+def render_resume_docx(body: ResumeBuilderBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The user's own uploaded Word resume with this resume's words written in (same fonts, spacing, layout)."""
+    from .docx_fill import DOCX_MIME, DocxError, fill
+
+    u = db.user_by_id(conn, uid)
+    try:
+        cleaned = resume_builder.clean_builder_resume(body.resume)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    src = apply.original_file(conn, uid)
+    if not src or src[1] != "docx":
+        raise HTTPException(400, "Word download needs your resume uploaded as a Word (.docx) file.")
+    try:
+        data, report = fill(src[0], cleaned)
+    except DocxError as e:
+        raise HTTPException(400, str(e)) from e
+    filename = apply.file_name({}, cleaned.get("name") or (u["name"] if u else "") or "Resume", None)
+    filename = re.sub(r"\.pdf$", "", filename, flags=re.I) + ".docx"
+    kept = "; ".join(report.get("kept") or [])
+    return Response(data, media_type=DOCX_MIME, headers={
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "X-Resume-Kept": kept.encode("ascii", "ignore").decode()[:300],
+        "Access-Control-Expose-Headers": "Content-Disposition, X-Resume-Kept"})
 
 
 @app.post("/api/resume")
@@ -3768,7 +3980,10 @@ def upload_resume(file: UploadFile = File(...), uid: int = Depends(current_user)
     except ResumeError as e:
         raise HTTPException(400, str(e)) from e
     name = file.filename or "resume"
-    mime = "application/pdf" if name.lower().endswith(".pdf") else "text/plain; charset=utf-8"
+    from .docx_fill import DOCX_MIME
+
+    low = name.lower()
+    mime = "application/pdf" if low.endswith(".pdf") else DOCX_MIME if low.endswith(".docx") else "text/plain; charset=utf-8"
     return _save_and_personalize_resume(conn, uid, name, text, file_bytes=data, file_mime=mime)
 
 

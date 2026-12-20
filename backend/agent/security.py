@@ -73,7 +73,8 @@ def verify_password(password: str, hashed: str) -> bool:
 # ------------------------------------------------------------------ sessions
 def create_token(user_id: int, epoch: int = 0) -> str:
     now = datetime.now(timezone.utc)
-    payload = {"sub": str(user_id), "ep": epoch, "iat": now, "exp": now + timedelta(days=SESSION_DAYS)}
+    payload = {"sub": str(user_id), "ep": epoch, "jti": secrets.token_hex(8), "iat": now,
+               "exp": now + timedelta(days=SESSION_DAYS)}
     return jwt.encode(payload, _derive("jwt"), algorithm=JWT_ALG)
 
 

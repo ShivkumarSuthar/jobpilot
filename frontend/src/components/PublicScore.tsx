@@ -4,6 +4,7 @@ import { FileUp, Lock } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { EXTENSION_ONLY } from "@/lib/siteMode";
 import { trackEvent } from "@/lib/analytics";
 import { clearDraft, loadDraft, saveDraft, takeRunFlag } from "@/lib/toolDraft";
 import type { MarketScore, PublicScoreLocked } from "@/lib/types";
@@ -206,11 +207,23 @@ export function PublicScore({
               s={result}
               extra={
                 <p className="mt-4 text-sm text-muted">
-                  Want this every week?{" "}
-                  <Link href="/score" className="font-medium text-foreground underline">
-                    Keep your score history in the app
-                  </Link>
-                  .
+                  {EXTENSION_ONLY ? (
+                    <>
+                      Want job-by-job match scores?{" "}
+                      <Link href="/chrome-extension" className="font-medium text-foreground underline">
+                        Use the ApplyAlter Chrome extension
+                      </Link>
+                      .
+                    </>
+                  ) : (
+                    <>
+                      Want this every week?{" "}
+                      <Link href="/score" className="font-medium text-foreground underline">
+                        Keep your score history in the app
+                      </Link>
+                      .
+                    </>
+                  )}
                 </p>
               }
             />

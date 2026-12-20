@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ContactForm } from "@/components/ContactForm";
 import { BreadcrumbJsonLd } from "@/components/JsonLd";
-import { Contact, ContactDetails, H, LegalPage, List } from "@/components/LegalPage";
+import { Contact, ContactDetails, ContactIntro, ContactResponseTime, H, LegalPage, List } from "@/components/LegalPage";
 import { buildRouteMetadata } from "@/lib/seo";
+import { EXTENSION_ONLY } from "@/lib/siteMode";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/contact", {
@@ -22,8 +23,8 @@ export default function ContactPage() {
       <BreadcrumbJsonLd items={[{ name: "Contact", path: "/contact" }]} />
       <LegalPage title="Contact us" updated="1 December 2026">
       <p>
-        Questions about your account, sparks and payments, refunds, the Chrome extension, privacy or deleting your data:
-        write to us at <Contact />. We read every message.
+        <ContactIntro fallback="Questions about your account, sparks and payments, refunds, the Chrome extension, privacy or deleting your data: write to us. We read every message." />{" "}
+        Direct email: <Contact />.
       </p>
 
       <ContactDetails />
@@ -62,10 +63,16 @@ export default function ContactPage() {
             Account → Your data
           </Link>
           . Your Apply profile and saved answers are in{" "}
-          <Link href="/settings/apply" className={a}>
-            Settings → Apply profile
-          </Link>
-          ; turn off emails in Settings → Daily search.
+          {EXTENSION_ONLY ? (
+            <>the Chrome extension under <b>Search &amp; answers</b>; turn off emails in <b>Daily jobs</b>.</>
+          ) : (
+            <>
+              <Link href="/settings/apply" className={a}>
+                Settings → Apply profile
+              </Link>
+              ; turn off emails in Settings → Daily search.
+            </>
+          )}
         </li>
         <li>
           <b>Something broke?</b> Press <b>Report this problem</b> on the error message, on the site or in the
@@ -110,7 +117,9 @@ export default function ContactPage() {
       </p>
 
       <H>When we reply</H>
-      <p>We answer within 2 working days. Payment problems are handled first.</p>
+      <p>
+        <ContactResponseTime fallback="We answer within 2 working days." /> Payment problems are handled first.
+      </p>
     </LegalPage>
     </>
   );

@@ -49,7 +49,7 @@ import {
   STATUS_LABEL,
 } from "@/components/ui";
 import { api, ApiError, COINS_EVENT } from "@/lib/api";
-import { confirmCoinAction, costLabel } from "@/lib/coinConfirm";
+import { confirmCoinAction } from "@/lib/coinConfirm";
 import { JobFollowUp } from "@/components/FollowUps";
 import { useTask } from "@/lib/tasks";
 import {
@@ -1202,7 +1202,6 @@ function MailPanel({
   const [mail, setMail] = useState<MailAccountInfo | null>(null);
   const [sending, setSending] = useState(false);
   const toast = useToast();
-  const user = useUser();
   const { queue, label } = useAutosave<HrEmail>(async (m) => onSaved((await api.saveHrEmail(jobId, m)).hr_email));
   useEffect(() => setDraft(email ?? { subject: "", body: "" }), [email]);
   // "Use in Mail" on a verified contact: address the mail to them, and greet them by first name
@@ -1253,7 +1252,7 @@ function MailPanel({
         icon={<Mail />}
         title="A short mail to the recruiter"
         body="Subject and message, ready to send with this job's resume attached, straight from your own Gmail."
-        action={`Write Mail${costLabel(user, ["email"])}`}
+        action={`Write Mail`}
         onCreate={onCreate}
       />
     ) : (
@@ -1262,13 +1261,13 @@ function MailPanel({
           icon={<Mail />}
           title="Mail the recruiter with a resume made for this job"
           body="One click: AI makes your resume for this job and writes the mail. Everything is filled in and the resume is attached; you only press Send."
-          action={`Write mail + resume${costLabel(user, ["resume", "email"])}`}
+          action={`Write mail + resume`}
           onCreate={onCreateBoth}
         />
         <p className="-mt-4 text-center text-xs text-muted">
           or{" "}
           <button type="button" onClick={onCreate} className="underline hover:text-foreground">
-            only write the mail{costLabel(user, ["email"])}
+            only write the mail
           </button>{" "}
           and attach a resume you already have
         </p>
@@ -1371,7 +1370,7 @@ function MailPanel({
         <p className="text-xs text-muted">Edit freely. {label}</p>
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" onClick={onCreate}>
-            <RefreshCw className="h-3.5 w-3.5" /> Write again{costLabel(user, ["email"])}
+            <RefreshCw className="h-3.5 w-3.5" /> Write again
           </Button>
           <Button
             size="sm"

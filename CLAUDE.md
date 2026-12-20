@@ -14,7 +14,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 - **Chrome extension source = `frontend/extension/`** (manifest version there, styles in panel.css + ui.css;
   build: `npm run build:extension`; form-fill test `node extension/test/autofill.test.cjs`, needs jsdom).
   The root `applyalter-extension/` + `.zip` are an OLD build: never edit or upload them.
-- Hosting: Next.js (Vercel) proxies `/api/*` to the backend (Render), see `next.config` rewrites; or docker-compose.
+- Hosting: Frontend (Next.js) on **Vercel** (`applyalter.in`, proxies `/api/*` via `next.config` rewrites to `BACKEND_URL`), Backend (FastAPI + Postgres 17) on **Oracle Cloud Free Tier** (`api.applyalter.in`, deployed via `.github/workflows/deploy-oracle.yml` in `api` mode with `deploy/docker-compose.api.yml`, fronted by Caddy / Cloudflare), or full-stack `docker-compose.yml`.
 
 ## Rules that are easy to get wrong
 - HTTP from backend code: `requests` (httpx is test-only in requirements.txt).
@@ -63,6 +63,29 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   report-problem (admins), follow-ups synced on read, AI task finished on another page (`lib/tasks.ts` ->
   `/api/notifications/task-done`). Admin kinds start with `admin_` (`?admin=1`). UI: `components/NotificationBell.tsx`
   (website only; per-kind mute in its settings). Extension gets no bell/notifications (user, 2026-12-14): its Daily jobs badge is enough. No announcements or emails-in-bell.
+- Resume PDF typography (user, 2026-12-20, `agent/pdf.py`): 3 fonts only, `FONT_SETS` newsreader (Newsreader +
+  DM Sans, Classic's default) | jakarta (Plus Jakarta Sans, Modern) | geist (Compact); static Regular + SemiBold
+  cut from Google Fonts variable files (OFL); Noto only as fallback for ₹/Devanagari. Old keys (poppins, inter,
+  lato, serif) fall back to the layout's font. Every part has one size + line height (`TYPE`) and fixed space
+  (`SPACE`); Compact = `COMPACT` offsets. `one_page` (default true; `/api/resume/pdf` body, headers
+  `X-Resume-Pages`/`X-Resume-Fit`): a 2-page resume is tightened by `FIT_STEPS` (space, then lines, then text,
+  body never under `MIN_BODY`); 3+ pages or no fit = normal size + the extension warns. The extension preview copies
+  these numbers (`PDF_TYPE`... + `pdfTypeVars` in panel.js; `test_extension_preview_uses_the_pdf_type_system`) and
+  asks "Fit on 1 page / Keep N pages" in Choose a look only when the resume is longer than a page.
+  The website preview (`ResumeDocument`, `.rd*` in globals.css) uses the same numbers from `lib/resumeType.ts`
+  (pt units; `test_website_preview_uses_the_pdf_type_system`) and fonts (`lib/resumeFonts.ts`, `src/fonts/resume/`);
+  `ScaledA4Preview` fits a 2-page resume on 1 page like the PDF (the website always downloads with one_page).
+- "My design" (template `original`, user 2026-12-20): a tailored resume in the look of the user's own uploaded file
+  (`apply.original_file` / `original_resume_pdf`). Word (.docx upload, `agent/docx_fill.py`): the tailored words are
+  written into their file (headline, summary, job/project bullets matched by title/company, "Group: items" skills;
+  everything else untouched), printed by LibreOffice (`to_pdf`, `SOFFICE_PATH` or PATH; missing = 503), also
+  `/api/resume/docx`. PDF upload (`agent/pdf_style.py`): fonts/sizes/line height/margins/header/heading style read
+  with pypdf, fonts matched to `agent/fonts/match` (OFL stand-ins: Carlito=Calibri, Caladea=Cambria, Arimo=Arial,
+  Tinos=Times...), drawn by pdf.py with `style=`. Backend Dockerfile installs `libreoffice-writer-nogui` + Carlito/
+  Caladea/Liberation fonts. `/api/resume` gives `file_kind`; header `X-Resume-Kept` = parts left as in the file.
+  Extension: "My design" button above Layout in Choose a look (`pdfLookPicker`, fonts hidden), "Download as Word".
+  Website: `lib/myDesign.ts` (`useResumeFileKind`); Tailor "Pick a look" menu and Resume Builder "Template style"
+  card (download only: the builder's own template still draws the preview and is saved). Shared key `applyalter:pdf-template`.
 - Profile/resume scoring and AI rewrite prompts follow `PROFILE-RULES.md` (4 gates, 100 points, never invent facts).
 - Free tool pages use `FreeToolPage` (optional `article`: 10-point self-check + long-form sections + before/after
   pairs) and `ToolGuide` (FAQPage + HowTo JSON-LD). Text about what a tool checks must match its backend code (ATS
@@ -97,8 +120,12 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 
 ## Account gates (backend `account.gate`, enforced in `deps.current_user`, 403 + `X-Next-Step`)
 - `verify_phone`: SMS OTP via MSG91 (`sms_otp.py`). Active only when `require_phone_verification` is on AND MSG91
-  key + template id are set (or `SMS_OTP_DEV=1` locally: code printed in server log). Otherwise the older
-  `verify_email` gate applies. Admins never gated. +91 numbers only; one number per account.
+  key + template id are set (or SMS dev mode: `SMS_OTP_DEV=1` or Admin -> Site `sms_otp_dev`, off the public site
+  only (`dev_allowed`); codes in the server log + Admin -> Site panel). Otherwise the older `verify_email` gate
+  applies. Admins never gated. +91 numbers only; one number per account. Test numbers (Admin -> Site
+  `sms_test_numbers` + `sms_test_code`, max 10, code not weak; decided 2026-12-20): no SMS, fixed code, any site,
+  no per-number limit, and verifying moves the number off the other test account (which stays verified). Test
+  numbers alone never turn the check on (`configured` needs MSG91 or dev mode).
 - Users with `phone_legacy=1` (email-verified before phone checks) may skip until the rollout deadline
   (`app_settings.phone_rollout`, set by Admin -> Site "Start" button, `phone_grace_days`). `/api/auth/me` gives
   `phone_prompt`.
@@ -112,16 +139,30 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   other (user, 2026-12-14). Shared backend APIs are fine.
 - Extension = quick work beside a job post; website = setup and big tools (daily search, resume builder, tracker,
   interview prep, billing history). Me tab's "More on ApplyAlter" group links there.
-- Landing page `app/page.tsx` is extension-first (user, 2026-12-15): hero → demo video → 3 extension steps →
-  "never fake" promise → web app as "more" (daily jobs etc.) → pricing → FAQ. Few words, nothing that changes
-  daily. Demo = `DEMO_VIDEO`/`DEMO_POSTER` constants (file in `frontend/public/`; empty = placeholder frame).
-  Header main desktop button = Add to Chrome; phone menu keeps Start free.
+- **Extension-only mode (`lib/siteMode.ts`) is OFF since 2026-12-19** (user: back to the full web app, as before):
+  `EXTENSION_ONLY` is true only when `NEXT_PUBLIC_EXTENSION_ONLY=true`; the panel's own `EXTENSION_ONLY` constant is
+  `false`. When on, it hides `/dashboard`, `/jobs`, `/tracker`, `/score`, `/portals`, `/share`, `/guide`, `/settings`,
+  `/print` from regular users (`middleware.ts`, `AccessGate.tsx`) and strips web-app links (`Nav.tsx`,
+  `CommandPalette.tsx`, `extension/panel.js`).
+- Two landing pages (user, 2026-12-19): `app/page.tsx` = web-app landing (restored from 81caa96, Start free);
+  `app/chrome-extension/page.tsx` = extension landing (hero, `ExtensionPreview`/`DEMO_VIDEO`, features, steps,
+  `SparksCalculator`, pricing, FAQ, Add to Chrome). `extension.<domain>/` is rewritten to `/chrome-extension` by
+  `middleware.ts`; any other path there 308s to the main domain (one login cookie, one indexed copy). After login
+  everyone lands in the web app.
 - Panel menu (decided 2026-12-14): signed in and panel >= 340px wide (`RAIL_MIN_WIDTH`), the `.tabbar` is a slim
   64px icon strip on the left (`body.rail-slim`, `applyRail()`); "Hide" (`#rail-pin`, saved as
   `applyalterRailHidden` in chrome.storage.local) folds it back to the ☰ slide-out menu, whose "Keep open" brings it
   back. Narrow panels always use ☰. Keep "This tab" (current page) first. "Daily jobs" view (`renderDaily`, from
   `/api/daily` + `/api/daily/jobs`): today's list first, then setup (hour, on/off, email); the badge counts new jobs
   until the view is opened (`applyalterDailySeen`).
+- Panel (background.js, user 2026-12-19): ONE panel for the whole window (`openPanelOnActionClick`), open on every
+  tab until the user closes it, so its state survives new tabs/redirects. Re-reading (panel.js `onPageChange`,
+  `trackNavigation` via `webNavigation`): the page moving by itself (server/client redirect, form submit, a tab the
+  page opened) ASKS first (`askSwitch`) when something is on screen; what the user did (other job, link, typed URL,
+  tab switch) re-reads as before unless work is open. A form moving to its next page on the same site while on the
+  job's Apply tab / fill session asks "Fill this page too?" (`askFormStep`) and keeps job + session. Each tab's job
+  is kept in `chrome.storage.session` (`applyalterTabJobs`); `detect` opens the opener tab's job on the Apply tab
+  ("Applying for … (from your <site> tab)", `jobFromOpener`).
 - Search pages (`annotateSearchCardsInTab`): untracked cards get "New" / "Seen" (opened once; job keys kept in
   `applyalterSeenCards`, last 3000). Nothing is hidden for being seen; portal links stay newest-first where the
   site allows it (LinkedIn, Indeed, Reddit, X), elsewhere the chip says to sort by date there.
@@ -129,16 +170,50 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   logged out: it re-checks the account and redraws). Same session cookie as the website. Google/LinkedIn login
   and "forgot password" open the website. Extension signups send first-touch source `chrome_extension`.
 - Sparks: `openSparks()` sheet lists `/api/billing` packs + "Your own amount"; "Buy" (`payInWindow`) opens the
-  website's `/extension/pay?item=<code>[&sparks=N]` in a small popup window (`chrome.windows.create`), which runs
-  the same Razorpay Checkout as the website (`useCheckout`; Razorpay can't run inside an MV3 extension). The panel
-  polls the balance every 3 s and closes the window once it goes up. No payment links / UPI QR (user wants the
-  website's payment flow only).
+  website's `/extension/pay?item=<code>[&sparks=N]` in a new tab next to the current one (decided 2026-12-19), which
+  runs the same Razorpay Checkout as the website (`useCheckout`; MV3 extension pages can't load Razorpay's remote
+  script, and the site sends `frame-ancestors 'none'` + Lax cookies, so no iframe). When the balance goes up, or the
+  page sets `#back` (paid / "Go back"), the panel closes the pay tab and re-activates the tab the user came from;
+  closing it by hand also returns. No payment links / UPI QR (user wants the website's payment flow only).
+- Account in the panel (2026-12-19, user: no need to open the website): Me tab `accountSections()` = profile (name,
+  email confirm), mobile (`renderVerifyPhone`), password (current or emailed code), 2-step login (setup key, no QR),
+  sparks history + payments (`/api/billing`), feedback, data export/delete. No account avatar and no sparks chip in
+  the header (both in Me); an open job's stage + ⋯ menu sit there instead (`headerJobTools`, every job page), and
+  Overview has no stage card. Job tabs = Overview | Resume | (Apply) | People | (Prep): no Fit tab, the full report
+  (`matchTab({ inline: true })`) opens under Overview's fit card (`state.fitOpen`); `state.tab = "fit"` still works
+  and redirects there. Every job page, Overview included, mounts `jobSubNav()`. Reach tab = one card per person
+  (LinkedIn, find email, note); the note/email is written in a sheet (`openMessageSheet`), never inline; we never
+  send LinkedIn invites ourselves (copy note + open profile). The outreach tab is labelled "People", its step "Message the hiring team" (user: "Reach out" was wrong).
+- What users read when we break (user, 2026-12-19): only the calm "Our server is under heavy load right now. Please
+  try again in a minute." (`api.CALM_ERROR`, `MSG.broken`/`MSG.busy`), never the real cause. The admin gets all of
+  it: unexpected exceptions and every 5xx except 503 (503 = deliberate "not set up here, do X instead", passed
+  through) go to `errors.record` (Admin -> Errors, email, bell) and to the plain file `<data dir>/logs/errors.log`
+  (rotated 5 x 5 MB; `tail -f` it on the server). Browser crashes: website `GlobalErrorCatcher` (root layout) and the
+  extension's `reportCrash` (window error/unhandledrejection) post to `/api/client-error` and show the popup.
+- Errors and warnings, website + extension (user, 2026-12-19): always a SweetAlert popup, never a toast or a box in
+  the page. Website: every path (`toast(msg, "error")`, `swalError`, `ErrorBox`) ends in `Toast.tsx`
+  `swalErrorModal` (error icon + Report for our problems, warning icon otherwise). Extension: `showErrorModal(msg,
+  title, ours, kind)`, never a red/amber box inside the panel. Our fault = "error" + Report this problem; anything the user can
+  fix or that isn't set up = "warning". `act()` does this for every action. Only whole-view load failures with a
+  "Try again" (`viewError`, emptyState) stay on the page.
+- Owed sparks (user, 2026-12-19): when an AI action's real cost (`coins.settle_extra`) is more than the whole
+  balance, it still finishes; the rest is written to `spark_debts` (ledger kind `owed`, delta 0, note says why) and
+  comes out of the next daily sparks (`claim_daily` -> `_repay_from_daily`, ledger `owed_repaid`) until 0. Never
+  out of bought sparks. The user is always told: bell `sparks_owed`, `/me.coins_owed` (extension popup after the
+  action, Me -> Sparks history note), website Coins card + daily gift/toast text.
 - Custom sparks (decided 2026-12-14): the user types a number of sparks (item `custom` + `sparks` in
   `/api/billing/order`); the server prices it (`coins.custom_quote`: rate of the biggest pack that number reaches,
   rounded up; points to a pack that gives as many for no more). Admin -> Sparks: `custom_enabled`, `custom_min_inr`
-  (default ₹50), `custom_max_coins` (in `coins.EXTRA_DEFAULTS`). UI: `CustomBuy` in the Buy popup (a 402 starts it
-  at the missing sparks), `/account?buy=custom&sparks=N`, `/extension/pay?item=custom&sparks=N`, extension
+  (default ₹50), `custom_max_coins` (in `coins.EXTRA_DEFAULTS`). UI: `CustomBuy` in the Buy popup (never preset
+  from a 402), `/account?buy=custom&sparks=N`, `/extension/pay?item=custom&sparks=N`, extension
   `customSparksRow`.
+- No spark prices and no low-balance hints on action buttons (user, 2026-12-19, website + extension; `cost()` /
+  `costPill()` return nothing, website `costLabel` is gone). The price is in the tooltip (extension `costTip`), the
+  website's confirm dialog (`confirmCoinAction`; never pass `quick`), the extension's "N sparks used" toast
+  (`refreshCoins`) and the "What things cost" list in its sparks sheet. Not enough sparks for a click: ONE question
+  "Not enough sparks · Add sparks / Not now" (extension `needSparks` on a 402, website `confirmCoinAction`), then the
+  normal buy options (extension `openSparks`, website `openBuyCoins`) with NOTHING preset: the user picks how many
+  (user: nobody buys just the 1 they're short). Marketing/pricing pages still list prices.
 
 ## Location and sign-up source
 - `geo.py`: IP -> country/state/city offline (DB-IP Lite mmdb in `<data dir>/geo/`, auto-downloaded monthly;
@@ -162,7 +237,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   start a throwaway Postgres 16 (`/usr/lib/postgresql/16/bin/initdb -U applyalter --auth=trust`, port 5433,
   `createdb applyalter_test`), run `PYTHONPATH=<scratch>/pydeps python3 -m pytest` in `backend/`.
   Tests pick the DB from `APPLYALTER_TEST_DATABASE_URL` (not `DATABASE_URL`): never run two pytest runs at once.
-  Known unrelated failures there: backup test (pg_restore newer than server), date-dependent `test_daily_coins`,
+  Known unrelated failures there: backup test (pg_restore newer than server), 
   2 resume-PDF tests.
 - Frontend checks: copy `frontend/` to scratch, `npm ci --ignore-scripts`, `npx tsc --noEmit`, `npx eslint <files>`.
 - `tests/conftest.py` pins env vars (MSG91_*, SMTP_*, PLATFORM_*...) so a dev `.env` can't leak in; add new

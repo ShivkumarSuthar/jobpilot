@@ -600,6 +600,83 @@ def test_contact_form(providers, monkeypatch):
     assert c.post("/api/contact", json=good).status_code == 503  # never through Resend
 
 
+def test_admin_contact_management_and_inbox(providers, monkeypatch):
+    monkeypatch.setenv("SUPPORT_REPLY_TO", "support@applyalter.in")
+    mailer.reset_cache()
+    api.CONTACT_LIMITER.fails.clear()
+    admin = signup("boss@x.com")
+    r = admin.put("/api/admin/settings", json={
+        "admin_mfa_required": False,
+        "operator_name": "ApplyAlter Labs",
+        "contact_email": "help@applyalter.in",
+        "contact_whatsapp": "+91 98765 11111",
+        "contact_hours": "Mon-Fri, 9 AM - 6 PM IST",
+        "contact_response_time": "Reply in 24 hours",
+        "contact_intro": "Custom intro from admin.",
+        "contact_form_title": "Write to support",
+        "contact_topics": [{"id": "partnerships", "label": "Partnerships"}, {"id": "other", "label": "Other"}],
+        "contact_form_enabled": True,
+    })
+    assert r.status_code == 200, r.text
+
+    pub = TestClient(api.app)
+    legal = pub.get("/api/public/legal").json()
+    assert legal["contact_whatsapp"] == "+91 98765 11111"
+    assert legal["contact_hours"] == "Mon-Fri, 9 AM - 6 PM IST"
+    assert legal["contact_response_time"] == "Reply in 24 hours"
+    assert legal["contact_form_title"] == "Write to support"
+    assert legal["contact_topics"] == [{"id": "partnerships", "label": "Partnerships"}, {"id": "other", "label": "Other"}]
+    assert legal["contact_form"] is True
+
+    # Submission succeeds, forwards via Brevo, and appears in Admin Contact Inbox
+    sub = pub.post("/api/contact", json={
+        "name": "Priya",
+        "email": "priya@example.com",
+        "topic": "partnerships",
+        "message": "We would like to discuss campus placement partnerships.",
+    })
+    assert sub.status_code == 200
+    inbox = admin.get("/api/admin/contact-messages").json()
+    assert inbox["counts"]["new"] == 1 and inbox["counts"]["all"] == 1
+    msg = inbox["items"][0]
+    assert msg["name"] == "Priya" and msg["topic_label"] == "Partnerships" and msg["status"] == "new"
+
+    upd = admin.patch(f"/api/admin/contact-messages/{msg['id']}", json={"status": "replied", "admin_note": "Emailed back"})
+    assert upd.status_code == 200 and upd.json()["status"] == "replied" and upd.json()["admin_note"] == "Emailed back"
+
+    # Admin can toggle the contact form OFF
+    assert admin.put("/api/admin/settings", json={"contact_form_enabled": False}).status_code == 200
+    assert pub.get("/api/public/legal").json()["contact_form"] is False
+    assert pub.post("/api/contact", json={
+        "name": "Priya",
+        "email": "priya@example.com",
+        "topic": "partnerships",
+        "message": "Testing disabled contact form behavior now.",
+    }).status_code == 503
+
+    # Admin can delete a message
+    assert admin.delete(f"/api/admin/contact-messages/{msg['id']}").status_code == 200
+    assert admin.get("/api/admin/contact-messages").json()["counts"]["all"] == 0
+
+    # Admin can manage team members (Founder, Co-founder, etc.) exposed in /api/public/legal
+    team_res = admin.put("/api/admin/settings", json={
+        "team_members": [
+            {"id": "shiv", "name": "Shivkumar Suthar", "role": "Founder", "bio": "Product & engineering",
+             "linkedin_url": "https://www.linkedin.com/in/shiv", "x_url": "https://x.com/applyalter"},
+            {"id": "asha", "name": "Asha Rao", "role": "Co-founder", "bio": "Growth & partnerships",
+             "email": "asha@applyalter.in"},
+        ],
+    })
+    assert team_res.status_code == 200, team_res.text
+    pub_team = pub.get("/api/public/legal").json()["team_members"]
+    assert [(m["name"], m["role"]) for m in pub_team] == [("Shivkumar Suthar", "Founder"), ("Asha Rao", "Co-founder")]
+
+    # Invalid team LinkedIn URL is rejected
+    assert admin.put("/api/admin/settings", json={
+        "team_members": [{"name": "Test", "role": "Co-founder", "linkedin_url": "not-a-url"}],
+    }).status_code == 400
+
+
 def test_admin_sees_todays_email_figures(providers):
     admin = signup("boss@x.com")
     conn = db.connect()

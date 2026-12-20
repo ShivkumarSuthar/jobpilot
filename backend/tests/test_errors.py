@@ -27,7 +27,7 @@ def test_unexpected_error_is_recorded_grouped_and_scrubbed(env, monkeypatch):
     monkeypatch.setattr(api.db, "get", lambda conn, uid, job_id: boom(job_id))
     for _ in range(3):
         r = env.get("/api/jobs/12")
-        assert r.status_code == 500 and "reported" in r.json()["detail"]
+        assert r.status_code == 500 and r.json()["detail"] == api.CALM_ERROR
     env.get("/api/jobs/99")  # same bug, other id: same group
     rows = env.get("/api/admin/errors").json()
     assert len(rows) == 1

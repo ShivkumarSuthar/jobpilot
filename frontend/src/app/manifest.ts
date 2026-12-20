@@ -1,13 +1,14 @@
 import type { MetadataRoute } from "next";
 import { SITE } from "@/lib/site";
 import { BRAND } from "@/lib/palette";
+import { EXTENSION_ONLY } from "@/lib/siteMode";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: SITE.name,
     short_name: SITE.name,
     description: SITE.description,
-    start_url: "/dashboard",
+    start_url: EXTENSION_ONLY ? "/" : "/dashboard",
     display: "standalone",
     background_color: BRAND.white,
     theme_color: BRAND.ink,

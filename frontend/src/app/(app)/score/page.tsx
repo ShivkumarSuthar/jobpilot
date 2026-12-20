@@ -166,7 +166,7 @@ function ScorePageContent() {
           <input
             ref={fileRef}
             type="file"
-            accept=".pdf,.txt,.md"
+            accept=".pdf,.docx,.txt,.md"
             className="hidden"
             onChange={(e) => e.target.files?.[0] && onUploadFile(e.target.files[0])}
           />

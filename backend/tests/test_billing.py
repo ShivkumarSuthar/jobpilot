@@ -369,3 +369,68 @@ def test_admin_sets_custom_minimum_and_can_switch_it_off(env):
     admin.put("/api/admin/coins", json={"custom_enabled": 0})
     assert user.get("/api/billing").json()["custom"]["enabled"] is False
     assert user.post("/api/billing/order", json={"item": "custom", "sparks": 1000}).status_code == 400
+
+
+def test_settle_extra_caps_at_balance_and_keeps_minimum(env):
+    """At least `rate` sparks are taken upfront; extra token cost deducts only up to available balance
+    (never negative) and absorbs the remainder."""
+    conn = db.connect()
+    u = db.create_user(conn, "extra@x.com", "Extra", "pw_hash", {})
+    now = datetime(2026, 12, 1, 10, 0)
+    coins.grant(conn, u, 4, "admin", now=now)
+    # Must have at least 3 sparks for resume
+    charge = coins.spend(conn, u, "resume", now=now)
+    assert coins.balance(conn, u, now) == 1
+
+    # Small cost (0.0014 USD -> ~13p -> 2 sparks <= 3 minimum): no extra taken
+    s1 = coins.settle_extra(conn, u, "resume", usd=0.0014, ledger_id=charge, now=now)
+    assert {k: s1[k] for k in ("charged", "extra", "needed", "absorbed")} == {"charged": 3, "extra": 0, "needed": 3, "absorbed": 0}
+    assert coins.balance(conn, u, now) == 1
+
+    # Heavy cost (0.007 USD -> ~66p -> 7 sparks, needs 4 extra): takes only remaining 1, absorbs 3
+    s2 = coins.settle_extra(conn, u, "resume", usd=0.007, ledger_id=charge, now=now)
+    assert {k: s2[k] for k in ("charged", "extra", "needed", "absorbed")} == {"charged": 4, "extra": 1, "needed": 7, "absorbed": 3}
+    assert coins.balance(conn, u, now) == 0
+    # the 3 not covered are owed (paid back from daily sparks, see test_owed_sparks_paid_back_from_daily)
+    assert s2["owed"] == 3 and coins.owed(conn, u) == 3
+
+    # User with plenty of sparks pays full token-scaled cost
+    coins.grant(conn, u, 20, "admin", now=now)
+    charge2 = coins.spend(conn, u, "resume", now=now)
+    s3 = coins.settle_extra(conn, u, "resume", usd=0.0045, ledger_id=charge2, now=now)
+    assert s3["charged"] == s3["needed"] and s3["extra"] > 0 and s3["absorbed"] == 0
+    assert coins.balance(conn, u, now) == 20 - s3["charged"]
+
+
+def test_owed_sparks_paid_back_from_daily(env):
+    """Sparks an AI action needed beyond the whole balance are owed, and come out of the next daily sparks (never
+    out of bought ones) until all are paid back. The user is told (ledger lines + a notice)."""
+    from datetime import date
+    conn = db.connect()
+    u = db.create_user(conn, "owed@x.com", "Owed", "pw_hash", {})
+    now = datetime(2026, 12, 7, 10, 0)  # a Monday
+    coins.grant(conn, u, 3, "admin", now=now)
+    charge = coins.spend(conn, u, "resume", now=now)
+    s = coins.settle_extra(conn, u, "resume", usd=0.03, ledger_id=charge, now=now)  # far more than 3 sparks
+    owed = s["absorbed"]
+    assert owed > 10 and coins.owed(conn, u) == owed
+    assert conn.execute("SELECT 1 FROM notifications WHERE user_id = ? AND key = 'sparks_owed'", (u,)).fetchone()
+    assert any(r["kind"] == "owed" and "owed" in (r["note"] or "") for r in coins.history(conn, u))
+
+    bought = coins.grant(conn, u, 50, "purchase", now=now)  # buying doesn't pay it back
+    assert coins.owed(conn, u) == owed and coins.balance(conn, u, now) == 50
+
+    daily = coins.config(conn)["daily_coins"]
+    r = coins.claim_daily(conn, u, today=date(2026, 12, 7), now=now)
+    assert r["repaid"] == min(owed, daily) and r["owed"] == owed - r["repaid"]
+    assert coins.balance(conn, u, now) == 50 + daily - r["repaid"]
+    assert conn.execute("SELECT remaining FROM coin_lots WHERE id = ?", (bought,)).fetchone()["remaining"] == 50
+
+    day, left = date(2026, 12, 8), r["owed"]
+    while left:
+        r = coins.claim_daily(conn, u, today=day, now=datetime.combine(day, datetime.min.time()).replace(hour=10))
+        assert r["owed"] < left
+        left = r["owed"]
+        day = coins.next_weekday(day)
+    assert coins.owed(conn, u) == 0
+    assert not conn.execute("SELECT 1 FROM notifications WHERE user_id = ? AND key = 'sparks_owed'", (u,)).fetchone()

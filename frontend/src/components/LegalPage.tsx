@@ -6,27 +6,7 @@ import { api } from "@/lib/api";
 import { PublicHeader } from "./PublicHeader";
 import { SiteFooter } from "./SiteFooter";
 
-type Info = {
-  operator_name: string;
-  contact_email: string;
-  operator_address?: string;
-  operator_phone?: string;
-  /** The server can send Contact-page messages (Brevo set up). */
-  contact_form?: boolean;
-  billing?: {
-    enabled: boolean;
-    packs: { code: string; name: string; price_inr: number; coins: number }[];
-    rates: Record<string, number>;
-    labels: Record<string, string>;
-    signup_coins: number;
-    signup_days: number;
-    purchase_days: number;
-    refund_hours: number;
-    refund_max_use_pct: number;
-    /** Free daily sparks on weekdays (optional until deployed). */
-    daily_enabled?: boolean;
-  };
-};
+type Info = Awaited<ReturnType<typeof api.legalInfo>>;
 const InfoCtx = createContext<Info>({ operator_name: "", contact_email: "" });
 
 /** Site details for client components inside a legal page (operator, contact, coin packs). */
@@ -51,15 +31,44 @@ export function Contact() {
   );
 }
 
+export function ContactIntro({ fallback }: { fallback: string }) {
+  const { contact_intro } = useContext(InfoCtx);
+  return <>{contact_intro || fallback}</>;
+}
+
+export function ContactResponseTime({ fallback }: { fallback: string }) {
+  const { contact_response_time } = useContext(InfoCtx);
+  return <>{contact_response_time || fallback}</>;
+}
+
 /** Full contact block for the Contact and Refund pages. Missing details are said plainly, never invented. */
 export function ContactDetails() {
-  const { operator_name, operator_address, operator_phone } = useContext(InfoCtx);
+  const { operator_name, operator_address, operator_phone, contact_whatsapp, contact_hours } = useContext(InfoCtx);
+  const waDigits = (contact_whatsapp || "").replace(/[^\d]/g, "");
   const rows: [string, ReactNode][] = [
     ["Business", operator_name || <span className="text-muted">not published yet</span>],
     ["Email", <Contact key="e" />],
     ["Phone", operator_phone ? <a href={`tel:${operator_phone.replace(/[^\d+]/g, "")}`} className="font-semibold underline">{operator_phone}</a> : <span className="text-muted">not published yet</span>],
-    ["Address", operator_address ? <span className="whitespace-pre-line">{operator_address}</span> : <span className="text-muted">not published yet</span>],
   ];
+  if (contact_whatsapp) {
+    rows.push([
+      "WhatsApp",
+      waDigits ? (
+        <a
+          href={`https://wa.me/${waDigits}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-semibold underline"
+        >
+          {contact_whatsapp}
+        </a>
+      ) : (
+        contact_whatsapp
+      ),
+    ]);
+  }
+  if (contact_hours) rows.push(["Hours", contact_hours]);
+  rows.push(["Address", operator_address ? <span className="whitespace-pre-line">{operator_address}</span> : <span className="text-muted">not published yet</span>]);
   return (
     <dl className="grid gap-x-6 gap-y-3 rounded-2xl border border-border p-5 sm:grid-cols-[120px_1fr]">
       {rows.map(([k, v]) => (

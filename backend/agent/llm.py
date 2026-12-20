@@ -10,8 +10,11 @@ from dataclasses import dataclass, field
 
 import anthropic
 
-# Seconds to wait for one AI reply (env AI_TIMEOUT_SECONDS).
+# Seconds to wait for one AI reply in background runs (env AI_TIMEOUT_SECONDS), and for interactive clicks
+# (env AI_INTERACTIVE_TIMEOUT_SECONDS) so non-streaming requests finish before Vercel/Cloudflare proxies time out.
 AI_TIMEOUT_SECONDS = float(os.getenv("AI_TIMEOUT_SECONDS", "180") or 180)
+AI_INTERACTIVE_TIMEOUT_SECONDS = float(os.getenv("AI_INTERACTIVE_TIMEOUT_SECONDS", "85") or 85)
+AI_STREAM_TIMEOUT_SECONDS = float(os.getenv("AI_STREAM_TIMEOUT_SECONDS", "110") or 110)
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +26,20 @@ AI_MAX_CONCURRENT = max(1, int(os.getenv("AI_MAX_CONCURRENT", "12") or 12))
 AI_QUEUE_WAIT_SECONDS = float(os.getenv("AI_QUEUE_WAIT_SECONDS", "45") or 45)
 BACKGROUND_THREADS = ("daily-", "cron-", "user-run")
 _SLOTS = threading.BoundedSemaphore(AI_MAX_CONCURRENT)
+
+
+def is_background_thread() -> bool:
+    """True when running inside a background job-search/cron worker rather than an interactive HTTP request."""
+    return threading.current_thread().name.startswith(BACKGROUND_THREADS)
+
+
+def call_timeout(*, streaming: bool = False) -> float:
+    """Timeout in seconds for a single AI provider call."""
+    if is_background_thread():
+        return AI_TIMEOUT_SECONDS
+    if streaming:
+        return AI_STREAM_TIMEOUT_SECONDS
+    return AI_INTERACTIVE_TIMEOUT_SECONDS
 
 
 @contextmanager
@@ -206,30 +223,42 @@ class Claude:
         schema: dict | None = None,
     ) -> str | dict:
         """Send one request. Returns text, or a dict when `schema` is given."""
-        output_config: dict = {"effort": effort}
+        eff = (effort or "low").strip().lower()
+        # Haiku adaptive thinking consumes 4k-16k silent tokens on structured JSON / medium+ effort,
+        # freezing streams for ~60s and hitting max_tokens. Disable thinking for effort="none" or Haiku medium+.
+        disable_thinking = eff in ("none", "off") or ("haiku" in model and eff != "low")
+        output_config: dict = {}
+        if not disable_thinking:
+            output_config["effort"] = eff
         if schema:
             output_config["format"] = {"type": "json_schema", "schema": schema}
 
-        kwargs = dict(
+        kwargs: dict = dict(
             model=model,
             max_tokens=max_tokens,
             # System prompt (resume + rules) is identical across calls -> cache it.
             system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             messages=[{"role": "user", "content": user}],
-            output_config=output_config,
         )
+        if disable_thinking:
+            kwargs["thinking"] = {"type": "disabled"}
+        if output_config:
+            kwargs["output_config"] = output_config
 
         on_text = getattr(_live, "text", None)
+        client = self.client
+        if not is_background_thread() and hasattr(client, "with_options"):
+            client = client.with_options(timeout=call_timeout(streaming=on_text is not None), max_retries=0)
         try:
             with ai_turn():
                 if on_text is not None:
-                    resp = self._stream(model, kwargs, on_text)
+                    resp = self._stream(client, model, kwargs, on_text)
                 elif model in FALLBACK_MODELS:
-                    resp = self.client.beta.messages.create(
+                    resp = client.beta.messages.create(
                         betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs
                     )
                 else:
-                    resp = self.client.messages.create(**kwargs)
+                    resp = client.messages.create(**kwargs)
         except anthropic.AuthenticationError as e:
             from . import errors  # the admin sees it under Admin -> Errors and gets an email (once a day)
             errors.record("ai", "platform AI key rejected (Claude)", e, kind="AIKeyRejected",
@@ -262,17 +291,17 @@ class Claude:
                 raise failed("Claude answer not JSON", e, message=f"Could not parse JSON from {model}: {text[:200]}") from e
         return text
 
-    def _stream(self, model: str, kwargs: dict, on_text):
+    def _stream(self, client, model: str, kwargs: dict, on_text):
         """Same request as ask(), streamed: each piece of text goes to on_text as it arrives. Returns the final
         message, so the caller treats it exactly like a normal reply."""
         ctx = None
         if model in FALLBACK_MODELS:
             try:
-                ctx = self.client.beta.messages.stream(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs)
-            except TypeError:  # an SDK without the fallback option on streams: stream without it
+                ctx = client.beta.messages.stream(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kwargs)
+            except (TypeError, anthropic.BadRequestError):  # SDK/model without beta fallback on streams: use standard stream
                 ctx = None
         if ctx is None:
-            ctx = self.client.messages.stream(**kwargs)
+            ctx = client.messages.stream(**kwargs)
         with ctx as stream:
             for piece in stream.text_stream:
                 try:

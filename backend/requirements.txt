@@ -8,6 +8,7 @@ python-multipart==0.0.34
 requests==2.34.2
 pyyaml==6.0.4
 pypdf==7.1.1
+python-docx==1.2.0
 python-dotenv==1.2.4
 # Resume PDFs for application forms (agent/pdf.py): fpdf2 with HarfBuzz text shaping (Devanagari), and its deps
 fpdf2==2.8.3

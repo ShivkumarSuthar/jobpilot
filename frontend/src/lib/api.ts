@@ -1,4 +1,5 @@
 import { trackStep, tracked } from "./analytics";
+import { HOME_AFTER_LOGIN } from "./siteMode";
 import type {
   NotificationList,
   DailyJob,
@@ -70,6 +71,11 @@ import type {
   PlatformKeyName,
   PlatformKeyStatus,
   PlatformSettings,
+  ContactMessage,
+  ContactMessagesResponse,
+  ContactMessageStatus,
+  ContactTopic,
+  TeamMember,
   PostedJob,
   AdminJobRequest,
   ReportReason,
@@ -141,7 +147,7 @@ function leaveAccount(loggedOut: boolean) {
   } catch {
     /* private mode: no notice, the switch still happens */
   }
-  window.location.href = loggedOut ? "/login" : "/dashboard";
+  window.location.href = loggedOut ? "/login" : HOME_AFTER_LOGIN;
 }
 
 /* The last /api/auth/me answer, kept for this tab (sessionStorage: gone when the tab closes). After a refresh the
@@ -229,7 +235,8 @@ function goToLogin() {
 export const MSG = {
   offline: "You seem to be offline. Check your internet connection and try again.",
   busy: "Our server is under heavy load right now. Please try again in a minute.",
-  broken: "Something went wrong on our side. We've been told and are on it. Please try again in a moment.",
+  timeout: "This request took too long to respond. Please try again in a moment.",
+  broken: "Our server is under heavy load right now. Please try again in a minute.",
   tooMany: "Too many tries in a short time. Please wait a minute and try again.",
   invalid: "Some details didn't look right. Please check what you entered and try again.",
   notFound: "We couldn't find that. It may have been removed. Please refresh the page.",
@@ -288,16 +295,33 @@ function request<T>(path: string, init?: RequestInit, opts: { redirectOn401?: bo
   return p;
 }
 
+const READ_TIMEOUT_MS = 35_000;
+const WRITE_TIMEOUT_MS = 120_000;
+
 async function send<T>(path: string, init?: RequestInit, opts: { redirectOn401?: boolean } = {}): Promise<T> {
   let res: Response | null = null;
+  let timedOut = false;
   const method = (init?.method || "GET").toUpperCase();
+  const timeoutMs = method === "GET" || method === "HEAD" ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS;
   // Reading is safe to repeat: when the server is waking up (free hosting sleeps) or overloaded, wait and retry
   // quietly before showing anything. Changes (POST/PUT/DELETE) are never retried, so nothing happens twice.
   const waits = method === "GET" ? [1500, 4000] : [];
   for (let attempt = 0; ; attempt++) {
+    timedOut = false;
+    const ctrl = new AbortController();
+    const onParentAbort = () => ctrl.abort();
+    if (init?.signal) {
+      if (init.signal.aborted) ctrl.abort();
+      else init.signal.addEventListener("abort", onParentAbort, { once: true });
+    }
+    const timer = setTimeout(() => {
+      timedOut = true;
+      ctrl.abort();
+    }, timeoutMs);
     try {
       res = await fetch(`/api${path}`, {
         ...init,
+        signal: ctrl.signal,
         credentials: "same-origin",
         headers:
           init?.body instanceof FormData
@@ -307,13 +331,17 @@ async function send<T>(path: string, init?: RequestInit, opts: { redirectOn401?:
       });
     } catch {
       res = null;
+    } finally {
+      clearTimeout(timer);
+      init?.signal?.removeEventListener("abort", onParentAbort);
     }
+    if (init?.signal?.aborted) break;
     const retryable = !res || proxyFailed(res);
     if (!retryable || attempt >= waits.length) break;
     await sleep(waits[attempt]);
   }
   if (!res) {
-    const message = friendlyMessage(0, null);
+    const message = timedOut ? MSG.timeout : friendlyMessage(0, null);
     lastProblem = { message, at: Date.now() };
     throw new ApiError(message, 0);
   }
@@ -387,7 +415,7 @@ export const api = {
     request<{ providers: { id: string; name: string }[] }>("/auth/oauth/providers", undefined, { redirectOn401: false }),
   me: () => request<User>("/auth/me"),
   claimDailyCoins: () =>
-    request<{ coins: number; bonus: number; streak: number; balance: number; daily: DailyCoins }>("/coins/daily", {
+    request<{ coins: number; bonus: number; streak: number; balance: number; daily: DailyCoins; repaid?: number; owed?: number }>("/coins/daily", {
       method: "POST",
     }),
   firstTouch: (t: { source: string; medium: string; campaign: string; referrer: string; landing: string }) =>
@@ -590,6 +618,14 @@ export const api = {
       contact_email: string;
       operator_address?: string;
       operator_phone?: string;
+      contact_whatsapp?: string;
+      contact_hours?: string;
+      contact_response_time?: string;
+      contact_intro?: string;
+      contact_form_enabled?: boolean;
+      contact_form_title?: string;
+      contact_topics?: ContactTopic[];
+      team_members?: TeamMember[];
       contact_form?: boolean;
       billing?: {
         enabled: boolean;
@@ -715,7 +751,7 @@ export const api = {
   config: () => request<AppConfig>("/config"),
   saveConfig: (cfg: AppConfig) => request<AppConfig>("/config", json("PUT", cfg)),
   resume: () =>
-    request<{ name: string | null; characters: number; preview: string; text?: string; template?: ResumeTemplateId; has_builder?: boolean }>("/resume"),
+    request<{ name: string | null; characters: number; preview: string; text?: string; template?: ResumeTemplateId; has_builder?: boolean; file_kind?: "docx" | "pdf" | null }>("/resume"),
   resumeBuilder: () => request<ResumeBuilderResponse>("/resume/builder"),
   saveResumeBuilder: (resume: TailoredResume, template: ResumeTemplateId) =>
     request<{
@@ -741,7 +777,7 @@ export const api = {
     request<{ applied: boolean; used_builder: boolean }>("/resume/builder/apply-fix", json("POST", { kind, before, after })),
   fillBuilderFromProfile: (resume: TailoredResume) =>
     request<{ resume: TailoredResume }>("/resume/builder/fill-from-profile", json("POST", { resume })),
-  downloadResumePdf: async (resume: TailoredResume, template: ResumeTemplateId): Promise<{ blob: Blob; filename: string }> => {
+  downloadResumePdf: async (resume: TailoredResume, template: ResumeTemplateId | "original"): Promise<{ blob: Blob; filename: string }> => {
     const res = await fetch("/api/resume/pdf", {
       method: "POST",
       credentials: "same-origin",
@@ -996,5 +1032,11 @@ export const api = {
       return request<CmsMediaItem>("/admin/media/upload", { method: "POST", body: fd });
     },
     deleteMedia: (id: number) => request<{ ok: boolean }>(`/admin/media/${id}`, { method: "DELETE" }),
+    contactMessages: (status: ContactMessageStatus | "" = "") =>
+      request<ContactMessagesResponse>(`/admin/contact-messages${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+    updateContactMessage: (id: number, patch: { status?: ContactMessageStatus; admin_note?: string }) =>
+      request<ContactMessage>(`/admin/contact-messages/${id}`, json("PATCH", patch)),
+    deleteContactMessage: (id: number) =>
+      request<{ ok: boolean }>(`/admin/contact-messages/${id}`, { method: "DELETE" }),
   },
 };

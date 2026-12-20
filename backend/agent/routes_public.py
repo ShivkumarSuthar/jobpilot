@@ -28,6 +28,12 @@ def export_account(uid: int = Depends(current_user), conn=Depends(get_conn)):
     )
 
 
+def reset_legal_cache() -> None:
+    """Clear the 30s /api/public/legal cache (called when admin updates settings)."""
+    with _LEGAL_LOCK:
+        _LEGAL_CACHE.clear()
+
+
 @router.get("/api/public/legal")
 def legal_info(conn=Depends(get_lazy_conn)):
     """Who runs this site, for the Privacy, Terms, Contact and Refund pages (no login needed)."""
@@ -41,12 +47,22 @@ def legal_info(conn=Depends(get_lazy_conn)):
                 return hit[1]
     st = platform_settings.settings(conn)
     cfg = coins.config(conn)
+    mail_ready = mailer.general_configured() and bool(mailer.support_inbox())
+    form_enabled = bool(st.get("contact_form_enabled", True))
     payload = {
         "operator_name": st.get("operator_name") or "",
         "contact_email": st.get("contact_email") or "",
         "operator_address": st.get("operator_address") or "",
         "operator_phone": st.get("operator_phone") or "",
-        "contact_form": mailer.general_configured() and bool(mailer.support_inbox()),
+        "contact_whatsapp": st.get("contact_whatsapp") or "",
+        "contact_hours": st.get("contact_hours") or platform_settings.DEFAULTS["contact_hours"],
+        "contact_response_time": st.get("contact_response_time") or platform_settings.DEFAULTS["contact_response_time"],
+        "contact_intro": st.get("contact_intro") or platform_settings.DEFAULTS["contact_intro"],
+        "contact_form_enabled": form_enabled,
+        "contact_form_title": st.get("contact_form_title") or platform_settings.DEFAULTS["contact_form_title"],
+        "contact_topics": platform_settings.contact_topics_for(st),
+        "team_members": st.get("team_members") or [],
+        "contact_form": mail_ready and form_enabled,
         "interview_prep_enabled": bool(st.get("interview_prep_enabled")),
         "billing": {
             "enabled": billing.enabled(st, platform_settings.keys(conn)),
@@ -63,6 +79,9 @@ def legal_info(conn=Depends(get_lazy_conn)):
             "daily_coins": cfg["daily_coins"],    # free Sparks per weekday claim (Mon-Fri, India time)
             "streak_days": cfg["streak_days"],    # weekdays in a row for the streak bonus
             "streak_bonus": cfg["streak_bonus"],
+            # "Your own amount": the pricing pages show it next to the packs, with the same limits the
+            # Buy popup uses, so the page never promises a smaller buy than checkout allows.
+            "custom": coins.custom_limits(cfg),
         },
         "auto_run_hour": int(st.get("auto_run_hour", 6)),  # daily job search, India time
 

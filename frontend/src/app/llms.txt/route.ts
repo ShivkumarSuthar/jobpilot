@@ -7,7 +7,7 @@ import { sparks } from "@/lib/sparks";
 // Cached and rebuilt in the background (ISR); see PUBLIC_REVALIDATE in lib/seo.ts.
 export const revalidate = 60;
 
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
+const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 
 type LegalBilling = {
   packs?: { code: string; name: string; price_inr: number; coins: number }[];

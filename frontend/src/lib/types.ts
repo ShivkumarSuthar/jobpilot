@@ -138,6 +138,8 @@ export interface MailAccountInfo {
 }
 
 export type ResumeTemplateId = "classic" | "modern" | "compact";
+/** A PDF look: one of the templates, or "original" = My design (the user's own uploaded Word / PDF file). */
+export type PdfLook = ResumeTemplateId | "original";
 
 export interface TailoredResume {
   name: string;
@@ -371,6 +373,8 @@ export interface CoinSummary {
   labels: Record<CoinKind, string>;
   /** Daily coins (Monday to Friday, India time); null for accounts that don't use coins. Optional until deployed. */
   daily?: DailyCoins | null;
+  /** Sparks owed: an AI action cost more than the whole balance; paid back from the next daily sparks. */
+  owed?: number;
 }
 
 export interface DailyCoins {
@@ -641,9 +645,58 @@ export interface PlatformSettings {
   phone_grace_days: number;
   msg91_template_id: string;
   msg91_otp_var: string;
+  /** No SMS at all, codes shown in the admin panel (off the public site only). */
+  sms_otp_dev?: boolean;
+  /** Numbers that never get an SMS and take sms_test_code (+91XXXXXXXXXX). */
+  sms_test_numbers?: string[];
+  sms_test_code?: string;
   auto_run_enabled: boolean;
   auto_run_hour: number;
   auto_run_parallel: number;
+  contact_whatsapp?: string;
+  contact_hours?: string;
+  contact_response_time?: string;
+  contact_intro?: string;
+  contact_form_enabled?: boolean;
+  contact_form_title?: string;
+  contact_topics?: ContactTopic[];
+  team_members?: TeamMember[];
+}
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  role: string;
+  bio: string;
+  linkedin_url?: string;
+  x_url?: string;
+  email?: string;
+}
+
+export interface ContactTopic {
+  id: string;
+  label: string;
+}
+
+export type ContactMessageStatus = "new" | "replied" | "archived";
+
+export interface ContactMessage {
+  id: number;
+  name: string;
+  email: string;
+  topic_id: string;
+  topic_label: string;
+  message: string;
+  status: ContactMessageStatus;
+  admin_note: string;
+  emailed: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ContactMessagesResponse {
+  items: ContactMessage[];
+  counts: Record<ContactMessageStatus | "all", number>;
 }
 
 export type PlatformKeyName =
@@ -730,6 +783,11 @@ export interface SignupInsights {
 export interface PhoneRolloutStatus {
   sms_configured: boolean;
   dev_mode: boolean;
+  /** False on the public site: dev mode can't run there. */
+  dev_allowed: boolean;
+  test_numbers: number;
+  /** Dev mode only: the last codes, newest first. */
+  outbox: { phone: string; code: string; at: string }[];
   active: boolean;
   rollout: { deadline: string; started_at: string } | null;
   grace_days: number;

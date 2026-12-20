@@ -33,8 +33,9 @@ const SWAL_BTN_SECONDARY =
 let lastUpgradeAt = 0;
 let lastErrorShown: { message: string; at: number } | null = null;
 
-/* Errors are toasts, not popups. The ToastProvider registers itself here; anything raised before it mounts
-   waits in `pendingErrors`. */
+/* Every error and warning is a SweetAlert popup (user, 2026-12-19; before that they were toasts). Every path
+   (toast(msg, "error"), swalError, ErrorBox, ERROR_POPUP_EVENT) lands in openSwalError -> swalErrorModal. The
+   sink below is no longer fed; it stays so the provider's old wiring keeps compiling. */
 let errorSink: ((message: string, title?: string) => void) | null = null;
 const pendingErrors: { message: string; title?: string }[] = [];
 
@@ -43,14 +44,15 @@ function openSwalError(message: string, title?: string) {
   if (Date.now() - lastUpgradeAt < 150) return; // the coins popup is already explaining it
   if (lastErrorShown && lastErrorShown.message === message && Date.now() - lastErrorShown.at < 1000) return;
   lastErrorShown = { message, at: Date.now() };
-  if (errorSink) errorSink(message, title);
-  else pendingErrors.push({ message, title });
+  swalErrorModal(message, title);
 }
 
-/** The old blocking error popup. Not used for errors any more (they are toasts); kept for a case that must stop the user. */
+/** The error/warning popup. Our problem: "error" icon + Report this problem; anything the user can fix or that
+ *  isn't available yet: "warning" icon, title "Can't do that yet". */
 export function swalErrorModal(message: string, title?: string) {
   if (typeof window === "undefined") return;
-  const showReport = isOurProblem(message);
+  // The calm "heavy load" text is only ever used for our own problems (server or a crash in the page).
+  const showReport = isOurProblem(message) || /heavy load/i.test(message);
   let footerEl: HTMLDivElement | undefined;
   let footerRoot: Root | null = null;
   if (showReport) {
@@ -59,9 +61,9 @@ export function swalErrorModal(message: string, title?: string) {
   }
 
   void Swal.fire({
-    icon: "error",
+    icon: showReport ? "error" : "warning",
     // titleText, never title: SweetAlert2 renders `title` as HTML, and titles carry user-chosen names.
-    titleText: title || "Something went wrong",
+    titleText: title || (showReport ? "Something went wrong" : "Can't do that yet"),
     text: message,
     confirmButtonText: "OK",
     buttonsStyling: false,

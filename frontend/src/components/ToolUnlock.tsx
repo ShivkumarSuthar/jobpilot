@@ -1,6 +1,7 @@
 import { ArrowRight, Lock, MailCheck, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { unlockHref } from "@/lib/toolDraft";
+import { HOME_AFTER_LOGIN } from "@/lib/siteMode";
 
 /* The card under a free tool's teaser: what the full result has, and how to get it (sign up / log in, or verify
    the email first). The visitor's input is already saved in this browser (lib/toolDraft.ts). */
@@ -22,7 +23,7 @@ export function ToolUnlock({
           <Smartphone className="h-4 w-4" aria-hidden /> Verify your mobile number to see the full result
         </p>
         <p className="mt-1.5 text-sm text-muted">
-          <Link href="/dashboard" className="font-semibold underline underline-offset-2">
+          <Link href={HOME_AFTER_LOGIN} className="font-semibold underline underline-offset-2">
             Open ApplyAlter
           </Link>{" "}
           and enter the code we send by SMS, then come back to this page. What you entered is saved in this browser and

@@ -6,6 +6,7 @@ import { Suspense, useState, type FormEvent } from "react";
 import { AuthShell, Field, inputCls } from "@/components/AuthForm";
 import { Button, ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
+import { HOME_AFTER_LOGIN } from "@/lib/siteMode";
 
 export default function ResetPasswordPage() {
   return (
@@ -33,7 +34,7 @@ function ResetForm() {
     setError(null);
     try {
       await api.resetPassword(token, password);
-      router.replace("/dashboard");
+      router.replace(HOME_AFTER_LOGIN);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");

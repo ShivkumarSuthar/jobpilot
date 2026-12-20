@@ -26,6 +26,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ModeSwitch, useUser } from "@/components/Nav";
 import { AdminAccordionGroup, AdminAccordionItem } from "@/components/admin/AdminAccordion";
 import { AdminBlogManager } from "@/components/admin/AdminBlogManager";
+import { AdminContactManager } from "@/components/admin/AdminContactManager";
 import { CatalogCard } from "@/components/admin/AdminCatalog";
 import { AnnouncementCard, AuditCard, CoinsEditor } from "@/components/admin/AdminCoins";
 import { AdminHeaderManager } from "@/components/admin/AdminHeaderManager";
@@ -364,6 +365,8 @@ export default function AdminPage() {
       )}
 
       {tab === "header" && <SafeSection name="Header Management"><AdminHeaderManager /></SafeSection>}
+
+      {tab === "contact" && <SafeSection name="Contact & Support"><AdminContactManager /></SafeSection>}
 
       {tab === "pages" && <SafeSection name="Pages Management"><AdminPagesManager /></SafeSection>}
 

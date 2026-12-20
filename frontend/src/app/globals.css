@@ -492,6 +492,68 @@ html {
   letter-spacing: 0.06em !important;
 }
 
+/* Resume type system (2026-12-20): the PDF's own fonts, sizes, line heights and space (agent/pdf.py, copied in
+   lib/resumeType.ts as --*-fs / --*-lh / --after-* variables in pt, so 595pt = the 794px A4 sheet). */
+.rd-f-newsreader { --rd-body: var(--rf-dm-sans); --rd-head: var(--rf-newsreader); }
+.rd-f-jakarta { --rd-body: var(--rf-jakarta); --rd-head: var(--rf-jakarta); }
+.rd-f-geist { --rd-body: var(--rf-geist); --rd-head: var(--rf-geist); }
+.rd {
+  --rd-ink: #18181b;
+  --rd-muted: #646469;
+  --rd-rule: #e0e0e0;
+  --rd-accent: #18181b;
+  padding: var(--my) var(--mx);
+  color: var(--rd-ink);
+  font-family: var(--rd-body), ui-sans-serif, system-ui, sans-serif;
+  font-size: var(--body-fs);
+  line-height: var(--body-lh);
+  overflow-wrap: anywhere;
+}
+.rd.rd-modern { --rd-rule: #bfdbfe; --rd-accent: #1e40af; }
+.rd .font-semibold { font-weight: 600; }
+.resume-doc h1.rd-name {
+  margin: 0;
+  font-family: var(--rd-head), var(--rd-body), serif !important;
+  font-size: var(--name-fs);
+  line-height: var(--name-lh);
+  font-weight: 600;
+}
+.rd-headline { display: block; margin-top: var(--after-name); color: var(--rd-muted); font-size: var(--headline-fs); line-height: var(--headline-lh); }
+.rd-modern .rd-headline { color: var(--rd-accent); }
+.rd-contact { margin-top: var(--after-name); color: var(--rd-muted); font-size: var(--contact-fs); line-height: var(--contact-lh); white-space: pre-wrap; }
+.rd-headline + .rd-contact { margin-top: var(--after-headline); }
+.rd-modern .rd-header { border-left: 2.5pt solid var(--rd-accent); padding-left: 7.5pt; } /* text 10pt in, as in the PDF */
+.resume-doc h2.rd-h {
+  margin: var(--before-heading) 0 var(--after-heading);
+  padding-bottom: var(--under-heading);
+  border-bottom: 0.5pt solid var(--rd-rule);
+  color: var(--rd-accent);
+  font-family: var(--rd-head), var(--rd-body), serif !important;
+  font-size: var(--heading-fs);
+  line-height: var(--heading-lh);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em !important;
+}
+.rd-modern h2.rd-h { border-bottom-width: 0.75pt; }
+.rd-title-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12pt; font-size: var(--title-fs); line-height: var(--title-lh); }
+.rd-title { font-weight: 600; }
+.rd-right { flex: none; color: var(--rd-muted); font-size: var(--meta-fs); white-space: nowrap; }
+.rd-meta { display: block; margin-top: var(--after-title); color: var(--rd-muted); font-size: var(--meta-fs); line-height: var(--meta-lh); }
+.rd-meta + .rd-details { margin-top: 0; }
+.rd-bullets { margin: 0; padding: 0; list-style: none; }
+.rd-title-row + .rd-bullets { margin-top: var(--after-title); }
+.rd-meta + .rd-bullets { margin-top: var(--after-meta); }
+.rd-bullets > li { position: relative; padding-left: var(--indent); }
+.rd-bullets > li:not(.rd-add)::before { content: "•"; position: absolute; left: calc(var(--indent) - 10pt); }
+.rd-bullets > li + li { margin-top: var(--between-bullets); }
+.rd-item + .rd-item { margin-top: var(--between-items); }
+.rd-edu + .rd-edu { margin-top: calc(var(--between-items) * 0.6); }
+/* typing on a phone: the PDF's 48pt margins leave too little room */
+@media (max-width: 640px) {
+  .rd.rd-edit { padding-inline: 20px; }
+}
+
 /* ------------------------------------------------------------------ landing page */
 /* Faint grid behind the hero, fading out towards the edges. */
 .hero-grid {

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { sendAiTouch, sendFirstTouch } from "@/lib/analytics";
 import { api, rememberedMe, SWITCHED_KEY } from "@/lib/api";
 import { applyPalette } from "@/lib/palette";
+import { EXTENSION_ONLY, isWebAppPath } from "@/lib/siteMode";
 import type { User } from "@/lib/types";
 import { primeUserCache, resetUserCache } from "./Nav";
 import { deadlineLabel, PhoneVerifyForm } from "./PhoneVerify";
@@ -29,9 +30,11 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
   // Admin mode: the admin's home is the Admin panel (and their Account). The user app opens with "Open user app".
   const adminMode = !!user && user.role === "admin" && !user.act_as_user;
   const userPage = !pathname.startsWith("/admin") && !pathname.startsWith("/account");
+  const webBlocked = EXTENSION_ONLY && !!user && !adminMode && isWebAppPath(pathname);
   useEffect(() => {
     if (adminMode && userPage) router.replace("/admin");
-  }, [adminMode, userPage, router]);
+    else if (webBlocked) router.replace("/account");
+  }, [adminMode, userPage, webBlocked, router]);
 
   const toast = useToast();
   const load = useCallback(async () => {
@@ -66,6 +69,7 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
   if (user.phone_prompt && !phoneSkipped() && !(adminMode && userPage))
     return <PhoneStep onDone={load} deadline={user.phone_prompt.deadline} />;
   if (adminMode && userPage) return <AppShellSkeleton pathname={pathname} />;
+  if (webBlocked) return <AppShellSkeleton pathname={pathname} />;
   return <>{children}</>;
 }
 

@@ -89,7 +89,7 @@ const FOR_WHO = [
 ];
 
 export default async function AboutPage() {
-  const [{ operatorName, contactEmail, operatorAddress }, boot] = await Promise.all([
+  const [{ operatorName, contactEmail, operatorAddress, teamMembers }, boot] = await Promise.all([
     loadLandingConfig(),
     fetchPublicBootstrap(),
   ]);
@@ -98,7 +98,10 @@ export default async function AboutPage() {
     | { founder?: { name?: string; "@id"?: string }; foundingDate?: string; sameAs?: string[] }
     | undefined;
 
-  const founder = org?.founder?.name || FALLBACK_FOUNDER;
+  const teamFounders = teamMembers.filter((m) => /founder/i.test(m.role));
+  const founder = org?.founder?.name || teamFounders[0]?.name || FALLBACK_FOUNDER;
+  const founderNames = teamFounders.length > 0 ? teamFounders.map((m) => m.name).join(" & ") : founder;
+  const founderStatLabel = teamFounders.length > 1 ? "Founders" : "Founder";
   const founded = foundedLabel(org?.foundingDate || FALLBACK_FOUNDED);
   const year = (org?.foundingDate || FALLBACK_FOUNDED).slice(0, 4);
   // the founder's author page, when Admin has an author with the same name
@@ -108,7 +111,7 @@ export default async function AboutPage() {
   const faq = [
     {
       q: "Who made ApplyAlter?",
-      a: `ApplyAlter was founded by ${founder} in ${founded}. It is built and run in India.`,
+      a: `ApplyAlter was founded by ${founderNames} in ${founded}. It is built and run in India.`,
     },
     {
       q: "Why was ApplyAlter built?",
@@ -123,6 +126,56 @@ export default async function AboutPage() {
       a: "No tool can, and we don't claim to. ApplyAlter helps your application get read by making it match the job honestly and reach a real person. The interview and the offer are still yours to win.",
     },
   ];
+
+  const operatorCard = (
+    <div className="rounded-[22px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-7">
+      <h2 className="text-[13px] font-semibold tracking-[0.14em] text-muted uppercase">Operator &amp; contact</h2>
+      <dl className="mt-4 grid gap-x-6 gap-y-3 text-[15px] sm:grid-cols-[120px_1fr]">
+        <dt className="text-muted">Operator</dt>
+        <dd className="font-medium">{operatorName || "ApplyAlter"}</dd>
+        <dt className="text-muted">Support</dt>
+        <dd>
+          {contactEmail ? (
+            <a href={`mailto:${contactEmail}`} className="font-medium underline underline-offset-2">
+              <Url text={contactEmail} />
+            </a>
+          ) : (
+            <Link href="/contact" className="font-medium underline underline-offset-2">
+              Contact page
+            </Link>
+          )}
+        </dd>
+        {operatorAddress && (
+          <>
+            <dt className="text-muted">Address</dt>
+            <dd className="whitespace-pre-line text-muted">{operatorAddress}</dd>
+          </>
+        )}
+      </dl>
+      {teamMembers.length > 0 && profiles.length > 0 && (
+        <div className="mt-5 flex flex-wrap gap-2">
+          {profiles.map((u) => (
+            <a
+              key={u}
+              href={u}
+              target="_blank"
+              rel="noopener noreferrer me"
+              className="focus-ring rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-1.5 text-[13.5px] font-semibold transition hover:border-[var(--border-strong)]"
+            >
+              {profileLabel(u)} ↗
+            </a>
+          ))}
+        </div>
+      )}
+      <p className="mt-5 text-[14px] leading-[1.6] text-[var(--muted)]">
+        Have feedback or found something wrong?{" "}
+        <Link href="/contact" className="font-semibold text-foreground underline underline-offset-2">
+          write to us
+        </Link>
+        .
+      </p>
+    </div>
+  );
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -157,14 +210,14 @@ export default async function AboutPage() {
             Built to help job seekers stand out when AI is reading first
           </h1>
           <p className="mt-5 max-w-[680px] text-[17px] leading-[1.65] text-pretty text-body sm:text-[19px]">
-            ApplyAlter is a job search tool for people in India, on the web and as a Chrome extension. It finds jobs that fit
-            your resume, helps you send a strong, honest application to each one, and shows you who to contact. You stay in
-            charge of every application.
+            ApplyAlter is an AI-powered job assistant for people in India, on the web and as a Chrome extension. It
+            helps you check if a job fits, improve your resume honestly for each role, fill forms fast, and see who to
+            contact. You stay in charge of every application.
           </p>
 
           <dl className="mt-9 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
-              ["Founder", founder],
+              [founderStatLabel, founderNames],
               ["Started", founded],
               ["Built in", "India"],
               ["Made for", "Job seekers"],
@@ -282,8 +335,81 @@ export default async function AboutPage() {
           </div>
         </section>
 
-        {/* Founder + operator */}
+        {/* Team / Founder + operator */}
         <section aria-labelledby="team" className="bg-[var(--surface)] px-5 py-14 sm:py-20">
+          {teamMembers.length > 0 ? (
+            <div className="mx-auto max-w-4xl space-y-6">
+              <div>
+                <h2 id="team" className="text-[13px] font-semibold tracking-[0.14em] text-muted uppercase">
+                  Founders &amp; team
+                </h2>
+                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                  {teamMembers.map((m) => {
+                    const initials = m.name
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((w) => w[0]?.toUpperCase())
+                      .join("");
+                    const links: { label: string; href: string }[] = [];
+                    if (m.linkedin_url) links.push({ label: "LinkedIn", href: m.linkedin_url });
+                    if (m.x_url) links.push({ label: "X", href: m.x_url });
+                    const isFounderAuthor =
+                      Boolean(founderPage) && m.name.trim().toLowerCase() === founder.trim().toLowerCase();
+                    return (
+                      <div key={m.id} className="rounded-[22px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-7">
+                        <div className="flex items-center gap-4">
+                          <span
+                            aria-hidden="true"
+                            className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--deep)] text-[18px] font-bold text-white"
+                          >
+                            {initials || "AA"}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[19px] font-bold">
+                              {isFounderAuthor && founderPage ? (
+                                <Link href={founderPage} className="hover:underline">
+                                  {m.name}
+                                </Link>
+                              ) : (
+                                m.name
+                              )}
+                            </p>
+                            <p className="text-[14px] text-[var(--muted)]">{m.role}</p>
+                          </div>
+                        </div>
+                        {m.bio && <p className="mt-4 text-[15px] leading-[1.65] text-body">{m.bio}</p>}
+                        {(links.length > 0 || m.email) && (
+                          <div className="mt-4 flex flex-wrap gap-2">
+                            {links.map((l) => (
+                              <a
+                                key={l.href}
+                                href={l.href}
+                                target="_blank"
+                                rel="noopener noreferrer me"
+                                className="focus-ring rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-1.5 text-[13.5px] font-semibold transition hover:border-[var(--border-strong)]"
+                              >
+                                {l.label} ↗
+                              </a>
+                            ))}
+                            {m.email && (
+                              <a
+                                href={`mailto:${m.email}`}
+                                className="focus-ring rounded-full border border-[var(--line)] bg-[var(--surface)] px-3.5 py-1.5 text-[13.5px] font-semibold transition hover:border-[var(--border-strong)]"
+                              >
+                                Email
+                              </a>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {operatorCard}
+            </div>
+          ) : (
           <div className="mx-auto grid max-w-4xl gap-4 lg:grid-cols-2">
             <div className="rounded-[22px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-7">
               <h2 id="team" className="text-[13px] font-semibold tracking-[0.14em] text-muted uppercase">
@@ -335,39 +461,9 @@ export default async function AboutPage() {
               )}
             </div>
 
-            <div className="rounded-[22px] border border-[var(--line)] bg-[var(--background)] p-6 sm:p-7">
-              <h2 className="text-[13px] font-semibold tracking-[0.14em] text-muted uppercase">Operator &amp; contact</h2>
-              <dl className="mt-4 grid gap-x-6 gap-y-3 text-[15px] sm:grid-cols-[120px_1fr]">
-                <dt className="text-muted">Operator</dt>
-                <dd className="font-medium">{operatorName || "ApplyAlter"}</dd>
-                <dt className="text-muted">Support</dt>
-                <dd>
-                  {contactEmail ? (
-                    <a href={`mailto:${contactEmail}`} className="font-medium underline underline-offset-2">
-                      <Url text={contactEmail} />
-                    </a>
-                  ) : (
-                    <Link href="/contact" className="font-medium underline underline-offset-2">
-                      Contact page
-                    </Link>
-                  )}
-                </dd>
-                {operatorAddress && (
-                  <>
-                    <dt className="text-muted">Address</dt>
-                    <dd className="whitespace-pre-line text-muted">{operatorAddress}</dd>
-                  </>
-                )}
-              </dl>
-              <p className="mt-5 text-[14px] leading-[1.6] text-[var(--muted)]">
-                Have feedback or found something wrong?{" "}
-                <Link href="/contact" className="font-semibold text-foreground underline underline-offset-2">
-                  write to us
-                </Link>
-                .
-              </p>
-            </div>
+            {operatorCard}
           </div>
+          )}
         </section>
 
         {/* FAQ */}

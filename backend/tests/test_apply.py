@@ -173,3 +173,83 @@ def test_export_includes_apply_data(client):
 
 def test_file_name_is_safe():
     assert apply.file_name({"first_name": "Ānand", "last_name": "O'Neil"}, "", "Foo/Bar, Inc.") == "Anand_O_Neil_Resume_Foo_Bar_Inc.pdf"
+
+
+def _long_resume(jobs: int) -> dict:
+    b = "Built and shipped a payments dashboard in React and TypeScript used by 40,000 merchants, cutting support tickets by 30%."
+    job = {"title": "Senior Software Engineer", "company": "Acme", "location": "Pune", "start": "2022", "end": "Present",
+           "bullets": [b] * 4}
+    return {**TAILORED, "summary": b * 2, "experience": [job] * jobs}
+
+
+def test_every_font_and_template_prints_real_text():
+    """The 3 resume fonts in the 3 layouts: real text an ATS reads, ₹ included (Noto fills any missing sign)."""
+    for tpl in ("classic", "modern", "compact"):
+        for font in ("newsreader", "jakarta", "geist"):
+            text = text_of(pdf.resume_pdf(TAILORED, tpl, font))
+            assert "SDE 2 · Acme" in text and "₹" in text, (tpl, font)
+    assert pdf.normalize_font("poppins", "modern") == "jakarta"  # an old pick falls back to the layout's own font
+
+
+def test_fit_on_one_page_or_keep_pages():
+    """A resume a little over a page fits one page when asked (space, then lines, then text, never body under
+    MIN_BODY); "keep pages" leaves it at normal size; a far longer one never shrinks and says it didn't fit."""
+    r = _long_resume(5)
+    _, pages, fitted = pdf.resume_pdf_info(r, one_page=False)
+    assert pages == 2 and not fitted
+    _, pages, fitted = pdf.resume_pdf_info(r, one_page=True)
+    assert pages == 1 and fitted
+    _, pages, fitted = pdf.resume_pdf_info(_long_resume(12), one_page=True)
+    assert pages > 1 and not fitted
+    assert all(pdf.TYPE["body"][0] * s[2] >= pdf.MIN_BODY - 1e-6 for s in pdf.FIT_STEPS)
+
+
+def test_extension_preview_uses_the_pdf_type_system():
+    """The extension preview (panel.js) copies agent/pdf.py's numbers: sizes, line heights, space, fit steps."""
+    import json
+    import re
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[2] / "frontend" / "extension" / "panel.js").read_text(encoding="utf-8")
+
+    def const(name: str):
+        m = re.search(rf"const {name} = (.+?);\n", js)
+        assert m, name
+        return json.loads(re.sub(r"(\w+):", r'"\1":', m.group(1)))
+
+    assert const("PDF_TYPE") == {k: list(v) for k, v in pdf.TYPE.items()}
+    assert const("PDF_SPACE") == pdf.SPACE
+    assert const("PDF_FIT_STEPS") == [list(s) for s in pdf.FIT_STEPS]
+    assert const("PDF_FONT_FACTOR") == {k: v[4] for k, v in pdf.FONT_SETS.items() if k != "noto"}
+    assert const("PDF_MIN_BODY") == pdf.MIN_BODY
+    compact = const("PDF_COMPACT")
+    assert compact == {"size": pdf.COMPACT["size"], "lead": pdf.COMPACT["lead"], "space": pdf.COMPACT["space"],
+                       "x": pdf.COMPACT["x"], "y": pdf.COMPACT["y"]}
+
+
+def test_website_preview_uses_the_pdf_type_system():
+    """The website preview (lib/resumeType.ts) copies agent/pdf.py's numbers too, so it looks like the PDF."""
+    import re
+    from pathlib import Path
+    ts = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "resumeType.ts").read_text(encoding="utf-8")
+
+    def block(name: str) -> str:
+        m = re.search(rf"export const {name}[^=]*= (.+?);\n", ts, re.S)
+        assert m, name
+        return m.group(1)
+
+    def nums(text: str) -> list[float]:
+        return [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", text)]
+
+    type_ts = dict(re.findall(r"(\w+): \[([^\]]+)\]", block("RESUME_TYPE")))
+    assert {k: nums(v) for k, v in type_ts.items()} == {k: list(v) for k, v in pdf.TYPE.items()}
+    space_ts = dict(re.findall(r"(\w+): (-?[\d.]+)", block("RESUME_SPACE")))
+    assert {k: float(v) for k, v in space_ts.items()} == pdf.SPACE
+    assert nums(block("RESUME_FIT_STEPS")) == [x for s in pdf.FIT_STEPS for x in s]
+    assert nums(block("RESUME_COMPACT")) == [pdf.COMPACT[k] for k in ("size", "lead", "space", "x", "y")]
+    assert nums(block("RESUME_MARGIN")) == [pdf.MARGIN["x"], pdf.MARGIN["y"]]
+    assert nums(block("RESUME_MIN_BODY")) == [pdf.MIN_BODY]
+    assert nums(block("RESUME_BULLET_INDENT")) == [pdf.BULLET_INDENT]
+    factor = dict(re.findall(r"(\w+): ([\d.]+)", block("RESUME_FONT_FACTOR")))
+    assert {k: float(v) for k, v in factor.items()} == {k: v[4] for k, v in pdf.FONT_SETS.items() if k != "noto"}
+    tpl = dict(re.findall(r'(\w+): "(\w+)"', block("RESUME_TEMPLATE_FONT")))
+    assert {k: v for k, v in tpl.items() if k != "skills"} == pdf.TEMPLATE_FONT

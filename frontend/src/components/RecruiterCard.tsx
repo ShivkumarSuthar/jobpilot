@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { confirmCoinAction, costLabel, sparkCost } from "@/lib/coinConfirm";
+import { confirmCoinAction, sparkCost } from "@/lib/coinConfirm";
 import { sparks } from "@/lib/sparks";
 import { useTask } from "@/lib/tasks";
 import type { Job, PeopleResponse, Person } from "@/lib/types";
@@ -195,10 +195,9 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
         loading={lookingUp === p.url}
         disabled={!!lookingUp}
         onClick={() => findEmail(p)}
-        title="Looks for a verified work email. Sparks only if one is found."
+        title={`Looks for a verified work email.${sparkCost(user, ["email_find"]) ? ` Uses ${sparks(sparkCost(user, ["email_find"]) ?? 0)}, only if one is found.` : ""}`}
       >
         {lookingUp !== p.url && <MailSearch className="h-3.5 w-3.5" />} Find verified email
-        {sparkCost(user, ["email_find"]) ? ` (${sparks(sparkCost(user, ["email_find"]) ?? 0)} if found)` : ""}
       </Button>
     );
   };
@@ -286,7 +285,7 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
         ) : !result ? (
           <div className="space-y-2.5">
             <Button className="w-full" loading={searching} onClick={find}>
-              {!searching && <Search className="h-4 w-4" />} Find recruiters &amp; hiring managers{costLabel(user, ["people"])}
+              {!searching && <Search className="h-4 w-4" />} Find recruiters &amp; hiring managers
             </Button>
             <LiveProgress
               active={searching}
@@ -347,7 +346,7 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
                         loading={writing === p.url}
                         disabled={!!writing}
                         onClick={() => writeNote(p.url, p)}
-                        title={`AI writes a connection note to this person${costLabel(user, ["linkedin_note"])}`}
+                        title={`AI writes a connection note to this person`}
                       >
                         {writing !== p.url && <PenLine className="h-3.5 w-3.5" />} Note
                       </Button>
@@ -376,7 +375,6 @@ export function RecruiterCard({ job, onUseEmail }: { job: Job; onUseEmail?: (ema
           onClick={() => writeNote("general")}
         >
           {writing !== "general" && <PenLine className="h-4 w-4" />} Write LinkedIn connection note
-          {costLabel(user, ["linkedin_note"])}
         </Button>
         <LiveProgress
           active={!!writing}

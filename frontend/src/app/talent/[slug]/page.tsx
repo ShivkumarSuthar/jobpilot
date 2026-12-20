@@ -11,7 +11,7 @@ import { TalentContactForm } from "./ContactForm";
 
 export const dynamic = "force-dynamic";
 
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
+const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 
 async function fetchTalent(slug: string, count: boolean): Promise<TalentPage | null> {
   if (!/^[a-z0-9-]{3,40}$/.test(slug)) return null;

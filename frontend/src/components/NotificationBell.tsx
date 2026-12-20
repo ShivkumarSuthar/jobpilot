@@ -31,6 +31,7 @@ const ICONS: Record<string, typeof Bell> = {
   billing_paid: Receipt,
   billing_refund: Receipt,
   sparks_low: Coins,
+  sparks_owed: Coins,
   admin_payment: Receipt,
   admin_refund: Receipt,
   admin_daily: AlertTriangle,

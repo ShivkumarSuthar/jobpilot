@@ -4,6 +4,7 @@ import { Smartphone } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { EXTENSION_ONLY } from "@/lib/siteMode";
 import type { User } from "@/lib/types";
 import { Accordion } from "./Accordion";
 import { Button, ErrorBox } from "./ui";
@@ -77,7 +78,10 @@ export function PhoneVerifyForm({ onVerified }: { onVerified: (u: User) => void 
             placeholder="98765 43210"
             maxLength={14}
             value={phone}
-            onChange={(e) => setPhone(e.target.value)}
+            onChange={(e) => {
+              setPhone(e.target.value);
+              if (error) setError(null);
+            }}
             required
           />
         </div>
@@ -95,7 +99,14 @@ export function PhoneVerifyForm({ onVerified }: { onVerified: (u: User) => void 
     <form onSubmit={verify} className="text-left">
       <p className="text-sm text-muted">
         We sent a 6-digit code to <b className="text-foreground">{sentTo}</b>.{" "}
-        <button type="button" className="font-semibold text-accent underline underline-offset-2" onClick={() => setSentTo(null)}>
+        <button
+          type="button"
+          className="font-semibold text-accent underline underline-offset-2"
+          onClick={() => {
+            setSentTo(null);
+            setError(null);
+          }}
+        >
           Change number
         </button>
       </p>
@@ -113,7 +124,10 @@ export function PhoneVerifyForm({ onVerified }: { onVerified: (u: User) => void 
         maxLength={6}
         placeholder="••••••"
         value={code}
-        onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+        onChange={(e) => {
+          setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+          if (error) setError(null);
+        }}
         required
       />
       <Button type="submit" variant="primary" className="mt-4 w-full" loading={busy} disabled={code.length !== 6}>
@@ -184,12 +198,14 @@ export function ProfileCompletion({ user }: { user: User | null }) {
   const p = user?.profile;
   if (!p || p.percent >= 100) return null;
   const left = p.items.filter((i) => !i.done);
+  const webDisabled = EXTENSION_ONLY && user.role !== "admin" && !user.act_as_user;
+  const fallbackRoute = webDisabled ? "/chrome-extension" : "/settings";
   const href: Record<string, string> = {
     phone: "/account#phone",
     email: "/account",
-    resume: "/score",
-    target_role: "/settings",
-    apply_profile: "/settings",
+    resume: webDisabled ? "/chrome-extension" : "/score",
+    target_role: fallbackRoute,
+    apply_profile: fallbackRoute,
   };
   return (
     <div className="rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)] sm:p-5">
@@ -213,7 +229,7 @@ export function ProfileCompletion({ user }: { user: User | null }) {
         {left.map((i) => (
           <li key={i.key}>
             <Link
-              href={href[i.key] ?? "/settings"}
+              href={href[i.key] ?? fallbackRoute}
               className="inline-flex items-center rounded-full border-[1.5px] border-[var(--line)] px-3 py-1 text-[13px] font-semibold text-[var(--ink)] hover:bg-[var(--surface-2)]"
             >
               {i.label} →

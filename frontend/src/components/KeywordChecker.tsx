@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { trackEvent } from "@/lib/analytics";
 import { api } from "@/lib/api";
+import { EXTENSION_ONLY } from "@/lib/siteMode";
 import { clearDraft, loadDraft, saveDraft, takeRunFlag } from "@/lib/toolDraft";
 import type { KeywordCheck } from "@/lib/types";
 import { inputCls } from "./AuthForm";
@@ -157,7 +158,10 @@ export function KeywordChecker() {
               </Card>
               <p className="text-sm text-muted md:col-span-2">
                 Next: <Link href="/resume-score" className="font-medium text-foreground underline">score your resume against many posts</Link>{" "}
-                or <Link href="/dashboard" className="font-medium text-foreground underline">get a tailored resume for this job</Link>.
+                or{" "}
+                <Link href={EXTENSION_ONLY ? "/chrome-extension" : "/dashboard"} className="font-medium text-foreground underline">
+                  {EXTENSION_ONLY ? "tailor your resume in the Chrome extension" : "get a tailored resume for this job"}
+                </Link>.
               </p>
             </div>
           )}

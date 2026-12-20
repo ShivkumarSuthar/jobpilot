@@ -1,5 +1,6 @@
 import { duration } from "@/lib/coinValidity";
 import { sparks } from "@/lib/sparks";
+import type { TeamMember } from "@/lib/types";
 
 export type PlanCard = {
   code: string;
@@ -25,6 +26,8 @@ export type ApiPricing = {
   daily_coins: number;
   streak_days: number;
   streak_bonus: number;
+  /** "Your own amount": the same limits the Buy popup and checkout use (coins.custom_limits). */
+  custom: { enabled: boolean; min_inr: number; min_coins: number; max_coins: number };
 };
 
 // Fallback defaults when backend API is temporarily unreachable (matches backend/agent/coins.py).
@@ -65,6 +68,7 @@ export const FALLBACK_PRICING: ApiPricing = {
   daily_coins: 5,
   streak_days: 5,
   streak_bonus: 10,
+  custom: { enabled: true, min_inr: 50, min_coins: 223, max_coins: 25000 },
 };
 
 const TAGS: Record<string, string> = {
@@ -75,6 +79,8 @@ const TAGS: Record<string, string> = {
 
 export interface LandingConfig {
   plans: PlanCard[];
+  /** "Your own amount", shown as a strip under the packs (null when Admin turned custom amounts off). */
+  custom: ApiPricing["custom"] | null;
   billing: ApiPricing;
   billingEnabled: boolean;
   interviewPrepEnabled: boolean;
@@ -84,6 +90,7 @@ export interface LandingConfig {
   contactEmail: string;
   operatorAddress: string;
   operatorPhone: string;
+  teamMembers: TeamMember[];
 }
 
 /** Coin packs, prices and public legal/feature flags as configured by Admin, cached briefly. */
@@ -96,9 +103,10 @@ export async function loadLandingConfig(): Promise<LandingConfig> {
   let contactEmail = "";
   let operatorAddress = "";
   let operatorPhone = "";
+  let teamMembers: TeamMember[] = [];
 
   try {
-    const r = await fetch(`${process.env.BACKEND_URL ?? "http://localhost:8000"}/api/public/legal`, {
+    const r = await fetch(`${process.env.BACKEND_URL ?? "http://127.0.0.1:8000"}/api/public/legal`, {
       next: { revalidate: 60 },
       signal: AbortSignal.timeout(2000),
     });
@@ -110,6 +118,11 @@ export async function loadLandingConfig(): Promise<LandingConfig> {
       contactEmail = String(data.contact_email || "");
       operatorAddress = String(data.operator_address || "");
       operatorPhone = String(data.operator_phone || "");
+      if (Array.isArray(data.team_members)) {
+        teamMembers = data.team_members.filter(
+          (m: unknown): m is TeamMember => Boolean(m && typeof m === "object" && "name" in m && "role" in m),
+        );
+      }
       const got = data.billing as Partial<ApiPricing> & { enabled?: boolean } | undefined;
       if (typeof got?.enabled === "boolean") billingEnabled = got.enabled;
       if (got && Array.isArray(got.packs) && got.packs.length && got.rates && typeof got.rates === "object") {
@@ -135,7 +148,13 @@ export async function loadLandingConfig(): Promise<LandingConfig> {
       points: [
         `${b.signup_coins} free sparks when you sign up (about ${Math.max(1, Math.floor(b.signup_coins / Math.max(1, perApp)))} full applications)${freeDays > 0 ? `, valid ${duration(freeDays)}` : ""}`,
         ...(b.daily_enabled && b.daily_coins > 0
-          ? [`+${sparks(b.daily_coins)} free to collect every weekday (Mon–Fri)`]
+          ? [
+              `+${sparks(b.daily_coins)} free to collect every weekday (Mon–Fri)${
+                b.streak_bonus > 0 && b.streak_days > 0
+                  ? `, and ${sparks(b.streak_bonus)} extra for ${b.streak_days} weekdays in a row`
+                  : ""
+              }`,
+            ]
           : []),
         "Daily job matches by skills, city and experience, the tracker and follow-up reminders",
         "Chrome extension, and forms filled from your profile",
@@ -150,7 +169,7 @@ export async function loadLandingConfig(): Promise<LandingConfig> {
       per: sparks(p.coins),
       tag: TAGS[p.code] ?? "",
       points: [
-        `About ${Math.max(1, Math.floor(p.coins / Math.max(1, perApp)))} full applications`,
+        `Up to about ${Math.max(1, Math.floor(p.coins / Math.max(1, perApp)))} full applications`,
         `Match score ${r.score ?? 1} · tailored resume ${r.resume ?? 3} · cover letter ${r.cover_letter ?? 2} sparks`,
         interviewPrepEnabled
           ? `Interview prep ${r.interview_prep ?? 3} · recruiter search ${r.people ?? 3} sparks`
@@ -158,13 +177,16 @@ export async function loadLandingConfig(): Promise<LandingConfig> {
         `AI answers on application forms ${sparks(r.form_answer ?? 1)} each`,
         paidDays > 0 ? `Valid for ${duration(paidDays)}, nothing renews` : "Sparks never expire, nothing renews",
       ],
-      cta: `Get ${p.name}`,
+      // Payments off (Admin -> Billing, or no Razorpay key): the pack is shown for its price, but the button
+      // must not promise a purchase that checkout would refuse.
+      cta: billingEnabled ? `Get ${p.name}` : "Start free",
       featured: p.code === "c199",
     })),
   ];
 
   return {
     plans,
+    custom: b.custom?.enabled ? b.custom : null,
     billing: b,
     billingEnabled,
     interviewPrepEnabled,
@@ -173,5 +195,6 @@ export async function loadLandingConfig(): Promise<LandingConfig> {
     contactEmail,
     operatorAddress,
     operatorPhone,
+    teamMembers,
   };
 }

@@ -197,12 +197,10 @@ def _page(city: City, role: Role, rows: list[Any]) -> dict[str, Any]:
 def build(conn, now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now()
     since = (now - timedelta(days=WINDOW_DAYS)).isoformat(timespec="seconds")
-    rows = conn.execute(
-        """SELECT title, company, location, url, remote, skills, exp_min, source, first_seen
-           FROM job_pool WHERE fetched_at >= ?""", (since,)).fetchall()
-
     buckets: dict[tuple[str, str], list[Any]] = {}
-    for r in rows:
+    for r in conn.execute(
+        """SELECT title, company, location, url, remote, skills, exp_min, source, first_seen
+           FROM job_pool WHERE fetched_at >= ?""", (since,)):
         role_slugs = roles_of(r["title"])
         if not role_slugs:
             continue
@@ -210,7 +208,10 @@ def build(conn, now: datetime | None = None) -> dict[str, Any]:
             for rs in role_slugs:
                 buckets.setdefault((c, rs), []).append(r)
 
-    pages = {key: _page(CITY_BY_SLUG[key[0]], ROLE_BY_SLUG[key[1]], rs) for key, rs in buckets.items()}
+    pages: dict[tuple[str, str], dict[str, Any]] = {}
+    while buckets:
+        key, rs = buckets.popitem()
+        pages[key] = _page(CITY_BY_SLUG[key[0]], ROLE_BY_SLUG[key[1]], rs)
     return {"pages": pages, "updated_at": now.isoformat(timespec="seconds")}
 
 

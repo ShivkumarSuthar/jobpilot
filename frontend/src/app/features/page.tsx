@@ -23,9 +23,9 @@ import { buildRouteMetadata, buildSoftwareApplicationJsonLd } from "@/lib/seo";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/features", {
-    title: "Features · Job Matching, Tailored Resumes & Form Autofill",
+    title: "Features · AI-Powered Job Assistant, Tailored Resumes & Form Autofill",
     description:
-      "Explore every ApplyAlter feature: daily ranked job matches in India, honest resume tailoring, verified recruiter emails, Naukri & LinkedIn profile optimizer, Chrome extension autofill, and application tracking.",
+      "Explore every ApplyAlter feature: an AI-powered job assistant for India with daily job matches, honest resume tailoring, verified recruiter emails, profile optimization, and Chrome autofill.",
   });
 }
 
@@ -142,8 +142,8 @@ export default async function FeaturesPage() {
               Everything between finding a job and getting the interview call
             </h1>
             <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">
-              ApplyAlter combines daily job discovery, honest resume tailoring, Chrome extension form filling, recruiter
-              outreach, and follow-up tracking—built for job seekers in India.
+              ApplyAlter is an AI-powered job assistant that combines daily job discovery, honest resume tailoring,
+              Chrome extension form filling, recruiter outreach, and follow-up tracking—built for job seekers in India.
             </p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <Link href="/signup" className={buttonClass("primary", "lg")}>

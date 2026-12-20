@@ -4,7 +4,7 @@ import { CHROME_STORE_URL, SOCIAL_LINKS } from "@/lib/site";
 
 // Every public page links here, so people and search engines can reach each page from anywhere. Keep each list
 // short and in one column: a footer is scanned, not read.
-const COLUMNS: { title: string; links: [string, string][] }[] = [
+const COLUMNS: { title: string; links: [string, string][]; twoCol?: boolean }[] = [
   {
     title: "Product",
     links: [
@@ -17,6 +17,7 @@ const COLUMNS: { title: string; links: [string, string][] }[] = [
   },
   {
     title: "Free tools",
+    twoCol: true,
     links: [
       ["/resume-builder", "Resume builder"],
       ["/resume-score", "Resume score"],
@@ -68,7 +69,7 @@ export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?:
   return (
     <footer className="overflow-hidden bg-[var(--deep)] text-[var(--on-deep-chip)]">
       <div
-        className={`mx-auto grid grid-cols-1 gap-12 pt-16 pb-12 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,3fr)] lg:gap-16 ${containerCls}`}
+        className={`mx-auto grid grid-cols-1 gap-12 pt-16 pb-12 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,3.6fr)] lg:gap-12 ${containerCls}`}
       >
         {/* Who we are + the two actions */}
         <div>
@@ -76,7 +77,7 @@ export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?:
             <BrandLockup variant="dark" iconSize={30} textClassName="text-[20px]" />
           </Link>
           <p className="mt-4 max-w-[320px] text-[15px] leading-[1.55] text-[var(--on-deep-muted)]">
-            Fewer applications, better ones, and nothing invented. Job search help for India.
+            AI-powered job assistant for India. Check your match, tailor your resume honestly, and fill forms fast.
           </p>
           <div className="mt-6 flex flex-wrap gap-2.5">
             {cta && (
@@ -111,12 +112,12 @@ export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?:
           </nav>
         </div>
 
-        {/* Four equal columns, one list each */}
-        <nav aria-label="Footer" className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-4">
+        {/* Product, Free tools (2 columns), Guides, Company */}
+        <nav aria-label="Footer" className="grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-5">
           {COLUMNS.map((col) => (
-            <div key={col.title}>
+            <div key={col.title} className={col.twoCol ? "col-span-2" : undefined}>
               <p className="text-[13px] font-semibold tracking-[0.04em] text-[var(--on-deep-accent)]">{col.title}</p>
-              <ul className="mt-4 flex flex-col gap-2.5">
+              <ul className={col.twoCol ? "mt-4 grid grid-cols-2 gap-x-6 gap-y-2.5" : "mt-4 flex flex-col gap-2.5"}>
                 {col.links.map(([href, label]) => (
                   <li key={href}>
                     <Link
@@ -147,13 +148,6 @@ export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?:
             ))}
           </ul>
         </div>
-      </div>
-
-      {/* The name, large and quiet: decoration only */}
-      <div aria-hidden="true" className={`mx-auto select-none ${containerCls}`}>
-        <p className="pb-6 text-center text-[clamp(56px,15vw,220px)] leading-[1.1] font-bold tracking-[-0.03em] text-[var(--on-deep-line)] [font-family:var(--font-display)]">
-          applyalter
-        </p>
       </div>
     </footer>
   );

@@ -116,6 +116,56 @@ export const COMPARE_PAGES: ComparePage[] = [
       },
     ],
   },
+  {
+    slug: "jobhuntassist",
+    name: "JobHunt Assist",
+    title: "ApplyAlter vs JobHunt Assist: Honest Comparison (India)",
+    description:
+      "ApplyAlter vs JobHunt Assist for job seekers in India: Chrome extension autofill vs web-only outreach, pay-once Sparks vs monthly plans, and login safety.",
+    h1: "ApplyAlter vs JobHunt Assist",
+    intro:
+      "Both are built for job seekers in India and support Razorpay in ₹. JobHunt Assist is a web-only monthly subscription focused on portal scanning and bulk HR outreach via SMTP. ApplyAlter is a Chrome extension plus web app: it autofills forms in your own tab, never asks for portal passwords, and uses pay-once Sparks.",
+    checked: "18 Dec 2026",
+    source: "https://jobhuntassist.in",
+    rows: [
+      { label: "Built for", us: "Job seekers in India", them: "Job seekers in India" },
+      { label: "Chrome extension", us: "Side panel on LinkedIn, Naukri, Indeed & career sites; autofills forms", them: "No Chrome extension listed (web app only)" },
+      { label: "Portal logins", us: "Never asks for your LinkedIn or Naukri password", them: "Stores LinkedIn and Naukri logins encrypted (stated in its FAQ)" },
+      { label: "HR outreach", us: "Recruiter & alumni search, verified email finder, send via Gmail", them: "AI cold HR emails sent via your SMTP account (20–100/day on paid plans)" },
+      { label: "Tailored resume", us: "Only from facts in your resume; edit every line; ATS PDF", them: "AI resume builder & per-job tailoring with keyword injection" },
+      { label: "Free tools & prep", us: "Free ATS, keyword, bullet, length, profile & fake-job checkers; tracker", them: "1 free resume check/mo; salary negotiation AI, HTML portfolio & voice mock interview on paid plans" },
+      { label: "Pricing model", us: "Pay once for Sparks in ₹; nothing renews", them: "Monthly subscription (cancel anytime)" },
+      { label: "Paid plans", us: "See the prices below", them: "Seeker ₹499/mo; Pro ₹999/mo" },
+      { label: "Free plan", us: "Free Sparks on signup, daily matches, form filling & tracker free", them: "1 resume analysis & 10 job scans/month; builder, tailoring & outreach on paid plans" },
+    ],
+    theyAreBetter: [
+      "You want bulk cold HR email outreach sent through your own SMTP account (20 to 100 emails a day on paid plans).",
+      "You want a built-in salary negotiation assistant, a static HTML portfolio generator, or voice mock interviews on a paid plan.",
+      "You prefer a flat monthly plan instead of per-action Spark credits.",
+    ],
+    weAreBetter: [
+      "You want a Chrome extension that scores jobs beside the post and autofills Workday, Greenhouse, Lever, LinkedIn and Naukri application forms.",
+      "You prefer a tool that never asks for or stores your LinkedIn or Naukri login credentials.",
+      "You want a tailored resume built strictly from facts already in your resume.",
+      "You prefer paying once in ₹ for Sparks that never auto-renew, with free daily matches, tracker and form filling.",
+    ],
+    pickThem: "Pick JobHunt Assist if you want a web-only monthly plan focused on bulk SMTP HR outreach, salary negotiation scripts, and a static portfolio generator.",
+    pickUs: "Pick ApplyAlter if you want a Chrome extension that tailors your resume from your own facts, autofills job forms without portal passwords, and lets you pay once in ₹.",
+    faqs: [
+      {
+        q: "Is ApplyAlter a JobHunt Assist alternative?",
+        a: "Yes, for job seekers in India. Both offer resume tailoring, job matching and recruiter outreach. ApplyAlter adds a Chrome extension for application form autofill, never asks for your LinkedIn or Naukri passwords, and charges per-use Sparks instead of a monthly subscription.",
+      },
+      {
+        q: "Why doesn't ApplyAlter ask for my LinkedIn or Naukri password?",
+        a: "Many job seekers prefer not to share their LinkedIn or Naukri login credentials with a third-party service. ApplyAlter runs in your own browser tab via the Chrome extension and gathers daily jobs from public company career pages, job APIs and job-alert emails you forward.",
+      },
+      {
+        q: "Which pricing model costs less?",
+        a: "If you apply steadily over a couple of months without high daily email volume, ApplyAlter's one-time Spark packs (plus free daily matches, tracker and autofill) usually cost less than ₹499–₹999 every month. If you send up to 100 cold emails a day via SMTP, a flat monthly plan may suit you better.",
+      },
+    ],
+  },
 ];
 
 export const COMPARE_BY_SLUG = Object.fromEntries(COMPARE_PAGES.map((p) => [p.slug, p]));

@@ -6,6 +6,7 @@ import { PublicHeader } from "@/components/PublicHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { buttonClass } from "@/components/ui";
 import { duration } from "@/lib/coinValidity";
+import { CustomAmountStrip, PaymentsClosedNote, STARTING_PRICE_NOTE } from "@/components/PricingExtras";
 import { loadLandingConfig } from "@/lib/landingConfig";
 import { buildRouteMetadata } from "@/lib/seo";
 import { sparks } from "@/lib/sparks";
@@ -38,7 +39,7 @@ const PRICING_FAQS = [
 ];
 
 export default async function PricingPage() {
-  const { plans, billing, billingEnabled, interviewPrepEnabled } = await loadLandingConfig();
+  const { plans, custom, billing, billingEnabled, interviewPrepEnabled } = await loadLandingConfig();
   const paidDays = Number(billing.purchase_days) || 0;
 
   const rateEntries = Object.entries(billing.rates).filter(
@@ -62,6 +63,8 @@ export default async function PricingPage() {
               {billingEnabled ? " Buy a one-time spark pack via UPI, card, or netbanking when you need more." : ""}
             </p>
           </div>
+
+          <PaymentsClosedNote billing={billing} billingEnabled={billingEnabled} className="mx-auto mt-8 max-w-3xl" />
 
           <div className="anim-stagger mt-12 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
             {plans.map((p) => (
@@ -99,6 +102,8 @@ export default async function PricingPage() {
             ))}
           </div>
 
+          <CustomAmountStrip custom={custom} billingEnabled={billingEnabled} className="mt-5" />
+
           <div data-reveal="" className="mt-14 grid gap-6 lg:grid-cols-[1.2fr_1fr]">
             <div className="card p-6 sm:p-7">
               <div className="flex items-center gap-2.5">
@@ -106,7 +111,7 @@ export default async function PricingPage() {
                 <h2 className="text-lg font-semibold">Sparks per AI action</h2>
               </div>
               <p className="mt-1.5 text-sm text-muted">
-                You only spend sparks when you explicitly run an AI action. Failed AI calls are refunded automatically.
+                You only spend sparks when you explicitly run an AI action. Failed AI calls are refunded automatically. {STARTING_PRICE_NOTE}
               </p>
               <div className="mt-5 divide-y divide-border text-sm">
                 {rateEntries.map(([key, cost]) => (

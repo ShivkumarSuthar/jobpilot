@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { EXTENSION_ONLY, HOME_AFTER_LOGIN, isWebAppPath } from "@/lib/siteMode";
 
 // Only for logged-out visitors (a logged-in user is sent to the dashboard).
 const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];
@@ -41,6 +42,7 @@ const OPEN_PAGES = [
   "/contact",
   "/refund-policy",
   "/extension/download",
+  "/extension/pay",
 ];
 
 const SEO_FILES = [
@@ -72,7 +74,7 @@ const APP_PRIVATE_PREFIXES = [
 ];
 
 type RedirectRule = { source_path: string; destination_url: string; status_code: 301 | 302 };
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
+const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 let cachedBootstrap: { redirects: RedirectRule[]; cmsSlugs: Set<string>; loaded: boolean } = {
   redirects: [],
   cmsSlugs: new Set(),
@@ -84,17 +86,22 @@ async function getBootstrap(): Promise<{ redirects: RedirectRule[]; cmsSlugs: Se
   const now = Date.now();
   if (now < cacheExpiresAt) return cachedBootstrap;
   try {
-    const res = await fetch(`${BACKEND_URL}/api/public/seo/bootstrap`, {
+    const res = await fetch(`${BACKEND_URL}/api/public/seo/middleware-bootstrap`, {
       cache: "no-store",
       signal: AbortSignal.timeout(1000),
     });
     if (res.ok) {
       const data = (await res.json()) as {
         redirects?: RedirectRule[];
+        slugs?: string[];
         pages?: Array<{ slug: string; status?: string; is_public?: boolean }>;
       };
       const slugs = new Set<string>();
-      if (Array.isArray(data.pages)) {
+      if (Array.isArray(data.slugs)) {
+        for (const s of data.slugs) {
+          if (s) slugs.add(s.toLowerCase());
+        }
+      } else if (Array.isArray(data.pages)) {
         for (const p of data.pages) {
           if (p.slug && p.status === "published" && p.is_public !== false) {
             slugs.add(p.slug.toLowerCase());
@@ -106,10 +113,12 @@ async function getBootstrap(): Promise<{ redirects: RedirectRule[]; cmsSlugs: Se
         cmsSlugs: slugs,
         loaded: true,
       };
-      cacheExpiresAt = now + 15_000;
+      cacheExpiresAt = now + 300_000;
+    } else {
+      cacheExpiresAt = now + 30_000;
     }
   } catch {
-    cacheExpiresAt = now + 5_000;
+    cacheExpiresAt = now + 30_000;
   }
   return cachedBootstrap;
 }
@@ -129,6 +138,17 @@ export async function middleware(req: NextRequest) {
     const target = req.nextUrl.clone();
     target.protocol = "https:";
     target.host = host.slice(4);
+    target.port = "";
+    return NextResponse.redirect(target, { status: 308 });
+  }
+
+  // extension.<domain> shows only the extension landing page (same deploy). Every other path (login, pay,
+  // account, tools) goes to the main domain, so there is one login cookie and one copy of each page for search.
+  if (host.startsWith("extension.")) {
+    if (pathname === "/") return NextResponse.rewrite(new URL("/chrome-extension", req.url));
+    const target = req.nextUrl.clone();
+    target.protocol = "https:";
+    target.host = host.slice("extension.".length);
     target.port = "";
     return NextResponse.redirect(target, { status: 308 });
   }
@@ -189,6 +209,9 @@ export async function middleware(req: NextRequest) {
   if (!hasSession && !isPublic) {
     if (!isPrivateAppRoute) return NextResponse.next();
 
+    if (EXTENSION_ONLY && isWebAppPath(pathname)) {
+      return NextResponse.redirect(new URL("/chrome-extension", req.url));
+    }
     const url = new URL("/login", req.url);
     url.searchParams.set("next", pathname + search);
     return NextResponse.redirect(url);
@@ -200,7 +223,7 @@ export async function middleware(req: NextRequest) {
       res.cookies.delete("session");
       return res;
     }
-    return NextResponse.redirect(new URL("/dashboard", req.url));
+    return NextResponse.redirect(new URL(HOME_AFTER_LOGIN, req.url));
   }
   return NextResponse.next();
 }

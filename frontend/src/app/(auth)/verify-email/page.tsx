@@ -7,6 +7,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { AuthShell } from "@/components/AuthForm";
 import { buttonClass } from "@/components/ui";
 import { api } from "@/lib/api";
+import { EXTENSION_ONLY, HOME_AFTER_LOGIN } from "@/lib/siteMode";
 
 export default function VerifyEmailPage() {
   return (
@@ -43,8 +44,8 @@ function Verify() {
         <span>{state.kind === "loading" ? "Checking your link..." : state.text}</span>
       </div>
       {state.kind !== "loading" && (
-        <Link href={state.kind === "ok" ? "/dashboard" : "/"} className={buttonClass("primary", "lg", "mt-6 w-full")}>
-          {state.kind === "ok" ? "Go to your dashboard" : "Open ApplyAlter"}
+        <Link href={state.kind === "ok" ? HOME_AFTER_LOGIN : "/"} className={buttonClass("primary", "lg", "mt-6 w-full")}>
+          {state.kind === "ok" ? (EXTENSION_ONLY ? "Continue to your account" : "Go to your dashboard") : "Open ApplyAlter"}
         </Link>
       )}
     </AuthShell>

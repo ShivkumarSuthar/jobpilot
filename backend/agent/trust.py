@@ -189,8 +189,11 @@ def is_scam_text(row) -> bool:
 # ------------------------------------------------------------------ pool-wide context
 def pool_context(conn, rows: list[dict]) -> dict:
     """Facts from the shared job pool for these jobs: when first seen, how many places the same role is posted."""
+    if not rows:
+        return {"first_seen": {}, "places": {}, "postings": {}}
     keys = [r["job_key"] for r in rows if r.get("job_key")]
     companies = sorted({r.get("company") or "" for r in rows if r.get("company")})
+    wanted_cts = {(norm(r.get("company")), norm(r.get("title"))) for r in rows if r.get("company") and r.get("title")}
     first_seen: dict[str, str] = {}
     for i in range(0, len(keys), 500):
         chunk = keys[i:i + 500]
@@ -198,14 +201,18 @@ def pool_context(conn, rows: list[dict]) -> dict:
         first_seen.update({k: v for k, v in conn.execute(q, chunk) if v})
     places: dict[tuple[str, str], set[str]] = {}
     postings: dict[tuple[str, str, str], set[str]] = {}
-    for i in range(0, len(companies), 400):
-        chunk = companies[i:i + 400]
-        q = (f"SELECT job_key, company, title, location FROM job_pool "
-             f"WHERE company IN ({','.join('?' * len(chunk))})")
-        for k, c, t, loc in conn.execute(q, chunk):
-            ct = (norm(c), norm(t))
-            places.setdefault(ct, set()).add(norm(loc))
-            postings.setdefault((*ct, norm(loc)), set()).add(k)
+    if wanted_cts:
+        for i in range(0, len(companies), 400):
+            chunk = companies[i:i + 400]
+            q = (f"SELECT job_key, company, title, location FROM job_pool "
+                 f"WHERE company IN ({','.join('?' * len(chunk))})")
+            for k, c, t, loc in conn.execute(q, chunk):
+                ct = (norm(c), norm(t))
+                if ct not in wanted_cts:
+                    continue
+                nloc = norm(loc)
+                places.setdefault(ct, set()).add(nloc)
+                postings.setdefault((*ct, nloc), set()).add(k)
     return {"first_seen": first_seen, "places": places, "postings": postings}
 
 

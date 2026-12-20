@@ -116,7 +116,7 @@ def send_hr_email(job_id: int, body: SendBody, uid: int = Depends(current_user),
         snapshot, _ = resume_snapshot(conn, uid, row, body.resume, full_name)
     if snapshot is not None:
         name = apply.file_name(profile, full_name, row["company"] if kind == "tailored" else None)
-        files.append((name, apply.build_file(kind, snapshot)))
+        files.append((name, apply.build_file(kind, snapshot, original=lambda: apply.original_file(conn, uid))))
     letter_text = (row["cover_letter"] or "").strip() if body.cover_letter else ""
     if body.cover_letter and not letter_text:
         raise HTTPException(400, "There's no cover letter for this job yet. Write it first, or send without one.")

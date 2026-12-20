@@ -10,6 +10,7 @@ import {
   KeyRound,
   Mail,
   MailWarning,
+  Puzzle,
   UserRound,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -23,6 +24,8 @@ import { LegalLinks, primeUserCache, resetUserCache } from "@/components/Nav";
 import { useToast } from "@/components/Toast";
 import { Button, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { CHROME_STORE_URL } from "@/lib/site";
+import { EXTENSION_ONLY } from "@/lib/siteMode";
 import type { User } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
 
@@ -50,6 +53,31 @@ export default function AccountPage() {
         title="Account"
         subtitle="Your profile, sparks, payments and data."
       />
+      {EXTENSION_ONLY && (!user || user.role !== "admin" || user.act_as_user) && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] bg-[var(--deep)] p-5 text-white sm:p-6">
+          <div className="max-w-xl">
+            <p className="inline-flex items-center gap-1.5 text-[12px] font-bold tracking-[0.08em] text-[var(--on-deep-muted)] uppercase">
+              <Puzzle className="h-3.5 w-3.5" aria-hidden="true" />
+              Chrome Extension Ready
+            </p>
+            <h2 className="mt-1.5 text-[19px] font-bold tracking-[-0.02em] sm:text-[21px]">
+              You&apos;re signed in — open ApplyAlter from your Chrome toolbar
+            </h2>
+            <p className="mt-1 text-[13.5px] leading-[1.55] text-[var(--on-deep-muted)]">
+              Open any job post on LinkedIn, Naukri, Indeed or a career site and click the ApplyAlter icon to score, tailor your resume and autofill forms.
+            </p>
+          </div>
+          <a
+            href={CHROME_STORE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="focus-ring inline-flex shrink-0 items-center justify-center gap-2 rounded-[12px] bg-[var(--green)] px-5 py-3 text-[14.5px] font-semibold text-white transition hover:bg-[var(--green-hover)]"
+          >
+            <Puzzle className="h-4 w-4" aria-hidden="true" />
+            Add to Chrome
+          </a>
+        </div>
+      )}
       <ErrorBox message={error} />
       <div id="coins" className="scroll-mt-24">
         <SafeSection name="Sparks">

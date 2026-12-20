@@ -400,6 +400,12 @@ export function BalanceCard({ b }: { b: BillingStatus }) {
         )}
         <span className="block text-xs text-muted">One application = AI score, tailored resume, cover letter and email</span>
       </p>
+      {!!c.owed && (
+        <p className="mt-3 rounded-xl bg-warning-soft px-3 py-2 text-[13px] leading-relaxed">
+          <span className="font-semibold">You owe {c.owed.toLocaleString("en-IN")} sparks.</span> An AI action cost more than
+          you had left, so we finished it anyway. It comes out of your next daily sparks until it&apos;s paid back.
+        </p>
+      )}
 
       <dl className="mt-5 grid grid-cols-3 divide-x divide-border border-t border-border pt-4">
         <Fact label="Used · 30 days" value={used30.toLocaleString("en-IN")} />
@@ -484,9 +490,10 @@ export function CoinHistory({ rows }: { rows: CoinMove[] }) {
                       </Link>
                     )}
                     {r.refunded && <span className="ml-1.5 text-xs text-muted">(returned)</span>}
+                    {r.kind.startsWith("owed") && r.note && <span className="block text-xs text-muted">{r.note}</span>}
                   </td>
                   <td data-label="Sparks" className={`py-2 text-right font-semibold tabular-nums ${r.delta > 0 ? "" : "text-muted"}`}>
-                    {r.delta > 0 ? `+${r.delta}` : r.delta}
+                    {r.delta > 0 ? `+${r.delta}` : r.delta === 0 ? "owed" : r.delta}
                   </td>
                 </tr>
               ))}

@@ -15,7 +15,7 @@ import { Portal } from "./Portal";
 const SEEN_KEY = "aa_daily_gift_seen"; // the day (YYYY-MM-DD, India) the popup was last shown in this browser
 const SHOW_AFTER_MS = 1200; // let the page appear first
 
-type Claimed = { coins: number; bonus: number; balance: number; daily: DailyCoins };
+type Claimed = { coins: number; bonus: number; balance: number; daily: DailyCoins; repaid?: number; owed?: number };
 
 function seenToday(day: string): boolean {
   try {
@@ -250,6 +250,13 @@ export function DailyGift() {
                 You now have {sparks(got.balance)}.
                 {daily.days_valid > 0 && <> Today&apos;s gift lasts {daily.days_valid} days.</>}
               </p>
+              {!!got.repaid && (
+                <p className="mt-3 rounded-xl bg-warning-soft px-3 py-2 text-left text-xs leading-relaxed">
+                  {sparks(got.repaid)} of this paid back what you owed: an earlier AI action cost more than you had left,
+                  and we finished it anyway.{" "}
+                  {got.owed ? `${sparks(got.owed)} still owed, taken from your next daily sparks.` : "All paid back now."}
+                </p>
+              )}
               {after && after.bonus > 0 && (
                 <>
                   <StreakDots done={after.streak_progress} of={after.streak_days} />

@@ -108,12 +108,12 @@ def gate_message(step: str) -> str:
 def phone_mode(conn) -> bool:
     """The check before the app opens is the mobile number (SMS code), not the email link: the admin setting is
     on and SMS codes can be sent (MSG91 set up). Until then the email check below stays, as before.
-    Locally it is skipped like email, unless SMS_OTP_DEV is on (to try the flow)."""
+    Locally it is skipped like email, unless SMS dev mode is on (SMS_OTP_DEV or Admin -> Site) to try the flow."""
     from . import sms_otp  # late import: sms_otp imports platform_settings, mailer
 
     if not platform_settings.settings(conn)["require_phone_verification"] or not sms_otp.configured(conn):
         return False
-    return not _skip_local_verification() or sms_otp.dev_mode()
+    return not _skip_local_verification() or sms_otp.dev_mode(conn)
 
 
 def phone_rollout(conn) -> dict | None:
@@ -288,7 +288,7 @@ def export_data(conn, user_id: int) -> dict:
     user = dict(db.user_by_id(conn, user_id))
     for k in ("password_hash", "session_epoch", "totp_secret"):
         user.pop(k, None)
-    s = dict(db.settings(conn, user_id) or {})
+    s = dict(db.settings(conn, user_id, include_file=True) or {})
     for k in ("anthropic_key", "gemini_key", "adzuna_app_id", "adzuna_app_key"):  # unused columns
         s.pop(k, None)
     return {

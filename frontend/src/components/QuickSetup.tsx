@@ -201,7 +201,7 @@ export function QuickSetup({
                 className="flex w-full cursor-pointer flex-col items-center rounded-xl border-2 border-dashed border-border px-4 py-5 text-center transition hover:border-foreground/50 hover:bg-surface-2"
               >
                 <CloudUpload className={`mb-2 h-6 w-6 ${uploading ? "animate-bounce" : ""}`} />
-                <span className="text-sm font-medium">{uploading ? "Reading resume..." : "Click to upload PDF, TXT or MD"}</span>
+                <span className="text-sm font-medium">{uploading ? "Reading resume..." : "Click to upload PDF, Word, TXT or MD"}</span>
                 <span className="mt-0.5 text-xs text-muted">Auto-fills your role, skills &amp; experience</span>
               </button>
               <button
@@ -216,7 +216,7 @@ export function QuickSetup({
           <input
             ref={fileRef}
             type="file"
-            accept=".pdf,.txt,.md"
+            accept=".pdf,.docx,.txt,.md"
             className="hidden"
             onChange={(e) => e.target.files?.[0] && handleUpload(e.target.files[0])}
           />

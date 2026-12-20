@@ -120,7 +120,7 @@ def fill(job_id: int, body: FillRequest, uid: int = Depends(current_user), conn=
     full_name = applicant_name(conn, uid, profile)
     snapshot, label = resume_snapshot(conn, uid, row, body.resume, full_name)
     name = apply.file_name(profile, full_name, row["company"] if body.resume == "tailored" else None)
-    data = apply.build_file(body.resume, snapshot)
+    data = apply.build_file(body.resume, snapshot, original=lambda: apply.original_file(conn, uid))
     letter = None
     letter_text = (row["cover_letter"] or "").strip() if body.cover_letter else ""
     if body.cover_letter and not letter_text:
@@ -216,7 +216,7 @@ def application_file(job_id: int, app_id: int, uid: int = Depends(current_user),
     except ValueError as e:
         raise HTTPException(404, "That resume can't be read.") from e
     name = row["file_name"].replace('"', "")
-    return Response(apply.build_file(row["resume_kind"], snapshot), media_type="application/pdf",
+    return Response(apply.build_file(row["resume_kind"], snapshot, original=lambda: apply.original_file(conn, uid)), media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{name}"'})
 
 

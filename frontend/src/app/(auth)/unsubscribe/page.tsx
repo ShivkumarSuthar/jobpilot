@@ -8,6 +8,7 @@ import { Suspense, useEffect, useState } from "react";
 import { AuthShell } from "@/components/AuthForm";
 import { Button, buttonClass } from "@/components/ui";
 import { api } from "@/lib/api";
+import { EXTENSION_ONLY, HOME_AFTER_LOGIN } from "@/lib/siteMode";
 
 export default function UnsubscribePage() {
   return (
@@ -72,8 +73,8 @@ function Unsubscribe() {
           )}
           {state.kind === "done" && (
             <>
-              <b><Url text={state.email} /></b> won&apos;t get job emails or announcements any more. Turn them back on any time in
-              Settings → Daily search.
+              <b><Url text={state.email} /></b> won&apos;t get job emails or announcements any more. Turn them back on any time in{" "}
+              {EXTENSION_ONLY ? "the Chrome extension (Daily jobs)" : "Settings → Daily search"}.
             </>
           )}
           {state.kind === "error" && state.text}
@@ -85,8 +86,8 @@ function Unsubscribe() {
         </Button>
       )}
       {(state.kind === "done" || state.kind === "error") && (
-        <Link href="/settings" className={buttonClass("secondary", "lg", "mt-6 w-full")}>
-          Open Settings
+        <Link href={EXTENSION_ONLY ? HOME_AFTER_LOGIN : "/settings"} className={buttonClass("secondary", "lg", "mt-6 w-full")}>
+          {EXTENSION_ONLY ? "Open Account" : "Open Settings"}
         </Link>
       )}
     </AuthShell>

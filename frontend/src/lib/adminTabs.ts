@@ -5,6 +5,7 @@ import {
   History,
   Inbox,
   IndianRupee,
+  Mail,
   Megaphone,
   Newspaper,
   PanelTop,
@@ -23,6 +24,7 @@ export type AdminTab =
   | "plans"
   | "ai"
   | "site"
+  | "contact"
   | "header"
   | "pages"
   | "blog"
@@ -38,6 +40,7 @@ export const ADMIN_TABS: { id: AdminTab; label: string; icon: LucideIcon; sub?: 
   { id: "plans", label: "Sparks & Payments", icon: Tags, sub: "Prices and spark rules. Changes apply to new purchases and actions only." },
   { id: "ai", label: "AI & Job sources", icon: Bot, sub: "Job sources and AI scoring settings" },
   { id: "site", label: "Email & site", icon: Globe, sub: "Email settings and site configuration" },
+  { id: "contact", label: "Contact & team", icon: Mail, sub: "Contact details, form topics, team/founders, and enquiries inbox" },
   { id: "header", label: "Header", icon: PanelTop, sub: "Navigation header and branding" },
   { id: "pages", label: "Pages", icon: FileText, sub: "Manage static pages" },
   { id: "blog", label: "Blog & News", icon: Newspaper, sub: "Publish job search guides and tips" },

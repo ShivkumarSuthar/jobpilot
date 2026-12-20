@@ -285,6 +285,84 @@ def test_admin_clears_a_number(env, sms):
     assert again.get("/api/auth/me").json()["next_step"] == "verify_phone"
 
 
+# ------------------------------------------------------------------ testing without paying for SMS
+def test_admin_dev_mode_shows_codes_in_the_panel(env):
+    admin = signup("boss@x.com")
+    user = signup("u@x.com")
+    assert user.get("/api/auth/me").json()["next_step"] is None  # no MSG91, no dev mode: no phone check
+    assert admin.put("/api/admin/settings", json={"sms_otp_dev": True}).status_code == 200
+    assert user.get("/api/auth/me").json()["next_step"] == "verify_phone"
+    assert user.post("/api/auth/phone/send", json={"phone": "9876543210"}).status_code == 200
+    status = admin.get("/api/admin/phone-rollout").json()
+    assert status["dev_mode"] and status["dev_allowed"]
+    code = status["outbox"][0]["code"]
+    assert status["outbox"][0]["phone"] == "+919876543210" and code == last_code()
+    assert user.post("/api/auth/phone/verify", json={"code": code}).json()["phone_verified"] is True
+
+
+def test_dev_mode_never_runs_on_the_public_site(env, monkeypatch):
+    conn = db.connect()
+    platform_settings.save_settings(conn, {"sms_otp_dev": True})
+    assert sms_otp.dev_mode(conn)
+    monkeypatch.setattr(mailer, "is_public_deployment", lambda: True)
+    assert not sms_otp.dev_mode(conn) and not sms_otp.configured(conn)
+    monkeypatch.setenv("SMS_OTP_DEV", "1")
+    assert not sms_otp.dev_mode(conn)
+
+
+def test_test_numbers_get_no_sms_and_take_the_fixed_code(env, monkeypatch):
+    conn = db.connect()
+    platform_settings.set_key(conn, "msg91_auth_key", "msg91-key")
+    platform_settings.save_settings(conn, {"msg91_template_id": "tmpl123", "sms_test_numbers": "99999 00001, 9999900002",
+                                           "sms_test_code": "482913"})
+    assert platform_settings.settings(conn)["sms_test_numbers"] == ["+919999900001", "+919999900002"]
+    calls = []
+
+    def fake_post(url, json, headers, timeout):
+        calls.append(json)
+        r = requests.Response()
+        r.status_code, r._content = 200, b'{"type": "success"}'
+        return r
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    signup("boss@x.com")
+    first = signup("t1@x.com")
+    assert first.post("/api/auth/phone/send", json={"phone": "9999900001"}).status_code == 200
+    assert calls == []
+    assert first.post("/api/auth/phone/verify", json={"code": "482913"}).json()["phone_verified"] is True
+
+    second = signup("t2@x.com")  # the same test number on another test account: it moves there
+    assert second.post("/api/auth/phone/send", json={"phone": "9999900001"}).status_code == 200
+    assert second.post("/api/auth/phone/verify", json={"code": "482913"}).json()["phone_verified"] is True
+    assert first.get("/api/auth/me").json()["phone_verified"] is True
+    assert calls == []
+
+    real = signup("real@x.com")  # a real number still gets a real SMS
+    assert real.post("/api/auth/phone/send", json={"phone": "9876543210"}).status_code == 200
+    assert len(calls) == 1 and calls[0]["recipients"][0]["otp"] != ""
+
+
+def test_test_numbers_alone_do_not_turn_the_check_on(env):
+    conn = db.connect()
+    platform_settings.save_settings(conn, {"sms_test_numbers": ["9999900001"], "sms_test_code": "482913"})
+    signup("boss@x.com")
+    user = signup("u@x.com")
+    assert user.get("/api/auth/me").json()["next_step"] is None
+    assert user.post("/api/auth/phone/send", json={"phone": "9876543210"}).status_code == 503
+
+
+@pytest.mark.parametrize("patch, message", [
+    ({"sms_test_numbers": ["9999900001"]}, "6 digits"),
+    ({"sms_test_numbers": ["9999900001"], "sms_test_code": "123456"}, "harder to guess"),
+    ({"sms_test_numbers": ["9999900001"], "sms_test_code": "777777"}, "harder to guess"),
+    ({"sms_test_numbers": ["12345"], "sms_test_code": "482913"}, "Indian mobile"),
+    ({"sms_test_numbers": [f"99999000{i:02d}" for i in range(11)], "sms_test_code": "482913"}, "at most"),
+])
+def test_test_number_settings_are_checked(env, patch, message):
+    with pytest.raises(platform_settings.SettingsError, match=message):
+        platform_settings.save_settings(db.connect(), patch)
+
+
 # ------------------------------------------------------------------ MSG91
 def test_msg91_request_and_failure(env, monkeypatch):
     conn = db.connect()

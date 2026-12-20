@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og";
 import { SITE } from "@/lib/site";
 import { BRAND } from "@/lib/palette";
 
-export const alt = `${SITE.name}: Get shortlisted, calmly.`;
+export const alt = `${SITE.name}: AI-powered job assistant for India`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -32,11 +32,11 @@ export default function OpenGraphImage() {
             applyalter
           </span>
         </div>
-        <div style={{ fontSize: 74, fontWeight: 700, lineHeight: 1.04, letterSpacing: "-0.04em", maxWidth: 960 }}>
-          Get shortlisted, calmly.
+        <div style={{ fontSize: 66, fontWeight: 700, lineHeight: 1.06, letterSpacing: "-0.04em", maxWidth: 960 }}>
+          Stop applying blindly. Make yourself shortlist-ready first.
         </div>
         <div style={{ fontSize: 28, color: BRAND.faintOnInk }}>
-          Fewer applications, better ones, and nothing invented.
+          Your AI-powered job assistant in Chrome.
         </div>
       </div>
     ),

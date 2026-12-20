@@ -9,27 +9,32 @@ import { api } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
 import { Select } from "@/components/Select";
 
-const TOPICS = [
+const DEFAULT_TOPICS = [
   { id: "account", label: "Account or login" },
   { id: "coins", label: "Sparks and payments" },
   { id: "refund", label: "Refund" },
   { id: "extension", label: "Chrome extension" },
   { id: "privacy", label: "Privacy or my data" },
+  { id: "careers", label: "Careers / role application" },
   { id: "other", label: "Something else" },
 ];
 
 const INPUT = "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-accent";
 
 /* The Contact page form. It reaches the support inbox by email (the backend sends it through Brevo, with
-   Reply-To set to the visitor), so answers come back as a normal email. Shown only when the server can send it. */
+   Reply-To set to the visitor), so answers come back as a normal email. Shown only when enabled & mail is configured. */
 export function ContactForm() {
-  const { contact_form } = useLegalInfo();
+  const { contact_form, contact_form_title, contact_topics, contact_response_time } = useLegalInfo();
+  const topics = contact_topics && contact_topics.length > 0 ? contact_topics : DEFAULT_TOPICS;
+  const responseTime = contact_response_time || "We reply by email within 2 working days.";
   const [form, setForm] = useState({ name: "", email: "", topic: "other", message: "", website: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
 
   if (!contact_form) return null;
+
+  const selectedTopic = topics.some((t) => t.id === form.topic) ? form.topic : topics[topics.length - 1]?.id || "other";
 
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -39,8 +44,8 @@ export function ContactForm() {
     setBusy(true);
     setError(null);
     try {
-      await api.contact(form);
-      trackEvent("enquiry_submit", { topic: form.topic });
+      await api.contact({ ...form, topic: selectedTopic });
+      trackEvent("enquiry_submit", { topic: selectedTopic });
       setSent(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't send your message. Please email us instead.");
@@ -54,7 +59,7 @@ export function ContactForm() {
       <div className="mt-6 flex items-start gap-3 rounded-[22px] border border-border p-5 text-sm">
         <CheckCircle2 className="h-5 w-5 shrink-0 text-accent" />
         <span>
-          Thanks, your message is on its way. We reply to <b><Url text={form.email} /></b> within 2 working days (check spam too).
+          Thanks, your message is on its way. We reply to <b><Url text={form.email} /></b> ({responseTime.toLowerCase()} Check spam too).
         </span>
       </div>
     );
@@ -62,7 +67,7 @@ export function ContactForm() {
 
   return (
     <form onSubmit={submit} className="mt-6 grid gap-4 rounded-[22px] border border-border p-5 sm:grid-cols-2" noValidate>
-      <p className="text-[15px] font-semibold sm:col-span-2">Send us a message</p>
+      <p className="text-[15px] font-semibold sm:col-span-2">{contact_form_title || "Send us a message"}</p>
       <label className="flex flex-col gap-1.5 text-sm font-medium">
         Your name
         <input className={INPUT} value={form.name} onChange={set("name")} maxLength={100} required autoComplete="name" />
@@ -82,8 +87,8 @@ export function ContactForm() {
       </label>
       <label className="flex flex-col gap-1.5 text-sm font-medium sm:col-span-2">
         About
-        <Select className={INPUT} value={form.topic} onChange={set("topic")}>
-          {TOPICS.map((t) => (
+        <Select className={INPUT} value={selectedTopic} onChange={set("topic")}>
+          {topics.map((t) => (
             <option key={t.id} value={t.id}>
               {t.label}
             </option>
@@ -125,7 +130,7 @@ export function ContactForm() {
         >
           <Send className="h-3.5 w-3.5" /> Send message
         </Button>
-        <span className="text-xs text-muted">We reply by email within 2 working days.</span>
+        <span className="text-xs text-muted">{responseTime}</span>
       </div>
     </form>
   );

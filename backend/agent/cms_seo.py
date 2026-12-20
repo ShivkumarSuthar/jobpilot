@@ -602,6 +602,7 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
 
 _CACHE_LOCK = threading.Lock()
 _BOOTSTRAP_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_MW_BOOTSTRAP_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _GLOBAL_SEO_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _CACHE_TTL = 300.0
 _GLOBAL_SEO_TTL = 30.0
@@ -622,6 +623,7 @@ def reset_cache() -> None:
     global _CACHE_VERSION
     with _CACHE_LOCK:
         _BOOTSTRAP_CACHE.clear()
+        _MW_BOOTSTRAP_CACHE.clear()
         _GLOBAL_SEO_CACHE.clear()
         _CACHE_VERSION += 1
 
@@ -2171,4 +2173,31 @@ def get_public_bootstrap(conn) -> dict[str, Any]:
     }
     with _CACHE_LOCK:
         _BOOTSTRAP_CACHE[scope] = (now_mono + _CACHE_TTL, payload)
+    return payload
+
+
+def get_middleware_bootstrap(conn) -> dict[str, Any]:
+    """Minimal payload for Next.js middleware (only active redirects and published public slugs)."""
+    scope = db.scope()
+    now_mono = time.monotonic()
+    with _CACHE_LOCK:
+        hit = _MW_BOOTSTRAP_CACHE.get(scope)
+        if hit and now_mono < hit[0]:
+            return hit[1]
+
+    ensure_seed(conn)
+    redirects = [
+        {"source_path": r["source_path"], "destination_url": r["destination_url"], "status_code": r["status_code"]}
+        for r in list_redirects(conn)
+        if r["enabled"]
+    ]
+    slugs = [
+        r["slug"]
+        for r in conn.execute(
+            "SELECT slug FROM cms_pages WHERE status = 'published' AND is_public = 1"
+        ).fetchall()
+    ]
+    payload = {"redirects": redirects, "slugs": slugs}
+    with _CACHE_LOCK:
+        _MW_BOOTSTRAP_CACHE[scope] = (now_mono + _CACHE_TTL, payload)
     return payload

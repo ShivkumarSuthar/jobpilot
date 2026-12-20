@@ -16,7 +16,9 @@ DEFAULT_TEST_DATABASE_URL = "postgresql://applyalter:applyalter@localhost:5433/a
 os.environ["DATABASE_URL"] = os.environ.get("APPLYALTER_TEST_DATABASE_URL") or DEFAULT_TEST_DATABASE_URL
 for _var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "APP_URL", "ADMIN_EMAIL", "RESEND_API_KEY",
              "RESEND_FROM_EMAIL", "RESEND_FROM_NAME", "BREVO_API_KEY", "BREVO_FROM_EMAIL", "BREVO_FROM_NAME",
-             "SUPPORT_REPLY_TO", "MSG91_AUTH_KEY", "MSG91_TEMPLATE_ID", "MSG91_FLOW_URL", "SMS_OTP_DEV"):
+             "SUPPORT_REPLY_TO", "MSG91_AUTH_KEY", "MSG91_TEMPLATE_ID", "MSG91_FLOW_URL", "SMS_OTP_DEV",
+             "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET",
+             "LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"):
     os.environ.pop(_var, None)
 # Nobody is admin automatically: tests name their owner/admin accounts here, like ADMIN_EMAILS on a server.
 os.environ["ADMIN_EMAILS"] = "boss@x.com,admin@x.com,a@x.com"
@@ -35,7 +37,8 @@ for _env_name in (".env", ".env.development", ".env.production"):
         with open(_env_file, encoding="utf-8") as _f:
             for _line in _f:
                 _name = _line.split("=", 1)[0].strip().removeprefix("export ").strip()
-                if _name.startswith(("PLATFORM_", "SMTP_", "RESEND_", "BREVO_", "MSG91_", "SMS_OTP_")) or _name in ("APP_URL", "SUPPORT_REPLY_TO"):
+                if _name.startswith(("PLATFORM_", "SMTP_", "RESEND_", "BREVO_", "MSG91_", "SMS_OTP_",
+                                      "GOOGLE_CLIENT_", "GITHUB_CLIENT_", "LINKEDIN_CLIENT_")) or _name in ("APP_URL", "SUPPORT_REPLY_TO"):
                     os.environ[_name] = ""
 
 

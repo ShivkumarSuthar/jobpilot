@@ -161,7 +161,7 @@ def test_tailor_resume_uses_confirmations_and_computes_coverage():
     assert len(calls) == 1
     assert "<confirmed_additions>" in calls[0]["user"]
     assert "Docker" in calls[0]["user"]
-    assert calls[0]["effort"] == "high"
+    assert calls[0]["effort"] == "none"
 
     cov = writer.compute_jd_coverage(master_text, tailored, ["React", "TypeScript", "Docker", "GraphQL"], row)
     assert cov["before_pct"] == 50

@@ -99,7 +99,7 @@ export default async function HowItWorksPage() {
   const faqs = [
     {
       q: "What is ApplyAlter?",
-      a: `${SITE.name} is a job search assistant for India. Every morning it finds fresh jobs that fit your resume, scores each one against your skills, tailors your resume using only what is true, fills application forms through a Chrome extension and reminds you to follow up. You submit every application yourself.`,
+      a: `${SITE.name} is an AI-powered job assistant for India. Every morning it finds fresh jobs that fit your resume, scores each one against your skills, tailors your resume using only what is true, fills application forms through a Chrome extension and reminds you to follow up. You submit every application yourself.`,
     },
     {
       q: "Is ApplyAlter free?",

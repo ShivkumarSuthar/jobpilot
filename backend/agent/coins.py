@@ -80,6 +80,8 @@ LABELS: dict[str, str] = {
     "reward": "Thanks for reporting a problem",
     "daily": "Daily sparks",
     "daily_bonus": "Streak bonus",
+    "owed": "Owed: AI cost more than your sparks",
+    "owed_repaid": "Paid back from daily sparks",
 }
 
 REPORT_REWARD = 10       # bonus coins for reporting a problem the server really had (see api.report_problem)
@@ -338,6 +340,18 @@ def lots(conn, uid: int, now: datetime | None = None) -> list[dict]:
     return rows
 
 
+def owed(conn, uid: int) -> int:
+    """Sparks this user still owes (see settle_extra / claim_daily)."""
+    row = conn.execute("SELECT owed FROM spark_debts WHERE user_id = ?", (uid,)).fetchone()
+    return int(row["owed"]) if row else 0
+
+
+def _set_owed(conn, uid: int, n: int, now: datetime) -> None:
+    conn.execute("INSERT INTO spark_debts (user_id, owed, updated_at) VALUES (?,?,?) "
+                 "ON CONFLICT(user_id) DO UPDATE SET owed = excluded.owed, updated_at = excluded.updated_at",
+                 (uid, max(0, n), _iso(now)))
+
+
 def has_purchased(conn, uid: int) -> bool:
     return conn.execute("SELECT 1 FROM coin_lots WHERE user_id = ? AND source = 'purchase' LIMIT 1",
                         (uid,)).fetchone() is not None
@@ -364,6 +378,7 @@ def summary(conn, uid: int, is_admin: bool = False, now: datetime | None = None,
         "rates": cfg["rates"],
         "labels": {k: LABELS[k] for k in DEFAULT_RATES},
         "daily": None if is_admin or not daily else daily_status(conn, uid, cfg=cfg),
+        "owed": 0 if is_admin else owed(conn, uid),
     }
 
 
@@ -453,12 +468,40 @@ def claim_daily(conn, uid: int, today: date | None = None, now: datetime | None 
         bonus = cfg["streak_bonus"] if cfg["streak_bonus"] and streak % cfg["streak_days"] == 0 else 0
         conn.execute("INSERT INTO daily_claims (user_id, day, streak, coins, bonus, created_at) VALUES (?,?,?,?,?,?)",
                      (uid, today.isoformat(), streak, cfg["daily_coins"], bonus, _iso(now)))
-        grant(conn, uid, cfg["daily_coins"], "daily", days=cfg["daily_days"], note=LABELS["daily"], now=now)
+        lot_ids = [grant(conn, uid, cfg["daily_coins"], "daily", days=cfg["daily_days"], note=LABELS["daily"], now=now)]
         if bonus:
-            grant(conn, uid, bonus, "daily_bonus", days=cfg["daily_days"],
-                  note=f"{cfg['streak_days']}-day streak bonus", now=now)
+            lot_ids.append(grant(conn, uid, bonus, "daily_bonus", days=cfg["daily_days"],
+                                 note=f"{cfg['streak_days']}-day streak bonus", now=now))
+        repaid, left = _repay_from_daily(conn, uid, lot_ids, cfg["daily_coins"] + bonus, now)
     return {"coins": cfg["daily_coins"], "bonus": bonus, "streak": streak, "balance": balance(conn, uid, now),
-            "daily": daily_status(conn, uid, today, cfg)}
+            "daily": daily_status(conn, uid, today, cfg), "repaid": repaid, "owed": left}
+
+
+def _repay_from_daily(conn, uid: int, lot_ids: list[int], given: int, now: datetime) -> tuple[int, int]:
+    """What the user owes comes out of the daily sparks just given (never out of bought ones: buying must not
+    look like it gave less). Returns (paid back now, still owed). Runs inside claim_daily's lock."""
+    debt = owed(conn, uid)
+    if debt <= 0 or given <= 0:
+        return 0, debt
+    pay = min(debt, given)
+    rows = conn.execute(f"SELECT id, remaining FROM coin_lots WHERE id IN ({','.join('?' * len(lot_ids))}) "
+                        "ORDER BY id", lot_ids).fetchall()
+    taken = _drain_lots(conn, rows, pay)
+    pay = sum(n for _, n in taken)
+    left = debt - pay
+    _set_owed(conn, uid, left, now)
+    note = (f"{pay} of today's daily sparks paid back what you owed" + (f"; {left} still owed" if left else "; all paid back"))
+    conn.execute("INSERT INTO coin_ledger (user_id, delta, kind, lots, note, created_at) VALUES (?,?,?,?,?,?)",
+                 (uid, -pay, "owed_repaid", json.dumps(taken), note[:200], _iso(now)))
+    conn.commit()
+    from . import notify
+    if left:
+        notify.push(conn, uid, "sparks_owed", "sparks_owed", f"You still owe {unit(left)}",
+                    f"{unit(pay)} of today's daily sparks paid back part of it. The rest comes out of your next daily "
+                    "sparks.", "/account#coins")
+    else:
+        notify.resolve(conn, uid, "sparks_owed")
+    return pay, left
 
 
 # ------------------------------------------------------------------ adding coins
@@ -480,25 +523,52 @@ def grant(conn, uid: int, coins: int, source: str, *, days: int = 0, order_id: s
     return lot_id
 
 
+# 1 Spark covers up to 10 paise (Rs 0.10) of raw AI cost (~2x margin on the Rs 0.20 Popular pack).
+PAISE_PER_SPARK = 10
+
+
+def sparks_for_cost(usd: float, paise_per_spark: int = PAISE_PER_SPARK) -> int:
+    """Whole sparks required for `usd` of raw AI token cost (0 when usd <= 0)."""
+    if usd <= 0 or paise_per_spark <= 0:
+        return 0
+    from .llm import USD_TO_INR
+    return max(1, math.ceil((usd * USD_TO_INR * 100.0) / paise_per_spark))
+
+
+def _active_lots(conn, uid: int, now: datetime):
+    return conn.execute(
+        "SELECT id, remaining FROM coin_lots WHERE user_id = ? AND remaining > 0 "
+        "AND expires_at > ? ORDER BY expires_at, id",
+        (uid, _iso(now)),
+    ).fetchall()
+
+
+def _drain_lots(conn, rows, amount: int) -> list[list[int]]:
+    """Deduct `amount` across `rows` (soonest-expiring first) and return [[lot_id, n], ...]."""
+    taken, left = [], amount
+    for r in rows:
+        n = min(left, r["remaining"])
+        if n <= 0:
+            continue
+        conn.execute("UPDATE coin_lots SET remaining = remaining - ? WHERE id = ?", (n, r["id"]))
+        taken.append([r["id"], n])
+        left -= n
+        if not left:
+            break
+    return taken
+
+
 def deduct(conn, uid: int, coins: int, *, note: str = "", now: datetime | None = None) -> int:
     """Remove `coins` from the user's active lots (soonest-expiring first). Returns coins removed."""
     if coins <= 0:
         raise CoinError("Sparks must be more than 0.")
     now = _now(now)
     with _lock(uid):
-        rows = conn.execute("SELECT id, remaining FROM coin_lots WHERE user_id = ? AND remaining > 0 "
-                            "AND expires_at > ? ORDER BY expires_at, id", (uid, _iso(now))).fetchall()
+        rows = _active_lots(conn, uid, now)
         have = sum(r["remaining"] for r in rows)
         if have < coins:
             raise CoinError(f"User only has {have} active {UNIT_ONE if have == 1 else UNIT}.")
-        taken, left = [], coins
-        for r in rows:
-            n = min(left, r["remaining"])
-            conn.execute("UPDATE coin_lots SET remaining = remaining - ? WHERE id = ?", (n, r["id"]))
-            taken.append([r["id"], n])
-            left -= n
-            if not left:
-                break
+        taken = _drain_lots(conn, rows, coins)
         conn.execute(
             "INSERT INTO coin_ledger (user_id, delta, kind, note, lots, created_at) VALUES (?,?,?,?,?,?)",
             (uid, -coins, "admin_deduct", note[:200] or None, json.dumps(taken), _iso(now)),
@@ -540,19 +610,11 @@ def spend(conn, uid: int, kind: str, *, job_id: int | None = None, is_admin: boo
         return None
     now = _now(now)
     with _lock(uid):
-        rows = conn.execute("SELECT id, remaining FROM coin_lots WHERE user_id = ? AND remaining > 0 "
-                            "AND expires_at > ? ORDER BY expires_at, id", (uid, _iso(now))).fetchall()
+        rows = _active_lots(conn, uid, now)
         have = sum(r["remaining"] for r in rows)
         if have < need:
             raise NotEnoughCoins(kind, need, have, units)
-        taken, left = [], need
-        for r in rows:
-            n = min(left, r["remaining"])
-            conn.execute("UPDATE coin_lots SET remaining = remaining - ? WHERE id = ?", (n, r["id"]))
-            taken.append([r["id"], n])
-            left -= n
-            if not left:
-                break
+        taken = _drain_lots(conn, rows, need)
         cur = conn.execute("INSERT INTO coin_ledger (user_id, delta, kind, job_id, lots, created_at) "
                            "VALUES (?,?,?,?,?,?)", (uid, -need, kind, job_id, json.dumps(taken), _iso(now)))
         conn.commit()
@@ -561,6 +623,65 @@ def spend(conn, uid: int, kind: str, *, job_id: int | None = None, is_admin: boo
         notify.push(conn, uid, "sparks_low", "low_sparks", f"Only {unit(have - need)} left",
                     "Add more before your next AI action so it doesn't stop halfway.", "/account?buy=1", once=True)
     return cur.lastrowid
+
+
+def settle_extra(conn, uid: int, kind: str, *, usd: float, ledger_id: int | None = None,
+                 already_taken: int | None = None, job_id: int | None = None,
+                 is_admin: bool = False, now: datetime | None = None) -> dict:
+    """After a successful AI action, settle any extra sparks required by actual token cost (`usd`) beyond the
+    minimum upfront `already_taken`. Deducts at most the user's remaining balance so balance never goes negative;
+    the rest (`absorbed`) is written down as owed and comes out of their next daily sparks (claim_daily), and the
+    user is told what happened and why (a ledger line + a notice)."""
+    if already_taken is None:
+        if ledger_id:
+            row = conn.execute("SELECT delta FROM coin_ledger WHERE id = ?", (ledger_id,)).fetchone()
+            already_taken = max(0, -int(row["delta"])) if row else 0
+        else:
+            already_taken = 0
+    if is_admin or usd <= 0:
+        return {"charged": already_taken, "extra": 0, "needed": already_taken, "absorbed": 0}
+    needed = max(already_taken, sparks_for_cost(usd))
+    extra_need = max(0, needed - already_taken)
+    if extra_need == 0:
+        return {"charged": already_taken, "extra": 0, "needed": needed, "absorbed": 0}
+    now = _now(now)
+    with _lock(uid):
+        rows = _active_lots(conn, uid, now)
+        have = sum(r["remaining"] for r in rows)
+        take = min(extra_need, have)
+        absorbed = extra_need - take
+        if take > 0:
+            taken = _drain_lots(conn, rows, take)
+            note = (
+                f"Token usage ({needed} sparks total)"
+                if absorbed == 0
+                else f"Token usage ({already_taken + take} of {needed} sparks; {absorbed} covered)"
+            )
+            conn.execute(
+                "INSERT INTO coin_ledger (user_id, delta, kind, job_id, lots, note, created_at) VALUES (?,?,?,?,?,?,?)",
+                (uid, -take, kind, job_id, json.dumps(taken), note[:200], _iso(now)),
+            )
+            conn.commit()
+        total_owed = owed(conn, uid)
+        if absorbed > 0:
+            total_owed += absorbed
+            _set_owed(conn, uid, total_owed, now)
+            label = LABELS.get(kind, "AI action")
+            conn.execute(
+                "INSERT INTO coin_ledger (user_id, delta, kind, job_id, note, created_at) VALUES (?,?,?,?,?,?)",
+                (uid, 0, "owed", job_id,
+                 f"{label} cost {unit(needed)}; you had {unit(already_taken + take)}. {unit(absorbed)} owed, "
+                 "taken from your next daily sparks"[:200], _iso(now)),
+            )
+            conn.commit()
+    if absorbed > 0:
+        from . import notify
+        notify.push(conn, uid, "sparks_owed", "sparks_owed", f"You owe {unit(total_owed)}",
+                    f"Your {LABELS.get(kind, 'AI action').lower()} needed {unit(needed)}, more than you had left. We "
+                    f"finished it anyway. The {unit(total_owed)} will come out of your next daily sparks, or add "
+                    "sparks to keep going now.", "/account#coins")
+    return {"charged": already_taken + take, "extra": take, "needed": needed, "absorbed": absorbed,
+            "owed": total_owed if absorbed > 0 else None}
 
 
 def refund(conn, ledger_id: int | None, now: datetime | None = None) -> None:

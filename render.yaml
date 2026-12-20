@@ -27,3 +27,7 @@ services:
         value: "2"
       - key: APPLYALTER_DATA_DIR
         value: /tmp/applyalter
+      - key: GEOIP_AUTO_DOWNLOAD
+        value: "off"
+      - key: DB_POOL_MAX
+        value: "10"

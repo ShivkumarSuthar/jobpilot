@@ -10,6 +10,10 @@ doesn't flood the inbox. Emails go out in the background: the user's request nev
 Each API request sets REQUEST (api.py middleware), so an error recorded anywhere while serving it, even deep in
 the AI or search code, carries who and where.
 
+Every error is also appended to a plain log file, <data dir>/logs/errors.log (rotated: 5 files of 5 MB), with
+the full detail, so it can be read with `tail -f` on the server even when the database is the thing that broke.
+Users never see any of this: they get a calm "busy" message (api.py); the admin gets the whole story.
+
 Never raises: recording an error must not cause another one.
 """
 from __future__ import annotations
@@ -23,9 +27,49 @@ import traceback
 from contextvars import ContextVar
 from datetime import datetime, timedelta
 
+from logging.handlers import RotatingFileHandler
+
 from . import db, mailer
+from .paths import DATA_DIR
 
 log = logging.getLogger(__name__)
+
+# The error log file (see the module docstring). Opened on first use; a server that can't write it just skips it.
+_file_log: logging.Logger | None = None
+_file_lock = threading.Lock()
+
+
+def _error_file() -> logging.Logger | None:
+    global _file_log
+    if _file_log is not None:
+        return _file_log
+    with _file_lock:
+        if _file_log is None:
+            try:
+                folder = DATA_DIR / "logs"
+                folder.mkdir(parents=True, exist_ok=True)
+                handler = RotatingFileHandler(folder / "errors.log", maxBytes=5_000_000, backupCount=5, encoding="utf-8")
+                handler.setFormatter(logging.Formatter("%(message)s"))
+                lg = logging.getLogger("applyalter.errorfile")
+                lg.setLevel(logging.INFO)
+                lg.propagate = False  # only this file, not the console again
+                lg.addHandler(handler)
+                _file_log = lg
+            except Exception:  # noqa: BLE001 - read-only disk and the like: the database copy is enough
+                log.warning("Error log file not writable; errors go to the database only")
+                _file_log = logging.getLogger("applyalter.errorfile.off")
+                _file_log.disabled = True
+    return _file_log
+
+
+def _to_file(source: str, place: str, kind: str, message: str, detail: str, fp: str) -> None:
+    try:
+        lg = _error_file()
+        if lg and not lg.disabled:
+            stamp = datetime.now().isoformat(timespec="seconds")
+            lg.info("=" * 100 + f"\n{stamp}  [{source}] {place}  {kind}: {message}\nfingerprint {fp}\n{detail}\n")
+    except Exception:  # noqa: BLE001
+        pass
 
 MAX_DETAIL = 6000
 MAX_EMAILS_PER_DAY = 20
@@ -70,6 +114,7 @@ def record(source: str, place: str, exc: BaseException | None = None, *, kind: s
         detail = _scrub(detail)
         place = re.sub(r"/\d+", "/{id}", place)[:200]
         fp = _fingerprint(source, place, kind, detail)
+        _to_file(source, place, kind, message, detail, fp)  # first, so it's kept even if the database is down
         now = datetime.now().isoformat(timespec="seconds")
         conn = db.connect()
         try:

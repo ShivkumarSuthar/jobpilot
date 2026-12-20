@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from datetime import datetime, timedelta
 
 from .sources import Job
@@ -106,6 +107,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     UNIQUE (user_id, job_key)
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_user_status ON jobs(user_id, status);
+CREATE INDEX IF NOT EXISTS idx_jobs_user_url ON jobs(user_id, url);
 
 -- Resume market score history (agent/market.py): one row per new score.
 CREATE TABLE IF NOT EXISTS resume_scores (
@@ -220,6 +222,13 @@ CREATE TABLE IF NOT EXISTS daily_claims (
     bonus      INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, day)
+);
+-- Sparks a user owes (coins.settle_extra): an AI action whose real cost was more than their whole balance. It was
+-- finished anyway; the rest comes out of their next daily sparks (coins.claim_daily) until owed is 0.
+CREATE TABLE IF NOT EXISTS spark_debts (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    owed       INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
 );
 
 -- Daily job search (scheduler.py): one row per user, rewritten each India day. Claiming a user for today is an
@@ -542,6 +551,7 @@ CREATE TABLE IF NOT EXISTS usage (
     job_id        INTEGER               -- the job an AI document / score was for (plan counting)
 );
 CREATE INDEX IF NOT EXISTS idx_usage_user_time ON usage(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_usage_billing_time ON usage(billing, created_at);
 
 -- Shared job pool: each source query is fetched once and reused by every user.
 CREATE TABLE IF NOT EXISTS job_pool (
@@ -624,6 +634,7 @@ CREATE TABLE IF NOT EXISTS job_reports (
     created_at TEXT NOT NULL,
     PRIMARY KEY (job_key, user_id)
 );
+CREATE INDEX IF NOT EXISTS idx_job_reports_user_key ON job_reports(user_id, job_key);
 -- SMS codes that prove a mobile number (agent/sms_otp.py). Only an HMAC of the code is stored.
 CREATE TABLE IF NOT EXISTS phone_otps (
     id         SERIAL PRIMARY KEY,
@@ -761,6 +772,21 @@ CREATE TABLE IF NOT EXISTS cms_media (
     data        BYTEA NOT NULL,
     created_at  TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS contact_messages (
+    id          SERIAL PRIMARY KEY,
+    name        TEXT NOT NULL,
+    email       TEXT NOT NULL,
+    topic_id    TEXT NOT NULL DEFAULT 'other',
+    topic_label TEXT NOT NULL DEFAULT '',
+    message     TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'new', -- 'new' | 'replied' | 'archived'
+    admin_note  TEXT NOT NULL DEFAULT '',
+    emailed     INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_contact_messages_status_time ON contact_messages(status, created_at);
 """
 
 
@@ -771,6 +797,15 @@ def _now() -> str:
 _READY: set[str] = set()      # databases whose schema/migrations already ran in this process
 _RESET: set[str] = set()      # tests: databases already emptied (an "old database" test builds its tables first)
 _READY_LOCK = threading.Lock()
+_REVOKED_LOCK = threading.Lock()
+_REVOKED_CACHE: dict[str, tuple[float, set[str]]] = {}
+_REVOKED_TTL = 30.0
+_APP_SETTINGS_LOCK = threading.Lock()
+_APP_SETTINGS_CACHE: dict[str, tuple[float, dict]] = {}
+_APP_SETTINGS_TTL = 30.0
+_COST_LOCK = threading.Lock()
+_COST_CACHE: dict[tuple[str, str], tuple[float, float]] = {}
+_COST_TTL = 10.0
 
 
 def scope() -> str:
@@ -798,6 +833,13 @@ def connect():
                 if TEST_SCOPE and key not in _RESET:  # tests: empty first (it ends every other session)
                     pg.reset_schema(DATABASE_URL)
                     _RESET.add(key)
+                    with _REVOKED_LOCK:
+                        _REVOKED_CACHE.pop(key, None)
+                    with _APP_SETTINGS_LOCK:
+                        _APP_SETTINGS_CACHE.pop(key, None)
+                    with _COST_LOCK:
+                        for ck in [k for k in _COST_CACHE if k[0] == key]:
+                            _COST_CACHE.pop(ck, None)
                 conn = pg.connect(DATABASE_URL)
                 conn.executescript(pg.schema_sql(SCHEMA))
                 _migrate(conn)
@@ -816,12 +858,25 @@ def start_empty() -> None:
         pg.reset_schema(DATABASE_URL)
         _RESET.add(key)
         _READY.discard(key)
+    with _REVOKED_LOCK:
+        _REVOKED_CACHE.pop(key, None)
+    with _APP_SETTINGS_LOCK:
+        _APP_SETTINGS_CACHE.pop(key, None)
+    with _COST_LOCK:
+        for ck in [k for k in _COST_CACHE if k[0] == key]:
+            _COST_CACHE.pop(ck, None)
 
 
 def reset_ready() -> None:
     """Run schema setup again on the next connect (after a restore, or in tests)."""
     with _READY_LOCK:
         _READY.clear()
+    with _REVOKED_LOCK:
+        _REVOKED_CACHE.clear()
+    with _APP_SETTINGS_LOCK:
+        _APP_SETTINGS_CACHE.clear()
+    with _COST_LOCK:
+        _COST_CACHE.clear()
 
 
 def _migrate(conn) -> None:
@@ -885,6 +940,10 @@ def _migrate(conn) -> None:
         conn.execute("ALTER TABLE job_pool ADD COLUMN first_seen TEXT")
         conn.execute("UPDATE job_pool SET first_seen = fetched_at")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_company ON job_pool(company)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_company_title ON job_pool(company, title)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_user_url ON jobs(user_id, url)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_billing_time ON usage(billing, created_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_job_reports_user_key ON job_reports(user_id, job_key)")
     ucols = columns(conn, "users")
     for col, ddl in (("role", "TEXT NOT NULL DEFAULT 'user'"), ("disabled", "INTEGER NOT NULL DEFAULT 0"),
                      ("run_limit", "INTEGER"), ("kit_limit", "INTEGER"),
@@ -1018,8 +1077,9 @@ def count_users(conn) -> int:
     return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
 
 
-def settings(conn, user_id: int):
-    return conn.execute("SELECT * FROM user_settings WHERE user_id = ?", (user_id,)).fetchone()
+def settings(conn, user_id: int, *, include_file: bool = False):
+    cols = "*" if include_file else "user_id, config_json, resume_text, resume_name, resume_json, resume_template, updated_at"
+    return conn.execute(f"SELECT {cols} FROM user_settings WHERE user_id = ?", (user_id,)).fetchone()
 
 
 def update_settings(conn, user_id: int, **fields) -> None:
@@ -1039,10 +1099,21 @@ def update_settings(conn, user_id: int, **fields) -> None:
 # ================================================================== jobs (always scoped by user_id)
 def platform_cost_since(conn, since: str) -> float:
     """AI cost paid with the platform's key since a date, all users together."""
+    sc = scope()
+    if not TEST_SCOPE:
+        now_m = time.monotonic()
+        with _COST_LOCK:
+            hit = _COST_CACHE.get((sc, since))
+            if hit and now_m < hit[0]:
+                return hit[1]
     row = conn.execute(
         "SELECT COALESCE(SUM(cost_usd), 0) FROM usage WHERE billing = 'platform' AND created_at >= ?", (since,)
     ).fetchone()
-    return float(row[0] or 0)
+    val = float(row[0] or 0)
+    if not TEST_SCOPE:
+        with _COST_LOCK:
+            _COST_CACHE[(sc, since)] = (time.monotonic() + _COST_TTL, val)
+    return val
 
 
 def known_keys(conn, user_id: int) -> set[str]:
@@ -1273,12 +1344,29 @@ def delete_user(conn, user_id: int) -> None:
 
 
 def get_setting(conn, key: str):
-    row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
-    return json.loads(row[0]) if row and row[0] is not None else None
+    return all_settings(conn).get(key)
 
 
 def all_settings(conn) -> dict:
-    return {k: json.loads(v) for k, v in conn.execute("SELECT key, value FROM app_settings") if v is not None}
+    cache = None if TEST_SCOPE else getattr(conn, "_req_cache", None)
+    if cache is not None and "all_settings" in cache:
+        return dict(cache["all_settings"])
+    sc = scope()
+    if not TEST_SCOPE:
+        now_m = time.monotonic()
+        with _APP_SETTINGS_LOCK:
+            hit = _APP_SETTINGS_CACHE.get(sc)
+            if hit and now_m < hit[0]:
+                if cache is not None:
+                    cache["all_settings"] = dict(hit[1])
+                return dict(hit[1])
+    out = {k: json.loads(v) for k, v in conn.execute("SELECT key, value FROM app_settings") if v is not None}
+    if not TEST_SCOPE:
+        with _APP_SETTINGS_LOCK:
+            _APP_SETTINGS_CACHE[sc] = (time.monotonic() + _APP_SETTINGS_TTL, dict(out))
+    if cache is not None:
+        cache["all_settings"] = dict(out)
+    return out
 
 
 def set_setting(conn, key: str, value) -> None:
@@ -1287,6 +1375,8 @@ def set_setting(conn, key: str, value) -> None:
         (key, json.dumps(value)),
     )
     conn.commit()
+    with _APP_SETTINGS_LOCK:
+        _APP_SETTINGS_CACHE.pop(scope(), None)
 
 
 # ================================================================== usage
@@ -1309,6 +1399,11 @@ def record_usage(conn, user_id: int, kind: str, billing: str, provider: str | No
          round(getattr(cost, "usd", 0.0), 6), _now(), job_id),
     )
     conn.commit()
+    if billing == "platform":
+        sc = scope()
+        with _COST_LOCK:
+            for ck in [k for k in _COST_CACHE if k[0] == sc]:
+                _COST_CACHE.pop(ck, None)
 
 
 def usage_count(conn, user_id: int, kind: str | tuple, since: str, billing: str = "platform") -> int:
@@ -1381,6 +1476,8 @@ def claim_daily(conn, key: str, day: str) -> bool:
     cur = conn.execute("UPDATE app_settings SET value = ? WHERE key = ? AND value != ?",
                        (json.dumps(day), key, json.dumps(day)))
     conn.commit()
+    with _APP_SETTINGS_LOCK:
+        _APP_SETTINGS_CACHE.pop(scope(), None)
     return cur.rowcount == 1
 
 
@@ -1456,8 +1553,116 @@ def revoke_session(conn, token: str, days: int) -> None:
     conn.execute("INSERT INTO revoked_sessions (token_hash, expires_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
                  (_token_hash(token), (now + timedelta(days=days)).isoformat(timespec="seconds")))
     conn.commit()
+    with _REVOKED_LOCK:
+        _REVOKED_CACHE.pop(scope(), None)
 
 
 def session_revoked(conn, token: str) -> bool:
-    return conn.execute("SELECT 1 FROM revoked_sessions WHERE token_hash = ?", (_token_hash(token),)).fetchone() \
-        is not None
+    h = _token_hash(token)
+    sc = scope()
+    now_m = time.monotonic()
+    with _REVOKED_LOCK:
+        hit = _REVOKED_CACHE.get(sc)
+        if hit and now_m < hit[0]:
+            return h in hit[1]
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    hashes = {r[0] for r in conn.execute("SELECT token_hash FROM revoked_sessions WHERE expires_at >= ?", (now_iso,))}
+    with _REVOKED_LOCK:
+        _REVOKED_CACHE[sc] = (now_m + _REVOKED_TTL, hashes)
+    return h in hashes
+
+
+# ------------------------------------------------------------------ contact messages (public /contact -> admin inbox)
+def insert_contact_message(
+    conn,
+    name: str,
+    email: str,
+    topic_id: str,
+    topic_label: str,
+    message: str,
+    emailed: bool = True,
+) -> int:
+    """Persist an incoming public /contact submission so admins can triage and track it."""
+    now = _now()
+    row = conn.execute(
+        "INSERT INTO contact_messages (name, email, topic_id, topic_label, message, status, admin_note, emailed, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, 'new', '', ?, ?, ?) RETURNING id",
+        (name[:120], email[:200], topic_id[:40], topic_label[:120], message[:4000], 1 if emailed else 0, now, now),
+    ).fetchone()
+    conn.commit()
+    return int(row[0])
+
+
+def list_contact_messages(conn, status: str = "", limit: int = 100) -> tuple[list[dict], dict[str, int]]:
+    """Return contact messages (newest first) plus status counts for the Admin Contact tab."""
+    where = "WHERE status = ?" if status in ("new", "replied", "archived") else ""
+    params: list = [status] if where else []
+    rows = conn.execute(
+        f"SELECT id, name, email, topic_id, topic_label, message, status, admin_note, emailed, created_at, updated_at "
+        f"FROM contact_messages {where} ORDER BY id DESC LIMIT ?",
+        (*params, max(1, min(int(limit), 500))),
+    ).fetchall()
+    counts = {"new": 0, "replied": 0, "archived": 0, "all": 0}
+    for r in conn.execute("SELECT status, COUNT(*) AS n FROM contact_messages GROUP BY status").fetchall():
+        st_key = str(r["status"])
+        n = int(r["n"])
+        if st_key in counts:
+            counts[st_key] = n
+        counts["all"] += n
+    items = [
+        {
+            "id": r["id"],
+            "name": r["name"],
+            "email": r["email"],
+            "topic_id": r["topic_id"],
+            "topic_label": r["topic_label"],
+            "message": r["message"],
+            "status": r["status"],
+            "admin_note": r["admin_note"],
+            "emailed": bool(r["emailed"]),
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        }
+        for r in rows
+    ]
+    return items, counts
+
+
+def update_contact_message(conn, msg_id: int, status: str | None = None, admin_note: str | None = None) -> dict | None:
+    """Update status and/or internal admin note on a contact message."""
+    sets: list[str] = ["updated_at = ?"]
+    vals: list = [_now()]
+    if status is not None:
+        sets.append("status = ?")
+        vals.append(status)
+    if admin_note is not None:
+        sets.append("admin_note = ?")
+        vals.append(admin_note[:1000])
+    vals.append(msg_id)
+    row = conn.execute(
+        f"UPDATE contact_messages SET {', '.join(sets)} WHERE id = ? "
+        "RETURNING id, name, email, topic_id, topic_label, message, status, admin_note, emailed, created_at, updated_at",
+        tuple(vals),
+    ).fetchone()
+    conn.commit()
+    if not row:
+        return None
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "email": row["email"],
+        "topic_id": row["topic_id"],
+        "topic_label": row["topic_label"],
+        "message": row["message"],
+        "status": row["status"],
+        "admin_note": row["admin_note"],
+        "emailed": bool(row["emailed"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def delete_contact_message(conn, msg_id: int) -> bool:
+    cur = conn.execute("DELETE FROM contact_messages WHERE id = ?", (msg_id,))
+    conn.commit()
+    return bool(cur.rowcount)

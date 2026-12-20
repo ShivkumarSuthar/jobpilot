@@ -150,6 +150,7 @@ class Connection:
         self._conn = pool.getconn()
         self._dirty = False  # a write since the last commit / rollback
         self._parked = False  # handed back by park(): the next use takes a connection again
+        self._req_cache: dict = {}  # per-checkout read cache, cleared on writes/commit/rollback/close
 
     def _c(self):
         if self._conn is None and self._parked:
@@ -173,6 +174,7 @@ class Connection:
     def execute(self, sql: str, params=None):
         if not _READ_ONLY.match(sql) or _HOLDS.search(sql):
             self._dirty = True
+            self._req_cache.clear()
         sql, params, returns_id = translate(sql, params)
         cur = self._c().cursor()
         cur.execute(sql, params)
@@ -192,27 +194,32 @@ class Connection:
         if returns_id:  # the ids of a batch aren't asked for
             pg_sql = re.sub(r"\s+RETURNING id$", "", pg_sql)
         self._dirty = True
+        self._req_cache.clear()
         cur = self._c().cursor()
         cur.executemany(pg_sql, [translate(sql, p)[1] for p in rows])
         return Cursor(_NoRows(cur), None)
 
     def executescript(self, script: str) -> None:
         self._dirty = True
+        self._req_cache.clear()
         self._c().execute(script)
 
     def commit(self) -> None:
         if self._conn is not None:
             self._conn.commit()
         self._dirty = False
+        self._req_cache.clear()
 
     def rollback(self) -> None:
         if self._conn is not None:
             self._conn.rollback()
         self._dirty = False
+        self._req_cache.clear()
 
     def close(self) -> None:
         self._parked = False
         self._dirty = False
+        self._req_cache.clear()
         if self._conn is None:
             return
         try:

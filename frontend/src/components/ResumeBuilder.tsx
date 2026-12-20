@@ -12,6 +12,7 @@ import {
   Download,
   Eraser,
   ExternalLink,
+  FileText,
   Eye,
   FolderGit2,
   Gauge,
@@ -35,6 +36,7 @@ import { LiveProgress } from "@/components/LiveProgress";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, buttonClass, Card, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
+import { MY_DESIGN, myDesignDesc, useResumeFileKind } from "@/lib/myDesign";
 import { confirmCoinAction } from "@/lib/coinConfirm";
 import { saveResumePreview } from "@/lib/resumePreview";
 import type { ResumeTemplateId, TailoredResume } from "@/lib/types";
@@ -296,6 +298,26 @@ export function ResumeBuilder({
   const isPublic = mode === "public";
   const [resume, setResume] = useState<TailoredResume | null>(null);
   const [template, setTemplate] = useState<ResumeTemplateId>("classic");
+  // My design: the PDF download uses the look of the user's uploaded Word / PDF file. The builder's own template
+  // (above) still draws the preview and is what gets saved; this only changes the download.
+  const fileKind = useResumeFileKind(!isPublic);
+  const [ownDesignPicked, setOwnDesign] = useState(() => {
+    try {
+      return localStorage.getItem("applyalter:pdf-template") === MY_DESIGN.id;
+    } catch {
+      return false;
+    }
+  });
+  const ownDesign = ownDesignPicked && !!fileKind;
+  function pickOwnDesign(on: boolean) {
+    setOwnDesign(on);
+    try {
+      if (on) localStorage.setItem("applyalter:pdf-template", MY_DESIGN.id);
+      else if (localStorage.getItem("applyalter:pdf-template") === MY_DESIGN.id) localStorage.removeItem("applyalter:pdf-template");
+    } catch {
+      /* ignore */
+    }
+  }
   const [savedSnapshot, setSavedSnapshot] = useState<{ resume: TailoredResume; template: ResumeTemplateId } | null>(null);
   const [hasUploaded, setHasUploaded] = useState(false);
   const [fromImport, setFromImport] = useState(false);
@@ -402,6 +424,7 @@ export function ResumeBuilder({
 
   function selectTemplate(nextTpl: ResumeTemplateId) {
     setTemplate(nextTpl);
+    pickOwnDesign(false);
     setDirty(true);
     if (isPublic && resume) writePublicDraft(resume, nextTpl, true);
   }
@@ -478,7 +501,7 @@ export function ResumeBuilder({
     setDownloading(true);
     setError(null);
     try {
-      const { blob, filename } = await api.downloadResumePdf(resume, template);
+      const { blob, filename } = await api.downloadResumePdf(resume, ownDesign ? MY_DESIGN.id : template);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -810,7 +833,7 @@ export function ResumeBuilder({
                                   }}
                                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-2 disabled:opacity-50"
                                 >
-                                  <Sparkles className="h-3.5 w-3.5 text-muted" /> AI Import (1 spark)
+                                  <Sparkles className="h-3.5 w-3.5 text-muted" /> AI Import
                                 </button>
                               </>
                             )}
@@ -1472,8 +1495,41 @@ export function ResumeBuilder({
                       <div>
                         <p className="mb-2.5 text-xs font-semibold tracking-wide text-muted uppercase">Template style</p>
                         <div className="grid gap-2.5">
+                          {fileKind && (
+                            <button
+                              type="button"
+                              onClick={() => pickOwnDesign(true)}
+                              className={`focus-ring flex w-full cursor-pointer items-center gap-3.5 rounded-xl border px-3.5 py-3 text-left transition ${ownDesign
+                                ? "border-accent bg-accent-soft/40 ring-1 ring-accent"
+                                : "border-border bg-surface hover:border-foreground/40"
+                                }`}
+                            >
+                              <span className="grid h-12 w-10 shrink-0 place-items-center rounded border border-neutral-300 bg-white text-neutral-500">
+                                <FileText className="h-5 w-5" />
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-semibold text-foreground">{MY_DESIGN.name}</span>
+                                  <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10.5px] font-medium text-muted">
+                                    {MY_DESIGN.tag}
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-xs leading-snug text-muted">
+                                  {myDesignDesc(fileKind)} The preview here shows the words; the PDF has your design.
+                                </p>
+                              </div>
+                              <span
+                                className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border transition ${ownDesign
+                                  ? "border-accent bg-accent text-[var(--accent-fg)]"
+                                  : "border-border bg-surface text-transparent"
+                                  }`}
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                              </span>
+                            </button>
+                          )}
                           {RESUME_TEMPLATES.map((t) => {
-                            const active = template === t.id;
+                            const active = template === t.id && !ownDesign;
                             return (
                               <button
                                 key={t.id}

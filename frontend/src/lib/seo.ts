@@ -12,7 +12,7 @@ import type {
   Testimonial,
 } from "@/lib/types";
 
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
+const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 
 export interface PublicBootstrap {
   global: {
@@ -333,6 +333,7 @@ export function aboutForLlms(boot: PublicBootstrap | null, baseUrl: string): str
   const rawLinks = (org?.sameAs ?? []).filter((u) => /^https?:\/\//i.test(u));
   const links = rawLinks.length > 0 ? rawLinks : SOCIAL_LINKS.map((s) => s.href);
   return `## About
+- ApplyAlter is an AI-powered job assistant for job seekers in India: match scoring, honest resume tailoring, Chrome extension form autofill, recruiter outreach, and follow-up reminders.
 - Founded by ${founder} in ${when}, in India.
 - It began as a tool to help two friends who were applying for jobs and getting no calls back, and grew into a product for any job seeker in India.
 - Why it exists: AI changed hiring on both sides. Companies sort applications with software, and applicants use AI to send far more of them, so good candidates get lost. ApplyAlter helps people stand out with fewer, better applications: honest resume tailoring, skipping fake or old posts, and reaching a real person.

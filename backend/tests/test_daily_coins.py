@@ -27,10 +27,11 @@ def claim(conn, uid, day):
 
 def test_weekdays_only_once_a_day(uid):
     conn = db.connect()
-    start = coins.balance(conn, uid)
+    at_mon = datetime.combine(MON, datetime.min.time()).replace(hour=11)  # the daily lot expires a week later: read the balance on that day, not today
+    start = coins.balance(conn, uid, now=at_mon)
     r = claim(conn, uid, MON)
     assert (r["coins"], r["bonus"], r["streak"]) == (5, 0, 1)
-    assert coins.balance(conn, uid) == start + 5
+    assert coins.balance(conn, uid, now=at_mon) == start + 5
     with pytest.raises(coins.DailyError, match="already"):
         claim(conn, uid, MON)
     for weekend in (SAT, SUN):

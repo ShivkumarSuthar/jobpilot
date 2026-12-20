@@ -512,8 +512,32 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
               <Labeled label="Grace period for existing users" hint="1-60 days to verify after you start the rollout">
                 <input type="number" min={1} max={60} className={INPUT} value={s.phone_grace_days ?? 7} onChange={(e) => set("phone_grace_days", Number(e.target.value))} />
               </Labeled>
+              <Labeled label="SMS dev mode" hint="No SMS at all: codes show in the panel below. Local / dev server only, never on the live site.">
+                <Select className={INPUT} value={s.sms_otp_dev ? "on" : "off"} onChange={(e) => set("sms_otp_dev", e.target.value === "on")}>
+                  <option value="off">Off</option>
+                  <option value="on">On — show codes here, send no SMS</option>
+                </Select>
+              </Labeled>
+              <Labeled label="Test numbers" hint={`Up to 10, comma separated. No SMS is sent to them; they take the test code. Works on the live site once MSG91 is set up.`}>
+                <input
+                  className={INPUT}
+                  value={(s.sms_test_numbers ?? []).join(", ")}
+                  placeholder="e.g. 9999900001, 9999900002"
+                  onChange={(e) => set("sms_test_numbers", e.target.value.split(",").map((x) => x.trim()))}
+                />
+              </Labeled>
+              <Labeled label="Test code" hint="6 digits, hard to guess (not 123456): anyone who knows a test number and this code gets in">
+                <input
+                  className={INPUT}
+                  value={s.sms_test_code ?? ""}
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="e.g. 482913"
+                  onChange={(e) => set("sms_test_code", e.target.value.replace(/\D/g, ""))}
+                />
+              </Labeled>
               <div className="col-span-full">
-                <PhoneRolloutPanel />
+                <PhoneRolloutPanel key={String(savedSnapshot?.sms_otp_dev)} />
               </div>
               <Labeled label="Site operator name" hint="Shown on legal pages.">
                 <input className={INPUT} value={s.operator_name} maxLength={120} placeholder="e.g. Asha Labs" onChange={(e) => set("operator_name", e.target.value)} />
@@ -799,8 +823,40 @@ function PhoneRolloutPanel() {
     <div className="rounded-xl border border-border px-4 py-3 text-sm">
       <p className="font-semibold">
         Mobile number check:{" "}
-        {st.active ? (st.dev_mode ? "on (dev mode: codes in the server log)" : "on") : st.sms_configured ? "off" : "waiting for MSG91 key + template id"}
+        {st.active ? (st.dev_mode ? "on (dev mode: no SMS, codes below)" : "on") : st.sms_configured ? "off" : "waiting for MSG91 key + template id"}
       </p>
+      {!st.dev_allowed && (
+        <p className="mt-1 text-muted">SMS dev mode can&apos;t run on the live site. Use test numbers here instead.</p>
+      )}
+      {st.test_numbers > 0 && (
+        <p className="mt-1 text-muted">
+          {st.test_numbers} test number{st.test_numbers === 1 ? "" : "s"}: no SMS, they take the test code
+          {st.sms_configured ? "." : " (once MSG91 is set up, or with dev mode on)."}
+        </p>
+      )}
+      {st.dev_mode && (
+        <div className="mt-3 rounded-lg border border-border px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-semibold">Codes sent (not by SMS)</p>
+            <Button size="sm" variant="ghost" onClick={() => void load()}>
+              Refresh
+            </Button>
+          </div>
+          {st.outbox.length ? (
+            <ul className="mt-1 space-y-1">
+              {st.outbox.map((o) => (
+                <li key={`${o.at}-${o.phone}-${o.code}`} className="flex justify-between gap-3 tabular-nums">
+                  <span>{o.phone}</span>
+                  <span className="font-semibold tracking-widest">{o.code}</span>
+                  <span className="text-muted">{o.at.slice(11, 16)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1 text-muted">No codes yet. Ask for one on the sign-up screen, then press Refresh.</p>
+          )}
+        </div>
+      )}
       <p className="mt-1 text-muted">
         {st.verified_users} verified number{st.verified_users === 1 ? "" : "s"} · {st.pending_existing} existing user
         {st.pending_existing === 1 ? "" : "s"} without one

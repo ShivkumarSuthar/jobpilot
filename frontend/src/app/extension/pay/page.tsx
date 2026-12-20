@@ -6,10 +6,16 @@ import { CUSTOM, useCheckout } from "@/components/Coins";
 import { Button } from "@/components/ui";
 import { sparks } from "@/lib/sparks";
 
-/* The extension's "Buy" opens this page in a small popup window: Chrome extensions can't run Razorpay's checkout
-   script, so the payment runs here, with the very same Razorpay Checkout, order and verification as the website
-   (useCheckout). ?item=<pack> or ?item=custom&sparks=<n>. The checkout opens by itself; once paid the panel sees
-   the new balance and closes this window (or the user closes it). */
+/* The extension's "Buy" opens this page in a new tab: Chrome extensions can't run Razorpay's checkout script, so
+   the payment runs here, with the very same Razorpay Checkout, order and verification as the website (useCheckout).
+   ?item=<pack> or ?item=custom&sparks=<n>. The checkout opens by itself. When it's over (paid, or "Go back") the
+   page sets #back: the panel watches this tab, closes it and returns the user to the tab they came from. A page
+   can't close a tab the extension opened, so window.close() is only a fallback for an old popup window. */
+
+function goBack() {
+  window.location.hash = "back";
+  window.close();
+}
 
 export default function ExtensionPayPage() {
   const [paid, setPaid] = useState<number | null>(null);
@@ -44,7 +50,7 @@ export default function ExtensionPayPage() {
 
   useEffect(() => {
     if (paid == null) return;
-    const t = setTimeout(() => window.close(), 2500); // the panel also closes it once it sees the balance
+    const t = setTimeout(goBack, 2000); // the panel also returns once it sees the new balance
     return () => clearTimeout(t);
   }, [paid]);
 
@@ -54,9 +60,9 @@ export default function ExtensionPayPage() {
         <>
           <CheckCircle2 className="h-12 w-12 text-success" aria-hidden="true" />
           <h1 className="text-xl font-semibold">{sparks(paid)} added</h1>
-          <p className="text-sm text-muted">Payment received. This window closes by itself; your balance in the extension is updated.</p>
-          <Button variant="secondary" onClick={() => window.close()}>
-            Close
+          <p className="text-sm text-muted">Payment received. Taking you back to your job…</p>
+          <Button variant="secondary" onClick={goBack}>
+            Go back now
           </Button>
         </>
       ) : !b ? (
@@ -80,8 +86,8 @@ export default function ExtensionPayPage() {
                 <Button variant="primary" onClick={start}>
                   {opened ? "Pay again" : "Pay"}
                 </Button>
-                <Button variant="secondary" onClick={() => window.close()}>
-                  Cancel
+                <Button variant="secondary" onClick={goBack}>
+                  Go back
                 </Button>
               </div>
             </>

@@ -7,6 +7,7 @@ import { CookieConsent } from "@/components/CookieConsent";
 import { MotionObserver } from "@/components/MotionObserver";
 import { NavProgress } from "@/components/NavProgress";
 import { ThemeSync } from "@/components/ThemeSync";
+import { GlobalErrorCatcher } from "@/components/GlobalErrorCatcher";
 import { ToastProvider } from "@/components/Toast";
 import { fetchPublicBootstrap, serializeJsonLd } from "@/lib/seo";
 import { SITE, SITE_URL } from "@/lib/site";
@@ -167,6 +168,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           }}
         />
         <ThemeSync />
+        <GlobalErrorCatcher />
         <AnalyticsScripts
           ga4Id={g?.ga4_measurement_id}
           gtmId={g?.gtm_container_id}

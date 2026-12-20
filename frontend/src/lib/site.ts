@@ -1,9 +1,9 @@
 /* Brand and site facts in one place: metadata, sitemap, structured data, emails and legal pages read these. */
 export const SITE = {
   name: "ApplyAlter",
-  tagline: "Get more interview calls from fewer, better job applications",
+  tagline: "AI-powered job assistant & Chrome extension for India",
   description:
-    "ApplyAlter helps job seekers in India get interview calls: fresh jobs matched to your resume every morning, an honest tailored resume for each one, application forms filled in Chrome, and the recruiter to contact. You press Submit; nothing is sent on your behalf.",
+    "ApplyAlter is your AI-powered job assistant inside Chrome: check your match, tailor your resume honestly from your own experience, fill forms fast, and reach recruiters. You review and hit Submit.",
   keywords: [
     "no interview calls after applying",
     "job search India",

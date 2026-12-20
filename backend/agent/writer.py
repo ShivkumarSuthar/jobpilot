@@ -417,7 +417,7 @@ def analyze_tailor_fit(llm, model: str, cfg: dict, resume: str, row) -> dict:
         model=model,
         system=build_writer_prompt(cfg, resume),
         user=TAILOR_AUDIT_TASK.format(job=format_job(row, max_chars)),
-        effort="medium",
+        effort="none",
         max_tokens=12000,
         schema=TAILOR_AUDIT_SCHEMA,
     )
@@ -791,7 +791,7 @@ def tailor_resume(
                 score_hints_block=_format_score_hints(row),
                 confirmations_block=_format_confirmations(confirmations),
             ),
-            effort="high",
+            effort="none",
             max_tokens=16000,
             schema=RESUME_SCHEMA,
         )
@@ -815,7 +815,7 @@ def refine_resume(llm, model: str, cfg: dict, resume: str, current_resume: dict,
                 current_resume=_json.dumps(current_resume, ensure_ascii=False),
                 requested_updates=_format_confirmations(updates) or "\n<confirmed_additions>\nApply layout/formatting refresh.\n</confirmed_additions>\n",
             ),
-            effort="high",
+            effort="none",
             max_tokens=16000,
             schema=RESUME_SCHEMA,
         ))
@@ -1361,6 +1361,7 @@ GITHUB_PROJECT_SCHEMA = {
         "summary": {"type": "string"},
     },
     "required": ["name", "tech", "bullets", "summary"],
+    "additionalProperties": False,
 }
 
 GITHUB_PROJECT_TASK = """Write 1 strong, ATS-friendly resume project entry from ONLY the verified GitHub repository facts below, tailored toward the target job.
@@ -1439,10 +1440,12 @@ PROJECT_REVIEW_SCHEMA = {
                     "improved_bullets": {"type": "array", "items": {"type": "string"}},
                 },
                 "required": ["name", "verdict", "feedback", "improved_tech", "improved_bullets"],
+                "additionalProperties": False,
             },
         },
     },
     "required": ["summary", "items"],
+    "additionalProperties": False,
 }
 
 PROJECT_REVIEW_TASK = """Review the candidate's existing resume Projects section against this job posting.

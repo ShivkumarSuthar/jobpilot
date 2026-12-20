@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { BrandLockup } from "@/components/BrandMark";
 import { Portal } from "@/components/Portal";
-import { ThemeSwitch, ThemeToggleButton } from "@/components/ThemeControl";
 import { CHROME_STORE_URL } from "@/lib/site";
 import type { CmsNavItem } from "@/lib/types";
 
@@ -228,7 +227,7 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
       .then((data) => {
         if (!alive || !data?.nav) return;
         const brand = data.global?.brand_name || "ApplyAlter";
-        cachedNavPayload = { brand, nav: data.nav, expires: Date.now() + 15_000 };
+        cachedNavPayload = { brand, nav: data.nav, expires: Date.now() + 300_000 };
         setCmsHeader({ brand, nav: data.nav });
       })
       .catch(() => { /* fallback to built-in nav */ });
@@ -421,7 +420,6 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
 
         <div className="flex shrink-0 items-center gap-2.5 justify-self-end">
           <div className="hidden lg:flex lg:items-center lg:gap-4">
-            <ThemeToggleButton variant="pill" />
             <Link
               href="/login"
               className="focus-ring inline-flex items-center justify-center rounded-[10px] px-2.5 py-2 text-[15px] font-medium text-[var(--foreground)] transition hover:bg-[var(--mint)]/60"
@@ -601,12 +599,8 @@ export function PublicHeader({ active, wide = false }: { active?: HeaderSection;
                   )}
                 </div>
 
-                {/* Theme & Account CTA directly below links */}
-                <div className="mt-auto space-y-3 border-t border-border/70 pt-4">
-                  <div className="flex items-center justify-between px-1">
-                    <span className="text-[14px] font-medium text-muted">Theme</span>
-                    <ThemeSwitch labels />
-                  </div>
+                {/* Account CTA directly below links */}
+                <div className="mt-auto border-t border-border/70 pt-4">
                   <div className="grid grid-cols-2 gap-2.5">
                     <Link
                       href="/login"

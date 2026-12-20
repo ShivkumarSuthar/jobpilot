@@ -344,12 +344,64 @@ def file_name(profile: dict, fallback_name: str, company: str | None) -> str:
     return f"{who}_Resume{'_' + _safe(company) if company and _safe(company) else ''}.pdf"
 
 
-def build_file(kind: str, snapshot: dict) -> bytes:
-    """The PDF for an application, from its saved snapshot (so a download later gives the same file)."""
+def original_file(conn, uid: int) -> tuple[bytes, str] | None:
+    """The resume file the user uploaded, as (bytes, "docx" | "pdf"), or None (pasted text, builder only)."""
+    import base64
+
+    row = conn.execute("SELECT resume_file_b64, resume_file_mime FROM user_settings WHERE user_id = ?", (uid,)).fetchone()
+    if not row or not row["resume_file_b64"]:
+        return None
+    kind = original_kind(row["resume_file_mime"])
+    if not kind:
+        return None
+    try:
+        return base64.b64decode(row["resume_file_b64"].encode("ascii")), kind
+    except ValueError:
+        return None
+
+
+def original_kind(mime: str | None) -> str | None:
+    from .docx_fill import DOCX_MIME
+
+    m = (mime or "").lower()
+    return "docx" if m == DOCX_MIME else "pdf" if m == "application/pdf" else None
+
+
+def original_resume_pdf(r: dict, original: tuple[bytes, str], one_page: bool = True) -> tuple[bytes, int, bool, dict]:
+    """"Mera design": (PDF, pages, fitted, report) of a tailored resume in the user's own uploaded design.
+    Word: their file with the tailored words written in (docx_fill), printed by LibreOffice; it keeps its own
+    spacing, so one_page can't tighten it. PDF: their look read from the file (pdf_style) and drawn by pdf.py."""
+    from . import docx_fill, pdf_style
+
+    data, kind = original
+    if kind == "docx":
+        filled, report = docx_fill.fill(data, r)
+        out = docx_fill.to_pdf(filled)
+        pages = docx_fill.pdf_pages(out)
+        return out, pages, pages == 1, report
+    style = pdf_style.read(data)
+    out, pages, fitted = pdf.resume_pdf_info(r, "original", None, one_page, style=style)
+    return out, pages, fitted, {"replaced": ["everything"], "kept": [], "style": style.get("summary", "")}
+
+
+def build_file(kind: str, snapshot: dict, original=None) -> bytes:
+    """The PDF for an application, from its saved snapshot (so a download later gives the same file).
+    original: a function giving the user's uploaded file, used when the snapshot's template is "original"."""
+    r = snapshot if kind == "tailored" else snapshot.get("structured")
+    if snapshot.get("template") == "original" and isinstance(r, dict) and original is not None:
+        src = original() if callable(original) else original
+        if src:
+            try:
+                return original_resume_pdf(r, src, snapshot.get("one_page", True) is not False)[0]
+            except Exception:  # noqa: BLE001 - an application must still get a resume: fall back to Classic
+                import logging
+
+                logging.getLogger(__name__).exception("own-design resume failed; sending Classic instead")
+        snapshot = {**snapshot, "template": "classic"}
     if kind == "tailored":
-        return pdf.resume_pdf(snapshot, snapshot.get("template", "classic"), snapshot.get("font"))
+        return pdf.resume_pdf(snapshot, snapshot.get("template", "classic"), snapshot.get("font"), snapshot.get("one_page", True) is not False)
     if isinstance(snapshot.get("structured"), dict):
-        return pdf.resume_pdf(snapshot["structured"], snapshot.get("template", "classic"), snapshot.get("font"))
+        return pdf.resume_pdf(snapshot["structured"], snapshot.get("template", "classic"), snapshot.get("font"), snapshot.get("one_page", True) is not False)
     return pdf.text_pdf(snapshot.get("name", ""), snapshot.get("text", ""))
 
 

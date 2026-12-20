@@ -91,7 +91,7 @@ export function ResumeFileCard({
     <Accordion
       icon={<FileText />}
       title="Resume"
-      desc={!status ? "Upload a PDF, TXT or MD file, or paste the text" : status.found ? `Saved${status.name ? `: ${status.name}` : ""}` : "No resume yet: upload one to get matched"}
+      desc={!status ? "Upload a PDF, Word, TXT or MD file, or paste the text" : status.found ? `Saved${status.name ? `: ${status.name}` : ""}` : "No resume yet: upload one to get matched"}
       defaultOpen={!!status && !status.found}
     >
       {status?.found && info && !editingText ? (
@@ -174,7 +174,7 @@ export function ResumeFileCard({
             <CloudUpload className={`h-6 w-6 ${uploading ? "animate-bounce" : ""}`} />
           </div>
           <p className="text-sm font-medium">{uploading ? "Uploading..." : "Drop your resume here, or click to browse"}</p>
-          <p className="mt-1 text-xs text-muted">PDF, TXT or MD</p>
+          <p className="mt-1 text-xs text-muted">PDF, Word (.docx), TXT or MD</p>
           <button
             type="button"
             onClick={(e) => (e.stopPropagation(), setEditingText(true))}
@@ -188,7 +188,7 @@ export function ResumeFileCard({
       <input
         ref={inputRef}
         type="file"
-        accept=".pdf,.txt,.md"
+        accept=".pdf,.docx,.txt,.md"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];

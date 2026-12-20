@@ -26,6 +26,11 @@ function useClaim() {
           ? `+${sparks(r.coins)}, and +${r.bonus} streak bonus for ${r.daily.streak_days} days in a row!`
           : `+${sparks(r.coins)} collected. ${r.daily.streak_days - r.daily.streak_progress} more weekday${r.daily.streak_days - r.daily.streak_progress === 1 ? "" : "s"} for the +${r.daily.bonus} bonus.`,
       );
+      // Paid back what was owed (an AI action that cost more than the balance): say so, with why.
+      if (r.repaid)
+        toast(
+          `${sparks(r.repaid)} of it paid back what you owed from an AI action that cost more than you had. ${r.owed ? `${sparks(r.owed)} still owed.` : "All paid back."}`,
+        );
       window.dispatchEvent(new Event(COINS_EVENT));
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't collect the sparks", "error");

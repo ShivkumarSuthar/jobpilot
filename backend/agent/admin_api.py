@@ -39,7 +39,10 @@ def audit(conn, admin_id: int | None, action: str, target: int | None = None, de
                       detail[:500], _now()))
         conn.commit()
     except Exception:  # noqa: BLE001
-        pass
+        try:
+            conn.rollback()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 # ------------------------------------------------------------------ overview
@@ -410,9 +413,14 @@ def phone_rollout_status(_: int = Depends(require_admin), conn=Depends(get_conn)
     from . import sms_otp
 
     one = lambda q: conn.execute(q).fetchone()[0]  # noqa: E731
+    dev = sms_otp.dev_mode(conn)
     return {
         "sms_configured": sms_otp.configured(conn),
-        "dev_mode": sms_otp.dev_mode(),
+        "dev_mode": dev,
+        "dev_allowed": sms_otp.dev_allowed(),  # off on the public site: the switch is greyed out there
+        "test_numbers": len(platform_settings.settings(conn)["sms_test_numbers"] or []),
+        # Dev mode only (no SMS sent): the last codes, newest first, so testers can type them in
+        "outbox": [{"phone": p, "code": c, "at": t} for p, c, t in reversed(sms_otp.OUTBOX)] if dev else [],
         "active": account.phone_mode(conn),
         "rollout": account.phone_rollout(conn),
         "grace_days": int(platform_settings.settings(conn)["phone_grace_days"]),
@@ -543,10 +551,12 @@ def put_settings(patch: dict, admin_id: int = Depends(require_admin), conn=Depen
     except SettingsError as e:
         raise HTTPException(400, str(e)) from e
     changed = {k: saved[k] for k in patch if k in saved and before.get(k) != saved[k]}
+    if "sms_test_code" in changed:
+        changed["sms_test_code"] = "(changed)"  # the audit log is no place for a code that gets past the phone check
     if changed:
         audit(conn, admin_id, "settings", None, json.dumps(changed)[:500])
-    if "brand_palette" in changed:
-        cms_seo.reset_cache()  # the public bootstrap carries it: every page picks the new colours up at once
+    if "brand_palette" in changed or any(k.startswith("contact_") or k.startswith("operator_") for k in changed):
+        cms_seo.reset_cache()  # public bootstrap / JSON-LD carries brand & contact info
     return saved
 
 
@@ -1392,3 +1402,48 @@ def current_announcement(conn, plan_code: str) -> dict | None:
     if (aud == "free" and plan_code != "free") or (aud == "paid" and plan_code == "free"):
         return None
     return {"text": a["text"], "link": a.get("link") or "", "until": a["until"], "created_at": a.get("created_at")}
+
+
+# ------------------------------------------------------------------ contact messages (Admin -> Contact)
+class ContactMessagePatch(BaseModel):
+    status: str | None = Field(default=None, pattern="^(new|replied|archived)$")
+    admin_note: str | None = Field(default=None, max_length=1000)
+
+
+@router.get("/contact-messages")
+def get_contact_messages(
+    status: str = "",
+    limit: int = 100,
+    _: int = Depends(require_admin),
+    conn=Depends(get_conn),
+):
+    items, counts = db.list_contact_messages(conn, status=status, limit=limit)
+    return {"items": items, "counts": counts}
+
+
+@router.patch("/contact-messages/{msg_id}")
+def patch_contact_message(
+    msg_id: int,
+    body: ContactMessagePatch,
+    admin_id: int = Depends(require_admin),
+    conn=Depends(get_conn),
+):
+    if body.status is None and body.admin_note is None:
+        raise HTTPException(400, "Nothing to update")
+    updated = db.update_contact_message(conn, msg_id, status=body.status, admin_note=body.admin_note)
+    if not updated:
+        raise HTTPException(404, "Contact message not found")
+    audit(conn, admin_id, "contact_message_update", None, f"msg#{msg_id}: {json.dumps(body.model_dump(exclude_none=True))}"[:300])
+    return updated
+
+
+@router.delete("/contact-messages/{msg_id}")
+def remove_contact_message(
+    msg_id: int,
+    admin_id: int = Depends(require_admin),
+    conn=Depends(get_conn),
+):
+    if not db.delete_contact_message(conn, msg_id):
+        raise HTTPException(404, "Contact message not found")
+    audit(conn, admin_id, "contact_message_delete", None, f"msg#{msg_id}")
+    return {"ok": True}

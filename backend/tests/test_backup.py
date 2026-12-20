@@ -1,6 +1,7 @@
 """Database backup with pg_dump: a checked dump that restores, old copies pruned, foreign files untouched, and the
 password never on the command line."""
 import os
+from pathlib import Path
 import shutil
 import subprocess
 
@@ -48,7 +49,15 @@ def test_password_is_passed_in_the_environment():
 
 
 def test_failed_dump_leaves_nothing(tmp_path, monkeypatch):
-    monkeypatch.setattr(backup, "_tool", lambda name: "false")  # a pg_dump that fails
+    monkeypatch.setattr(backup, "_tool", lambda name: "pg_dump")
+
+    def fake_run(cmd, **kw):
+        for arg in cmd:
+            if str(arg).startswith("--file="):
+                Path(str(arg).split("=", 1)[1]).write_bytes(b"partial")
+        return backup.subprocess.CompletedProcess(cmd, 1, stdout="", stderr="dump failed")
+
+    monkeypatch.setattr(backup.subprocess, "run", fake_run)
     with pytest.raises(SystemExit):
         backup.backup(tmp_path, keep_days=14)
     assert not list(tmp_path.iterdir())

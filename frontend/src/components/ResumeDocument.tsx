@@ -4,10 +4,14 @@
  * A tailored resume rendered as a clean A4 document. With `onChange` every text is editable in place
  * (click and type); without it, it is a read-only page for printing / "Save as PDF".
  * The document always uses black-on-white, whatever the app theme, because that is what gets printed.
+ * Fonts, sizes, line heights and space are the PDF's own (lib/resumeType.ts = agent/pdf.py), so what the user
+ * sees here is what they download. Styles: `.rd*` in globals.css.
  */
 import { Plus, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ResumeTemplateId, TailoredResume } from "@/lib/types";
+import { RESUME_FONT_VARS } from "@/lib/resumeFonts";
+import { RESUME_TEMPLATE_FONT, fitStepAllowed, resumeTypeVars } from "@/lib/resumeType";
 
 export type ResumeTemplate = ResumeTemplateId | "skills";
 
@@ -17,9 +21,15 @@ export const RESUME_TEMPLATES: { id: ResumeTemplateId; name: string; tag: string
   { id: "compact", name: "Executive Compact", tag: "1-page dense", desc: "Skills-first layout and tighter spacing to fit more cleanly." },
 ];
 
-type Props = { resume: TailoredResume; onChange?: (r: TailoredResume) => void; template?: ResumeTemplate };
+type Props = {
+  resume: TailoredResume;
+  onChange?: (r: TailoredResume) => void;
+  template?: ResumeTemplate;
+  /** 0 = normal size; 1.. = a "fit on 1 page" step (RESUME_FIT_STEPS), set by ScaledA4Preview. */
+  fitStep?: number;
+};
 
-export function ResumeDocument({ resume: r, onChange, template = "classic" }: Props) {
+export function ResumeDocument({ resume: r, onChange, template = "classic", fitStep = 0 }: Props) {
   const editable = !!onChange;
   const set = (patch: Partial<TailoredResume>) => onChange?.({ ...r, ...patch });
   // Links print the way people type them: linkedin.com/in/x, not http://www.linkedin.com/in/x/
@@ -29,6 +39,7 @@ export function ResumeDocument({ resume: r, onChange, template = "classic" }: Pr
     .filter(Boolean);
   const compact = template === "compact" || template === "skills";
   const modern = template === "modern";
+  const font = RESUME_TEMPLATE_FONT[template] ?? "newsreader";
 
   const visibleSkills = editable
     ? r.skills
@@ -61,87 +72,44 @@ export function ResumeDocument({ resume: r, onChange, template = "classic" }: Pr
     : r.other_sections.filter((sec) => sec.title.trim() && sec.items.some((it) => it.trim()));
 
   const summaryBlock = (r.summary.trim() || editable) && (
-    <Section title={compact ? "Summary" : "Professional Summary"} compact={compact} modern={modern}>
+    <Section title={compact ? "Summary" : "Professional Summary"}>
       <Text value={r.summary} editable={editable} multiline placeholder="Summary" onSave={(v) => set({ summary: v })} />
     </Section>
   );
 
+  // "Group: item, item" bullets in every layout, like the PDF (the old blue chips are not in the PDF)
   const skillsBlock = visibleSkills.length > 0 && (
-    <Section title={compact ? "Skills" : "Technical Skills"} compact={compact} modern={modern}>
-      {modern ? (
-        <div className="space-y-1.5">
-          {visibleSkills.map((g, i) => {
-            const cleanItems = editable ? g.items : g.items.map((s) => s.trim()).filter(Boolean);
-            return (
-              <div key={i} className="group relative flex flex-wrap items-baseline gap-1.5">
-                {(g.group.trim() || editable) && (
-                  <>
-                    <Text
-                      className="shrink-0 font-semibold text-neutral-900"
-                      value={g.group}
-                      editable={editable}
-                      placeholder="Group"
-                      onSave={(v) => set({ skills: replace(r.skills, i, { ...g, group: v }) })}
-                    />
-                    <span className="font-semibold text-neutral-500">:</span>
-                  </>
-                )}
-                {editable ? (
+    <Section title={compact ? "Skills" : "Technical Skills"}>
+      <ul className="rd-bullets">
+        {visibleSkills.map((g, i) => {
+          const cleanItems = editable ? g.items : g.items.map((s) => s.trim()).filter(Boolean);
+          return (
+            <li key={i} className="group relative">
+              {(g.group.trim() || editable) && (
+                <>
                   <Text
-                    value={g.items.join(", ")}
-                    editable
-                    placeholder="skills, comma separated"
-                    onSave={(v) => set({ skills: replace(r.skills, i, { ...g, items: splitBy(v, ",") }) })}
+                    className="font-semibold"
+                    value={g.group}
+                    editable={editable}
+                    placeholder="Group"
+                    onSave={(v) => set({ skills: replace(r.skills, i, { ...g, group: v }) })}
                   />
-                ) : (
-                  <div className="flex flex-wrap gap-1">
-                    {cleanItems.map((item, j) => (
-                      <span key={j} className="rounded bg-blue-50 px-1.5 py-0.5 text-[11.5px] font-medium text-blue-950">
-                        {item}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {editable && (
-                  <RemoveRowButton title="Remove skill group" onClick={() => set({ skills: r.skills.filter((_, j) => j !== i) })} />
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <ul className="list-disc space-y-1 pl-5 marker:text-neutral-500">
-          {visibleSkills.map((g, i) => {
-            const cleanItems = editable ? g.items : g.items.map((s) => s.trim()).filter(Boolean);
-            return (
-              <li key={i} className="group relative leading-[1.45]">
-                {(g.group.trim() || editable) && (
-                  <>
-                    <Text
-                      className="font-semibold text-neutral-900"
-                      value={g.group}
-                      editable={editable}
-                      placeholder="Group"
-                      onSave={(v) => set({ skills: replace(r.skills, i, { ...g, group: v }) })}
-                    />
-                    <span className="mr-1 font-semibold text-neutral-900">:</span>
-                  </>
-                )}
-                <Text
-                  className="text-neutral-800"
-                  value={cleanItems.join(", ")}
-                  editable={editable}
-                  placeholder="skills, comma separated"
-                  onSave={(v) => set({ skills: replace(r.skills, i, { ...g, items: splitBy(v, ",") }) })}
-                />
-                {editable && (
-                  <RemoveRowButton title="Remove skill group" onClick={() => set({ skills: r.skills.filter((_, j) => j !== i) })} />
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                  <span className="mr-[0.25em] font-semibold">:</span>
+                </>
+              )}
+              <Text
+                value={cleanItems.join(", ")}
+                editable={editable}
+                placeholder="skills, comma separated"
+                onSave={(v) => set({ skills: replace(r.skills, i, { ...g, items: splitBy(v, ",") }) })}
+              />
+              {editable && (
+                <RemoveRowButton title="Remove skill group" onClick={() => set({ skills: r.skills.filter((_, j) => j !== i) })} />
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </Section>
   );
 
@@ -149,52 +117,26 @@ export function ResumeDocument({ resume: r, onChange, template = "classic" }: Pr
 
   return (
     <div
-      className={`resume-doc mx-auto w-full max-w-[210mm] bg-white text-left text-neutral-900 ${
-        compact ? "px-7 py-6 text-[12px] leading-[1.35] sm:px-9" : "px-8 py-9 text-[12.5px] leading-[1.48] sm:px-12 sm:py-10"
-      }`}
+      style={resumeTypeVars(template, fitStep)}
+      className={`resume-doc rd rd-f-${font} ${modern ? "rd-modern" : ""} ${compact ? "rd-compact" : ""} ${
+        editable ? "rd-edit" : ""
+      } ${RESUME_FONT_VARS} mx-auto w-full max-w-[210mm] bg-white text-left`}
     >
       {hasHeader && (
-        <header
-          className={
-            modern
-              ? "border-l-4 border-blue-800 pl-3.5 text-left"
-              : compact
-                ? "text-left"
-                : "text-center"
-          }
-        >
-          <Text
-            as="h1"
-            className={
-              compact
-                ? "text-[20px] font-bold tracking-tight text-neutral-900"
-                : modern
-                  ? "text-[22px] font-bold tracking-tight text-neutral-900"
-                  : "text-[23px] font-bold tracking-[0.04em] uppercase text-neutral-900"
-            }
-            value={r.name}
-            editable={editable}
-            placeholder="Your name"
-            onSave={(v) => set({ name: v })}
-          />
-          <Text
-            className={`mt-1 text-[13.5px] ${modern ? "font-medium text-blue-800" : "font-medium text-neutral-700"}`}
-            value={r.headline}
-            editable={editable}
-            placeholder="Headline"
-            onSave={(v) => set({ headline: v })}
-          />
+        <header className={`rd-header ${modern || compact ? "text-left" : "text-center"}`}>
+          <Text as="h1" className="rd-name" value={r.name} editable={editable} placeholder="Your name" onSave={(v) => set({ name: v })} />
+          {(r.headline.trim() || editable) && (
+            <Text className="rd-headline" value={r.headline} editable={editable} placeholder="Headline" onSave={(v) => set({ headline: v })} />
+          )}
           {editable ? (
-            <div className={`mt-2 flex flex-wrap gap-x-2 text-[11.5px] text-neutral-600 ${modern || compact ? "justify-start" : "justify-center"}`}>
+            <div className={`rd-contact flex flex-wrap gap-x-2 ${modern || compact ? "justify-start" : "justify-center"}`}>
               {(["email", "phone", "location"] as const).map((k) => (
                 <Text key={k} value={r.contact[k]} editable placeholder={k} onSave={(v) => set({ contact: { ...r.contact, [k]: v } })} />
               ))}
               <Text value={r.contact.links.join(" | ")} editable placeholder="links" onSave={(v) => set({ contact: { ...r.contact, links: splitBy(v, "|") } })} />
             </div>
           ) : (
-            contact.length > 0 && (
-              <p className="mt-2 text-[11.5px] leading-relaxed text-neutral-600">{contact.join("  |  ")}</p>
-            )
+            contact.length > 0 && <p className="rd-contact">{contact.join("  |  ")}</p>
           )}
         </header>
       )}
@@ -213,53 +155,37 @@ export function ResumeDocument({ resume: r, onChange, template = "classic" }: Pr
 
       {(() => {
         const experienceBlock = visibleExperience.length > 0 && (
-          <Section title={compact ? "Experience" : "Work Experience"} compact={compact} modern={modern}>
+          <Section title={compact ? "Experience" : "Work Experience"}>
             {visibleExperience.map((x, i) => {
               const upd = (patch: Partial<typeof x>) => set({ experience: replace(r.experience, i, { ...x, ...patch }) });
-              const hasTitle = !!x.title.trim();
-              const hasCompany = !!x.company.trim();
-              const hasLoc = !!x.location.trim();
               const hasStart = !!x.start.trim();
               const hasEnd = !!x.end.trim();
-              const hasDates = hasStart || hasEnd;
               return (
-                <div key={i} className={`group relative ${compact ? "mb-2.5" : "mb-3.5"} break-inside-avoid last:mb-0`}>
+                <div key={i} className="rd-item group relative break-inside-avoid">
                   {editable && (
                     <RemoveRowButton title="Remove experience" onClick={() => set({ experience: r.experience.filter((_, j) => j !== i) })} />
                   )}
-                  {compact || editable ? (
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                      <span className="flex flex-wrap gap-x-1 font-semibold text-neutral-900">
+                  {/* "Role · Company" left, dates right, location under it: the PDF's layout */}
+                  <TitleRow
+                    left={
+                      <>
                         <Text value={x.title} editable={editable} placeholder="Title" onSave={(v) => upd({ title: v })} />
-                        {(editable || (hasTitle && hasCompany)) && <span>—</span>}
+                        {(editable || (x.title.trim() && x.company.trim())) && <span> · </span>}
                         <Text value={x.company} editable={editable} placeholder="Company" onSave={(v) => upd({ company: v })} />
-                      </span>
-                      <span className="flex gap-1 text-[11.5px] text-neutral-500">
-                        <Text value={x.location} editable={editable} placeholder="Location" onSave={(v) => upd({ location: v })} />
-                        {(editable || (hasLoc && hasDates)) && <span>|</span>}
-                        <Text value={x.start} editable={editable} placeholder="Start" onSave={(v) => upd({ start: v })} />
-                        {(editable || (hasStart && hasEnd)) && <span>–</span>}
-                        <Text value={x.end} editable={editable} placeholder="End" onSave={(v) => upd({ end: v })} />
-                      </span>
-                    </div>
-                  ) : (
-                    <div>
-                      <div className="font-semibold text-neutral-900">
-                        <span>{x.title}</span>
-                        {hasTitle && hasCompany && <span> — </span>}
-                        <span>{x.company}</span>
-                      </div>
-                      {(hasDates || hasLoc) && (
-                        <p className="mt-0.5 text-[11.5px] text-neutral-500">
-                          {[
-                            [x.start.trim(), x.end.trim()].filter(Boolean).join(" – "),
-                            x.location.trim(),
-                          ]
-                            .filter(Boolean)
-                            .join("  |  ")}
-                        </p>
-                      )}
-                    </div>
+                      </>
+                    }
+                    right={
+                      (editable || hasStart || hasEnd) && (
+                        <>
+                          <Text value={x.start} editable={editable} placeholder="Start" onSave={(v) => upd({ start: v })} />
+                          {(editable || (hasStart && hasEnd)) && <span> – </span>}
+                          <Text value={x.end} editable={editable} placeholder="End" onSave={(v) => upd({ end: v })} />
+                        </>
+                      )
+                    }
+                  />
+                  {(x.location.trim() || editable) && (
+                    <Text className="rd-meta" value={x.location} editable={editable} placeholder="Location" onSave={(v) => upd({ location: v })} />
                   )}
                   <Bullets items={x.bullets} editable={editable} onSave={(b) => upd({ bullets: b })} />
                 </div>
@@ -269,20 +195,30 @@ export function ResumeDocument({ resume: r, onChange, template = "classic" }: Pr
         );
 
         const projectsBlock = visibleProjects.length > 0 && (
-          <Section title="Projects" compact={compact} modern={modern}>
+          <Section title="Projects">
             {visibleProjects.map((p, i) => {
               const upd = (patch: Partial<typeof p>) => set({ projects: replace(r.projects, i, { ...p, ...patch }) });
               return (
-                <div key={i} className={`group relative ${compact ? "mb-2.5" : "mb-3.5"} break-inside-avoid last:mb-0`}>
+                <div key={i} className="rd-item group relative break-inside-avoid">
                   {editable && (
                     <RemoveRowButton title="Remove project" onClick={() => set({ projects: r.projects.filter((_, j) => j !== i) })} />
                   )}
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <Text className="font-semibold text-neutral-900" value={p.name} editable={editable} placeholder="Project" onSave={(v) => upd({ name: v })} />
-                    <Text className="text-[11.5px] text-neutral-500" value={p.link} editable={editable} placeholder="link" onSave={(v) => upd({ link: v })} />
-                  </div>
+                  <TitleRow
+                    left={<Text value={p.name} editable={editable} placeholder="Project" onSave={(v) => upd({ name: v })} />}
+                    right={
+                      (p.link.trim() || editable) && (
+                        <Text value={editable ? p.link : shortLink(p.link)} editable={editable} placeholder="link" onSave={(v) => upd({ link: v })} />
+                      )
+                    }
+                  />
                   {(p.tech.some((t) => t.trim()) || editable) && (
-                    <Text className="mt-0.5 text-[11.5px] text-neutral-500 italic" value={p.tech.join(", ")} editable={editable} placeholder="tech, comma separated" onSave={(v) => upd({ tech: splitBy(v, ",") })} />
+                    <Text
+                      className="rd-meta"
+                      value={p.tech.map((t) => t.trim()).filter(Boolean).join(", ")}
+                      editable={editable}
+                      placeholder="tech, comma separated"
+                      onSave={(v) => upd({ tech: splitBy(v, ",") })}
+                    />
                   )}
                   <Bullets items={p.bullets} editable={editable} onSave={(b) => upd({ bullets: b })} />
                 </div>
@@ -305,40 +241,32 @@ export function ResumeDocument({ resume: r, onChange, template = "classic" }: Pr
       })()}
 
       {visibleEducation.length > 0 && (
-        <Section title="Education" compact={compact} modern={modern}>
+        <Section title="Education">
           {visibleEducation.map((e, i) => {
             const upd = (patch: Partial<typeof e>) => set({ education: replace(r.education, i, { ...e, ...patch }) });
             const hasDegree = !!e.degree.trim();
             const hasSchool = !!e.school.trim();
-            const hasYear = !!e.year.trim();
             return (
-              <div key={i} className="group relative mb-2 break-inside-avoid last:mb-0">
+              <div key={i} className="rd-edu group relative break-inside-avoid">
                 {editable && (
                   <RemoveRowButton title="Remove education" onClick={() => set({ education: r.education.filter((_, j) => j !== i) })} />
                 )}
-                {compact || editable ? (
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <span className="flex flex-wrap gap-x-1">
-                      <Text className="font-semibold text-neutral-900" value={e.degree} editable={editable} placeholder="Degree" onSave={(v) => upd({ degree: v })} />
-                      {(editable || (hasDegree && hasSchool)) && <span>—</span>}
-                      <Text value={e.school} editable={editable} placeholder="School" onSave={(v) => upd({ school: v })} />
-                    </span>
-                    <Text className="text-[11.5px] text-neutral-500" value={e.year} editable={editable} placeholder="Year" onSave={(v) => upd({ year: v })} />
-                  </div>
-                ) : (
-                  <div>
-                    <p className="font-semibold text-neutral-900">
-                      {hasDegree ? e.degree : e.school}
-                    </p>
-                    {((hasDegree && hasSchool) || hasYear) && (
-                      <p className="mt-0.5 text-[11.5px] text-neutral-500">
-                        {[hasDegree ? e.school.trim() : "", e.year.trim()].filter(Boolean).join("  |  ")}
-                      </p>
-                    )}
-                  </div>
+                {/* degree left, year right, school under it (only the school when there is no degree) */}
+                <TitleRow
+                  left={
+                    editable || hasDegree ? (
+                      <Text value={e.degree} editable={editable} placeholder="Degree" onSave={(v) => upd({ degree: v })} />
+                    ) : (
+                      <span>{e.school}</span>
+                    )
+                  }
+                  right={(e.year.trim() || editable) && <Text value={e.year} editable={editable} placeholder="Year" onSave={(v) => upd({ year: v })} />}
+                />
+                {(editable || (hasDegree && hasSchool)) && (
+                  <Text className="rd-meta" value={e.school} editable={editable} placeholder="School" onSave={(v) => upd({ school: v })} />
                 )}
                 {(e.details.trim() || editable) && (
-                  <Text className="mt-0.5 text-[11.5px] text-neutral-700" value={e.details} editable={editable} placeholder="details" onSave={(v) => upd({ details: v })} />
+                  <Text className="rd-meta rd-details" value={e.details} editable={editable} placeholder="details" onSave={(v) => upd({ details: v })} />
                 )}
               </div>
             );
@@ -347,7 +275,7 @@ export function ResumeDocument({ resume: r, onChange, template = "classic" }: Pr
       )}
 
       {visibleCerts.length > 0 && (
-        <Section title="Certifications" compact={compact} modern={modern}>
+        <Section title="Certifications">
           <Bullets items={visibleCerts} editable={editable} onSave={(b) => set({ certifications: b })} />
         </Section>
       )}
@@ -369,8 +297,6 @@ export function ResumeDocument({ resume: r, onChange, template = "classic" }: Pr
                 />
               ) : undefined
             }
-            compact={compact}
-            modern={modern}
           >
             <Bullets items={sec.items} editable={editable} onSave={(b) => set({ other_sections: replace(r.other_sections, i, { ...sec, items: b }) })} />
           </Section>
@@ -395,30 +321,22 @@ function RemoveRowButton({ title, onClick }: { title: string; onClick: () => voi
 }
 
 /* ------------------------------------------------------------------ pieces */
-function Section({
-  title,
-  titleNode,
-  compact = false,
-  modern = false,
-  children,
-}: {
-  title: string;
-  titleNode?: ReactNode;
-  compact?: boolean;
-  modern?: boolean;
-  children: ReactNode;
-}) {
+function Section({ title, titleNode, children }: { title: string; titleNode?: ReactNode; children: ReactNode }) {
   return (
-    <section className={compact ? "mt-3" : "mt-5"}>
-      <h2
-        className={`mb-2 border-b pb-1 text-[11.5px] font-bold tracking-[0.08em] uppercase ${
-          modern ? "border-blue-200 text-blue-900" : "border-neutral-200 text-neutral-900"
-        }`}
-      >
-        {titleNode ?? title}
-      </h2>
+    <section>
+      <h2 className="rd-h">{titleNode ?? title}</h2>
       {children}
     </section>
+  );
+}
+
+/** A SemiBold title with grey dates (or a link) on the right of its first line; the title comes first for ATS. */
+function TitleRow({ left, right }: { left: ReactNode; right?: ReactNode }) {
+  return (
+    <div className="rd-title-row">
+      <span className="rd-title">{left}</span>
+      {right ? <span className="rd-right">{right}</span> : null}
+    </div>
   );
 }
 
@@ -426,7 +344,7 @@ function Bullets({ items, editable, onSave }: { items: string[]; editable: boole
   const cleanItems = editable ? items : items.map((s) => s.trim()).filter(Boolean);
   if (!editable && cleanItems.length === 0) return null;
   return (
-    <ul className="mt-1 list-disc space-y-0.5 pl-5 marker:text-neutral-500">
+    <ul className="rd-bullets">
       {cleanItems.map((b, i) => (
         <li key={`${i}-${b.slice(0, 20)}`} className="group relative">
           <Text value={b} editable={editable} multiline placeholder="bullet" onSave={(v) => onSave(v ? replace(items, i, v) : items.filter((_, j) => j !== i))} />
@@ -443,10 +361,10 @@ function Bullets({ items, editable, onSave }: { items: string[]; editable: boole
         </li>
       ))}
       {editable && (
-        <li className="no-print list-none">
+        <li className="rd-add no-print">
           <button
             type="button"
-            className="-ml-5 inline-flex items-center gap-1 text-[11px] text-neutral-400 hover:text-neutral-600"
+            className="inline-flex items-center gap-1 font-sans text-[11px] text-neutral-400 hover:text-neutral-600"
             onClick={() => onSave([...items, "New point"])}
           >
             <Plus className="h-3 w-3" /> add line
@@ -527,6 +445,37 @@ export function ScaledA4Preview({
   const sheetRef = useRef<HTMLDivElement>(null);
   const [boxWidth, setBoxWidth] = useState(320);
   const [sheetHeight, setSheetHeight] = useState(1123);
+  // "Fit on 1 page", like the downloaded PDF (pdf.py resume_pdf_info): a resume that runs to 2 pages at normal
+  // size is tightened one FIT_STEP at a time until it fits; 3+ pages, or no step fits, keep the normal size.
+  const [fit, setFit] = useState<{ key: string; step: number; done: boolean }>({ key: "", step: 0, done: false });
+  const fitKey = `${template}|${JSON.stringify(resume)}`;
+  const step = fit.key === fitKey ? fit.step : 0;
+
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+    const pages = Math.max(1, Math.ceil((sheet.scrollHeight - 24) / 1123));
+    if (fit.key !== fitKey) {
+      // a new resume or layout: measured at normal size (step 0) on this render
+      setFit({ key: fitKey, step: pages === 2 && fitStepAllowed(template, 1) ? 1 : 0, done: pages !== 2 });
+      return;
+    }
+    if (fit.done || pages === 1) {
+      if (!fit.done) setFit({ ...fit, done: true });
+      return;
+    }
+    const next = fit.step + 1;
+    setFit(fitStepAllowed(template, next) ? { ...fit, step: next } : { ...fit, step: 0, done: true });
+  }, [fitKey, fit, template]);
+
+  // the resume fonts arrive after the first paint and change the height: measure again once they are in
+  useEffect(() => {
+    let live = true;
+    document.fonts?.ready.then(() => live && setFit({ key: "", step: 0, done: false }));
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     const box = boxRef.current;
@@ -560,7 +509,7 @@ export function ScaledA4Preview({
           }}
           className={dimmed ? "pointer-events-none opacity-60 select-none" : ""}
         >
-          <ResumeDocument resume={resume} template={template} />
+          <ResumeDocument resume={resume} template={template} fitStep={step} />
         </div>
         {pageCount > 1 &&
           Array.from({ length: pageCount - 1 }, (_, i) => {

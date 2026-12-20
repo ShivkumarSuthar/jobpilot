@@ -8,6 +8,7 @@ import { BrandLockup } from "@/components/BrandMark";
 import { resetUserCache } from "@/components/Nav";
 import { api, setAccount } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
+import { HOME_AFTER_LOGIN } from "@/lib/siteMode";
 import { Button, ErrorBox } from "./ui";
 import { PublicHeader } from "./PublicHeader";
 import { SiteFooter } from "./SiteFooter";
@@ -46,7 +47,7 @@ export function AuthForm({
     // Only allow same-site relative paths to prevent open redirects.
     resetUserCache();
     // A recovery code means the phone may be lost: go straight to the 2FA settings.
-    router.replace(usedRecoveryCode ? "/account#mfa" : (safeNextPath(next) ?? "/dashboard"));
+    router.replace(usedRecoveryCode ? "/account#mfa" : (safeNextPath(next) ?? HOME_AFTER_LOGIN));
     router.refresh();
   }
 

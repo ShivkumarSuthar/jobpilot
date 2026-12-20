@@ -14,7 +14,8 @@ import { StrongerSteps } from "@/components/StrongerSteps";
 import { useToast } from "@/components/Toast";
 import { Button, buttonClass } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { ResumeIssue, ResumeTemplateId, TailorCoverage, TailoredResume } from "@/lib/types";
+import { MY_DESIGN, myDesignDesc, useResumeFileKind } from "@/lib/myDesign";
+import type { PdfLook, ResumeIssue, TailorCoverage, TailoredResume } from "@/lib/types";
 
 type Change = { key: string; section: string; sub: string; before: string; after: string };
 type View = "resume" | "gaps" | "changes";
@@ -392,15 +393,18 @@ function DownloadButton({ resume, className = "", up = false }: { resume: Tailor
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   // One click downloads in the look used last time (Classic at first); the ▾ beside it changes the look
-  const [tpl, setTpl] = useState<ResumeTemplateId>(() => {
+  const [tpl, setTpl] = useState<PdfLook>(() => {
     try {
       const v = localStorage.getItem("applyalter:pdf-template");
-      return RESUME_TEMPLATES.some((t) => t.id === v) ? (v as ResumeTemplateId) : "classic";
+      return v === MY_DESIGN.id || RESUME_TEMPLATES.some((t) => t.id === v) ? (v as PdfLook) : "classic";
     } catch {
       return "classic";
     }
   });
-  async function download(template: ResumeTemplateId) {
+  // My design shows only when a Word or PDF resume was uploaded
+  const fileKind = useResumeFileKind();
+  const look = tpl === MY_DESIGN.id && fileKind === null ? "classic" : tpl;
+  async function download(template: PdfLook) {
     setOpen(false);
     setTpl(template);
     try {
@@ -426,12 +430,12 @@ function DownloadButton({ resume, className = "", up = false }: { resume: Tailor
   return (
     <div className={`relative ${className}`}>
       <div className="flex w-full">
-        <Button variant="primary" className="flex-1 justify-center !rounded-r-none" loading={busy} onClick={() => download(tpl)}>
+        <Button variant="primary" className="flex-1 justify-center !rounded-r-none" loading={busy} onClick={() => download(look)}>
           Download PDF
         </Button>
         <Button
           variant="primary"
-          aria-label={`Change look (now ${RESUME_TEMPLATES.find((t) => t.id === tpl)?.name})`}
+          aria-label={`Change look (now ${look === MY_DESIGN.id ? MY_DESIGN.name : RESUME_TEMPLATES.find((t) => t.id === look)?.name})`}
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
           className="!rounded-l-none border-l border-white/25 !px-2.5"
@@ -446,6 +450,20 @@ function DownloadButton({ resume, className = "", up = false }: { resume: Tailor
             className={`absolute right-0 z-40 w-[260px] rounded-[14px] border border-[var(--line)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-lg)] ${up ? "bottom-full mb-2" : "top-full mt-2"} max-sm:left-0`}
           >
             <p className="px-2.5 pt-1 pb-1.5 text-[11.5px] font-bold tracking-[0.05em] text-[var(--muted)] uppercase">Pick a look</p>
+            {fileKind && (
+              <button
+                type="button"
+                onClick={() => download(MY_DESIGN.id)}
+                title={myDesignDesc(fileKind)}
+                className="block w-full rounded-[10px] px-2.5 py-2 text-left hover:bg-[var(--surface-2)]"
+              >
+                <span className="block text-[13.5px] font-semibold">
+                  {MY_DESIGN.name}
+                  {look === MY_DESIGN.id && <span className="ml-1.5 text-[11.5px] font-medium text-[var(--muted)]">· last used</span>}
+                </span>
+                <span className="block text-[12px] text-[var(--muted)]">{MY_DESIGN.tag}</span>
+              </button>
+            )}
             {RESUME_TEMPLATES.map((t) => (
               <button
                 key={t.id}
@@ -455,7 +473,7 @@ function DownloadButton({ resume, className = "", up = false }: { resume: Tailor
               >
                 <span className="block text-[13.5px] font-semibold">
                   {t.name}
-                  {t.id === tpl && <span className="ml-1.5 text-[11.5px] font-medium text-[var(--muted)]">· last used</span>}
+                  {t.id === look && <span className="ml-1.5 text-[11.5px] font-medium text-[var(--muted)]">· last used</span>}
                 </span>
                 <span className="block text-[12px] text-[var(--muted)]">{t.tag}</span>
               </button>
@@ -470,7 +488,7 @@ function DownloadButton({ resume, className = "", up = false }: { resume: Tailor
 /** Start over from the master resume. The coin confirm comes from the page, so a stray tap costs nothing. */
 function RetailorButton({ onClick }: { onClick: () => void }) {
   return (
-    <Button aria-label="Re-tailor from scratch (3 sparks)" title="Re-tailor from scratch · 3 sparks" onClick={onClick} className="!px-3">
+    <Button aria-label="Re-tailor from scratch" title="Re-tailor from scratch · uses sparks" onClick={onClick} className="!px-3">
       <RotateCcw className="h-4 w-4" />
     </Button>
   );

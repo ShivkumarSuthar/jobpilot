@@ -25,6 +25,8 @@ import { BrandLockup } from "@/components/BrandMark";
 import { ADMIN_TABS, adminHref, onAdminPage, showAdminTab, tabFromLocation, type AdminTab } from "@/lib/adminTabs";
 import { usePendingPath } from "@/lib/navTransition";
 import { api, COINS_EVENT, rememberMe } from "@/lib/api";
+import { CHROME_STORE_URL } from "@/lib/site";
+import { EXTENSION_ONLY, HOME_AFTER_LOGIN } from "@/lib/siteMode";
 import type { Stats, User } from "@/lib/types";
 import { sparks } from "@/lib/sparks";
 import { DailyCoinsPill } from "./DailyCoins";
@@ -157,7 +159,7 @@ export function ModeSwitch({
     try {
       await api.admin.actAsUser(toUser);
       resetUserCache();
-      window.location.href = toUser ? "/dashboard" : "/admin";
+      window.location.href = toUser ? HOME_AFTER_LOGIN : "/admin";
     } catch {
       setBusy(false);
     }
@@ -339,9 +341,11 @@ function TopUserMenu({ coins, adminMode }: { coins: Stats["coins"] | null; admin
             <Link href="/account" role="menuitem" className={itemCls}>
               <UserRound className="h-4 w-4 text-[var(--muted)]" /> Account
             </Link>
-            <Link href="/settings" role="menuitem" className={itemCls}>
-              <Settings className="h-4 w-4 text-[var(--muted)]" /> Settings
-            </Link>
+            {(!EXTENSION_ONLY || adminMode) && (
+              <Link href="/settings" role="menuitem" className={itemCls}>
+                <Settings className="h-4 w-4 text-[var(--muted)]" /> Settings
+              </Link>
+            )}
             {user?.role === "admin" && <ModeSwitch variant="menu" />}
           </div>
 
@@ -383,7 +387,7 @@ export function Sidebar() {
     <header className="hidden sm:block">
       <div className="aa-top">
         <Link
-          href={adminMode ? "/admin" : "/dashboard"}
+          href={adminMode ? "/admin" : HOME_AFTER_LOGIN}
           className="focus-ring flex shrink-0 items-center gap-2.5 rounded-lg transition hover:opacity-90"
           aria-label="ApplyAlter home"
         >
@@ -395,8 +399,8 @@ export function Sidebar() {
           )}
         </Link>
 
-        {adminMode ? (
-          // "Open user app" lives in the profile menu; the top bar keeps only search, alerts and profile.
+        {adminMode || EXTENSION_ONLY ? (
+          // "Open user app" lives in the profile menu; in extension-only mode the web app nav is hidden.
           <span className="flex-1" />
 
         ) : (
@@ -420,15 +424,17 @@ export function Sidebar() {
 
         <div className="flex shrink-0 items-center gap-2.5">
 
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new Event("applyalter:command"))}
-            aria-label="Search (Ctrl+K)"
-            title="Quick search (Ctrl+K)"
-            className="aa-ib focus-ring hidden lg:inline-flex"
-          >
-            <Search className="h-[17px] w-[17px]" aria-hidden="true" />
-          </button>
+          {(!EXTENSION_ONLY || adminMode) && (
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event("applyalter:command"))}
+              aria-label="Search (Ctrl+K)"
+              title="Quick search (Ctrl+K)"
+              className="aa-ib focus-ring hidden lg:inline-flex"
+            >
+              <Search className="h-[17px] w-[17px]" aria-hidden="true" />
+            </button>
+          )}
           <NotificationBell adminMode={adminMode} />
           {!adminMode && <DailyCoinsPill daily={coins?.daily} />}
           <TopUserMenu coins={coins} adminMode={adminMode} />
@@ -529,7 +535,7 @@ export function MobileNav() {
     <>
       {/* Phone top deep green bar (< 640px) matching 17_Dashboard_Phone_390 */}
       <header className="flex items-center gap-2.5 bg-[var(--deep)] px-4 pt-3.5 pb-4 text-white sm:hidden">
-        <Link href={adminMode ? "/admin" : "/dashboard"} className="focus-ring flex flex-1 items-center rounded-md">
+        <Link href={adminMode ? "/admin" : HOME_AFTER_LOGIN} className="focus-ring flex flex-1 items-center rounded-md">
           <BrandLockup variant="dark" iconSize={24} textClassName="text-[17px]" />
         </Link>
         <NotificationBell adminMode={adminMode} small />
@@ -579,15 +585,34 @@ export function MobileNav() {
           </div>
 
           <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-4">
-            <div className="flex flex-col gap-1">
-              {allLinks.map(({ href, label, icon: Icon }) => (
-                <Link key={href} href={href} onClick={onNavClick(href, close)} className={row(isActive(href))}>
-                  <Icon className="h-[18px] w-[18px] shrink-0" />
-                  {label}
+            {adminMode || !EXTENSION_ONLY ? (
+              <div className="flex flex-col gap-1">
+                {allLinks.map(({ href, label, icon: Icon }) => (
+                  <Link key={href} href={href} onClick={onNavClick(href, close)} className={row(isActive(href))}>
+                    <Icon className="h-[18px] w-[18px] shrink-0" />
+                    {label}
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1">
+                <Link href="/account" onClick={close} className={row(isActive("/account"))}>
+                  <UserRound className="h-[18px] w-[18px] shrink-0" />
+                  Account &amp; Sparks
                 </Link>
-              ))}
-            </div>
-            {!adminMode && (
+                <a
+                  href={CHROME_STORE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={close}
+                  className={row(false)}
+                >
+                  <Globe className="h-[18px] w-[18px] shrink-0" />
+                  Chrome Web Store
+                </a>
+              </div>
+            )}
+            {!adminMode && !EXTENSION_ONLY && (
               <>
                 <p className="mt-5 mb-2 border-t border-[var(--line)] px-3 pt-5 text-xs font-medium text-[var(--muted)]">
                   Tools
@@ -616,27 +641,29 @@ export function MobileNav() {
       </div>
 
       {/* Bottom tab bar on phones (< 640px) */}
-      <nav
-        data-mobile-tabbar
-        aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-20 grid border-t border-[var(--line)] bg-[var(--surface)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
-        style={{ gridTemplateColumns: `repeat(${links.length}, minmax(0, 1fr))` }}
-      >
-        {links.map(({ href, label, icon: Icon }) => (
-          <Link
-            key={href}
-            href={href}
-            onClick={onNavClick(href)}
-            aria-current={isActive(href) ? "page" : undefined}
-            className={`flex min-w-0 flex-col items-center gap-1 px-1 py-2.5 text-[11px] transition-colors ${
-              isActive(href) ? "font-bold text-[var(--foreground)]" : "font-medium text-[var(--muted)]"
-            }`}
-          >
-            <Icon className="h-5 w-5" strokeWidth={isActive(href) ? 2.5 : 1.75} />
-            <span className="w-full truncate text-center">{label.split(" & ")[0]}</span>
-          </Link>
-        ))}
-      </nav>
+      {(adminMode || !EXTENSION_ONLY) && (
+        <nav
+          data-mobile-tabbar
+          aria-label="Main"
+          className="fixed inset-x-0 bottom-0 z-20 grid border-t border-[var(--line)] bg-[var(--surface)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
+          style={{ gridTemplateColumns: `repeat(${links.length}, minmax(0, 1fr))` }}
+        >
+          {links.map(({ href, label, icon: Icon }) => (
+            <Link
+              key={href}
+              href={href}
+              onClick={onNavClick(href)}
+              aria-current={isActive(href) ? "page" : undefined}
+              className={`flex min-w-0 flex-col items-center gap-1 px-1 py-2.5 text-[11px] transition-colors ${
+                isActive(href) ? "font-bold text-[var(--foreground)]" : "font-medium text-[var(--muted)]"
+              }`}
+            >
+              <Icon className="h-5 w-5" strokeWidth={isActive(href) ? 2.5 : 1.75} />
+              <span className="w-full truncate text-center">{label.split(" & ")[0]}</span>
+            </Link>
+          ))}
+        </nav>
+      )}
     </>
   );
 }

@@ -3,7 +3,9 @@ import path from "node:path";
 import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from "next/constants";
 
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
+// 127.0.0.1, not "localhost": on Windows "localhost" tries IPv6 (::1) first, uvicorn listens on IPv4 only, and
+// every server-side fetch and /api proxy call then waits ~2 s before falling back (pages took 8-9 s locally).
+const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 
 /* Content-Security-Policy: which sites the pages may load code, frames and data from, so injected HTML can't pull in
    a stranger's script. Allowed: our own origin (the API is proxied at /api), Razorpay Checkout, Google Tag Manager /

@@ -39,6 +39,12 @@ DEFAULTS: dict = {
     "phone_grace_days": 7,            # people who joined before phone checks may skip for this many days
     "msg91_template_id": "",          # MSG91 Flow/template id of the DLT-approved OTP SMS
     "msg91_otp_var": "otp",           # the template's variable that holds the code (##otp## in MSG91)
+    # Testing without paying for SMS (agent/sms_otp.py). Dev mode = no SMS at all, codes shown in Admin -> Site and
+    # the server log; works only off the public site (a live site would let anyone in without a real number).
+    # Test numbers = these numbers never get an SMS and take the fixed code; real numbers still get a real SMS.
+    "sms_otp_dev": False,
+    "sms_test_numbers": [],           # up to SMS_TEST_MAX numbers, stored as +91XXXXXXXXXX
+    "sms_test_code": "",              # 6 digits, needed once there is a test number
     # Admins must turn on authenticator-app 2FA before the admin panel opens (live site only: https / production)
     "admin_mfa_required": True,
     "auto_run_enabled": True,         # daily automatic job search for every active user
@@ -66,6 +72,14 @@ DEFAULTS: dict = {
     # Shown on the public Contact page. Razorpay (and Indian consumer rules) require a way to reach the seller.
     "operator_address": "",
     "operator_phone": "",              # where users send privacy / deletion requests
+    "contact_whatsapp": "",            # optional WhatsApp / secondary support phone shown on /contact
+    "contact_hours": "Mon-Sat, 10 AM - 7 PM IST",
+    "contact_response_time": "We answer within 2 working days.",
+    "contact_intro": "Questions about your account, sparks and payments, refunds, the Chrome extension, privacy or deleting your data: write to us. We read every message.",
+    "contact_form_enabled": True,
+    "contact_form_title": "Send us a message",
+    "contact_topics": [],              # empty = DEFAULT_CONTACT_TOPICS; custom list of {"id": str, "label": str}
+    "team_members": [],                # list of {"id", "name", "role", "bio", "linkedin_url", "x_url", "email"}
     # Email and site address (Admin -> Email & site). Empty = fall back to backend/.env (older setups).
     "smtp_host": "",
     "smtp_port": 587,                  # 587 = STARTTLS, 465 = SSL
@@ -107,7 +121,37 @@ def apply_ai_settings(cfg: dict, plat: dict) -> dict:
 BRAND_PALETTES = ("", "riso", "slate", "forest")  # same names as frontend/src/lib/palette.ts
 
 BOOLS = ("signup_open", "require_email_verification", "require_phone_verification", "auto_run_enabled", "billing_enabled", "interview_prep_enabled",
-         "admin_mfa_required")
+         "admin_mfa_required", "contact_form_enabled", "sms_otp_dev")
+SMS_TEST_MAX = 10  # test numbers skip the SMS, so keep the list short: each one is a way in without a real phone
+_WEAK_CODES = {"123456", "654321", "123123", "121212"}
+
+DEFAULT_CONTACT_TOPICS: list[dict[str, str]] = [
+    {"id": "account", "label": "Account or login"},
+    {"id": "coins", "label": "Sparks and payments"},
+    {"id": "refund", "label": "Refund"},
+    {"id": "extension", "label": "Chrome extension"},
+    {"id": "privacy", "label": "Privacy or my data"},
+    {"id": "careers", "label": "Careers / role application"},
+    {"id": "other", "label": "Something else"},
+]
+
+
+def contact_topics_for(st: dict) -> list[dict[str, str]]:
+    """Return configured contact form topics, falling back to DEFAULT_CONTACT_TOPICS when empty."""
+    raw = st.get("contact_topics")
+    if isinstance(raw, list) and raw:
+        out: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for item in raw:
+            if isinstance(item, dict):
+                tid = re.sub(r"[^a-z0-9_-]", "", str(item.get("id") or "").strip().lower())[:32]
+                lbl = " ".join(str(item.get("label") or "").split())[:60]
+                if tid and lbl and tid not in seen:
+                    seen.add(tid)
+                    out.append({"id": tid, "label": lbl})
+        if out:
+            return out
+    return [dict(t) for t in DEFAULT_CONTACT_TOPICS]
 
 # setting name -> environment variable used as a fallback
 # (Prefixed on purpose: a developer's own ANTHROPIC_API_KEY must never silently bill every user.)
@@ -184,6 +228,65 @@ def save_settings(conn, patch: dict) -> dict:
     new["operator_phone"] = str(new.get("operator_phone") or "").strip()[:40]
     if new["operator_phone"] and not re.fullmatch(r"\+?[\d\s()-]{7,20}", new["operator_phone"]):
         raise SettingsError("'operator_phone' must be a phone number")
+    new["contact_whatsapp"] = str(new.get("contact_whatsapp") or "").strip()[:40]
+    if new["contact_whatsapp"] and not re.fullmatch(r"\+?[\d\s()-]{7,20}", new["contact_whatsapp"]):
+        raise SettingsError("'contact_whatsapp' must be a phone number")
+    new["contact_hours"] = " ".join(str(new.get("contact_hours") or "").split())[:120]
+    new["contact_response_time"] = " ".join(str(new.get("contact_response_time") or "").split())[:160]
+    new["contact_intro"] = str(new.get("contact_intro") or "").strip()[:600]
+    new["contact_form_title"] = " ".join(str(new.get("contact_form_title") or "").split())[:120]
+    raw_topics = new.get("contact_topics")
+    if not isinstance(raw_topics, list):
+        raise SettingsError("'contact_topics' must be a list")
+    cleaned_topics: list[dict[str, str]] = []
+    seen_topic_ids: set[str] = set()
+    for item in raw_topics[:20]:
+        if not isinstance(item, dict):
+            raise SettingsError("Each contact topic must be {id, label}")
+        tid = re.sub(r"[^a-z0-9_-]", "", str(item.get("id") or "").strip().lower())[:32]
+        lbl = " ".join(str(item.get("label") or "").split())[:60]
+        if not tid or not lbl:
+            raise SettingsError("Each contact topic needs an id and label")
+        if tid in seen_topic_ids:
+            continue
+        seen_topic_ids.add(tid)
+        cleaned_topics.append({"id": tid, "label": lbl})
+    new["contact_topics"] = cleaned_topics
+    raw_team = new.get("team_members")
+    if not isinstance(raw_team, list):
+        raise SettingsError("'team_members' must be a list")
+    cleaned_team: list[dict[str, str]] = []
+    seen_member_ids: set[str] = set()
+    for idx, item in enumerate(raw_team[:20]):
+        if not isinstance(item, dict):
+            raise SettingsError("Each team member must be an object")
+        m_name = " ".join(str(item.get("name") or "").split())[:80]
+        m_role = " ".join(str(item.get("role") or "").split())[:80]
+        if not m_name or not m_role:
+            raise SettingsError("Each team member needs both a name and a role")
+        m_id = re.sub(r"[^a-z0-9_-]", "", str(item.get("id") or m_name).strip().lower())[:40] or f"member-{idx + 1}"
+        while m_id in seen_member_ids:
+            m_id = f"{m_id[:34]}-{idx + 1}"
+        seen_member_ids.add(m_id)
+        m_bio = str(item.get("bio") or "").strip()[:400]
+        m_li = str(item.get("linkedin_url") or "").strip()[:300]
+        m_x = str(item.get("x_url") or "").strip()[:300]
+        m_email = str(item.get("email") or "").strip().lower()[:200]
+        for label_url, val in (("LinkedIn URL", m_li), ("X URL", m_x)):
+            if val and not re.match(r"^https?://[^\s/]+", val):
+                raise SettingsError(f"{label_url} for {m_name} must start with https:// or http://")
+        if m_email and not re.fullmatch(r"[^@\s<>\",]+@[^@\s<>\",]+\.[a-z]{2,}", m_email):
+            raise SettingsError(f"Email for {m_name} must be a valid email address")
+        cleaned_team.append({
+            "id": m_id,
+            "name": m_name,
+            "role": m_role,
+            "bio": m_bio,
+            "linkedin_url": m_li,
+            "x_url": m_x,
+            "email": m_email,
+        })
+    new["team_members"] = cleaned_team
     for k in ("smtp_host", "smtp_user", "smtp_from", "app_url", "inbound_email_domain"):
         new[k] = str(new.get(k) or "").strip()[:300]
     for k in ("auth_from_email", "general_from_email", "support_reply_to"):
@@ -206,6 +309,8 @@ def save_settings(conn, patch: dict) -> dict:
     new["msg91_otp_var"] = str(new.get("msg91_otp_var") or "otp").strip()[:40]
     if not re.fullmatch(r"[A-Za-z0-9_]+", new["msg91_otp_var"]):
         raise SettingsError("'msg91_otp_var' must be a variable name like otp or var1")
+    new["sms_test_numbers"], new["sms_test_code"] = _clean_sms_tests(new.get("sms_test_numbers"),
+                                                                     new.get("sms_test_code"))
     for k in ("gemini_scoring_model", "gemini_writing_model"):
         new[k] = (new[k] or "").strip()
         if new[k] and not GEMINI_MODEL_RE.match(new[k]):
@@ -213,9 +318,41 @@ def save_settings(conn, patch: dict) -> dict:
 
     for k in patch:
         db.set_setting(conn, k, new[k])
-    from . import mailer
+    from . import mailer, routes_public
     mailer.reset_cache()
+    routes_public.reset_legal_cache()
     return new
+
+
+def _clean_sms_tests(raw_numbers, raw_code) -> tuple[list[str], str]:
+    """Test numbers as +91XXXXXXXXXX (a list, or one text with commas/new lines), and their fixed code. The code
+    must be hard to guess: on the live site anyone who knows a test number and its code gets past the check."""
+    from . import sms_otp  # late import: sms_otp imports this module
+
+    if isinstance(raw_numbers, str):
+        raw_numbers = re.split(r"[,\n;]+", raw_numbers)
+    if not isinstance(raw_numbers, list):
+        raise SettingsError("'sms_test_numbers' must be a list of mobile numbers")
+    numbers: list[str] = []
+    for item in raw_numbers:
+        text = str(item or "").strip()
+        if not text:
+            continue
+        try:
+            phone = sms_otp.normalize(text)
+        except sms_otp.OtpError as e:
+            raise SettingsError(f"Test number '{text[:20]}' is not a 10-digit Indian mobile number") from e
+        if phone not in numbers:
+            numbers.append(phone)
+    if len(numbers) > SMS_TEST_MAX:
+        raise SettingsError(f"Keep at most {SMS_TEST_MAX} test numbers")
+    code = re.sub(r"\s", "", str(raw_code or ""))
+    if numbers or code:
+        if not re.fullmatch(r"\d{6}", code):
+            raise SettingsError("The test code must be exactly 6 digits")
+        if len(set(code)) == 1 or code in _WEAK_CODES:
+            raise SettingsError("Pick a test code that is harder to guess than " + code)
+    return numbers, code
 
 
 # ------------------------------------------------------------------ keys

@@ -85,11 +85,9 @@ class Gemini:
     def __init__(self, api_key: str | None) -> None:
         if not api_key:
             raise LLMError(NO_KEY_MSG)
-        from .llm import AI_TIMEOUT_SECONDS
-
-        # Bounded wait (milliseconds here), like the Claude client.
+        # Bounded wait (milliseconds here): interactive HTTP calls stay under upstream proxy timeouts.
         self.client = genai.Client(api_key=api_key,
-                                   http_options=genai.types.HttpOptions(timeout=int(AI_TIMEOUT_SECONDS * 1000)))
+                                   http_options=genai.types.HttpOptions(timeout=int(llm.call_timeout() * 1000)))
         self.cost = CostTracker()
         self.free_tier = True
 
@@ -118,16 +116,18 @@ class Gemini:
         )
 
         resp = None
-        for attempt in range(RATE_LIMIT_RETRIES + 1):
+        max_429_retries = RATE_LIMIT_RETRIES if llm.is_background_thread() else 1
+        wait_429 = RATE_LIMIT_WAIT if llm.is_background_thread() else min(RATE_LIMIT_WAIT, 8)
+        for attempt in range(max_429_retries + 1):
             try:
                 with llm.ai_turn():  # the database connection waits in the pool, not with us
                     self._pace()
                     resp = self.client.models.generate_content(model=model, contents=user, config=config)
                 break
             except errors.APIError as e:
-                if e.code == 429 and attempt < RATE_LIMIT_RETRIES:
-                    log.info("Gemini rate limited, waiting %ss", RATE_LIMIT_WAIT)
-                    time.sleep(RATE_LIMIT_WAIT)
+                if e.code == 429 and attempt < max_429_retries:
+                    log.info("Gemini rate limited, waiting %ss", wait_429)
+                    time.sleep(wait_429)
                     continue
                 err = _key_error(e)
                 if "not valid" in str(err) or "does not have access" in str(err):

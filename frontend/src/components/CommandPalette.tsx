@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { ADMIN_TABS, adminHref, onAdminPage, showAdminTab, type AdminTab } from "@/lib/adminTabs";
 import { isAppRoute, startNavTransition } from "@/lib/navTransition";
+import { EXTENSION_ONLY } from "@/lib/siteMode";
 import { toggleTheme } from "@/lib/theme";
 import type { Job } from "@/lib/types";
 import { ScoreRing } from "./ui";
@@ -99,13 +100,17 @@ export function CommandPalette() {
 
   const q = query.trim().toLowerCase();
 
-  const matchingNav = useMemo(
-    () => (adminMode ? ADMIN_COMMANDS : NAV_COMMANDS).filter((c) => !q || `${c.label} ${c.hint}`.toLowerCase().includes(q)),
-    [q, adminMode],
-  );
+  const matchingNav = useMemo(() => {
+    const base = adminMode
+      ? ADMIN_COMMANDS
+      : EXTENSION_ONLY
+        ? NAV_COMMANDS.filter((c) => c.id === "home" || c.id === "account" || c.id === "theme")
+        : NAV_COMMANDS;
+    return base.filter((c) => !q || `${c.label} ${c.hint}`.toLowerCase().includes(q));
+  }, [q, adminMode]);
 
   const matchingJobs = useMemo(() => {
-    if (adminMode) return [];
+    if (adminMode || EXTENSION_ONLY) return [];
     if (!q) return jobs.slice(0, 5);
     return jobs.filter((j) => `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)).slice(0, 8);
   }, [jobs, q, adminMode]);

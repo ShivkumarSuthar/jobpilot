@@ -161,6 +161,7 @@ def test_me_gives_the_panel_its_account_and_coins(env):
     assert r.headers["X-Account"] == str(env.uid)                      # which account answered
     me = r.json()
     assert me["coin_rates"]["score"] == coins.rate(db.connect(), "score") and me["coins_spent_today"] == 0
+    assert me["daily_coins"] and me["daily_coins"]["coins"] == coins.DEFAULT_DAILY_COINS
     save(env.c, 1)                                                      # Save & score: 1 coin
     assert env.c.get("/api/auth/me").json()["coins_spent_today"] == coins.rate(db.connect(), "score")
     other = TestClient(api.app)

@@ -15,8 +15,15 @@ router = APIRouter(tags=["cms-seo"])
 
 # ------------------------------------------------------------------ Public CMS / SEO endpoints
 @router.get("/api/public/seo/bootstrap")
-def public_seo_bootstrap(conn=Depends(get_lazy_conn)):
+def public_seo_bootstrap(response: Response, conn=Depends(get_lazy_conn)):
+    response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=300"
     return cms_seo.get_public_bootstrap(conn)
+
+
+@router.get("/api/public/seo/middleware-bootstrap")
+def public_seo_middleware_bootstrap(response: Response, conn=Depends(get_lazy_conn)):
+    response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=300"
+    return cms_seo.get_middleware_bootstrap(conn)
 
 
 @router.get("/api/public/cms/page")

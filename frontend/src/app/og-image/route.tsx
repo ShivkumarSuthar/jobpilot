@@ -88,7 +88,13 @@ function titleSize(title: string): number {
 
 export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
-  const card = (await cardFor(params)) ?? {
+  let fetched = null;
+  try {
+    fetched = await cardFor(params);
+  } catch {
+    fetched = null;
+  }
+  const card = fetched ?? {
     kicker: SITE.name,
     title: "Get shortlisted, calmly.",
     subtitle: "Fewer applications, better ones, and nothing invented.",

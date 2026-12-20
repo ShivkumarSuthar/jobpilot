@@ -1,6 +1,6 @@
 import { cachedUser } from "@/components/Nav";
 import { swalConfirm } from "@/components/Toast";
-import { api } from "@/lib/api";
+import { api, openBuyCoins } from "@/lib/api";
 import { sparks } from "@/lib/sparks";
 import type { CoinKind, User } from "@/lib/types";
 
@@ -32,11 +32,10 @@ export function sparkCost(user: User | null | undefined, kinds: CoinKind[]): num
   return kinds.reduce((sum, k) => sum + (user.coin_rates?.[k] ?? DEFAULT_COIN_COSTS[k] ?? 1), 0);
 }
 
-/** " · 3 sparks" to put on a button, or "" when it is free or unknown. */
-export function costLabel(user: User | null | undefined, kinds: CoinKind[]): string {
-  const n = sparkCost(user, kinds);
-  return n ? ` · ${sparks(n)}` : "";
-}
+/* No costLabel: buttons never show prices or a low balance (user, 2026-12-19). The confirm dialog
+   (confirmCoinAction) states the cost, and when the balance can't cover it the click opens the buy popup. */
+
+
 
 export interface CoinConfirmOptions {
   /** Coin action(s) triggered by this click. */
@@ -105,6 +104,20 @@ export async function confirmCoinAction({ kinds, action, isRedo = false, summary
   }
 
   if (skipCheap && !isRedo && totalCoins <= 1 && exact && typeof user.coins === "number" && user.coins >= totalCoins) return true;
+
+  // Not enough: no "continue?" that can only fail. One question, then the usual buy popup (packs + own amount,
+  // nothing preset: the user picks how many, user 2026-12-19); they press the button again after paying.
+  if (exact && typeof user.coins === "number" && user.coins < totalCoins) {
+    const add = await swalConfirm({
+      title: "Not enough sparks",
+      text: `This ${action} needs ${sparks(totalCoins)} and you have ${user.coins.toLocaleString("en-IN")}. Add more to keep going?`,
+      confirmText: "Add sparks",
+      cancelText: "Not now",
+      icon: "info",
+    });
+    if (add) openBuyCoins();
+    return false;
+  }
 
   const coinWord = sparks(totalCoins);
   let balanceNote = "";
