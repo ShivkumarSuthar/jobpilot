@@ -148,7 +148,7 @@ export default async function HowItWorksPage() {
           </h1>
           {/* The one-paragraph answer: what it is, for whom, and what the user still does. */}
           <p className="mt-5 text-lg leading-relaxed text-muted">
-            {SITE.name} is a job search assistant for India. Every morning it finds fresh jobs that fit your resume,
+            {SITE.name} is an AI-powered job assistant for India. Every morning it finds fresh jobs that fit your resume,
             scores each one against your skills, tailors your resume using only what is true, fills application forms
             through a Chrome extension and reminds you to follow up. You check and submit every application yourself.
           </p>

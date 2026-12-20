@@ -156,7 +156,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `middleware.ts`; any other path there 308s to the main domain (one login cookie, one indexed copy). After login
   everyone lands in the web app.
 - Landing copy (user, 2026-12-20, LANDING-COPY-DRAFT.md): title/meta/H1 lead with the search phrase in our
-  wording ("AI-powered", never plain "AI"; AI helps, the user decides and presses Submit), the slogan stays the big
+  wording ("AI-powered job assistant": never plain "AI", never "job search assistant"; AI helps, the user decides and presses Submit), the slogan stays the big
   H1 line. Every card/FAQ line must be something the product does today (interview prep is off: don't promise it).
   Defaults in `cms_seo` (HOME_*/EXT_*, moved once by `_seed_2026_12_landing_copy`), descriptions <= 155 chars.
 - Panel menu (decided 2026-12-14): signed in and panel >= 340px wide (`RAIL_MIN_WIDTH`), the `.tabbar` is a slim

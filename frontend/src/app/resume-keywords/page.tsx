@@ -13,8 +13,21 @@ const TITLE = "Resume keywords by role, from real job posts in India";
 const DESCRIPTION =
   "The skills employers in India ask for most, role by role, counted from recent job posts. Pick your role, see its top resume keywords and check your resume free.";
 
+/* This page is prerendered at build time. If the backend doesn't answer then (slow or redeploying at the same
+   moment), a throw would fail the whole Vercel build, and there is no older copy to keep yet. So during the build
+   only, fall back to "no roles" (the page's own empty state, noindex); it is rebuilt within `revalidate` seconds.
+   After the build, keep throwing: a backend hiccup then keeps the last good copy instead of an empty page. */
+async function indiaMarket() {
+  try {
+    return await fetchJobMarketCity("india");
+  } catch (e) {
+    if (process.env.NEXT_PHASE === "phase-production-build") return null;
+    throw e;
+  }
+}
+
 export async function generateMetadata(): Promise<Metadata> {
-  const [c, boot] = await Promise.all([fetchJobMarketCity("india"), fetchPublicBootstrap()]);
+  const [c, boot] = await Promise.all([indiaMarket(), fetchPublicBootstrap()]);
   const base = boot?.global.resolved_base_url || SITE_URL;
   const any = c?.roles.some((r) => r.indexable) ?? false;
   return {
@@ -27,7 +40,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function ResumeKeywordsIndexPage() {
-  const [c, boot] = await Promise.all([fetchJobMarketCity("india"), fetchPublicBootstrap()]);
+  const [c, boot] = await Promise.all([indiaMarket(), fetchPublicBootstrap()]);
   const base = boot?.global.resolved_base_url || SITE_URL;
   const roles = (c?.roles ?? []).filter((r) => r.indexable).sort((a, b) => b.openings - a.openings);
 

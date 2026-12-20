@@ -48,10 +48,17 @@ RESERVED_PREFIXES = (
 # Search results cut descriptions at about 155 characters; the old home text (176) lost its ending.
 # Landing copy (user, 2026-12-20): lead with the phrase people search for, in our wording ("AI-powered", never
 # plain "AI"), then everything the product does. The slogan stays on the page as the big H1 line.
-HOME_DESCRIPTION = ("AI-powered job search assistant for India: daily matching jobs, honest tailored resumes, "
+# (user, 2026-12-20, later the same day) We are an AI-powered *job assistant*, not a "job search assistant": the
+# product helps with the whole application (resume, forms, recruiters, tracking), not only searching.
+HOME_DESCRIPTION = ("AI-powered job assistant for India: daily matching jobs, honest tailored resumes, "
                     "recruiter contacts, form autofill and a tracker. Start free.")
-HOME_TITLE = "AI-Powered Job Search Assistant for India | ApplyAlter"
-HOME_FOCUS = "AI job search assistant India"
+HOME_TITLE = "AI-Powered Job Assistant for India | ApplyAlter"
+HOME_FOCUS = "AI job assistant India"
+# The "job search assistant" defaults these replace; stored copies still equal to them move to the new text.
+_PREV3_HOME_DESCRIPTION = ("AI-powered job search assistant for India: daily matching jobs, honest tailored resumes, "
+                           "recruiter contacts, form autofill and a tracker. Start free.")
+_PREV3_HOME_TITLE = "AI-Powered Job Search Assistant for India | ApplyAlter"
+_PREV3_HOME_FOCUS = "AI job search assistant India"
 EXT_TITLE = "AI-Powered Resume Tailor & Job Application Autofill Chrome Extension | ApplyAlter"
 EXT_DESCRIPTION = ("Chrome extension for India: check job fit, tailor your resume honestly, write cover letters, find "
                    "recruiters and autofill job applications on LinkedIn.")
@@ -952,6 +959,7 @@ def _run_seed(conn) -> None:
     _seed_2026_12_signup_noindex(conn, now)
     _seed_2026_12_ai_powered(conn, now)
     _seed_2026_12_landing_copy(conn, now)
+    _seed_2026_12_job_assistant(conn, now)
     conn.commit()
 
 
@@ -1016,6 +1024,29 @@ def _seed_2026_12_landing_copy(conn, now: str) -> None:
             db.set_setting(conn, "seo_global", saved)
             _GLOBAL_SEO_CACHE.clear()
     db.set_setting(conn, "cms_seed_2026_12_landing_copy", True)
+
+
+def _seed_2026_12_job_assistant(conn, now: str) -> None:
+    """Once: "AI-powered job search assistant" -> "AI-powered job assistant" in the home page's stored SEO text and
+    the site defaults, only where the stored text is still the previous default (an admin's own wording is kept)."""
+    if db.get_setting(conn, "cms_seed_2026_12_job_assistant"):
+        return
+    for col, old, new in (("seo_title", _PREV3_HOME_TITLE, HOME_TITLE),
+                          ("meta_description", _PREV3_HOME_DESCRIPTION, HOME_DESCRIPTION),
+                          ("focus_keyword", _PREV3_HOME_FOCUS, HOME_FOCUS)):
+        conn.execute(f"UPDATE cms_pages SET {col} = ?, updated_at = ? WHERE builtin_key = 'home' AND {col} = ?",
+                     (new, now, old))
+    saved = db.get_setting(conn, "seo_global")
+    if isinstance(saved, dict):
+        changed = False
+        for k, new, old in (("default_title", DEFAULT_TITLE, _PREV3_HOME_TITLE),
+                            ("default_description", DEFAULT_DESCRIPTION, _PREV3_HOME_DESCRIPTION)):
+            if saved.get(k) == old:
+                saved[k], changed = new, True
+        if changed:
+            db.set_setting(conn, "seo_global", saved)
+            _GLOBAL_SEO_CACHE.clear()
+    db.set_setting(conn, "cms_seed_2026_12_job_assistant", True)
 
 
 def _seed_2026_12_ai_powered(conn, now: str) -> None:

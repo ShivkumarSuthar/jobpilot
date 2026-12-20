@@ -122,7 +122,7 @@ async def lifespan(_app: FastAPI):
 
 # The API docs (/docs, /openapi.json) list every route: off unless API_DOCS=1 (set it locally when you want them).
 _DOCS = os.getenv("API_DOCS") == "1"
-app = FastAPI(title="ApplyAlter - AI-Powered Job Search Assistant", version="0.4.0", lifespan=lifespan,
+app = FastAPI(title="ApplyAlter - AI-Powered Job Assistant", version="0.4.0", lifespan=lifespan,
               docs_url="/docs" if _DOCS else None, redoc_url=None, openapi_url="/openapi.json" if _DOCS else None)
 
 

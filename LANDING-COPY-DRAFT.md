@@ -11,15 +11,15 @@ Numbers in {braces} come from the live config, as now.
 ## A. Home page (`/`, web app)
 
 **Browser title (SEO, ~60 chars)**
-AI-Powered Job Search Assistant for India | ApplyAlter
+AI-Powered Job Assistant for India | ApplyAlter
 
 **Meta description (~155 chars)**
-AI-powered job search assistant for India: fresh matching jobs every morning, an honest tailored resume per job,
+AI-powered job assistant for India: fresh matching jobs every morning, an honest tailored resume per job,
 recruiter contacts, form autofill and a tracker. Start free.
 
 **Hero**
 - Small badge above: `Web App + Chrome Extension · Built for India`  (unchanged)
-- H1, small first line (new, for search): **AI-powered job search assistant for India**
+- H1, small first line (new, for search): **AI-powered job assistant for India**
 - H1, big line (unchanged): **Don't get ~~applied~~, get shortlisted.**
 - Sub line:
   Fresh jobs that fit your resume every morning, an honest tailored resume and cover letter for each one, the
@@ -92,7 +92,7 @@ Extension card, heading: **Apply faster on the job page** (6 cards, was 5):
 
 **FAQ** (same 6 questions; answers updated):
 - **What is ApplyAlter?**
-  An AI-powered job search assistant for India, on the web and as a Chrome extension. It finds fresh jobs that
+  An AI-powered job assistant for India, on the web and as a Chrome extension. It finds fresh jobs that
   match your resume every morning, flags fake or closed posts, helps you write an honest tailored resume, cover
   letter and recruiter email for each job, finds the recruiter, alumni and ex-colleagues to contact, fills
   application forms in Chrome for you to check, and tracks every application with follow-up reminders.

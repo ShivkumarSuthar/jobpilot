@@ -36,9 +36,9 @@ import { CHROME_STORE_URL } from "@/lib/site";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/", {
-    title: "AI-Powered Job Search Assistant for India",
+    title: "AI-Powered Job Assistant for India",
     description:
-      "AI-powered job search assistant for India: daily matching jobs, honest tailored resumes, recruiter contacts, form autofill and a tracker. Start free.",
+      "AI-powered job assistant for India: daily matching jobs, honest tailored resumes, recruiter contacts, form autofill and a tracker. Start free.",
   });
 }
 
@@ -59,7 +59,7 @@ function buildFaq(b: ApiPricing, billingEnabled: boolean): Faq[] {
   return [
     {
       q: "What is ApplyAlter?",
-      a: "ApplyAlter is an AI-powered job search assistant for India, on the web and as a Chrome extension. It finds fresh jobs that match your resume every morning, flags fake or closed posts, helps you write an honest tailored resume, cover letter and recruiter email for each job, finds the recruiter, alumni and ex-colleagues to contact, fills application forms in Chrome for you to check, and tracks every application with follow-up reminders. It works best for tech and office roles in Indian cities, for freshers and experienced people, and remote roles open to India.",
+      a: "ApplyAlter is an AI-powered job assistant for India, on the web and as a Chrome extension. It finds fresh jobs that match your resume every morning, flags fake or closed posts, helps you write an honest tailored resume, cover letter and recruiter email for each job, finds the recruiter, alumni and ex-colleagues to contact, fills application forms in Chrome for you to check, and tracks every application with follow-up reminders. It works best for tech and office roles in Indian cities, for freshers and experienced people, and remote roles open to India.",
     },
     {
       q: "Is ApplyAlter free?",
@@ -262,7 +262,7 @@ export default async function WelcomePage() {
             <h1 className="anim-enter mt-5 text-[clamp(38px,9.6vw,54px)] leading-[1.06] font-bold tracking-[-0.04em] sm:text-[clamp(48px,5.6vw,74px)] sm:leading-[1.04]">
               {/* The search phrase sits inside the H1 (what Google reads as the page's topic); the slogan stays the big line. */}
               <span className="mb-3 block text-[15px] leading-snug font-semibold tracking-normal text-[var(--muted)] sm:text-[17px]">
-                AI-powered job search assistant for India
+                AI-powered job assistant for India
               </span>
               Don’t get{" "}
               <span className="relative inline-block text-[var(--struck)]">

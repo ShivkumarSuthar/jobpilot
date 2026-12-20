@@ -1018,8 +1018,8 @@ def ai_generate_topics(conn, body: dict[str, Any]) -> dict[str, Any]:
     }
 
     system = (
-        "You are an SEO strategist for ApplyAlter, an Indian AI-powered job search, ATS resume builder, resume scoring, "
-        "and Chrome extension autofill platform. Propose high-intent, non-clickbait SEO blog/news topics."
+        "You are an SEO strategist for ApplyAlter, an Indian AI-powered job assistant (job matching, ATS resume builder, resume scoring, "
+        "and Chrome extension autofill). Propose high-intent, non-clickbait SEO blog/news topics."
     )
     user = (
         f"Generate {count} distinct {post_type.upper()} content ideas.\n"

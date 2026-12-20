@@ -272,7 +272,7 @@ export default function BestAiJobSearchToolsIndiaPage() {
       sections={SECTIONS}
       fits={
         <>
-          <p>ApplyAlter is an AI-powered job search assistant for India, on the web and in Chrome:</p>
+          <p>ApplyAlter is an AI-powered job assistant for India, on the web and in Chrome:</p>
           <ul>
             <li>Fresh jobs that fit your resume, ready every morning.</li>
             <li>A fit score and an honest tailored resume beside any job on LinkedIn, Naukri or a company site.</li>

@@ -3,7 +3,7 @@ export const SITE = {
   name: "ApplyAlter",
   tagline: "AI-powered job assistant & Chrome extension for India",
   description:
-    "ApplyAlter is an AI-powered job search assistant for India, on the web and in Chrome: fresh matching jobs every morning, an honest tailored resume per job, recruiter contacts, form autofill and a tracker. You decide and press Submit.",
+    "ApplyAlter is an AI-powered job assistant for India, on the web and in Chrome: fresh matching jobs every morning, an honest tailored resume per job, recruiter contacts, form autofill and a tracker. You decide and press Submit.",
   keywords: [
     "no interview calls after applying",
     "job search India",
