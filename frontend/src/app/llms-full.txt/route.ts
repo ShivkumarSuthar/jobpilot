@@ -19,6 +19,10 @@ async function fetchLegal(): Promise<{
     purchase_days?: number;
     daily_enabled?: boolean;
     daily_coins?: number;
+    enabled?: boolean;
+    streak_days?: number;
+    streak_bonus?: number;
+    custom?: { enabled?: boolean; min_inr?: number; min_coins?: number; max_coins?: number };
   };
 } | null> {
   try {
@@ -58,7 +62,12 @@ export async function GET(req: Request) {
   const b = legal?.billing;
   const signupCoins = b?.signup_coins ?? 100;
   const daily = b?.daily_enabled && (b?.daily_coins ?? 0) > 0 ? (b.daily_coins ?? 0) : 0;
-  const dailyLine = daily ? `, plus ${sparks(daily)} to collect every weekday (Mon–Fri)` : "";
+  const streak = daily && (b?.streak_bonus ?? 0) > 0 && (b?.streak_days ?? 0) > 0
+    ? ` and ${sparks(b?.streak_bonus ?? 0)} extra for ${b?.streak_days} weekdays in a row` : "";
+  const dailyLine = daily ? `, plus ${sparks(daily)} to collect every weekday (Mon–Fri)${streak}` : "";
+  // Same rule as the pricing pages: never tell AI assistants that packs can be bought while payments are off.
+  const billingOpen = b?.enabled !== false;
+  const custom = b?.custom?.enabled ? b.custom : null;
   const packs =
     b?.packs && b.packs.length > 0
       ? b.packs
@@ -107,8 +116,10 @@ ${aboutForLlms(boot, baseUrl)}
 ## Pricing & Spark System (No Subscriptions)
 - Sign up is free with ${sparks(signupCoins)} after email verification${dailyLine}.
 - Free forever: daily job matches, the free checkers, tracker, follow-up reminders, Apply profile form filling, and saved-answer reuse.
-- Spark costs: match score (${rates.score ?? 1}), recruiter email (${rates.email ?? 1}), cover letter (${rates.cover_letter ?? 2}), tailored resume (${rates.resume ?? 3}), recruiter search (${rates.people ?? 3}), verified recruiter email (${rates.email_find ?? 1}, only when found), profile headline & summary rewrite (${rates.profile_rewrite ?? 1}), form AI answer (${rates.form_answer ?? 1}). Failed AI requests refund sparks automatically.
-- One-time Razorpay packs (UPI, card, netbanking; no auto-renewal; not refundable except failed or double charges): ${packs.map((p) => `${p.name} Rs ${p.price_inr} (${sparks(p.coins)})`).join(", ")}.
+- Spark costs: match score (${rates.score ?? 1}), recruiter email (${rates.email ?? 1}), cover letter (${rates.cover_letter ?? 2}), tailored resume (${rates.resume ?? 3}), recruiter search (${rates.people ?? 3}), verified recruiter email (${rates.email_find ?? 1}, only when found), profile headline & summary rewrite (${rates.profile_rewrite ?? 1}), form AI answer (${rates.form_answer ?? 1}). These are starting prices: a very long resume or job post can use a few more sparks. Failed AI requests refund sparks automatically.
+${billingOpen
+  ? `- One-time Razorpay packs (UPI, card, netbanking; no auto-renewal; not refundable except failed or double charges): ${packs.map((p) => `${p.name} Rs ${p.price_inr} (${sparks(p.coins)})`).join(", ")}.${custom ? ` Custom amounts from Rs ${custom.min_inr} (${(custom.min_coins ?? 0).toLocaleString("en-IN")} to ${(custom.max_coins ?? 0).toLocaleString("en-IN")} sparks), priced at the rate of the biggest pack they reach.` : ""}`
+  : `- Buying sparks is not open yet: for now everyone uses the free sparks. Planned one-time packs (no auto-renewal): ${packs.map((p) => `${p.name} Rs ${p.price_inr} (${sparks(p.coins)})`).join(", ")}${custom ? `, or any amount from Rs ${custom.min_inr}` : ""}.`}
 
 ## Common questions
 - **Why am I not getting interview calls after applying?** Usually one of four reasons: the resume doesn't use the words the job post asks for, ATS software can't read it, the job was old, fake or already filled, or nobody at the company noticed the name. ${SITE.name}'s free ATS resume checker, resume keyword checker, fake job checker and LinkedIn & Naukri profile checker show which one it is.

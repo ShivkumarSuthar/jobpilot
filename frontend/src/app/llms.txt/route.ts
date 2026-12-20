@@ -16,6 +16,10 @@ type LegalBilling = {
   purchase_days?: number;
   daily_enabled?: boolean;
   daily_coins?: number;
+  enabled?: boolean;
+  streak_days?: number;
+  streak_bonus?: number;
+  custom?: { enabled?: boolean; min_inr?: number; min_coins?: number; max_coins?: number };
 };
 
 async function fetchLegalBilling(): Promise<{
@@ -55,7 +59,12 @@ export async function GET(req: Request) {
   const b = legal?.billing;
   const signupCoins = b?.signup_coins ?? 100;
   const daily = b?.daily_enabled && (b?.daily_coins ?? 0) > 0 ? (b.daily_coins ?? 0) : 0;
-  const dailyLine = daily ? `, plus ${sparks(daily)} to collect every weekday (Mon–Fri)` : "";
+  const streak = daily && (b?.streak_bonus ?? 0) > 0 && (b?.streak_days ?? 0) > 0
+    ? ` and ${sparks(b?.streak_bonus ?? 0)} extra for ${b?.streak_days} weekdays in a row` : "";
+  const dailyLine = daily ? `, plus ${sparks(daily)} to collect every weekday (Mon–Fri)${streak}` : "";
+  // Same rule as the pricing pages: never tell AI assistants that packs can be bought while payments are off.
+  const billingOpen = b?.enabled !== false;
+  const custom = b?.custom?.enabled ? b.custom : null;
   const rates = b?.rates ?? {
     score: 1,
     email: 1,
@@ -108,9 +117,11 @@ ${interviewLine}- Tracks every application (Saved, Applied, Interview, Offer) wi
 - It never applies or sends messages on the user's behalf.
 
 ## Pricing
-- Free to sign up, with ${sparks(signupCoins)} (about ${Math.max(1, Math.floor(signupCoins / Math.max(1, perApp)))} full applications)${dailyLine}. Daily job matches, the tracker, profile-based form filling, follow-up reminders and the free checkers cost nothing.
-- Writing and scoring work costs Sparks: match score ${rates.score ?? 1}, recruiter email ${rates.email ?? 1}, cover letter ${rates.cover_letter ?? 2}, tailored resume ${rates.resume ?? 3}, recruiter search ${rates.people ?? 3}, verified recruiter email ${rates.email_find ?? 1} (only when found), profile headline & summary rewrite ${rates.profile_rewrite ?? 1}, form AI answer ${rates.form_answer ?? 1}${interviewRate}. The profile score is free.
-- One-time spark packs paid by UPI, card or netbanking (no subscription, nothing renews, not refundable): ${packSummary}. ${validityNote}
+- Free to sign up, with ${sparks(signupCoins)} (up to about ${Math.max(1, Math.floor(signupCoins / Math.max(1, perApp)))} full applications)${dailyLine}. Daily job matches, the tracker, profile-based form filling, follow-up reminders and the free checkers cost nothing.
+- Writing and scoring work costs Sparks: match score ${rates.score ?? 1}, recruiter email ${rates.email ?? 1}, cover letter ${rates.cover_letter ?? 2}, tailored resume ${rates.resume ?? 3}, recruiter search ${rates.people ?? 3}, verified recruiter email ${rates.email_find ?? 1} (only when found), profile headline & summary rewrite ${rates.profile_rewrite ?? 1}, form AI answer ${rates.form_answer ?? 1}${interviewRate}. The profile score is free. These are starting prices: a very long resume or job post can use a few more sparks.
+${billingOpen
+  ? `- One-time spark packs paid by UPI, card or netbanking (no subscription, nothing renews, not refundable): ${packSummary}.${custom ? ` Or any amount from Rs ${custom.min_inr} (${(custom.min_coins ?? 0).toLocaleString("en-IN")} to ${(custom.max_coins ?? 0).toLocaleString("en-IN")} sparks), priced at the rate of the biggest pack it reaches.` : ""} ${validityNote}`
+  : `- Buying sparks is not open yet: for now everyone uses the free sparks above. The planned one-time packs (no subscription, nothing renews) are ${packSummary}${custom ? `, or any amount from Rs ${custom.min_inr}` : ""}.`}
 
 ## Common questions
 - **Why am I not getting interview calls after applying?** Usually one of four reasons: the resume doesn't use the words the job post asks for, ATS software can't read it, the job was old, fake or already filled, or nobody at the company noticed the name. ${SITE.name}'s free ATS resume checker, resume keyword checker, fake job checker and LinkedIn & Naukri profile checker show which one it is.

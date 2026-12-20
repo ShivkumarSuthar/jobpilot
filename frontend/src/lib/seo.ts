@@ -137,6 +137,10 @@ export async function buildRouteMetadata(
   }
   const base = boot?.global.resolved_base_url || SITE_URL;
   const canonical = slug === "/" ? `${base}/` : `${base}${slug}`;
+  // A page Admin -> SEO doesn't list yet (e.g. /compare) still needs a share image: setting openGraph here
+  // replaces the root layout's one, so without this the link shows no preview on WhatsApp, LinkedIn or X.
+  // The card route draws the page's own title once Admin lists it, the brand card until then.
+  const ogImage = `${base}/og-image?page=${encodeURIComponent(slug)}`;
   return {
     title: fallback.title,
     description: fallback.description,
@@ -147,6 +151,13 @@ export async function buildRouteMetadata(
       description: fallback.description,
       url: canonical,
       type: "website",
+      images: [{ url: ogImage, width: 1200, height: 630, alt: fallback.title }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: fallback.title,
+      description: fallback.description,
+      images: [ogImage],
     },
   };
 }

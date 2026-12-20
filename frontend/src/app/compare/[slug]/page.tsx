@@ -30,12 +30,15 @@ export default async function ComparePageView({ params }: Params) {
   const { slug } = await params;
   const c = COMPARE_BY_SLUG[slug];
   if (!c) notFound();
-  const [{ billing }, boot] = await Promise.all([loadLandingConfig(), fetchPublicBootstrap()]);
+  const [{ billing, billingEnabled }, boot] = await Promise.all([loadLandingConfig(), fetchPublicBootstrap()]);
   const base = boot?.global.resolved_base_url || SITE_URL;
   const packs = [...billing.packs].sort((a, b) => a.price_inr - b.price_inr);
-  const ourPrices = packs.length
-    ? `Spark packs ${packs.map((p) => `₹${p.price_inr.toLocaleString("en-IN")}`).join(" / ")}, paid once`
-    : "One-time Spark packs";
+  // Payments off: say what a user really gets today, like the pricing pages do.
+  const ourPrices = !billingEnabled
+    ? `Free to start with ${billing.signup_coins} sparks; paid packs not on sale yet`
+    : packs.length
+      ? `Spark packs ${packs.map((p) => `₹${p.price_inr.toLocaleString("en-IN")}`).join(" / ")}, paid once`
+      : "One-time Spark packs";
   const rows = c.rows.map((r) => (r.us === "See the prices below" ? { ...r, us: ourPrices } : r));
 
   return (
