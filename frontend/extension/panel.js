@@ -11335,6 +11335,27 @@ function accountSections(me) {
       .catch((e) => { box.replaceChildren(); showErrorModal(userMessage(e), "Couldn't load this", false, "warning"); });
   });
 
+  // Invite a friend (backend agent/referral.py): the user's link, copy + WhatsApp, and how it's going. Both get
+  // sparks once the friend verifies their account. Shown only after it loads with invites turned on.
+  const invite = part("invite", "users", "Invite friends", "", (box) => {
+    loading(box);
+    api("/api/referral").then((r) => {
+      if (!r.enabled || !r.link) {
+        box.replaceChildren(h("p", { class: "muted small", text: "Invites are paused right now." }));
+        return;
+      }
+      const msg = `I use ApplyAlter for my job search: it finds matching jobs every morning and helps tailor my resume for each one (AI-powered, but I stay in control). Sign up with my link and we both get ${r.coins} free sparks: ${r.link}`;
+      const copyBtn = h("button", { class: "pri-btn sm", type: "button", onclick: () => copy(r.link, "Invite link copied") }, icon("copy"), "Copy link");
+      const wa = h("button", { class: "sec-btn sm", type: "button", onclick: () => chrome.tabs.create({ url: `https://wa.me/?text=${encodeURIComponent(msg)}` }) }, "Share on WhatsApp");
+      const joined = r.joined || 0;
+      box.replaceChildren(
+        h("p", { class: "small", text: `You and each friend get ${r.coins} sparks when they sign up with your link and verify their account.` }),
+        h("div", { class: "ac-line" }, icon("link"), h("span", { class: "min0 grow", text: r.link })),
+        h("div", { class: "row wrap" }, copyBtn, wa),
+        h("p", { class: "muted small", text: joined ? `${joined} joined · ${r.verified || 0} verified · ${r.earned || 0} sparks earned` : "No friends have joined with your link yet." }));
+    }).catch((e) => { box.replaceChildren(); showErrorModal(userMessage(e), "Couldn't load this", false, "warning"); });
+  });
+
   const feedback = part("feedback", "message-square", "Your feedback", "", (box) => {
     const load = () => {
       loading(box);
@@ -11368,7 +11389,7 @@ function accountSections(me) {
       h("p", { class: "ac-sub", text: "Delete account" }), field("Password", pw), del, err);
   });
 
-  return h("div", { class: "ac-wrap" }, profile, phone, password, mfa, history, payments, feedback, data);
+  return h("div", { class: "ac-wrap" }, profile, phone, password, mfa, history, payments, invite, feedback, data);
 }
 
 function renderMe() {

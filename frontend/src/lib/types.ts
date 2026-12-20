@@ -957,6 +957,9 @@ export interface CoinConfig {
   custom_enabled: number;
   custom_min_inr: number;
   custom_max_coins: number;
+  referral_enabled: number;
+  referral_coins: number;
+  referral_max_month: number;
   defaults: {
     signup_coins: number;
     signup_days: number;
@@ -969,6 +972,9 @@ export interface CoinConfig {
     custom_enabled: number;
     custom_min_inr: number;
     custom_max_coins: number;
+    referral_enabled: number;
+    referral_coins: number;
+    referral_max_month: number;
   };
   economics: {
     days: number;
@@ -2168,4 +2174,21 @@ export interface NotificationList {
   unread: number;
   off: string[];
   kinds: Record<string, string>;
+}
+
+/** GET /api/referral (agent/referral.py). Off: only enabled/coins/max_month. */
+export interface Referral {
+  enabled: boolean;
+  /** sparks each of them gets */
+  coins: number;
+  /** most invite bonuses a month, 0 = no limit */
+  max_month: number;
+  code?: string;
+  link?: string;
+  /** friends who signed up with the link */
+  joined?: number;
+  /** of those, verified (bonus given) */
+  verified?: number;
+  /** sparks this user earned from invites */
+  earned?: number;
 }

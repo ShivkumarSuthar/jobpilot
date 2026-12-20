@@ -32,6 +32,9 @@ type Edits = {
   custom_enabled?: number;
   custom_min_inr?: number;
   custom_max_coins?: number;
+  referral_enabled?: number;
+  referral_coins?: number;
+  referral_max_month?: number;
 };
 const DAILY_KEYS = [
   "daily_enabled",
@@ -42,6 +45,9 @@ const DAILY_KEYS = [
   "custom_enabled",
   "custom_min_inr",
   "custom_max_coins",
+  "referral_enabled",
+  "referral_coins",
+  "referral_max_month",
 ] as const;
 const EMPTY: Edits = { rates: {}, packs: {} };
 
@@ -355,6 +361,41 @@ export function CoinsEditor() {
                 (below the smallest pack, its rate), rounded up to whole rupees, so a custom amount never costs less per
                 spark than a pack. When a pack gives as many sparks for no more money, users are pointed to the pack.
                 Razorpay keeps about 2.4% of every payment, so very small payments earn little.
+              </p>
+            </div>
+
+            {/* Invite a friend (agent/referral.py): both get sparks once the friend's account is verified. */}
+            <div className="mt-5 rounded-[22px] border border-[var(--line)] p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-[16px] font-semibold text-[var(--ink)] min-[1440px]:text-[17px]">Invite a friend</h2>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(edits.referral_enabled ?? cfg.referral_enabled)}
+                    onChange={(e) => setEdits((x) => ({ ...x, referral_enabled: e.target.checked ? 1 : 0 }))}
+                  />
+                  On
+                </label>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <NumField
+                  label="Sparks for each of them"
+                  value={edits.referral_coins ?? cfg.referral_coins}
+                  def={cfg.defaults.referral_coins}
+                  onChange={(n) => setEdits((x) => ({ ...x, referral_coins: n }))}
+                />
+                <NumField
+                  label="Most bonuses per user a month (0 = no limit)"
+                  value={edits.referral_max_month ?? cfg.referral_max_month}
+                  def={cfg.defaults.referral_max_month}
+                  onChange={(n) => setEdits((x) => ({ ...x, referral_max_month: n }))}
+                />
+              </div>
+              <p className="mt-3 text-xs text-[var(--grey)]">
+                Every user gets an invite link (Account page and the extension&apos;s Me tab). When a friend signs up
+                through it and verifies their mobile number (or email, when phone checks are off), both get these
+                sparks once, valid as long as the free sign-up sparks. Past the monthly limit the friend still gets
+                theirs; the inviter gets none for that friend.
               </p>
             </div>
 

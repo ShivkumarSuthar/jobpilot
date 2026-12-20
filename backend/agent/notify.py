@@ -21,6 +21,7 @@ USER_KINDS = {
     "task": "AI task finished",
     "billing": "Payments and refunds",
     "sparks": "Sparks running low",
+    "referral": "Invite bonuses",
 }
 
 

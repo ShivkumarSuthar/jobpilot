@@ -2,6 +2,7 @@ import { trackStep, tracked } from "./analytics";
 import { HOME_AFTER_LOGIN } from "./siteMode";
 import type {
   NotificationList,
+  Referral,
   DailyJob,
   DailyStatus,
   GithubRepo,
@@ -424,6 +425,10 @@ export const api = {
       json("POST", { source: t.source, medium: t.medium, campaign: t.campaign, referrer: t.referrer, landing: t.landing }),
       { redirectOn401: false },
     ),
+  // Invite a friend (agent/referral.py): this user's link + counts, and the friend's code sent once after sign-up
+  referral: () => request<Referral>("/referral"),
+  referralClaim: (code: string) =>
+    request<{ saved: boolean; reason?: string }>("/auth/referral", json("POST", { code }), { redirectOn401: false }),
   aiTouch: (t: { source: string; landing: string }) =>
     request<{ saved: boolean }>("/auth/ai-touch", json("POST", { source: t.source, landing: t.landing }), { redirectOn401: false }),
   forgotPassword: (email: string) =>

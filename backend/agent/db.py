@@ -55,7 +55,9 @@ CREATE TABLE IF NOT EXISTS users (
     -- where they are (agent/geo.py, from the IP; the IP itself is never stored) and how they found us
     signup_country TEXT, signup_region TEXT, signup_city TEXT,
     last_country  TEXT, last_region TEXT, last_city TEXT, last_geo_at TEXT,
-    signup_source TEXT, signup_medium TEXT, signup_campaign TEXT, signup_referrer TEXT, signup_landing TEXT
+    signup_source TEXT, signup_medium TEXT, signup_campaign TEXT, signup_referrer TEXT, signup_landing TEXT,
+    -- invite a friend (agent/referral.py): this user's own link code, who invited them, when both got the bonus
+    referral_code TEXT, referred_by INTEGER, referral_rewarded_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS user_settings (
@@ -961,7 +963,8 @@ def _migrate(conn) -> None:
                      *((c, "TEXT") for c in ("signup_country", "signup_region", "signup_city", "last_country",
                                              "last_region", "last_city", "last_geo_at", "signup_source",
                                              "signup_medium", "signup_campaign", "signup_referrer",
-                                             "signup_landing"))):
+                                             "signup_landing", "referral_code", "referral_rewarded_at")),
+                     ("referred_by", "INTEGER")):
         if ucols and col not in ucols:
             conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             if col == "email_verified":  # accounts made before verification existed count as verified
@@ -1005,6 +1008,9 @@ def _migrate(conn) -> None:
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_alert_token ON users(alert_token) WHERE alert_token IS NOT NULL")
         # one verified mobile number, one account
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone IS NOT NULL")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_referral_code ON users(referral_code) "
+                     "WHERE referral_code IS NOT NULL")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_users_referred_by ON users(referred_by) WHERE referred_by IS NOT NULL")
     # No admin yet (installs from before roles existed): only the owner's ADMIN_EMAILS accounts become admin.
     # Never "the oldest account" or "whoever signed up first"; without ADMIN_EMAILS, use `npm run admin`.
     if not conn.execute("SELECT 1 FROM users WHERE role = 'admin'").fetchone():

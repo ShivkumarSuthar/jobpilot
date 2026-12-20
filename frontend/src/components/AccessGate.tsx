@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { sendAiTouch, sendFirstTouch } from "@/lib/analytics";
 import { api, rememberedMe, SWITCHED_KEY } from "@/lib/api";
+import { sendReferral } from "@/lib/referral";
 import { applyPalette } from "@/lib/palette";
 import { EXTENSION_ONLY, isWebAppPath } from "@/lib/siteMode";
 import type { User } from "@/lib/types";
@@ -44,6 +45,7 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
     setUser(u);
     void sendAiTouch(api.aiTouch, true);  // a new account that came from an AI answer
     void sendFirstTouch(api.firstTouch, true);  // ...and how any new account found us
+    void sendReferral(api.referralClaim);  // ...and whose invite link they came through
     try {
       if (sessionStorage.getItem(SWITCHED_KEY) === "switched") {
         sessionStorage.removeItem(SWITCHED_KEY);

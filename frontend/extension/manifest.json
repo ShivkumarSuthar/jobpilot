@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ApplyAlter: AI-Powered Resume Tailor, Cover Letter & Job Autofill",
-  "version": "3.11.0",
+  "version": "3.12.0",
   "description": "AI-powered job assistant for India: fit check, honest resume tailoring, cover letters, recruiters and job form autofill.",
   "minimum_chrome_version": "120",
   "permissions": [

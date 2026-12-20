@@ -37,6 +37,7 @@ from . import talent
 from . import versions
 from . import resume_rules
 from . import feedback  # noqa: E402 - the router is included below
+from . import referral  # noqa: E402 - invite-a-friend bonus; router included below
 from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, market, notify, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, routes_tools, runs, scheduler, security, seo_routes, sms_otp, trust, geo
 from .account import AccountError
 from .config import ConfigError, blank_template_search, search_ready
@@ -145,6 +146,7 @@ app.include_router(routes_talent.router)
 app.include_router(seo_routes.router)
 app.include_router(routes_tools.router)
 app.include_router(feedback.router)
+app.include_router(referral.router)
 
 
 def _request_info(request: Request) -> dict:
@@ -463,6 +465,7 @@ def _me(conn, uid: int) -> dict:
     step = account.gate(conn, u)
     if step is None:
         coins.ensure_signup(conn, uid)  # the welcome coins, once the account may use AI (admins too)
+        referral.maybe_reward(conn, uid)  # invite bonus for both, once the invited friend is verified
     setup = _setup(conn, uid)
     return {"id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"],
             "email_verified": bool(u["email_verified"]), "next_step": step,

@@ -220,6 +220,14 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   normal buy options (extension `openSparks`, website `openBuyCoins`) with NOTHING preset: the user picks how many
   (user: nobody buys just the 1 they're short). Marketing/pricing pages still list prices.
 
+- Invite a friend (2026-12-20, `agent/referral.py`): link `/?ref=CODE` (`users.referral_code`, made on first
+  GET `/api/referral`). `ReferralCapture` (root layout) keeps the code in localStorage (first link wins, 30 days);
+  AccessGate posts it once to `/api/auth/referral` (under /api/auth/ so it works before the phone check; only for
+  accounts < 2 days old, never one's own). `maybe_reward` (every `_me`, after `ensure_signup`) pays both
+  `referral_coins` once the friend is really verified (phone in phone mode, else email), at most
+  `referral_max_month` for the inviter (friend still paid). Settings in `coins.REFERRAL_DEFAULTS` (Admin -> Sparks).
+  UI: Account `InviteCard`, extension Me "Invite friends". Bell kind `referral`. Manual test: TEST-REFERRAL.md.
+
 ## Location and sign-up source
 - `geo.py`: IP -> country/state/city offline (DB-IP Lite mmdb in `<data dir>/geo/`, auto-downloaded monthly;
   `GEOIP_DB` to override). Saved as `signup_*` (signup / new OAuth) and `last_*` (login, MFA, hourly in deps).

@@ -78,6 +78,7 @@ LABELS: dict[str, str] = {
     "admin_deduct": "Sparks adjusted by ApplyAlter",
     "refund": "Returned (AI call failed)", "revoked": "Purchase refunded",
     "reward": "Thanks for reporting a problem",
+    "referral": "Invite bonus",
     "daily": "Daily sparks",
     "daily_bonus": "Streak bonus",
     "owed": "Owed: AI cost more than your sparks",
@@ -141,15 +142,19 @@ CONFIG_KEY = "coins_config"
 LIMITS = {"rate": (0, 1000), "price_inr": (1, 100_000), "coins": (1, 1_000_000), "signup_coins": (0, 10_000),
           "signup_days": (0, 3650), "purchase_days": (0, 3650), "daily_enabled": (0, 1), "daily_coins": (1, 1000),
           "daily_days": (0, 365), "streak_days": (2, 30), "streak_bonus": (0, 10_000),
-          "custom_enabled": (0, 1), "custom_min_inr": (1, 100_000), "custom_max_coins": (1, 1_000_000)}
+          "custom_enabled": (0, 1), "custom_min_inr": (1, 100_000), "custom_max_coins": (1, 1_000_000),
+          "referral_enabled": (0, 1), "referral_coins": (1, 10_000), "referral_max_month": (0, 1000)}
 DAILY_DEFAULTS = {"daily_enabled": DEFAULT_DAILY_ENABLED, "daily_coins": DEFAULT_DAILY_COINS,
                   "daily_days": DEFAULT_DAILY_DAYS, "streak_days": DEFAULT_STREAK_DAYS,
                   "streak_bonus": DEFAULT_STREAK_BONUS}
 # Custom amount: the user types how many sparks they want; the price follows the packs' rates (see custom_quote).
 # The admin sets the smallest payment (Razorpay's fee makes tiny ones not worth it) and the most sparks at once.
 CUSTOM_DEFAULTS = {"custom_enabled": 1, "custom_min_inr": 50, "custom_max_coins": 25_000}
-# Admin-editable whole-number settings next to the rates and packs (daily sparks + custom amount).
-EXTRA_DEFAULTS = {**DAILY_DEFAULTS, **CUSTOM_DEFAULTS}
+# Invite a friend (agent/referral.py): both get `referral_coins` once the friend's account is verified; one user
+# earns at most `referral_max_month` invite bonuses a month (0 = no limit), so fake sign-ups can't farm sparks.
+REFERRAL_DEFAULTS = {"referral_enabled": 1, "referral_coins": 50, "referral_max_month": 20}
+# Admin-editable whole-number settings next to the rates and packs (daily sparks, custom amount, invites).
+EXTRA_DEFAULTS = {**DAILY_DEFAULTS, **CUSTOM_DEFAULTS, **REFERRAL_DEFAULTS}
 
 _user_locks: dict[int, threading.RLock] = {}
 _locks_lock = threading.Lock()

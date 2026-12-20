@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AccountDataCard } from "@/components/AccountDataCard";
+import { InviteCard } from "@/components/InviteCard";
 import { MfaCard } from "@/components/MfaCard";
 import { PhoneCard, ProfileCompletion } from "@/components/PhoneVerify";
 import { MyFeedbackCard } from "@/components/MyFeedbackCard";
@@ -85,6 +86,9 @@ export default function AccountPage() {
         </SafeSection>
       </div>
       <div className="space-y-3">
+        <SafeSection name="Invite friends">
+          <InviteCard />
+        </SafeSection>
         {user ? (
           <>
             <ProfileCompletion user={user} />
