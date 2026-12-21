@@ -27,7 +27,9 @@ def test_unexpected_error_is_recorded_grouped_and_scrubbed(env, monkeypatch):
     monkeypatch.setattr(api.db, "get", lambda conn, uid, job_id: boom(job_id))
     for _ in range(3):
         r = env.get("/api/jobs/12")
-        assert r.status_code == 500 and r.json()["detail"] == api.CALM_ERROR
+        # The caller is the admin: the real (scrubbed) error, never the calm text users get.
+        d = r.json()["detail"]
+        assert r.status_code == 500 and d != api.CALM_ERROR and "RuntimeError" in d and "sk-ant-abcdef1234" not in d
     env.get("/api/jobs/99")  # same bug, other id: same group
     rows = env.get("/api/admin/errors").json()
     assert len(rows) == 1
@@ -127,3 +129,78 @@ def test_record_never_raises(monkeypatch):
 def test_ping_works_without_the_database(env, monkeypatch):
     monkeypatch.setattr(api.db, "connect", lambda: (_ for _ in ()).throw(OSError("disk")))
     assert env.get("/api/ping").json() == {"ok": True}
+
+
+class _Resp:
+    def __init__(self, code, body=None):
+        self.status_code, self._body = code, body or {}
+
+    def json(self):
+        return self._body
+
+
+def test_autofix_opens_one_issue_per_new_error_without_personal_data(env, monkeypatch):
+    from agent import autofix, platform_settings
+    calls = []
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        calls.append((url, json))
+        if url.endswith("/labels"):
+            return _Resp(422)
+        return _Resp(201, {"html_url": "https://github.com/o/r/issues/1"})
+
+    monkeypatch.setattr(autofix.requests, "post", fake_post)
+    conn = db.connect()
+    try:
+        errors.record("run", "while off", ValueError("off"))  # auto-fix off: nothing sent
+        assert calls == []
+        platform_settings.save_settings(conn, {"autofix_enabled": True, "autofix_repo": "https://github.com/o/r",
+                                               "autofix_agent": "gemini", "autofix_daily_limit": 1})
+        platform_settings.set_key(conn, "github_autofix_token", "ghp_test")
+        errors.record("run", "agent run", ValueError("bad for someone@mail.com"))
+        errors.record("run", "agent run", ValueError("bad for someone@mail.com"))  # same error again: no 2nd issue
+        issues = [j for u, j in calls if u.endswith("/issues")]
+        assert len(issues) == 1 and issues[0]["labels"] == ["auto-fix", "agent:gemini"]
+        assert "someone@mail.com" not in issues[0]["body"] and calls[0][0].startswith("https://api.github.com/repos/o/r/")
+        errors.record("run", "other place", KeyError("x"))  # over the daily limit of 1: waits for the admin
+        assert len([u for u, _ in calls if u.endswith("/issues")]) == 1
+        fp = conn.execute("SELECT fingerprint FROM app_errors WHERE place = 'other place'").fetchone()["fingerprint"]
+        r = env.post(f"/api/admin/errors/{fp}/autofix")  # the admin's button skips the limit
+        assert r.status_code == 200 and r.json()["issue_url"].endswith("/issues/1")
+        with pytest.raises(platform_settings.SettingsError):
+            platform_settings.save_settings(conn, {"autofix_agent": "someone-else"})
+    finally:
+        conn.close()
+
+
+def test_error_list_shows_autofix_status_and_merged_fix_marks_it_fixed(env, monkeypatch):
+    from agent import autofix, platform_settings
+    autofix._cache.clear()
+    monkeypatch.setattr(autofix.requests, "post", lambda url, **kw: _Resp(422) if url.endswith("/labels")
+                        else _Resp(201, {"html_url": f"https://github.com/o/r/issues/{len(url)}"}))
+    pr = {"open": {"html_url": "https://github.com/o/r/pull/9", "state": "open", "merged_at": None,
+                   "body": "Fixes #1\n\nWritten by **gemini** (auto-fix)."}}
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        if "/pulls" in url:
+            return _Resp(200, [pr["open"]] if pr["open"] else [])
+        return _Resp(200, {"state": "open", "labels": []})
+
+    monkeypatch.setattr(_Resp, "raise_for_status", lambda self: None, raising=False)
+    monkeypatch.setattr(autofix.requests, "get", fake_get)
+    conn = db.connect()
+    try:
+        platform_settings.save_settings(conn, {"autofix_enabled": True, "autofix_repo": "o/r", "autofix_daily_limit": 5})
+        platform_settings.set_key(conn, "github_autofix_token", "ghp_test")
+        errors.record("run", "status place", ValueError("boom"))
+        row = env.get("/api/admin/errors").json()[0]
+        assert row["autofix_status"] == "pr_open" and row["autofix_agent"] == "gemini"
+        assert row["autofix_pr_url"].endswith("/pull/9")
+        pr["open"] = {**pr["open"], "state": "closed", "merged_at": "2026-12-21T10:00:00Z"}
+        autofix._cache.clear()
+        assert env.get("/api/admin/errors").json() == []  # merged: marked fixed by itself
+        errors.record("run", "status place", ValueError("boom"))  # back before the deploy: no 2nd issue
+        row = env.get("/api/admin/errors").json()[0]
+        assert row["autofix_status"] == "came_back" and not row.get("issue_url")
+    finally:
+        conn.close()

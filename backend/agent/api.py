@@ -266,15 +266,14 @@ async def unexpected_error(request: Request, exc: Exception):
         return _is_admin_session(request)
 
     is_admin = await run_in_threadpool(record_and_check)  # database write & session check off the loop
-    calm = CALM_ERROR
     if not is_admin:
-        return JSONResponse(status_code=500, content={"detail": calm})
+        return JSONResponse(status_code=500, content={"detail": CALM_ERROR})
 
     err_msg = errors._scrub(f"{type(exc).__name__}: {exc}")[:400]
     tb = errors._scrub("".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))[-3000:]
     admin_detail = f"{place}\n{err_msg}\n\n{tb}"
-    detail = err_msg if request.url.path.startswith("/api/admin/") else calm
-    return JSONResponse(status_code=500, content={"detail": detail, "admin_detail": admin_detail})
+    # Admins see the real error on every page, not only /api/admin (user, 2026-12-21: the calm text hid the cause).
+    return JSONResponse(status_code=500, content={"detail": err_msg, "admin_detail": admin_detail})
 
 
 @app.get("/api/health")

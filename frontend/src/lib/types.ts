@@ -660,6 +660,10 @@ export interface PlatformSettings {
   auto_run_enabled: boolean;
   auto_run_hour: number;
   auto_run_parallel: number;
+  autofix_enabled: boolean;
+  autofix_repo: string;
+  autofix_agent: "claude" | "gemini" | "codex";
+  autofix_daily_limit: number;
   contact_whatsapp?: string;
   contact_hours?: string;
   contact_response_time?: string;
@@ -734,7 +738,8 @@ export type PlatformKeyName =
   | "linkedin_client_secret"
   | "msg91_auth_key"
   | "pagespeed_api_key"
-  | "google_service_account_json";
+  | "google_service_account_json"
+  | "github_autofix_token";
 
 export type PlatformKeyStatus = Record<
   PlatformKeyName,
@@ -1188,6 +1193,13 @@ export interface AppErrorRow {
   count: number;
   first_at: string;
   last_at: string;
+  /** Auto-fix GitHub issue (backend agent/autofix.py): issue_at = claimed/opened, issue_url once GitHub answered. */
+  issue_at?: string | null;
+  issue_url?: string | null;
+  /** Read from GitHub on every list load (agent/autofix.with_status). A merged fix removes the row. */
+  autofix_status?: "sending" | "working" | "pr_open" | "needs_human" | "closed" | "came_back" | "unknown" | null;
+  autofix_pr_url?: string | null;
+  autofix_agent?: string | null;
 }
 
 /** Job-alert email import (backend agent/alerts.py). */

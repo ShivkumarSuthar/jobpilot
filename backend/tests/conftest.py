@@ -20,7 +20,7 @@ for _var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "APP_URL", 
              "MSG91_WA_INTEGRATED_NUMBER", "MSG91_WA_TEMPLATE_NAME", "MSG91_WA_NAMESPACE", "MSG91_WA_LANG",
              "MSG91_WA_URL", "SMS_OTP_DEV",
              "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET",
-             "LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"):
+             "LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET", "GITHUB_AUTOFIX_TOKEN"):
     os.environ.pop(_var, None)
 # Nobody is admin automatically: tests name their owner/admin accounts here, like ADMIN_EMAILS on a server.
 os.environ["ADMIN_EMAILS"] = "boss@x.com,admin@x.com,a@x.com"
@@ -40,7 +40,7 @@ for _env_name in (".env", ".env.development", ".env.production"):
             for _line in _f:
                 _name = _line.split("=", 1)[0].strip().removeprefix("export ").strip()
                 if _name.startswith(("PLATFORM_", "SMTP_", "RESEND_", "BREVO_", "MSG91_", "SMS_OTP_",
-                                      "GOOGLE_CLIENT_", "GITHUB_CLIENT_", "LINKEDIN_CLIENT_")) or _name in ("APP_URL", "SUPPORT_REPLY_TO"):
+                                      "GOOGLE_CLIENT_", "GITHUB_CLIENT_", "LINKEDIN_CLIENT_", "GITHUB_AUTOFIX_")) or _name in ("APP_URL", "SUPPORT_REPLY_TO"):
                     os.environ[_name] = ""
 
 

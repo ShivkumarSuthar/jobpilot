@@ -267,6 +267,16 @@ function LiveDailyRun({ live }: { live: NonNullable<AdminOverview["auto_run"]["l
   );
 }
 
+const AUTOFIX_BADGE: Record<NonNullable<AppErrorRow["autofix_status"]>, { label: string; tone: string; tip: string }> = {
+  sending: { label: "Sending to GitHub…", tone: "bg-surface-2 text-muted", tip: "The issue is being opened" },
+  working: { label: "AI is working", tone: "bg-accent-soft text-accent", tip: "The workflow is running the AI on this error" },
+  pr_open: { label: "Fix ready: review PR", tone: "bg-success-soft text-success", tip: "A pull request waits for your review and merge" },
+  needs_human: { label: "AI couldn't fix: look yourself", tone: "bg-warning-soft text-warning", tip: "No AI made a change; the issue has its notes" },
+  closed: { label: "Closed without fix", tone: "bg-surface-2 text-muted", tip: "The issue or PR was closed without merging" },
+  came_back: { label: "Came back after fix", tone: "bg-danger-soft text-danger", tip: "Its fix was merged in the last 3 days: not deployed yet, or the fix didn't work" },
+  unknown: { label: "Status unknown", tone: "bg-surface-2 text-muted", tip: "GitHub didn't answer: check the token's access (Issues + Pull requests)" },
+};
+
 export function ErrorsCard() {
   const [rows, setRows] = useState<AppErrorRow[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -296,6 +306,20 @@ export function ErrorsCard() {
     void load();
   }, [load]);
   useAdminRefresh(load);
+
+  const [sending, setSending] = useState<string | null>(null);
+  async function sendToAutofix(fp: string) {
+    setSending(fp);
+    try {
+      const { issue_url } = await api.admin.sendErrorToAutofix(fp);
+      setRows((rs) => (rs ?? []).map((x) => (x.fingerprint === fp ? { ...x, issue_url } : x)));
+      toast("Sent to auto-fix: the AI will open a pull request");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't send it", "error");
+    } finally {
+      setSending(null);
+    }
+  }
 
   async function resolve(fp: string) {
     try {
@@ -445,11 +469,42 @@ export function ErrorsCard() {
                       <span className="text-xs text-muted">
                         {r.place} · {r.count}× · last {new Date(r.last_at).toLocaleString()}
                       </span>
+                      {r.autofix_status && (
+                        <span
+                          title={AUTOFIX_BADGE[r.autofix_status].tip}
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${AUTOFIX_BADGE[r.autofix_status].tone}`}
+                        >
+                          {AUTOFIX_BADGE[r.autofix_status].label}
+                          {r.autofix_agent && r.autofix_status === "pr_open" ? ` (${r.autofix_agent})` : ""}
+                        </span>
+                      )}
                     </div>
                     <p className={`mt-1 text-sm font-medium text-foreground ${isOpen ? "break-words" : "truncate"}`}>
                       {r.message || "(no message)"}
                     </p>
                   </button>
+                  {r.issue_url ? (
+                    <a
+                      href={r.autofix_pr_url || r.issue_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="focus-ring shrink-0 self-center rounded-lg px-2 py-1 text-xs font-semibold text-accent underline"
+                      title={r.autofix_pr_url ? "Open the fix pull request on GitHub" : "Open the auto-fix GitHub issue"}
+                    >
+                      {r.autofix_pr_url ? "Open PR" : "Open issue"}
+                    </a>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={sending === r.fingerprint}
+                      disabled={!!r.issue_at && sending !== r.fingerprint}
+                      onClick={() => sendToAutofix(r.fingerprint)}
+                      title="Open a GitHub issue for this error: an AI writes a fix as a pull request for you to review"
+                    >
+                      {r.issue_at ? "Sending…" : "Send to auto-fix"}
+                    </Button>
+                  )}
                   <Button size="sm" variant="ghost" onClick={() => resolve(r.fingerprint)}>
                     Mark fixed
                   </Button>

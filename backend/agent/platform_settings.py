@@ -101,6 +101,12 @@ DEFAULTS: dict = {
     "general_daily_limit": 300,        # Brevo emails per day (free plan: 300); the rest wait in the queue. 0 = none
     "app_url": "",                     # public address of the web app, used in email links
     "inbound_email_domain": "",        # job-alert forwarding: alerts+<token>@this domain
+    # Auto-fix (agent/autofix.py, Admin -> Ops): a NEW error opens a GitHub issue; the repo's
+    # .github/workflows/autofix.yml has an AI write a fix as a pull request. Merging stays with the admin.
+    "autofix_enabled": False,
+    "autofix_repo": "",                # owner/name of the (private) GitHub repo
+    "autofix_agent": "claude",         # AI tried first; the workflow falls back to the others
+    "autofix_daily_limit": 5,          # issues opened per day at most (0 = none)
 }
 
 LIMITS = {"default_run_limit": (0, 100), "default_kit_limit": (0, 100), "max_jobs_to_score_per_run": (1, 50),
@@ -111,7 +117,8 @@ LIMITS = {"default_run_limit": (0, 100), "default_kit_limit": (0, 100), "max_job
           "pro_price_inr": (1, 100_000), "pro_days": (1, 365), "pro_run_limit": (0, 100), "pro_kit_limit": (0, 200),
           "pro_people_limit": (0, 500), "refund_days": (0, 30),
           "platform_daily_budget_usd": (0, 100_000), "smtp_port": (1, 65535),
-          "auth_daily_limit": (0, 10_000_000), "general_daily_limit": (0, 10_000_000), "phone_grace_days": (1, 60)}
+          "auth_daily_limit": (0, 10_000_000), "general_daily_limit": (0, 10_000_000), "phone_grace_days": (1, 60),
+          "autofix_daily_limit": (0, 50)}
 # Admin-only AI cost settings, copied into every user's cfg["ai"] (see apply_ai_settings).
 AI_COST_FIELDS = ("max_jobs_to_score_per_run", "min_skill_matches", "show_min_score", "max_description_chars")
 
@@ -128,7 +135,8 @@ BRAND_PALETTES = ("", "riso", "slate", "forest")  # same names as frontend/src/l
 
 BOOLS = ("signup_open", "require_email_verification", "require_phone_verification", "msg91_wa_copy_button",
          "auto_run_enabled", "billing_enabled", "interview_prep_enabled",
-         "admin_mfa_required", "contact_form_enabled", "sms_otp_dev")
+         "admin_mfa_required", "contact_form_enabled", "sms_otp_dev", "autofix_enabled")
+AUTOFIX_AGENTS = ("claude", "gemini", "codex")  # same names as the agent:<name> labels in autofix.yml
 SMS_TEST_MAX = 10  # test numbers skip the SMS, so keep the list short: each one is a way in without a real phone
 _WEAK_CODES = {"123456", "654321", "123123", "121212"}
 
@@ -193,6 +201,7 @@ KEY_ENV = {
     # Server-only analytics & SEO integrations (never exposed to public frontend)
     "pagespeed_api_key": "PAGESPEED_API_KEY",
     "google_service_account_json": "GOOGLE_SERVICE_ACCOUNT_JSON",
+    "github_autofix_token": "GITHUB_AUTOFIX_TOKEN",         # opens auto-fix issues (agent/autofix.py)
 }
 KEY_FIELDS = tuple(KEY_ENV)
 
@@ -334,6 +343,11 @@ def save_settings(conn, patch: dict) -> dict:
         raise SettingsError("'msg91_wa_lang' must be a language code like en or en_US")
     new["sms_test_numbers"], new["sms_test_code"] = _clean_sms_tests(new.get("sms_test_numbers"),
                                                                      new.get("sms_test_code"))
+    new["autofix_repo"] = str(new.get("autofix_repo") or "").strip().removeprefix("https://github.com/").strip("/")
+    if new["autofix_repo"] and not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", new["autofix_repo"]):
+        raise SettingsError("'autofix_repo' must be owner/name, like applyalter/app")
+    if new["autofix_agent"] not in AUTOFIX_AGENTS:
+        raise SettingsError(f"'autofix_agent' must be one of {list(AUTOFIX_AGENTS)}")
     for k in ("gemini_scoring_model", "gemini_writing_model"):
         new[k] = (new[k] or "").strip()
         if new[k] and not GEMINI_MODEL_RE.match(new[k]):

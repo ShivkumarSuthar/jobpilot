@@ -448,7 +448,7 @@ export function Sidebar() {
 const ADMIN_GROUPS: { group: string; ids: AdminTab[] }[] = [
   { group: "Business", ids: ["revenue", "users", "plans"] },
   { group: "Product", ids: ["ai", "requests", "ops", "audit"] },
-  { group: "Website", ids: ["site", "header", "pages", "blog", "seo", "announce"] },
+  { group: "Website", ids: ["site", "contact", "header", "pages", "blog", "seo", "announce"] },
 ];
 
 export function AppRail() {

@@ -127,6 +127,8 @@ def record(source: str, place: str, exc: BaseException | None = None, *, kind: s
             conn.commit()
             _maybe_notify(conn, fp)
             _maybe_email(conn, fp)
+            from . import autofix  # a NEW error may open a GitHub issue for the AI fixer (off by default)
+            autofix.maybe_open(conn, fp, _spawn)
         finally:
             conn.close()
     except Exception:  # noqa: BLE001 - never let error reporting break the app

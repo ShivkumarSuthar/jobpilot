@@ -49,9 +49,13 @@ export async function generateMetadata(): Promise<Metadata> {
   const description = g?.default_description || SITE.description;
   const ogImg = g?.default_og_image || "/opengraph-image";
   const ogAlt = g?.default_og_image_alt || `${brand} job search`;
-  const verification: Metadata["verification"] = {};
+  const verification: Metadata["verification"] = {
+    other: {
+      ...(g?.bing_verification ? { "msvalidate.01": g.bing_verification } : {}),
+      "facebook-domain-verification": "l0j0rhq3p0wej0o26071yaaajzfy6r",
+    },
+  };
   if (g?.google_verification) verification.google = g.google_verification;
-  if (g?.bing_verification) verification.other = { "msvalidate.01": g.bing_verification };
 
   return {
     metadataBase: new URL(base),

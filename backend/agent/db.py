@@ -313,7 +313,9 @@ CREATE TABLE IF NOT EXISTS app_errors (
     first_at    TEXT NOT NULL,
     last_at     TEXT NOT NULL,
     last_user   INTEGER,
-    emailed_at  TEXT
+    emailed_at  TEXT,
+    issue_at    TEXT,               -- auto-fix issue claimed/opened (agent/autofix.py)
+    issue_url   TEXT
 );
 
 -- Every email the app sends (agent/mailer.py): the queue for general (Brevo) emails, which go out within the
@@ -883,6 +885,10 @@ def reset_ready() -> None:
 
 def _migrate(conn) -> None:
     """Add columns introduced after a database was first created."""
+    ecols = columns(conn, "app_errors")
+    for col in ("issue_at", "issue_url"):
+        if ecols and col not in ecols:
+            conn.execute(f"ALTER TABLE app_errors ADD COLUMN {col} TEXT")
     acols = columns(conn, "applications")
     for col, decl in (("cover_letter", "TEXT"), ("cover_letter_attached", "INTEGER NOT NULL DEFAULT 0"),
                       ("from_memory", "INTEGER NOT NULL DEFAULT 0"), ("by_ai", "INTEGER NOT NULL DEFAULT 0")):

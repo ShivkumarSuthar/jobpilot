@@ -474,6 +474,15 @@ export default function AdminPage() {
           >
             <SafeSection name="Settings"><PlatformSettingsCard section="automation" onSaved={load} /></SafeSection>
           </AdminAccordionItem>
+          <AdminAccordionItem
+            id="autofix"
+            title="Auto-fix errors with AI"
+            subtitle="New errors become GitHub issues; an AI opens a fix PR for you to review"
+            icon={<Bug />}
+          >
+            <SafeSection name="Settings"><PlatformSettingsCard section="autofix" /></SafeSection>
+            <SafeSection name="Keys"><PlatformKeys group="autofix" /></SafeSection>
+          </AdminAccordionItem>
         </AdminAccordionGroup>
         </div>
       )}

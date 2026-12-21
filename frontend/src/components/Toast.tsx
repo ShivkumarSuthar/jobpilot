@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { createRoot, type Root } from "react-dom/client";
 import Swal from "sweetalert2";
 import "sweetalert2/dist/sweetalert2.min.css";
-import { isOurProblem, UPGRADE_EVENT } from "@/lib/api";
+import { adminDebugFor, isOurProblem, rememberedMe, UPGRADE_EVENT } from "@/lib/api";
 import { TOAST_EVENT, useRunningTasks, type ToastEventDetail } from "@/lib/tasks";
 import { ReportProblem } from "./ReportProblem";
 
@@ -49,10 +49,46 @@ function openSwalError(message: string, title?: string) {
 
 /** The error/warning popup. Our problem: "error" icon + Report this problem; anything the user can fix or that
  *  isn't available yet: "warning" icon, title "Can't do that yet". */
+/** An admin who hasn't switched to the user app (same test as Nav's useAdminMode, read from the kept /me). */
+function viewerIsAdmin(): boolean {
+  const me = rememberedMe<{ role?: string; act_as_user?: boolean }>();
+  return !!me && me.role === "admin" && !me.act_as_user;
+}
+
 export function swalErrorModal(message: string, title?: string) {
   if (typeof window === "undefined") return;
   // The calm "heavy load" text is only ever used for our own problems (server or a crash in the page).
-  const showReport = isOurProblem(message) || /heavy load/i.test(message);
+  const ours = isOurProblem(message) || /heavy load/i.test(message);
+  // Admins (user, 2026-12-21) see the real cause the backend sent (`admin_detail`: where + error + traceback) and
+  // never "Report this problem": reporting to themselves is pointless, they need the cause to fix it.
+  const admin = viewerIsAdmin();
+  const debug = admin ? adminDebugFor(message) : null;
+  if (debug) {
+    void Swal.fire({
+      icon: "error",
+      titleText: title || "Server error (admin view)",
+      html: `<p style="margin-bottom:8px">${escapeHtml(message)}</p><pre style="text-align:left;white-space:pre-wrap;word-break:break-word;max-height:50vh;overflow:auto;font-size:12px;padding:10px;border-radius:10px;background:rgba(127,127,127,.12)">${escapeHtml(debug)}</pre>`,
+      showCancelButton: true,
+      cancelButtonText: "Copy details",
+      confirmButtonText: "OK",
+      buttonsStyling: false,
+      heightAuto: false,
+      showCloseButton: true,
+      width: 760,
+      customClass: {
+        popup: "applyalter-swal-popup",
+        title: "applyalter-swal-title",
+        htmlContainer: "applyalter-swal-text",
+        actions: "gap-3",
+        confirmButton: SWAL_BTN_PRIMARY,
+        cancelButton: SWAL_BTN_SECONDARY,
+      },
+    }).then((r) => {
+      if (r.dismiss === Swal.DismissReason.cancel) void navigator.clipboard?.writeText(`${message}\n\n${debug}`).catch(() => {});
+    });
+    return;
+  }
+  const showReport = ours && !admin;
   let footerEl: HTMLDivElement | undefined;
   let footerRoot: Root | null = null;
   if (showReport) {
@@ -61,9 +97,9 @@ export function swalErrorModal(message: string, title?: string) {
   }
 
   void Swal.fire({
-    icon: showReport ? "error" : "warning",
+    icon: ours ? "error" : "warning",
     // titleText, never title: SweetAlert2 renders `title` as HTML, and titles carry user-chosen names.
-    titleText: title || (showReport ? "Something went wrong" : "Can't do that yet"),
+    titleText: title || (ours ? "Something went wrong" : "Can't do that yet"),
     text: message,
     confirmButtonText: "OK",
     buttonsStyling: false,
@@ -91,6 +127,10 @@ export function swalErrorModal(message: string, title?: string) {
       footerRoot = null;
     },
   });
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
 }
 
 export function swalError(message: string, title?: string) {
@@ -400,7 +440,7 @@ function ToastItem({ t, onDismiss }: { t: Toast; onDismiss: () => void }) {
       <div className="min-w-0 flex-1">
         {t.title && <p className="font-semibold">{t.title}</p>}
         <p className={t.title ? "mt-0.5 text-muted" : ""}>{t.message}</p>
-        {t.report && <ReportProblem message={t.message} compact />}
+        {t.report && !viewerIsAdmin() && <ReportProblem message={t.message} compact />}
       </div>
       {t.action && (
         <Link

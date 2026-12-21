@@ -11,10 +11,13 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `routes_*.py`. Schema + migrations in `db.py` (`CREATE TABLE` text for new DBs; `_migrate` adds missing columns
   to old ones; fill old rows there too).
 - Frontend: Next.js 15 app router, `frontend/src/`. API client `lib/api.ts`, types `lib/types.ts`, UI kit
-  `components/ui.tsx` (`Button`, `ErrorBox`, `Card`...), admin sections `components/admin/`.
+  `components/ui.tsx` (`Button`, `ErrorBox`, `Card`...), admin sections `components/admin/`. A new admin tab goes
+  in `lib/adminTabs.ts` AND in `ADMIN_GROUPS` (`components/Nav.tsx`), or the desktop sidebar never shows it.
 - **Chrome extension source = `frontend/extension/`** (manifest version there, styles in panel.css + ui.css;
   build: `npm run build:extension`; form-fill test `node extension/test/autofill.test.cjs`, needs jsdom).
   The root `applyalter-extension/` + `.zip` are an OLD build: never edit or upload them.
+  Store name (≤75) + summary (≤132) come from manifest `name`/`description`; dashboard cannot edit them. Current
+  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21, v3.12.1).
 - Hosting: Frontend (Next.js) on **Vercel** (`applyalter.in`, proxies `/api/*` via `next.config` rewrites to `BACKEND_URL`), Backend (FastAPI + Postgres 17) on **Oracle Cloud Free Tier** (`api.applyalter.in`, deployed via `.github/workflows/deploy-oracle.yml` in `api` mode with `deploy/docker-compose.api.yml`, fronted by Caddy / Cloudflare), or full-stack `docker-compose.yml`.
 
 ## Rules that are easy to get wrong
@@ -196,10 +199,22 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   send LinkedIn invites ourselves (copy note + open profile). The outreach tab is labelled "People", its step "Message the hiring team" (user: "Reach out" was wrong).
 - What users read when we break (user, 2026-12-19): only the calm "Our server is under heavy load right now. Please
   try again in a minute." (`api.CALM_ERROR`, `MSG.broken`/`MSG.busy`), never the real cause. The admin gets all of
-  it: unexpected exceptions and every 5xx except 503 (503 = deliberate "not set up here, do X instead", passed
+  it (admins, not in user mode, get the real error + traceback in the popup via `admin_detail`, "Copy details", and
+  never "Report this problem": `Toast.tsx` `viewerIsAdmin`, user 2026-12-21): unexpected exceptions and every 5xx except 503 (503 = deliberate "not set up here, do X instead", passed
   through) go to `errors.record` (Admin -> Errors, email, bell) and to the plain file `<data dir>/logs/errors.log`
   (rotated 5 x 5 MB; `tail -f` it on the server). Browser crashes: website `GlobalErrorCatcher` (root layout) and the
   extension's `reportCrash` (window error/unhandledrejection) post to `/api/client-error` and show the popup.
+- Auto-fix (user, 2026-12-21, built but not deployed or run for real): `agent/autofix.py` (from `errors.record`):
+  a NEW error (count 1, not `report`) opens a GitHub issue in `autofix_repo` labelled `auto-fix` + `agent:<first AI>`
+  (token key `github_autofix_token`; settings `autofix_enabled`/`_repo`/`_agent`/`_daily_limit`; email + IP
+  removed from the body; one issue per fingerprint via `app_errors.issue_at`/`issue_url`). Admin -> Ops ->
+  "Auto-fix errors with AI" for settings; Errors list has "Send to auto-fix" (skips the daily limit) / issue link.
+  `.github/workflows/autofix.yml` runs the first AI, then the others as fallback (Claude, Gemini, Codex; one
+  without its Actions secret is skipped). The AIs only edit files, following `.github/autofix-prompt.md`; the
+  workflow commits and opens the PR (or comments + `needs-human`). Never auto-merge. Keep all three AIs.
+  Error list status (`autofix.with_status`, on every `/api/admin/errors` load, GitHub answers cached 60 s): badge
+  sending/working/pr_open/needs_human/closed/came_back/unknown; a merged PR marks the error fixed by itself and its
+  fingerprint is kept 3 days (`autofix_merged` setting): if it comes back meanwhile, no new issue, badge "came back".
 - Errors and warnings, website + extension (user, 2026-12-19): always a SweetAlert popup, never a toast or a box in
   the page. Website: every path (`toast(msg, "error")`, `swalError`, `ErrorBox`) ends in `Toast.tsx`
   `swalErrorModal` (error icon + Report for our problems, warning icon otherwise). Extension: `showErrorModal(msg,

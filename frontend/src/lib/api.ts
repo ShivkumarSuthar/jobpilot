@@ -1001,6 +1001,8 @@ export const api = {
       const qs = sp.toString();
       return request<AdminPayments>(`/admin/payments${qs ? `?${qs}` : ""}`);
     },
+    sendErrorToAutofix: (fp: string) =>
+      request<{ ok: boolean; issue_url: string }>(`/admin/errors/${fp}/autofix`, { method: "POST" }),
     resolveError: (fp: string) => request<{ ok: boolean }>(`/admin/errors/${fp}`, { method: "DELETE" }),
     resolveAllErrors: () => request<{ ok: boolean; cleared: number }>("/admin/errors", { method: "DELETE" }),
     removePostedJob: (id: number) => request<{ removed_from_lists: number }>(`/admin/jobs/${id}`, { method: "DELETE" }),

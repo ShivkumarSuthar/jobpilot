@@ -19,7 +19,7 @@ const CLAUDE_MODELS = [
 
 export const hourLabel = (h: number) => `${((h + 11) % 12) + 1}:00 ${h < 12 ? "AM" : "PM"}`;
 
-export type KeyGroup = "ai" | "sources" | "payments" | "email" | "login";
+export type KeyGroup = "ai" | "sources" | "payments" | "email" | "login" | "autofix";
 const KEY_GROUP: Record<string, KeyGroup> = {
   google_client_id: "login",
   github_client_id: "login",
@@ -34,6 +34,7 @@ const KEY_GROUP: Record<string, KeyGroup> = {
   resend_api_key: "email",
   brevo_api_key: "email",
   inbound_email_secret: "email",
+  github_autofix_token: "autofix",
 };
 
 const KEY_ROWS: {
@@ -62,6 +63,12 @@ const KEY_ROWS: {
     link: { href: "https://aistudio.google.com/apikey", label: "Get a key (AI Studio)" },
     fields: [{ name: "gemini_key", placeholder: "AIza...", secret: true }],
     tag: { label: "Free tier", tone: "good" },
+  },
+  {
+    title: "GitHub token for auto-fix",
+    help: "Lets the server open an issue in your repo for each new error; the repo's autofix workflow then has an AI write a fix as a pull request. Make a fine-grained token for that one repo only, with Issues: Read and write and Pull requests: Read only (nothing else; the error list reads each fix's status). The AI keys (Anthropic, Gemini, OpenAI) go in the repo's GitHub Actions secrets, not here.",
+    link: { href: "https://github.com/settings/personal-access-tokens/new", label: "Make a token" },
+    fields: [{ name: "github_autofix_token", placeholder: "github_pat_...", secret: true }],
   },
   {
     title: "Adzuna keys",
@@ -208,6 +215,7 @@ const KEY_TITLES: Record<KeyGroup, string> = {
   payments: "Razorpay keys",
   email: "Email secrets",
   login: "Login with Google, GitHub, LinkedIn",
+  autofix: "Auto-fix GitHub access",
 };
 
 const KEY_NOTES: Record<KeyGroup, string> = {
@@ -215,6 +223,7 @@ const KEY_NOTES: Record<KeyGroup, string> = {
   sources: "Shared by all users; results are cached and reused, so cost stays flat as users grow.",
   payments: "Used to take payments for spark packs.",
   email: "Used to send email and to receive forwarded job alerts.",
+  autofix: "Only used to open issues for new errors in your own repo.",
   login: "A \"Continue with...\" button appears on the login and sign-up pages once both keys of a provider are saved. Only emails the provider has verified are accepted.",
 };
 
@@ -295,7 +304,7 @@ function Labeled({ label, hint, children }: { label: string; hint?: string; chil
   );
 }
 
-export type SettingsSection = "ai" | "sources" | "payments" | "site" | "automation" | "email";
+export type SettingsSection = "ai" | "sources" | "payments" | "site" | "automation" | "email" | "autofix";
 export const ADMIN_SETTINGS_EVENT = "applyalter:admin-settings";
 const SECTION_TITLES: Record<SettingsSection, string> = {
   email: "Email senders and site address",
@@ -304,6 +313,7 @@ const SECTION_TITLES: Record<SettingsSection, string> = {
   payments: "Selling sparks",
   site: "Site, sign-ups and contact details",
   automation: "Daily search settings",
+  autofix: "Auto-fix errors with AI",
 };
 
 export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSection; onSaved?: () => void }) {
@@ -630,6 +640,29 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
             </>
           )}
           {section === "email" && <EmailFields s={s} set={set} />}
+          {section === "autofix" && (
+            <>
+              <Labeled label="Auto-fix" hint="A NEW error opens a GitHub issue; an AI writes the fix as a pull request. You still review and merge.">
+                <Select className={INPUT} value={s.autofix_enabled ? "on" : "off"} onChange={(e) => set("autofix_enabled", e.target.value === "on")}>
+                  <option value="off">Off</option>
+                  <option value="on">On: open an issue for each new error</option>
+                </Select>
+              </Labeled>
+              <Labeled label="GitHub repo" hint="owner/name of your private repo (it must have .github/workflows/autofix.yml)">
+                <input className={INPUT} value={s.autofix_repo} placeholder="owner/applyalter" onChange={(e) => set("autofix_repo", e.target.value)} />
+              </Labeled>
+              <Labeled label="AI to try first" hint="If it fails or its key is missing, the workflow tries the others.">
+                <Select className={INPUT} value={s.autofix_agent} onChange={(e) => set("autofix_agent", e.target.value as PlatformSettings["autofix_agent"])}>
+                  <option value="claude">Claude, then Gemini, then Codex</option>
+                  <option value="gemini">Gemini, then Claude, then Codex</option>
+                  <option value="codex">Codex, then Claude, then Gemini</option>
+                </Select>
+              </Labeled>
+              <Labeled label="Issues per day" hint="0-50. Keeps AI cost down; over the limit, use “Send to auto-fix” on the error.">
+                <input type="number" min={0} max={50} className={INPUT} value={s.autofix_daily_limit} onChange={(e) => set("autofix_daily_limit", Number(e.target.value))} />
+              </Labeled>
+            </>
+          )}
           {section === "automation" && (
             <>
               <Labeled label="Daily automatic search">

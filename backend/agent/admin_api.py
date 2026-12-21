@@ -593,6 +593,7 @@ class PlatformKeys(BaseModel):
     linkedin_client_secret: str | None = Field(default=None, max_length=300)
     pagespeed_api_key: str | None = Field(default=None, max_length=300)
     google_service_account_json: str | None = Field(default=None, max_length=12000)
+    github_autofix_token: str | None = Field(default=None, max_length=500)
     careerjet_affid: str | None = Field(default=None, max_length=100)
     msg91_auth_key: str | None = Field(default=None, max_length=200)
 
@@ -937,7 +938,11 @@ def remove_posted_job(post_id: int, _: int = Depends(require_admin), conn=Depend
 # ------------------------------------------------------------------ errors
 @router.get("/errors")
 def list_errors(_: int = Depends(require_admin), conn=Depends(get_conn)):
-    return errors.recent(conn)
+    """Open errors, each with its auto-fix status read from GitHub. Errors whose fix PR was merged are marked
+    fixed here, so the admin never has to do it by hand."""
+    from . import autofix
+    rows, _removed = autofix.with_status(conn, errors.recent(conn))
+    return rows
 
 
 @router.delete("/errors/{fingerprint}")
@@ -945,6 +950,22 @@ def resolve_error(fingerprint: str, _: int = Depends(require_admin), conn=Depend
     if not errors.resolve(conn, fingerprint):
         raise HTTPException(404, "Not found")
     return {"ok": True}
+
+
+@router.post("/errors/{fingerprint}/autofix")
+def send_error_to_autofix(fingerprint: str, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Open the auto-fix GitHub issue for this error now (also for errors over the daily limit or seen before
+    auto-fix was on). 503 = not set up / GitHub refused: the admin reads what to do."""
+    import requests
+    from . import autofix
+    try:
+        url = autofix.open_now(conn, fingerprint)
+    except autofix.AutofixError as e:
+        raise HTTPException(503, str(e)) from e
+    except requests.RequestException as e:
+        raise HTTPException(503, "Could not reach GitHub. Try again in a minute.") from e
+    audit(conn, admin_id, "autofix_issue", None, f"{fingerprint} -> {url}")
+    return {"ok": True, "issue_url": url}
 
 
 @router.delete("/errors")
