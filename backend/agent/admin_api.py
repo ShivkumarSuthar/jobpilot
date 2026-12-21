@@ -416,6 +416,7 @@ def phone_rollout_status(_: int = Depends(require_admin), conn=Depends(get_conn)
     dev = sms_otp.dev_mode(conn)
     return {
         "sms_configured": sms_otp.configured(conn),
+        "channel": sms_otp.channel(conn),
         "dev_mode": dev,
         "dev_allowed": sms_otp.dev_allowed(),  # off on the public site: the switch is greyed out there
         "test_numbers": len(platform_settings.settings(conn)["sms_test_numbers"] or []),
@@ -435,9 +436,11 @@ def start_phone_rollout(body: PhoneRollout, admin_id: int = Depends(require_admi
     """Existing users must verify their mobile number within the grace period (Settings: phone_grace_days); until
     then they can skip. Optionally emails them (in the background). Starting again moves the deadline."""
     import threading
+    from . import sms_otp
 
     if not account.phone_mode(conn):
-        raise HTTPException(400, "Set up SMS codes first (MSG91 key and template id), with the mobile number check on.")
+        raise HTTPException(400, "Set up MSG91 verification codes (WhatsApp or SMS) first, with the mobile number check on.")
+    code_via = "WhatsApp" if sms_otp.channel(conn) == "whatsapp" else "SMS"
     days = int(platform_settings.settings(conn)["phone_grace_days"])
     deadline = datetime.now() + timedelta(days=days)
     db.set_setting(conn, account.PHONE_ROLLOUT_KEY, {"deadline": deadline.isoformat(timespec="seconds"),
@@ -451,14 +454,14 @@ def start_phone_rollout(body: PhoneRollout, admin_id: int = Depends(require_admi
             for _uid, email, name in to:
                 try:
                     text = (f"Hi {name},\n\nTo keep ApplyAlter accounts safe and free of fake sign-ups, we now verify "
-                            f"each account's mobile number with a one-time SMS code. It takes under a minute.\n\n"
+                            f"each account's mobile number with a one-time {code_via} code. It takes under a minute.\n\n"
                             f"Please verify your number by {day}. After that date ApplyAlter will ask for it before "
                             f"opening.\n\n{url}\n\nYour number is used only to secure your account. We never "
                             f"share it with anyone.\n")
                     template = {"headline": "Verify your mobile number",
                                 "blocks": [{"type": "p", "text": f"Hi {name},"},
-                                           {"type": "p", "text": "To keep ApplyAlter accounts safe and free of fake "
-                                            "sign-ups, we now verify each account's mobile number with a one-time SMS "
+                                           {"type": "p", "text": f"To keep ApplyAlter accounts safe and free of fake "
+                                            f"sign-ups, we now verify each account's mobile number with a one-time {code_via} "
                                             "code. It takes under a minute."},
                                            {"type": "p", "text": f"Please verify your number by {day}. After that "
                                             "date ApplyAlter will ask for it before opening."},

@@ -39,6 +39,7 @@ MAX_PER_DAY = 10
 MAX_PER_PHONE_HOUR = 5
 MAX_TRIES = 5
 FLOW_URL = "https://control.msg91.com/api/v5/flow"
+WA_URL = "https://control.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/"
 
 OUTBOX: list[tuple[str, str, str]] = []  # (phone, code, sent at) in dev mode only; never filled by a real send
 KEEP_IN_OUTBOX = 20
@@ -72,16 +73,47 @@ def fixed_code_for(conn, phone: str) -> str | None:
     return code if len(code) == 6 and phone in (plat.get("sms_test_numbers") or []) else None
 
 
+def _setting_or_env(conn, setting_key: str, env_key: str, default: str = "") -> str:
+    val = str(platform_settings.settings(conn).get(setting_key) or "").strip()
+    return val or (os.getenv(env_key) or "").strip() or default
+
+
+def channel(conn) -> str:
+    """Active OTP delivery channel: 'whatsapp' or 'sms'."""
+    ch = str(platform_settings.settings(conn).get("phone_otp_channel") or os.getenv("MSG91_OTP_CHANNEL") or "sms").strip().lower()
+    return "whatsapp" if ch == "whatsapp" else "sms"
+
+
 def _template_id(conn) -> str:
-    return (platform_settings.settings(conn).get("msg91_template_id") or os.getenv("MSG91_TEMPLATE_ID") or "").strip()
+    return _setting_or_env(conn, "msg91_template_id", "MSG91_TEMPLATE_ID")
+
+
+def _wa_integrated_number(conn) -> str:
+    return re.sub(r"\D", "", _setting_or_env(conn, "msg91_wa_integrated_number", "MSG91_WA_INTEGRATED_NUMBER"))
+
+
+def _wa_template_name(conn) -> str:
+    return _setting_or_env(conn, "msg91_wa_template_name", "MSG91_WA_TEMPLATE_NAME")
+
+
+def _wa_namespace(conn) -> str:
+    return _setting_or_env(conn, "msg91_wa_namespace", "MSG91_WA_NAMESPACE")
+
+
+def _wa_lang(conn) -> str:
+    return _setting_or_env(conn, "msg91_wa_lang", "MSG91_WA_LANG", "en")
 
 
 def configured(conn) -> bool:
-    """SMS codes can be sent (MSG91 key and template set, or dev mode). Test numbers alone don't count: the check
-    would then stop every real user, whose code could not be sent."""
+    """OTP codes can be sent (MSG91 key and channel template set, or dev mode). Test numbers alone don't count:
+    the check would then stop every real user, whose code could not be sent."""
     if dev_mode(conn):
         return True
-    return bool(_template_id(conn) and platform_settings.key(conn, "msg91_auth_key"))
+    if not platform_settings.key(conn, "msg91_auth_key"):
+        return False
+    if channel(conn) == "whatsapp":
+        return bool(_wa_integrated_number(conn) and _wa_template_name(conn))
+    return bool(_template_id(conn))
 
 
 def normalize(raw: str) -> str:
@@ -152,43 +184,84 @@ def send(conn, user_id: int, raw_phone: str, ip: str = "") -> dict:
          (now + timedelta(minutes=CODE_MINUTES)).isoformat(timespec="seconds"), (ip or "")[:64]))
     otp_id = cur.fetchone()[0]
     conn.commit()
+    ch = channel(conn)
     if fixed:
-        log.info("phone.otp_test_number user=%s phone=%s (no SMS)", user_id, mask(phone))
-        return {"phone": mask(phone), "resend_in": RESEND_SECONDS, "expires_in": CODE_MINUTES * 60}
+        log.info("phone.otp_test_number user=%s phone=%s (no %s)", user_id, mask(phone), ch)
+        return {"phone": mask(phone), "resend_in": RESEND_SECONDS, "expires_in": CODE_MINUTES * 60, "channel": ch}
     try:
         _deliver(conn, phone, code)
     except OtpError:
         conn.execute("UPDATE phone_otps SET used = 1 WHERE id = ?", (otp_id,))
         conn.commit()
         raise
-    log.info("phone.otp_sent user=%s phone=%s", user_id, mask(phone))
-    return {"phone": mask(phone), "resend_in": RESEND_SECONDS, "expires_in": CODE_MINUTES * 60}
+    log.info("phone.otp_sent user=%s phone=%s channel=%s", user_id, mask(phone), ch)
+    return {"phone": mask(phone), "resend_in": RESEND_SECONDS, "expires_in": CODE_MINUTES * 60, "channel": ch}
+
+
+def _post_msg91(url: str, key: str, body: dict, *, label: str, user_msg: str) -> None:
+    try:
+        r = requests.post(
+            url,
+            json=body,
+            timeout=15,
+            headers={"authkey": key or "", "accept": "application/json", "content-type": "application/json"},
+        )
+        data = r.json() if r.content else {}
+    except (requests.RequestException, ValueError) as e:
+        log.warning("phone.otp_send_failed channel=%s err=%s", label, type(e).__name__)
+        raise OtpError(user_msg, 502) from e
+    err_flag = str(data.get("type", "")).lower() == "error" or str(data.get("status", "")).lower() == "fail"
+    if r.status_code >= 400 or err_flag:
+        log.warning("phone.otp_send_failed channel=%s status=%s msg91=%s", label, r.status_code, str(data)[:300])
+        from . import errors
+        errors.record("api", f"MSG91 {label}", RuntimeError(f"MSG91 {r.status_code}: {str(data)[:300]}"))
+        raise OtpError(user_msg, 502)
 
 
 def _deliver(conn, phone: str, code: str) -> None:
     if dev_mode(conn):
-        log.warning("SMS dev mode: code for %s is %s (not sent)", phone, code)
+        log.warning("OTP dev mode: code for %s is %s (not sent)", phone, code)
         OUTBOX.append((phone, code, datetime.now().isoformat(timespec="seconds")))
         del OUTBOX[:-KEEP_IN_OUTBOX]
         return
-    key = platform_settings.key(conn, "msg91_auth_key")
+    key = platform_settings.key(conn, "msg91_auth_key") or ""
     plat = platform_settings.settings(conn)
+    if channel(conn) == "whatsapp":
+        components: dict[str, dict[str, str]] = {"body_1": {"type": "text", "value": code}}
+        if plat.get("msg91_wa_copy_button", True):
+            components["button_1"] = {"subtype": "url", "type": "text", "value": code}
+        tpl: dict = {
+            "name": _wa_template_name(conn),
+            "language": {"code": _wa_lang(conn), "policy": "deterministic"},
+            "to_and_components": [{"to": [phone.lstrip("+")], "components": components}],
+        }
+        ns = _wa_namespace(conn)
+        if ns:
+            tpl["namespace"] = ns
+        body = {
+            "integrated_number": _wa_integrated_number(conn),
+            "content_type": "template",
+            "payload": {"messaging_product": "whatsapp", "type": "template", "template": tpl},
+        }
+        _post_msg91(
+            os.getenv("MSG91_WA_URL") or WA_URL,
+            key,
+            body,
+            label="WhatsApp",
+            user_msg="We couldn't send the WhatsApp code right now. Please try again in a minute.",
+        )
+        return
+
     var = plat.get("msg91_otp_var") or "otp"
     body = {"template_id": _template_id(conn), "short_url": "0",
             "recipients": [{"mobiles": phone.lstrip("+"), var: code}]}
-    try:
-        r = requests.post(os.getenv("MSG91_FLOW_URL") or FLOW_URL, json=body, timeout=15,
-                          headers={"authkey": key or "", "accept": "application/json", "content-type": "application/json"})
-        data = r.json() if r.content else {}
-    except (requests.RequestException, ValueError) as e:
-        log.warning("phone.otp_send_failed %s", type(e).__name__)
-        raise OtpError("We couldn't send the SMS right now. Please try again in a minute.", 502) from e
-    if r.status_code >= 400 or str(data.get("type", "")).lower() == "error":
-        # MSG91's message says what is wrong (bad key, template not approved...): for the server log, not the user
-        log.warning("phone.otp_send_failed status=%s msg91=%s", r.status_code, str(data)[:300])
-        from . import errors
-        errors.record("api", "MSG91 SMS", RuntimeError(f"MSG91 {r.status_code}: {str(data)[:300]}"))
-        raise OtpError("We couldn't send the SMS right now. Please try again in a minute.", 502)
+    _post_msg91(
+        os.getenv("MSG91_FLOW_URL") or FLOW_URL,
+        key,
+        body,
+        label="SMS",
+        user_msg="We couldn't send the SMS right now. Please try again in a minute.",
+    )
 
 
 def verify(conn, user_id: int, code: str) -> str:

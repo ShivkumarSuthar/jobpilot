@@ -33,15 +33,21 @@ DEFAULTS: dict = {
     "show_min_score": 60,             # jobs scoring below this are hidden from matches and digests
     "max_description_chars": 5000,    # job text sent to the AI is cut to this length
     "require_email_verification": True,  # unverified users can't use platform AI (needs Resend)
-    # Mobile number check by SMS code (MSG91) before the app opens. Takes over from the email check once MSG91 is
-    # set up (key + template); email is then needed only for the daily search. agent/sms_otp.py
+    # Mobile number check (MSG91 SMS or WhatsApp OTP) before the app opens. Takes over from the email check once MSG91
+    # is set up (key + template); email is then needed only for the daily search. agent/sms_otp.py
     "require_phone_verification": True,
     "phone_grace_days": 7,            # people who joined before phone checks may skip for this many days
+    "phone_otp_channel": "sms",       # "sms" (DLT Flow) or "whatsapp" (MSG91 WhatsApp Business OTP)
     "msg91_template_id": "",          # MSG91 Flow/template id of the DLT-approved OTP SMS
     "msg91_otp_var": "otp",           # the template's variable that holds the code (##otp## in MSG91)
-    # Testing without paying for SMS (agent/sms_otp.py). Dev mode = no SMS at all, codes shown in Admin -> Site and
+    "msg91_wa_integrated_number": "", # MSG91 WhatsApp integrated sender number with country code (e.g. 919876543210)
+    "msg91_wa_template_name": "",     # Approved WhatsApp template name in MSG91 / Meta
+    "msg91_wa_namespace": "",         # Template namespace shown in MSG91 WhatsApp dashboard (optional)
+    "msg91_wa_lang": "en",            # WhatsApp template language code (e.g. en, en_US)
+    "msg91_wa_copy_button": True,     # Include button_1 OTP param required by Meta Authentication Copy Code templates
+    # Testing without paying for SMS/WhatsApp (agent/sms_otp.py). Dev mode = no send at all, codes shown in Admin -> Site and
     # the server log; works only off the public site (a live site would let anyone in without a real number).
-    # Test numbers = these numbers never get an SMS and take the fixed code; real numbers still get a real SMS.
+    # Test numbers = these numbers never get an OTP message and take the fixed code; real numbers still get a real OTP.
     "sms_otp_dev": False,
     "sms_test_numbers": [],           # up to SMS_TEST_MAX numbers, stored as +91XXXXXXXXXX
     "sms_test_code": "",              # 6 digits, needed once there is a test number
@@ -120,7 +126,8 @@ def apply_ai_settings(cfg: dict, plat: dict) -> dict:
 
 BRAND_PALETTES = ("", "riso", "slate", "forest")  # same names as frontend/src/lib/palette.ts
 
-BOOLS = ("signup_open", "require_email_verification", "require_phone_verification", "auto_run_enabled", "billing_enabled", "interview_prep_enabled",
+BOOLS = ("signup_open", "require_email_verification", "require_phone_verification", "msg91_wa_copy_button",
+         "auto_run_enabled", "billing_enabled", "interview_prep_enabled",
          "admin_mfa_required", "contact_form_enabled", "sms_otp_dev")
 SMS_TEST_MAX = 10  # test numbers skip the SMS, so keep the list short: each one is a way in without a real phone
 _WEAK_CODES = {"123456", "654321", "123123", "121212"}
@@ -303,12 +310,28 @@ def save_settings(conn, patch: dict) -> dict:
     new["inbound_email_domain"] = new["inbound_email_domain"].lower().lstrip("@")
     if new["inbound_email_domain"] and not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", new["inbound_email_domain"]):
         raise SettingsError("'inbound_email_domain' must be a domain like jobs.yourdomain.com")
+    new["phone_otp_channel"] = str(new.get("phone_otp_channel") or "sms").strip().lower()
+    if new["phone_otp_channel"] not in ("sms", "whatsapp"):
+        raise SettingsError("'phone_otp_channel' must be 'sms' or 'whatsapp'")
     new["msg91_template_id"] = str(new.get("msg91_template_id") or "").strip()[:100]
     if new["msg91_template_id"] and not re.fullmatch(r"[A-Za-z0-9_-]+", new["msg91_template_id"]):
         raise SettingsError("'msg91_template_id' must be the template id from MSG91 (letters and digits)")
     new["msg91_otp_var"] = str(new.get("msg91_otp_var") or "otp").strip()[:40]
     if not re.fullmatch(r"[A-Za-z0-9_]+", new["msg91_otp_var"]):
         raise SettingsError("'msg91_otp_var' must be a variable name like otp or var1")
+    wa_num = re.sub(r"\D", "", str(new.get("msg91_wa_integrated_number") or ""))
+    if wa_num and not (8 <= len(wa_num) <= 15):
+        raise SettingsError("'msg91_wa_integrated_number' must be the WhatsApp sender number with country code (e.g. 919876543210)")
+    new["msg91_wa_integrated_number"] = wa_num
+    new["msg91_wa_template_name"] = str(new.get("msg91_wa_template_name") or "").strip()[:120]
+    if new["msg91_wa_template_name"] and not re.fullmatch(r"[A-Za-z0-9_.-]+", new["msg91_wa_template_name"]):
+        raise SettingsError("'msg91_wa_template_name' must be the exact WhatsApp template name (letters, digits, _ or -)")
+    new["msg91_wa_namespace"] = str(new.get("msg91_wa_namespace") or "").strip()[:120]
+    if new["msg91_wa_namespace"] and not re.fullmatch(r"[A-Za-z0-9_-]+", new["msg91_wa_namespace"]):
+        raise SettingsError("'msg91_wa_namespace' must be the template namespace from MSG91 (letters, digits, _ or -)")
+    new["msg91_wa_lang"] = str(new.get("msg91_wa_lang") or "en").strip()[:20] or "en"
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", new["msg91_wa_lang"]):
+        raise SettingsError("'msg91_wa_lang' must be a language code like en or en_US")
     new["sms_test_numbers"], new["sms_test_code"] = _clean_sms_tests(new.get("sms_test_numbers"),
                                                                      new.get("sms_test_code"))
     for k in ("gemini_scoring_model", "gemini_writing_model"):

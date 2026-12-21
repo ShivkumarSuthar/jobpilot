@@ -472,6 +472,7 @@ export interface User {
   /** Masked verified mobile number ("+91 ******3210"), "" when none. */
   phone?: string;
   phone_verified?: boolean;
+  phone_otp_channel?: "sms" | "whatsapp";
   /** Joined before phone checks and no number yet: asked (skippable) until the deadline (null = none set yet). */
   phone_prompt?: { deadline: string | null } | null;
   /** The daily search waits until the email is confirmed. */
@@ -639,12 +640,18 @@ export interface PlatformSettings {
   show_min_score: number;
   max_description_chars: number;
   require_email_verification: boolean;
-  /** Mobile number check by SMS code (MSG91) before the app opens. */
+  /** Mobile number check (MSG91 SMS or WhatsApp OTP) before the app opens. */
   require_phone_verification: boolean;
   /** Days people who joined before phone checks may skip, once the rollout starts. */
   phone_grace_days: number;
+  phone_otp_channel?: "sms" | "whatsapp";
   msg91_template_id: string;
   msg91_otp_var: string;
+  msg91_wa_integrated_number?: string;
+  msg91_wa_template_name?: string;
+  msg91_wa_namespace?: string;
+  msg91_wa_lang?: string;
+  msg91_wa_copy_button?: boolean;
   /** No SMS at all, codes shown in the admin panel (off the public site only). */
   sms_otp_dev?: boolean;
   /** Numbers that never get an SMS and take sms_test_code (+91XXXXXXXXXX). */
@@ -782,6 +789,7 @@ export interface SignupInsights {
 
 export interface PhoneRolloutStatus {
   sms_configured: boolean;
+  channel?: "sms" | "whatsapp";
   dev_mode: boolean;
   /** False on the public site: dev mode can't run there. */
   dev_allowed: boolean;

@@ -66,10 +66,10 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
   }, [load]);
 
   if (!user) return <AppShellSkeleton pathname={pathname} />;
-  if (user.next_step === "verify_phone") return <PhoneStep onDone={load} />;
+  if (user.next_step === "verify_phone") return <PhoneStep channel={user.phone_otp_channel} onDone={load} />;
   if (user.next_step === "verify_email") return <VerifyStep user={user} onDone={load} />;
   if (user.phone_prompt && !phoneSkipped() && !(adminMode && userPage))
-    return <PhoneStep onDone={load} deadline={user.phone_prompt.deadline} />;
+    return <PhoneStep channel={user.phone_otp_channel} onDone={load} deadline={user.phone_prompt.deadline} />;
   if (adminMode && userPage) return <AppShellSkeleton pathname={pathname} />;
   if (webBlocked) return <AppShellSkeleton pathname={pathname} />;
   return <>{children}</>;
@@ -84,7 +84,15 @@ function phoneSkipped(): boolean {
 }
 
 /* The mobile number step. With `deadline` (joined before phone checks) it can be skipped for now. */
-function PhoneStep({ onDone, deadline }: { onDone: () => Promise<void>; deadline?: string | null }) {
+function PhoneStep({
+  onDone,
+  deadline,
+  channel = "sms",
+}: {
+  onDone: () => Promise<void>;
+  deadline?: string | null;
+  channel?: "sms" | "whatsapp";
+}) {
   const skippable = deadline !== undefined;
   const by = deadlineLabel(deadline);
   const toast = useToast();
@@ -102,7 +110,8 @@ function PhoneStep({ onDone, deadline }: { onDone: () => Promise<void>; deadline
         <Smartphone className="mx-auto h-10 w-10" />
         <h1 className="mt-4 text-xl font-semibold">Verify your mobile number</h1>
         <p className="mt-2 text-sm text-muted">
-          We&apos;ll send a 6-digit code by SMS. It keeps ApplyAlter free of fake accounts. We never share your number.
+          We&apos;ll send a 6-digit code {channel === "whatsapp" ? "on WhatsApp" : "by SMS"}. It keeps ApplyAlter free of
+          fake accounts. We never share your number.
         </p>
         {skippable && (
           <p className="mt-3 rounded-[12px] bg-warning-soft px-3 py-2 text-sm text-foreground">
@@ -117,6 +126,7 @@ function PhoneStep({ onDone, deadline }: { onDone: () => Promise<void>; deadline
         )}
         <div className="mt-6">
           <PhoneVerifyForm
+            channel={channel}
             onVerified={async () => {
               toast("Mobile number verified.");
               await onDone();

@@ -4048,14 +4048,14 @@ function renderVerifyPhone(skippable = false) {
       authAct(go, "Sending…", async () => {
         const raw = num.value.trim();
         const r = await api("/api/auth/phone/send", { method: "POST", body: { phone: raw } });
-        askCode(r.phone, r.resend_in || 30, raw);
+        askCode(r.phone, r.resend_in || 30, raw, r.channel || state.me?.phone_otp_channel);
       }, err);
     };
     box.replaceChildren(form);
     setTimeout(() => num.focus(), 0);
   };
 
-  const askCode = (masked, wait, raw) => {
+  const askCode = (masked, wait, raw, channel = state.me?.phone_otp_channel) => {
     const code = h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6", placeholder: "6-digit code", required: true });
     code.addEventListener("input", () => {
       const clean = code.value.replace(/\D/g, "").slice(0, 6);
@@ -4079,12 +4079,13 @@ function renderVerifyPhone(skippable = false) {
     again.onclick = () =>
       authAct(again, "Sending…", async () => {
         const r = await api("/api/auth/phone/send", { method: "POST", body: { phone: raw } });
-        askCode(r.phone, r.resend_in || 30, raw);
+        askCode(r.phone, r.resend_in || 30, raw, r.channel || channel);
       }, err);
+    const viaTxt = channel === "whatsapp" ? " on WhatsApp" : "";
     const form = h(
       "form",
       { class: "stack-8" },
-      h("p", { class: "muted small" }, "We sent a code to ", h("b", { text: masked }), ". ", h("button", { class: "link small", type: "button", onclick: () => askNumber(raw) }, "Change number")),
+      h("p", { class: "muted small" }, `We sent a code${viaTxt} to `, h("b", { text: masked }), ". ", h("button", { class: "link small", type: "button", onclick: () => askNumber(raw) }, "Change number")),
       code,
       go,
       again,
@@ -4114,11 +4115,12 @@ function renderVerifyPhone(skippable = false) {
   const secondaryAction = skippable
     ? h("button", { class: "link small", type: "button", onclick: () => { clearVerifyPhone(); state.phoneSkipped = true; maybeOpenOnboarding(); render(); } }, exitLabel)
     : h("button", { class: "link small", type: "button", onclick: logOut }, "Log out");
+  const viaInit = state.me?.phone_otp_channel === "whatsapp" ? "on WhatsApp" : "by SMS";
   mountView(
     emptyState(
       "shield-check",
       "Verify your mobile number",
-      (by ? `Please verify by ${by}. ` : "") + "We'll send a 6-digit code by SMS. It keeps ApplyAlter free of fake accounts. We never share your number.",
+      (by ? `Please verify by ${by}. ` : "") + `We'll send a 6-digit code ${viaInit}. It keeps ApplyAlter free of fake accounts. We never share your number.`,
       box,
       secondaryAction,
     ),

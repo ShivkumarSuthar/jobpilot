@@ -506,7 +506,7 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
                   <option value="off">Optional (not recommended)</option>
                 </Select>
               </Labeled>
-              <Labeled label="Mobile number check" hint="SMS code before the app opens (needs the MSG91 key + template)">
+              <Labeled label="Mobile number check" hint="Verify mobile number before the app opens (uses MSG91 auth key + template)">
                 <Select
                   className={INPUT}
                   value={s.require_phone_verification === false ? "off" : "on"}
@@ -516,12 +516,75 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
                   <option value="off">Off — email link only</option>
                 </Select>
               </Labeled>
-              <Labeled label="MSG91 OTP template id" hint="The DLT-approved OTP template in MSG91">
-                <input className={INPUT} value={s.msg91_template_id ?? ""} maxLength={100} placeholder="e.g. 65f1c0d2a1b2c3..." onChange={(e) => set("msg91_template_id", e.target.value)} />
+              <Labeled label="OTP delivery channel" hint="Choose WhatsApp OTP (no DLT needed) or DLT SMS via MSG91">
+                <Select
+                  className={INPUT}
+                  value={s.phone_otp_channel === "whatsapp" ? "whatsapp" : "sms"}
+                  onChange={(e) => set("phone_otp_channel", e.target.value === "whatsapp" ? "whatsapp" : "sms")}
+                >
+                  <option value="whatsapp">WhatsApp OTP (MSG91)</option>
+                  <option value="sms">SMS OTP (MSG91 DLT)</option>
+                </Select>
               </Labeled>
-              <Labeled label="Template variable for the code" hint="otp for ##otp## in the template">
-                <input className={INPUT} value={s.msg91_otp_var ?? "otp"} maxLength={40} placeholder="otp" onChange={(e) => set("msg91_otp_var", e.target.value)} />
-              </Labeled>
+              {s.phone_otp_channel === "whatsapp" ? (
+                <>
+                  <Labeled label="WhatsApp integrated number" hint="Your approved MSG91 WhatsApp sender number with country code (e.g. 919876543210)">
+                    <input
+                      className={INPUT}
+                      value={s.msg91_wa_integrated_number ?? ""}
+                      maxLength={20}
+                      placeholder="e.g. 919876543210"
+                      onChange={(e) => set("msg91_wa_integrated_number", e.target.value.replace(/\D/g, ""))}
+                    />
+                  </Labeled>
+                  <Labeled label="WhatsApp template name" hint="Exact approved template name in MSG91 / Meta (e.g. otp_verification)">
+                    <input
+                      className={INPUT}
+                      value={s.msg91_wa_template_name ?? ""}
+                      maxLength={120}
+                      placeholder="e.g. otp_verification"
+                      onChange={(e) => set("msg91_wa_template_name", e.target.value)}
+                    />
+                  </Labeled>
+                  <Labeled label="WhatsApp template language" hint="Exact language code approved in Meta (usually en or en_US)">
+                    <input
+                      className={INPUT}
+                      value={s.msg91_wa_lang ?? "en"}
+                      maxLength={20}
+                      placeholder="en"
+                      onChange={(e) => set("msg91_wa_lang", e.target.value)}
+                    />
+                  </Labeled>
+                  <Labeled label="WhatsApp template namespace" hint="Optional — paste if your MSG91 template payload shows a namespace UUID">
+                    <input
+                      className={INPUT}
+                      value={s.msg91_wa_namespace ?? ""}
+                      maxLength={120}
+                      placeholder="e.g. 12345678_abcd_..."
+                      onChange={(e) => set("msg91_wa_namespace", e.target.value)}
+                    />
+                  </Labeled>
+                  <Labeled label="Meta Copy Code button" hint="On for Meta Authentication templates with Copy Code / One-tap button; Off for plain text templates">
+                    <Select
+                      className={INPUT}
+                      value={s.msg91_wa_copy_button === false ? "off" : "on"}
+                      onChange={(e) => set("msg91_wa_copy_button", e.target.value === "on")}
+                    >
+                      <option value="on">On — send button_1 OTP parameter</option>
+                      <option value="off">Off — body_1 only</option>
+                    </Select>
+                  </Labeled>
+                </>
+              ) : (
+                <>
+                  <Labeled label="MSG91 OTP template id" hint="The DLT-approved OTP template in MSG91">
+                    <input className={INPUT} value={s.msg91_template_id ?? ""} maxLength={100} placeholder="e.g. 65f1c0d2a1b2c3..." onChange={(e) => set("msg91_template_id", e.target.value)} />
+                  </Labeled>
+                  <Labeled label="Template variable for the code" hint="otp for ##otp## in the template">
+                    <input className={INPUT} value={s.msg91_otp_var ?? "otp"} maxLength={40} placeholder="otp" onChange={(e) => set("msg91_otp_var", e.target.value)} />
+                  </Labeled>
+                </>
+              )}
               <Labeled label="Grace period for existing users" hint="1-60 days to verify after you start the rollout">
                 <input type="number" min={1} max={60} className={INPUT} value={s.phone_grace_days ?? 7} onChange={(e) => set("phone_grace_days", Number(e.target.value))} />
               </Labeled>
@@ -837,8 +900,16 @@ function PhoneRolloutPanel() {
   return (
     <div className="rounded-xl border border-border px-4 py-3 text-sm">
       <p className="font-semibold">
-        Mobile number check:{" "}
-        {st.active ? (st.dev_mode ? "on (dev mode: no SMS, codes below)" : "on") : st.sms_configured ? "off" : "waiting for MSG91 key + template id"}
+        Mobile number check ({st.channel === "whatsapp" ? "WhatsApp" : "SMS"}):{" "}
+        {st.active
+          ? st.dev_mode
+            ? "on (dev mode: no message sent, codes below)"
+            : "on"
+          : st.sms_configured
+            ? "off"
+            : st.channel === "whatsapp"
+              ? "waiting for MSG91 key + WhatsApp number & template"
+              : "waiting for MSG91 key + template id"}
       </p>
       {!st.dev_allowed && (
         <p className="mt-1 text-muted">SMS dev mode can&apos;t run on the live site. Use test numbers here instead.</p>

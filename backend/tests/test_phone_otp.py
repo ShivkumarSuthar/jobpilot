@@ -396,3 +396,58 @@ def test_msg91_request_and_failure(env, monkeypatch):
     assert r.status_code == 502
     # the failed code can't be used, and the earlier one was replaced
     assert user.post("/api/auth/phone/verify", json={"code": code}).status_code == 400
+
+
+def test_msg91_whatsapp_otp_and_validation(env, monkeypatch):
+    conn = db.connect()
+    platform_settings.set_key(conn, "msg91_auth_key", "msg91-wa-key")
+    platform_settings.save_settings(conn, {
+        "phone_otp_channel": "whatsapp",
+        "msg91_wa_integrated_number": "+91 98000 11223",
+        "msg91_wa_template_name": "otp_auth_v1",
+        "msg91_wa_namespace": "ns_12345_abc",
+        "msg91_wa_lang": "en",
+        "msg91_wa_copy_button": True,
+    })
+    assert sms_otp.configured(conn) and sms_otp.channel(conn) == "whatsapp"
+
+    calls = []
+
+    def reply(status, data):
+        r = requests.Response()
+        r.status_code, r._content = status, __import__("json").dumps(data).encode()
+        return r
+
+    def fake_post(url, json, headers, timeout):
+        calls.append((url, json, headers))
+        return reply(200, {"status": "success", "data": {"request_id": "wa-req-1"}})
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    signup("boss@x.com")
+    user = signup("wauser@x.com")
+    me = user.get("/api/auth/me").json()
+    assert me["next_step"] == "verify_phone" and me["phone_otp_channel"] == "whatsapp"
+
+    send_res = user.post("/api/auth/phone/send", json={"phone": "9876543210"})
+    assert send_res.status_code == 200
+    assert send_res.json()["channel"] == "whatsapp"
+
+    url, body, headers = calls[-1]
+    assert url == sms_otp.WA_URL and headers["authkey"] == "msg91-wa-key"
+    assert body["integrated_number"] == "919800011223"
+    tpl = body["payload"]["template"]
+    assert tpl["name"] == "otp_auth_v1" and tpl["namespace"] == "ns_12345_abc"
+    assert tpl["language"] == {"code": "en", "policy": "deterministic"}
+    comp = tpl["to_and_components"][0]["components"]
+    code = comp["body_1"]["value"]
+    assert len(code) == 6 and comp["button_1"] == {"subtype": "url", "type": "text", "value": code}
+    assert tpl["to_and_components"][0]["to"] == ["919876543210"]
+
+    assert user.post("/api/auth/phone/verify", json={"code": code}).status_code == 200
+    assert user.get("/api/auth/me").json()["next_step"] is None
+
+    # Invalid WhatsApp settings are rejected cleanly
+    with pytest.raises(platform_settings.SettingsError):
+        platform_settings.save_settings(db.connect(), {"phone_otp_channel": "pigeon"})
+    with pytest.raises(platform_settings.SettingsError):
+        platform_settings.save_settings(db.connect(), {"msg91_wa_integrated_number": "123"})

@@ -490,9 +490,12 @@ export const api = {
       (r) => r.ok && trackStep("email_verified"),
     ),
   resendVerification: () => request<{ ok: boolean; message: string }>("/auth/resend-verification", { method: "POST" }),
-  // mobile number: an SMS code, then verified (backend agent/sms_otp.py)
+  // mobile number: a 6-digit WhatsApp or SMS code, then verified (backend agent/sms_otp.py)
   phoneSend: (phone: string) =>
-    request<{ ok: boolean; phone: string; resend_in: number; expires_in: number }>("/auth/phone/send", json("POST", { phone })),
+    request<{ ok: boolean; phone: string; resend_in: number; expires_in: number; channel?: "sms" | "whatsapp" }>(
+      "/auth/phone/send",
+      json("POST", { phone }),
+    ),
   phoneVerify: (code: string) =>
     tracked(request<User>("/auth/phone/verify", json("POST", { code })), (u) => u.phone_verified && trackStep("phone_verified")),
 

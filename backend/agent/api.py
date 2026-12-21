@@ -474,6 +474,7 @@ def _me(conn, uid: int) -> dict:
     return {"id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"],
             "email_verified": bool(u["email_verified"]), "next_step": step,
             "phone": sms_otp.mask(u["phone"]), "phone_verified": bool(u["phone_verified"]),
+            "phone_otp_channel": sms_otp.channel(conn),
             # joined before phone checks: asked (skippable) to add a number, with the deadline if one is set
             "phone_prompt": account.phone_prompt(conn, u),
             # the daily search waits for a confirmed email

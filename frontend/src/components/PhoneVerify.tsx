@@ -14,14 +14,25 @@ const INPUT =
 
 /* Mobile number check: number -> 6-digit SMS code -> verified (backend agent/sms_otp.py). Used before the app
    opens (AccessGate) and in Account to add or change the number. */
-export function PhoneVerifyForm({ onVerified }: { onVerified: (u: User) => void | Promise<void> }) {
+export function PhoneVerifyForm({
+  onVerified,
+  channel = "sms",
+}: {
+  onVerified: (u: User) => void | Promise<void>;
+  channel?: "sms" | "whatsapp";
+}) {
   const [phone, setPhone] = useState("");
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [sentChannel, setSentChannel] = useState<"sms" | "whatsapp">(channel);
   const [code, setCode] = useState("");
   const [wait, setWait] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const codeRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setSentChannel(channel);
+  }, [channel]);
 
   useEffect(() => {
     if (wait <= 0) return;
@@ -36,6 +47,7 @@ export function PhoneVerifyForm({ onVerified }: { onVerified: (u: User) => void 
     try {
       const r = await api.phoneSend(phone);
       setSentTo(r.phone);
+      if (r.channel) setSentChannel(r.channel);
       setWait(r.resend_in);
       setCode("");
       window.setTimeout(() => codeRef.current?.focus(), 0);
@@ -98,7 +110,8 @@ export function PhoneVerifyForm({ onVerified }: { onVerified: (u: User) => void 
   return (
     <form onSubmit={verify} className="text-left">
       <p className="text-sm text-muted">
-        We sent a 6-digit code to <b className="text-foreground">{sentTo}</b>.{" "}
+        We sent a 6-digit code {sentChannel === "whatsapp" ? "on WhatsApp " : ""}to{" "}
+        <b className="text-foreground">{sentTo}</b>.{" "}
         <button
           type="button"
           className="font-semibold text-accent underline underline-offset-2"
@@ -181,6 +194,7 @@ export function PhoneCard({ user, onSaved }: { user: User; onSaved: (u: User) =>
       ) : (
         <div className="max-w-sm">
           <PhoneVerifyForm
+            channel={user.phone_otp_channel}
             onVerified={(u) => {
               setChanging(false);
               onSaved(u);
