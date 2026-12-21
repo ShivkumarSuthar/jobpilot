@@ -556,6 +556,15 @@ function reportButton(message, onCancel) {
    button's tooltip (costTip), a toast says what the work used (refreshCoins), and the sparks sheet lists every
    price. When the balance can't cover a click, the server's 402 asks one question (needSparks): "Add sparks?",
    which opens the usual sparks sheet; the user picks the amount. */
+/* One set of words for a match score, the same everywhere (fit card, report, resume): the backend scoring guide's
+   bands (scorer.build_system_prompt: 85 strong, 65 good, 40 weak). Before, the card, the report and the guide each
+   had their own, so 78% read "Good match" on the card and "Strong fit" in the report. */
+const VERDICT_WORDS = { strong: "Strong match", good: "Good match", weak: "Weak match", no: "Not a match" };
+function scoreBand(s) {
+  return s >= 85 ? "strong" : s >= 65 ? "good" : s >= 40 ? "weak" : "no";
+}
+const fitLabel = (s) => VERDICT_WORDS[scoreBand(s)];
+
 function rateOf(kind) {
   const n = state.me && state.me.coin_rates ? state.me.coin_rates[kind] : null;
   return typeof n === "number" && n > 0 ? n : 0;
@@ -606,9 +615,7 @@ async function sameAccount() {
   state.me = me;
   showWho();
   if (before && before.id !== me.id) {
-    state.job = null;
-    state.people = state.warm = state.followup = undefined;
-    state.note = null;
+    clearJobWork();
     toast(`${before.email} was logged out here: ${me.email} logged in on ApplyAlter in this browser.`);
     detect();
     return false;
@@ -2988,7 +2995,31 @@ function freshTailor() {
   };
 }
 
+/* An AI action takes 10-30 s and the user may open another job meanwhile. Its result belongs to the job it ran
+   for: merge it only while that job is still the one on screen (before, job A's cover letter or tailored resume
+   landed on job B's screen, ready to be copied and sent to the wrong company). The server saved it either way. */
+const isOpenJob = (id) => !!(state.job && state.job.id === id);
+function patchJob(id, patch) {
+  if (isOpenJob(id)) state.job = { ...state.job, ...patch };
+  return isOpenJob(id);
+}
+
+/* The open job read again after its resume changed (score, rule check, tailored match), keeping everything else on
+   screen (Apply scan, notes, people). loadJob would reset all of that; this only swaps the job record. */
+async function refreshOpenJob(id) {
+  const fresh = await api(`/api/jobs/${id}`);
+  if (isOpenJob(id)) {
+    state.job = fresh;
+    state.reqs = null; // match report: read again (the server marks it stale if the resume changed)
+  }
+  upsertSavedJobCache(fresh);
+  return fresh;
+}
+
 async function loadJob(id) {
+  // the fill session, "did it go through?" and a form left mid-way belong to one job: a new job starts clean
+  if (state.applySession && state.applySession.jobId !== id) state.applySession = null;
+  if (state.askSubmit && state.askSubmit.jobId !== id) state.askSubmit = null;
   state.job = await api(`/api/jobs/${id}`);
   state.tab = "match";
   state.matchView = "tailored";
@@ -3633,6 +3664,7 @@ async function detect({ quiet = false } = {}) {
   if (!state.me) return;
   clearHydrationRetry();
   state.pageChanged = false;
+  state.pageStale = false;
   state.formDirty = false;
   state.switchStay = null;
   if (!quiet) {
@@ -5014,7 +5046,10 @@ async function scoreSavedJob(btn, host, j) {
     const scored = await api(`/api/jobs/${j.id}/score`, { method: "POST" });
     ok = true;
     if (run.node.isConnected) await run.reveal([], "Your fit is ready");
-    state.job = scored;
+    upsertSavedJobCache(scored);
+    if (!isOpenJob(j.id)) return;
+    // the score route leaves out the main resume: keep it, or the Changes tab shows every line as new
+    state.job = { ...scored, master_resume: scored.master_resume ?? state.job.master_resume };
     state.scoreNote = null;
     renderJob();
   }, run.errSpot);
@@ -5103,7 +5138,6 @@ function renderJob() {
     state.fitOpen = j.id;
   }
   const score = typeof j.score === "number" ? Math.round(j.score) : null;
-  const verdict = { strong: "Strong match", good: "Good match", weak: "Weak match", no: "Not a match" }[j.verdict] || (score === null ? "Not scored yet" : "");
   const t = j.trust;
   const trustBadge =
     t && t.level === "scam" ? h("span", { class: "pill pill-bad", text: "⚠ Scam risk" }) :
@@ -5112,7 +5146,7 @@ function renderJob() {
     t && t.level === "verified" ? h("span", { class: "pill pill-good", text: "✓ Verified employer" }) : null;
   const liveBadge = j.live_state === "closed" ? h("span", { class: "pill pill-bad", text: "Closed" }) : null;
   const applied = !!j.applied_at || ["applied", "interview", "offer"].includes(j.status);
-  const onForm = !!(state.applyContext && state.applyContext.jobId === j.id) || !!state.applySession;
+  const onForm = !!(state.applyContext && state.applyContext.jobId === j.id) || !!(state.applySession && state.applySession.jobId === j.id);
   const sc = state.apply?.scan;
   const showApplyTab = !!(applied || onForm || (sc && sc.found));
   const interviewing = ["interview", "offer"].includes(j.status) || !!j.interview_prep;
@@ -5324,7 +5358,7 @@ function renderJob() {
     // rows, the reason, then "You have" and "Missing" chips.
     const s0 = shownMatch.score;
     const clampedScore = Math.max(0, Math.min(100, s0));
-    const ringLabel = s0 >= 80 ? "High match" : s0 >= 60 ? "Good match" : s0 >= 40 ? "Partial match" : "Weak match";
+    const ringLabel = fitLabel(s0);
     const totalSkills = shownMatch.matching.length + shownMatch.missing.length;
     fitCard.className = "fit-deep";
     const factRow = (label, value) => h("div", { class: "fd-row" }, h("span", { text: label }), h("strong", { text: value }));
@@ -5359,9 +5393,13 @@ function renderJob() {
           "div",
           { class: "fd-score-meta" },
           h("strong", { class: "fd-verdict", text: ringLabel }),
-          onTailoredMatch && score !== null && score !== s0
-            ? h("span", { class: "fd-was" }, "was ", h("b", { text: `${score}%` }), " with main resume")
-            : h("span", { class: "fd-was", text: totalSkills ? `${shownMatch.matching.length} of ${totalSkills} key skills matched` : "Fit breakdown" }),
+          // no score for the tailored version yet (free reuse, failed re-score): the number is the main resume's,
+          // said so, with the way to a real one on the Resume tab
+          onTailoredMatch && typeof tm.score !== "number"
+            ? h("button", { type: "button", class: "fd-was link", onclick: openTab("resume") }, "Main resume's score · check the new one")
+            : onTailoredMatch && score !== null && score !== s0
+              ? h("span", { class: "fd-was" }, "was ", h("b", { text: `${score}%` }), " with main resume", tm.stale ? " · from before your edits" : "")
+              : h("span", { class: "fd-was", text: totalSkills ? `${shownMatch.matching.length} of ${totalSkills} key skills matched` : "Fit breakdown" }),
         ),
       ),
       h(
@@ -5618,9 +5656,9 @@ function matchTab({ inline = false } = {}) {
   // The report is checked against the main resume (plus Skill Bank answers), as on the platform, so the score here
   // is the main resume's too.
   const shown = Math.round(j.score);
-  const verdictOf = (s) => (s >= 75 ? "Strong fit" : s >= 50 ? "Good fit" : s >= 30 ? "Weak fit" : "Not a fit");
-  const verdict = { strong: "Strong fit", good: "Good fit", weak: "Weak fit", no: "Not a fit" }[j.verdict] || verdictOf(shown);
-  const tone = shown >= 75 ? "good" : shown >= 50 ? "ok" : "low";
+  const verdict = VERDICT_WORDS[j.verdict] || fitLabel(shown);
+  const band = scoreBand(shown);
+  const tone = band === "strong" ? "good" : band === "good" ? "ok" : "low";
 
   const rq = state.reqs && state.reqs.jobId === j.id ? state.reqs : loadRequirements(j.id);
   const view = rq.view;
@@ -5841,7 +5879,7 @@ async function renderFollowup(box) {
   sentBtn.addEventListener("click", () =>
     act(sentBtn, "Saving…", async () => {
       const updated = await api(`/api/jobs/${j.id}/followup`, { method: "POST" });
-      state.job = { ...state.job, ...updated };
+      if (!patchJob(j.id, updated)) return;
       state.followup = null;
       renderJob();
       toast("Follow-up recorded");
@@ -5856,7 +5894,11 @@ async function renderFollowup(box) {
 
 /* ---- Resume */
 function startResumeTailor(j, { isBundle = false, fromScratch = false, existingRun = null } = {}) {
-  if (!existingRun && state.tailorRun) return;
+  if (!existingRun && state.tailorRun) {
+    // one tailoring at a time; before, a second click on another job did nothing at all
+    if (state.tailorRun.jobId !== j.id) toast("Another resume is still being tailored. Try again once it's ready.");
+    return;
+  }
   const ts = state.tailor || (state.tailor = freshTailor());
   const r = j.tailored_resume;
   const steps = isBundle
@@ -5904,14 +5946,14 @@ function startResumeTailor(j, { isBundle = false, fromScratch = false, existingR
         throw streamErr;
       }
     }
-    state.job = { ...state.job, tailored_resume: res.tailored_resume, ...(res.master_resume !== undefined && { master_resume: res.master_resume }), has_tailored_resume: true };
-    if (isBundle && !state.job.hr_email) {
+    patchJob(j.id, { tailored_resume: res.tailored_resume, ...(res.master_resume !== undefined && { master_resume: res.master_resume }), has_tailored_resume: true });
+    if (isBundle && !j.hr_email) {
       try {
         const em = await api(`/api/jobs/${j.id}/email`, { method: "POST" });
-        if (em?.hr_email) state.job.hr_email = em.hr_email;
+        if (em?.hr_email) patchJob(j.id, { hr_email: em.hr_email });
       } catch { /* resume already succeeded */ }
     }
-    if (state.job.status === "new") state.job.status = "shortlisted";
+    if (isOpenJob(j.id) && state.job.status === "new") state.job.status = "shortlisted";
     try {
       localStorage.removeItem(`applyalter:fix-done:${j.id}`);
       localStorage.removeItem(`applyalter:not-mine:${j.id}`);
@@ -5921,20 +5963,26 @@ function startResumeTailor(j, { isBundle = false, fromScratch = false, existingR
     if (prePicked.length) {
       markFixDone(j.id, prePicked.flatMap((s) => [`skill:${s}`, `skill:${s.toLowerCase()}`, s.toLowerCase()]));
     }
-    state.tailor = freshTailor();
+    if (isOpenJob(j.id)) state.tailor = freshTailor();
+    let fresh = null;
     try {
-      const keepTab = state.tab;
-      await loadJob(j.id); // the rule check, proof % and fit with the new resume
-      state.tab = keepTab;
+      fresh = await refreshOpenJob(j.id); // the rule check, proof % and fit with the new resume
     } catch { /* the resume itself is saved; the extras show on the next open */ }
-    const fresh = state.job;
-    const items = fresh?.tailored_resume ? tailorChangeItems(fresh.master_resume || null, fresh.tailored_resume) : [];
-    const newScore = fresh?.tailored_match?.score;
-    if (state.tailorRun === run) await run.finish(items, typeof newScore === "number" ? `Done · ${Math.round(newScore)}% match` : "Done");
+    const here = isOpenJob(j.id);
+    const shownJob = here ? state.job : fresh;
+    const items = shownJob?.tailored_resume ? tailorChangeItems(shownJob.master_resume || null, shownJob.tailored_resume) : [];
+    // the re-score failed or the reload did: no number rather than the old tailor's number
+    const newScore = fresh && !fresh.tailored_match?.stale ? fresh.tailored_match?.score : null;
+    if (state.tailorRun === run && here) await run.finish(items, typeof newScore === "number" ? `Done · ${Math.round(newScore)}% match` : "Done");
     ok = true;
     if (state.tailorRun === run) state.tailorRun = null;
-    renderJob();
-    toast(isBundle ? "Tailored resume + recruiter email ready" : "Tailored resume ready");
+    if (here) {
+      renderJob();
+      toast(isBundle ? "Tailored resume + recruiter email ready" : "Tailored resume ready");
+    } else {
+      // the user opened another job meanwhile: stay there, say where the resume went
+      toast(`Tailored resume ready for ${j.title}${j.company ? ` · ${j.company}` : ""}. It's saved in Jobs.`);
+    }
   }, run.errSpot).then(() => {
     if (!ok && state.tailorRun === run) run.fail();
   });
@@ -6042,19 +6090,18 @@ function resumeTab() {
             const doReuse = (adapt, btn) =>
               act(btn, adapt ? "Adapting…" : "Copying…", async () => {
                 const res = await api(`/api/jobs/${j.id}/resume/reuse`, { method: "POST", body: { from_job_id: s.job_id, adapt } });
-                state.job = { ...state.job, tailored_resume: res.tailored_resume, has_tailored_resume: true };
+                patchJob(j.id, { tailored_resume: res.tailored_resume, has_tailored_resume: true });
                 try {
                   localStorage.removeItem(`applyalter:fix-done:${j.id}`);
                   localStorage.removeItem(`applyalter:not-mine:${j.id}`);
                   localStorage.removeItem(`applyalter:fixes-applied:${j.id}`);
                   localStorage.removeItem(`applyalter:stronger-done:${j.id}`);
                 } catch { /* ignore */ }
-                state.tailor = freshTailor();
+                if (isOpenJob(j.id)) state.tailor = freshTailor();
                 try {
-                  const keepTab = state.tab;
-                  await loadJob(j.id);
-                  state.tab = keepTab;
+                  await refreshOpenJob(j.id);
                 } catch { /* ignore */ }
+                if (!isOpenJob(j.id)) return toast(`Resume ready for ${j.title}. It's saved in Jobs.`);
                 renderJob();
                 toast("Tailored resume ready");
               }, simErr);
@@ -7106,7 +7153,7 @@ function buildFixSteps(resume, issues, doneSet = new Set(), jobMissing = []) {
   return steps.sort((a, b) => order[a.kind] - order[b.kind]).slice(0, 10);
 }
 
-async function refineJobResume(jobId, note, btn, errSpot, onSuccess) {
+async function refineJobResume(jobId, note, btn, errSpot, onSuccess, used = null) {
   await act(
     btn,
     "Updating…",
@@ -7116,29 +7163,37 @@ async function refineJobResume(jobId, note, btn, errSpot, onSuccess) {
         body: { updates: { custom_notes: note }, save_to_master: false },
       });
       if (typeof onSuccess === "function") onSuccess();
-      state.job = {
-        ...state.job,
-        tailored_resume: res.tailored_resume,
-        ...(res.master_resume !== undefined && { master_resume: res.master_resume }),
-        tailor_audit: {
-          session_id: state.job.tailor_audit?.session_id ?? null,
-          consumed: true,
-          audit: state.job.tailor_audit?.audit ?? null,
-          coverage: res.coverage ?? state.job.tailor_audit?.coverage ?? null,
-          issues: res.issues ?? state.job.tailor_audit?.issues ?? [],
-          refinements_left: res.refinements_left ?? 0,
-        },
-      };
+      if (isOpenJob(jobId)) {
+        const ta = state.job.tailor_audit || {};
+        state.job = {
+          ...state.job,
+          tailored_resume: res.tailored_resume,
+          ...(res.master_resume !== undefined && { master_resume: res.master_resume }),
+          tailor_audit: {
+            session_id: ta.session_id ?? null,
+            consumed: true,
+            audit: ta.audit ?? null,
+            coverage: res.coverage ?? ta.coverage ?? null,
+            issues: res.issues ?? ta.issues ?? [],
+            refinements_left: res.refinements_left ?? 0,
+          },
+        };
+      }
       try {
-        const keepTab = state.tab;
-        await loadJob(jobId);
-        state.tab = keepTab;
+        await refreshOpenJob(jobId);
       } catch {
         /* keep inline refine result if background reload fails */
       }
-      // Keep the open tab, the view settings and the answers in progress; only the resume itself changed.
+      if (!isOpenJob(jobId)) return toast("Resume updated. It's saved in Jobs.");
+      // Keep the open tab and the view settings. The answers that just went into the resume (`used`: "fix" or
+      // "strong") start fresh: kept, they made every later page change ask "what you typed will be lost".
+      // Answers not sent yet (the other tab, or both after "Fix all") stay.
       const prev = state.tailor || {};
-      state.tailor = { ...freshTailor(), rtab: prev.rtab, repFilter: prev.repFilter, ...(prev.fix && { fix: prev.fix }), ...(prev.strong && { strong: prev.strong }) };
+      state.tailor = {
+        ...freshTailor(), rtab: prev.rtab, repFilter: prev.repFilter,
+        ...(prev.fix && used !== "fix" && { fix: prev.fix }),
+        ...(prev.strong && used !== "strong" && { strong: prev.strong }),
+      };
       renderJob();
       toast(res.master_updated ? "Resume updated & added to Master Resume" : "Resume updated");
     },
@@ -7319,9 +7374,11 @@ function renderFixTab(j, r, issues) {
   const ts = state.tailor || (state.tailor = freshTailor());
   const fx = ts.fix;
   const doneSet = getFixDoneSet(j.id);
-  const steps = buildFixSteps(r, issues, doneSet, j.tailored_match?.missing || j.missing || []);
+  // Once the questions were answered and sent, they don't come back; the fixes the AI can make still show while
+  // the rule check finds them (before, one round of answers hid those too, and the tab said "nothing to fix").
+  const steps = isFixesApplied(j.id) ? [] : buildFixSteps(r, issues, doneSet, j.tailored_match?.missing || j.missing || []);
   const autos = (issues || []).filter((x) => x.fix === "ai" && !doneSet.has(`auto:${x.title}`) && (!x.id || !doneSet.has(`auto-id:${x.id}`)));
-  if (isFixesApplied(j.id) || (!autos.length && !steps.length)) {
+  if (!autos.length && !steps.length) {
     const done = emptyState("circle-check", "Nothing a recruiter would question", "Every job has its own lines, every skill has proof, and the years add up.");
     done.classList.add("empty-good");
     return [done];
@@ -7402,7 +7459,7 @@ function renderFixTab(j, r, issues) {
         if (st.key.startsWith("skill:") || st.key.startsWith("work:")) out.push(st.key.split(":").slice(1).join(":").toLowerCase());
         return out;
       });
-      if (lines.length) refineJobResume(j.id, lines.join("\n"), updateBtn, errSpot, () => { markFixDone(j.id, keys); markFixesApplied(j.id); });
+      if (lines.length) refineJobResume(j.id, lines.join("\n"), updateBtn, errSpot, () => { markFixDone(j.id, keys); markFixesApplied(j.id); }, "fix");
     });
     nodes.push(
       h(
@@ -7590,7 +7647,7 @@ function renderStrongerTab(j) {
     if (!ready.length) { markStrongerDone(j.id); renderJob(); return; }
     const facts = ready.map((x) => (x.line.startsWith("In your words:") ? `- At ${x.job}: ${x.q} ${x.line.replace("In your words: ", "")}` : `- At ${x.job}: ${x.line}`));
     const note = "The candidate confirmed these facts about their own work. Write each in as a strong, honest bullet under that job (rewrite the wording to fit; keep their meaning; add no numbers they didn't give):\n" + facts.join("\n");
-    refineJobResume(j.id, note, saveBtn, errSpot, () => markStrongerDone(j.id));
+    refineJobResume(j.id, note, saveBtn, errSpot, () => markStrongerDone(j.id), "strong");
   });
 
   const nodes = [
@@ -7850,14 +7907,14 @@ function resumeReady(gen, err) {
   const fixesApplied = isFixesApplied(j.id);
   const openAutos = unresolvedIssues.filter((x) => x.fix === "ai");
   const openSteps = buildFixSteps(r, issues, fixDone, j.tailored_match?.missing || j.missing || []);
-  const toFix = fixesApplied ? 0 : openAutos.length + openSteps.length;
+  const toFix = openAutos.length + (fixesApplied ? 0 : openSteps.length);
   const editUrl = `${state.baseUrl}/jobs/${j.id}?tab=resume`;
   const ts = state.tailor || (state.tailor = freshTailor());
   const view = ["sheet", "projects"].includes(ts.view) ? ts.view : "resume";
   const go = (v) => () => { ts.view = v; renderJob(); };
 
-  // Tailoring again costs sparks, so it is never a bare ↻ (looks like "reload"): it sits in the header's ⋯ menu.
-  state.tailorAgain = () => gen.click();
+  // Tailoring again costs sparks, so it is never a bare ↻ (looks like "reload"): it sits in the header's ⋯ menu,
+  // which starts it for the job on screen itself (jobMoreMenu).
 
   const savedTpl = pdfTemplate();
   // Download and Preview always open the "Choose a look" sheet (layout + font, last pick already selected) and
@@ -7909,6 +7966,19 @@ function resumeReady(gen, err) {
     const mainScore = typeof j.score === "number" ? Math.round(j.score) : null;
     const newScore = typeof j.tailored_match?.score === "number" ? Math.round(j.tailored_match.score) : null;
     const delta = mainScore !== null && newScore !== null ? newScore - mainScore : null;
+    // No score yet, or one from before edits / a free reuse / a failed re-score: say so, offer a fresh one.
+    const stale = !!j.tailored_match?.stale;
+    const rescoreBtn = h("button", { type: "button", class: "link small", title: costTip("score") }, "Check the new score");
+    rescoreBtn.addEventListener("click", () =>
+      act(rescoreBtn, "Checking…", async () => {
+        const fresh = await api(`/api/jobs/${j.id}/resume/rescore`, { method: "POST" });
+        upsertSavedJobCache(fresh);
+        if (!isOpenJob(j.id)) return;
+        state.job = { ...state.job, tailored_match: fresh.tailored_match, tailor_audit: fresh.tailor_audit ?? state.job.tailor_audit };
+        renderJob();
+        const n = fresh.tailored_match?.score;
+        toast(typeof n === "number" ? `New match score: ${Math.round(n)}%` : "Match score updated");
+      }, err));
 
     // The page is too small to read here: a tap on it (or ⤢) opens the full view. The bar on the paper switches the
     // AI change highlights on/off and steps through the pages.
@@ -7969,19 +8039,24 @@ function resumeReady(gen, err) {
           ? h("p", { class: "rr-big" }, String(newScore), h("small", { text: "%" }))
           : h("p", { class: "rr-big" }, String(keywords.length), h("small", { text: " keywords" })),
         delta !== null && delta > 0 ? h("span", { class: "rr-delta" }, icon("arrow-up"), `${delta} point${delta > 1 ? "s" : ""}`) : null,
+        delta !== null && delta < 0 ? h("span", { class: "rr-delta down" }, icon("arrow-down"), `${-delta} point${delta < -1 ? "s" : ""}`) : null,
       ),
       h("p", { class: "rr-sub", text: newScore !== null ? "match for this job" : "added for this job" }),
+      stale
+        ? h("p", { class: "rr-stale" }, h("span", { text: newScore !== null ? "From before your last changes." : "No score for this version yet." }), rescoreBtn)
+        : null,
       // full width, with both ends named, so "45% → 62%" reads off the bar itself
       both
         ? h("div", { class: "rr-track" },
-          h("div", { class: "rr-bar", "aria-hidden": "true" }, h("i", { style: `width:${Math.min(mainScore, newScore)}%` }), delta > 0 ? h("b", { style: `left:${mainScore}%;width:${delta}%` }) : null),
+          h("div", { class: "rr-bar", "aria-hidden": "true" }, h("i", { style: `width:${Math.min(mainScore, newScore)}%` }),
+            delta > 0 ? h("b", { style: `left:${mainScore}%;width:${delta}%` }) : delta < 0 ? h("b", { class: "down", style: `left:${newScore}%;width:${-delta}%` }) : null),
           h("div", { class: "rr-ends" }, h("span", { text: `Main resume ${mainScore}%` }), h("span", { text: `Tailored ${newScore}%` })))
         : null,
     );
 
     // ---- Tabs: Preview / Fix / Stronger / Changes. Score and tabs stay on top, Edit / Download at the bottom.
     const st = ts.strong || (ts.strong = { qs: null, collapsed: false, i: 0, open: "m", ans: {}, end: false, extra: "" });
-    prefetchStronger(j, st);
+    if (ts.rtab === "stronger") prefetchStronger(j, st); // an AI call: only when the user opens the tab
     const strongDone = isStrongerDone(j.id) && !(st.qs && st.qs.length);
     const rtab = ["resume", "fix", "changes", "stronger"].includes(ts.rtab) ? ts.rtab : "resume";
     const badge = (text, kind) => h("i", { class: kind || "", text });
@@ -8845,7 +8920,7 @@ function outreachTab() {
     coverEnd.addEventListener("click", () =>
       act(coverEnd, "", async () => {
         const res = await api(`/api/jobs/${j.id}/cover-letter`, { method: "POST" });
-        state.job = { ...state.job, cover_letter: res.cover_letter };
+        if (!patchJob(j.id, { cover_letter: res.cover_letter })) return toast(`Cover letter ready for ${j.title}. It's saved in Jobs.`);
         renderJob();
         toast("Cover letter ready");
       }, coverErr),
@@ -8934,6 +9009,7 @@ function openMessageSheet(person) {
         act(btn, "Writing…", async () => {
           const res = await api(`/api/jobs/${j.id}/linkedin-note`, { method: "POST", body: { name: person?.name || "", headline: person?.headline || "" } });
           ro.notes[pkey] = res.note;
+          if (!isOpenJob(j.id)) return toast(`LinkedIn note ready for ${j.title}.`);
           state.note = { text: res.note, person };
           draw();
           if (state.tab === "outreach") renderJob(); // the card's note button turns into "Note ready"
@@ -8942,7 +9018,7 @@ function openMessageSheet(person) {
       const writeEmailNow = (btn) =>
         act(btn, "Writing…", async () => {
           const res = await api(`/api/jobs/${j.id}/email`, { method: "POST" });
-          state.job = { ...state.job, hr_email: res.hr_email };
+          if (!patchJob(j.id, { hr_email: res.hr_email })) return toast(`Email ready for ${j.title}. It's saved in Jobs.`);
           draw();
           toast("Email ready");
         }, err, ["Reviewing role highlights", "Drafting subject & recruiter pitch", "Polishing message"]);
@@ -9008,7 +9084,7 @@ function docCard(kind) {
   gen.addEventListener("click", () =>
     act(gen, cfg.busy, async () => {
       const res = await api(`/api/jobs/${j.id}/${cfg.path}`, { method: "POST" });
-      state.job = { ...state.job, [cfg.key]: res[cfg.key] };
+      if (!patchJob(j.id, { [cfg.key]: res[cfg.key] })) return toast(`${cfg.title} ready for ${j.title}. It's saved in Jobs.`);
       renderJob();
       toast(`${cfg.title} ready`);
     }, err, kind === "hr_email"
@@ -9095,7 +9171,7 @@ function interviewTab() {
   gen.addEventListener("click", () => {
     act(gen, "Preparing…", async () => {
       const res = await api(`/api/jobs/${j.id}/interview-prep`, { method: "POST" });
-      state.job = { ...state.job, interview_prep: res.prep, has_interview_prep: true };
+      if (!patchJob(j.id, { interview_prep: res.prep, has_interview_prep: true })) return toast(`Prep pack ready for ${j.title}. It's saved in Jobs.`);
       renderJob();
       toast("Prep pack ready");
     }, err, [
@@ -9416,13 +9492,14 @@ function jobMoreMenu(j) {
       : null,
     j.url ? { icon: "arrow-up-right", label: src ? `Open on ${src}` : "Open job post", href: j.url } : null,
     !EXTENSION_ONLY ? { icon: "layout-dashboard", label: "Open in ApplyAlter", href: `${state.baseUrl}/jobs/${j.id}` } : null,
-    { icon: "refresh-cw", label: "Read this tab again", onclick: detect },
+    { icon: "refresh-cw", label: "Read this tab again", onclick: () => reloadFromPage() }, // asks first if work would be lost
     j.tailored_resume
       ? { icon: "wand-sparkles", label: "Tailor my resume again", title: costTip("resume"), onclick: () => {
+        // this job, read now: the old way clicked a button kept from the last resume screen, which could be
+        // another job's (and tailor that one, using sparks)
         state.tab = "resume";
         if (state.tailor) state.tailor.view = "resume";
-        renderJob();
-        setTimeout(() => state.tailorAgain && state.tailorAgain(), 0);
+        startResumeTailor(state.job, { fromScratch: true });
       } }
       : null,
     "-",
@@ -9486,6 +9563,7 @@ function setView(v) {
   }
   // "This tab" again after looking at a job from a list: read the real browser tab.
   const reread = v === "tab" && (state.view !== "tab" || state.jobFrom) && (state.jobFrom || !state.page);
+  const pageMoved = v === "tab" && state.view !== "tab" && state.pageStale && !reread;
   if (v !== state.view && v === "resume") state.resumeInfo = null;
   if (v !== state.view && v === "settings") state.settingsData = null;
   state.view = v;
@@ -9496,7 +9574,15 @@ function setView(v) {
   if (reread) {
     state.jobFrom = null;
     detect();
-  } else render();
+  } else {
+    render();
+    if (pageMoved) {
+      // the browser tab changed while Jobs / Me was open: the usual page-change rules decide (re-read, or ask
+      // first when work is open on the job shown)
+      state.pageStale = false;
+      onPageChange("updated");
+    }
+  }
 }
 
 async function openJobFromList(id, from) {
@@ -10507,7 +10593,30 @@ function siteAddressBox() {
   );
 }
 
+/* Everything about one account's work on a job: dropped on log out and when another account logs in, so the next
+   person never sees (or fills a form with) the last one's resume, answers or notes. */
+function clearJobWork() {
+  state.job = null;
+  state.jobFrom = null;
+  state.applySession = null;
+  state.applyContext = null;
+  state.askSubmit = null;
+  state.pendingSubmit = null;
+  state.pendingAnswers = {};
+  state.marked = null;
+  state.profileOffer = null;
+  state.note = null;
+  state.people = state.warm = state.followup = undefined;
+  state.ro = null;
+  state.reqs = null;
+  state.tailor = freshTailor();
+  state.tailorRun = null;
+  state.apply = freshApply();
+  state.lastJob = null;
+}
+
 function clearAccountCaches() {
+  clearJobWork();
   state.me = null;
   state.authMode = "login";
   state.view = "tab";
@@ -12316,17 +12425,31 @@ function openSparks() {
   });
 }
 
-function hasActiveExtensionWork() {
-  if (state.busy > 0) return true;
-  if (state.view !== "tab") return true;
-  if (state.jobFrom) return true;
-  if (!state.job && document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) return true;
-  if (state.job && state.tab && state.tab !== "match") return true;
+/* The fill session of the job on screen, while its form isn't sent yet. Sessions of other jobs, or sent ones,
+   are not work in progress (before, one autofill made every later page change ask "what you typed will be lost"). */
+function openFillSession() {
+  const s = state.applySession;
+  return s && !s.submitted && state.job && s.jobId === state.job.id ? s : null;
+}
+
+/* Answers typed in the Fix / Stronger tabs and not sent yet. The Stronger questions themselves load by themselves,
+   so having them is not work (before, it was: opening a tailored resume once made every switch ask). */
+function typedTailorAnswers() {
   const fx = state.tailor?.fix;
   const st = state.tailor?.strong;
   if (fx && (Object.keys(fx.ans || {}).length || Object.keys(fx.own || {}).some((k) => (fx.own[k] || "").trim()) || (fx.extra || "").trim())) return true;
-  if (st && (st.qs || Object.keys(st.ans || {}).length || (st.extra || "").trim())) return true;
-  if (state.note || state.applySession || state.askSubmit || state.pendingSubmit) return true;
+  return !!(st && (Object.keys(st.ans || {}).length || (st.extra || "").trim()));
+}
+
+function hasActiveExtensionWork() {
+  if (state.busy > 0) return true;
+  if (state.jobFrom) return true;
+  if (!state.job && document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) return true;
+  if (state.job && state.tab && state.tab !== "match") return true;
+  if (typedTailorAnswers()) return true;
+  if (state.note || openFillSession()) return true;
+  if (state.job && state.askSubmit && state.askSubmit.jobId === state.job.id) return true;
+  if (state.pendingSubmit && Date.now() - state.pendingSubmit.at < 3 * 60_000) return true;
   if (state.profile && (state.profile.fields || state.profile.audit || state.profile.rewrite)) return true;
   return false;
 }
@@ -12354,11 +12477,8 @@ function canFollowJobSwitch(oldUrl, newUrl) {
 // Typed answers, a running AI call or an open form fill: switching now would throw that away.
 function wouldLoseWork() {
   if (state.busy > 0 || state.formDirty) return true;
-  const fx = state.tailor?.fix;
-  const st = state.tailor?.strong;
-  if (fx && (Object.keys(fx.ans || {}).length || Object.keys(fx.own || {}).some((k) => (fx.own[k] || "").trim()) || (fx.extra || "").trim())) return true;
-  if (st && (Object.keys(st.ans || {}).length || (st.extra || "").trim())) return true;
-  if (state.note || state.applySession) return true;
+  if (typedTailorAnswers()) return true;
+  if (state.note || openFillSession()) return true;
   if (state.profile && (state.profile.fields || state.profile.rewrite)) return true;
   return false;
 }
@@ -12474,6 +12594,12 @@ async function waitTabLoaded(tabId, ms = 15_000) {
 let stepAsk = 0;
 async function askFormStep(activeTab) {
   if (typeof Swal === "undefined" || (Swal.isVisible() && !state.stepOpen) || state.switchStay === activeTab.url) return;
+  const live = openFillSession();
+  if (live && live.stepFilledAt && Date.now() - live.stepFilledAt < 15_000) {
+    // the form's own step watcher (applyalter-step) already filled this page: asking would fill it twice
+    if (state.page) state.page.tabUrl = activeTab.url;
+    return;
+  }
   const my = ++stepAsk;
   const j = state.job;
   state.stepOpen = true;
@@ -12482,7 +12608,7 @@ async function askFormStep(activeTab) {
     titleText: "The form moved to its next page",
     text: `Fill this page too? Your job (${j.title}${j.company ? ` · ${j.company}` : ""}) and your answers stay as they are.`,
     showCancelButton: true,
-    confirmButtonText: state.applySession ? "Fill this page" : "Read this page",
+    confirmButtonText: openFillSession() ? "Fill this page" : "Read this page",
     cancelButtonText: "Not now",
     reverseButtons: true,
     buttonsStyling: false,
@@ -12495,7 +12621,7 @@ async function askFormStep(activeTab) {
   if (!r.isConfirmed) { state.switchStay = activeTab.url; return; }
   await waitTabLoaded(activeTab.id);
   try {
-    const s = state.applySession;
+    const s = openFillSession();
     if (s && s.jobId === j.id) {
       await fillPass(s);
       if (s.filled.length || s.fromMemory) toast("Filled this page. Check it before you continue.");
@@ -12514,6 +12640,12 @@ function onPageChange(reason = "updated") {
   clearTimeout(changeTimer);
   changeTimer = setTimeout(async () => {
     if (!state.me) return;
+    // On Jobs / Daily / Me / Resume the browser tab isn't on screen: note it and read it when "This tab" opens
+    // again (setView). Before, every tab switch there asked "You switched tabs, reload page?".
+    if (state.view !== "tab") {
+      state.pageStale = true;
+      return;
+    }
     let activeTab = null;
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -12560,7 +12692,11 @@ function onPageChange(reason = "updated") {
     }
     // A multi-step application form going to its next page on the same site: never re-read the panel (that would
     // drop the job and the fill); ask to fill the new page for the same job.
-    if (reason !== "activated" && state.job && (state.applySession || state.tab === "apply") && activeTab && state.page
+    // Not when the user picked another job on a job board (LinkedIn, Indeed: same site, another job id): that is a
+    // job switch, handled below. Before, it asked "Fill this page too?" and filled job B's page with job A's answers.
+    const otherBoardJob = !!boardJobKey(activeTab?.url) && boardJobKey(activeTab?.url) !== boardJobKey(state.page?.tabUrl);
+    const onItsForm = !!(openFillSession() || (state.job && state.tab === "apply" && state.apply?.scan?.found));
+    if (reason !== "activated" && onItsForm && !otherBoardJob && activeTab && state.page
       && siteOfUrl(activeTab.url) && siteOfUrl(activeTab.url) === siteOfUrl(state.page.tabUrl)) {
       return askFormStep(activeTab);
     }
@@ -12731,6 +12867,7 @@ async function init() {
       // A new step of a multi-step form opened: fill it like the first one.
       const s = state.applySession;
       if (!s || s.appId !== msg.appId || s.submitted || state.busy) return;
+      s.stepFilledAt = Date.now();
       fillPass(s)
         .then(() => {
           if (state.job && state.job.id === s.jobId && state.tab === "apply") renderJob();

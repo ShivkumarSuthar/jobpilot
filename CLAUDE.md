@@ -17,7 +17,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   build: `npm run build:extension`; form-fill test `node extension/test/autofill.test.cjs`, needs jsdom).
   The root `applyalter-extension/` + `.zip` are an OLD build: never edit or upload them.
   Store name (≤75) + summary (≤132) come from manifest `name`/`description`; dashboard cannot edit them. Current
-  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21, v3.12.1).
+  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21, v3.12.2).
 - Hosting: Frontend (Next.js) on **Vercel** (`applyalter.in`, proxies `/api/*` via `next.config` rewrites to `BACKEND_URL`), Backend (FastAPI + Postgres 17) on **Oracle Cloud Free Tier** (`api.applyalter.in`, deployed via `.github/workflows/deploy-oracle.yml` in `api` mode with `deploy/docker-compose.api.yml`, fronted by Caddy / Cloudflare), or full-stack `docker-compose.yml`.
 
 ## Rules that are easy to get wrong
@@ -90,6 +90,17 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   Extension: "My design" button above Layout in Choose a look (`pdfLookPicker`, fonts hidden), "Download as Word".
   Website: `lib/myDesign.ts` (`useResumeFileKind`); Tailor "Pick a look" menu and Resume Builder "Template style"
   card (download only: the builder's own template still draws the preview and is saved). Shared key `applyalter:pdf-template`.
+- Tailored match % (2026-12-21): `writer.rescore_tailored` scores `tailored_resume_text` (the WHOLE tailored resume:
+  location, other sections, education details) with the job's first score as the reference (it drifted lower
+  otherwise). `tailor_audit.tailored_score_stale` = the resume changed after its score (PUT edits, free reuse, a
+  failed re-score); `/api/jobs/{id}` gives `tailored_match.stale` and "Check the new score" calls
+  `POST /api/jobs/{id}/resume/rescore` (charged as `score`). Score words everywhere = scorer bands 85/65/40
+  (extension `scoreBand`/`fitLabel`).
+- Extension job results (2026-12-21): an AI result is merged only into the job it ran for (`patchJob`/`isOpenJob`;
+  after tailor/refine/reuse `refreshOpenJob`, never `loadJob`, which resets Apply/notes). "Work in progress" for the
+  switch popups = `hasActiveExtensionWork`/`wouldLoseWork`: typed answers (`typedTailorAnswers`), this job's unsent
+  fill (`openFillSession`), never just loaded Stronger questions. Off "This tab", page changes only set
+  `state.pageStale`; `setView("tab")` re-checks. `clearJobWork()` on log out / account switch.
 - Profile/resume scoring and AI rewrite prompts follow `PROFILE-RULES.md` (4 gates, 100 points, never invent facts).
 - Free tool pages use `FreeToolPage` (optional `article`: 10-point self-check + long-form sections + before/after
   pairs) and `ToolGuide` (FAQPage + HowTo JSON-LD). Text about what a tool checks must match its backend code (ATS

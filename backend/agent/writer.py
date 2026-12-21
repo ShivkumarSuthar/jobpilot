@@ -510,25 +510,51 @@ def rescore_tailored(llm, model: str, cfg: dict, tailored: dict, row) -> dict | 
     """The job's fit score again, judged on the tailored resume (one low-effort call). None if it fails: the
     tailor already succeeded and must not fail over this."""
     from .scorer import build_system_prompt, score_job
+    system = build_system_prompt(cfg, tailored_resume_text(tailored))
+    # The first score judged the same person's full resume. Without it as a reference, a fresh low-effort call
+    # drifts 5-10 points either way, and users saw tailoring "lower" their match for no real reason.
+    try:
+        before = int(row["score"]) if row["score"] is not None else None
+    except (KeyError, IndexError, TypeError, ValueError):
+        before = None
+    if before is not None:
+        system += (f"\n\nThis resume is the candidate's own resume rewritten for this job, with the same facts. "
+                   f"Their original resume scored {before} for this job. Use the same scale: move away from "
+                   f"{before} only for real differences (required skills now shown with proof, or something the "
+                   f"job needs that this version no longer shows), not for wording.")
+    try:
+        res = score_job(llm, model, cfg, system, row)
+    except Exception:  # noqa: BLE001
+        return None
+    return {"score": int(res["score"]), "reason": str(res.get("reason") or "")[:600]}
+
+
+def tailored_resume_text(tailored: dict) -> str:
+    """The whole tailored resume as plain text for the scorer: every part the first score could see (location,
+    other sections, education details too), so the two scores judge the same things."""
     r = tailored or {}
-    lines = [r.get("name") or "", r.get("headline") or "", r.get("summary") or "", "SKILLS"]
-    lines += [", ".join(g.get("items") or []) for g in r.get("skills") or []]
+    c = r.get("contact") if isinstance(r.get("contact"), dict) else {}
+    lines = [r.get("name") or "", r.get("headline") or "", c.get("location") or "", r.get("summary") or "", "SKILLS"]
+    lines += [f"{g.get('group') or 'Skills'}: {', '.join(g.get('items') or [])}" for g in r.get("skills") or []]
     lines.append("EXPERIENCE")
     for e in r.get("experience") or []:  # dates and companies matter: the scorer judges years of experience
-        lines.append(f"{e.get('title') or ''} at {e.get('company') or ''} ({e.get('start') or ''} - {e.get('end') or ''})")
+        where = f", {e.get('location')}" if e.get("location") else ""
+        lines.append(f"{e.get('title') or ''} at {e.get('company') or ''}{where} ({e.get('start') or ''} - {e.get('end') or ''})")
         lines += [f"- {b}" for b in e.get("bullets") or []]
     lines.append("PROJECTS")
     for p in r.get("projects") or []:
         lines.append(f"{p.get('name') or ''} ({', '.join(p.get('tech') or [])})")
         lines += [f"- {b}" for b in p.get("bullets") or []]
     lines.append("EDUCATION")
-    lines += [" · ".join(x for x in (ed.get("degree"), ed.get("school"), ed.get("year")) if x) for ed in r.get("education") or []]
-    lines += r.get("certifications") or []
-    try:
-        res = score_job(llm, model, cfg, build_system_prompt(cfg, "\n".join(x for x in lines if x)), row)
-    except Exception:  # noqa: BLE001
-        return None
-    return {"score": int(res["score"]), "reason": str(res.get("reason") or "")[:600]}
+    lines += [" · ".join(x for x in (ed.get("degree"), ed.get("school"), ed.get("year"), ed.get("details")) if x)
+              for ed in r.get("education") or []]
+    if r.get("certifications"):
+        lines.append("CERTIFICATIONS")
+        lines += r.get("certifications") or []
+    for o in r.get("other_sections") or []:
+        lines.append((o.get("title") or "").upper())
+        lines += [f"- {x}" for x in o.get("items") or []]
+    return "\n".join(x for x in lines if x)
 
 
 def compute_jd_coverage(master_resume: str, tailored: dict, must_have_skills: list[str] | None = None, row=None) -> dict:
