@@ -4265,6 +4265,56 @@ function renderAuth(kind) {
   );
 }
 
+/* ---- Google / LinkedIn sign-in from the panel. The provider's pages can't run inside the panel, so the sign-in
+   opens in a new tab next to the one the user is on, with next=/extension/signed-in. When that tab reaches the
+   page (after the provider, and the website's 2-step code if the account has one), the panel closes it, brings the
+   user back to the tab they came from (their job post) and redraws signed in. Closing the tab by hand also brings
+   them back and re-checks. Only the extension passes this next, so a sign-in on the website ends as before. */
+const SIGNED_IN_PATH = "/extension/signed-in";
+
+async function signInInTab(url) {
+  if (!url) return;
+  const [origin] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+  let loginTab = null;
+  try {
+    loginTab = await chrome.tabs.create({ url, active: true, ...(origin ? { index: origin.index + 1, windowId: origin.windowId } : {}) });
+  } catch {
+    window.open(url, "_blank", "noopener"); // no tabs API here: "Check again" still picks the login up
+    return;
+  }
+  let over = false;
+  const done = async (closeLogin) => {
+    if (over) return;
+    over = true;
+    clearTimeout(timer);
+    chrome.tabs.onUpdated.removeListener(onUpd);
+    chrome.tabs.onRemoved.removeListener(onRem);
+    if (closeLogin) await chrome.tabs.remove(loginTab.id).catch(() => {});
+    if (origin) {
+      await chrome.tabs.update(origin.id, { active: true }).catch(() => {});
+      await chrome.windows.update(origin.windowId, { focused: true }).catch(() => {});
+    }
+    await start();
+  };
+  const reached = (u) => {
+    try {
+      const p = new URL(u);
+      return p.origin === new URL(state.baseUrl).origin && p.pathname === SIGNED_IN_PATH;
+    } catch {
+      return false;
+    }
+  };
+  const onUpd = (id, info, tab) => { if (id === loginTab.id && reached(info.url || tab?.url)) done(true); };
+  const onRem = (id) => { if (id === loginTab.id) done(false); };
+  chrome.tabs.onUpdated.addListener(onUpd);
+  chrome.tabs.onRemoved.addListener(onRem);
+  const timer = setTimeout(() => { // given up on: stop watching, leave the tab as it is
+    over = true;
+    chrome.tabs.onUpdated.removeListener(onUpd);
+    chrome.tabs.onRemoved.removeListener(onRem);
+  }, 30 * 60_000);
+}
+
 /* ---- log in / sign up right here. It is the website's own session (the same cookie), so the website is logged in
    too. Google / LinkedIn sign-in and "forgot password" open the website. 2FA asks for the code here. */
 async function authPost(path, body) {
@@ -4384,8 +4434,13 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
       const ps = d.providers || [];
       if (!ps.length) return;
       others.replaceChildren(
-        ...ps.map((p) => h("a", { class: "au-prov", href: safeUrl(`${b}/api/auth/oauth/${encodeURIComponent(p.id)}/start`), target: "_blank", rel: "noopener noreferrer" },
-          providerLogo(p.id), `${signup ? "Sign up" : "Continue"} with ${p.name}`)),
+        ...ps.map((p) => {
+          const href = safeUrl(`${b}/api/auth/oauth/${encodeURIComponent(p.id)}/start?next=${encodeURIComponent(SIGNED_IN_PATH)}`);
+          return h("a", {
+            class: "au-prov", href, target: "_blank", rel: "noopener noreferrer",
+            onclick: (e) => { e.preventDefault(); signInInTab(href); },
+          }, providerLogo(p.id), `${signup ? "Sign up" : "Continue"} with ${p.name}`);
+        }),
         h("div", { class: "au-or" }, h("span"), "or", h("span")));
     })
     .catch(() => {});

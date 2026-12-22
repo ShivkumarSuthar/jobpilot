@@ -191,8 +191,10 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `applyalterSeenCards`, last 3000). Nothing is hidden for being seen; portal links stay newest-first where the
   site allows it (LinkedIn, Indeed, Reddit, X), elsewhere the chip says to sort by date there.
 - Login / signup / 2FA happen in the panel (`authForm`, `authPost`, `authAct` in panel.js; never `act()` while
-  logged out: it re-checks the account and redraws). Same session cookie as the website. Google/LinkedIn login
-  and "forgot password" open the website. Extension signups send first-touch source `chrome_extension`.
+  logged out: it re-checks the account and redraws). Same session cookie as the website. "Forgot password" opens
+  the website. Google/LinkedIn (`signInInTab`, user 2026-12-22): a new tab next to the current one with
+  `next=/extension/signed-in`; when it lands there (after 2FA too) the panel closes it, re-activates the tab the
+  user came from and runs `start()`. Only the extension passes that next. Extension signups send first-touch source `chrome_extension`.
 - Sparks: `openSparks()` sheet lists `/api/billing` packs + "Your own amount"; "Buy" (`payInWindow`) opens the
   website's `/extension/pay?item=<code>[&sparks=N]` in a new tab next to the current one (decided 2026-12-19), which
   runs the same Razorpay Checkout as the website (`useCheckout`; MV3 extension pages can't load Razorpay's remote
