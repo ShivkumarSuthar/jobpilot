@@ -722,14 +722,15 @@ html {
   margin-top: 1.1rem !important;
 }
 
-/* Option A compact squircle badge alert modal on web */
+/* Compact error/warning popup (applyalter-swal-alert) and the rounded icon badge every popup uses
+   (applyalter-swal-badge, icons drawn in Toast.tsx SWAL_ICON_HTML). */
 .applyalter-swal-alert {
   width: min(380px, calc(100vw - 2rem)) !important;
   border-radius: 22px !important;
   padding: 24px 22px 20px !important;
 }
 
-.applyalter-swal-alert .swal2-icon {
+.applyalter-swal-badge .swal2-icon {
   width: 48px !important;
   height: 48px !important;
   margin: 2px auto 14px !important;
@@ -740,19 +741,39 @@ html {
   place-items: center !important;
 }
 
-.applyalter-swal-alert .swal2-icon.swal2-warning {
+.applyalter-swal-badge .swal2-icon.swal2-warning {
   background: color-mix(in srgb, #d97706 11%, var(--surface)) !important;
   border-color: color-mix(in srgb, #d97706 28%, transparent) !important;
   color: #d97706 !important;
 }
 
-.applyalter-swal-alert .swal2-icon.swal2-error {
+.applyalter-swal-badge .swal2-icon.swal2-error {
   background: color-mix(in srgb, var(--danger, #dc2626) 11%, var(--surface)) !important;
   border-color: color-mix(in srgb, var(--danger, #dc2626) 28%, transparent) !important;
   color: var(--danger, #dc2626) !important;
 }
 
-.applyalter-swal-alert .swal2-icon .swal2-icon-content {
+/* Info and questions (log out, prompts, sparks) wear the brand colour. */
+.applyalter-swal-badge .swal2-icon.swal2-info,
+.applyalter-swal-badge .swal2-icon.swal2-question {
+  background: color-mix(in srgb, var(--green) 11%, var(--surface)) !important;
+  border-color: color-mix(in srgb, var(--green) 28%, transparent) !important;
+  color: var(--green) !important;
+}
+
+/* Confirm button for what can't be undone (swalConfirm: delete, remove, clear, disable...). */
+.applyalter-swal-popup .swal-danger {
+  --sw-red: color-mix(in oklab, var(--danger) 72%, #7f1d1d); /* darker than --danger so white text reads in dark mode */
+  background: var(--sw-red) !important;
+  border-color: var(--sw-red) !important;
+  color: #fff !important;
+}
+.applyalter-swal-popup .swal-danger:hover {
+  background: color-mix(in srgb, var(--sw-red) 86%, #000) !important;
+  border-color: color-mix(in srgb, var(--sw-red) 86%, #000) !important;
+}
+
+.applyalter-swal-badge .swal2-icon .swal2-icon-content {
   display: grid !important;
   place-items: center !important;
   font-size: 0 !important;

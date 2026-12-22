@@ -5203,6 +5203,24 @@ body.has-tabbar .rr-dock { bottom: 60px; }
   border-color: color-mix(in srgb, var(--green) 28%, transparent) !important;
   color: var(--green) !important;
 }
+/* Questions (log out, switch page, next form step) wear the brand colour like info. */
+.applyalter-ext-popup .swal2-icon.swal2-question {
+  background: var(--accent-soft) !important;
+  border-color: color-mix(in srgb, var(--green) 28%, transparent) !important;
+  color: var(--green) !important;
+}
+.applyalter-ext-popup .swal2-icon .swal2-icon-content { display: grid; place-items: center; font-size: 0 !important; }
+/* Confirm button for what can't be undone (confirmModal danger: delete account). */
+.applyalter-ext-popup .pri-btn.sw-danger {
+  --sw-red: color-mix(in oklab, var(--danger) 72%, #7f1d1d); /* darker than --danger so white text reads in dark mode */
+  background: var(--sw-red) !important;
+  border-color: var(--sw-red) !important;
+  color: #fff !important;
+}
+.applyalter-ext-popup .pri-btn.sw-danger:hover {
+  background: color-mix(in srgb, var(--sw-red) 86%, #000) !important;
+  border-color: color-mix(in srgb, var(--sw-red) 86%, #000) !important;
+}
 .applyalter-ext-popup .swal2-icon .swal2-icon-content {
   display: grid !important;
   place-items: center !important;

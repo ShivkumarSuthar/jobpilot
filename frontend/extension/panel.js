@@ -257,7 +257,39 @@ const MODAL_ICONS = {
   warning: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>',
   error: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg>',
   info: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
+  question: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.3-2.4 3.6"/><path d="M12 17h.01"/></svg>',
+  logout: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>',
+  trash: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
 };
+
+/* Every yes/no question is a SweetAlert popup in our look, always with an icon (user, 2026-12-22): the badge icon,
+   brand buttons (never SweetAlert's own purple/grey), Cancel on the left. kind = warning | error | info | question;
+   glyph picks another drawing for that badge (logout, trash); danger = a red confirm button for what can't be undone.
+   Resolves true when the user confirms. */
+function confirmModal({ kind = "question", glyph, title, text, confirmText = "OK", cancelText = "Cancel", danger = false, focusCancel = false }) {
+  if (typeof Swal === "undefined") return Promise.resolve(false);
+  return Swal.fire({
+    icon: kind,
+    iconHtml: MODAL_ICONS[glyph] || MODAL_ICONS[kind] || MODAL_ICONS.question,
+    titleText: title, // plain text: SweetAlert2 renders `title` as HTML
+    text,
+    showCancelButton: true,
+    confirmButtonText: confirmText,
+    cancelButtonText: cancelText,
+    reverseButtons: true,
+    focusCancel,
+    buttonsStyling: false,
+    heightAuto: false,
+    customClass: {
+      popup: "applyalter-ext-popup sw-popup",
+      title: "applyalter-ext-title",
+      htmlContainer: "applyalter-ext-msg",
+      confirmButton: danger ? "pri-btn sw-danger" : "pri-btn",
+      cancelButton: "sec-btn",
+      actions: "sw-actions",
+    },
+  }).then((r) => r.isConfirmed);
+}
 
 /* Every error and warning is a SweetAlert popup (user, 2026-12-19), never a box inside the page. "warning" for
    things the user can fix or that aren't available; "error" (with Report this problem) when it's our fault. */
@@ -3647,6 +3679,7 @@ async function reloadFromPage() {
     const running = state.busy > 0;
     const r = await Swal.fire({
       icon: "warning",
+      iconHtml: MODAL_ICONS.warning,
       titleText: "Reload for this page?",
       text: running
         ? "Your current work is still running. Reloading switches the side panel to the active page."
@@ -3817,15 +3850,14 @@ async function refreshCoins() {
         // The AI cost more than the whole balance: finished anyway, the rest is owed. Say what and why, once.
         const more = owedNow - owedBefore;
         setTimeout(async () => {
-          const r = await Swal.fire({
-            icon: "info",
+          const add = await confirmModal({
+            kind: "info",
             title: "This used more sparks than you had",
             text: `It needed ${more} more spark${more === 1 ? "" : "s"} than you had left, so we finished it anyway. You owe ${owedNow} spark${owedNow === 1 ? "" : "s"}: it comes out of your next daily sparks until it's paid back.`,
-            showCancelButton: true,
-            confirmButtonText: "Add sparks",
-            cancelButtonText: "OK",
+            confirmText: "Add sparks",
+            cancelText: "OK",
           });
-          if (r.isConfirmed) openSparks();
+          if (add) openSparks();
         }, 1800);
       } else if (had !== null && now !== null && now < had) {
         const used = had - now;
@@ -10933,14 +10965,13 @@ function clearAccountCaches() {
 }
 
 async function logOut() {
-  const ok = await Swal.fire({
+  const ok = await confirmModal({
+    kind: "question",
+    glyph: "logout",
     title: "Log out of ApplyAlter?",
     text: "You'll be logged out on the ApplyAlter site in this browser too.",
-    showCancelButton: true,
-    confirmButtonText: "Log out",
-    cancelButtonText: "Cancel",
-    reverseButtons: true,
-  }).then((r) => r.isConfirmed);
+    confirmText: "Log out",
+  });
   if (!ok) return;
   try {
     await fetch(`${state.baseUrl}/api/auth/logout`, { method: "POST", credentials: "include" });
@@ -11776,7 +11807,7 @@ function accountSections(me) {
     const del = h("button", { class: "sec-btn sm danger", type: "button" }, icon("trash-2"), "Delete my account");
     del.addEventListener("click", async () => {
       if (!pw.value) { showErrorModal("Type your password first.", "Password needed", false, "warning"); return; }
-      const ok = await Swal.fire({ title: "Delete your account for good?", text: "Your jobs, resumes and sparks are removed. This can't be undone.", icon: "warning", showCancelButton: true, confirmButtonText: "Delete for good", cancelButtonText: "Keep it", reverseButtons: true }).then((r) => r.isConfirmed);
+      const ok = await confirmModal({ kind: "error", glyph: "trash", title: "Delete your account for good?", text: "Your jobs, resumes and sparks are removed. This can't be undone.", confirmText: "Delete for good", cancelText: "Keep it", danger: true, focusCancel: true });
       if (!ok) return;
       await act(del, "Deleting…", async () => {
         await api("/api/account/delete", { method: "POST", body: { password: pw.value } });
@@ -12590,17 +12621,15 @@ function sparkShortfall(message) {
    sheet (packs + own amount, nothing preset: the user chooses how many); Buy opens the website's payment page. */
 async function needSparks(message) {
   const { need, gap } = sparkShortfall(message);
-  const r = await Swal.fire({
+  const add = await confirmModal({
+    kind: "info",
     title: "Not enough sparks",
     text: need ? `This needs ${need} spark${need === 1 ? "" : "s"} and you have ${need - gap}. Add more to keep going?` : "You don't have enough sparks for this. Add more to keep going?",
-    icon: "info",
-    showCancelButton: true,
-    confirmButtonText: "Add sparks",
-    cancelButtonText: "Not now",
-    reverseButtons: true,
+    confirmText: "Add sparks",
+    cancelText: "Not now",
   });
   // The user picks how many to buy (user: nobody buys just the 1 they're short), so the normal packs + own amount.
-  if (r.isConfirmed) openSparks();
+  if (add) openSparks();
 }
 
 function openSparks() {
@@ -12726,6 +12755,7 @@ async function askSwitch(activeTab, reason) {
   state.switchOpen = true;
   const r = await Swal.fire({
     icon: lose ? "warning" : "question",
+    iconHtml: lose ? MODAL_ICONS.warning : MODAL_ICONS.question,
     titleText: hasJob
       ? (lose ? "Switch to the new job?" : "New job on this page")
       : (reason === "activated" ? "You switched tabs" : "This page changed"),
@@ -12818,6 +12848,7 @@ async function askFormStep(activeTab) {
   state.stepOpen = true;
   const r = await Swal.fire({
     icon: "question",
+    iconHtml: MODAL_ICONS.question,
     titleText: "The form moved to its next page",
     text: `Fill this page too? Your job (${j.title}${j.company ? ` · ${j.company}` : ""}) and your answers stay as they are.`,
     showCancelButton: true,
