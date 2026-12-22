@@ -4315,6 +4315,14 @@ async function signInInTab(url) {
   }, 30 * 60_000);
 }
 
+/* Chrome's saved passwords don't show in an extension's own pages (they belong to the website's address), so the
+   panel keeps just the last email that logged in here and fills it in on the login form. Never the password. */
+const LOGIN_EMAIL_KEY = "applyalterLastEmail";
+
+function rememberLoginEmail(email) {
+  if (email) chrome.storage.local.set({ [LOGIN_EMAIL_KEY]: email }).catch(() => {});
+}
+
 /* ---- log in / sign up right here. It is the website's own session (the same cookie), so the website is logged in
    too. Google / LinkedIn sign-in and "forgot password" open the website. 2FA asks for the code here. */
 async function authPost(path, body) {
@@ -4419,14 +4427,28 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
   form.onsubmit = (e) => {
     e.preventDefault();
     authAct(go, signup ? "Creating…" : "Logging in…", async () => {
-      if (signup) return signedIn(await authPost("/api/auth/signup", { name: name.value.trim(), email: email.value.trim(), password: pass.value }), true);
-      const r = await authPost("/api/auth/login", { email: email.value.trim(), password: pass.value });
+      const typed = email.value.trim();
+      if (signup) {
+        const r = await authPost("/api/auth/signup", { name: name.value.trim(), email: typed, password: pass.value });
+        rememberLoginEmail(typed);
+        return signedIn(r, true);
+      }
+      const r = await authPost("/api/auth/login", { email: typed, password: pass.value });
+      rememberLoginEmail(typed); // the password was right: worth filling in next time, even before the 2-step code
       if (r.mfa_required) return wrap.replaceWith(authForm("mfa", r.mfa_token));
       return signedIn(r, false);
     }, err);
   };
+  if (!signup) {
+    chrome.storage.local.get(LOGIN_EMAIL_KEY).then((v) => {
+      const last = v?.[LOGIN_EMAIL_KEY];
+      if (typeof last !== "string" || !last || email.value) return; // never over what the user already typed
+      email.value = last;
+      if (email.isConnected && document.activeElement === email) pass.focus();
+    }, () => {});
+  }
   // One button per provider with its logo, then "or", like the website. They sign in on the website in a new tab
-  // (same cookie); "Check again" below picks the login up.
+  // next to this one; signInInTab brings the user back here when it's done.
   const others = h("div", { class: "au-oauth" });
   fetch(`${b}/api/auth/oauth/providers`, { credentials: "include" })
     .then((r) => (r.ok ? r.json() : { providers: [] }))
@@ -11545,6 +11567,7 @@ function accountSections(me) {
       await act(del, "Deleting…", async () => {
         await api("/api/account/delete", { method: "POST", body: { password: pw.value } });
         clearAccountCaches();
+        chrome.storage.local.remove(LOGIN_EMAIL_KEY).catch(() => {}); // a deleted account's email isn't filled in again
         toast("Your account is deleted");
         start();
       }, err);

@@ -194,7 +194,9 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   logged out: it re-checks the account and redraws). Same session cookie as the website. "Forgot password" opens
   the website. Google/LinkedIn (`signInInTab`, user 2026-12-22): a new tab next to the current one with
   `next=/extension/signed-in`; when it lands there (after 2FA too) the panel closes it, re-activates the tab the
-  user came from and runs `start()`. Only the extension passes that next. Extension signups send first-touch source `chrome_extension`.
+  user came from and runs `start()`. Only the extension passes that next. Chrome's saved passwords don't fill in an
+  extension page, so the login form fills the last email that logged in (`applyalterLastEmail`, never the password;
+  removed on account delete). Extension signups send first-touch source `chrome_extension`.
 - Sparks: `openSparks()` sheet lists `/api/billing` packs + "Your own amount"; "Buy" (`payInWindow`) opens the
   website's `/extension/pay?item=<code>[&sparks=N]` in a new tab next to the current one (decided 2026-12-19), which
   runs the same Razorpay Checkout as the website (`useCheckout`; MV3 extension pages can't load Razorpay's remote
