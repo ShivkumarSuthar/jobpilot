@@ -165,13 +165,18 @@ function link(href, label, cls = "btn sec-btn sm") {
 /* "Send" for an email draft: a small sheet to pick where to write it. Gmail and Outlook open their compose page
    in a new tab with the draft filled in, which works on any computer. "Email app" uses mailto:, which Chrome
    blocks inside a side panel, so it goes through the active tab; it needs a default email app on the computer. */
-function mailButton(cls, label, subject, body, to = "") {
+function mailButton(cls, label, subjectArg, bodyArg, toArg = "") {
   const q = encodeURIComponent;
-  const ways = [
+  // Each may be a function: read when the user presses Send, so edits typed in the sheet go along.
+  const val = (v) => String((typeof v === "function" ? v() : v) || "");
+  const waysNow = () => {
+    const subject = val(subjectArg), body = val(bodyArg), to = val(toArg);
+    return [
     ["gmail", "Gmail", "Opens Gmail with the email ready to send", `https://mail.google.com/mail/?view=cm&fs=1&to=${q(to)}&su=${q(subject || "")}&body=${q(body || "")}`],
     ["outlook", "Outlook", "Opens Outlook on the web with the email ready", `https://outlook.live.com/mail/0/deeplink/compose?to=${q(to)}&subject=${q(subject || "")}&body=${q(body || "")}`],
     ["app", "Email app on this computer", "Only if you've set a default email app", `mailto:${q(to)}?subject=${q(subject || "")}&body=${q(body || "")}`],
-  ];
+    ];
+  };
   const open = async (id, url) => {
     try { localStorage.setItem("applyalter:mail-way", id); } catch { /* ignore */ }
     closeExtSheet();
@@ -192,7 +197,7 @@ function mailButton(cls, label, subject, body, to = "") {
     onclick: () => openExtSheet("Send with", (box) => {
       let last = "";
       try { last = localStorage.getItem("applyalter:mail-way") || ""; } catch { /* ignore */ }
-      box.append(h("div", { class: "stack" }, ...ways.map(([id, title, sub, url]) =>
+      box.append(h("div", { class: "stack" }, ...waysNow().map(([id, title, sub, url]) =>
         h("button", { type: "button", class: `tpl-opt${last === id ? " on" : ""}`, onclick: () => open(id, url) },
           h("div", null, h("b", { style: "display:block", text: title }), h("span", { class: "small muted", text: sub })),
           last === id ? h("span", { class: "pill pill-good", text: "Last used" }) : null),
@@ -664,7 +669,12 @@ async function sameAccount() {
 }
 
 /* Run an action with a busy button and an inline error/live-progress spot. */
+/* What the last act() ended with: 402 = short of sparks. A live run screen (fit check, tailoring) then goes back
+   quietly instead of showing "Couldn't check your fit / Try again", which is untrue: the popup already asked. */
+let lastActStatus = 0;
+
 async function act(button, busyLabel, fn, errorSpot, progress) {
+  lastActStatus = 0;
   const label = button ? [...button.childNodes] : [];
   const prevAria = button ? button.getAttribute("aria-label") : null;
   if (button) {
@@ -685,6 +695,7 @@ async function act(button, busyLabel, fn, errorSpot, progress) {
     noteWin();
     if (errorSpot && errorSpot.isConnected) errorSpot.replaceChildren();
   } catch (e) {
+    lastActStatus = e.status || 0;
     if (e.status === 402) {
       // Not enough sparks: one question, and "Add sparks" goes straight to the payment page.
       if (errorSpot && errorSpot.isConnected) errorSpot.replaceChildren();
@@ -894,9 +905,11 @@ async function extractFromPage() {
           (() => {
             const aboutBox = findAboutContainer();
             let cur = aboutBox?.parentElement || null;
-            for (let i = 0; cur && cur !== document.body && i < 4; i++) {
+            // Up to the box that also holds the job's header (its company link or h1). Any h2 isn't enough: the
+            // "About the job" heading itself is one, which stopped here and left the title/company outside.
+            for (let i = 0; cur && cur !== document.body && i < 8; i++) {
               if (liListRoot && cur.contains(liListRoot)) break;
-              if (cur.querySelector("h1, h2, a[href*='/company/']")) return cur;
+              if (cur.querySelector("h1, a[href*='/company/']")) return cur;
               cur = cur.parentElement;
             }
             return aboutBox;
@@ -909,21 +922,36 @@ async function extractFromPage() {
           if (rawDesc.length >= 80) description = rawDesc;
         }
         const scope = detailRoot || document;
-        title = pick([
+        // Section headings in the job pane are never its title (this read "About the job" as the role).
+        const LI_SECTION = /^(about the (job|company)|meet the hiring team|people you can reach out to|show match details|your profile and resume|job search faster|more jobs|similar jobs|premium|set alert|jobs based on)/i;
+        for (const sel of [
           ".job-details-jobs-unified-top-card__job-title h1",
           ".job-details-jobs-unified-top-card__job-title",
           ".jobs-unified-top-card__job-title",
           "h1",
-          "h2",
           `a[href*='/jobs/view/${id}']`,
+          "h2",
           "a[href*='/jobs/view/']",
-        ], scope);
+        ]) {
+          const hit = [...scope.querySelectorAll(sel)].map(textOf).find((t) => t && t.length < 200 && !LI_SECTION.test(t));
+          if (hit) {
+            title = hit;
+            break;
+          }
+        }
+        // LinkedIn names the tab "<Title> | <Company> | LinkedIn" for the open job: the surest source when its
+        // newer pages have no stable classes.
+        const tabName = clean(document.title).replace(/^\(\d+\+?\)\s*/, "").split(/\s+\|\s+/);
+        if (tabName.length >= 3 && /^linkedin$/i.test(tabName[tabName.length - 1])) {
+          if (!title || LI_SECTION.test(title)) title = tabName[0];
+          if (!company) company = tabName[1];
+        }
         company = pick([
           ".job-details-jobs-unified-top-card__company-name a",
           ".job-details-jobs-unified-top-card__company-name",
           ".jobs-unified-top-card__company-name a",
           "a[href*='/company/']",
-        ], scope);
+        ], scope) || company;
         const metaLine = pick([
           ".job-details-jobs-unified-top-card__primary-description-container",
           ".job-details-jobs-unified-top-card__tertiary-description-container",
@@ -931,6 +959,14 @@ async function extractFromPage() {
           ".jobs-unified-top-card__bullet",
         ], scope);
         if (metaLine) place = metaLine.split(/\s*[·•]\s*/)[0].trim();
+        if (!place && detailRoot) {
+          // newer pages: the line under the title reads "Gurugram, Haryana, India · 5 months ago · …"
+          const line = [...detailRoot.querySelectorAll("p, span, div")].map(textOf)
+            .filter((t) => t.length < 220 && /\s[·•]\s/.test(t) && /\b(ago|applicants?|people|clicked)\b/i.test(t)
+              && !/\b(ago|applicants?|people|clicked|reposted|posted)\b/i.test(t.split(/\s*[·•]\s*/)[0]))
+            .sort((a, b) => a.length - b.length)[0]; // the line itself, not a box that also holds the title
+          if (line) place = line.split(/\s*[·•]\s*/)[0].trim();
+        }
         // Backup title/company from the highlighted search card matching currentJobId
         if (!title || !company) {
           const activeCard =
@@ -2182,8 +2218,13 @@ async function findSaved(page) {
   return hit ? hit.id : null;
 }
 
+/* Match % badges on job search pages, OFF for now (user, 2026-12-22): it treated LinkedIn's /jobs/ home as a search
+   and showed "0 jobs" before the list had loaded. Off = search pages get the plain "You're on <site>" screen and
+   nothing is drawn on the page. Turn back on once it finds the list from the page itself instead of the URL. */
+const SEARCH_BADGES = false;
+
 function isSearchResultsUrl(u) {
-  if (!u) return false;
+  if (!u || !SEARCH_BADGES) return false;
   return (
     /(?:linkedin\.com\/jobs\/?(?:[?#].*)?$|linkedin\.com\/jobs\/(?:search|collections))/i.test(u) ||
     /indeed\.com\/jobs/i.test(u) ||
@@ -2795,10 +2836,31 @@ function findJobsCard(currentPortal = null) {
               ),
             ),
           ),
-    plan
+    plan && SEARCH_BADGES
       ? h("p", { class: "muted small", text: "Results open with your match % on every job." })
       : null,
   );
+}
+
+/* On a job site but not on one job (LinkedIn's jobs home, a list...): only the next step, nothing else (user,
+   2026-12-22: the old search shortcuts and saved-jobs list here were noise). A small picture of clicking a job in
+   the list and its match showing in the panel, then what the panel does with it. */
+function portalHome(siteName) {
+  const bar = (w) => h("em", { style: `width:${w}%` });
+  const row = (hot, a, b) => h("div", { class: `ph-row${hot ? " hot" : ""}` }, h("i"), h("div", null, bar(a), bar(b)),
+    hot ? h("span", { class: "ph-ptr" }, icon("mouse-pointer-click")) : null);
+  const step = (ic, title, text) => h("div", { class: "ph-step" }, h("span", null, icon(ic)), h("b", { text: title }), h("small", { text }));
+  return h("section", { class: "ph-hero" },
+    h("div", { class: "ph-illo", "aria-hidden": "true" },
+      h("div", { class: "ph-list" }, row(false, 70, 45), row(true, 80, 50), row(false, 60, 40)),
+      h("span", { class: "ph-arrow" }, icon("arrow-right")),
+      h("div", { class: "ph-mini" }, h("div", { class: "ph-ring" }, h("b", { text: "82" })), bar(80), bar(60), h("span", { class: "ph-btn" }))),
+    h("h2", { text: `Open any job on ${siteName}` }),
+    h("p", { text: "Click a job in the list on the left. ApplyAlter reads it here in a second." }),
+    h("div", { class: "ph-steps" },
+      step("target", "See your fit", "Match % and what's missing"),
+      step("file-text", "Tailor your resume", "Honest, for this job"),
+      step("wand-sparkles", "Autofill the form", "You check, you submit")));
 }
 
 function portalJobsCard(portalSite) {
@@ -3948,6 +4010,11 @@ function markScreen() {
   lastScreen = key;
 }
 
+/* The content scrolls inside .panel-body (between the header and the tab bar), not the window. */
+function scrollMainTop() {
+  document.querySelector(".panel-body")?.scrollTo(0, 0);
+}
+
 function mount(...nodes) {
   if (state.me && state.view !== "tab") return;
   const top = state.me && state.tourStep == null ? setupCard() || rateCard() : null; // nothing extra under the tour
@@ -4036,7 +4103,7 @@ function setupSteps() {
       ? [{ done: false, label: "Verify your mobile number", why: by ? `By ${by}. Takes under a minute.` : "Takes under a minute.", run: () => renderVerifyPhone(true) }]
       : []),
     { done: !!s.resume, label: "Add your resume", why: "Needed to score jobs and tailor your resume.", view: "resume", must: true },
-    { done: !!s.target_role, label: "Choose the roles you want", why: "For daily matches and the match % on job search pages.", view: "settings" },
+    { done: !!s.target_role, label: "Choose the roles you want", why: SEARCH_BADGES ? "For daily matches and the match % on job search pages." : "For your daily matches and match scores.", view: "settings" },
     { done: !!s.apply_profile, label: "Fill your Apply profile once", why: "So application forms fill themselves.", view: "settings" },
   ];
 }
@@ -4340,7 +4407,7 @@ function openIntro() {
   };
   const show = (i) => {
     const c = cards[Math.max(0, Math.min(cards.length - 1, i))];
-    track.scrollTo({ left: c.offsetLeft - (track.clientWidth - c.offsetWidth) / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    track.scrollTo({ left: c.offsetLeft - (track.clientWidth - c.offsetWidth) / 2, behavior: "smooth" });
   };
   // Swiping, a trackpad or the dots all scroll the track; the card nearest the middle is the current one.
   track.addEventListener("scroll", () => {
@@ -4349,17 +4416,13 @@ function openIntro() {
     cards.forEach((c, k) => { if (Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid) < Math.abs(cards[best].offsetLeft + cards[best].offsetWidth / 2 - mid)) best = k; });
     if (best !== at) mark(best);
   }, { passive: true });
-  // The cards move on by themselves every 4.5 s, round and round. The mouse resting on them pauses it; a swipe, the
-  // dots or the arrow keys stop it for good (the user is driving now). No auto-play for people who asked for less motion.
-  let auto = 0;
-  let paused = false;
+  // The cards move on by themselves every 4.5 s, round and round, until the user drives them (a click or swipe on the
+  // cards, the wheel, the dots or the arrow keys). A mouse just resting on the panel doesn't stop it: in a side panel
+  // it nearly always rests over the cards. It's a carousel, so it slides the same with Windows' animation effects
+  // off (user, 2026-12-22).
+  let auto = setInterval(() => { if (!document.hidden) show((at + 1) % cards.length); }, 4500);
   const stopAuto = () => { clearInterval(auto); auto = 0; };
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    auto = setInterval(() => { if (!document.hidden && !paused) show((at + 1) % cards.length); }, 4500);
-  }
-  for (const ev of ["pointerdown", "wheel", "focusin"]) track.addEventListener(ev, stopAuto, { passive: true });
-  track.addEventListener("pointerenter", () => { paused = true; });
-  track.addEventListener("pointerleave", () => { paused = false; });
+  for (const ev of ["pointerdown", "wheel", "touchstart"]) track.addEventListener(ev, stopAuto, { passive: true });
   const onKey = (e) => {
     if (e.key === "ArrowRight") (stopAuto(), show(at + 1));
     else if (e.key === "ArrowLeft") (stopAuto(), show(at - 1));
@@ -4481,7 +4544,7 @@ function rememberLoginEmail(email) {
 }
 
 /* ---- log in / sign up right here. It is the website's own session (the same cookie), so the website is logged in
-   too. Google / LinkedIn sign-in and "forgot password" open the website. 2FA asks for the code here. */
+   too. Google / LinkedIn sign-in opens the website; "forgot password" sends the email from here (its link opens the website). 2FA asks for the code here. */
 async function authPost(path, body) {
   let res;
   try {
@@ -4514,11 +4577,15 @@ async function authAct(button, busyLabel, fn, errorSpot) {
     if (!ours && /incorrect email or password/i.test(msg)) {
       const forgotLink = h("a", {
         class: "au-modal-link",
-        href: `${state.baseUrl}/forgot-password`,
-        target: "_blank",
-        rel: "noopener",
+        href: "#",
         text: "Forgot password?",
-        onclick: () => { if (typeof Swal !== "undefined") Swal.close(); },
+        onclick: (ev) => { // the reset screen right here in the panel, with the email they typed
+          ev.preventDefault();
+          if (typeof Swal !== "undefined") Swal.close();
+          state.forgotEmail = button.form?.querySelector('input[type="email"]')?.value.trim() || "";
+          state.authMode = "forgot";
+          button.closest(".au-wrap")?.replaceWith(authForm("forgot"));
+        },
       });
       showErrorModal(
         "Double-check your details or reset your password to continue.",
@@ -4641,6 +4708,45 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
     return [h("label", { class: "field" }, h("span", null, label), input), input];
   };
   let form;
+  // Forgot password: the usual two screens (email, then "Check your email"). The email's link opens the website's
+  // reset page; after it the user logs in here as normal. The brand card hides so the screen stays on this one task.
+  document.body.classList.toggle("au-forgot-on", mode === "forgot");
+  if (mode === "forgot") {
+    const back = h("button", { class: "au-back", type: "button", onclick: () => swap("login") }, icon("arrow-left"), "Back to log in");
+    const [emailRow, email] = field("Email", { type: "email", autocomplete: "email", maxlength: "254", required: true, placeholder: "asha.rao@example.com" });
+    email.value = state.forgotEmail || "";
+    const go = h("button", { class: "pri-btn full lg", type: "submit" }, "Send reset link");
+    const send = (button, to) => authAct(button, "Sending…", async () => {
+      await authPost("/api/auth/forgot", { email: to });
+      state.forgotEmail = to;
+      showSent(to);
+    }, err);
+    form = withFieldTips(h("form", { class: "au-form" }, emailRow, err, go));
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      send(go, email.value.trim());
+    };
+    const head = (ic, title, text) => h("div", { class: "au-head au-fp-head" },
+      h("span", { class: "au-fp-ic", "aria-hidden": "true" }, icon(ic)), h("h3", { text: title }), h("p", { text: title && text }));
+    const showSent = (to) => {
+      const again = h("button", { class: "link", type: "button" }, "Resend email");
+      again.addEventListener("click", () => send(again, to));
+      wrap.replaceChildren(back,
+        head("mail-check", "Check your email", "We sent reset instructions if an account matches."),
+        h("p", { class: "au-fp-box" }, "Sent to ", h("b", { text: to }), ". The link expires in 1 hour. Check spam if you don\u2019t see it."),
+        h("button", { class: "pri-btn full lg", type: "button", onclick: () => swap("login") }, "Back to log in"),
+        h("p", { class: "au-swap" }, "Didn\u2019t get it? ", again));
+    };
+    wrap.className = "au-wrap";
+    wrap.replaceChildren(back, head("mail", "Reset your password", "Enter your email and we\u2019ll send you a link to set a new one."), form);
+    if (!email.value) {
+      chrome.storage.local.get(LOGIN_EMAIL_KEY).then((v) => {
+        const last = v?.[LOGIN_EMAIL_KEY];
+        if (typeof last === "string" && last && !email.value) email.value = last;
+      }, () => {});
+    }
+    return wrap;
+  }
   if (mode === "mfa") {
     const [codeRow, code] = field("Code from your authenticator app", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "20", required: true, placeholder: "123456 or a recovery code" });
     const go = h("button", { class: "pri-btn full", type: "submit" }, "Verify and log in");
@@ -4664,9 +4770,9 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
     eye.setAttribute("aria-label", show ? "Hide password" : "Show password");
     eye.replaceChildren(icon(show ? "eye-off" : "eye"));
   });
-  // "Forgot password?" sits on the label row, like the website; it opens the website's reset page.
+  // "Forgot password?" sits on the label row, like the website; it opens the reset screen in the panel.
   const passRow = h("label", { class: "field au-pass" },
-    h("span", { class: "au-lab" }, h("span", { text: "Password" }), signup ? null : link(`${b}/forgot-password`, "Forgot password?", "au-forgot")),
+    h("span", { class: "au-lab" }, h("span", { text: "Password" }), signup ? null : h("button", { class: "au-forgot", type: "button", onclick: (e) => { e.preventDefault(); state.forgotEmail = email.value.trim(); swap("forgot"); } }, "Forgot password?")),
     h("div", { class: "au-pw" }, pass, eye));
   const go = h("button", { class: "pri-btn full lg", type: "submit" }, signup ? "Create account" : "Log in");
   form = withFieldTips(h(
@@ -4937,14 +5043,7 @@ function renderNotAJob() {
     );
   }
   if (portalSite) {
-    return mount(
-      ...[
-        changedBanner(),
-        contextBar("globe", `You're on ${siteName}`, "Open a job post and ApplyAlter reads it here.", p.readable),
-        findJobsCard(portalSite),
-        portalJobsCard(portalSite),
-      ].filter(Boolean),
-    );
+    return mount(...[changedBanner(), p.readable ? portalHome(siteName) : contextBar("globe", "Chrome can't read this tab", "Reload the page, then open a job post.", false)].filter(Boolean));
   }
   const addManually = link(`${state.baseUrl}/jobs`, "Add a job by hand ↗", "btn sec-btn full");
   if (isCareers) {
@@ -5214,16 +5313,17 @@ async function saveJob(btn, errorSpot, score = true) {
   if (!payload) return;
   // Checking fit: the form makes way for the same live screen as tailoring (ring, stage, dots).
   const form = score ? btn.closest("form") : null;
-  let run = null, ok = false;
+  let run = null, ok = false, showBelow = () => {};
   if (form) {
     run = startTailorRun(null, ["Saving the job", "Reading requirements", "Scoring against your resume", "Your fit is ready"], {
       sub: "About 15 seconds. You get your match %, missing skills and a scam check.",
       failTitle: "Couldn't check your fit",
       failSub: "Your job details are still here.",
-      onBack: () => { run.node.remove(); form.classList.remove("hidden"); },
+      onBack: () => { run.node.remove(); form.classList.remove("hidden"); showBelow(); },
     });
     form.classList.add("hidden");
     form.before(run.node);
+    showBelow = hideBelow(run.node);
     errorSpot = run.errSpot;
     loadMatchProfile().then((profile) => {
       quickFitChecks(payload, profile, state.searchPlan).forEach((it, i) => run.timers.push(setTimeout(() => run.check(it), 350 * (i + 1))));
@@ -5238,7 +5338,8 @@ async function saveJob(btn, errorSpot, score = true) {
     await loadJob(res.job.id);
     ok = true;
     const unscored = score && !res.duplicate && !res.scored;
-    if (run && run.node.isConnected) await run.reveal([], res.duplicate ? "Already saved" : unscored ? "Saved" : "Your fit is ready");
+    // Not scored (short of sparks...): no ring running up to 100% as if it had checked; straight to the job + popup.
+    if (run && run.node.isConnected && !unscored) await run.reveal([], res.duplicate ? "Already saved" : "Your fit is ready");
     state.tab = "match";
     // Saved but not scored: never write the reason into the card. Short of sparks = the one "Add sparks?"
     // question; anything else = a popup (ours: the calm message).
@@ -5260,6 +5361,7 @@ async function tailorManualJob(btn, errorSpot) {
   const payload = readManualJobForm(errorSpot);
   if (!payload) return;
   const form = btn.closest("form");
+  let showBelow = () => {};
   const run = startTailorRun(null, ["Saving the job", "Reading the job post", "Rewriting your resume", "Checking the new score"], {
     master: state.resumeStruct || null,
     failTitle: "Couldn't tailor right now",
@@ -5269,6 +5371,7 @@ async function tailorManualJob(btn, errorSpot) {
       run.node.remove();
       if (form && form.isConnected) {
         form.classList.remove("hidden");
+        showBelow();
       } else if (state.job) {
         state.view = "tab";
         state.tab = "match";
@@ -5281,6 +5384,7 @@ async function tailorManualJob(btn, errorSpot) {
   if (form) {
     form.classList.add("hidden");
     form.before(run.node);
+    showBelow = hideBelow(run.node);
     errorSpot = run.errSpot;
   }
   let savedId = null;
@@ -5363,15 +5467,32 @@ function quickFitChecks(job, profile, plan) {
 
 /* "Check my fit" on a job already saved: the same live screen as Save & check, with the Quick check lines while
    the AI scores. `host` (the card with the button) makes way for it and comes back on Back after a failure. */
+/* While a live run screen is up, everything under it on the page (Your steps, Tailor, Apply...) hides: one thing at
+   a time (user, 2026-12-22: the steps list under a running fit check was a bad layout). Gives back a restore. */
+function hideBelow(node) {
+  const hidden = [];
+  for (let cur = node; cur && cur.id !== "main" && cur.parentElement; cur = cur.parentElement) {
+    for (let sib = cur.nextElementSibling; sib; sib = sib.nextElementSibling) {
+      if (!sib.classList.contains("hidden")) {
+        sib.classList.add("hidden");
+        hidden.push(sib);
+      }
+    }
+  }
+  return () => hidden.forEach((el) => el.classList.remove("hidden"));
+}
+
 async function scoreSavedJob(btn, host, j) {
+  let showBelow = () => {};
   const run = startTailorRun(null, ["Reading requirements", "Scoring against your resume", "Your fit is ready"], {
     sub: "About 15 seconds. You get your match %, missing skills and a scam check.",
     failTitle: "Couldn't check your fit",
     failSub: "Your job is still saved. Try again in a moment.",
-    onBack: () => { run.node.remove(); host.classList.remove("hidden"); },
+    onBack: () => { run.node.remove(); host.classList.remove("hidden"); showBelow(); },
   });
   host.classList.add("hidden");
   host.before(run.node);
+  showBelow = hideBelow(run.node);
   loadMatchProfile().then((profile) => {
     quickFitChecks(j, profile, state.searchPlan).forEach((it, i) => run.timers.push(setTimeout(() => run.check(it), 350 * (i + 1))));
   }, () => {});
@@ -5488,7 +5609,7 @@ function renderJob() {
   const openTab = (tab) => () => {
     state.tab = tab;
     if (tab === "resume" && state.tailor) state.tailor.view = "resume";
-    window.scrollTo(0, 0);
+    scrollMainTop();
     renderJob();
   };
   const jobSubNav = () =>
@@ -6018,7 +6139,7 @@ function matchTab({ inline = false } = {}) {
       t.view = "resume";
       t.rtab = "fix";
     }
-    window.scrollTo(0, 0);
+    scrollMainTop();
     renderJob();
   };
 
@@ -6240,7 +6361,7 @@ function startResumeTailor(j, { isBundle = false, fromScratch = false, existingR
     : ["Reading the job post", "Matching your skills", "Rewriting your resume", "Checking the new score"];
   const run = existingRun || startTailorRun(j.id, steps, { master: j.master_resume || state.resumeStruct || null });
   state.tailorRun = run;
-  window.scrollTo(0, 0);
+  scrollMainTop();
   renderJob();
   let ok = false;
   act(null, "", async () => {
@@ -6817,9 +6938,27 @@ function pdfFont(tpl = pdfTemplate()) {
 
 /* Layout + font buttons. Each pick is saved at once and onPick runs: the "Choose a look" sheet and the Look
    section under the resume preview share this. */
+/* Short names for the font cards (the full pair stays in PDF_FONTS for the look line elsewhere). */
+const PDF_FONT_CARD = { newsreader: ["Newsreader", "Executive"], jakarta: ["Plus Jakarta", "Modern"], geist: ["Geist", "Swiss, clean"] };
+
+/* A small drawing of each layout for its card: lines in the shape of that PDF (centred head / left head with an
+   accent rule / tighter lines). Decoration only. */
+function layoutThumb(k) {
+  const ln = (cls, w) => h("i", { class: cls, style: `width:${w}%` });
+  const sec = (n, dense) => [ln("lt-h", 34), ...Array.from({ length: n }, (_, i) => ln(dense ? "lt-l d" : "lt-l", [92, 84, 88, 70][i % 4]))];
+  const head = k === "classic"
+    ? [h("div", { class: "lt-head c" }, ln("lt-name", 46), ln("lt-sub", 30))]
+    : k === "modern"
+      ? [h("div", { class: "lt-head" }, ln("lt-name", 50), ln("lt-sub", 34)), h("span", { class: "lt-rule" })]
+      : [h("div", { class: "lt-head" }, ln("lt-name", 42), ln("lt-sub", 60))];
+  const body = k === "compact" ? [...sec(4, true), ...sec(4, true), ...sec(3, true)] : [...sec(3), ...sec(3)];
+  return h("span", { class: `lt lt-${k}`, "aria-hidden": "true" }, ...head, ...body);
+}
+
 function pdfLookPicker(onPick) {
   let tpl = pdfTemplate();
   let font = pdfFont(tpl);
+  let lastLayout = tpl === "original" ? "classic" : tpl; // where "My design" off goes back to
   const save = () => {
     try {
       localStorage.setItem("applyalter:pdf-template", tpl);
@@ -6828,72 +6967,92 @@ function pdfLookPicker(onPick) {
     } catch { /* ignore */ }
     if (onPick) onPick();
   };
-  const tplRow = h("div", { class: "ls-seg", role: "group", "aria-label": "Layout" });
-  const fontRow = h("div", { class: "ls-fonts", role: "group", "aria-label": "Font" });
-  const fontLbl = h("p", { class: "ls-lbl", text: "Font" });
-  // My design: only when a Word or PDF file was uploaded (/api/resume file_kind), asked once per panel
-  const mineRow = h("div", { class: "ls-mine-row" });
+  const tplRow = h("div", { class: "ls-cards", role: "group", "aria-label": "Layout" });
+  const fontRow = h("div", { class: "ls-cards", role: "group", "aria-label": "Font" });
+  const fontLbl = h("p", { class: "ls-lbl", text: "Font style" });
+  // My design: a switch. Needs an uploaded Word or PDF file (/api/resume file_kind), asked once per panel.
+  const mineRow = h("div");
   if (state.resumeFileKind === undefined) {
     api("/api/resume").then((i) => { state.resumeFileKind = i?.file_kind || null; draw(); }).catch(() => {});
   }
   const draw = () => {
     const kind = state.resumeFileKind;
-    mineRow.replaceChildren(h("button", { type: "button", class: `ls-opt ls-mine${tpl === "original" ? " on" : ""}`, "aria-pressed": tpl === "original" ? "true" : "false",
-      title: "Your tailored words in the design of the resume you uploaded",
-      onclick: () => {
-        if (!kind) {
-          showErrorModal("Upload your resume as a Word (.docx) or PDF file first (Me → Resume). Then My design uses its look.", "No resume file yet", false, "warning");
-          return;
-        }
-        tpl = "original"; save(); draw();
-      } },
-      "My design", h("small", { text: kind === "docx" ? "Your Word file: only the words change" : kind === "pdf" ? "Fonts and spacing taken from your PDF" : "Like the resume you uploaded" })));
-    // fonts come from the user's file in My design
-    fontLbl.hidden = tpl === "original";
-    fontRow.hidden = tpl === "original";
+    const on = tpl === "original";
+    const sw = h("button", { type: "button", role: "switch", class: `switch${on ? " on" : ""}`, "aria-checked": on ? "true" : "false", "aria-label": "My original design" });
+    const flip = () => {
+      if (!on && !kind) {
+        showErrorModal("Upload your resume as a Word (.docx) or PDF file first (Me → Resume). Then My design uses its look.", "No resume file yet", false, "warning");
+        return;
+      }
+      tpl = on ? lastLayout : "original";
+      font = pdfFont(tpl);
+      save(); draw();
+    };
+    sw.addEventListener("click", (e) => { e.stopPropagation(); flip(); });
+    mineRow.replaceChildren(h("div", { class: `ls-mine${on ? " on" : ""}`, onclick: flip },
+      h("div", { class: "min0 grow" },
+        h("b", { text: "My original design" }),
+        h("small", { text: kind === "docx" ? "Your Word file: only the words change" : kind === "pdf" ? "Keep fonts & spacing from your uploaded PDF" : "The look of the resume you uploaded" })),
+      sw));
+    // fonts come from the user's file in My design; picking a layout turns My design off
+    fontLbl.hidden = on;
+    fontRow.hidden = on;
     tplRow.replaceChildren(...PDF_TEMPLATES.map(([k, label, sub]) =>
-      h("button", { type: "button", class: `ls-opt${tpl === k ? " on" : ""}`, "aria-pressed": tpl === k ? "true" : "false", onclick: () => { tpl = k; save(); draw(); } }, label, h("small", { text: sub }))));
-    fontRow.replaceChildren(...PDF_FONTS.map(([k, label, sub]) =>
-      h("button", { type: "button", class: `ls-opt ls-font pp-f-${k}${font === k ? " on" : ""}`, "aria-pressed": font === k ? "true" : "false", onclick: () => { font = k; save(); draw(); } },
-        h("span", { class: "ls-aa", text: "Aa" }), label, h("small", { text: sub }))));
+      h("button", { type: "button", class: `ls-card${tpl === k ? " on" : ""}`, "aria-pressed": tpl === k ? "true" : "false", onclick: () => { tpl = k; lastLayout = k; font = pdfFont(k); save(); draw(); } },
+        layoutThumb(k), h("b", { text: label }), h("small", { text: sub }))));
+    fontRow.replaceChildren(...PDF_FONTS.map(([k]) => {
+      const [name, sub] = PDF_FONT_CARD[k] || [k, ""];
+      return h("button", { type: "button", class: `ls-card ls-fcard pp-f-${k}${font === k ? " on" : ""}`, "aria-pressed": font === k ? "true" : "false", onclick: () => { font = k; save(); draw(); } },
+        font === k ? h("span", { class: "ls-tick" }, icon("check")) : null,
+        h("span", { class: "ls-aa", text: "Aa" }), h("b", { text: name }), h("small", { text: sub }));
+    }));
   };
   draw();
   return [mineRow, h("p", { class: "ls-lbl", text: "Layout" }), tplRow, fontLbl, fontRow];
 }
 
-/* "Choose a look" sheet, for places without the Look section. onDone runs with the button the user pressed. */
-function openPdfStyleSheet(doneLabel, onDone) {
+/* "Choose a look" sheet: layout, font and pages, then Preview PDF and Download PDF side by side (both always there,
+   whichever opened it; `first` = the one the user came for, drawn as the main button). */
+function openPdfStyleSheet(first, actions) {
   openExtSheet("Choose a look", (box) => {
     const picker = pdfLookPicker(() => { if (state.job && state.view === "tab") renderJob(); drawPages(); }); // the preview behind follows at once
-    // Longer than a page (in the look picked now): ask once here, 1 page or every page. Hidden for a 1-page resume.
+    // Longer than a page (in the look picked now): 1 page or every page. Hidden for a 1-page resume.
     const pagesBox = h("div");
     function drawPages() {
       const natural = state.pdfPages && state.pdfPages[`${pdfTemplate()}|${pdfFont()}`];
       if (!natural || natural < 2 || (pdfTemplate() === "original" && state.resumeFileKind === "docx")) { pagesBox.replaceChildren(); drawWord(); return; }
       const one = pdfOnePage();
-      const opt = (val, label, sub) => h("button", { type: "button", class: `ls-opt ls-page${one === val ? " on" : ""}`, "aria-pressed": one === val ? "true" : "false",
+      const opt = (val, label, sub) => h("button", { type: "button", class: `ls-pg${one === val ? " on" : ""}`, "aria-pressed": one === val ? "true" : "false",
         onclick: () => { try { localStorage.setItem("applyalter:pdf-one-page", val ? "1" : "0"); } catch { /* ignore */ } if (state.job && state.view === "tab") renderJob(); drawPages(); } },
-        h("span", { class: "ls-radio" }), h("span", { class: "min0 grow" }, label, h("small", { text: sub })));
+        h("b", { text: label }), h("small", { text: sub }));
       pagesBox.replaceChildren(
         h("p", { class: "ls-lbl", text: `Your resume is ${natural} pages` }),
-        h("div", { class: "ls-pages", role: "group", "aria-label": "Pages" },
-          opt(true, "Fit on 1 page (recommended)", "Recruiters read 1 page faster. Space and text get a little tighter."),
-          opt(false, `Keep ${natural} pages`, "Nothing is made smaller.")));
+        h("div", { class: "ls-pgs", role: "group", "aria-label": "Pages" },
+          opt(true, "Fit on 1 page (recommended)", "Recruiters read 1 page faster"),
+          opt(false, `Keep ${natural} pages`, "Nothing is made smaller")));
       drawWord();
     }
     // My design from a Word file: the Word file itself can be downloaded too
     const wordBox = h("div");
     function drawWord() {
-      const show = doneLabel === "Download PDF" && pdfTemplate() === "original" && state.resumeFileKind === "docx" && state.job?.tailored_resume;
+      const show = pdfTemplate() === "original" && state.resumeFileKind === "docx" && state.job?.tailored_resume;
       wordBox.replaceChildren(...(show ? [h("button", { type: "button", class: "link small ls-word", onclick: (e) => downloadDocx(e.currentTarget).then(() => closeExtSheet()) }, "Download as Word (.docx) instead")] : []));
     }
     drawPages();
-    const done = h("button", { class: "pri-btn full", type: "button" }, icon(doneLabel === "Download PDF" ? "download" : doneLabel === "Preview PDF" ? "eye" : "check"), doneLabel);
-    done.addEventListener("click", () => {
-      try { localStorage.setItem("applyalter:pdf-style-set", "1"); } catch { /* ignore */ }
-      onDone(done);
-    });
-    box.append(...picker, pagesBox, h("p", { class: "ls-note", text: "Saved for next time. Preview and download both use it." }), done, wordBox);
+    const btn = (kind) => {
+      const main = kind === first;
+      const b = h("button", { class: `${main ? "pri-btn" : "sec-btn"} ls-act`, type: "button" }, icon(kind === "download" ? "download" : "eye"), kind === "download" ? "Download PDF" : "Preview PDF");
+      b.addEventListener("click", () => {
+        try { localStorage.setItem("applyalter:pdf-style-set", "1"); } catch { /* ignore */ }
+        actions[kind](b);
+      });
+      return b;
+    };
+    box.append(
+      h("p", { class: "ls-intro", text: "Saved for next time. Preview and download both use it." }),
+      ...picker, pagesBox,
+      h("div", { class: "ls-foot" }, btn("preview"), btn("download")),
+      wordBox);
   });
 }
 
@@ -7281,6 +7440,10 @@ function startTailorRun(jobId, steps, opts = {}) {
 
   run.fail = () => {
     stop();
+    if (lastActStatus === 402) { // short of sparks: nothing failed, "Not enough sparks" was asked; back to where they were
+      (opts.onBack || (() => { state.tailorRun = null; renderJob(); }))();
+      return;
+    }
     ring.classList.add("fail");
     title.textContent = opts.failTitle || "Couldn't tailor this time";
     sub.textContent = opts.failSub || "Your main resume is unchanged.";
@@ -8255,13 +8418,19 @@ function resumeReady(gen, err) {
   // run from its button (user, 2026-12-19): the look is picked at the moment it matters, not kept on the page.
   const dlMainBtn = h("button", { class: "pri-btn split-main", style: "flex:1;justify-content:center", type: "button" }, icon("download"), "Download PDF");
   dlMainBtn.addEventListener("click", () => {
-    openPdfStyleSheet("Download PDF", (btn) => downloadPdf(btn, pdfTemplate()).then(() => closeExtSheet()));
+    openPdfStyleSheet("download", {
+      preview: (btn) => openPdfPreview(j.tailored_resume, btn).then(() => closeExtSheet()),
+      download: (btn) => downloadPdf(btn, pdfTemplate()).then(() => closeExtSheet()),
+    });
   });
   const dlSplit = h("div", { class: "split-btn", style: "flex:1" }, dlMainBtn);
   // Preview: the real PDF in a new tab, in the look picked in the same sheet
   const pvBtn = h("button", { class: "sec-btn", type: "button", title: "Open the PDF to check it", "aria-label": "Preview the PDF" }, icon("eye"), "Preview");
   pvBtn.addEventListener("click", () => {
-    openPdfStyleSheet("Preview PDF", (btn) => openPdfPreview(j.tailored_resume, btn).then(() => closeExtSheet()));
+    openPdfStyleSheet("preview", {
+      preview: (btn) => openPdfPreview(j.tailored_resume, btn).then(() => closeExtSheet()),
+      download: (btn) => downloadPdf(btn, pdfTemplate()).then(() => closeExtSheet()),
+    });
   });
 
   const openBuilderInNewTab = () => {
@@ -8316,7 +8485,7 @@ function resumeReady(gen, err) {
 
     // The page is too small to read here: a tap on it (or ⤢) opens the full view. The bar on the paper switches the
     // AI change highlights on/off and steps through the pages.
-    const openSheet = () => { ts.view = "sheet"; window.scrollTo(0, 0); renderJob(); };
+    const openSheet = () => { ts.view = "sheet"; scrollMainTop(); renderJob(); };
     const diffOn = ts.diff !== false;
     let page = 1;
     const pageBtn = h("button", { type: "button", class: "rr-pg", title: "Next page", "aria-label": "Next page", text: "1 / 1" });
@@ -9150,25 +9319,25 @@ function outreachTab() {
         );
       } else if (em && em.status === "none") {
         emailBar = h("span", { class: "ro-chip off ro-email-bar", title: "No verified email found. Nothing was charged." }, icon("mail"), "No email found");
-      } else if (!p.warm && p.url) {
-        // Only people from this job's recruiter list can be looked up (the server checks that too).
-        const costTitle = `Find email${costTip("email_find") ? ` · ${costTip("email_find")}, only if found` : ""}`;
-        emailBtn = h(
-          "button",
-          { type: "button", class: "ro-ic-act", title: costTitle, "aria-label": costTitle },
-          icon("mail"),
-          null,
-        );
-        emailBtn.addEventListener("click", () =>
-          act(emailBtn, "", async () => {
-            const r = await api(`/api/jobs/${j.id}/people/email`, { method: "POST", body: { url: p.url } });
-            ro.emails[p.url] = r;
-            if (r.charged) refreshCoins();
-            renderJob();
-            toast(r.email ? "Email found" : "No verified email. Nothing charged.");
-          }, err),
-        );
       }
+      // The mail button always opens the email sheet (user, 2026-12-22): To / Subject / Message to write or edit,
+      // copy, send. With the email finder set up (Hunter key) and no lookup yet for a recruiter, it looks up their
+      // verified address first (charged only if found), then opens the sheet with it in To.
+      const lookup = !em && !p.warm && p.url && pData?.email_finder;
+      const mailTitle = lookup ? `Find email and write${costTip("email_find") ? ` · ${costTip("email_find")}, only if found` : ""}` : "Write an email";
+      emailBtn = h("button", { type: "button", class: "ro-ic-act", title: mailTitle, "aria-label": mailTitle }, icon("mail"));
+      emailBtn.addEventListener("click", () => {
+        const openIt = () => { ro.mode = "email"; openMessageSheet(p); };
+        if (!lookup) return openIt();
+        act(emailBtn, "", async () => {
+          const r = await api(`/api/jobs/${j.id}/people/email`, { method: "POST", body: { url: p.url } });
+          ro.emails[p.url] = r;
+          if (r.charged) refreshCoins();
+          toast(r.email ? "Email found" : "No verified email. Type it in if you know it.");
+          openIt();
+          renderJob();
+        }, err);
+      });
       return h(
         "div",
         { class: "ro-pc" },
@@ -9196,7 +9365,7 @@ function outreachTab() {
                 class: `ro-ic-act${ready ? " ok" : ""}`,
                 title: ready ? "Note ready: open it" : "Write a note",
                 "aria-label": ready ? "Note ready: open it" : "Write a note",
-                onclick: () => openMessageSheet(p),
+                onclick: () => { ro.mode = "note"; openMessageSheet(p); },
               },
               icon(ready ? "check" : "square-pen"),
             ),
@@ -9306,6 +9475,8 @@ function teamWords(title) {
 /* Reach: the message for one person (or anyone at the company when person is null) in a sheet over the page
    (user, 2026-12-19): only that person and that message, nothing else beside it. LinkedIn note or email; the sheet
    redraws itself as the user writes or switches. A note written once opens again as it was (no new charge). */
+const pDataFinder = () => !!state.people?.email_finder;
+
 function openMessageSheet(person) {
   const j = state.job;
   const ro = state.ro;
@@ -9377,21 +9548,36 @@ function openMessageSheet(person) {
         const w = h("button", { type: "button", class: "pri-btn full lg" }, icon("sparkles"), `Write the note${cost("linkedin_note")}`);
         w.addEventListener("click", () => writeNoteNow(w));
         parts.push(h("p", { class: "ro-d", text: "A short note for the connection request (under 300 characters), written from your resume for this job." }), w);
-      } else if (email) {
-        const re = h("button", { type: "button", class: "ro-ic-btn", title: "Write it again", "aria-label": "Write the email again" }, icon("refresh-cw"));
-        re.addEventListener("click", () => writeEmailNow(re));
-        parts.push(
-          h("div", { class: "ro-txt" }, h("b", { text: email.subject }), "\n\n", email.body),
-          h("div", { class: "ro-acts" },
-            mailButton("p", toAddr && first ? `Send to ${first} ↗` : "Send ↗", email.subject, email.body, toAddr),
-            h("button", { type: "button", class: "ro-ic-btn", title: "Copy", "aria-label": "Copy the email", onclick: () => copy(`Subject: ${email.subject}\n\n${email.body}`, "Email copied") }, icon("copy")),
-            re),
-          !toAddr && person && !person.warm ? h("p", { class: "ro-how", text: "Press the mail button on their card to find their email for the To line." }) : null,
-        );
       } else {
-        const w = h("button", { type: "button", class: "pri-btn full lg" }, icon("sparkles"), `Write the email${cost("email")}`);
-        w.addEventListener("click", () => writeEmailNow(w));
-        parts.push(h("p", { class: "ro-d", text: "A short email about this role, written from your resume." }), w);
+        // Email: the user can write it themselves or let the AI draft it, edit everything, copy the address or the
+        // message, and send with Gmail/Outlook/their app. What they type is kept per person while the job is open.
+        ro.drafts = ro.drafts || {};
+        const d = ro.drafts[pkey] || (ro.drafts[pkey] = {});
+        if (d.to == null || (!d.to && toAddr)) d.to = toAddr;
+        if (email && !d.aiSeen) { d.subject = email.subject || ""; d.body = email.body || ""; d.aiSeen = email.body; }
+        if (email && d.aiSeen !== email.body) { d.subject = email.subject || ""; d.body = email.body || ""; d.aiSeen = email.body; }
+        const toIn = h("input", { type: "email", class: "ro-in", placeholder: "name@company.com", value: d.to || "", autocomplete: "off", "aria-label": "To" });
+        const subIn = h("input", { type: "text", class: "ro-in", placeholder: `About the ${j.title || "role"} role`, value: d.subject || "", maxlength: "200", "aria-label": "Subject" });
+        const bodyIn = h("textarea", { class: "ro-in ro-body", rows: "9", placeholder: `Hi ${first || "there"},\n\n…`, "aria-label": "Message" });
+        bodyIn.value = d.body || "";
+        toIn.addEventListener("input", () => { d.to = toIn.value.trim(); });
+        subIn.addEventListener("input", () => { d.subject = subIn.value; });
+        bodyIn.addEventListener("input", () => { d.body = bodyIn.value; });
+        const copyTo = h("button", { type: "button", class: "ro-ic-btn", title: "Copy email address", "aria-label": "Copy email address",
+          onclick: () => (toIn.value.trim() ? copy(toIn.value.trim(), "Email address copied") : toast("Type their email first")) }, icon("copy"));
+        const ai = h("button", { type: "button", class: "sec-btn sm ro-ai" }, icon("sparkles"), email ? "Write again" : "Write it for me");
+        ai.title = `Drafted from your resume for this job${costTip("email") ? ` · ${costTip("email")}` : ""}`;
+        ai.addEventListener("click", () => writeEmailNow(ai));
+        parts.push(
+          h("label", { class: "ro-f" }, h("span", { text: "To" }), h("div", { class: "ro-torow" }, toIn, copyTo)),
+          !toAddr && person && !person.warm && !pDataFinder() ? h("p", { class: "ro-how", text: "Their email isn't known. Type it if you have it, or copy the message and send it on LinkedIn." }) : null,
+          h("label", { class: "ro-f" }, h("span", { text: "Subject" }), subIn),
+          h("label", { class: "ro-f" }, h("span", { class: "row between" }, h("span", { text: "Message" }), ai), bodyIn),
+          h("div", { class: "ro-acts" },
+            mailButton("p", first && d.to ? `Send to ${first} ↗` : "Send ↗", () => subIn.value, () => bodyIn.value, () => toIn.value.trim()),
+            h("button", { type: "button", class: "ro-ic-btn", title: "Copy the message", "aria-label": "Copy the message",
+              onclick: () => (bodyIn.value.trim() ? copy(`${subIn.value.trim() ? `Subject: ${subIn.value.trim()}\n\n` : ""}${bodyIn.value}`, "Message copied") : toast("Write the message first")) }, icon("copy"))),
+        );
       }
       box.replaceChildren(h("div", { class: "ro-sheet" }, ...parts.filter(Boolean), err));
     };
@@ -9904,7 +10090,7 @@ function setView(v) {
   if (v === "new" || v === "jobs") state.jobsTab = v;
   if (v !== "tab") closeExtSheet();
   renderTabbar();
-  window.scrollTo(0, 0);
+  scrollMainTop();
   if (reread) {
     state.jobFrom = null;
     detect();
@@ -9923,7 +10109,7 @@ async function openJobFromList(id, from) {
   state.view = "tab";
   state.jobFrom = from;
   renderTabbar();
-  window.scrollTo(0, 0);
+  scrollMainTop();
   renderLoading("Opening job…");
   try {
     await loadJob(id);
@@ -10417,7 +10603,7 @@ async function renderDaily(force) {
       h(
         "div",
         { class: "dx-row" },
-        h("div", { class: "dx-rl" }, h("span", { class: "dx-ric" }, icon("globe")), h("div", { class: "dx-rtxt" }, h("b", { text: "Scan LinkedIn directly" }), h("small", { text: "Instant live match % badges on results" }))),
+        h("div", { class: "dx-rl" }, h("span", { class: "dx-ric" }, icon("globe")), h("div", { class: "dx-rtxt" }, h("b", { text: "Scan LinkedIn directly" }), h("small", { text: SEARCH_BADGES ? "Instant live match % badges on results" : "Opens a LinkedIn job search" }))),
         h("button", { type: "button", class: "dx-rbtn", onclick: () => openPortalSearch(FIND_PORTALS[0]) }, "Open ↗"),
       ),
     );
@@ -10662,7 +10848,7 @@ async function renderJobs(force) {
         ? h(
             "div",
             { class: "dx-row" },
-            h("div", { class: "dx-rl" }, h("span", { class: "dx-ric" }, icon("globe")), h("div", { class: "dx-rtxt" }, h("b", { text: "Naukri · 7 days" }), h("small", { text: "Opens with live fit badges" }))),
+            h("div", { class: "dx-rl" }, h("span", { class: "dx-ric" }, icon("globe")), h("div", { class: "dx-rtxt" }, h("b", { text: "Naukri · 7 days" }), h("small", { text: SEARCH_BADGES ? "Opens with live fit badges" : "Opens the newest posts" }))),
             h("button", { type: "button", class: "dx-rbtn", onclick: () => openPortalSearch(FIND_PORTALS[2]) }, "Open ↗"),
           )
         : null,

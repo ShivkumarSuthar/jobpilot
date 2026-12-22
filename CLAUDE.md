@@ -196,12 +196,21 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   job's Apply tab / fill session asks "Fill this page too?" (`askFormStep`) and keeps job + session. Each tab's job
   is kept in `chrome.storage.session` (`applyalterTabJobs`); `detect` opens the opener tab's job on the Apply tab
   ("Applying for … (from your <site> tab)", `jobFromOpener`).
-- Search pages (`annotateSearchCardsInTab`): untracked cards get "New" / "Seen" (opened once; job keys kept in
+- Panel layout (2026-12-22): only `.panel-body` scrolls (fixed between the header and the tab bar; `html, body`
+  overflow clip). Reset scroll with `scrollMainTop()`, never `window.scrollTo`. Sticky bars inside: `bottom: 0`,
+  never a tab-bar offset. On a job site with no job open: `portalHome()` only ("Open any job on <site>" + 3 steps).
+  Live run screens (fit check / tailoring) hide everything under them (`hideBelow`); short of sparks (402) =
+  popup only, never the fail screen (`lastActStatus`). People tab ✉ always opens the email sheet (To/Subject/
+  Message editable, AI "Write it for me", copy, send); with a Hunter key it looks the address up first.
+- Search pages: OFF for now (`SEARCH_BADGES = false` in panel.js, user 2026-12-22: LinkedIn's /jobs/ home was taken
+  for a search and showed "0 jobs" before loading; plan = find the job list from the page, not the URL). When on
+  (`annotateSearchCardsInTab`): untracked cards get "New" / "Seen" (opened once; job keys kept in
   `applyalterSeenCards`, last 3000). Nothing is hidden for being seen; portal links stay newest-first where the
   site allows it (LinkedIn, Indeed, Reddit, X), elsewhere the chip says to sort by date there.
 - Login / signup / 2FA happen in the panel (`authForm`, `authPost`, `authAct` in panel.js; never `act()` while
-  logged out: it re-checks the account and redraws). Same session cookie as the website. "Forgot password" opens
-  the website. Google/LinkedIn (`signInInTab`, user 2026-12-22): a new tab next to the current one with
+  logged out: it re-checks the account and redraws). Same session cookie as the website. "Forgot password" is a
+  panel screen (`authForm("forgot")`: email -> `/api/auth/forgot` -> "Check your email" + resend); the email's link
+  opens the website's /reset-password, then the user logs in here. Google/LinkedIn (`signInInTab`, user 2026-12-22): a new tab next to the current one with
   `next=/extension/signed-in`; when it lands there (after 2FA too) the panel closes it, re-activates the tab the
   user came from and runs `start()`. Only the extension passes that next. Chrome's saved passwords don't fill in an
   extension page, so the login form fills the last email that logged in (`applyalterLastEmail`, never the password;
