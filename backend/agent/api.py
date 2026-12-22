@@ -1048,11 +1048,16 @@ def _job_dict(row, full: bool = False) -> dict:
             tr["summary"] = _fix_years(tr["summary"], [e for e in tr["experience"] if isinstance(e, dict)])
         # The match card judged the master resume; this is the same card for the tailored one. Skills are re-counted
         # on every read (free), the score comes from the re-score after the last tailor/refine.
-        ts = (d.get("tailor_audit") or {}).get("tailored_score") if isinstance(d.get("tailor_audit"), dict) else None
+        ta0 = d.get("tailor_audit") if isinstance(d.get("tailor_audit"), dict) else {}
+        ts = ta0.get("tailored_score")
+        score = ts.get("score") if isinstance(ts, dict) else None
         d["tailored_match"] = {
             **tailored_skill_match(d["tailored_resume"], [*d["matching"], *d["missing"]]),
-            "score": ts.get("score") if isinstance(ts, dict) else None,
+            "score": score,
             "reason": ts.get("reason", "") if isinstance(ts, dict) else "",
+            # no score yet, or the resume changed after it (edits, a free reuse, a failed re-score): the panel
+            # and the site offer "Check the new score" (POST /api/jobs/{id}/resume/rescore)
+            "stale": score is None or bool(ta0.get("tailored_score_stale")),
         }
     if full and isinstance(d.get("tailor_audit"), dict):
         ta = d["tailor_audit"]
@@ -2345,6 +2350,8 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
     updated_audit["quality"] = {k: v for k, v in quality.items() if k != "coverage"}
     updated_audit["refinements_left"] = 3
     updated_audit["tailored_score"] = quality_holder.get("rescore")
+    # the re-score failed: say so ("Check the new score") instead of quietly showing the main resume's score
+    updated_audit["tailored_score_stale"] = quality_holder.get("rescore") is None
     updated_audit["issues"] = _apply_rules(conn, uid, row, doc, coverage, repair=True)
     updated_audit["coverage"] = coverage
     db.save_job_doc(conn, uid, job_id, "tailor_audit", updated_audit)
@@ -2480,9 +2487,11 @@ def reuse_resume(job_id: int, body: ReuseResumeBody, uid: int = Depends(current_
             "headline, summary, skills order and the most relevant bullets, in this job's words. Keep every fact "
             "true and change only what this job needs.")}
         ok = False
+        rescore = None
         try:
             doc = clean_resume(refine_resume(ai.llm, ai.writing_model, ctx.cfg, master_text, doc, row, updates))
             ok = True
+            rescore = rescore_tailored(ai.llm, getattr(ai, "scoring_model", ai.writing_model), ctx.cfg, doc, row)
         except LLMError as e:
             raise HTTPException(400, str(e)) from e
         except ValueError as e:
@@ -2494,11 +2503,17 @@ def reuse_resume(job_id: int, body: ReuseResumeBody, uid: int = Depends(current_
                 coins.refund(conn, charge)
         _settle_ai(conn, ctx, "resume_update", charge, ai, job_id=job_id)
         cost = admin_cost_fields(conn, uid, ai.llm)
+    else:
+        rescore = None  # as-is is free: no AI, so no new score (the panel offers "Check the new score")
 
     coverage = compute_jd_coverage(master_text, doc, None, row)
-    # no free refinements on a reused copy: otherwise "reuse + 3 free refines" would be a free tailor
-    db.save_job_doc(conn, uid, job_id, "tailor_audit", {"reused_from": src["id"], "adapted": body.adapt,
-                                                        "refinements_left": 0, "coverage": coverage})
+    # no free refinements on a reused copy: otherwise "reuse + 3 free refines" would be a free tailor.
+    # The score and the rule check are kept with it: before, a reused resume showed the main resume's score
+    # under "Tailored resume" and no open fixes.
+    audit = {"reused_from": src["id"], "adapted": body.adapt, "refinements_left": 0, "coverage": coverage,
+             "tailored_score": rescore, "tailored_score_stale": rescore is None}
+    audit["issues"] = _apply_rules(conn, uid, row, doc, coverage, repair=False)
+    db.save_job_doc(conn, uid, job_id, "tailor_audit", audit)
     db.save_job_doc(conn, uid, job_id, "tailored_resume", doc)
     if row["status"] == "new":
         db.set_status(conn, uid, job_id, "shortlisted")
@@ -2560,6 +2575,8 @@ def refine_job_resume(job_id: int, body: RefineResumeBody,
     updated_audit["coverage"] = coverage
     if rescore:
         updated_audit["tailored_score"] = rescore
+    # a failed re-score leaves the old number: it now describes an older version, so mark it
+    updated_audit["tailored_score_stale"] = not rescore
     updated_audit["issues"] = _apply_rules(conn, uid, row, doc, coverage, repair=True)
     db.save_job_doc(conn, uid, job_id, "tailor_audit", updated_audit)
     db.save_job_doc(conn, uid, job_id, "tailored_resume", doc)
@@ -2704,6 +2721,45 @@ def job_resume_projects_assist(job_id: int, body: ProjectAssistBody,
     return {"kind": "review", **review}
 
 
+@app.post("/api/jobs/{job_id}/resume/rescore")
+def rescore_job_resume(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """The match % of the tailored resume as it is now (after edits or a free reuse). Costs one fit check."""
+    ctx = account.context(conn, uid)
+    row = db.get(conn, uid, job_id)
+    if not row:
+        raise HTTPException(404, "Job not found")
+    if not row["tailored_resume"]:
+        raise HTTPException(400, "Create a tailored resume first.")
+    try:
+        doc = clean_resume(json.loads(row["tailored_resume"]))
+    except (ValueError, json.JSONDecodeError) as e:
+        raise HTTPException(400, "Could not read the current tailored resume.") from e
+    try:
+        ai = make_ai(ctx)
+    except LLMError as e:
+        raise HTTPException(400, str(e)) from e
+    charge = _charge(conn, ctx, "score", job_id)
+    rescore = None
+    try:
+        rescore = rescore_tailored(ai.llm, ai.scoring_model, ctx.cfg, doc, row)
+    finally:
+        db.record_usage(conn, uid, _counted("score", rescore is not None), ai.billing, ai.provider, ai.scoring_model,
+                        ai.llm.cost, job_id=job_id)
+        if rescore is None and charge is not None:
+            coins.refund(conn, charge)
+    if rescore is None:
+        raise HTTPException(502, "Couldn't score the resume right now. Try again in a minute.")
+    _settle_ai(conn, ctx, "score", charge, ai, job_id=job_id)
+    existing = _read_tailor_audit(row)
+    audit = dict(existing) if isinstance(existing, dict) else {}
+    audit["tailored_score"] = rescore
+    audit["tailored_score_stale"] = False
+    db.save_job_doc(conn, uid, job_id, "tailor_audit", audit)
+    out = _jobs_out(conn, uid, [db.get(conn, uid, job_id)], full=True)[0]
+    out["master_resume"] = _best_master_resume_struct(conn, uid)
+    return out
+
+
 @app.put("/api/jobs/{job_id}/resume")
 def save_job_resume(job_id: int, body: dict, uid: int = Depends(current_user), conn=Depends(get_conn)):
     """Save the user's edits to a tailored resume, and re-count its job-keyword match (deterministic, no AI) so the
@@ -2722,6 +2778,13 @@ def save_job_resume(job_id: int, body: dict, uid: int = Depends(current_user), c
     existing = _read_tailor_audit(row)
     audit = dict(existing) if isinstance(existing, dict) else {}
     coverage = audit.get("coverage")
+    try:
+        before = clean_resume(json.loads(row["tailored_resume"])) if row["tailored_resume"] else None
+    except (ValueError, json.JSONDecodeError):
+        before = None
+    if before != resume:
+        # Edits run no AI, so the match % is from before them: marked, and "Check the new score" re-scores.
+        audit["tailored_score_stale"] = True
     try:
         master_text = _best_master_resume_text(conn, uid, account.context(conn, uid).resume or "")
         must_have = (audit.get("audit") or {}).get("must_have_skills")

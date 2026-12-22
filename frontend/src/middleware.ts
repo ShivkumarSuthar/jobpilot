@@ -46,6 +46,7 @@ const OPEN_PAGES = [
   "/refund-policy",
   "/extension/download",
   "/extension/pay",
+  "/extension/signed-in",
 ];
 
 const SEO_FILES = [

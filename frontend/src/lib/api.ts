@@ -744,6 +744,8 @@ export const api = {
       `/jobs/${id}/resume/reuse`,
       json("POST", { from_job_id: fromJobId, adapt }),
     ),
+  // the tailored resume's match % as it is now (after edits / a free reuse); costs one fit check
+  rescoreTailored: (id: number) => request<Job>(`/jobs/${id}/resume/rescore`, { method: "POST" }),
   saveJobResume: (id: number, resume: TailoredResume) =>
     request<{ tailored_resume: TailoredResume; coverage?: TailorCoverage | null; issues?: ResumeIssue[] }>(`/jobs/${id}/resume`, json("PUT", resume)),
   createCoverLetter: (id: number) =>

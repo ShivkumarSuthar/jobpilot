@@ -299,6 +299,24 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
     }
   }
 
+  // The tailored resume changed after its match % (edits, a free reuse, a failed re-score): score it again.
+  const [rescoring, setRescoring] = useState(false);
+  async function rescoreTailored() {
+    if (rescoring) return;
+    const ok = await confirmCoinAction({ kinds: ["score"], action: "a new match score" });
+    if (!ok) return;
+    setRescoring(true);
+    try {
+      const fresh = await api.rescoreTailored(jobId);
+      setJob((j) => (j ? { ...j, tailored_match: fresh.tailored_match ?? null, tailor_audit: fresh.tailor_audit ?? j.tailor_audit } : fresh));
+      toast("Match score updated");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't score it right now", "error");
+    } finally {
+      setRescoring(false);
+    }
+  }
+
   async function refineResumeUpdates(updates: TailorConfirmations, saveToMaster: boolean): Promise<boolean> {
     if (!job?.tailored_resume) return false;
     const left = job.tailor_audit?.refinements_left ?? 3;
@@ -899,8 +917,22 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                     </span>
                   )}
                 </p>
-                {onTailored && tm.score == null && (
-                  <p className="mt-1.5 text-[12px] text-[var(--on-deep-muted)]">Score is from your master resume. Skills below are from the tailored one.</p>
+                {onTailored && tm.stale && (
+                  <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[var(--on-deep-muted)]">
+                    <span>
+                      {tm.score == null
+                        ? "Score is from your master resume. Skills below are from the tailored one."
+                        : "Score is from before your last changes."}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={rescoreTailored}
+                      disabled={rescoring}
+                      className="font-semibold text-[var(--on-deep-accent)] underline underline-offset-2 disabled:opacity-60"
+                    >
+                      {rescoring ? "Checking…" : "Check the new score"}
+                    </button>
+                  </p>
                 )}
                 <div className="mt-3 border-t border-[var(--on-deep-line)] text-[14px]">
                   <div className="flex justify-between gap-2.5 border-b border-[var(--on-deep-line)] py-2.5">

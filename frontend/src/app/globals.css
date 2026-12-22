@@ -722,6 +722,86 @@ html {
   margin-top: 1.1rem !important;
 }
 
+/* Compact error/warning popup (applyalter-swal-alert) and the rounded icon badge every popup uses
+   (applyalter-swal-badge, icons drawn in Toast.tsx SWAL_ICON_HTML). */
+.applyalter-swal-alert {
+  width: min(380px, calc(100vw - 2rem)) !important;
+  border-radius: 22px !important;
+  padding: 24px 22px 20px !important;
+}
+
+.applyalter-swal-badge .swal2-icon {
+  width: 48px !important;
+  height: 48px !important;
+  margin: 2px auto 14px !important;
+  border-radius: 14px !important;
+  border-width: 1px !important;
+  box-sizing: border-box !important;
+  display: grid !important;
+  place-items: center !important;
+}
+
+.applyalter-swal-badge .swal2-icon.swal2-warning {
+  background: color-mix(in srgb, #d97706 11%, var(--surface)) !important;
+  border-color: color-mix(in srgb, #d97706 28%, transparent) !important;
+  color: #d97706 !important;
+}
+
+.applyalter-swal-badge .swal2-icon.swal2-error {
+  background: color-mix(in srgb, var(--danger, #dc2626) 11%, var(--surface)) !important;
+  border-color: color-mix(in srgb, var(--danger, #dc2626) 28%, transparent) !important;
+  color: var(--danger, #dc2626) !important;
+}
+
+/* Info and questions (log out, prompts, sparks) wear the brand colour. */
+.applyalter-swal-badge .swal2-icon.swal2-info,
+.applyalter-swal-badge .swal2-icon.swal2-question {
+  background: color-mix(in srgb, var(--green) 11%, var(--surface)) !important;
+  border-color: color-mix(in srgb, var(--green) 28%, transparent) !important;
+  color: var(--green) !important;
+}
+
+/* Confirm button for what can't be undone (swalConfirm: delete, remove, clear, disable...). */
+.applyalter-swal-popup .swal-danger {
+  --sw-red: color-mix(in oklab, var(--danger) 72%, #7f1d1d); /* darker than --danger so white text reads in dark mode */
+  background: var(--sw-red) !important;
+  border-color: var(--sw-red) !important;
+  color: #fff !important;
+}
+.applyalter-swal-popup .swal-danger:hover {
+  background: color-mix(in srgb, var(--sw-red) 86%, #000) !important;
+  border-color: color-mix(in srgb, var(--sw-red) 86%, #000) !important;
+}
+
+.applyalter-swal-badge .swal2-icon .swal2-icon-content {
+  display: grid !important;
+  place-items: center !important;
+  font-size: 0 !important;
+  line-height: 0 !important;
+}
+
+.applyalter-swal-alert .swal2-title {
+  padding: 0 !important;
+  margin: 0 0 6px !important;
+}
+
+.applyalter-swal-alert .swal2-html-container {
+  padding: 0 !important;
+  margin: 0 !important;
+  line-height: 1.5 !important;
+}
+
+.applyalter-swal-alert .swal2-actions {
+  margin: 18px 0 0 !important;
+  padding: 0 !important;
+}
+
+.applyalter-swal-alert .applyalter-swal-footer {
+  border-top: 0 !important;
+  margin: 12px 0 0 !important;
+  padding: 0 !important;
+}
+
 .applyalter-swal-input {
   height: 2.5rem !important;
   border-radius: var(--radius-control) !important;
@@ -1848,3 +1928,15 @@ samp {
   .gift-lid-open { transform: translateY(-26px) rotate(-10deg); }
   .gift-spark { display: none; }
 }
+
+/* Field check bubble (lib/fieldTips.ts on the website, withFieldTips in extension/panel.js): our own red bubble
+   instead of Chrome's grey one, under the field that broke a rule, floating over the next one. The red is --danger
+   pulled darker, so white text reads on it in dark mode too (dark --danger is a light red). */
+.ft-form { position: relative; }
+input.ft-bad, input.ft-bad:focus { border-color: var(--danger) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent) !important; outline: none; }
+.ft-tip { --ft-red: color-mix(in oklab, var(--danger) 72%, #7f1d1d); position: absolute; z-index: 20; display: flex; align-items: center; gap: 10px; padding: 10px 16px 10px 12px; border-radius: 12px; background: var(--ft-red); color: rgba(255, 255, 255, 0.9); font-size: 13.5px; line-height: 1.4; text-align: left; box-shadow: 0 10px 26px color-mix(in srgb, var(--ft-red) 32%, transparent); animation: ft-in 0.14s ease-out; }
+.ft-tip::before { content: ""; position: absolute; top: -6px; left: 20px; width: 12px; height: 12px; border-radius: 2px; background: var(--ft-red); transform: rotate(45deg); }
+.ft-tip b { display: block; font-weight: 600; font-size: 14px; color: #fff; }
+.ft-ic { flex: none; display: grid; color: var(--ft-red); }
+@keyframes ft-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ft-tip { animation: none; } }

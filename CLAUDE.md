@@ -17,7 +17,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   build: `npm run build:extension`; form-fill test `node extension/test/autofill.test.cjs`, needs jsdom).
   The root `applyalter-extension/` + `.zip` are an OLD build: never edit or upload them.
   Store name (≤75) + summary (≤132) come from manifest `name`/`description`; dashboard cannot edit them. Current
-  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21, v3.12.1).
+  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21, v3.12.2).
 - Hosting: Frontend (Next.js) on **Vercel** (`applyalter.in`, proxies `/api/*` via `next.config` rewrites to `BACKEND_URL`), Backend (FastAPI + Postgres 17) on **Oracle Cloud Free Tier** (`api.applyalter.in`, deployed via `.github/workflows/deploy-oracle.yml` in `api` mode with `deploy/docker-compose.api.yml`, fronted by Caddy / Cloudflare), or full-stack `docker-compose.yml`.
 
 ## Rules that are easy to get wrong
@@ -90,6 +90,17 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   Extension: "My design" button above Layout in Choose a look (`pdfLookPicker`, fonts hidden), "Download as Word".
   Website: `lib/myDesign.ts` (`useResumeFileKind`); Tailor "Pick a look" menu and Resume Builder "Template style"
   card (download only: the builder's own template still draws the preview and is saved). Shared key `applyalter:pdf-template`.
+- Tailored match % (2026-12-21): `writer.rescore_tailored` scores `tailored_resume_text` (the WHOLE tailored resume:
+  location, other sections, education details) with the job's first score as the reference (it drifted lower
+  otherwise). `tailor_audit.tailored_score_stale` = the resume changed after its score (PUT edits, free reuse, a
+  failed re-score); `/api/jobs/{id}` gives `tailored_match.stale` and "Check the new score" calls
+  `POST /api/jobs/{id}/resume/rescore` (charged as `score`). Score words everywhere = scorer bands 85/65/40
+  (extension `scoreBand`/`fitLabel`).
+- Extension job results (2026-12-21): an AI result is merged only into the job it ran for (`patchJob`/`isOpenJob`;
+  after tailor/refine/reuse `refreshOpenJob`, never `loadJob`, which resets Apply/notes). "Work in progress" for the
+  switch popups = `hasActiveExtensionWork`/`wouldLoseWork`: typed answers (`typedTailorAnswers`), this job's unsent
+  fill (`openFillSession`), never just loaded Stronger questions. Off "This tab", page changes only set
+  `state.pageStale`; `setView("tab")` re-checks. `clearJobWork()` on log out / account switch.
 - Profile/resume scoring and AI rewrite prompts follow `PROFILE-RULES.md` (4 gates, 100 points, never invent facts).
 - Free tool pages use `FreeToolPage` (optional `article`: 10-point self-check + long-form sections + before/after
   pairs) and `ToolGuide` (FAQPage + HowTo JSON-LD). Text about what a tool checks must match its backend code (ATS
@@ -158,6 +169,8 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `SparksCalculator`, pricing, FAQ, Add to Chrome). `extension.<domain>/` is rewritten to `/chrome-extension` by
   `middleware.ts`; any other path there 308s to the main domain (one login cookie, one indexed copy). After login
   everyone lands in the web app.
+- Slogan everywhere (user, 2026-12-22): "Don't get applied, get shortlisted." with "applied" struck through (home H1,
+  website login, extension login card + intro, cms_seo home title). No other taglines.
 - Landing copy (user, 2026-12-20, LANDING-COPY-DRAFT.md): title/meta/H1 lead with the search phrase in our
   wording ("AI-powered job assistant": never plain "AI", never "job search assistant"; AI helps, the user decides and presses Submit), the slogan stays the big
   H1 line. Every card/FAQ line must be something the product does today (interview prep is off: don't promise it).
@@ -168,6 +181,13 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   back. Narrow panels always use ☰. Keep "This tab" (current page) first. "Daily jobs" view (`renderDaily`, from
   `/api/daily` + `/api/daily/jobs`): today's list first, then setup (hour, on/off, email); the badge counts new jobs
   until the view is opened (`applyalterDailySeen`).
+- Intro before the first sign-in (user, 2026-12-22, `openIntro`, `.in-*` in ui.css): first time the panel opens logged
+  out after install, a full-panel screen (deep brand colour, the slogan, 3 swipe cards) then
+  "Get started" = sign up, "Log in" = login. Once per install (`applyalterIntroSeen`); any sign-in marks it seen.
+- First sign-in (user, 2026-12-22): no welcome screen; `maybeOpenOnboarding` marks it seen and starts the 5-tab tour
+  (`startTabTour`, `TOUR_STEPS`; "End tour" skips, Guide -> "Replay tour"). The setup checklist / rate card wait
+  until the tour ends (`mount`), and the daily gift after it. Tour text = what the code does (daily search reads job
+  boards + company career pages, not LinkedIn/Naukri; follow-ups are shown, the user sends them).
 - Panel (background.js, user 2026-12-19): ONE panel for the whole window (`openPanelOnActionClick`), open on every
   tab until the user closes it, so its state survives new tabs/redirects. Re-reading (panel.js `onPageChange`,
   `trackNavigation` via `webNavigation`): the page moving by itself (server/client redirect, form submit, a tab the
@@ -176,12 +196,25 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   job's Apply tab / fill session asks "Fill this page too?" (`askFormStep`) and keeps job + session. Each tab's job
   is kept in `chrome.storage.session` (`applyalterTabJobs`); `detect` opens the opener tab's job on the Apply tab
   ("Applying for … (from your <site> tab)", `jobFromOpener`).
-- Search pages (`annotateSearchCardsInTab`): untracked cards get "New" / "Seen" (opened once; job keys kept in
+- Panel layout (2026-12-22): only `.panel-body` scrolls (fixed between the header and the tab bar; `html, body`
+  overflow clip). Reset scroll with `scrollMainTop()`, never `window.scrollTo`. Sticky bars inside: `bottom: 0`,
+  never a tab-bar offset. On a job site with no job open: `portalHome()` only ("Open any job on <site>" + 3 steps).
+  Live run screens (fit check / tailoring) hide everything under them (`hideBelow`); short of sparks (402) =
+  popup only, never the fail screen (`lastActStatus`). People tab ✉ always opens the email sheet (To/Subject/
+  Message editable, AI "Write it for me", copy, send); with a Hunter key it looks the address up first.
+- Search pages: OFF for now (`SEARCH_BADGES = false` in panel.js, user 2026-12-22: LinkedIn's /jobs/ home was taken
+  for a search and showed "0 jobs" before loading; plan = find the job list from the page, not the URL). When on
+  (`annotateSearchCardsInTab`): untracked cards get "New" / "Seen" (opened once; job keys kept in
   `applyalterSeenCards`, last 3000). Nothing is hidden for being seen; portal links stay newest-first where the
   site allows it (LinkedIn, Indeed, Reddit, X), elsewhere the chip says to sort by date there.
 - Login / signup / 2FA happen in the panel (`authForm`, `authPost`, `authAct` in panel.js; never `act()` while
-  logged out: it re-checks the account and redraws). Same session cookie as the website. Google/LinkedIn login
-  and "forgot password" open the website. Extension signups send first-touch source `chrome_extension`.
+  logged out: it re-checks the account and redraws). Same session cookie as the website. "Forgot password" is a
+  panel screen (`authForm("forgot")`: email -> `/api/auth/forgot` -> "Check your email" + resend); the email's link
+  opens the website's /reset-password, then the user logs in here. Google/LinkedIn (`signInInTab`, user 2026-12-22): a new tab next to the current one with
+  `next=/extension/signed-in`; when it lands there (after 2FA too) the panel closes it, re-activates the tab the
+  user came from and runs `start()`. Only the extension passes that next. Chrome's saved passwords don't fill in an
+  extension page, so the login form fills the last email that logged in (`applyalterLastEmail`, never the password;
+  removed on account delete). Extension signups send first-touch source `chrome_extension`.
 - Sparks: `openSparks()` sheet lists `/api/billing` packs + "Your own amount"; "Buy" (`payInWindow`) opens the
   website's `/extension/pay?item=<code>[&sparks=N]` in a new tab next to the current one (decided 2026-12-19), which
   runs the same Razorpay Checkout as the website (`useCheckout`; MV3 extension pages can't load Razorpay's remote
@@ -221,6 +254,13 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   title, ours, kind)`, never a red/amber box inside the panel. Our fault = "error" + Report this problem; anything the user can
   fix or that isn't set up = "warning". `act()` does this for every action. Only whole-view load failures with a
   "Try again" (`viewError`, emptyState) stay on the page.
+  Every popup has an icon (user, 2026-12-22) in the rounded badge with our own drawings (website `SWAL_ICON_HTML` +
+  `.applyalter-swal-badge`; extension `MODAL_ICONS`) and brand buttons, never SweetAlert's purple/grey. Questions:
+  website `swalConfirm` (a confirm word like delete/remove/clear/disable = red button + bin icon, log out = log-out
+  icon), extension `confirmModal`.
+  Exception, a field breaking its own rule (empty, email without @, too short; user 2026-12-22): a red bubble
+  under that field instead of Chrome's grey one (`noValidate` + website `lib/fieldTips.ts` `useFieldTips`,
+  extension `withFieldTips`; same words in both, `.ft-tip` CSS in globals.css + ui.css). Login/signup/2FA use it.
 - Owed sparks (user, 2026-12-19): when an AI action's real cost (`coins.settle_extra`) is more than the whole
   balance, it still finishes; the rest is written to `spark_debts` (ledger kind `owed`, delta 0, note says why) and
   comes out of the next daily sparks (`claim_daily` -> `_repay_from_daily`, ledger `owed_repaid`) until 0. Never

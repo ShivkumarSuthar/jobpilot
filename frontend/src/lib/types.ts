@@ -56,7 +56,7 @@ export interface Job {
   master_resume?: TailoredResume | null;
   tailor_audit?: TailorAuditState | null;
   /** The match card for the tailored resume: skills re-counted on every read, score from the last tailor/refine */
-  tailored_match?: { matching: string[]; missing: string[]; score: number | null; reason: string } | null;
+  tailored_match?: { matching: string[]; missing: string[]; score: number | null; reason: string; stale?: boolean } | null;
   cover_letter?: string | null;
   hr_email?: HrEmail | null;
   interview_prep?: InterviewPrepPack | null;

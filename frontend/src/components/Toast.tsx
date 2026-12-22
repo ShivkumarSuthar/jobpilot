@@ -27,8 +27,29 @@ export const ERROR_POPUP_EVENT = "applyalter:error";
 
 const SWAL_BTN_PRIMARY =
   "focus-ring inline-flex h-10 min-w-28 cursor-pointer items-center justify-center rounded-xl px-5 text-sm btn-press btn-press-fill font-bold";
+const SWAL_BTN_FULL =
+  "focus-ring inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl px-5 text-sm btn-press btn-press-fill font-semibold";
 const SWAL_BTN_SECONDARY =
   "focus-ring inline-flex h-10 cursor-pointer items-center justify-center rounded-xl px-4 text-sm btn-press font-semibold";
+
+/* Every popup has an icon in the same rounded badge (user, 2026-12-22), drawn by us: SweetAlert's own animated
+   icons don't match. kind picks the badge colour (warning, error, info, question); a glyph can swap the drawing. */
+const SWAL_ICON_HTML = {
+  info:
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
+  question:
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.3-2.4 3.6"/><path d="M12 17h.01"/></svg>',
+  logout:
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>',
+  trash:
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+  sparkles:
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 3v4M21 5h-4"/></svg>',
+  warning:
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>',
+  error:
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg>',
+};
 
 let lastUpgradeAt = 0;
 let lastErrorShown: { message: string; at: number } | null = null;
@@ -66,6 +87,7 @@ export function swalErrorModal(message: string, title?: string) {
   if (debug) {
     void Swal.fire({
       icon: "error",
+      iconHtml: SWAL_ICON_HTML.error,
       titleText: title || "Server error (admin view)",
       html: `<p style="margin-bottom:8px">${escapeHtml(message)}</p><pre style="text-align:left;white-space:pre-wrap;word-break:break-word;max-height:50vh;overflow:auto;font-size:12px;padding:10px;border-radius:10px;background:rgba(127,127,127,.12)">${escapeHtml(debug)}</pre>`,
       showCancelButton: true,
@@ -76,7 +98,7 @@ export function swalErrorModal(message: string, title?: string) {
       showCloseButton: true,
       width: 760,
       customClass: {
-        popup: "applyalter-swal-popup",
+        popup: "applyalter-swal-popup applyalter-swal-badge",
         title: "applyalter-swal-title",
         htmlContainer: "applyalter-swal-text",
         actions: "gap-3",
@@ -96,8 +118,10 @@ export function swalErrorModal(message: string, title?: string) {
     footerEl.className = "w-full text-center";
   }
 
+  const kind = ours ? "error" : "warning";
   void Swal.fire({
-    icon: ours ? "error" : "warning",
+    icon: kind,
+    iconHtml: SWAL_ICON_HTML[kind],
     // titleText, never title: SweetAlert2 renders `title` as HTML, and titles carry user-chosen names.
     titleText: title || (ours ? "Something went wrong" : "Can't do that yet"),
     text: message,
@@ -106,13 +130,13 @@ export function swalErrorModal(message: string, title?: string) {
     heightAuto: false,
     allowOutsideClick: true,
     allowEscapeKey: true,
-    showCloseButton: true,
+    showCloseButton: false,
     customClass: {
-      popup: "applyalter-swal-popup",
+      popup: "applyalter-swal-popup applyalter-swal-alert applyalter-swal-badge",
       title: "applyalter-swal-title",
       htmlContainer: "applyalter-swal-text",
-      actions: "gap-3",
-      confirmButton: SWAL_BTN_PRIMARY,
+      actions: "w-full",
+      confirmButton: SWAL_BTN_FULL,
       footer: "applyalter-swal-footer",
     },
     ...(footerEl ? { footer: footerEl } : {}),
@@ -138,22 +162,36 @@ export function swalError(message: string, title?: string) {
   openSwalError(message, title);
 }
 
+/* What a confirm is about, read from its words when the caller doesn't say: a delete/remove/clear/disable can't be
+   undone (red button + bin icon); a log out gets the log-out icon. Callers can still pass danger/glyph. */
+const DANGER_WORDS = /^(delete|remove|clear|disable|disconnect|unpublish)\b/i;
+
 export async function swalConfirm({
   title,
   text,
   confirmText = "Confirm",
   cancelText = "Cancel",
   icon = "warning",
+  glyph,
+  danger,
 }: {
   title: string;
   text?: string;
   confirmText?: string;
   cancelText?: string;
   icon?: "warning" | "question" | "info";
+  glyph?: "logout" | "trash" | "sparkles";
+  danger?: boolean;
 }): Promise<boolean> {
   if (typeof window === "undefined") return false;
+  const isLogout = /^log ?out\b/i.test(confirmText) || /^log ?out\b/i.test(title);
+  const red = danger ?? DANGER_WORDS.test(confirmText);
+  const kind = red ? "error" : isLogout ? "question" : icon;
+  const drawing = glyph ?? (red && /^(delete|remove|clear)/i.test(confirmText) ? "trash" : isLogout ? "logout" : undefined);
   const res = await Swal.fire({
-    icon,
+    icon: kind,
+    iconHtml: SWAL_ICON_HTML[drawing ?? kind],
+    focusCancel: red,
     titleText: title,
     text,
     showCancelButton: true,
@@ -163,11 +201,11 @@ export async function swalConfirm({
     heightAuto: false,
     reverseButtons: true,
     customClass: {
-      popup: "applyalter-swal-popup",
+      popup: "applyalter-swal-popup applyalter-swal-badge",
       title: "applyalter-swal-title",
       htmlContainer: "applyalter-swal-text",
       actions: "gap-3",
-      confirmButton: SWAL_BTN_PRIMARY,
+      confirmButton: red ? `${SWAL_BTN_PRIMARY} swal-danger` : SWAL_BTN_PRIMARY,
       cancelButton: SWAL_BTN_SECONDARY,
     },
   });
@@ -193,7 +231,8 @@ export async function swalPrompt({
 }): Promise<string | null> {
   if (typeof window === "undefined") return null;
   const res = await Swal.fire({
-    icon: "warning",
+    icon: "question",
+    iconHtml: SWAL_ICON_HTML.question,
     titleText: title,
     text,
     input: inputType,
@@ -206,7 +245,7 @@ export async function swalPrompt({
     heightAuto: false,
     reverseButtons: true,
     customClass: {
-      popup: "applyalter-swal-popup",
+      popup: "applyalter-swal-popup applyalter-swal-badge",
       title: "applyalter-swal-title",
       htmlContainer: "applyalter-swal-text",
       input: "applyalter-swal-input",
@@ -229,6 +268,8 @@ export async function swalGrantCoins(
   let mode: "add" | "deduct" = bulk ? "add" : initialMode;
   const maxDeduct = Math.max(0, currentBalance ?? 0);
   const res = await Swal.fire({
+    icon: "info",
+    iconHtml: SWAL_ICON_HTML.sparkles,
     titleText: `Adjust sparks · ${userName}`,
     html:
       '<div class="space-y-3 text-left text-sm">' +
@@ -251,7 +292,7 @@ export async function swalGrantCoins(
     heightAuto: false,
     reverseButtons: true,
     customClass: {
-      popup: "applyalter-swal-popup",
+      popup: "applyalter-swal-popup applyalter-swal-badge",
       title: "applyalter-swal-title",
       htmlContainer: "applyalter-swal-text",
       actions: "gap-3",
