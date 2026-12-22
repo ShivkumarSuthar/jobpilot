@@ -179,6 +179,9 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   back. Narrow panels always use ☰. Keep "This tab" (current page) first. "Daily jobs" view (`renderDaily`, from
   `/api/daily` + `/api/daily/jobs`): today's list first, then setup (hour, on/off, email); the badge counts new jobs
   until the view is opened (`applyalterDailySeen`).
+- Intro before the first sign-in (user, 2026-12-22, `openIntro`, `.in-*` in ui.css): first time the panel opens logged
+  out after install, a full-panel screen (deep brand colour, "Apply smarter, get shortlisted.", 3 swipe cards) then
+  "Get started" = sign up, "Log in" = login. Once per install (`applyalterIntroSeen`); any sign-in marks it seen.
 - First sign-in (user, 2026-12-22): no welcome screen; `maybeOpenOnboarding` marks it seen and starts the 5-tab tour
   (`startTabTour`, `TOUR_STEPS`; "End tour" skips, Guide -> "Replay tour"). The setup checklist / rate card wait
   until the tour ends (`mount`), and the daily gift after it. Tour text = what the code does (daily search reads job

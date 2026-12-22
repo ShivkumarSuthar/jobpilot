@@ -3890,6 +3890,7 @@ async function start(opts = {}) {
   if (!quiet) renderLoading();
   const s = await checkLogin(quiet ? [0] : undefined);
   if (s !== "ok") return renderAuth(s);
+  markIntroSeen();
   state.down = null;
   state.daily = null;
   state.masterText = undefined; // the Quick look reads the main resume fresh after each sign-in check
@@ -4233,6 +4234,113 @@ function renderLoading() {
   );
 }
 
+/* ---- Intro before the first sign-in (user, 2026-12-22): the first time the panel opens logged out after install,
+   a full-panel screen says what ApplyAlter is (3 cards to swipe), then "Get started" opens sign up and "Log in" the
+   login form. Shown once per install (INTRO_SEEN_KEY); anyone who has been signed in here skips it, so logging out
+   goes straight to the form. Card text = what the product does today (CLAUDE.md landing copy rule). */
+const INTRO_SEEN_KEY = "applyalterIntroSeen";
+
+function markIntroSeen() {
+  if (state.introSeen) return;
+  state.introSeen = true;
+  chrome.storage.local.set({ [INTRO_SEEN_KEY]: true }).catch(() => {});
+}
+
+const INTRO_CARDS = [
+  {
+    badge: () => h("div", { class: "in-badge in-ring" }, h("span", null, h("b", { text: "92%" }), "Fit")),
+    title: "Your match, beside the job",
+    text: "See your fit and missing skills on LinkedIn, Naukri, Indeed or Workday posts, then fill the form. You press Submit.",
+    mock: () => [
+      h("div", { class: "in-mock" },
+        h("div", { class: "in-mrow" }, h("span", { class: "in-li", text: "in" }), h("div", { class: "grow" }, h("i", { class: "in-bar", style: "width:70%" }), h("i", { class: "in-bar", style: "width:45%" }))),
+        h("i", { class: "in-bar" }), h("i", { class: "in-bar", style: "width:80%" })),
+      h("div", { class: "in-float", style: "right:8%;bottom:44px" }, h("b", { text: "92%" }), "Fit · 2 skills missing"),
+    ],
+  },
+  {
+    badge: () => h("div", { class: "in-badge in-ic" }, h("span", null, icon("shield-check"), "Facts only")),
+    title: "Honest tailored resumes",
+    text: "Matches each job's keywords using only what's in your resume. Nothing made up.",
+    mock: () => [
+      h("div", { class: "in-mock" },
+        h("i", { class: "in-bar", style: "width:40%" }), h("i", { class: "in-bar", style: "width:65%" }),
+        h("div", { class: "in-chips" }, h("span", { text: "+ React" }), h("span", { text: "+ Next.js" })),
+        h("i", { class: "in-bar", style: "width:55%" })),
+      h("div", { class: "in-float", style: "right:8%;bottom:8px" }, icon("check"), "From your resume"),
+    ],
+  },
+  {
+    badge: () => h("div", { class: "in-badge in-ic" }, h("span", null, icon("calendar-clock"), "Daily")),
+    title: "Your daily shortlist",
+    text: "Pick an hour, and new jobs for your roles are waiting, ranked by fit. Track each one after you apply.",
+    mock: () => [
+      h("div", { class: "in-mock" },
+        ...[["75%", "91%"], ["60%", "Saved"], ["68%", ""]].map(([w, tag]) =>
+          h("div", { class: "in-jrow" }, h("span", { class: "in-sq" }), h("i", { class: "in-bar", style: `width:${w}` }), tag ? h("span", { class: "in-tag", text: tag }) : null))),
+      h("div", { class: "in-float", style: "right:8%;bottom:34px" }, h("span", { class: "in-dot" }), "3 new today"),
+    ],
+  },
+];
+
+function openIntro() {
+  if (document.getElementById("intro-screen")) return;
+  const logoSrc = chrome?.runtime?.getURL ? chrome.runtime.getURL("icons/icon-48.png") : "icons/icon-48.png";
+  const go = (mode) => {
+    markIntroSeen();
+    state.authMode = mode;
+    el.remove();
+    document.removeEventListener("keydown", onKey);
+    renderAuth("logged-out");
+  };
+  const cards = INTRO_CARDS.map((c, i) =>
+    h("div", { class: "in-card", role: "group", "aria-roledescription": "slide", "aria-label": `${i + 1} of ${INTRO_CARDS.length}` },
+      h("span", { class: "in-num", text: `${i + 1} / ${INTRO_CARDS.length}` }),
+      c.badge(),
+      h("h3", { text: c.title }),
+      h("p", { text: c.text }),
+      ...c.mock()));
+  const track = h("div", { class: "in-track", tabindex: "0", "aria-label": "What ApplyAlter does" }, ...cards);
+  const dots = INTRO_CARDS.map((_, i) => h("button", { type: "button", class: "in-dotbtn", "aria-label": `Show card ${i + 1}`, onclick: () => show(i) }));
+  let at = 0;
+  const mark = (i) => {
+    at = i;
+    cards.forEach((c, k) => c.classList.toggle("on", k === i));
+    dots.forEach((d, k) => d.setAttribute("aria-current", k === i ? "true" : "false"));
+  };
+  const show = (i) => {
+    const c = cards[Math.max(0, Math.min(cards.length - 1, i))];
+    track.scrollTo({ left: c.offsetLeft - (track.clientWidth - c.offsetWidth) / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
+  // Swiping, a trackpad or the dots all scroll the track; the card nearest the middle is the current one.
+  track.addEventListener("scroll", () => {
+    const mid = track.scrollLeft + track.clientWidth / 2;
+    let best = 0;
+    cards.forEach((c, k) => { if (Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid) < Math.abs(cards[best].offsetLeft + cards[best].offsetWidth / 2 - mid)) best = k; });
+    if (best !== at) mark(best);
+  }, { passive: true });
+  const onKey = (e) => {
+    if (e.key === "ArrowRight") show(at + 1);
+    else if (e.key === "ArrowLeft") show(at - 1);
+  };
+  document.addEventListener("keydown", onKey);
+  const el = h("div", { id: "intro-screen", class: "intro-screen", role: "dialog", "aria-modal": "true", "aria-labelledby": "intro-heading" },
+    h("div", { class: "in-glow", "aria-hidden": "true" }),
+    h("div", { class: "in-top" },
+      h("div", { class: "in-brand" }, h("img", { src: logoSrc, alt: "" }), h("span", { text: "ApplyAlter" })),
+      h("button", { type: "button", class: "in-link", onclick: () => go("login") }, "Log in")),
+    h("h2", { id: "intro-heading" }, "Apply smarter,", h("br"), "get shortlisted."),
+    h("p", { class: "in-sub", text: "Your AI-powered job assistant, right beside every job post." }),
+    track,
+    h("div", { class: "in-dots" }, ...dots),
+    h("div", { class: "in-foot" },
+      h("button", { type: "button", class: "in-cta", onclick: () => go("signup") }, "Get started", icon("arrow-right")),
+      h("p", { class: "in-have" }, "Already have an account? ", h("button", { type: "button", class: "in-link strong", onclick: () => go("login") }, "Log in"))));
+  document.body.append(el);
+  mark(0);
+  requestAnimationFrame(() => show(0));
+}
+
 function renderAuth(kind) {
   const b = state.baseUrl;
   showWho();
@@ -4260,6 +4368,7 @@ function renderAuth(kind) {
   }
   if (offline) return renderDown(busy ? "busy" : "offline");
   state.down = null;
+  if (!state.introSeen) openIntro(); // first open after install: what ApplyAlter is, then sign up or log in
   // Same look as the website's login (AuthForm): a deep brand card on top, then the form on the page itself.
   mount(
     h("section", { class: "au-brand" },
@@ -12901,8 +13010,9 @@ function applyExtensionTheme(theme, origin) {
 
 async function init() {
   // applyalterBaseUrl is the current key; jobpilotBaseUrl is read once as a fallback so older installs keep their address.
-  const saved = await chrome.storage.local.get(["applyalterBaseUrl", "jobpilotBaseUrl", "applyalterTheme", "applyalterPalette", SCORE_SEARCH_KEY, DAILY_SEEN_KEY]);
+  const saved = await chrome.storage.local.get(["applyalterBaseUrl", "jobpilotBaseUrl", "applyalterTheme", "applyalterPalette", SCORE_SEARCH_KEY, DAILY_SEEN_KEY, INTRO_SEEN_KEY]);
   hydrateIcons();
+  state.introSeen = !!saved[INTRO_SEEN_KEY];
   state.dailySeen = saved[DAILY_SEEN_KEY] || null;
   // the "Score jobs on this page" switch stays as the user left it
   state.searchTracker.active = !!saved[SCORE_SEARCH_KEY];
