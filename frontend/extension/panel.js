@@ -4497,7 +4497,7 @@ function withFieldTips(form) {
     signup
       ? h("p", { class: "au-terms" }, "By signing up, you agree to our ", link(`${b}/terms`, "Terms", "au-tlink"), " and ", link(`${b}/privacy`, "Privacy Policy", "au-tlink"), ".")
       : null,
-  );
+  ));
   form.onsubmit = (e) => {
     e.preventDefault();
     authAct(go, signup ? "Creating…" : "Logging in…", async () => {
@@ -4550,7 +4550,7 @@ function withFieldTips(form) {
     h("p", { class: "au-swap" },
       signup ? "Already have an account? " : "New to ApplyAlter? ",
       h("button", { class: "link", type: "button", onclick: () => swap(signup ? "login" : "signup") }, signup ? "Log in" : "Create a free account")),
-  ));
+  );
   return wrap;
 }
 
