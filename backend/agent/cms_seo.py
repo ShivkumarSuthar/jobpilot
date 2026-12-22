@@ -157,7 +157,7 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
     {
         "builtin_key": "home",
         "slug": "/",
-        "title": "Get shortlisted, not just applied",
+        "title": "Apply smarter, get shortlisted",
         "excerpt": HOME_EXCERPT,
         "seo_title": HOME_TITLE,
         "meta_description": HOME_DESCRIPTION,

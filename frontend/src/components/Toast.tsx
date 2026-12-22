@@ -27,8 +27,17 @@ export const ERROR_POPUP_EVENT = "applyalter:error";
 
 const SWAL_BTN_PRIMARY =
   "focus-ring inline-flex h-10 min-w-28 cursor-pointer items-center justify-center rounded-xl px-5 text-sm btn-press btn-press-fill font-bold";
+const SWAL_BTN_FULL =
+  "focus-ring inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl px-5 text-sm btn-press btn-press-fill font-semibold";
 const SWAL_BTN_SECONDARY =
   "focus-ring inline-flex h-10 cursor-pointer items-center justify-center rounded-xl px-4 text-sm btn-press font-semibold";
+
+const SWAL_ICON_HTML = {
+  warning:
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>',
+  error:
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg>',
+};
 
 let lastUpgradeAt = 0;
 let lastErrorShown: { message: string; at: number } | null = null;
@@ -96,8 +105,10 @@ export function swalErrorModal(message: string, title?: string) {
     footerEl.className = "w-full text-center";
   }
 
+  const kind = ours ? "error" : "warning";
   void Swal.fire({
-    icon: ours ? "error" : "warning",
+    icon: kind,
+    iconHtml: SWAL_ICON_HTML[kind],
     // titleText, never title: SweetAlert2 renders `title` as HTML, and titles carry user-chosen names.
     titleText: title || (ours ? "Something went wrong" : "Can't do that yet"),
     text: message,
@@ -106,13 +117,13 @@ export function swalErrorModal(message: string, title?: string) {
     heightAuto: false,
     allowOutsideClick: true,
     allowEscapeKey: true,
-    showCloseButton: true,
+    showCloseButton: false,
     customClass: {
-      popup: "applyalter-swal-popup",
+      popup: "applyalter-swal-popup applyalter-swal-alert",
       title: "applyalter-swal-title",
       htmlContainer: "applyalter-swal-text",
-      actions: "gap-3",
-      confirmButton: SWAL_BTN_PRIMARY,
+      actions: "w-full",
+      confirmButton: SWAL_BTN_FULL,
       footer: "applyalter-swal-footer",
     },
     ...(footerEl ? { footer: footerEl } : {}),

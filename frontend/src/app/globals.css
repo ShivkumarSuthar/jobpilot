@@ -722,6 +722,65 @@ html {
   margin-top: 1.1rem !important;
 }
 
+/* Option A compact squircle badge alert modal on web */
+.applyalter-swal-alert {
+  width: min(380px, calc(100vw - 2rem)) !important;
+  border-radius: 22px !important;
+  padding: 24px 22px 20px !important;
+}
+
+.applyalter-swal-alert .swal2-icon {
+  width: 48px !important;
+  height: 48px !important;
+  margin: 2px auto 14px !important;
+  border-radius: 14px !important;
+  border-width: 1px !important;
+  box-sizing: border-box !important;
+  display: grid !important;
+  place-items: center !important;
+}
+
+.applyalter-swal-alert .swal2-icon.swal2-warning {
+  background: color-mix(in srgb, #d97706 11%, var(--surface)) !important;
+  border-color: color-mix(in srgb, #d97706 28%, transparent) !important;
+  color: #d97706 !important;
+}
+
+.applyalter-swal-alert .swal2-icon.swal2-error {
+  background: color-mix(in srgb, var(--danger, #dc2626) 11%, var(--surface)) !important;
+  border-color: color-mix(in srgb, var(--danger, #dc2626) 28%, transparent) !important;
+  color: var(--danger, #dc2626) !important;
+}
+
+.applyalter-swal-alert .swal2-icon .swal2-icon-content {
+  display: grid !important;
+  place-items: center !important;
+  font-size: 0 !important;
+  line-height: 0 !important;
+}
+
+.applyalter-swal-alert .swal2-title {
+  padding: 0 !important;
+  margin: 0 0 6px !important;
+}
+
+.applyalter-swal-alert .swal2-html-container {
+  padding: 0 !important;
+  margin: 0 !important;
+  line-height: 1.5 !important;
+}
+
+.applyalter-swal-alert .swal2-actions {
+  margin: 18px 0 0 !important;
+  padding: 0 !important;
+}
+
+.applyalter-swal-alert .applyalter-swal-footer {
+  border-top: 0 !important;
+  margin: 12px 0 0 !important;
+  padding: 0 !important;
+}
+
 .applyalter-swal-input {
   height: 2.5rem !important;
   border-radius: var(--radius-control) !important;

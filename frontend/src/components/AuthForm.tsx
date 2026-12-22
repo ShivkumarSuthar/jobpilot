@@ -98,7 +98,7 @@ export function AuthForm({
           </Link>
           <div>
             <h1 className="max-w-[520px] text-[28px] leading-[1.06] font-semibold tracking-[-0.04em] sm:text-[40px] sm:leading-[1.04] lg:text-[46px] xl:text-[52px]">
-              Get shortlisted, not just applied.
+              Apply smarter, get shortlisted.
             </h1>
             <p className="mt-3 max-w-[460px] text-[15px] leading-[1.6] text-[var(--border-strong)] sm:mt-4 sm:text-[18px]">
               Fresh jobs every morning, ranked against your resume. A tailored resume for each. The people who can refer

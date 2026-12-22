@@ -5168,9 +5168,96 @@ body.has-tabbar .rr-dock { bottom: 60px; }
 .up-done small { font-size: var(--fs-xs); color: var(--muted); }
 .up-body + div:has(.status) { margin-top: 12px; }
 
-/* SweetAlert error popup: wide OK, and "Report this problem" as one small centred line under it */
-.applyalter-ext-popup .swal2-actions { width: 100%; padding: 0 8px; }
-.applyalter-ext-popup .swal2-confirm.pri-btn { width: 100%; min-height: 42px; justify-content: center; }
+/* SweetAlert error/warning popup (Option A: compact squircle badge + centered full-width button) */
+.swal2-container:has(.applyalter-ext-popup) { background: rgba(15, 23, 20, .46) !important; backdrop-filter: blur(2px); }
+.applyalter-ext-popup {
+  width: min(332px, calc(100vw - 28px)) !important;
+  padding: 24px 22px 20px !important;
+  border-radius: 22px !important;
+  border: 1px solid var(--border) !important;
+  background: var(--surface) !important;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, .18) !important;
+}
+.applyalter-ext-popup .swal2-icon {
+  width: 48px !important;
+  height: 48px !important;
+  margin: 2px auto 14px !important;
+  border-radius: 14px !important;
+  border-width: 1px !important;
+  box-sizing: border-box !important;
+  display: grid !important;
+  place-items: center !important;
+}
+.applyalter-ext-popup .swal2-icon.swal2-warning {
+  background: color-mix(in srgb, #d97706 11%, var(--surface)) !important;
+  border-color: color-mix(in srgb, #d97706 28%, transparent) !important;
+  color: #d97706 !important;
+}
+.applyalter-ext-popup .swal2-icon.swal2-error {
+  background: color-mix(in srgb, var(--danger, #dc2626) 11%, var(--surface)) !important;
+  border-color: color-mix(in srgb, var(--danger, #dc2626) 28%, transparent) !important;
+  color: var(--danger, #dc2626) !important;
+}
+.applyalter-ext-popup .swal2-icon.swal2-info {
+  background: var(--accent-soft) !important;
+  border-color: color-mix(in srgb, var(--green) 28%, transparent) !important;
+  color: var(--green) !important;
+}
+.applyalter-ext-popup .swal2-icon .swal2-icon-content {
+  display: grid !important;
+  place-items: center !important;
+  font-size: 0 !important;
+  line-height: 0 !important;
+}
+.applyalter-ext-popup .swal2-title {
+  padding: 0 !important;
+  margin: 0 0 6px !important;
+  font: 400 19px / 1.24 var(--font-display, var(--font)) !important;
+  letter-spacing: .005em !important;
+  color: var(--fg) !important;
+}
+.applyalter-ext-popup .swal2-html-container {
+  padding: 0 !important;
+  margin: 0 !important;
+  font-size: 13.5px !important;
+  line-height: 1.5 !important;
+  color: var(--muted) !important;
+}
+.applyalter-ext-popup .swal2-actions {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  margin: 18px 0 0 !important;
+  padding: 0 !important;
+  gap: 8px !important;
+}
+.applyalter-ext-popup .swal2-confirm.pri-btn {
+  width: 100% !important;
+  margin: 0 !important;
+  min-height: 44px !important;
+  border-radius: 12px !important;
+  justify-content: center !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+}
+.applyalter-ext-footer {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  margin: 12px 0 0 !important;
+  padding: 0 !important;
+  border-top: 0 !important;
+  justify-content: center !important;
+}
+.applyalter-ext-footer .au-modal-link {
+  border: 0;
+  background: none;
+  padding: 4px 8px;
+  font: 600 12.5px / 1.3 var(--font);
+  color: var(--green);
+  cursor: pointer;
+  text-decoration: none;
+  border-radius: 8px;
+}
+.applyalter-ext-footer .au-modal-link:hover { text-decoration: underline; }
 .applyalter-ext-footer .report { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 4px; margin: 0; text-align: center; }
 .applyalter-ext-footer .report .link, .applyalter-ext-footer .report .muted { font-size: var(--fs-xs) !important; }
 .applyalter-ext-footer .report textarea { width: 100%; }
@@ -5212,11 +5299,11 @@ body.has-tabbar .rr-dock { bottom: 60px; }
 .au-brand { display: flex; flex-direction: column; gap: 10px; padding: 22px 20px; border-radius: 22px; background: var(--deep); color: #fff; }
 .au-lock { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
 .au-lock img { border-radius: 7px; }
-.au-brand h2 { margin: 8px 0 0; font: 600 26px / 1.08 var(--font-display, var(--font)); letter-spacing: -.005em; color: #fff; }
+.au-brand h2 { margin: 8px 0 0; font: 400 25px / 1.18 var(--font-display, var(--font)); letter-spacing: .01em; color: #fff; }
 .au-brand p { margin: 0; font-size: var(--fs-sm); line-height: 1.55; color: var(--on-deep-muted, rgba(255, 255, 255, .72)); }
 .au-main { padding: 8px 6px 4px; }
 .au-wrap { display: flex; flex-direction: column; }
-.au-head h3 { margin: 0; font: 600 24px / 1.15 var(--font-display, var(--font)); letter-spacing: -.005em; color: var(--fg); }
+.au-head h3 { margin: 0; font: 400 24px / 1.2 var(--font-display, var(--font)); letter-spacing: .005em; color: var(--fg); }
 .au-head p { margin: 6px 0 0; font-size: var(--fs-md); color: var(--muted); }
 .au-oauth { display: flex; flex-direction: column; gap: 10px; margin-top: 22px; }
 .au-oauth:empty { display: none; }

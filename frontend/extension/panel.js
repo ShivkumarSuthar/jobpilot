@@ -253,15 +253,23 @@ window.addEventListener("unhandledrejection", (e) => {
   reportCrash(r, state.view || "panel");
 });
 
+const MODAL_ICONS = {
+  warning: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>',
+  error: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg>',
+  info: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
+};
+
 /* Every error and warning is a SweetAlert popup (user, 2026-12-19), never a box inside the page. "warning" for
    things the user can fix or that aren't available; "error" (with Report this problem) when it's our fault. */
-function showErrorModal(msg, title = "Something went wrong", ours = false, kind = "error") {
+function showErrorModal(msg, title = "Something went wrong", ours = false, kind = "error", opts = {}) {
   if (typeof Swal === "undefined") return;
+  const footer = opts.footer || (ours ? reportButton(msg) : undefined);
   void Swal.fire({
     icon: kind,
+    iconHtml: MODAL_ICONS[kind] || MODAL_ICONS.error,
     titleText: title, // plain text: SweetAlert2 renders `title` as HTML
     text: msg,
-    confirmButtonText: "OK",
+    confirmButtonText: opts.confirmText || "OK",
     buttonsStyling: false,
     heightAuto: false,
     allowOutsideClick: true,
@@ -273,7 +281,7 @@ function showErrorModal(msg, title = "Something went wrong", ours = false, kind 
       confirmButton: "pri-btn",
       footer: "applyalter-ext-footer",
     },
-    ...(ours ? { footer: reportButton(msg) } : {}),
+    ...(footer ? { footer } : {}),
   });
 }
 
@@ -4257,8 +4265,8 @@ function renderAuth(kind) {
   mount(
     h("section", { class: "au-brand" },
       h("div", { class: "au-lock" }, h("img", { src: "icons/icon-48.png", alt: "", width: "26", height: "26" }), h("span", { text: "ApplyAlter" })),
-      h("h2", { text: "Get shortlisted, not just applied." }),
-      h("p", { text: "See your fit, tailor your resume and fill the form, right beside any job post." })),
+      h("h2", { text: "Know your fit before you apply." }),
+      h("p", { text: "Check your match, tailor your resume honestly, and autofill the form right beside any job post." })),
     h("section", { class: "au-main" },
       authForm(),
       h("p", { class: "au-foot" }, "Logged in on the website already? ", h("button", { class: "link", type: "button", onclick: start }, "Check again"))),
@@ -4352,7 +4360,33 @@ async function authAct(button, busyLabel, fn, errorSpot) {
     await fn();
   } catch (e) {
     errorSpot.replaceChildren();
-    showErrorModal(userMessage(e), "That didn't work", false, "warning");
+    const msg = userMessage(e);
+    const ours = !(e instanceof ApiError) || e.ours;
+    if (!ours && /incorrect email or password/i.test(msg)) {
+      const forgotLink = h("a", {
+        class: "au-modal-link",
+        href: `${state.baseUrl}/forgot-password`,
+        target: "_blank",
+        rel: "noopener",
+        text: "Forgot password?",
+        onclick: () => { if (typeof Swal !== "undefined") Swal.close(); },
+      });
+      showErrorModal(
+        "Double-check your details or reset your password to continue.",
+        "Incorrect email or password",
+        false,
+        "warning",
+        { confirmText: "Try again", footer: forgotLink },
+      );
+    } else {
+      showErrorModal(
+        msg,
+        ours ? "That didn't work" : "Couldn't continue",
+        ours,
+        ours ? "error" : "warning",
+        ours ? {} : { confirmText: "Try again" },
+      );
+    }
   } finally {
     if (button.isConnected) {
       button.disabled = false;
@@ -4371,40 +4405,6 @@ async function signedIn(me, isNew) {
   await start();
 }
 
-function authForm(mode = state.authMode || "login", mfaToken = "") {
-  const b = state.baseUrl;
-  const err = h("div");
-  const wrap = h("div", { class: "stack-8 auth-form" });
-  const swap = (m) => {
-    state.authMode = m;
-    wrap.replaceWith(authForm(m));
-  };
-  const field = (label, attrs) => {
-    const input = h("input", attrs);
-    return [h("label", { class: "field" }, h("span", null, label), input), input];
-  };
-  let form;
-  if (mode === "mfa") {
-    const [codeRow, code] = field("Code from your authenticator app", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "20", required: true, placeholder: "123456 or a recovery code" });
-    const go = h("button", { class: "pri-btn full", type: "submit" }, "Verify and log in");
-    form = withFieldTips(h("form", { class: "stack-8" }, h("p", { class: "muted small", text: "Two-factor authentication is on for this account." }), codeRow, go, err));
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      authAct(go, "Checking…", async () => signedIn(await authPost("/api/auth/mfa/verify", { mfa_token: mfaToken, code: code.value.trim() }), false), err);
-    };
-    wrap.replaceChildren(form, h("button", { class: "link small", type: "button", onclick: () => swap("login") }, "Back"));
-    setTimeout(() => code.focus(), 0);
-    return wrap;
-  }
-  const signup = mode === "signup";
-  const [nameRow, name] = field("Full name", { type: "text", autocomplete: "name", maxlength: "100", required: true, placeholder: "Asha Sharma" });
-  const [emailRow, email] = field("Email", { type: "email", autocomplete: "email", maxlength: "254", required: true, placeholder: "asha.rao@example.com" });
-  const pass = h("input", { type: "password", autocomplete: signup ? "new-password" : "current-password", minlength: signup ? "8" : null, maxlength: "200", required: true, placeholder: signup ? "At least 8 characters" : "••••••••" });
-  const eye = h("button", { class: "au-eye", type: "button", "aria-label": "Show password" }, icon("eye"));
-  eye.addEventListener("click", () => {
-    const show = pass.type === "password";
-    pass.type = show ? "text" : "password";
-    eye.setAttribute("aria-label", show ? "Hide password" : "Show password");
 /* Field checks with our own bubble instead of Chrome's grey one (which can't be styled). The form keeps its
    required/type/minlength rules; novalidate only turns Chrome's bubble off. On submit the first field that breaks
    a rule gets a red border and a red bubble under it (it floats over the next field, nothing moves); typing in it
@@ -4479,6 +4479,40 @@ function withFieldTips(form) {
   return form;
 }
 
+function authForm(mode = state.authMode || "login", mfaToken = "") {
+  const b = state.baseUrl;
+  const err = h("div");
+  const wrap = h("div", { class: "stack-8 auth-form" });
+  const swap = (m) => {
+    state.authMode = m;
+    wrap.replaceWith(authForm(m));
+  };
+  const field = (label, attrs) => {
+    const input = h("input", attrs);
+    return [h("label", { class: "field" }, h("span", null, label), input), input];
+  };
+  let form;
+  if (mode === "mfa") {
+    const [codeRow, code] = field("Code from your authenticator app", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "20", required: true, placeholder: "123456 or a recovery code" });
+    const go = h("button", { class: "pri-btn full", type: "submit" }, "Verify and log in");
+    form = withFieldTips(h("form", { class: "stack-8" }, h("p", { class: "muted small", text: "Two-factor authentication is on for this account." }), codeRow, go, err));
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      authAct(go, "Checking…", async () => signedIn(await authPost("/api/auth/mfa/verify", { mfa_token: mfaToken, code: code.value.trim() }), false), err);
+    };
+    wrap.replaceChildren(form, h("button", { class: "link small", type: "button", onclick: () => swap("login") }, "Back"));
+    setTimeout(() => code.focus(), 0);
+    return wrap;
+  }
+  const signup = mode === "signup";
+  const [nameRow, name] = field("Full name", { type: "text", autocomplete: "name", maxlength: "100", required: true, placeholder: "Asha Sharma" });
+  const [emailRow, email] = field("Email", { type: "email", autocomplete: "email", maxlength: "254", required: true, placeholder: "asha.rao@example.com" });
+  const pass = h("input", { type: "password", autocomplete: signup ? "new-password" : "current-password", minlength: signup ? "8" : null, maxlength: "200", required: true, placeholder: signup ? "At least 8 characters" : "••••••••" });
+  const eye = h("button", { class: "au-eye", type: "button", "aria-label": "Show password" }, icon("eye"));
+  eye.addEventListener("click", () => {
+    const show = pass.type === "password";
+    pass.type = show ? "text" : "password";
+    eye.setAttribute("aria-label", show ? "Hide password" : "Show password");
     eye.replaceChildren(icon(show ? "eye-off" : "eye"));
   });
   // "Forgot password?" sits on the label row, like the website; it opens the website's reset page.
@@ -12195,7 +12229,7 @@ function openWelcomeOverlay() {
       "div",
       { class: "wl-hero" },
       h("span", { class: "wl-eyebrow", text: "Side Panel Ready" }),
-      h("h2", { id: "welcome-heading" }, "Get shortlisted,", h("br"), "not just applied."),
+      h("h2", { id: "welcome-heading" }, "Apply smarter,", h("br"), "get shortlisted."),
       h("p", { text: "Check your real job match before applying, tailor from verified facts, and fill applications in seconds." }),
     ),
     h(
