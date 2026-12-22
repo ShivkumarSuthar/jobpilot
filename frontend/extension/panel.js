@@ -4387,7 +4387,7 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
   if (mode === "mfa") {
     const [codeRow, code] = field("Code from your authenticator app", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "20", required: true, placeholder: "123456 or a recovery code" });
     const go = h("button", { class: "pri-btn full", type: "submit" }, "Verify and log in");
-    form = h("form", { class: "stack-8" }, h("p", { class: "muted small", text: "Two-factor authentication is on for this account." }), codeRow, go, err);
+    form = withFieldTips(h("form", { class: "stack-8" }, h("p", { class: "muted small", text: "Two-factor authentication is on for this account." }), codeRow, go, err));
     form.onsubmit = (e) => {
       e.preventDefault();
       authAct(go, "Checking…", async () => signedIn(await authPost("/api/auth/mfa/verify", { mfa_token: mfaToken, code: code.value.trim() }), false), err);
@@ -4405,6 +4405,80 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
     const show = pass.type === "password";
     pass.type = show ? "text" : "password";
     eye.setAttribute("aria-label", show ? "Hide password" : "Show password");
+/* Field checks with our own bubble instead of Chrome's grey one (which can't be styled). The form keeps its
+   required/type/minlength rules; novalidate only turns Chrome's bubble off. On submit the first field that breaks
+   a rule gets a red border and a red bubble under it (it floats over the next field, nothing moves); typing in it
+   or leaving it closes the bubble. Server answers (wrong password...) still come as the usual popup. Same look as
+   the website's lib/fieldTips.ts: keep the words in step. */
+function fieldProblem(input) {
+  const v = input.validity;
+  if (v.valid) return null;
+  const ac = input.getAttribute("autocomplete") || "";
+  const isPass = /password/.test(ac);
+  const isEmail = input.type === "email";
+  if (v.valueMissing) {
+    if (isEmail) return ["Add your email", "Like name@gmail.com"];
+    if (isPass) return ["Add your password", ac === "new-password" ? "At least 8 characters" : ""];
+    if (ac === "name") return ["Add your name", "Like Asha Sharma"];
+    if (ac === "one-time-code") return ["Add the code", "From your authenticator app"];
+    return ["Fill this in", ""];
+  }
+  if (v.typeMismatch && isEmail) {
+    const val = input.value.trim();
+    if (!val.includes("@")) return ["Email needs an @", "Like name@gmail.com"];
+    if (!/@[^@]+\.[^@]+$/.test(val)) return ["Email is missing its ending", "Like name@gmail.com"];
+    return ["Check this email", "Like name@gmail.com"];
+  }
+  if (v.tooShort) return [`At least ${input.minLength} characters`, `You've typed ${input.value.length}`];
+  if (v.tooLong) return [`At most ${input.maxLength} characters`, ""];
+  return [input.validationMessage || "Check this", ""];
+}
+
+function withFieldTips(form) {
+  form.noValidate = true;
+  form.classList.add("ft-form");
+  let tip = null;
+  const close = () => {
+    if (!tip) return;
+    tip.input.classList.remove("ft-bad");
+    tip.input.removeAttribute("aria-invalid");
+    tip.input.removeAttribute("aria-describedby");
+    tip.input.removeEventListener("input", close);
+    tip.input.removeEventListener("blur", close);
+    tip.el.remove();
+    tip = null;
+  };
+  // Capture: runs before the form's own onsubmit, and stops it when a field is wrong.
+  form.addEventListener("submit", (e) => {
+    close();
+    const bad = [...form.elements].find((el) => el.matches?.("input, textarea, select") && !el.validity.valid);
+    if (!bad) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const [title, hint] = fieldProblem(bad);
+    const id = `ft-${Math.random().toString(36).slice(2, 8)}`;
+    const ok = h("span", { class: "ft-ic", "aria-hidden": "true" });
+    ok.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#fff"/><path d="M12 6.8v6.4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="12" cy="17" r="1.5" fill="currentColor"/></svg>';
+    const el = h("div", { class: "ft-tip", id, role: "alert" }, ok,
+      h("span", null, h("b", { text: title }), hint ? h("span", { text: hint }) : null));
+    const fr = form.getBoundingClientRect();
+    const ir = bad.getBoundingClientRect();
+    el.style.top = `${ir.bottom - fr.top + 10}px`;
+    el.style.left = `${ir.left - fr.left + 12}px`;
+    el.style.maxWidth = `${Math.max(160, fr.right - ir.left - 24)}px`;
+    form.append(el);
+    bad.classList.add("ft-bad");
+    bad.setAttribute("aria-invalid", "true");
+    bad.setAttribute("aria-describedby", id);
+    bad.addEventListener("input", close);
+    bad.addEventListener("blur", close);
+    tip = { el, input: bad };
+    bad.focus({ preventScroll: true });
+    el.scrollIntoView({ block: "nearest" });
+  }, true);
+  return form;
+}
+
     eye.replaceChildren(icon(show ? "eye-off" : "eye"));
   });
   // "Forgot password?" sits on the label row, like the website; it opens the website's reset page.
@@ -4412,7 +4486,7 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
     h("span", { class: "au-lab" }, h("span", { text: "Password" }), signup ? null : link(`${b}/forgot-password`, "Forgot password?", "au-forgot")),
     h("div", { class: "au-pw" }, pass, eye));
   const go = h("button", { class: "pri-btn full lg", type: "submit" }, signup ? "Create account" : "Log in");
-  form = h(
+  form = withFieldTips(h(
     "form",
     { class: "au-form" },
     signup ? nameRow : null,
@@ -4476,7 +4550,7 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
     h("p", { class: "au-swap" },
       signup ? "Already have an account? " : "New to ApplyAlter? ",
       h("button", { class: "link", type: "button", onclick: () => swap(signup ? "login" : "signup") }, signup ? "Log in" : "Create a free account")),
-  );
+  ));
   return wrap;
 }
 

@@ -8,6 +8,7 @@ import { BrandLockup } from "@/components/BrandMark";
 import { resetUserCache } from "@/components/Nav";
 import { api, setAccount } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
+import { useFieldTips } from "@/lib/fieldTips";
 import { HOME_AFTER_LOGIN } from "@/lib/siteMode";
 import { Button, ErrorBox } from "./ui";
 import { PublicHeader } from "./PublicHeader";
@@ -40,6 +41,7 @@ export function AuthForm({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isSignup = mode === "signup";
+  const tips = useFieldTips(); // our red bubble on a wrong field instead of Chrome's grey one
 
   function finishAuth(userId: number, usedRecoveryCode = false) {
     setAccount(userId); // other open tabs of a previous account switch at once
@@ -136,135 +138,137 @@ export function AuthForm({
               initialProviders={initialProviders}
             />
 
-            <form onSubmit={submit} className="mt-4 space-y-3.5">
-              {mfaToken !== null ? (
-                <>
-                  <div className="rounded-[12px] border border-[var(--line)] bg-[var(--panel)] p-3 text-xs text-[var(--muted)]">
-                    {useRecovery
-                      ? "Enter one of the recovery codes you saved when you turned on 2FA. Each code works once."
-                      : "Enter the 6-digit code from your authenticator app to finish signing in."}
-                  </div>
-                  <Field label={useRecovery ? "Recovery code" : "Authenticator code"}>
-                    <input
-                      required
-                      autoFocus
-                      inputMode={useRecovery ? "text" : "numeric"}
-                      autoComplete="one-time-code"
-                      autoCapitalize="off"
-                      spellCheck={false}
-                      maxLength={useRecovery ? 12 : 8}
-                      value={mfaCode}
-                      onChange={(e) => setMfaCode(e.target.value)}
-                      className={`${inputCls} font-mono tracking-[0.25em]`}
-                      placeholder={useRecovery ? "abcd-efgh" : "123456"}
-                    />
-                  </Field>
-                  <button
-                    type="button"
-                    onClick={() => (setUseRecovery(!useRecovery), setMfaCode(""), setError(null))}
-                    className="text-xs font-medium text-[var(--muted)] underline hover:text-[var(--foreground)]"
-                  >
-                    {useRecovery ? "Use the authenticator app instead" : "Lost your phone? Use a recovery code"}
-                  </button>
-                  <ErrorBox message={error} onDismiss={() => setError(null)} />
-                  <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
-                    Verify &amp; log in
-                  </Button>
-                  <button
-                    type="button"
-                    onClick={() => (setMfaToken(null), setMfaCode(""), setUseRecovery(false), setError(null))}
-                    className="block w-full text-center text-xs text-[var(--muted)] hover:text-[var(--foreground)]"
-                  >
-                    Use a different account
-                  </button>
-                </>
-              ) : (
-                <>
-                  {isSignup && (
-                    <Field label="Full name">
+            <div ref={tips.host} className="relative">
+              <form ref={tips.form} noValidate onSubmit={submit} className="mt-4 space-y-3.5">
+                {mfaToken !== null ? (
+                  <>
+                    <div className="rounded-[12px] border border-[var(--line)] bg-[var(--panel)] p-3 text-xs text-[var(--muted)]">
+                      {useRecovery
+                        ? "Enter one of the recovery codes you saved when you turned on 2FA. Each code works once."
+                        : "Enter the 6-digit code from your authenticator app to finish signing in."}
+                    </div>
+                    <Field label={useRecovery ? "Recovery code" : "Authenticator code"}>
                       <input
                         required
-                        autoComplete="name"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        className={inputCls}
-                        placeholder="Asha Sharma"
+                        autoFocus
+                        inputMode={useRecovery ? "text" : "numeric"}
+                        autoComplete="one-time-code"
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        maxLength={useRecovery ? 12 : 8}
+                        value={mfaCode}
+                        onChange={(e) => setMfaCode(e.target.value)}
+                        className={`${inputCls} font-mono tracking-[0.25em]`}
+                        placeholder={useRecovery ? "abcd-efgh" : "123456"}
                       />
                     </Field>
-                  )}
-                  <Field label="Email">
-                    <input
-                      required
-                      type="email"
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className={inputCls}
-                      placeholder="asha.rao@example.com"
-                    />
-                  </Field>
-                  <Field
-                    label="Password"
-                    aside={
-                      !isSignup && (
-                        <Link
-                          href="/forgot-password"
-                          className="text-[13px] font-semibold text-[var(--foreground)] hover:underline"
-                        >
-                          Forgot password?
-                        </Link>
-                      )
-                    }
-                  >
-                    <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => (setUseRecovery(!useRecovery), setMfaCode(""), setError(null))}
+                      className="text-xs font-medium text-[var(--muted)] underline hover:text-[var(--foreground)]"
+                    >
+                      {useRecovery ? "Use the authenticator app instead" : "Lost your phone? Use a recovery code"}
+                    </button>
+                    <ErrorBox message={error} onDismiss={() => setError(null)} />
+                    <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
+                      Verify &amp; log in
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => (setMfaToken(null), setMfaCode(""), setUseRecovery(false), setError(null))}
+                      className="block w-full text-center text-xs text-[var(--muted)] hover:text-[var(--foreground)]"
+                    >
+                      Use a different account
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {isSignup && (
+                      <Field label="Full name">
+                        <input
+                          required
+                          autoComplete="name"
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          className={inputCls}
+                          placeholder="Asha Sharma"
+                        />
+                      </Field>
+                    )}
+                    <Field label="Email">
                       <input
                         required
-                        type={show ? "text" : "password"}
-                        autoComplete={isSignup ? "new-password" : "current-password"}
-                        minLength={isSignup ? 8 : undefined}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        className={`${inputCls} pr-11`}
-                        placeholder={isSignup ? "At least 8 characters" : "••••••••"}
+                        type="email"
+                        autoComplete="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        className={inputCls}
+                        placeholder="asha.rao@example.com"
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShow((v) => !v)}
-                        className="absolute top-1/2 right-3 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--foreground)]"
-                        aria-label={show ? "Hide password" : "Show password"}
-                      >
-                        {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
-                    </div>
-                  </Field>
+                    </Field>
+                    <Field
+                      label="Password"
+                      aside={
+                        !isSignup && (
+                          <Link
+                            href="/forgot-password"
+                            className="text-[13px] font-semibold text-[var(--foreground)] hover:underline"
+                          >
+                            Forgot password?
+                          </Link>
+                        )
+                      }
+                    >
+                      <div className="relative">
+                        <input
+                          required
+                          type={show ? "text" : "password"}
+                          autoComplete={isSignup ? "new-password" : "current-password"}
+                          minLength={isSignup ? 8 : undefined}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          className={`${inputCls} pr-11`}
+                          placeholder={isSignup ? "At least 8 characters" : "••••••••"}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShow((v) => !v)}
+                          className="absolute top-1/2 right-3 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--foreground)]"
+                          aria-label={show ? "Hide password" : "Show password"}
+                        >
+                          {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </Field>
 
-                  <ErrorBox message={error} onDismiss={() => setError(null)} />
+                    <ErrorBox message={error} onDismiss={() => setError(null)} />
 
-                  <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-3 w-full">
-                    {isSignup ? "Create account" : "Log in"}
-                  </Button>
-                </>
-              )}
-              {isSignup && (
-                <p className="text-center text-xs leading-relaxed text-[var(--muted)]">
-                  By signing up, you agree to our{" "}
-                  <Link
-                    href="/terms"
-                    className="font-semibold whitespace-nowrap text-[var(--foreground)] underline underline-offset-4"
-                  >
-                    Terms
-                  </Link>{" "}
-                  and{" "}
-                  <Link
-                    href="/privacy"
-                    className="font-semibold whitespace-nowrap text-[var(--foreground)] underline underline-offset-4"
-                  >
-                    Privacy Policy
-                  </Link>
-                  .
-                </p>
-              )}
-            </form>
+                    <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-3 w-full">
+                      {isSignup ? "Create account" : "Log in"}
+                    </Button>
+                  </>
+                )}
+                {isSignup && (
+                  <p className="text-center text-xs leading-relaxed text-[var(--muted)]">
+                    By signing up, you agree to our{" "}
+                    <Link
+                      href="/terms"
+                      className="font-semibold whitespace-nowrap text-[var(--foreground)] underline underline-offset-4"
+                    >
+                      Terms
+                    </Link>{" "}
+                    and{" "}
+                    <Link
+                      href="/privacy"
+                      className="font-semibold whitespace-nowrap text-[var(--foreground)] underline underline-offset-4"
+                    >
+                      Privacy Policy
+                    </Link>
+                    .
+                  </p>
+                )}
+              </form>
+            </div>
 
             {isSignup && params.get("deleted") && (
               <p className="mt-6 rounded-[12px] border border-[var(--line)] bg-[var(--panel)] px-4 py-3 text-center text-sm">

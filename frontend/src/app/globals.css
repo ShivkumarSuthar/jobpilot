@@ -1848,3 +1848,15 @@ samp {
   .gift-lid-open { transform: translateY(-26px) rotate(-10deg); }
   .gift-spark { display: none; }
 }
+
+/* Field check bubble (lib/fieldTips.ts on the website, withFieldTips in extension/panel.js): our own red bubble
+   instead of Chrome's grey one, under the field that broke a rule, floating over the next one. The red is --danger
+   pulled darker, so white text reads on it in dark mode too (dark --danger is a light red). */
+.ft-form { position: relative; }
+input.ft-bad, input.ft-bad:focus { border-color: var(--danger) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent) !important; outline: none; }
+.ft-tip { --ft-red: color-mix(in oklab, var(--danger) 72%, #7f1d1d); position: absolute; z-index: 20; display: flex; align-items: center; gap: 10px; padding: 10px 16px 10px 12px; border-radius: 12px; background: var(--ft-red); color: rgba(255, 255, 255, 0.9); font-size: 13.5px; line-height: 1.4; text-align: left; box-shadow: 0 10px 26px color-mix(in srgb, var(--ft-red) 32%, transparent); animation: ft-in 0.14s ease-out; }
+.ft-tip::before { content: ""; position: absolute; top: -6px; left: 20px; width: 12px; height: 12px; border-radius: 2px; background: var(--ft-red); transform: rotate(45deg); }
+.ft-tip b { display: block; font-weight: 600; font-size: 14px; color: #fff; }
+.ft-ic { flex: none; display: grid; color: var(--ft-red); }
+@keyframes ft-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ft-tip { animation: none; } }

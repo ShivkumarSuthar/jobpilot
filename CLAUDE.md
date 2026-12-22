@@ -236,6 +236,9 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   title, ours, kind)`, never a red/amber box inside the panel. Our fault = "error" + Report this problem; anything the user can
   fix or that isn't set up = "warning". `act()` does this for every action. Only whole-view load failures with a
   "Try again" (`viewError`, emptyState) stay on the page.
+  Exception, a field breaking its own rule (empty, email without @, too short; user 2026-12-22): a red bubble
+  under that field instead of Chrome's grey one (`noValidate` + website `lib/fieldTips.ts` `useFieldTips`,
+  extension `withFieldTips`; same words in both, `.ft-tip` CSS in globals.css + ui.css). Login/signup/2FA use it.
 - Owed sparks (user, 2026-12-19): when an AI action's real cost (`coins.settle_extra`) is more than the whole
   balance, it still finishes; the rest is written to `spark_debts` (ledger kind `owed`, delta 0, note says why) and
   comes out of the next daily sparks (`claim_daily` -> `_repay_from_daily`, ledger `owed_repaid`) until 0. Never
