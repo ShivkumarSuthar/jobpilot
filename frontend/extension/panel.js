@@ -3898,8 +3898,7 @@ async function start(opts = {}) {
   loadTodayDue(); // quietly: the badge on Today in the sidebar
   loadSavedJobs().then(renderTabbar, () => {}); // and the counts next to New jobs and Tracker
   checkRun(); // a search started on the website shows "Searching…" here too
-  maybeOpenOnboarding();
-  maybeOpenDailyGift();
+  maybeOpenOnboarding().then(() => maybeOpenDailyGift()); // the gift waits while the first tour runs
   if (state.view !== "tab") return render();
   await detect();
 }
@@ -3918,7 +3917,7 @@ function markScreen() {
 
 function mount(...nodes) {
   if (state.me && state.view !== "tab") return;
-  const top = state.me ? setupCard() || rateCard() : null;
+  const top = state.me && state.tourStep == null ? setupCard() || rateCard() : null; // nothing extra under the tour
   markScreen();
   $("main").replaceChildren(...(top ? [top] : []), ...nodes.filter(Boolean));
   updateHeader();
@@ -10820,9 +10819,7 @@ function clearAccountCaches() {
   state.accountOpen = false;
   state.dailyGiftChecked = false;
   state.onboardingChecked = false;
-  state.welcomeOpen = false;
   state.tourStep = null;
-  closeWelcomeOverlay(false);
   endTabTour({ stay: true });
 }
 
@@ -11825,18 +11822,17 @@ function canPromptDailyGift() {
   if (GATE_STEPS.includes(me.next_step)) return false;
   if (me.phone_prompt && !state.phoneSkipped) return false;
   if (state.verifyingPhone || state.busy > 0) return false;
-  if (state.welcomeOpen || state.tourStep != null) return false;
-  const welcomeOpen = !$("welcome-overlay")?.classList.contains("hidden");
+  if (state.tourStep != null) return false;
   const sheetOpen = !$("sheet-overlay")?.classList.contains("hidden");
   const swalOpen = !!document.querySelector(".swal2-container");
-  return !welcomeOpen && !sheetOpen && !swalOpen;
+  return !sheetOpen && !swalOpen;
 }
 
 async function maybeOpenDailyGift() {
   const me = state.me;
   if (!me || state.dailyGiftChecked || me.role === "admin") return;
   if (GATE_STEPS.includes(me.next_step) || (me.phone_prompt && !state.phoneSkipped)) return;
-  if (state.welcomeOpen || state.tourStep != null || !$("welcome-overlay")?.classList.contains("hidden")) return;
+  if (state.tourStep != null) return;
   state.dailyGiftChecked = true;
   let d = me.daily_coins;
   if (!d) {
@@ -12138,7 +12134,7 @@ const TOUR_STEPS = [
     navSel: '[data-view="daily"]',
     tag: "Tab 2 of 5 · Daily",
     title: "Fresh matches every morning",
-    body: "We scan LinkedIn, Naukri & company boards for your target role and drop ranked picks here automatically.",
+    body: "Each morning we search job boards and company career pages for your target roles and rank the new posts here.",
     nextLabel: "Next: Tracker",
     fallbackX: 114,
   },
@@ -12165,7 +12161,7 @@ const TOUR_STEPS = [
     navSel: "#more-nav-btn",
     tag: "Tab 5 of 5 · More",
     title: "Daily Sparks, follow-ups & setup",
-    body: "Claim your free Daily Sparks check-in, send timed follow-ups, audit your profile, and switch Light/Dark theme here.",
+    body: "Claim your free Daily Sparks, see which follow-ups are due, check your profile, and switch Light/Dark theme here.",
     nextLabel: "Done · Start applying ✓",
     fallbackX: 341,
   },
@@ -12200,92 +12196,11 @@ async function maybeOpenOnboarding() {
   if (GATE_STEPS.includes(me.next_step) || (me.phone_prompt && !state.phoneSkipped) || state.verifyingPhone) return;
   state.onboardingChecked = true;
   if (await hasSeenOnboarding()) return;
-  openWelcomeOverlay();
-}
-
-function openWelcomeOverlay() {
-  const ov = $("welcome-overlay");
-  if (!ov || !state.me) return;
-  closeExtSheet();
-  state.welcomeOpen = true;
-  const logoSrc = chrome?.runtime?.getURL ? chrome.runtime.getURL("icons/icon-48.png") : "icons/icon-48.png";
-
-  const pillar = (ic, title, desc) =>
-    h(
-      "div",
-      { class: "wl-card" },
-      h("div", { class: "wl-ic", "aria-hidden": "true" }, icon(ic)),
-      h("div", null, h("b", { text: title }), h("span", { text: desc })),
-    );
-
-  ov.replaceChildren(
-    h(
-      "div",
-      { class: "wl-top" },
-      h("div", { class: "wl-brand" }, h("img", { src: logoSrc, alt: "ApplyAlter" }), h("span", { text: "ApplyAlter" })),
-      h("button", { type: "button", class: "wl-skip", onclick: () => { void markOnboardingSeen(); closeWelcomeOverlay(true); } }, "Skip"),
-    ),
-    h(
-      "div",
-      { class: "wl-hero" },
-      h("span", { class: "wl-eyebrow", text: "Side Panel Ready" }),
-      h("h2", { id: "welcome-heading" }, "Apply smarter,", h("br"), "get shortlisted."),
-      h("p", { text: "Check your real job match before applying, tailor from verified facts, and fill applications in seconds." }),
-    ),
-    h(
-      "div",
-      { class: "wl-pillars" },
-      pillar("scan-text", "Live job scoring & 1-tap autofill", "Works right beside LinkedIn, Naukri, Indeed & Workday."),
-      pillar("shield-check", "Truthful tailored resumes", "Aligns keywords strictly using your real experience."),
-      pillar("calendar-clock", "Automated daily shortlist", "Wake up to curated high-fit openings and track every stage."),
-    ),
-    h("div", { class: "wl-note" }, icon("info"), h("span", { text: "Next: 30-sec interactive tour of your 5 tabs" })),
-    h(
-      "div",
-      { class: "wl-foot" },
-      h(
-        "button",
-        {
-          type: "button",
-          class: "wl-pri",
-          onclick: () => {
-            void markOnboardingSeen();
-            closeWelcomeOverlay(false);
-            startTabTour(0);
-          },
-        },
-        "Start 30-sec tab tour",
-        icon("arrow-right"),
-      ),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "wl-ghost",
-          onclick: () => {
-            void markOnboardingSeen();
-            closeWelcomeOverlay(true);
-          },
-        },
-        "Skip & open workspace",
-      ),
-    ),
-  );
-  ov.classList.remove("hidden");
-  ov.scrollTop = 0;
-}
-
-function closeWelcomeOverlay(checkDailyGift = true) {
-  const ov = $("welcome-overlay");
-  if (ov) {
-    ov.classList.add("hidden");
-    ov.replaceChildren();
-  }
-  state.welcomeOpen = false;
-  if (checkDailyGift && state.me?.daily_coins?.available) {
-    state.dailyGiftChecked = false;
-    maybeOpenDailyGift();
-  }
+  // First sign-in on this account: the 5-tab tour opens by itself (user, 2026-12-22). There used to be a welcome
+  // screen before it that only asked "start the tour or skip"; "End tour" does the skipping now, and Guide ->
+  // "Replay tour" brings it back. Marked seen at the start, so closing the panel mid-tour doesn't replay it.
+  void markOnboardingSeen();
+  startTabTour(0);
 }
 
 function positionTourArrow() {
@@ -12306,11 +12221,13 @@ function positionTourArrow() {
 function startTabTour(stepIdx = 0) {
   if (!state.me || GATE_STEPS.includes(state.me.next_step)) return;
   const idx = Math.max(0, Math.min(TOUR_STEPS.length - 1, stepIdx));
+  const starting = state.tourStep == null;
   state.tourStep = idx;
   document.body.classList.add("tour-active");
   const step = TOUR_STEPS[idx];
   closeExtSheet();
   if (state.view !== step.view) setView(step.view);
+  else if (starting) render(); // redraw without the setup checklist, which waits for the end of the tour
   else renderTabbar();
 
   const bar = $("tabbar");
@@ -12375,6 +12292,7 @@ function endTabTour(opts = {}) {
   }
   if (!wasActive) return;
   if (!opts.stay && state.me && state.view !== "tab") setView("tab");
+  else if (state.me) render(); // the setup checklist was held back during the tour
   if (state.me?.daily_coins?.available) {
     state.dailyGiftChecked = false;
     maybeOpenDailyGift();
@@ -13005,7 +12923,6 @@ async function init() {
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (state.tourStep != null) endTabTour({ stay: true });
-    else if (state.welcomeOpen) { void markOnboardingSeen(); closeWelcomeOverlay(true); }
     else closeExtSheet();
   });
   initTabbar();

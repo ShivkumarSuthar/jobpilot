@@ -7182,197 +7182,16 @@ body.has-tabbar .rr-dock { bottom: 60px; }
   display: none;
 }
 
-/* ---- First-Run Welcome Screen (Industry SaaS Clean Launch) ---- */
-.welcome-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 48;
-  display: flex;
-  flex-direction: column;
-  padding: 18px 18px 20px;
-  overflow-y: auto;
-  color: var(--fg);
-  background:
-    radial-gradient(120% 50% at 50% 0%, color-mix(in srgb, var(--green) 9%, transparent) 0%, transparent 65%),
-    var(--bg);
-}
-.welcome-overlay.hidden {
-  display: none;
-}
-.wl-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.wl-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-}
-.wl-brand img {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-}
-.wl-brand span {
-  font: 700 14px / 1 var(--font);
-  letter-spacing: -0.015em;
-  color: var(--fg);
-}
-.wl-skip {
-  height: 28px;
-  min-height: 0;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  font: 600 12.5px / 1 var(--font);
-  cursor: pointer;
-}
-.wl-skip:hover {
-  background: var(--surface-2);
-  color: var(--fg);
-}
-.wl-hero {
-  margin-top: 22px;
-}
-.wl-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--mint);
-  color: var(--brand-text);
-  font: 650 11px / 1.1 var(--font);
-}
-.wl-hero h2 {
-  margin: 13px 0 0;
-  font-family: var(--font-display);
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1.14;
-  letter-spacing: -0.02em;
-  color: var(--fg);
-}
-.wl-hero p {
-  margin: 9px 0 0;
-  font: 400 13.5px / 1.5 var(--font);
-  color: var(--muted);
-}
-.wl-pillars {
-  margin-top: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.wl-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 13px 14px;
-  border-radius: 14px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-sm);
-}
-.wl-ic {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: var(--surface-2);
-  color: var(--brand-text);
-  display: grid;
-  place-items: center;
-}
-.wl-ic .ic {
-  width: 17px;
-  height: 17px;
-  margin: 0 !important;
-}
-.wl-card b {
-  display: block;
-  font: 650 13.5px / 1.25 var(--font);
-  letter-spacing: -0.01em;
-  color: var(--fg);
-}
-.wl-card span {
-  display: block;
-  margin-top: 2px;
-  font: 400 12px / 1.42 var(--font);
-  color: var(--muted);
-}
-.wl-note {
-  margin-top: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font: 500 12px / 1.3 var(--font);
-  color: var(--muted);
-}
-.wl-note .ic {
-  width: 15px;
-  height: 15px;
-  margin: 0 !important;
-  color: var(--brand-text);
-  flex: none;
-}
-.wl-foot {
-  margin-top: auto;
-  padding-top: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.wl-pri {
-  width: 100%;
-  height: 44px;
-  min-height: 0;
-  border: 0;
-  border-radius: 12px;
-  background: var(--green);
-  color: #ffffff;
-  font: 650 14px / 1 var(--font);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--green) 28%, transparent);
-  cursor: pointer;
-}
-.wl-pri:hover {
-  background: var(--gdark);
-}
-.wl-pri .ic {
-  width: 16px;
-  height: 16px;
-  margin: 0 !important;
-}
-.wl-ghost {
-  width: 100%;
-  height: 36px;
-  min-height: 0;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--muted);
-  font: 600 12.5px / 1 var(--font);
-  cursor: pointer;
-}
-.wl-ghost:hover {
-  background: var(--surface-2);
-  color: var(--fg);
-}
-
-/* ---- Live Unblurred 5-Tab Spotlight Tour ---- */
+/* ---- 5-Tab Spotlight Tour ----
+   Everything but the tab being explained and the tour card is dimmed and blurred (user, 2026-12-22), so the eye
+   goes to the tab and what the card says about it. */
 .tour-scrim {
   position: fixed;
   inset: 0 0 60px 0;
   z-index: 44;
   background: light-dark(rgba(16, 32, 24, 0.36), rgba(4, 10, 7, 0.54));
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
 .tour-scrim.hidden,
 .tour-coach.hidden {
@@ -7388,6 +7207,9 @@ body.tour-active .tabbar::after {
   z-index: 2;
   background: light-dark(rgba(16, 32, 24, 0.36), rgba(4, 10, 7, 0.54));
   pointer-events: none;
+}
+body.tour-active .tabbar-item:not(.tour-spot) {
+  filter: blur(1.5px);
 }
 body.tour-active .tabbar-item.tour-spot {
   position: relative;
