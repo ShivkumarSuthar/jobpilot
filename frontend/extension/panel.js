@@ -4283,35 +4283,32 @@ const INTRO_CARDS = [
     badge: () => h("div", { class: "in-badge in-ring" }, h("span", null, h("b", { text: "92%" }), "Fit")),
     title: "Your match, beside the job",
     text: "See your fit and missing skills on LinkedIn, Naukri, Indeed or Workday posts, then fill the form. You press Submit.",
-    mock: () => [
+    mock: () =>
       h("div", { class: "in-mock" },
         h("div", { class: "in-mrow" }, h("span", { class: "in-li", text: "in" }), h("div", { class: "grow" }, h("i", { class: "in-bar", style: "width:70%" }), h("i", { class: "in-bar", style: "width:45%" }))),
-        h("i", { class: "in-bar" }), h("i", { class: "in-bar", style: "width:80%" })),
-      h("div", { class: "in-float", style: "right:8%;bottom:44px" }, h("b", { text: "92%" }), "Fit · 2 skills missing"),
-    ],
+        h("i", { class: "in-bar" }), h("i", { class: "in-bar", style: "width:80%" }),
+        h("div", { class: "in-float", style: "right:-8px;top:-16px" }, h("b", { text: "92%" }), "Fit · 2 skills missing")),
   },
   {
     badge: () => h("div", { class: "in-badge in-ic" }, h("span", null, icon("shield-check"), "Facts only")),
     title: "Honest tailored resumes",
     text: "Matches each job's keywords using only what's in your resume. Nothing made up.",
-    mock: () => [
+    mock: () =>
       h("div", { class: "in-mock" },
         h("i", { class: "in-bar", style: "width:40%" }), h("i", { class: "in-bar", style: "width:65%" }),
         h("div", { class: "in-chips" }, h("span", { text: "+ React" }), h("span", { text: "+ Next.js" })),
-        h("i", { class: "in-bar", style: "width:55%" })),
-      h("div", { class: "in-float", style: "right:8%;bottom:8px" }, icon("check"), "From your resume"),
-    ],
+        h("i", { class: "in-bar", style: "width:55%" }),
+        h("div", { class: "in-float", style: "right:-8px;top:-16px" }, icon("check"), "From your resume")),
   },
   {
     badge: () => h("div", { class: "in-badge in-ic" }, h("span", null, icon("calendar-clock"), "Daily")),
     title: "Your daily shortlist",
     text: "Pick an hour, and new jobs for your roles are waiting, ranked by fit. Track each one after you apply.",
-    mock: () => [
+    mock: () =>
       h("div", { class: "in-mock" },
         ...[["75%", "91%"], ["60%", "Saved"], ["68%", ""]].map(([w, tag]) =>
-          h("div", { class: "in-jrow" }, h("span", { class: "in-sq" }), h("i", { class: "in-bar", style: `width:${w}` }), tag ? h("span", { class: "in-tag", text: tag }) : null))),
-      h("div", { class: "in-float", style: "right:8%;bottom:34px" }, h("span", { class: "in-dot" }), "3 new today"),
-    ],
+          h("div", { class: "in-jrow" }, h("span", { class: "in-sq" }), h("i", { class: "in-bar", style: `width:${w}` }), tag ? h("span", { class: "in-tag", text: tag }) : null)),
+        h("div", { class: "in-float", style: "right:-8px;top:-16px" }, h("span", { class: "in-dot" }), "3 new today")),
   },
 ];
 
@@ -4321,6 +4318,7 @@ function openIntro() {
   const go = (mode) => {
     markIntroSeen();
     state.authMode = mode;
+    clearInterval(auto);
     el.remove();
     document.removeEventListener("keydown", onKey);
     renderAuth("logged-out");
@@ -4331,9 +4329,9 @@ function openIntro() {
       c.badge(),
       h("h3", { text: c.title }),
       h("p", { text: c.text }),
-      ...c.mock()));
+      c.mock()));
   const track = h("div", { class: "in-track", tabindex: "0", "aria-label": "What ApplyAlter does" }, ...cards);
-  const dots = INTRO_CARDS.map((_, i) => h("button", { type: "button", class: "in-dotbtn", "aria-label": `Show card ${i + 1}`, onclick: () => show(i) }));
+  const dots = INTRO_CARDS.map((_, i) => h("button", { type: "button", class: "in-dotbtn", "aria-label": `Show card ${i + 1}`, onclick: () => (stopAuto(), show(i)) }));
   let at = 0;
   const mark = (i) => {
     at = i;
@@ -4351,9 +4349,20 @@ function openIntro() {
     cards.forEach((c, k) => { if (Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid) < Math.abs(cards[best].offsetLeft + cards[best].offsetWidth / 2 - mid)) best = k; });
     if (best !== at) mark(best);
   }, { passive: true });
+  // The cards move on by themselves every 4.5 s, round and round. The mouse resting on them pauses it; a swipe, the
+  // dots or the arrow keys stop it for good (the user is driving now). No auto-play for people who asked for less motion.
+  let auto = 0;
+  let paused = false;
+  const stopAuto = () => { clearInterval(auto); auto = 0; };
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    auto = setInterval(() => { if (!document.hidden && !paused) show((at + 1) % cards.length); }, 4500);
+  }
+  for (const ev of ["pointerdown", "wheel", "focusin"]) track.addEventListener(ev, stopAuto, { passive: true });
+  track.addEventListener("pointerenter", () => { paused = true; });
+  track.addEventListener("pointerleave", () => { paused = false; });
   const onKey = (e) => {
-    if (e.key === "ArrowRight") show(at + 1);
-    else if (e.key === "ArrowLeft") show(at - 1);
+    if (e.key === "ArrowRight") (stopAuto(), show(at + 1));
+    else if (e.key === "ArrowLeft") (stopAuto(), show(at - 1));
   };
   document.addEventListener("keydown", onKey);
   const el = h("div", { id: "intro-screen", class: "intro-screen", role: "dialog", "aria-modal": "true", "aria-labelledby": "intro-heading" },
@@ -4361,7 +4370,7 @@ function openIntro() {
     h("div", { class: "in-top" },
       h("div", { class: "in-brand" }, h("img", { src: logoSrc, alt: "" }), h("span", { text: "ApplyAlter" })),
       h("button", { type: "button", class: "in-link", onclick: () => go("login") }, "Log in")),
-    h("h2", { id: "intro-heading" }, "Apply smarter,", h("br"), "get shortlisted."),
+    h("h2", { id: "intro-heading" }, "Don\u2019t get ", h("s", { text: "applied" }), ",", h("br"), "get shortlisted."), // the brand slogan, as on the home page
     h("p", { class: "in-sub", text: "Your AI-powered job assistant, right beside every job post." }),
     track,
     h("div", { class: "in-dots" }, ...dots),
@@ -4405,7 +4414,7 @@ function renderAuth(kind) {
   mount(
     h("section", { class: "au-brand" },
       h("div", { class: "au-lock" }, h("img", { src: "icons/icon-48.png", alt: "", width: "26", height: "26" }), h("span", { text: "ApplyAlter" })),
-      h("h2", { text: "Know your fit before you apply." }),
+      h("h2", null, "Don\u2019t get ", h("s", { text: "applied" }), ", get shortlisted."), // the brand slogan, as on the home page
       h("p", { text: "Check your match, tailor your resume honestly, and autofill the form right beside any job post." })),
     h("section", { class: "au-main" },
       authForm(),

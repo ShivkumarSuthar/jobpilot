@@ -98,7 +98,9 @@ export function AuthForm({
           </Link>
           <div>
             <h1 className="max-w-[520px] text-[28px] leading-[1.06] font-semibold tracking-[-0.04em] sm:text-[40px] sm:leading-[1.04] lg:text-[46px] xl:text-[52px]">
-              Apply smarter, get shortlisted.
+              {/* The brand slogan, same as the home page H1 (user, 2026-12-22): "applied" struck through. */}
+              Don&rsquo;t get{" "}
+              <s className="text-[var(--border-strong)] decoration-[3px]">applied</s>, get shortlisted.
             </h1>
             <p className="mt-3 max-w-[460px] text-[15px] leading-[1.6] text-[var(--border-strong)] sm:mt-4 sm:text-[18px]">
               Fresh jobs every morning, ranked against your resume. A tailored resume for each. The people who can refer

@@ -169,6 +169,8 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `SparksCalculator`, pricing, FAQ, Add to Chrome). `extension.<domain>/` is rewritten to `/chrome-extension` by
   `middleware.ts`; any other path there 308s to the main domain (one login cookie, one indexed copy). After login
   everyone lands in the web app.
+- Slogan everywhere (user, 2026-12-22): "Don't get applied, get shortlisted." with "applied" struck through (home H1,
+  website login, extension login card + intro, cms_seo home title). No other taglines.
 - Landing copy (user, 2026-12-20, LANDING-COPY-DRAFT.md): title/meta/H1 lead with the search phrase in our
   wording ("AI-powered job assistant": never plain "AI", never "job search assistant"; AI helps, the user decides and presses Submit), the slogan stays the big
   H1 line. Every card/FAQ line must be something the product does today (interview prep is off: don't promise it).
@@ -180,7 +182,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `/api/daily` + `/api/daily/jobs`): today's list first, then setup (hour, on/off, email); the badge counts new jobs
   until the view is opened (`applyalterDailySeen`).
 - Intro before the first sign-in (user, 2026-12-22, `openIntro`, `.in-*` in ui.css): first time the panel opens logged
-  out after install, a full-panel screen (deep brand colour, "Apply smarter, get shortlisted.", 3 swipe cards) then
+  out after install, a full-panel screen (deep brand colour, the slogan, 3 swipe cards) then
   "Get started" = sign up, "Log in" = login. Once per install (`applyalterIntroSeen`); any sign-in marks it seen.
 - First sign-in (user, 2026-12-22): no welcome screen; `maybeOpenOnboarding` marks it seen and starts the 5-tab tour
   (`startTabTour`, `TOUR_STEPS`; "End tour" skips, Guide -> "Replay tour"). The setup checklist / rate card wait
