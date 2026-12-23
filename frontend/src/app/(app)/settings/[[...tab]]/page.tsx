@@ -12,6 +12,7 @@ import { Button, ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { AppConfig, DailyStatus } from "@/lib/types";
 import { DailySearchCard, scheduleOf } from "@/components/DailySearchCard";
+import { TipsSetting } from "@/components/TipsEmails";
 import { SafeSection } from "@/components/SafeSection";
 import { TagInput } from "@/components/TagInput";
 import { displayName, useUser } from "@/components/Nav";
@@ -395,6 +396,7 @@ export default function SettingsPage() {
                 <h2 className="m-0 text-[15px] font-semibold text-[var(--ink)] sm:text-[17px] lg:text-[16px] min-[1440px]:text-[17px]">Daily search</h2>
                 <div className="mt-2">
                   <DailySearchCard variant="settings" onChange={syncSchedule} />
+                  <TipsSetting />
                   <div className="flex items-center justify-between gap-4 border-t border-[var(--line)] py-3.5">
                     <div>
                       <b className="block text-[15px] font-semibold text-[var(--ink)]">Include remote jobs</b>

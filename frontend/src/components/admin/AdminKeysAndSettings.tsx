@@ -214,7 +214,7 @@ const KEY_TITLES: Record<KeyGroup, string> = {
   sources: "Job source keys",
   payments: "Razorpay keys",
   email: "Email secrets",
-  login: "Login with Google, GitHub, LinkedIn",
+  login: "Auth & SMS keys (OAuth + MSG91)",
   autofix: "Auto-fix GitHub access",
 };
 
@@ -292,19 +292,20 @@ export function PlatformKeys({ group }: { group: KeyGroup }) {
 
 const INPUT = "focus-ring h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-accent";
 
-/* Label on its own line and the hint under it (side by side, a narrow column broke the label word by word).
-   The field sits at the bottom, so the inputs of one row line up whatever the label and hint lengths. */
-function Labeled({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+/* Linear / Stripe style settings row: label + concise hint on the left, roomy control on the right. */
+function Labeled({ label, hint, className = "", children }: { label: string; hint?: string; className?: string; children: ReactNode }) {
   return (
-    <label className="flex h-full flex-col">
-      <span className="text-sm font-medium">{label}</span>
-      {hint && <span className="mt-0.5 text-xs text-muted">{hint}</span>}
-      <span className="mt-auto block pt-1.5">{children}</span>
+    <label className={`grid gap-2 py-4 first:pt-1 last:pb-1 sm:grid-cols-[minmax(0,1fr)_minmax(280px,440px)] xl:grid-cols-[minmax(0,1fr)_minmax(340px,520px)] sm:items-center sm:gap-10 ${className}`}>
+      <span className="min-w-0">
+        <span className="block text-[13.5px] font-semibold text-[var(--ink)]">{label}</span>
+        {hint && <span className="mt-0.5 block text-[12px] leading-snug text-[var(--grey)]">{hint}</span>}
+      </span>
+      <span className="block w-full">{children}</span>
     </label>
   );
 }
 
-export type SettingsSection = "ai" | "sources" | "payments" | "site" | "automation" | "email" | "autofix";
+export type SettingsSection = "ai" | "sources" | "payments" | "site" | "sms" | "automation" | "email" | "autofix";
 export const ADMIN_SETTINGS_EVENT = "applyalter:admin-settings";
 const SECTION_TITLES: Record<SettingsSection, string> = {
   email: "Email senders and site address",
@@ -312,6 +313,7 @@ const SECTION_TITLES: Record<SettingsSection, string> = {
   sources: "Job source limits",
   payments: "Selling sparks",
   site: "Site, sign-ups and contact details",
+  sms: "Mobile OTP & SMS testing",
   automation: "Daily search settings",
   autofix: "Auto-fix errors with AI",
 };
@@ -413,7 +415,7 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
       {!s ? (
         <Skeleton className="h-40 !rounded-xl" />
       ) : (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="flex flex-col divide-y divide-[var(--line)]">
           {section === "ai" && (
             <>
               <Labeled label="AI provider for the platform key">
@@ -516,6 +518,22 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
                   <option value="off">Optional (not recommended)</option>
                 </Select>
               </Labeled>
+              <Labeled label="Site operator name" hint="Shown on legal pages.">
+                <input className={INPUT} value={s.operator_name} maxLength={120} placeholder="e.g. Asha Labs" onChange={(e) => set("operator_name", e.target.value)} />
+              </Labeled>
+              <Labeled label="Contact email" hint="Shown on Contact & legal pages.">
+                <input type="email" className={INPUT} value={s.contact_email} maxLength={200} placeholder="support@yourdomain.com" onChange={(e) => set("contact_email", e.target.value)} />
+              </Labeled>
+              <Labeled label="Contact phone" hint="Shown on Contact page.">
+                <input type="tel" className={INPUT} value={s.operator_phone} maxLength={40} placeholder="+91 98765 43210" onChange={(e) => set("operator_phone", e.target.value)} />
+              </Labeled>
+              <Labeled label="Business address" hint="Shown on Contact page.">
+                <textarea className={`${INPUT} h-auto min-h-20 py-2`} value={s.operator_address} maxLength={400} placeholder="Street, city, state, PIN" onChange={(e) => set("operator_address", e.target.value)} />
+              </Labeled>
+            </>
+          )}
+          {section === "sms" && (
+            <>
               <Labeled label="Mobile number check" hint="Verify mobile number before the app opens (uses MSG91 auth key + template)">
                 <Select
                   className={INPUT}
@@ -598,13 +616,13 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
               <Labeled label="Grace period for existing users" hint="1-60 days to verify after you start the rollout">
                 <input type="number" min={1} max={60} className={INPUT} value={s.phone_grace_days ?? 7} onChange={(e) => set("phone_grace_days", Number(e.target.value))} />
               </Labeled>
-              <Labeled label="SMS dev mode" hint="No SMS at all: codes show in the panel below. Local / dev server only, never on the live site.">
+              <Labeled label="SMS dev mode" hint="No SMS at all: codes show under Users -> Phone rollout. Local / dev server only, never on the live site.">
                 <Select className={INPUT} value={s.sms_otp_dev ? "on" : "off"} onChange={(e) => set("sms_otp_dev", e.target.value === "on")}>
                   <option value="off">Off</option>
-                  <option value="on">On — show codes here, send no SMS</option>
+                  <option value="on">On — show codes in Users, send no SMS</option>
                 </Select>
               </Labeled>
-              <Labeled label="Test numbers" hint={`Up to 10, comma separated. No SMS is sent to them; they take the test code. Works on the live site once MSG91 is set up.`}>
+              <Labeled label="Test numbers" hint="Up to 10, comma separated. No SMS is sent to them; they take the test code. Works on the live site once MSG91 is set up.">
                 <input
                   className={INPUT}
                   value={(s.sms_test_numbers ?? []).join(", ")}
@@ -621,21 +639,6 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
                   placeholder="e.g. 482913"
                   onChange={(e) => set("sms_test_code", e.target.value.replace(/\D/g, ""))}
                 />
-              </Labeled>
-              <div className="col-span-full">
-                <PhoneRolloutPanel key={String(savedSnapshot?.sms_otp_dev)} />
-              </div>
-              <Labeled label="Site operator name" hint="Shown on legal pages.">
-                <input className={INPUT} value={s.operator_name} maxLength={120} placeholder="e.g. Asha Labs" onChange={(e) => set("operator_name", e.target.value)} />
-              </Labeled>
-              <Labeled label="Contact email" hint="Shown on Contact & legal pages.">
-                <input type="email" className={INPUT} value={s.contact_email} maxLength={200} placeholder="support@yourdomain.com" onChange={(e) => set("contact_email", e.target.value)} />
-              </Labeled>
-              <Labeled label="Contact phone" hint="Shown on Contact page.">
-                <input type="tel" className={INPUT} value={s.operator_phone} maxLength={40} placeholder="+91 98765 43210" onChange={(e) => set("operator_phone", e.target.value)} />
-              </Labeled>
-              <Labeled label="Business address" hint="Shown on Contact page.">
-                <textarea className={`${INPUT} h-auto min-h-20 py-2`} value={s.operator_address} maxLength={400} placeholder="Street, city, state, PIN" onChange={(e) => set("operator_address", e.target.value)} />
               </Labeled>
             </>
           )}
@@ -799,7 +802,7 @@ function EmailFields({
         <p className="mt-1 text-xs text-muted">
           Used only by a channel without its API key. Never needed when both the Resend and Brevo keys are set.
         </p>
-        <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="mt-3 flex flex-col divide-y divide-[var(--line)]">
           <Labeled label="SMTP host" hint="e.g. smtp.resend.com">
             <input className={INPUT} value={s.smtp_host} placeholder="smtp.resend.com" onChange={(e) => set("smtp_host", e.target.value)} />
           </Labeled>
@@ -875,7 +878,7 @@ function EmailGroup({
       <p className="text-sm font-semibold">{title}</p>
       <p className="mt-0.5 text-xs text-muted">{text}</p>
       {today && <EmailToday today={today} />}
-      <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{children}</div>
+      <div className="mt-3 flex flex-col divide-y divide-[var(--line)]">{children}</div>
       <div className="mt-4 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
         <Button size="sm" onClick={onTest} loading={testing}>
           Send me a test email
@@ -888,7 +891,7 @@ function EmailGroup({
 
 /* Existing users and the mobile number check: status, and "start" = they must verify within the grace period
    (skippable until then), with an optional email telling them (backend admin_api.start_phone_rollout). */
-function PhoneRolloutPanel() {
+export function PhoneRolloutPanel() {
   const [st, setSt] = useState<PhoneRolloutStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

@@ -3,7 +3,7 @@
 import { ExternalLink, Inbox, Plus, Settings2, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useToast } from "@/components/Toast";
-import { AdminRefreshButton, useAdminRefresh } from "@/components/admin/AdminRefreshButton";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { ContactInboxPane } from "@/components/admin/contact/ContactInboxPane";
 import { ContactSettingsPane } from "@/components/admin/contact/ContactSettingsPane";
 import { TeamDirectoryPane } from "@/components/admin/contact/TeamDirectoryPane";
@@ -27,7 +27,7 @@ import type {
 
 type SectionTab = "inbox" | "contact" | "team";
 
-export function AdminContactManager() {
+export function AdminContactManager({ mode = "all" }: { mode?: "all" | "inbox" | "cms" }) {
   const toast = useToast();
   const [savedSettings, setSavedSettings] = useState<PlatformSettings | null>(null);
   const [draftSettings, setDraftSettings] = useState<PlatformSettings | null>(null);
@@ -41,13 +41,17 @@ export function AdminContactManager() {
   });
   const [loading, setLoading] = useState(true);
   const [loadingInbox, setLoadingInbox] = useState(false);
-  const [inboxRefreshedAt, setInboxRefreshedAt] = useState<Date | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingTeam, setSavingTeam] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [section, setSection] = useState<SectionTab>("inbox");
+  const [section, setSection] = useState<SectionTab>(mode === "cms" ? "contact" : "inbox");
   const [addMemberSignal, setAddMemberSignal] = useState(0);
   const [teamEditing, setTeamEditing] = useState(false);
+
+  useEffect(() => {
+    if (mode === "inbox") setSection("inbox");
+    else if (mode === "cms") setSection((prev) => (prev === "inbox" ? "contact" : prev));
+  }, [mode]);
 
   const loadInbox = useCallback(async () => {
     setLoadingInbox(true);
@@ -55,7 +59,6 @@ export function AdminContactManager() {
       const res = await api.admin.contactMessages("");
       setMessages(res.items);
       setCounts(res.counts);
-      setInboxRefreshedAt(new Date());
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load contact inbox");
     } finally {
@@ -76,7 +79,6 @@ export function AdminContactManager() {
         setEmailStatus(es);
         setMessages(inbox.items);
         setCounts(inbox.counts);
-        setInboxRefreshedAt(new Date());
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load contact settings"))
       .finally(() => setLoading(false));
@@ -190,50 +192,10 @@ export function AdminContactManager() {
     <div className="space-y-4">
       <ErrorBox message={error} />
 
-      {/* Underline Tab Bar + Contextual Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-border bg-surface px-4 pt-2 pb-0">
-        <div className="min-w-0 flex-1">
-          <Tabs<SectionTab>
-            value={section}
-            onChange={setSection}
-            label="Contact and team sections"
-            tabs={[
-              {
-                id: "inbox",
-                label: "Enquiries Inbox",
-                icon: <Inbox className="h-4 w-4" />,
-                badge:
-                  counts.new > 0 ? (
-                    <span className="rounded-full bg-accent px-2 py-0.5 text-[10.5px] font-bold text-accent-fg tabular-nums">
-                      {counts.new} new
-                    </span>
-                  ) : (
-                    <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10.5px] font-bold text-muted tabular-nums">
-                      {counts.all}
-                    </span>
-                  ),
-              },
-              {
-                id: "contact",
-                label: "Contact & Form",
-                icon: <Settings2 className="h-4 w-4" />,
-              },
-              {
-                id: "team",
-                label: "Team Directory",
-                icon: <Users className="h-4 w-4" />,
-                badge: (
-                  <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10.5px] font-bold text-muted tabular-nums">
-                    {team.length}
-                  </span>
-                ),
-              },
-            ]}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 pb-2.5">
-          {section !== "team" && (
+      {/* Direct mode for Users -> Enquiries (no double wrapper bar or duplicate refresh) */}
+      {mode === "inbox" ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-semibold ${
                 formLive
@@ -244,43 +206,113 @@ export function AdminContactManager() {
               }`}
             >
               <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
-              {formLive ? "Form live" : !formEnabled ? "Form paused" : "Needs Brevo setup"}
+              {formLive ? "Contact form live" : !formEnabled ? "Form paused" : "Needs Brevo setup"}
             </span>
-          )}
-          {!generalChannelReady && section !== "team" && (
-            <a
-              href={adminHref("site")}
-              className="text-[11.5px] font-semibold text-muted underline underline-offset-2 hover:text-foreground"
-            >
-              Email &amp; site
-            </a>
-          )}
+            {!generalChannelReady && (
+              <a
+                href={adminHref("settings", "email")}
+                className="text-[11.5px] font-semibold text-muted underline underline-offset-2 hover:text-foreground"
+              >
+                Email settings
+              </a>
+            )}
+          </div>
           <a
-            href={section === "team" ? "/about#team" : "/contact"}
+            href="/contact"
             target="_blank"
             rel="noopener noreferrer"
-            className="focus-ring inline-flex min-h-9 items-center gap-1.5 rounded-[9px] border border-border bg-surface px-3 py-1.5 text-[12px] font-semibold text-foreground hover:bg-surface-2"
+            className="focus-ring inline-flex min-h-8 items-center gap-1.5 rounded-[10px] border border-border bg-surface px-3 py-1 text-[12px] font-semibold text-foreground hover:bg-surface-2"
           >
-            Preview {section === "team" ? "/about#team" : "/contact"}
+            Preview /contact
             <ExternalLink className="h-3.5 w-3.5" />
           </a>
-          {section === "inbox" && (
-            <AdminRefreshButton
-              onRefresh={loadInbox}
-              lastRefreshedAt={inboxRefreshedAt}
-              label="Refresh"
-              size="sm"
-              loading={loadingInbox}
-              ariaLabel="Refresh enquiries inbox"
-            />
-          )}
-          {section === "team" && !teamEditing && (
-            <Button size="sm" variant="primary" onClick={() => setAddMemberSignal((n) => n + 1)}>
-              <Plus className="h-3.5 w-3.5" /> Add member
-            </Button>
-          )}
         </div>
-      </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-border bg-surface px-4 pt-2 pb-0">
+          <div className="min-w-0 flex-1">
+            <Tabs<SectionTab>
+              value={section}
+              onChange={setSection}
+              label="Contact and team sections"
+              tabs={[
+                ...(mode === "all"
+                  ? [
+                      {
+                        id: "inbox" as const,
+                        label: "Enquiries Inbox",
+                        icon: <Inbox className="h-4 w-4" />,
+                        badge:
+                          counts.new > 0 ? (
+                            <span className="rounded-full bg-accent px-2 py-0.5 text-[10.5px] font-bold text-accent-fg tabular-nums">
+                              {counts.new} new
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10.5px] font-bold text-muted tabular-nums">
+                              {counts.all}
+                            </span>
+                          ),
+                      },
+                    ]
+                  : []),
+                {
+                  id: "contact",
+                  label: "Contact & Form",
+                  icon: <Settings2 className="h-4 w-4" />,
+                },
+                {
+                  id: "team",
+                  label: "Team Directory",
+                  icon: <Users className="h-4 w-4" />,
+                  badge: (
+                    <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10.5px] font-bold text-muted tabular-nums">
+                      {team.length}
+                    </span>
+                  ),
+                },
+              ]}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pb-2.5">
+            {section !== "team" && (
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-semibold ${
+                  formLive
+                    ? "bg-success-soft text-success"
+                    : !formEnabled
+                      ? "bg-surface-2 text-muted"
+                      : "bg-warning-soft text-warning"
+                }`}
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
+                {formLive ? "Form live" : !formEnabled ? "Form paused" : "Needs Brevo setup"}
+              </span>
+            )}
+            {!generalChannelReady && section !== "team" && (
+              <a
+                href={adminHref("settings", "email")}
+                className="text-[11.5px] font-semibold text-muted underline underline-offset-2 hover:text-foreground"
+              >
+                Email settings
+              </a>
+            )}
+            <a
+              href={section === "team" ? "/about#team" : "/contact"}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="focus-ring inline-flex min-h-9 items-center gap-1.5 rounded-[9px] border border-border bg-surface px-3 py-1.5 text-[12px] font-semibold text-foreground hover:bg-surface-2"
+            >
+              Preview {section === "team" ? "/about#team" : "/contact"}
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+            {section === "team" && !teamEditing && (
+              <Button size="sm" variant="primary" onClick={() => setAddMemberSignal((n) => n + 1)}>
+                <Plus className="h-3.5 w-3.5" /> Add member
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       {section === "inbox" && (
         <ContactInboxPane

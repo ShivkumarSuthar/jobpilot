@@ -106,7 +106,8 @@ export default function PrivacyPage() {
         Only to run ApplyAlter for you: find and rank jobs, write the documents you ask for, fill the forms you ask
         it to fill, track your applications and show what got replies, send emails (password reset, email
         confirmation, a reminder before your sparks expire, and, unless you turn emails off in Settings → Daily search,
-        your daily matches and occasional news about ApplyAlter), charge sparks, prevent abuse, and fix problems. We don&apos;t
+        your daily matches and occasional news about ApplyAlter; reminders to finish your setup and job search tips only if
+        you say yes to them, and we keep a record of that answer), charge sparks, prevent abuse, and fix problems. We don&apos;t
         sell your data, use it for advertising, use it to decide creditworthiness, or use it to train AI models.
       </p>
 

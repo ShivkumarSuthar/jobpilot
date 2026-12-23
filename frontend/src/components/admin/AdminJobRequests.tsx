@@ -5,7 +5,7 @@ import { Check, ExternalLink, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { swalPrompt, useToast } from "@/components/Toast";
 import { Button, ErrorBox, Skeleton } from "@/components/ui";
-import { AdminRefreshButton, useAdminRefresh } from "@/components/admin/AdminRefreshButton";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { api } from "@/lib/api";
 import type { AdminJobRequest } from "@/lib/types";
 
@@ -23,7 +23,6 @@ const TABS: { id: Status; label: string }[] = [
 export function AdminJobRequests() {
   const [status, setStatus] = useState<Status>("pending");
   const [items, setItems] = useState<AdminJobRequest[] | null>(null);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [counts, setCounts] = useState<Record<Status, number>>({ pending: 0, approved: 0, rejected: 0 });
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
@@ -35,7 +34,6 @@ export function AdminJobRequests() {
       .then((r) => {
         setItems(r.items);
         setCounts(r.counts);
-        setLastRefreshedAt(new Date());
         setError(null);
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load requests"));
@@ -104,12 +102,6 @@ export function AdminJobRequests() {
               </button>
             ))}
           </div>
-          <AdminRefreshButton
-            onRefresh={load}
-            lastRefreshedAt={lastRefreshedAt}
-            variant="ghost"
-            ariaLabel="Refresh job requests"
-          />
         </div>
       </div>
 

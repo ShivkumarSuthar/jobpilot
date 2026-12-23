@@ -244,6 +244,7 @@ def oauth_login(conn, email: str, name: str) -> tuple[int, bool]:
             # provider): drop that password and log out every session, so only the real owner keeps access.
             db.update_user(conn, user["id"], email_verified=1, password_hash="!" + secrets.token_hex(16),
                            session_epoch=(user["session_epoch"] or 0) + 1)
+            send_welcome(conn, user["id"])
         if user["role"] != "admin" and email in admin_emails():
             conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (user["id"],))
             conn.commit()
@@ -259,6 +260,7 @@ def oauth_login(conn, email: str, name: str) -> tuple[int, bool]:
     if first_user:
         _import_legacy_single_user_data(conn, uid)
     _joined_before_phone_checks(conn, uid)
+    send_welcome(conn, uid)
     return uid, True
 
 
@@ -304,6 +306,9 @@ def export_data(conn, user_id: int) -> dict:
         "resume_scores": rows("SELECT at, total, parts, role, years, sample FROM resume_scores WHERE user_id = ? ORDER BY id"),
         "payments": rows("SELECT order_id, payment_id, amount_paise, days, status, created_at, paid_at FROM payments "
                          "WHERE user_id = ? ORDER BY id"),
+        "email_consents": rows("SELECT yes, source, wording, created_at FROM email_consents WHERE user_id = ? ORDER BY id"),
+        "auto_emails": rows("SELECT r.subject, a.sent_at, a.reason, a.note, a.replied_at FROM auto_email_sends a "
+                            "JOIN auto_email_rules r ON r.id = a.rule_id WHERE a.user_id = ? ORDER BY a.id"),
         "alert_emails": rows("SELECT received_at, subject, found, added FROM alert_inbox WHERE user_id = ? ORDER BY id"),
         "apply_profile": rows("SELECT data, updated_at FROM apply_profiles WHERE user_id = ?"),
         "applications": rows("SELECT job_id, resume_kind, resume_json, file_name, page_url, site, fields_filled, "
@@ -406,6 +411,8 @@ def reset_password(conn, token: str, new_password: str) -> int:
     # Opening the emailed link also proves the address, so it counts as verified.
     db.update_user(conn, uid, password_hash=security.hash_password(new_password),
                    session_epoch=user["session_epoch"] + 1, email_verified=1)
+    if not user["email_verified"]:
+        send_welcome(conn, uid)
     return uid
 
 
@@ -452,7 +459,7 @@ def send_password_code(conn, user_id: int) -> str:
         "headline": "Your code to change your password",
         "blocks": [
             {"type": "p", "text": f"Hi {user['name']}, enter this code in ApplyAlter to set a new password:"},
-            {"type": "code", "text": code},
+            {"type": "otp", "text": code},
             {
                 "type": "muted",
                 "text": f"It works once and expires in {PASSWORD_CODE_MINUTES} minutes. Didn't ask for this? "
@@ -483,6 +490,8 @@ def change_password_with_code(conn, user_id: int, code: str, new: str) -> None:
     # the code arrived by email, so the address is proven too
     db.update_user(conn, user_id, password_hash=security.hash_password(new),
                    session_epoch=user["session_epoch"] + 1, email_verified=1)
+    if not user["email_verified"]:
+        send_welcome(conn, user_id)
 
 
 def send_verification(conn, user_id: int) -> None:
@@ -497,8 +506,8 @@ def send_verification(conn, user_id: int) -> None:
             {
                 "type": "p",
                 "text": (
-                    f"Hi {user['name']}, click below to verify your ApplyAlter email address and start "
-                    f"scanning jobs. This link expires in {VERIFY_HOURS} hours."
+                    f"Hi {user['name']}, press the button to confirm this is your email address. We send your "
+                    f"daily job list here. The link works for {VERIFY_HOURS} hours."
                 ),
             },
             {"type": "button", "label": "Confirm my email", "url": link, "fallback": True},
@@ -514,6 +523,50 @@ The link expires in {VERIFY_HOURS} hours.
 """, kind="verify", button=("Confirm my email", link), template=template)
 
 
+def send_welcome(conn, user_id: int) -> None:
+    """The welcome email, once per account: call it only when the address has just been proven (an address never
+    goes back to unconfirmed). Never raises: a mail problem must not break confirming or logging in."""
+    from . import coins  # here, so accounts don't need the coins module to load
+    try:
+        if not mailer.general_configured():
+            return
+        user = db.user_by_id(conn, user_id)
+        cfg = coins.config(conn)
+        app = mailer.app_url()
+        intro = "Your account is ready. Add your resume, tell us the role you want, and we'll look for new jobs every day."
+        cta = ("Add my resume", f"{app}/score")
+        steps = [
+            ("Add your resume", "Upload a PDF or Word file. We read your skills from it.", "", ""),
+            ("Choose the role you want", "Set your job title and cities, so the search fits you.",
+             "Set my role", f"{app}/settings"),
+            ("Get new jobs every day", "We check job boards and company career pages daily, and email you the ones that "
+                                       "match your skills. You decide where to apply.", "", ""),
+        ]
+        sparks = None
+        if cfg["signup_coins"] > 0:
+            locked = gate(conn, user) == "verify_phone"
+            sparks = {"count": cfg["signup_coins"],
+                      "text": ("Verify your mobile number in the app to get them. " if locked else "")
+                              + "Sparks pay for AI work on a job you like:",
+                      "costs": [(label, cfg["rates"][k]) for k, label in (
+                          ("score", "AI match score"), ("cover_letter", "Cover letter"),
+                          ("resume", "Resume tailored to the job"))]}
+        off = f"You can change or turn off the daily search in Settings: {app}/settings"
+        lines = [f"Hi {user['name']}, welcome to ApplyAlter.", "Don't get applied, get shortlisted.", intro,
+                 "\n".join(f"{n}. {title}: {body}" for n, (title, body, _, _) in enumerate(steps, 1))]
+        if sparks:
+            lines.append(f"{sparks['count']} free sparks. {sparks['text']}\n"
+                         + "\n".join(f"- {what}: {n}" for what, n in sparks["costs"]))
+        lines += [f"{cta[0]}: {cta[1]}", off]
+        mailer.send_general_email(
+            user["email"], "Welcome to ApplyAlter: start with your resume", "\n\n".join(lines) + "\n",
+            kind="welcome", button=cta,
+            template={"layout": "welcome", "name": user["name"], "intro": intro, "cta": cta, "steps": steps,
+                      "sparks": sparks, "preview": "Two quick steps, then new matching jobs every day."})
+    except Exception:  # noqa: BLE001
+        log.exception("Welcome email failed for user %s", user_id)
+
+
 def _joined_before_phone_checks(conn, uid: int) -> None:
     """Confirmed the email while SMS codes weren't on yet: counts as joined before phone checks (grace period)."""
     if not phone_mode(conn):
@@ -524,8 +577,11 @@ def verify_email(conn, token: str) -> int:
     uid = db.use_auth_token(conn, security.hash_one_time_token(token), "verify")
     if uid is None:
         raise AccountError("This verification link is invalid or has expired. Send a new one from the app.")
+    before = db.user_by_id(conn, uid)
     db.update_user(conn, uid, email_verified=1)
     _joined_before_phone_checks(conn, uid)
+    if before and not before["email_verified"]:  # a second link opened later sends nothing
+        send_welcome(conn, uid)
     user = db.user_by_id(conn, uid)
     if user and user["role"] != "admin" and user["email"] in admin_emails():
         conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (uid,))  # the owner proved the address

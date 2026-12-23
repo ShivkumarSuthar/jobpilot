@@ -1,104 +1,284 @@
 import {
+  Activity,
   Bot,
-  FileText,
+  Briefcase,
+  Bug,
+  CreditCard,
   Globe,
-  History,
+  Home,
   Inbox,
   IndianRupee,
   Mail,
-  Megaphone,
-  Newspaper,
-  PanelTop,
-  SearchCheck,
-  Tags,
+  Plug,
+  Settings,
+  ShieldCheck,
   Users,
-  Wrench,
   type LucideIcon,
 } from "lucide-react";
+import { withFreshFetch } from "@/lib/api";
 
-/* The Admin page's sections. The sidebar shows them as the admin's navigation (links to /admin/<id>), and the
-   Admin page opens the one in the address. */
+/* V2 Admin architecture (Linear / Stripe style):
+   - Zero double sidebar: /admin/settings replaces the main rail with ← Back to Admin + 7 settings items.
+   - Unified Inbox (/admin/inbox) merges enquiries, job requests, scam reports, and reviews.
+   - All legacy URLs (/admin/money, /admin/plans, /admin/ai, /admin/site, /admin/system, etc.) redirect cleanly. */
 export type AdminTab =
-  | "revenue"
+  | "overview"
+  | "inbox"
   | "users"
-  | "plans"
-  | "ai"
-  | "site"
-  | "contact"
-  | "header"
-  | "pages"
-  | "blog"
-  | "seo"
-  | "announce"
-  | "requests"
+  | "comms"
+  | "revenue"
+  | "jobs"
+  | "cms"
   | "ops"
-  | "audit";
+  | "settings";
 
-export const ADMIN_TABS: { id: AdminTab; label: string; icon: LucideIcon; sub?: string }[] = [
-  { id: "revenue", label: "Revenue", icon: IndianRupee },
-  { id: "users", label: "Users", icon: Users },
-  { id: "plans", label: "Sparks & Payments", icon: Tags, sub: "Prices and spark rules. Changes apply to new purchases and actions only." },
-  { id: "ai", label: "AI & Job sources", icon: Bot, sub: "Job sources and AI scoring settings" },
-  { id: "site", label: "Email & site", icon: Globe, sub: "Email settings and site configuration" },
-  { id: "contact", label: "Contact & team", icon: Mail, sub: "Contact details, form topics, team/founders, and enquiries inbox" },
-  { id: "header", label: "Header", icon: PanelTop, sub: "Navigation header and branding" },
-  { id: "pages", label: "Pages", icon: FileText, sub: "Manage static pages" },
-  { id: "blog", label: "Blog & News", icon: Newspaper, sub: "Publish job search guides and tips" },
-  { id: "seo", label: "SEO", icon: SearchCheck, sub: "Search engine optimization settings" },
-  { id: "announce", label: "Announce", icon: Megaphone, sub: "Send announcements to users" },
-  { id: "requests", label: "Job requests", icon: Inbox, sub: "Jobs users added, waiting for your check" },
-  { id: "ops", label: "Ops & Health", icon: Wrench, sub: "Everything that runs in the background" },
-  { id: "audit", label: "Audit log", icon: History, sub: "Every admin change, newest first" },
+export type SettingsSectionId =
+  | "general"
+  | "email"
+  | "auth"
+  | "payments"
+  | "ai"
+  | "sources"
+  | "autofix";
+
+export const ADMIN_TABS: { id: AdminTab; label: string; shortLabel: string; icon: LucideIcon; sub?: string }[] = [
+  { id: "overview", label: "Overview", shortLabel: "Overview", icon: Home },
+  {
+    id: "inbox",
+    label: "Inbox",
+    shortLabel: "Inbox",
+    icon: Inbox,
+    sub: "Enquiries, job requests, scam reports & reviews in one place",
+  },
+  {
+    id: "users",
+    label: "Users",
+    shortLabel: "Users",
+    icon: Users,
+    sub: "Accounts, sparks, signup insights & phone verification",
+  },
+  {
+    id: "comms",
+    label: "Comms",
+    shortLabel: "Comms",
+    icon: Mail,
+    sub: "Automated reminders & broadcast announcements",
+  },
+  {
+    id: "revenue",
+    label: "Revenue",
+    shortLabel: "Revenue",
+    icon: IndianRupee,
+    sub: "Profit, payments, expenses & spark pricing",
+  },
+  {
+    id: "jobs",
+    label: "Jobs",
+    shortLabel: "Jobs",
+    icon: Briefcase,
+    sub: "Curated jobs, career boards & source health",
+  },
+  {
+    id: "cms",
+    label: "Website",
+    shortLabel: "Website",
+    icon: Globe,
+    sub: "Pages, blog, branding, contact info & SEO",
+  },
+  {
+    id: "ops",
+    label: "Ops & Logs",
+    shortLabel: "Ops & Logs",
+    icon: Activity,
+    sub: "Daily search run, errors, automation & audit log",
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    shortLabel: "Settings",
+    icon: Settings,
+    sub: "Platform configuration & encrypted API keys",
+  },
 ];
 
-/** The address of an Admin section: every section has its own URL (/admin/users), and an open panel inside it
-    too (/admin/ops/errors). */
-export function adminHref(id: AdminTab, item?: string | null): string {
-  return item ? `/admin/${id}/${item}` : `/admin/${id}`;
+export const ADMIN_GROUPS: { group: string; ids: AdminTab[] }[] = [
+  { group: "Home", ids: ["overview"] },
+  { group: "Daily Work", ids: ["inbox", "users", "comms"] },
+  { group: "Product", ids: ["revenue", "jobs", "cms"] },
+  { group: "System", ids: ["ops"] },
+];
+
+export const SETTINGS_NAV_ITEMS: { id: SettingsSectionId; label: string; sub: string; icon: LucideIcon }[] = [
+  { id: "general", label: "General", sub: "Site access, admin 2FA & legal details", icon: Globe },
+  { id: "email", label: "Email", sub: "Resend, Brevo, SMTP senders & keys", icon: Mail },
+  { id: "auth", label: "Auth & SMS", sub: "Social login OAuth, MSG91 & SMS testing", icon: ShieldCheck },
+  { id: "payments", label: "Payments", sub: "Razorpay checkout toggle, keys & webhook", icon: CreditCard },
+  { id: "ai", label: "AI", sub: "AI provider, models, budget & API keys", icon: Bot },
+  { id: "sources", label: "Job APIs", sub: "Job source limits & aggregator keys", icon: Plug },
+  { id: "autofix", label: "Auto-fix", sub: "GitHub issue workflow & access token", icon: Bug },
+];
+
+export const ADMIN_SUB_TABS: Record<AdminTab, readonly string[]> = {
+  overview: [],
+  inbox: ["all", "enquiries", "jobs", "scam", "reviews"],
+  users: [],
+  comms: ["emails", "announce"],
+  revenue: ["pnl", "payments", "expenses", "plans"],
+  jobs: ["posted", "catalog", "sources"],
+  cms: ["hub", "pages", "blog", "brand", "contact", "seo"],
+  ops: ["run", "errors", "automation", "audit"],
+  settings: ["general", "email", "auth", "payments", "ai", "sources", "autofix"],
+};
+
+export interface AdminLocation {
+  tab: AdminTab;
+  sub: string | null;
+  item: string | null;
+  isLegacy: boolean;
 }
 
-/** The panel named in the address (/admin/ops/errors → "errors"), or null. The old /admin/errors opens Ops → Errors. */
+const VALID_ITEM = /^[a-z0-9-]{1,40}$/;
+
+function cleanSeg(value: string | undefined): string | null {
+  return value && VALID_ITEM.test(value) ? value : null;
+}
+
+function resolveLegacy(seg: string, rest: string[]): AdminLocation | null {
+  const next = cleanSeg(rest[0]);
+  const third = cleanSeg(rest[1]);
+  switch (seg) {
+    case "money":
+      return { tab: "revenue", sub: next && ADMIN_SUB_TABS.revenue.includes(next) ? next : "pnl", item: third, isLegacy: true };
+    case "plans":
+      return { tab: "revenue", sub: "plans", item: null, isLegacy: true };
+    case "emails":
+      return { tab: "comms", sub: "emails", item: null, isLegacy: true };
+    case "announce":
+      return { tab: "comms", sub: "announce", item: null, isLegacy: true };
+    case "requests":
+      return { tab: "inbox", sub: "jobs", item: null, isLegacy: true };
+    case "reports":
+      return { tab: "inbox", sub: next === "reviews" ? "reviews" : "scam", item: null, isLegacy: true };
+    case "pages":
+      return { tab: "cms", sub: "pages", item: next, isLegacy: true };
+    case "blog":
+      return { tab: "cms", sub: "blog", item: next, isLegacy: true };
+    case "header":
+    case "brand":
+      return { tab: "cms", sub: "brand", item: next, isLegacy: true };
+    case "contact":
+      return { tab: "cms", sub: "contact", item: next, isLegacy: true };
+    case "seo":
+      return { tab: "cms", sub: "seo", item: next, isLegacy: true };
+    case "errors":
+      return { tab: "ops", sub: "errors", item: null, isLegacy: true };
+    case "audit":
+      return { tab: "ops", sub: "audit", item: null, isLegacy: true };
+    case "ai":
+      return { tab: "settings", sub: "ai", item: null, isLegacy: true };
+    case "site":
+      return { tab: "settings", sub: "email", item: null, isLegacy: true };
+    case "system": {
+      if (next === "settings") {
+        const s = third && ADMIN_SUB_TABS.settings.includes(third) ? third : "general";
+        return { tab: "settings", sub: s, item: null, isLegacy: true };
+      }
+      if (next === "audit") return { tab: "ops", sub: "audit", item: null, isLegacy: true };
+      if (third === "errors") return { tab: "ops", sub: "errors", item: null, isLegacy: true };
+      if (third === "automation") return { tab: "ops", sub: "automation", item: null, isLegacy: true };
+      return { tab: "ops", sub: "run", item: null, isLegacy: true };
+    }
+    default:
+      return null;
+  }
+}
+
+export function resolveAdminLocation(pathname: string, hash = ""): AdminLocation {
+  const parts = pathname.replace(/^\/admin\/?/, "").split("/").filter(Boolean);
+  const [seg, seg2, seg3] = parts;
+
+  if (!seg) {
+    const h = hash.replace(/^#/, "");
+    if (h) {
+      const legacyHash = resolveLegacy(h, []);
+      if (legacyHash) return legacyHash;
+      if (ADMIN_TABS.some((t) => t.id === h)) {
+        const tab = h as AdminTab;
+        return { tab, sub: ADMIN_SUB_TABS[tab][0] ?? null, item: null, isLegacy: true };
+      }
+    }
+    return { tab: "overview", sub: null, item: null, isLegacy: false };
+  }
+
+  // Handle legacy /admin/users/inbox, /admin/users/emails, /admin/users/announce
+  if (seg === "users" && seg2 === "inbox") return { tab: "inbox", sub: "enquiries", item: null, isLegacy: true };
+  if (seg === "users" && seg2 === "emails") return { tab: "comms", sub: "emails", item: null, isLegacy: true };
+  if (seg === "users" && seg2 === "announce") return { tab: "comms", sub: "announce", item: null, isLegacy: true };
+
+  // Handle legacy /admin/jobs/requests, /admin/jobs/reports
+  if (seg === "jobs" && seg2 === "requests") return { tab: "inbox", sub: "jobs", item: null, isLegacy: true };
+  if (seg === "jobs" && seg2 === "reports") {
+    return { tab: "inbox", sub: seg3 === "reviews" ? "reviews" : "scam", item: null, isLegacy: true };
+  }
+
+  if (ADMIN_TABS.some((t) => t.id === seg)) {
+    const tab = seg as AdminTab;
+    const allowedSubs = ADMIN_SUB_TABS[tab];
+    if (tab === "overview" || tab === "users") {
+      return { tab, sub: null, item: cleanSeg(seg2), isLegacy: false };
+    }
+    if (!seg2) {
+      return { tab, sub: allowedSubs[0] ?? null, item: null, isLegacy: false };
+    }
+    if (allowedSubs.includes(seg2)) {
+      return { tab, sub: seg2, item: cleanSeg(seg3), isLegacy: false };
+    }
+    return { tab, sub: allowedSubs[0] ?? null, item: cleanSeg(seg2), isLegacy: false };
+  }
+
+  const legacy = resolveLegacy(seg, parts.slice(1));
+  if (legacy) return legacy;
+
+  return { tab: "overview", sub: null, item: null, isLegacy: true };
+}
+
+export function adminHref(id: AdminTab, sub?: string | null, item?: string | null): string {
+  if (id === "overview") return "/admin";
+  const defaultSub = ADMIN_SUB_TABS[id][0] ?? null;
+  const effectiveSub = sub && sub !== defaultSub ? sub : null;
+  if (item) {
+    return `/admin/${id}/${sub ?? defaultSub ?? ""}/${item}`.replace(/\/+/g, "/");
+  }
+  return effectiveSub ? `/admin/${id}/${effectiveSub}` : `/admin/${id}`;
+}
+
+export function subFromLocation(pathname: string, hash = ""): string | null {
+  return resolveAdminLocation(pathname, hash).sub;
+}
+
 export function itemFromLocation(pathname: string): string | null {
-  const [seg, item] = pathname.replace(/^\/admin\/?/, "").split("/");
-  if (seg === "errors") return "errors";
-  return item && /^[a-z0-9-]{1,40}$/.test(item) ? item : null;
+  return resolveAdminLocation(pathname).item;
 }
 
-/** Fired when the open panel inside an Admin section changes. */
 export const ADMIN_ITEM_EVENT = "applyalter:admin-item";
 
-/** Open (or with null, close) a panel in the current Admin section and put it in the address. */
 export function showAdminItem(item: string | null) {
-  const tab = tabFromLocation(window.location.pathname, window.location.hash);
-  const href = adminHref(tab, item);
-  // null, not window.history.state: given Next.js's own state, Next ignores the change and usePathname() (the
-  // sidebar's active link) keeps the old address. Given anything else, it copies its state in and follows.
+  const loc = resolveAdminLocation(window.location.pathname, window.location.hash);
+  const href = adminHref(loc.tab, loc.sub, item);
   if (window.location.pathname !== href) window.history.replaceState(null, "", href);
   window.dispatchEvent(new Event(ADMIN_ITEM_EVENT));
 }
 
-function toTab(name: string): AdminTab | null {
-  if (name === "errors") return "ops"; // old link to Ops
-  if (name === "settings") return "ai"; // old top-nav link
-  return ADMIN_TABS.some((t) => t.id === name) ? (name as AdminTab) : null;
-}
-
-/** The section named in the address: /admin/users, or the old /admin#users form. Defaults to the first one. */
 export function tabFromLocation(pathname: string, hash = ""): AdminTab {
-  const seg = pathname.replace(/^\/admin\/?/, "").split("/")[0];
-  return toTab(seg) ?? toTab(hash.replace(/^#/, "")) ?? "revenue";
+  return resolveAdminLocation(pathname, hash).tab;
 }
 
-import { withFreshFetch } from "@/lib/api";
-
-/** The Admin header's "Refresh": cards that load their own data (Revenue, Payments...) reload on it. */
 export const ADMIN_REFRESH_EVENT = "applyalter:admin-refresh";
 
 export interface AdminRefreshDetail {
   promises: Promise<unknown>[];
 }
 
-/** Dispatch a cache-bypassing refresh across every mounted Admin card and await all card reloads. */
 export async function dispatchAdminRefresh(): Promise<void> {
   const detail: AdminRefreshDetail = { promises: [] };
   withFreshFetch(() => {
@@ -109,24 +289,21 @@ export async function dispatchAdminRefresh(): Promise<void> {
   }
 }
 
-/** Fired when the admin section changes without a page load (tab click, sidebar link on /admin). */
 export const ADMIN_TAB_EVENT = "applyalter:admin-tab";
 
-/** Open an Admin section while already on the Admin page: puts /admin/<id> in the address (so back/forward,
-    refresh and sharing work) without reloading the page, and tells the page and the sidebar. */
-export function showAdminTab(id: AdminTab) {
-  if (window.location.pathname !== adminHref(id)) {
-    window.history.pushState(null, "", adminHref(id)); // null: see showAdminItem (keeps the active link right)
+export function showAdminTab(id: AdminTab, sub?: string | null, item?: string | null) {
+  const href = adminHref(id, sub, item);
+  if (window.location.pathname !== href) {
+    window.history.pushState(null, "", href);
   }
   window.dispatchEvent(new Event(ADMIN_TAB_EVENT));
+  if (item) window.dispatchEvent(new Event(ADMIN_ITEM_EVENT));
 }
 
-/** True when the browser is on the Admin page (any section). */
 export function onAdminPage(): boolean {
   return window.location.pathname === "/admin" || window.location.pathname.startsWith("/admin/");
 }
 
-/** Call `fn` whenever the Admin section in the address may have changed. Returns the cleanup. */
 export function onAdminTabChange(fn: () => void): () => void {
   const events = ["hashchange", "popstate", ADMIN_TAB_EVENT];
   for (const e of events) window.addEventListener(e, fn);
@@ -136,10 +313,9 @@ export function onAdminTabChange(fn: () => void): () => void {
 export const CMS_EDIT_PAGE_EVENT = "applyalter:cms-edit-page";
 let pendingEditPageId: number | null = null;
 
-/** Jump straight to Pages Management and open the requested page editor. */
 export function openCmsPageEditor(pageId: number, initialTab: "content" | "seo" | "audit" = "seo") {
   pendingEditPageId = pageId;
-  showAdminTab("pages");
+  showAdminTab("cms", "pages");
   window.dispatchEvent(new CustomEvent(CMS_EDIT_PAGE_EVENT, { detail: { pageId, initialTab } }));
 }
 

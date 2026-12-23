@@ -151,6 +151,17 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `phone_prompt`.
 - Email is no longer the gate in phone mode: it's required for the daily search (`daily_needs_email`) and 100%
   profile (`account.completion`). Platform AI is withheld when `providers.needs_verification(ctx)`.
+- Welcome email (`account.send_welcome`, general channel/Brevo): sent once, when the address is first proven
+  (confirm link, reset link, password code, Google/GitHub/LinkedIn). Not when an admin marks it verified.
+- Auto emails (user, 2026-12-23, `agent/auto_emails.py`, Admin -> Auto emails): the admin makes the emails (who =
+  `CONDITIONS`, days after sign-up, text, button, answers to click), no code change per email. A new kind of
+  condition = one line in `CONDITIONS` + its fact in `facts()`. Fixed in code: only people who said yes
+  (`email_consents`, newest row counts; asked by the sign-up checkbox, never pre-ticked, and `TipsPrompt` on the
+  dashboard), one per rule per person, 2 a week, 9-20 h, unsubscribe `k=tips`. Starters are seeded switched off.
+  Same page: "Where people stop" (`STAGES`). Answers land on `/email-reply` (saved only on Send).
+- Email look (user, 2026-12-23): every email uses the one shell in `email_templates._shell` (real logo, dark hero with
+  the headline, `brand_palette` colours copied in `COLORS`: keep in step with palettes.css). New email = a `template`
+  of blocks; welcome has its own hero (`_welcome`). Block `otp` = one-time code, `code` = log/traceback.
 - Frontend: `components/AccessGate.tsx` (PhoneStep/VerifyStep), `components/PhoneVerify.tsx`
   (form, Account card, ProfileCompletion). Extension: `renderVerifyPhone` (OTP typed in the panel) / `GATE_STEPS`.
 

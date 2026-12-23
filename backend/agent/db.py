@@ -346,6 +346,49 @@ CREATE TABLE IF NOT EXISTS email_queue (
 CREATE INDEX IF NOT EXISTS email_queue_due ON email_queue (status, priority, id);
 CREATE INDEX IF NOT EXISTS email_queue_created ON email_queue (created_at);
 
+-- Every answer to "may we email you reminders and tips?" (agent/auto_emails.py). The newest row counts; the older
+-- ones stay as the record of what was agreed to, where, and in which words. No row = never asked.
+CREATE TABLE IF NOT EXISTS email_consents (
+    id         SERIAL PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    yes        INTEGER NOT NULL,
+    source     TEXT NOT NULL,                   -- signup / prompt / settings / unsubscribe
+    wording    TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS email_consents_user ON email_consents (user_id, id);
+
+-- Emails the admin sets up (Admin -> Auto emails): who, when, and the text.
+CREATE TABLE IF NOT EXISTS auto_email_rules (
+    id           SERIAL PRIMARY KEY,
+    name         TEXT NOT NULL,
+    enabled      INTEGER NOT NULL DEFAULT 0,
+    enabled_at   TEXT,
+    conditions   TEXT NOT NULL,                 -- JSON [{key, value?}], all must be true (auto_emails.CONDITIONS)
+    after_days   INTEGER NOT NULL DEFAULT 1,    -- days after sign-up
+    new_only     INTEGER NOT NULL DEFAULT 1,    -- only people who signed up after it was switched on
+    subject      TEXT NOT NULL,
+    body         TEXT NOT NULL,
+    button_label TEXT NOT NULL DEFAULT '',
+    button_path  TEXT NOT NULL DEFAULT '',
+    reasons      TEXT NOT NULL DEFAULT '[]',    -- JSON list of answers to click
+    created_at   TEXT NOT NULL
+);
+
+-- One row per person per rule (so nobody gets the same one twice), with their answer if they gave one.
+CREATE TABLE IF NOT EXISTS auto_email_sends (
+    id         SERIAL PRIMARY KEY,
+    rule_id    INTEGER NOT NULL REFERENCES auto_email_rules(id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    sent_at    TEXT NOT NULL,
+    reasons    TEXT NOT NULL DEFAULT '[]',      -- the answers offered in that email
+    reason     TEXT,
+    note       TEXT,
+    replied_at TEXT,
+    UNIQUE (rule_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS auto_email_sends_user ON auto_email_sends (user_id, sent_at);
+
 -- Jobs the admin posts for users (found on LinkedIn, Naukri, groups... anywhere ApplyAlter doesn't fetch).
 CREATE TABLE IF NOT EXISTS curated_jobs (
     id          SERIAL PRIMARY KEY,

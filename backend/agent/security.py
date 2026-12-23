@@ -49,6 +49,11 @@ def keyed_hash(purpose: str, text: str) -> str:
     return hmac.new(_derive(purpose), text.encode(), hashlib.sha256).hexdigest()
 
 
+def same(a: str, b: str) -> bool:
+    """Compare a signed token without leaking how much of it was right."""
+    return hmac.compare_digest(a.encode(), (b or "")[:200].encode())
+
+
 def unsubscribe_token(user_id: int) -> str:
     """Signs one-click unsubscribe links (agent/mailer.py): only the server can make one for a user."""
     return hmac.new(_derive("unsubscribe"), str(int(user_id)).encode(), hashlib.sha256).hexdigest()[:32]

@@ -22,6 +22,7 @@ const OPEN_PAGES = [
   "/reset-password",
   "/verify-email",
   "/unsubscribe",
+  "/email-reply",
   "/privacy",
   "/terms",
   "/security",

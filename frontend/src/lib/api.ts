@@ -1,6 +1,9 @@
 import { trackStep, tracked } from "./analytics";
 import { HOME_AFTER_LOGIN } from "./siteMode";
 import type {
+  AutoEmailDraft,
+  AutoEmailList,
+  StuckUsers,
   NotificationList,
   Referral,
   DailyJob,
@@ -433,8 +436,22 @@ const feedbackCheck = () => {
 
 export const api = {
   // auth
-  signup: (name: string, email: string, password: string) =>
-    request<User>("/auth/signup", json("POST", { name, email, password }), { redirectOn401: false }),
+  /** tips = the "email me reminders" checkbox; null when it wasn't shown. */
+  signup: (name: string, email: string, password: string, tips: boolean | null = null) =>
+    request<User>("/auth/signup", json("POST", { name, email, password, tips }), { redirectOn401: false }),
+  emailConsentText: () => request<{ text: string }>("/public/email-consent", undefined, { redirectOn401: false }),
+  emailConsent: (yes: boolean, source: "prompt" | "settings") =>
+    request<{ yes: boolean }>("/auth/email-consent", json("POST", { yes, source })),
+  emailReplyOptions: (u: string, r: string, t: string) =>
+    request<{ reasons: string[]; answered: string | null }>(
+      `/email/reply?${new URLSearchParams({ u, r, t })}`,
+      undefined,
+      { redirectOn401: false },
+    ),
+  emailReply: (u: string, r: string, t: string, choice: number, note: string) =>
+    request<{ ok: boolean }>(`/email/reply?${new URLSearchParams({ u, r, t })}`, json("POST", { choice, note }), {
+      redirectOn401: false,
+    }),
   login: (email: string, password: string) =>
     request<LoginResponse>("/auth/login", json("POST", { email, password }), { redirectOn401: false }),
   /** mfa_token is empty after Google/GitHub sign-in: the server reads it from its own httpOnly cookie. */
@@ -472,15 +489,15 @@ export const api = {
     request<User>("/auth/reset", json("POST", { token, password }), { redirectOn401: false }),
   contact: (body: { name: string; email: string; topic: string; message: string; website: string }) =>
     request<{ ok: boolean }>("/contact", json("POST", body), { redirectOn401: false }),
-  unsubscribeCheck: (u: string, t: string) =>
+  unsubscribeCheck: (u: string, t: string, k = "") =>
     request<{ ok: boolean; email: string; subscribed: boolean }>(
-      `/email/unsubscribe?u=${encodeURIComponent(u)}&t=${encodeURIComponent(t)}`,
+      `/email/unsubscribe?${new URLSearchParams({ u, t, k })}`,
       undefined,
       { redirectOn401: false },
     ),
-  unsubscribe: (u: string, t: string) =>
+  unsubscribe: (u: string, t: string, k = "") =>
     request<{ ok: boolean; email: string; subscribed: boolean }>(
-      `/email/unsubscribe?u=${encodeURIComponent(u)}&t=${encodeURIComponent(t)}`,
+      `/email/unsubscribe?${new URLSearchParams({ u, t, k })}`,
       { method: "POST" },
       { redirectOn401: false },
     ),
@@ -945,6 +962,15 @@ export const api = {
       subject: string;
       audience: "all" | "free" | "paid";
     }) => request<{ ok: boolean; banner: boolean; emails: number; email_configured: boolean }>("/admin/announce", json("POST", body)),
+    autoEmails: () => request<AutoEmailList>("/admin/auto-emails"),
+    saveAutoEmail: (id: number | null, d: AutoEmailDraft) =>
+      request<{ id: number }>(id ? `/admin/auto-emails/${id}` : "/admin/auto-emails", json(id ? "PUT" : "POST", d)),
+    switchAutoEmail: (id: number, on: boolean) => request<{ id: number }>(`/admin/auto-emails/${id}/switch`, json("POST", { on })),
+    deleteAutoEmail: (id: number) => request<{ ok: boolean }>(`/admin/auto-emails/${id}`, { method: "DELETE" }),
+    previewAutoEmail: (d: AutoEmailDraft) =>
+      request<{ subject: string; html: string; fits: number; can_email: number }>("/admin/auto-emails/preview", json("POST", d)),
+    testAutoEmail: (d: AutoEmailDraft) => request<{ ok: boolean; to: string }>("/admin/auto-emails/test", json("POST", d)),
+    stuckUsers: (stage: string) => request<StuckUsers>(`/admin/stuck-users?stage=${encodeURIComponent(stage)}`),
     clearAnnouncement: () => request<{ ok: boolean }>("/admin/announce", { method: "DELETE" }),
     emailStatus: () => request<EmailStatus>("/admin/email/status"),
     testEmail: (channel: EmailChannel) =>

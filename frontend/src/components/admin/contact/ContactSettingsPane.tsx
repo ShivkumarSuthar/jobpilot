@@ -431,10 +431,10 @@ export function ContactSettingsPane({
               </div>
             </div>
             <a
-              href={adminHref("site")}
+              href={adminHref("settings", "email")}
               className="focus-ring inline-flex shrink-0 items-center gap-1 rounded-[8px] border border-border bg-surface px-2.5 py-1.5 text-[11.5px] font-semibold text-foreground hover:bg-surface-2"
             >
-              Email &amp; site <ExternalLink className="h-3 w-3" />
+              Email settings <ExternalLink className="h-3 w-3" />
             </a>
           </div>
 

@@ -4,20 +4,23 @@ import { MailWarning } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { Stats } from "@/lib/types";
+import { useAdminMode } from "./Nav";
 import { useToast } from "./Toast";
 import { Button } from "./ui";
 
 /** Shown until the user confirms their email, when it matters: the daily search (and its emails) waits for it. */
 export function VerifyBanner() {
+  const adminMode = useAdminMode();
   const [stats, setStats] = useState<Stats | null>(null);
   const [sending, setSending] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
+    if (adminMode) return;
     api.stats().then(setStats).catch(() => {});
-  }, []);
+  }, [adminMode]);
 
-  if (!stats || stats.email_verified || !(stats.verification_required || stats.daily_search?.needs_email)) return null;
+  if (adminMode || !stats || stats.email_verified || !(stats.verification_required || stats.daily_search?.needs_email)) return null;
 
   async function resend() {
     setSending(true);

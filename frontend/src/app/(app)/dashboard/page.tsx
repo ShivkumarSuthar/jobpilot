@@ -9,6 +9,7 @@ import { JobDrawer } from "@/components/JobDrawer";
 import { DashboardBentoBody } from "@/components/PageSkeletons";
 import { QuickSetup } from "@/components/QuickSetup";
 import { DailySearchCard } from "@/components/DailySearchCard";
+import { TipsPrompt } from "@/components/TipsEmails";
 import { DailyPrompt } from "@/components/DailyPrompt";
 import { ProfileCompletion } from "@/components/PhoneVerify";
 import { useUser } from "@/components/Nav";
@@ -329,6 +330,7 @@ export default function DashboardPage() {
           <DashboardBentoBody />
         ) : (
           <>
+            <SafeSection name="Email question"><TipsPrompt /></SafeSection>
             {!needsOnboarding && (
               <div className="mt-5">
                 <ProfileCompletion user={me} />

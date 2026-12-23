@@ -122,8 +122,9 @@ export function CommandPalette() {
       return;
     }
     const path = href.split(/[?#]/)[0];
-    if (path.startsWith("/admin/") && onAdminPage()) {
-      showAdminTab(path.slice(7) as AdminTab);
+    if ((path === "/admin" || path.startsWith("/admin/")) && onAdminPage()) {
+      const seg = path === "/admin" ? "overview" : (path.slice(7).split("/")[0] as AdminTab);
+      showAdminTab(seg);
       return;
     }
     if (isAppRoute(path)) startNavTransition(path);

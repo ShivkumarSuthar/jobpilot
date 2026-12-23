@@ -350,7 +350,7 @@ export function AdminHeaderManager() {
         <SectionTitle
           icon={<PanelTop className="h-4 w-4" />}
           aside={
-            <Button variant="ghost" size="sm" onClick={() => showAdminTab("pages")}>
+            <Button variant="ghost" size="sm" onClick={() => showAdminTab("cms", "pages")}>
               Manage Pages →
             </Button>
           }

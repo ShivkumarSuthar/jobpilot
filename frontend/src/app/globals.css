@@ -1297,6 +1297,10 @@ html {
 
 .aa-inner:has(> .aa-anav) {
   grid-template-columns: 232px minmax(0, 1fr);
+  transition: grid-template-columns 0.16s ease;
+}
+.aa-inner:has(> .aa-anav.collapsed) {
+  grid-template-columns: 68px minmax(0, 1fr);
 }
 .aa-inner:has(> .aa-rail) {
   grid-template-columns: 72px minmax(0, 1fr);
@@ -1309,6 +1313,45 @@ html {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.aa-anav.collapsed {
+  padding: 16px 10px;
+  align-items: center;
+  gap: 4px;
+}
+
+.aa-anav.collapsed > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+}
+
+.aa-anav.collapsed .aa-anav-group {
+  display: none;
+}
+
+.aa-anav.collapsed > div + div {
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+.aa-anav.collapsed .aa-ai {
+  position: relative;
+  justify-content: center;
+  width: 44px;
+  height: 42px;
+  padding: 0;
+  gap: 0;
+}
+
+.aa-anav-toggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
 }
 
 .aa-anav-group {
@@ -1527,6 +1570,9 @@ html {
 @media (max-width: 1279.98px) {
   .aa-inner:has(> .aa-anav) {
     grid-template-columns: 208px minmax(0, 1fr);
+  }
+  .aa-inner:has(> .aa-anav.collapsed) {
+    grid-template-columns: 68px minmax(0, 1fr);
   }
 
   .aa-anav {

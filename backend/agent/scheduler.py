@@ -181,7 +181,7 @@ def _digest(conn, ctx, since: str) -> None:
                 "meta": f"{r['company']} · {r['location'] or 'Location flexible'}",
                 "pill": f"{len(skills)} skill match{'es' if len(skills) != 1 else ''}",
                 "summary": f"Matches your skills: {skill_text}" if skill_text else "",
-                "link_label": "View & tailor resume →",
+                "link_label": "View job",
                 "link_url": f"{app_base}/jobs/{r['id']}",
             })
         parts.append("Today's search found these jobs that fit your skills:\n\n" + "\n".join(lines)
@@ -196,14 +196,13 @@ def _digest(conn, ctx, since: str) -> None:
             blocks.append({
                 "type": "job_card",
                 "title": r["title"],
-                "meta": f"{r['company']} · Applied {str(r['applied_at'])[:10]}",
-                "pill": "Follow up",
-                "link_label": "Open follow-up drafts →",
+                "meta": f"{r['company']} · Applied {datetime.fromisoformat(r['applied_at']):%d %b}",
+                "link_label": "Open follow-up message",
                 "link_url": f"{app_base}/tracker",
             })
     if rows:
         subject = f"{len(rows)} new job match{'es' if len(rows) > 1 else ''} for you today"
-        headline = f"{len(rows)} strong match{'es' if len(rows) > 1 else ''} found today"
+        headline = f"{len(rows)} new job{'s' if len(rows) > 1 else ''} for you today"
         if nudges:
             subject += f" + {len(nudges)} follow-up{'s' if len(nudges) > 1 else ''}"
     else:
@@ -211,11 +210,11 @@ def _digest(conn, ctx, since: str) -> None:
         headline = subject
     cta_url = f"{app_base}/jobs" if rows else f"{app_base}/tracker"
     cta_label = "See my matches" if rows else "Open tracker"
-    blocks.append({"type": "button", "label": f"{cta_label} →", "url": cta_url, "fallback": False})
-    blocks.append({"type": "muted", "text": "You can turn off these emails or adjust your daily search in Settings."})
+    blocks.append({"type": "button", "label": cta_label, "url": cta_url, "fallback": False})
     template = {
         "headline": headline,
-        "subtitle": f"Hi {user['name']} — ranked against your saved resume & skills",
+        "subtitle": (f"Hi {user['name']}, these match the most skills on your list." if rows
+                     else f"Hi {user['name']}, a short follow-up often gets a reply."),
         "blocks": blocks,
     }
     body = "\n\n".join(parts)
@@ -544,12 +543,13 @@ def send_pause_notices(now: datetime | None = None) -> int:
                     f"daily job search. Nothing is lost: open ApplyAlter once and it starts again the next morning.\n\n"
                     f"{url}\n")
             template = {
+                "eyebrow": "",  # the headline already says it
                 "headline": "Your daily job search is paused",
                 "subtitle": f"Hi {r['name']}, we stopped it while you were away.",
                 "blocks": [
                     {"type": "highlight", "title": "One visit restarts it",
                      "text": "Open ApplyAlter and your daily list comes back the next morning, at the time you chose."},
-                    {"type": "button", "label": "Restart my daily search →", "url": url, "fallback": False},
+                    {"type": "button", "label": "Restart my daily search", "url": url, "fallback": False},
                 ],
             }
             try:
@@ -586,7 +586,7 @@ def send_coin_reminders(now: datetime | None = None) -> int:
             account_url = f"{mailer.app_url()}/account"
             amount, expire = coins.unit(n), ("expires" if n == 1 else "expire")
             text = (f"Hi {user['name']},\n\n{amount} in your ApplyAlter account {expire} on {day}. Use them for match "
-                    f"scores, tailored resumes, cover letters or interview prep before then:\n\n"
+                    f"scores, tailored resumes and cover letters before then:\n\n"
                     f"{jobs_url}\n\nYour balance and history: {account_url}\n")
             template = {
                 "headline": f"{amount} {expire} on {day}",
@@ -594,10 +594,10 @@ def send_coin_reminders(now: datetime | None = None) -> int:
                 "blocks": [
                     {
                         "type": "highlight",
-                        "title": f"Expiring balance: {amount}",
-                        "text": f"Use them before {day} on the AI-powered resume score, tailored resumes, cover letters, or interview prep.",
+                        "title": "What you can use them for",
+                        "text": "AI match scores, tailored resumes and cover letters.",
                     },
-                    {"type": "button", "label": "Use my sparks →", "url": jobs_url, "fallback": False},
+                    {"type": "button", "label": "Use my sparks", "url": jobs_url, "fallback": False},
                     {"type": "secondary_link", "label": "View balance & history", "url": account_url},
                 ],
             }
@@ -630,6 +630,12 @@ def _loop() -> None:
         except Exception as e:  # noqa: BLE001 - keep the scheduler alive
             log.exception("Coin reminders failed")
             errors.record("scheduler", "coin reminders", e)
+        try:
+            from . import auto_emails  # here: it needs admin_api, which needs this module
+            auto_emails.run_due()
+        except Exception as e:  # noqa: BLE001 - keep the scheduler alive
+            log.exception("Auto emails failed")
+            errors.record("scheduler", "auto emails", e)
         if time.time() - _last_indexnow[0] >= INDEXNOW_EVERY_SECONDS:
             _last_indexnow[0] = time.time()
             try:

@@ -735,3 +735,79 @@ def test_password_code_is_per_user_and_guesses_are_limited(env, smtp):
         a.post("/api/account/password", json={"code": "999999" if code_a != "999999" else "888888", "new_password": "brand-new-pass"})
     # locked after 5 wrong codes, even the right one waits
     assert a.post("/api/account/password", json={"code": code_a, "new_password": "brand-new-pass"}).status_code == 429
+
+
+# ------------------------------------------------------------------ welcome email
+def _welcomes(to):
+    return [m for m in mailer.OUTBOX if m.kind == "welcome" and m["To"] == to]
+
+
+def test_welcome_email_once_after_confirming(env, smtp):
+    signup("new@x.com", name="Asha")
+    token = link_token("verify-email")
+    assert _welcomes("new@x.com") == []  # not before the address is proven
+    c = TestClient(api.app)
+    assert c.post("/api/auth/verify", json={"token": token}).status_code == 200
+    [msg] = _welcomes("new@x.com")
+    assert msg.channel == mailer.GENERAL
+    assert "Hi Asha" in msg.get_content() and "/score" in msg.get_content()
+    assert "Welcome, Asha" in msg.html and "/icon-192.png" in msg.html and "100 free sparks" in msg.html
+    c.post("/api/auth/verify", json={"token": token})  # the used link again
+    c.post("/api/auth/forgot", json={"email": "new@x.com"})  # a reset later proves nothing new
+    c.post("/api/auth/reset", json={"token": link_token("reset-password"), "password": "password456"})
+    assert len(_welcomes("new@x.com")) == 1
+
+
+def test_welcome_email_for_provider_signup_only_the_first_time(env, smtp):
+    conn = db.connect()
+    try:
+        assert account.oauth_login(conn, "g@x.com", "Gia")[1] is True
+        assert account.oauth_login(conn, "g@x.com", "Gia")[1] is False
+    finally:
+        conn.close()
+    assert len(_welcomes("g@x.com")) == 1
+
+
+def test_welcome_email_escapes_the_name(env, smtp):
+    conn = db.connect()
+    try:
+        account.oauth_login(conn, "h@x.com", "<img src=x>")
+    finally:
+        conn.close()
+    [msg] = _welcomes("h@x.com")
+    assert "<img src=x>" not in msg.html and "&lt;img src=x&gt;" in msg.html
+
+
+def test_welcome_email_failure_does_not_break_confirming(env, smtp, monkeypatch):
+    signup("new@x.com")
+    token = link_token("verify-email")
+
+    def boom(*a, **k):
+        raise RuntimeError("mail down")
+    monkeypatch.setattr(mailer, "send_general_email", boom)
+    assert TestClient(api.app).post("/api/auth/verify", json={"token": token}).status_code == 200
+
+
+# ------------------------------------------------------------------ the look
+def test_every_email_uses_the_brand_shell_and_colours(env, smtp):
+    mailer.send_general_email("u@x.com", "News", "Hi <Asha>\n\nhttps://applyalter.in", kind="announcement",
+                              button=("Open", "https://applyalter.in"))
+    page = mailer.OUTBOX[-1].html
+    assert "/icon-192.png" in page and "#4f46e5" in page and "Hi &lt;Asha&gt;" in page
+    conn = db.connect()
+    try:
+        platform_settings.save_settings(conn, {"brand_palette": "forest"})
+    finally:
+        conn.close()
+    mailer.reset_cache()
+    mailer.send_general_email("u@x.com", "News", "https://applyalter.in", kind="announcement",
+                              button=("Open", "https://applyalter.in"))
+    page = mailer.OUTBOX[-1].html
+    assert "#1f7a4d" in page and "#4f46e5" not in page
+
+
+def test_only_one_time_codes_are_drawn_as_big_digits():
+    render = mailer.email_templates.render_email_html
+    otp = render("s", "", template={"blocks": [{"type": "otp", "text": "123456"}]})
+    log_ = render("s", "", template={"blocks": [{"type": "code", "text": "Traceback"}]})
+    assert "letter-spacing:10px" in otp and "letter-spacing:10px" not in log_ and "<pre" in log_

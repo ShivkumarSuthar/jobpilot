@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
 import type { Announcement, AuditRow, CoinConfig } from "@/lib/types";
 import { CoinCalculatorModal, type PlanTarget } from "./CoinCalculatorModal";
-import { AdminRefreshButton, useAdminRefresh } from "@/components/admin/AdminRefreshButton";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { Select } from "@/components/Select";
 import { sparks } from "@/lib/sparks";
 import { SortTh, useClientSort } from "./TableKit";
@@ -698,7 +698,6 @@ function auditGroup(action: string): string {
 
 export function AuditCard() {
   const [rows, setRows] = useState<AuditRow[] | null>(null);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [q, setQ] = useState("");
   const [group, setGroup] = useState<string>("all");
 
@@ -708,7 +707,6 @@ export function AuditCard() {
       .audit(200)
       .then((r) => {
         setRows(r);
-        setLastRefreshedAt(new Date());
         setLoadError(null);
       })
       .catch((e) => (setLoadError(e instanceof Error ? e.message : "Couldn't load the audit log"), setRows([])));
@@ -794,11 +792,6 @@ export function AuditCard() {
           <Button size="sm" variant="secondary" onClick={exportCsv} disabled={!audit.sorted.length}>
             <Download className="h-3.5 w-3.5" /> Export CSV
           </Button>
-          <AdminRefreshButton
-            onRefresh={load}
-            lastRefreshedAt={lastRefreshedAt}
-            ariaLabel="Refresh audit log"
-          />
         </div>
       </div>
 

@@ -4,7 +4,7 @@
            Goes through Resend (HTTPS API) from the no-reply sender, e.g. ApplyAlter <no-reply@applyalter.in>.
            Nobody reads replies to this address, so these emails carry no Reply-To. Sent at once (a reset link
            can't wait for tomorrow), and recorded without the body: the body holds a one-time link.
-  GENERAL  daily job emails, coin-expiry reminders, admin announcements, contact-form messages.
+  GENERAL  the welcome email, daily job emails, coin-expiry reminders, admin announcements, contact-form messages.
            Goes through Brevo (HTTPS API) from the general sender, e.g. ApplyAlter <hello@applyalter.in>,
            with Reply-To set to the support inbox (which must exist on its own: sending from an address
            doesn't create a mailbox for it). These go through a queue in the database (table email_queue) that
@@ -60,8 +60,9 @@ TIMEOUT = 10
 
 # The queue (general emails). Lower priority goes first when the day's limit is short; a kind without an
 # expiry waits as long as it takes.
-PRIORITY = {"contact": 0, "coin_reminder": 1, "digest": 2, "test": 0, "announcement": 5}
-EXPIRES_HOURS = {"digest": 20, "coin_reminder": 48, "announcement": 7 * 24, "contact": 14 * 24}
+PRIORITY = {"contact": 0, "welcome": 0, "coin_reminder": 1, "digest": 2, "test": 0, "announcement": 5, "auto": 4}
+EXPIRES_HOURS = {"digest": 20, "coin_reminder": 48, "announcement": 7 * 24, "contact": 14 * 24,
+                 "welcome": 72, "auto": 48}
 MAX_ATTEMPTS = 3
 RETRY_MINUTES = 5            # x attempts: 5, 10 minutes
 STUCK_MINUTES = 15           # 'sending' this long = the server stopped mid-send
@@ -118,6 +119,7 @@ def _conf(conn=None) -> dict:
         "from": pick("smtp_from", "SMTP_FROM"),  # older single sender, used when a channel has none of its own
         "app_url": (s.get("app_url") or env["APP_URL"] or "http://localhost:3000").strip().rstrip("/"),
         "app_url_configured": (s.get("app_url") or env["APP_URL"]).strip().rstrip("/"),
+        "palette": str(s.get("brand_palette") or ""),  # the site's colours, for the HTML version
         "cookie_secure": env["COOKIE_SECURE"].lower() == "true",
         "resend_api_key": (k.get("resend_api_key") or env["RESEND_API_KEY"]).strip(),
         "brevo_api_key": (k.get("brevo_api_key") or env["BREVO_API_KEY"]).strip(),
@@ -201,46 +203,34 @@ def _no_breaks(*values: str) -> None:
 
 from . import email_templates
 
-_URL = email_templates._URL
-_FONT = email_templates._FONT
-INK, MUTED, ACCENT, LINE, CANVAS = (
-    email_templates.INK,
-    email_templates.MUTED,
-    email_templates.INK,
-    email_templates.BORDER,
-    email_templates.CANVAS,
-)
-
-
-def _linkify(escaped: str) -> str:
-    return email_templates.linkify(escaped)
-
 
 def render_html(subject: str, text: str, *, button: tuple[str, str] | None = None,
                 footer: list[str] | None = None, kind: str = "", template: dict | None = None) -> str:
-    """The HTML version of a plain-text email, rendered in ApplyAlter's monochrome editorial layout."""
+    """The HTML version of an email, in the website's look and its current brand colours."""
     return email_templates.render_email_html(
-        subject, text, button=button, footer=footer, kind=kind, template=template
+        subject, text, button=button, footer=footer, kind=kind, template=template,
+        app_url=app_url(), palette=_conf()["palette"]
     )
 
 
 def _footer(channel: str, unsubscribe_page: str | None) -> list[str]:
-    url = app_url()
+    url, muted = app_url(), email_templates.colors(_conf()["palette"])["muted"]
     if channel == AUTH:
         return ["This is an automated email from ApplyAlter. Replies to this address aren't read.",
-                f'Need help? <a href="{html.escape(url)}/contact" style="color:{MUTED};">Contact us</a>.']
+                f'Need help? <a href="{html.escape(url)}/contact" style="color:{muted};">Contact us</a>.']
     out = ["Reply to this email to reach the ApplyAlter team."]
     if unsubscribe_page:
         out.append(f'Don\'t want these emails? <a href="{html.escape(unsubscribe_page, quote=True)}" '
-                   f'style="color:{MUTED};">Unsubscribe</a> or change them in '
-                   f'<a href="{html.escape(url)}/settings" style="color:{MUTED};">Settings</a>.')
+                   f'style="color:{muted};">Unsubscribe</a> or change them in '
+                   f'<a href="{html.escape(url)}/settings" style="color:{muted};">Settings</a>.')
     return out
 
 
-def unsubscribe_links(user_id: int) -> tuple[str, str]:
-    """(page a person opens, URL a mail app posts to for one-click unsubscribe), both signed for this user."""
+def unsubscribe_links(user_id: int, tips: bool = False) -> tuple[str, str]:
+    """(page a person opens, URL a mail app posts to for one-click unsubscribe), both signed for this user.
+    `tips`: stop only the reminders and tips (auto emails), not the daily jobs."""
     from . import security
-    q = f"u={user_id}&t={security.unsubscribe_token(user_id)}"
+    q = f"u={user_id}&t={security.unsubscribe_token(user_id)}" + ("&k=tips" if tips else "")
     return f"{app_url()}/unsubscribe?{q}", f"{app_url()}/api/email/unsubscribe?{q}"
 
 
@@ -252,7 +242,7 @@ def _build(channel: str, kind: str, to: str, subject: str, text: str, *, button:
     _no_breaks(to, subject, reply_to or "")
     page = one_click = None
     if unsubscribe_user is not None:
-        page, one_click = unsubscribe_links(unsubscribe_user)
+        page, one_click = unsubscribe_links(unsubscribe_user, tips=kind == "auto")
         text = text.rstrip() + f"\n\nUnsubscribe from these emails: {page}\n"
     msg = EmailMessage()
     name, addr = _sender(channel)
@@ -669,11 +659,11 @@ def send_test(to: str, channel: str) -> str | None:
             {
                 "type": "highlight",
                 "tone": "success",
-                "title": f"✓ Connected via {provider_name}",
+                "title": f"Connected via {provider_name}",
                 "text": f"Channel: {ch_label}",
             },
             {"type": "p", "text": f"Test email delivered successfully. {what} are ready to reach your users."},
-            {"type": "button", "label": "Back to Admin →", "url": admin_url, "fallback": False},
+            {"type": "button", "label": "Back to Admin", "url": admin_url, "fallback": False},
         ],
     }
     msg = _build(channel, "test", to, f"ApplyAlter test email ({channel})",

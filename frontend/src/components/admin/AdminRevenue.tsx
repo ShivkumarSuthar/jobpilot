@@ -7,7 +7,7 @@ import { MonthPicker } from "@/components/DatePicker";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import { AdminRefreshButton, useAdminRefresh } from "@/components/admin/AdminRefreshButton";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { downloadCsv } from "@/lib/csv";
 import type { AdminPayments, AdminRevenue } from "@/lib/types";
 import { Select } from "@/components/Select";
@@ -19,7 +19,10 @@ import { SortTh, useClientSort } from "./TableKit";
 /** Fired after an expense is added or removed (AdminExpenses), so the Revenue card re-reads its profit. */
 export const EXPENSES_EVENT = "applyalter:expenses";
 
-export const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+export const inr = (n: number) => {
+  const rounded = Math.round(n);
+  return `${rounded < 0 ? "−" : ""}₹${Math.abs(rounded).toLocaleString("en-IN")}`;
+};
 
 /* Two series on one rupee axis: sales (solid, ink) and AI cost (dashed, muted). The app is black and white, so
    the series differ by line style as well as tone, with a legend and a crosshair tooltip. */
@@ -166,7 +169,6 @@ export function RevenueCard() {
   const [days, setDays] = useState<number>(30);
   const [month, setMonth] = useState<string>(thisMonth);
   const [r, setR] = useState<AdminRevenue | null>(null);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [table, setTable] = useState(false);
 
@@ -175,7 +177,6 @@ export function RevenueCard() {
       .revenue(days, month === thisMonth ? "" : month)
       .then((d) => {
         setR(d);
-        setLastRefreshedAt(new Date());
         setError(null);
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load revenue"));
@@ -247,11 +248,6 @@ export function RevenueCard() {
           >
             <Download className="h-3.5 w-3.5" /> CSV
           </Button>
-          <AdminRefreshButton
-            onRefresh={load}
-            lastRefreshedAt={lastRefreshedAt}
-            ariaLabel="Refresh revenue"
-          />
         </div>
       </div>
       {error && <ErrorBox message={error} />}
@@ -421,7 +417,6 @@ const PACK_FILTERS = [
 
 export function PaymentsCard() {
   const [data, setData] = useState<AdminPayments | null>(null);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [status, setStatus] = useState("");
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
@@ -436,7 +431,6 @@ export function PaymentsCard() {
       .payments(status, { q: query, pack, days })
       .then((d) => {
         setData(d);
-        setLastRefreshedAt(new Date());
         setError(null);
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Couldn't load payments"));
@@ -510,12 +504,6 @@ export function PaymentsCard() {
                 <Download className="h-3.5 w-3.5" /> CSV
               </Button>
             )}
-            <AdminRefreshButton
-              onRefresh={load}
-              lastRefreshedAt={lastRefreshedAt}
-              variant="ghost"
-              ariaLabel="Refresh payments"
-            />
           </div>
         }
       >

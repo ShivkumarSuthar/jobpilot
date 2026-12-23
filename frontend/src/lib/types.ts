@@ -477,6 +477,9 @@ export interface User {
   phone_prompt?: { deadline: string | null } | null;
   /** The daily search waits until the email is confirmed. */
   daily_needs_email?: boolean;
+  /** May we email reminders and tips? null = not asked yet. `tips_text` = the question, in the admin's words. */
+  tips_emails?: boolean | null;
+  tips_text?: string;
   /** The admin's brand palette ("" = the .env default): applied by AccessGate without a reload. */
   brand_palette?: string;
   /** Profile completion (backend account.completion): 100% needs a confirmed email and a verified number. */
@@ -664,6 +667,7 @@ export interface PlatformSettings {
   autofix_repo: string;
   autofix_agent: "claude" | "gemini" | "codex";
   autofix_daily_limit: number;
+  tips_consent_text?: string;
   contact_whatsapp?: string;
   contact_hours?: string;
   contact_response_time?: string;
@@ -2211,4 +2215,43 @@ export interface Referral {
   verified?: number;
   /** sparks this user earned from invites */
   earned?: number;
+}
+
+/** Admin -> Auto emails (backend agent/auto_emails.py). */
+export interface AutoEmailDraft {
+  name: string;
+  conditions: { key: string; value?: number | null }[];
+  after_days: number;
+  new_only: boolean;
+  subject: string;
+  body: string;
+  button_label: string;
+  button_path: string;
+  reasons: string[];
+}
+
+export interface AutoEmailRule extends AutoEmailDraft {
+  id: number;
+  enabled: boolean;
+  sent: number;
+  /** Got the email and no longer fit its conditions (added the resume, came back...). */
+  moved_on: number;
+  answers: [string, number][];
+  notes: { user_id: number; name: string; reason: string; note: string }[];
+}
+
+export interface AutoEmailList {
+  rules: AutoEmailRule[];
+  email_configured: boolean;
+  consent_text: string;
+  agreed: number;
+  people: number;
+  conditions: { key: string; label: string; unit: string | null }[];
+  pages: { path: string; label: string }[];
+  limits: { week: number; from_hour: number; to_hour: number };
+}
+
+export interface StuckUsers {
+  stages: { key: string; label: string; count: number }[];
+  users: { id: number; name: string; email: string; created_at: string; last_seen_at: string; emails_ok: boolean }[];
 }

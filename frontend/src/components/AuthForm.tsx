@@ -41,6 +41,12 @@ export function AuthForm({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isSignup = mode === "signup";
+  // Permission for reminder emails: never ticked for them. null text = not loaded, so not shown and not recorded.
+  const [tipsText, setTipsText] = useState<string | null>(null);
+  const [tipsOk, setTipsOk] = useState(false);
+  useEffect(() => {
+    if (isSignup) api.emailConsentText().then((r) => setTipsText(r.text), () => {});
+  }, [isSignup]);
   const tips = useFieldTips(); // our red bubble on a wrong field instead of Chrome's grey one
 
   function finishAuth(userId: number, usedRecoveryCode = false) {
@@ -65,7 +71,7 @@ export function AuthForm({
         return;
       }
       if (isSignup) {
-        const user = await api.signup(name, email, password);
+        const user = await api.signup(name, email, password, tipsText ? tipsOk : null);
         trackEvent("sign_up", { method: "email" });
         finishAuth(user.id);
         return;
@@ -242,6 +248,13 @@ export function AuthForm({
                         </button>
                       </div>
                     </Field>
+
+                    {isSignup && tipsText && (
+                      <label className="flex cursor-pointer items-start gap-2.5 text-[13px] leading-relaxed text-[var(--muted)]">
+                        <input type="checkbox" className="mt-[3px]" checked={tipsOk} onChange={(e) => setTipsOk(e.target.checked)} />
+                        {tipsText}
+                      </label>
+                    )}
 
                     <ErrorBox message={error} onDismiss={() => setError(null)} />
 

@@ -3,7 +3,6 @@
 import { Url } from "@/components/Url";
 import { useUrlParam, useUrlText } from "@/lib/useUrlParam";
 import {
-  ChevronDown,
   Activity,
   AlertCircle,
   AlertTriangle,
@@ -60,6 +59,14 @@ type SeoSubTab =
   | "analytics"
   | "pagespeed";
 
+type SeoCluster = "health" | "setup" | "analytics";
+
+const SEO_PILLS: { id: SeoCluster; label: string; tabs: SeoSubTab[] }[] = [
+  { id: "health", label: "Health", tabs: ["dashboard", "audit", "redirects"] },
+  { id: "setup", label: "Setup", tabs: ["global", "sitemap", "indexing", "schema"] },
+  { id: "analytics", label: "Analytics", tabs: ["analytics", "pagespeed"] },
+];
+
 const SUB_TABS: { id: SeoSubTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "dashboard", label: "SEO Dashboard", icon: LayoutDashboard },
   { id: "global", label: "Global SEO Settings", icon: Globe },
@@ -68,7 +75,7 @@ const SUB_TABS: { id: SeoSubTab; label: string; icon: typeof LayoutDashboard }[]
   { id: "indexing", label: "Indexing Settings", icon: ShieldCheck },
   { id: "schema", label: "Structured Data", icon: Code2 },
   { id: "audit", label: "SEO Audit / Issues", icon: SearchCheck },
-  { id: "analytics", label: "Website Analytics & Integrations", icon: BarChart3 },
+  { id: "analytics", label: "Analytics & Integrations", icon: BarChart3 },
   { id: "pagespeed", label: "PageSpeed Insights", icon: Gauge },
 ];
 
@@ -257,48 +264,48 @@ export function AdminSeoManager() {
     [globalCfg],
   );
 
+  const activeCluster = SEO_PILLS.find((c) => c.tabs.includes(sub)) ?? SEO_PILLS[0];
+  const show = (id: SeoSubTab) => activeCluster.tabs.includes(id);
+
   return (
     <div className="space-y-[14px]">
-      {/* phones and tablets: one list to pick from (nine tabs wrapped into five ragged rows) */}
-      <label className="block lg:hidden">
-        <span className="mb-1.5 block text-xs font-medium text-muted">SEO section</span>
-        <span className="relative block">
-          <Select
-            value={sub}
-            onChange={(e) => setSub(e.target.value as typeof sub)}
-            className="focus-ring h-12 w-full appearance-none rounded-xl border border-border bg-surface pr-10 pl-4 text-[15px] font-semibold"
-          >
-            {SUB_TABS.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </Select>
-          <ChevronDown className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-muted" />
+      {/* Flattened: 3 clean pills only (zero nested sub-tabs) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="inline-flex items-center gap-1 rounded-[12px] bg-[var(--surface-2)] p-[3px]"
+          role="tablist"
+          aria-label="SEO sections"
+        >
+          {SEO_PILLS.map((c) => {
+            const on = c.id === activeCluster.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => setSub(c.tabs[0])}
+                className={`focus-ring rounded-[9px] px-4 py-1.5 text-[13px] font-semibold transition ${
+                  on
+                    ? "bg-[var(--surface)] text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+                    : "text-[var(--grey)] hover:text-[var(--ink)]"
+                }`}
+              >
+                {c.label}
+              </button>
+            );
+          })}
+        </div>
+        <span className="text-[12.5px] text-[var(--grey)]">
+          {activeCluster.id === "health" && "Score, audit issues & redirect rules"}
+          {activeCluster.id === "setup" && "Global SEO, sitemap, indexing & schema"}
+          {activeCluster.id === "analytics" && "GA4, Search Console, IndexNow & PageSpeed"}
         </span>
-      </label>
-      {/* wider screens: the tabs in an even grid (3 per row, then 5) instead of a row that wraps unevenly */}
-      <div className="hidden w-fit max-w-full flex-wrap gap-1 rounded-[12px] bg-[var(--surface-2)] p-[3px] lg:flex dark:bg-[var(--surface-2)]">
-        {SUB_TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setSub(t.id)}
-            className={`focus-ring inline-flex items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-left text-[13px] transition ${
-              sub === t.id
-                ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
-                : "text-[var(--grey)] hover:text-[var(--ink)]"
-            }`}
-          >
-            <t.icon className="h-4 w-4 shrink-0" />
-            <span className="truncate" title={t.label}>{t.label}</span>
-          </button>
-        ))}
       </div>
 
       <ErrorBox message={error} />
 
-      {sub === "dashboard" && (
+      {show("dashboard") && (
         <div className="space-y-[14px]">
           {!dashboard ? (
             <Skeleton className="h-64 !rounded-2xl" />
@@ -434,7 +441,7 @@ export function AdminSeoManager() {
         </div>
       )}
 
-      {sub === "global" && globalCfg && (
+      {show("global") && globalCfg && (
         <div className="space-y-[14px]">
           <Card>
             <SectionTitle
@@ -671,7 +678,7 @@ export function AdminSeoManager() {
         </div>
       )}
 
-      {sub === "redirects" && (
+      {show("redirects") && (
         <div className="space-y-[14px]">
           {redirDraft && (
             <Card>
@@ -800,7 +807,7 @@ export function AdminSeoManager() {
         </div>
       )}
 
-      {sub === "sitemap" && globalCfg && (
+      {show("sitemap") && globalCfg && (
         <Card>
           <SectionTitle
             icon={<FileCode2 className="h-4 w-4" />}
@@ -854,7 +861,7 @@ export function AdminSeoManager() {
         </Card>
       )}
 
-      {sub === "indexing" && globalCfg && (
+      {show("indexing") && globalCfg && (
         <Card>
           <SectionTitle
             icon={<ShieldCheck className="h-4 w-4" />}
@@ -920,7 +927,7 @@ export function AdminSeoManager() {
         </Card>
       )}
 
-      {sub === "schema" && (
+      {show("schema") && (
         <div className="space-y-[14px]">
           <Card>
             <SectionTitle icon={<Code2 className="h-4 w-4" />}>Global Organization &amp; WebSite JSON-LD</SectionTitle>
@@ -956,7 +963,7 @@ export function AdminSeoManager() {
         </div>
       )}
 
-      {sub === "audit" && (
+      {show("audit") && (
         <Card>
           <SectionTitle
             icon={<SearchCheck className="h-4 w-4" />}
@@ -1023,14 +1030,14 @@ export function AdminSeoManager() {
         </Card>
       )}
 
-      {sub === "analytics" && (
+      {show("analytics") && (
         <AdminAnalyticsIntegrations
           globalCfg={globalCfg}
           onUpdateGlobal={saveGlobal}
         />
       )}
 
-      {sub === "pagespeed" && (
+      {show("pagespeed") && (
         <AdminPageSpeedManager
           defaultUrl={globalCfg?.resolved_base_url || "/"}
           pages={pages}

@@ -7,7 +7,7 @@ import { AddJob } from "@/components/AddJob";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { Button, Card, Chip, ErrorBox, SectionTitle, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
-import { AdminRefreshButton, useAdminRefresh } from "@/components/admin/AdminRefreshButton";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { usePoll } from "@/lib/usePoll";
 import type { AdminOverview, AppErrorRow, JobReportRow, PostedJob, SourceCoverage, SourceHealth, SourceQuota } from "@/lib/types";
 import { ADMIN_SETTINGS_EVENT, hourLabel } from "./AdminKeysAndSettings";
@@ -283,22 +283,16 @@ export function ErrorsCard() {
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useUrlParam<"recent" | "frequent">("sort", "recent", ["recent", "frequent"]);
   const [query, setQuery] = useUrlText("q");
-  const [refreshing, setRefreshing] = useState(false);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const toast = useToast();
 
   const load = useCallback(async () => {
-    setRefreshing(true);
     try {
       setRows(await api.admin.errors());
-      setLastRefreshedAt(new Date());
       setLoadError(null);
     } catch (e) {
       // never "No open errors" when we simply couldn't check
       setLoadError(e instanceof Error ? e.message : "Couldn't load the error list");
-    } finally {
-      setRefreshing(false);
     }
   }, []);
 
@@ -378,13 +372,6 @@ export function ErrorsCard() {
         icon={<Bug className="h-4 w-4" />}
         aside={
           <div className="flex items-center gap-2">
-            <AdminRefreshButton
-              onRefresh={load}
-              lastRefreshedAt={lastRefreshedAt}
-              label="Refresh"
-              loading={refreshing}
-              ariaLabel="Refresh errors"
-            />
             {rows && rows.length > 0 && (
               <Button size="sm" variant="ghost" onClick={resolveAll}>
                 <CheckCheck className="h-3.5 w-3.5" /> Clear all

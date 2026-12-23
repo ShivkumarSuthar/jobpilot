@@ -216,7 +216,7 @@ def _maybe_email(conn, fp: str) -> None:
             },
             {"type": "code", "text": (row["detail"] or "(no traceback)")[:2500]},
             {"type": "muted", "text": "Users were shown a calm 'please try again' message, not this traceback."},
-            {"type": "button", "label": "Open Admin Errors →", "url": admin_errors_url, "fallback": False},
+            {"type": "button", "label": "Open Admin Errors", "url": admin_errors_url, "fallback": False},
         ],
     }
 

@@ -99,6 +99,8 @@ DEFAULTS: dict = {
     "support_reply_to": "",            # inbox that gets replies to general emails; empty = the general sender
     "auth_daily_limit": 100,           # Resend emails per day (free plan: 100); counted and warned, never held back
     "general_daily_limit": 300,        # Brevo emails per day (free plan: 300); the rest wait in the queue. 0 = none
+    # The question beside the sign-up checkbox and in the app (agent/auto_emails.py); each answer keeps these words.
+    "tips_consent_text": "Email me reminders to finish my setup and tips for my job search. I can stop any time.",
     "app_url": "",                     # public address of the web app, used in email links
     "inbound_email_domain": "",        # job-alert forwarding: alerts+<token>@this domain
     # Auto-fix (agent/autofix.py, Admin -> Ops): a NEW error opens a GitHub issue; the repo's
@@ -313,6 +315,9 @@ def save_settings(conn, patch: dict) -> dict:
         new[k] = " ".join(str(new.get(k) or "").split())[:80]  # no line breaks: it goes into an email header
         if re.search(r"[<>\"@]", new[k]):
             raise SettingsError(f"'{k}' must be a plain name, like ApplyAlter")
+    new["tips_consent_text"] = " ".join(str(new.get("tips_consent_text") or "").split())[:200]
+    if len(new["tips_consent_text"]) < 10:
+        raise SettingsError("'tips_consent_text' must say what the emails are (at least 10 characters)")
     new["app_url"] = new["app_url"].rstrip("/")
     if new["app_url"] and not re.fullmatch(r"https?://[^\s/]+(:\d+)?(/[^\s]*)?", new["app_url"]):
         raise SettingsError("'app_url' must look like https://yourdomain.com")

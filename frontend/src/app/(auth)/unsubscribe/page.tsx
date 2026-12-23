@@ -30,6 +30,8 @@ function Unsubscribe() {
   const params = useSearchParams();
   const u = params.get("u") ?? "";
   const t = params.get("t") ?? "";
+  const k = params.get("k") ?? ""; // "tips" = from a reminder: stops only those
+  const what = k === "tips" ? "reminders and tips" : "daily job emails, announcements and reminders";
   const [state, setState] = useState<State>({ kind: "loading" });
   const [busy, setBusy] = useState(false);
 
@@ -39,15 +41,15 @@ function Unsubscribe() {
       return;
     }
     api
-      .unsubscribeCheck(u, t)
+      .unsubscribeCheck(u, t, k)
       .then((r) => setState(r.subscribed ? { kind: "ask", email: r.email } : { kind: "done", email: r.email }))
       .catch((e) => setState({ kind: "error", text: e instanceof Error ? e.message : "This link is not valid." }));
-  }, [u, t]);
+  }, [u, t, k]);
 
   async function confirm() {
     setBusy(true);
     try {
-      const r = await api.unsubscribe(u, t);
+      const r = await api.unsubscribe(u, t, k);
       setState({ kind: "done", email: r.email });
     } catch (e) {
       setState({ kind: "error", text: e instanceof Error ? e.message : "Couldn't unsubscribe. Try again." });
@@ -67,13 +69,13 @@ function Unsubscribe() {
           {state.kind === "loading" && "Checking your link..."}
           {state.kind === "ask" && (
             <>
-              Stop daily job emails and announcements to <b><Url text={state.email} /></b>? Account emails (password resets, email
+              Stop {what} to <b><Url text={state.email} /></b>? Account emails (password resets, email
               confirmation) still arrive.
             </>
           )}
           {state.kind === "done" && (
             <>
-              <b><Url text={state.email} /></b> won&apos;t get job emails or announcements any more. Turn them back on any time in{" "}
+              <b><Url text={state.email} /></b> won&apos;t get {what} any more. Turn them back on any time in{" "}
               {EXTENSION_ONLY ? "the Chrome extension (Daily jobs)" : "Settings → Daily search"}.
             </>
           )}

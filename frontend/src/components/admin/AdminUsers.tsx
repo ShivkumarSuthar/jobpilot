@@ -5,7 +5,7 @@ import { useUrlText } from "@/lib/useUrlParam";
 import { Ban, Check, Coins, Download, KeyRound, MailCheck, MailPlus, Search, ShieldCheck, Trash2, Users, X } from "lucide-react";
 import { Portal } from "@/components/Portal";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { AdminRefreshButton, useAdminRefresh } from "@/components/admin/AdminRefreshButton";
+import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { swalConfirm, swalGrantCoins, swalPrompt, useToast } from "@/components/Toast";
 import { neverExpires } from "@/lib/coinValidity";
 import { Button, Card, Chip, ErrorBox, Skeleton } from "@/components/ui";
@@ -49,7 +49,6 @@ const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(unde
 
 export function UsersTable() {
   const [data, setData] = useState<AdminUsersPage | null>(null);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   // search, filters and the opened user live in the address: /admin/users?q=priya&status=paid&user=42
   const [q, setQ] = useUrlText("q");
   const [query, setQuery] = useState("");
@@ -76,7 +75,6 @@ export function UsersTable() {
         if (p.users.length < want) break;
       }
       setData({ ...pages[0], users: pages.flatMap((p) => p.users) });
-      setLastRefreshedAt(new Date());
       setError(null);
     })().catch((e) => setError(e instanceof Error ? e.message : "Couldn't load users"));
   }, [query, status, sort, limit]);
@@ -264,12 +262,6 @@ export function UsersTable() {
               <Download className="h-3.5 w-3.5" /> CSV
             </Button>
           )}
-          <AdminRefreshButton
-            onRefresh={load}
-            lastRefreshedAt={lastRefreshedAt}
-            variant="ghost"
-            ariaLabel="Refresh users"
-          />
         </div>
       </div>
       <BulkPill

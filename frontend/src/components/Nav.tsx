@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowLeft,
   ArrowLeftRight,
   Briefcase,
   ChevronDown,
@@ -11,6 +12,8 @@ import {
   KanbanSquare,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Settings,
   ShieldCheck,
@@ -22,7 +25,19 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { BrandLockup } from "@/components/BrandMark";
-import { ADMIN_TABS, adminHref, onAdminPage, showAdminTab, tabFromLocation, type AdminTab } from "@/lib/adminTabs";
+import { useAdminBadges } from "@/lib/adminBadges";
+import {
+  ADMIN_GROUPS,
+  ADMIN_TABS,
+  SETTINGS_NAV_ITEMS,
+  adminHref,
+  onAdminPage,
+  onAdminTabChange,
+  resolveAdminLocation,
+  showAdminTab,
+  tabFromLocation,
+  type AdminTab,
+} from "@/lib/adminTabs";
 import { usePendingPath } from "@/lib/navTransition";
 import { api, COINS_EVENT, rememberMe } from "@/lib/api";
 import { CHROME_STORE_URL } from "@/lib/site";
@@ -62,22 +77,24 @@ const ADMIN_LINKS = [
 ];
 
 const ADMIN_TOP_NAV = [
-  { href: "/admin/revenue", label: "Revenue" },
+  { href: "/admin", label: "Overview" },
+  { href: "/admin/inbox", label: "Inbox" },
   { href: "/admin/users", label: "Users" },
-  { href: "/admin/plans", label: "Sparks & Payments" },
-  { href: "/admin/ops", label: "Ops & Health" },
-  { href: "/admin/ai", label: "AI & Sources" },
+  { href: "/admin/revenue", label: "Revenue" },
+  { href: "/admin/cms", label: "Website" },
+  { href: "/admin/settings", label: "Settings" },
 ];
 
 /** Bottom bar on phones (5 fit); the rest are in the top menu. */
-const ADMIN_MOBILE = ["/admin/revenue", "/admin/users", "/admin/plans", "/admin/ops", "/account"];
+const ADMIN_MOBILE = ["/admin", "/admin/inbox", "/admin/users", "/admin/revenue", "/account"];
 
 function onNavClick(href: string, after?: () => void) {
   return (e: React.MouseEvent) => {
-    // Already on the Admin page: switch section in place (no reload, no refetch of the overview).
-    const id = href.startsWith("/admin/") ? (href.slice(7) as AdminTab) : null;
-    if (id && onAdminPage() && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+    // Already on the Admin page: switch domain in place (no reload, no refetch of overview).
+    const isAdminHref = href === "/admin" || href.startsWith("/admin/");
+    if (isAdminHref && onAdminPage() && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
       e.preventDefault();
+      const id = href === "/admin" ? "overview" : (href.slice(7).split("/")[0] as AdminTab);
       showAdminTab(id);
     }
     after?.();
@@ -99,8 +116,8 @@ function useIsActive() {
   const pendingPath = usePendingPath();
   const effectivePath = pendingPath ?? pathname;
   return (href: string) => {
-    // Admin sections: /admin and /admin/revenue are the same section.
-    if (href.startsWith("/admin/")) {
+    // Admin domains: /admin matches Overview only; /admin/<domain> matches that domain (and its sub-tabs).
+    if (href === "/admin" || href.startsWith("/admin/")) {
       const onAdmin = effectivePath === "/admin" || effectivePath.startsWith("/admin/");
       return onAdmin && adminHref(tabFromLocation(effectivePath)) === href;
     }
@@ -444,20 +461,110 @@ export function Sidebar() {
   );
 }
 
-/** Left 72px icon rail inside `.aa-inner` (visible from 900px up). */
-const ADMIN_GROUPS: { group: string; ids: AdminTab[] }[] = [
-  { group: "Business", ids: ["revenue", "users", "plans"] },
-  { group: "Product", ids: ["ai", "requests", "ops", "audit"] },
-  { group: "Website", ids: ["site", "contact", "header", "pages", "blog", "seo", "announce"] },
-];
+const ADMIN_RAIL_KEY = "aa:admin-rail-collapsed";
 
+/** Left rail inside `.aa-inner` (visible from 900px up).
+    - Normal mode: collapsible 232px <-> 68px icon rail with clean V2 links & live badges.
+    - Settings mode (/admin/settings): swaps cleanly to ← Back to Admin + 7 settings items (zero double sidebar!). */
 export function AppRail() {
   const isActive = useIsActive();
+  const pathname = usePathname();
   const adminMode = useAdminMode();
+  const badges = useAdminBadges(adminMode);
+  const [collapsed, setCollapsed] = useState(false);
+  const [loc, setLoc] = useState(() => ({ tab: "overview" as AdminTab, sub: null as string | null }));
+
+  useEffect(() => {
+    try {
+      setCollapsed(window.localStorage.getItem(ADMIN_RAIL_KEY) === "1");
+    } catch {
+      // ignore storage restrictions
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!adminMode) return;
+    const sync = () => {
+      const r = resolveAdminLocation(window.location.pathname, window.location.hash);
+      setLoc({ tab: r.tab, sub: r.sub });
+    };
+    sync();
+    return onAdminTabChange(sync);
+  }, [adminMode, pathname]);
+
+  function toggleCollapsed() {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(ADMIN_RAIL_KEY, next ? "1" : "0");
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  }
 
   if (adminMode) {
+    // Dedicated full-width Settings sidebar mode (zero double sidebar!)
+    if (loc.tab === "settings") {
+      const activeSection = loc.sub ?? "general";
+      return (
+        <aside className="aa-anav" aria-label="Settings navigation">
+          <Link
+            href="/admin"
+            onClick={(e) => {
+              if (onAdminPage() && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+                e.preventDefault();
+                showAdminTab("overview");
+              }
+            }}
+            className="aa-ai focus-ring mb-2 font-semibold text-[var(--ink)]"
+          >
+            <ArrowLeft className="h-[17px] w-[17px]" aria-hidden="true" />
+            <span>Back to Admin</span>
+          </Link>
+          <div className="border-t border-[var(--line)] pt-2">
+            <p className="aa-anav-group">Workspace Settings</p>
+            {SETTINGS_NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeSection === item.id;
+              const href = adminHref("settings", item.id);
+              return (
+                <Link
+                  key={item.id}
+                  href={href}
+                  onClick={(e) => {
+                    if (onAdminPage() && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+                      e.preventDefault();
+                      showAdminTab("settings", item.id);
+                    }
+                  }}
+                  aria-current={active ? "page" : undefined}
+                  className={`aa-ai focus-ring ${active ? "on" : ""}`}
+                >
+                  <Icon className="h-[17px] w-[17px]" aria-hidden="true" />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+          <span className="flex-1" />
+          <p className="px-2.5 text-[11.5px] leading-snug text-[var(--grey)]">
+            Full-width mode — all keys encrypted at rest.
+          </p>
+        </aside>
+      );
+    }
+
+    const inboxTotal = badges.enquiries + badges.requests + badges.reports + badges.reviews;
+    const railBadge = (id: AdminTab): { count: number; warn?: boolean } | null => {
+      if (id === "inbox" && inboxTotal > 0) return { count: inboxTotal };
+      if (id === "ops" && badges.errors > 0) return { count: badges.errors, warn: true };
+      return null;
+    };
+
     return (
-      <aside className="aa-anav" aria-label="Admin sections">
+      <aside className={`aa-anav ${collapsed ? "collapsed" : ""}`} aria-label="Admin sections">
         {ADMIN_GROUPS.map((g) => (
           <div key={g.group}>
             <p className="aa-anav-group">{g.group}</p>
@@ -467,16 +574,40 @@ export function AppRail() {
               const href = adminHref(tabDef.id);
               const active = isActive(href);
               const Icon = tabDef.icon;
+              const badge = railBadge(id);
               return (
                 <Link
                   key={href}
                   href={href}
                   onClick={onNavClick(href)}
+                  title={collapsed ? tabDef.label : undefined}
+                  aria-label={collapsed ? tabDef.label : undefined}
                   aria-current={active ? "page" : undefined}
                   className={`aa-ai focus-ring ${active ? "on" : ""}`}
                 >
                   <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
-                  <span className="truncate">{tabDef.label}</span>
+                  {!collapsed && <span className="truncate">{tabDef.shortLabel}</span>}
+                  {badge &&
+                    (collapsed ? (
+                      <span
+                        className={`absolute top-1.5 right-1.5 h-2 w-2 rounded-full ring-2 ring-[var(--panel)] ${
+                          badge.warn ? "bg-warning" : "bg-[var(--green)]"
+                        }`}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <span
+                        className={`ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums ${
+                          active
+                            ? "bg-[var(--green)] text-white"
+                            : badge.warn
+                              ? "bg-warning-soft text-warning"
+                              : "bg-[var(--accent-soft)] text-[var(--green)]"
+                        }`}
+                      >
+                        {badge.count}
+                      </span>
+                    ))}
                 </Link>
               );
             })}
@@ -484,13 +615,42 @@ export function AppRail() {
         ))}
         <span className="flex-1" />
         <Link
+          href="/admin/settings"
+          onClick={onNavClick("/admin/settings")}
+          title={collapsed ? "Settings" : undefined}
+          aria-label={collapsed ? "Settings" : undefined}
+          className="aa-ai focus-ring"
+        >
+          <Settings className="h-[18px] w-[18px]" aria-hidden="true" />
+          {!collapsed && <span>Settings</span>}
+        </Link>
+        <Link
           href="/account"
+          title={collapsed ? "My account" : undefined}
+          aria-label={collapsed ? "My account" : undefined}
           aria-current={isActive("/account") ? "page" : undefined}
           className={`aa-ai focus-ring ${isActive("/account") ? "on" : ""}`}
         >
           <UserRound className="h-[18px] w-[18px]" aria-hidden="true" />
-          <span>My account</span>
+          {!collapsed && <span>My account</span>}
         </Link>
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!collapsed}
+          className="aa-ai aa-anav-toggle focus-ring mt-0.5"
+        >
+          {collapsed ? (
+            <PanelLeftOpen className="h-[18px] w-[18px]" aria-hidden="true" />
+          ) : (
+            <>
+              <PanelLeftClose className="h-[18px] w-[18px]" aria-hidden="true" />
+              <span className="truncate">Collapse</span>
+            </>
+          )}
+        </button>
       </aside>
     );
   }

@@ -38,6 +38,7 @@ from . import versions
 from . import resume_rules
 from . import feedback  # noqa: E402 - the router is included below
 from . import referral  # noqa: E402 - invite-a-friend bonus; router included below
+from . import auto_emails  # noqa: E402 - admin-written emails; router included below
 from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, market, notify, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, routes_tools, runs, scheduler, security, seo_routes, sms_otp, trust, geo
 from .account import AccountError
 from .config import ConfigError, blank_template_search, search_ready
@@ -147,6 +148,7 @@ app.include_router(seo_routes.router)
 app.include_router(routes_tools.router)
 app.include_router(feedback.router)
 app.include_router(referral.router)
+app.include_router(auto_emails.router)
 
 
 def _request_info(request: Request) -> dict:
@@ -310,6 +312,7 @@ def cron_daily(request: Request):
     def work():
         for name, fn in (("cron daily run", scheduler.tick), ("cron pause notices", scheduler.send_pause_notices),
                          ("cron coin reminders", scheduler.send_coin_reminders),
+                         ("cron auto emails", auto_emails.run_due),
                          ("cron email queue", mailer.flush_queue)):
             try:
                 fn()
@@ -438,6 +441,7 @@ class SignupBody(BaseModel):
     name: str = Field(max_length=100)
     email: str = Field(max_length=254)
     password: str = Field(max_length=200)
+    tips: bool | None = None  # the "email me reminders" checkbox; None = the form didn't show it (extension)
 
 
 class LoginBody(BaseModel):
@@ -479,6 +483,8 @@ def _me(conn, uid: int) -> dict:
             # the daily search waits for a confirmed email
             "daily_needs_email": account.daily_needs_email(conn, u),
             "profile": account.completion(conn, u, setup),
+            # may we email reminders and tips? null = not asked yet (the dashboard asks once)
+            "tips_emails": auto_emails.consent(conn, uid), "tips_text": plat["tips_consent_text"],
             "mfa_enabled": bool(u["totp_enabled"]),
             "setup": setup,
             "recovery_codes_left": account.recovery_codes_left(conn, uid) if u["totp_enabled"] else 0,
@@ -507,6 +513,8 @@ def signup(body: SignupBody, request: Request, response: Response, conn=Depends(
         raise HTTPException(400, str(e)) from e
     SIGNUP_LIMITER.fail(ip)  # counts successful signups
     geo.remember(conn, uid, ip, signup=True)
+    if body.tips is not None:
+        auto_emails.set_consent(conn, uid, body.tips, "signup")
     _set_session(response, conn, uid)
     return _me(conn, uid)
 
@@ -849,29 +857,33 @@ def phone_verify(body: PhoneCodeBody, uid: int = Depends(current_user), conn=Dep
 
 # ================================================================== email: unsubscribe and the contact form
 @app.get("/api/email/unsubscribe")
-def unsubscribe_check(u: int, t: str = "", conn=Depends(get_conn)):
+def unsubscribe_check(u: int, t: str = "", k: str = "", conn=Depends(get_conn)):
     """For the /unsubscribe page: is the link valid, and are emails still on? Changes nothing (mail scanners open
     links, so only a POST unsubscribes)."""
     user = db.user_by_id(conn, u) if security.check_unsubscribe(u, t) else None
     if not user:
         raise HTTPException(400, "This unsubscribe link is not valid. Turn emails off in Settings -> Daily search.")
-    return {"ok": True, "email": mailer._mask(user["email"]), "subscribed": _emails_on(conn, u)}
+    return {"ok": True, "email": mailer._mask(user["email"]), "kind": "tips" if k == "tips" else "all",
+            "subscribed": bool(auto_emails.consent(conn, u)) if k == "tips" else _emails_on(conn, u)}
 
 
 @app.post("/api/email/unsubscribe")
-def unsubscribe(u: int, t: str = "", conn=Depends(get_conn)):
+def unsubscribe(u: int, t: str = "", k: str = "", conn=Depends(get_conn)):
     """One-click unsubscribe (RFC 8058: mail apps POST here from the List-Unsubscribe header) and the button on the
-    /unsubscribe page: turns off the daily job emails and announcements. Settings -> Daily search turns them on
-    again."""
+    /unsubscribe page: turns off the daily job emails, announcements and reminders; from a reminder (k=tips), only
+    the reminders. Settings -> Daily search turns them on again."""
     user = db.user_by_id(conn, u) if security.check_unsubscribe(u, t) else None
     if not user:
         raise HTTPException(400, "This unsubscribe link is not valid. Turn emails off in Settings -> Daily search.")
-    if _emails_on(conn, u):
+    if auto_emails.consent(conn, u):
+        auto_emails.set_consent(conn, u, False, "unsubscribe")
+    if k != "tips" and _emails_on(conn, u):
         cfg = account.context(conn, u).cfg
         cfg.setdefault("schedule", {})["email_digest"] = False
         account.save_config(conn, u, cfg)
         log.info("email.unsubscribed user=%s", u)
-    return {"ok": True, "email": mailer._mask(user["email"]), "subscribed": False}
+    return {"ok": True, "email": mailer._mask(user["email"]), "kind": "tips" if k == "tips" else "all",
+            "subscribed": False}
 
 
 def _emails_on(conn, uid: int) -> bool:
@@ -934,7 +946,7 @@ def contact(body: ContactBody, request: Request, conn=Depends(get_conn)):
     topic = topics_map.get(topic_id) or CONTACT_TOPICS.get(topic_id, CONTACT_TOPICS["other"])
     account_note = "has an ApplyAlter account" if db.user_by_email(conn, addr) else "no account with this email"
     template = {
-        "headline": "New message from Contact form",
+        "headline": f"Message from {name}",
         "blocks": [
             {
                 "type": "kv",
