@@ -43,7 +43,7 @@ only when the user clicks its button.
 | **Tracker** | Statuses Shortlisted, Applied, Interview, Offer; notes; follow-up reminders; a results funnel that also compares what was sent through the extension (resume version, cover letter, application system, AI answers) by reply rate |
 | **Extension** | A Chrome side panel on any job post (LinkedIn, Indeed, Naukri, career pages): save and score the job, tailor the resume, find recruiters, prep for the interview, with the same account |
 | **Apply faster** | The extension fills the job's application form: details from the **Apply profile**, the tailored resume and cover letter as real PDFs, **saved answers** to questions answered before, and **AI answers** to open questions. The job becomes Applied when the page confirms it. See [Filling job applications](#filling-job-applications-extension) |
-| **Account** | Coins and history, buy packs, download all data, delete the account, login with Google, GitHub or LinkedIn |
+| **Account** | Coins and history, buy packs, download all data, delete the account, login with Google |
 
 ### AI work keeps running in the background
 
@@ -161,8 +161,8 @@ rates, packs and expiry under **Admin → Coins & Payments** without a deploy.
 
 ## Accounts and admin
 
-- Sign up with name, email and password at `/signup`, or with Google, GitHub or LinkedIn (only the providers the
-  admin set up). Each user has their own resume, settings, jobs and tracker.
+- Sign up with name, email and password at `/signup`, or with Google (when the
+  admin set it up). Each user has their own resume, settings, jobs and tracker.
 - **Admins are chosen, never automatic.** Put your email in `ADMIN_EMAILS` and sign up with it, or run
   `npm run admin -- add you@example.com` (`npm run admin:prod` for the live database). Admins can promote others.
 - The **Admin** page (`/admin`) has these sections:
@@ -355,7 +355,7 @@ the site address is `https://`.
 
 ```bash
 npm run db                            # the tests need the local Postgres (its applyalter_test database)
-npm test                              # backend pytest (about 440 tests) + frontend lint
+npm test                              # backend pytest (about 740 tests) + frontend lint
 cd frontend && npx tsc --noEmit       # type check
 cd frontend && npm run build          # production build
 ```
@@ -363,8 +363,12 @@ cd frontend && npm run build          # production build
 Backend tests run on Postgres, like production: by default on `applyalter_test` from `npm run db`, or on the
 database in `APPLYALTER_TEST_DATABASE_URL`. That database is emptied before each test, so never point it at one
 with data. The tests never read `DATABASE_URL`, so they can't touch the app's database. Backup tests also need
-`pg_dump` and `pg_restore` on the machine; they are skipped without them. The extension's form filling (`applyForm`) has no automated test
-here; check it on real application forms after changing it.
+`pg_dump` and `pg_restore` on the machine; they are skipped without them. The extension's form filling (`applyForm`) has one
+automated test (`cd frontend && npm run test:autofill`, saved job forms in jsdom); still check it on real
+application forms after changing it.
+
+On GitHub, `.github/workflows/ci.yml` runs the backend tests (Postgres service), `tsc`, ESLint and the extension's
+form-fill test on every pull request and push to `main`; the Oracle deploy waits for it to pass.
 
 ## Where the data lives
 
@@ -394,11 +398,13 @@ Users download everything about them as JSON, and delete their account, under **
 backend/
   agent/
     api.py               FastAPI routes for the web app: auth, jobs, AI documents, runs, settings
-    admin_api.py         admin routes: keys, settings, users, coins, revenue, announcements, ops
+    admin_api.py         admin routes facade: re-exports the admin/ package (keys, settings, users, coins, revenue, ops)
+    admin/               the admin routes by area (overview, users, money, jobs, contact, ops, settings), under /api/admin
     routes_public.py     legal info, data export, funnel, source status, health
     deps.py              login / admin checks shared by the routes
     account.py           signup/login, roles, per-user settings
-    oauth.py             login with Google, GitHub, LinkedIn
+    activity.py          what signed-in people do (actions, screens, visits, active minutes) for Admin -> Users
+    oauth.py             login with Google (GitHub/LinkedIn removed 2026-12-24)
     sms_otp.py           mobile number check: 6-digit SMS code via MSG91 (the sign-up gate once set up)
     geo.py               country / state / city from the IP, offline (DB-IP Lite); the IP is never stored
     security.py          password hashing, JWT sessions, key encryption
@@ -420,7 +426,29 @@ backend/
     social.py            open-to-work posts
     apply.py             Apply profile, saved answers (matching), the record of filled forms, application systems
     routes_apply.py      routes for the extension's form filling, incl. AI answers
+    dashboard.py         the dashboard's job cards in one small answer (GET /api/dashboard)
+    routes_tools.py      free tool pages (keyword, fake job, ATS, profile checker): teaser for visitors, full when logged in
+    bullet_check.py, length_check.py   free resume bullet checker and resume length checker, plain Python
+    profile_check.py     free LinkedIn / Naukri profile checker (4 gates), plain Python
+    profile_audit.py, routes_profile.py   Get found: how findable a portal profile is, plus the AI headline/summary rewrite
+    freshness.py         when the user last updated each job-portal profile (Naukri ranks fresh profiles higher)
+    talent.py, routes_talent.py   opt-in public talent page (/talent/<slug>) and its contact relay
+    seo_jobs.py          public job-market pages (/jobs-in/<city>/<role>, /resume-keywords) from the shared job pool
+    cms_seo.py, seo_routes.py   CMS pages, header navigation, redirects, sitemap/robots, SEO audit, and their routes
+    cms_blog.py          blog and news CMS: posts, media in Postgres, SEO audit, AI topic studio
+    blog_ai.py, blog_drafts.py   Gemini blog drafts and hand-written posts, saved as drafts for the admin to publish
+    cms_guides_seed.py   seeds the core job-seeker guides once (python -m agent.cms_guides_seed)
+    htmlsafe.py          cleans admin-written HTML (blog, CMS pages) before every visitor sees it
+    integrations.py      PageSpeed Insights, GA4 Data API and Search Console for the admin
     pdf.py               resume and cover-letter PDFs (fpdf2 + HarfBuzz): ₹, Hindi and links work; ATS-readable text
+    pdf_style.py         "My design" from a PDF upload: reads its fonts, sizes, margins and headings for pdf.py to copy
+    docx_fill.py         "My design" from a Word upload: tailored words written into their .docx, printed by LibreOffice
+    resume_builder.py    master resume builder helpers: validation, plain-text sync, starter template, text import
+    resume_rules.py      the resume rulebook checked in code (claims under their job, years add up, fits), no AI
+    requirements.py      tailoring step 1: the job post split into requirements, each with the resume's evidence
+    versions.py          every tailored resume is a version; finds the closest one to reuse or adapt for a new job
+    search_titles.py     the job titles a user's portal searches use (one small AI call per profile, kept per user)
+    memo.py              remembers answers worked out from a post's text (skills, scam signs), keyed by its hash
     fonts/               Noto Sans + Noto Sans Devanagari, embedded in the PDFs (SIL Open Font License, OFL.txt)
     trust.py, liveness.py   scam / ghost-job checks, "still open?" check
     alerts.py, jobpage.py, curated.py   job-alert emails, add a job from a link, admin-posted jobs
@@ -428,6 +456,15 @@ backend/
     runs.py, scheduler.py    one run at a time per user (status kept in run_state), daily automatic search
     mailer.py            email: Resend (account emails) and Brevo (general), logged locally when not set
     errors.py            errors users hit, for the admin
+    autofix.py           a new error -> GitHub issue labelled auto-fix, which .github/workflows/autofix.yml turns into a PR
+    notify.py            the bell: short, actionable notices per user (and admins), one per key, pruned after 30 days
+    auto_emails.py       admin-written automatic emails (who, when, text) sent by the scheduler to people who said yes
+    email_templates.py   the HTML shell of every outgoing email (logo, brand colours, dark hero, blocks)
+    mail_send.py, routes_mail.py   send the recruiter mail from the user's own Gmail (gmail.send only) with the resume
+    contact_email.py     verified work emails for recruiters people.py found (never guessed)
+    feedback.py          asks for feedback after a real result; shown on the site only with permission + admin approval
+    referral.py          invite a friend: referral codes and the sparks both get once the friend is verified
+    claude_bill.py       Claude's real bill from Anthropic's cost API, next to our own per-call cost
     db.py, pg.py         schema and user-scoped queries; the Postgres connection pool and SQL translation
     backup.py, admin_cli.py   database backups, admin from the command line
     config.py, paths.py  settings validation and defaults, file locations
@@ -444,7 +481,8 @@ frontend/
   src/middleware.ts      sends logged-out visitors to /login
   extension/             Chrome extension (panel.js: the side panel, extractFromPage and applyForm run in the job tab)
 scripts/                 setup, port check, Python launcher, extension build
-deploy/, docker-compose.yml, render.yaml   hosting
+deploy/, docker-compose.yml   hosting (render.yaml: legacy, unused)
+.github/workflows/       ci.yml (tests on every PR / push), deploy-oracle.yml (deploys after CI passes), autofix.yml
 ```
 
 ## Deploying for other people
@@ -453,7 +491,8 @@ Two ready setups:
 
 - **One server with Docker: [DEPLOY.md](DEPLOY.md).** Docker Compose with Postgres, automatic HTTPS (Caddy) and
   daily `pg_dump` backups, one command on a fresh server.
-- **Render + Vercel + Neon: `render.yaml`, step by step in [DEPLOY.md](DEPLOY.md#b-render--vercel--neon).** The
+- **Render + Vercel + Neon (legacy, not used any more; the live setup is Oracle + Vercel, DEPLOY.md section C):
+  `render.yaml`, step by step in [DEPLOY.md](DEPLOY.md#b-render--vercel--neon).** The
   API runs on Render (Docker, Singapore), the web app on Vercel (`BACKEND_URL`, `NEXT_PUBLIC_SITE_URL`), and the
   database on Neon Postgres. On Render set `DATABASE_URL`, `ADMIN_EMAILS` and `APP_URL`; `APP_SECRET` and
   `CRON_SECRET` are generated. Point an outside cron at `/api/cron/daily` every 15 minutes, because the free plan

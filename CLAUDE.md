@@ -11,13 +11,29 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `routes_*.py`. Schema + migrations in `db.py` (`CREATE TABLE` text for new DBs; `_migrate` adds missing columns
   to old ones; fill old rows there too).
 - Frontend: Next.js 15 app router, `frontend/src/`. API client `lib/api.ts`, types `lib/types.ts`, UI kit
-  `components/ui.tsx` (`Button`, `ErrorBox`, `Card`...), admin sections `components/admin/`. A new admin tab goes
-  in `lib/adminTabs.ts` AND in `ADMIN_GROUPS` (`components/Nav.tsx`), or the desktop sidebar never shows it.
+  `components/ui.tsx` (`Button`, `ErrorBox`, `Card`...), admin sections `components/admin/`. Admin structure
+  (2026-12-24, max 2 levels): permanent flat left rail (`ADMIN_GROUPS` in `lib/adminTabs.ts`, NEVER swaps on Settings;
+  `My Profile` pinned at bottom -> `/account`), groups Home | Daily Work (Inbox, Users, Jobs) | Growth & Revenue
+  (Revenue, Comms, Website) | System (Ops, Settings); inline tabs = `ADMIN_SUB_TABS` (`Inbox`: All|Enquiries|Jobs|
+  Scam|Reviews; `Users`: Accounts [stage column]|Activity|Insights; `Jobs`: Posted|Catalog|Sources; `Revenue`:
+  P&L|Payments|Expenses|Plans; `Comms`: Emails|Templates|Announce; `Website`: Pages|Blog|Nav & Brand|Contact &
+  Team|SEO [no hub]; `Ops`: Daily run|Errors|Audit log; `Settings`: General|Email|Auth & SMS [+ Phone rollout]|
+  Payments|AI|Automation|Integrations [Job APIs + Auto-fix]). Old admin URLs/hashes go through `resolveLegacy`. `/account`
+  is tabbed too (admin: Profile & Security|Data & Account; user: Profile|Sparks & Billing|More; hash anchors route,
+  `?buy=` opens Sparks & Billing).
+  A new admin tab goes in `lib/adminTabs.ts` AND in `ADMIN_GROUPS`.
 - **Chrome extension source = `frontend/extension/`** (manifest version there, styles in panel.css + ui.css;
-  build: `npm run build:extension`; form-fill test `node extension/test/autofill.test.cjs`, needs jsdom).
+  build: `npm run build:extension` in frontend/ = root `scripts/build-extension.mjs`, not part of `npm run build`; form-fill test `node extension/test/autofill.test.cjs`, needs jsdom).
   The root `applyalter-extension/` + `.zip` are an OLD build: never edit or upload them.
   Store name (≤75) + summary (≤132) come from manifest `name`/`description`; dashboard cannot edit them. Current
-  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21, v3.12.2).
+  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21; v3.12.4 now).
+  "Is this page saved?" = `POST /api/jobs/find` (body, never a query string), only for pages that look like a job
+  (`worthLookingUp`), with the address stripped to job-id params (`lookupUrl`); GET kept for old versions.
+  Account check (3.12.4): `sameAccount()` trusts the `X-Account` header of any answer for 60 s (`noteAccount`,
+  `ACCOUNT_FRESH_MS`) unless the ApplyAlter site navigated in some tab since (`siteNavAt`), else asks `/me`; a
+  different id = the normal switch. Every panel call sends `X-Expect-Account`; `deps._resolve_user` refuses a
+  write for another account with 409 (reads still answer). Start-up loads only `/api/jobs/counts` (`loadJobCounts`); views needing rows
+  load the list themselves. Activity heartbeat 60 s.
 - Hosting: Frontend (Next.js) on **Vercel** (`applyalter.in`, proxies `/api/*` via `next.config` rewrites to `BACKEND_URL`), Backend (FastAPI + Postgres 17) on **Oracle Cloud Free Tier** (`api.applyalter.in`, deployed via `.github/workflows/deploy-oracle.yml` in `api` mode with `deploy/docker-compose.api.yml`, fronted by Caddy / Cloudflare), or full-stack `docker-compose.yml`.
 
 ## Rules that are easy to get wrong
@@ -31,6 +47,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   own skeleton/"…", a reload keeps old content on screen. AccessGate draws from the user kept in sessionStorage
   (`rememberMe`/`rememberedMe` in api.ts, cleared on logout/account switch) while `/me` refreshes; use `useUser()`,
   not another `api.me()`. `request()` shares identical GETs already in flight.
+  `/api/stats` from components: `lib/statsCache.ts` (`statsFresh()` reuses < 60 s, `statsNow()` forces).
 - Market score (`market.py`): the job pool is kept parsed in memory per process (`_refresh_pool`, re-checked at most
   once a minute, at once after `tag_pool` tags new posts); the signed-in `/api/resume/market-score` uses
   `evaluate_saved` (result cache by resume + search + pool version). The public score never caches (promises nothing
@@ -56,6 +73,16 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `/jobs?status=applied` links go to /tracker). Dashboard = daily list, "Do these today", best match + matches,
   3 numbers (new today, reply rate, interviews/follow-ups); no pipeline/skills/resume-health/weekly-goal cards
   (Tracker and Resume show those). Don't add them back to the dashboard.
+  Dashboard cards (2026-12-24 restructure) come from `GET /api/dashboard` (`agent/dashboard.py`: exact counts in one
+  SQL, top cards + `daily_jobs` + `daily_status` + `continue_items` [incl. `tailored_score_stale`] + `recent_activity`
+  from `user_events` + `expiring_sparks` [never daily sparks]). `daily_jobs` = `dashboard.daily_for_triage`: only
+  new/saved, no scams, `today` flag for the "Today" label. The review queue walks the whole active tab. Single priority nudge slot above the fold (`Verify` > `Resume` > `Profile%`
+  > `Tips`); Hero Split (Best match + unified Action Queue tabs `Daily list` | `Best matches` | `Saved`, all opening
+  `JobDrawer` with `S`/`X`/`→` queue triage); `Continue where you left off`; 3 KPIs (checking `interview_prep_enabled`);
+  right habit rail (Sparks + weekday streak + expiring lots OR soft unlock card, interactive `Do these today`, real
+  `Recent activity`, 1-line search summary). `DailySearchCard` toggles/hour live ONLY in `/settings#daily`; `RunPanel`
+  expands only while running; `DailyGift` waits until verified, after setup & 4.5s calm; `FeedbackPrompt` fires only
+  on milestone events (`FEEDBACK_EVENT`).
   Resume file (upload/paste/preview, `ResumeFileCard`) and Get found (`GetFound`, tab `/score?tab=found`) are on
   the Resume page only; Job sources (`/portals`: `SourcesCard` + search links + alert import) holds all sources.
   `/share` and `/guide` are redirects only.
@@ -101,6 +128,22 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   switch popups = `hasActiveExtensionWork`/`wouldLoseWork`: typed answers (`typedTailorAnswers`), this job's unsent
   fill (`openFillSession`), never just loaded Stronger questions. Off "This tab", page changes only set
   `state.pageStale`; `setView("tab")` re-checks. `clearJobWork()` on log out / account switch.
+- Product activity (2026-12-24, `agent/activity.py`, tables `user_events` + `user_sessions`): first-party, signed-in
+  only, web + extension. Actions = every POST/PUT/PATCH/DELETE seen by the `remember_request` middleware
+  (`note_action`, route path with ids as {id}, status kept so 402/403 show where people get stuck; noise in
+  `_SKIP_ACTIONS`). Screens + active time = `POST /api/events` (reads the cookie itself, works before the phone
+  gate) from website `lib/activity.ts` (`ActivityTracker` in (app) layout + AccessGate gate steps) and extension
+  `noteScreen`/`activitySend` in panel.js. Visit = new after 30 min idle; active time only while visible and used in
+  the last minute. Queued in memory, saved in batches by one thread (`flush`; tests call it), kept 180 days. Never
+  resume text, answers, query strings or IPs. Admin: Users -> "How people use ApplyAlter" (`ActivityCard`: visits,
+  minutes, funnel from what people have, screens, actions) + Activity section in the user drawer (timeline).
+  Also: `activity.note()` from server code (login from the new cookie `note_login`; `search_done`/`search_failed`
+  in `runs.execute`; `error` from `errors.record`; the tailor stream's real ending, since `/stream` answers 200
+  first), and client moments `trackMoment` (website) / `noteMoment` (extension): spark price "cancel", "Not enough
+  sparks" answer, Razorpay closed/failed. `_is_stop` decides what is a wall (red in the timeline, "Where people hit a
+  wall" list). API calls with no open visit (old extension) make an `api-` visit that a later heartbeat adopts.
+  In the data export (`activity_visits`, `activity_events`). A new user-facing API path gets a words label in
+  `activity.ACTION_LABELS`, a new moment one in `MOMENT_LABELS`. Privacy page lists it.
 - Profile/resume scoring and AI rewrite prompts follow `PROFILE-RULES.md` (4 gates, 100 points, never invent facts).
 - Free tool pages use `FreeToolPage` (optional `article`: 10-point self-check + long-form sections + before/after
   pairs) and `ToolGuide` (FAQPage + HowTo JSON-LD). Text about what a tool checks must match its backend code (ATS
@@ -136,9 +179,51 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `deps.current_user`, `routes_tools.viewer`, `_is_admin_session`); password reset still ends all (`session_epoch`).
   API docs (/docs, /openapi.json) are off unless `API_DOCS=1`. Website CSP lives in `frontend/next.config.ts`
   (`CSP`); a GTM tag loading from a new site needs `CSP_EXTRA_HOSTS`.
+- 2-step login = admin accounts only (user, 2026-12-24): `account.uses_mfa` (role admin + set up) decides login,
+  Google sign-in and password reset (a reset link answers `mfa_required` instead of a session); setup/enable/recovery
+  routes answer 403 to others; `db._migrate` clears a regular user's old setup. Wrong codes: 20 per 15 min and 10 a
+  day (`MFA_DAY_LIMITER`, then a warning email `send_mfa_lockout_notice`). Extension has no 2-step settings.
+- Audit fixes (2026-12-24, PRODUCT-AUDIT-2026-12.md): browser errors never auto-open GitHub issues
+  (`autofix._SKIP_SOURCES`); free tools check the rate limit before reading an upload; .docx zip bombs refused
+  (`docx_fill._check_zip`); LibreOffice prints an offline copy (`_offline_copy`: no external links but hyperlinks,
+  no INCLUDE/LINK fields) with no secrets in its env, waits max 20 s (`OfficeBusy` = 503) and caches by file hash;
+  `/api/events` drops logged-out cookies; no IP kept (phone_otps, error details); the tailor stream closes the login
+  check's connection before streaming. Client IP: `TRUSTED_IP_HEADER` (+ optional `TRUSTED_IP_SECRET`), check with
+  `/api/admin/ip-check` (DEPLOY.md "Client IP"). `/api/jobs?tracked=1` (Tracker, no 300 cap), `tailored=1`, `limit`.
+  Money (`coins.py`): `pg_advisory_xact_lock(7301, uid)` (`_db_lock`) + `remaining >= ?` drains + CHECK, so sparks
+  are safe with several processes; form answers charged before the AI (`give_back` for unused); no expiry reminders
+  for daily sparks and none to unsubscribed people; deleted email/phone kept only as keyed hashes
+  (`deleted_identities`) so re-signing up gives no second welcome/referral sparks. Scheduler re-claims daily runs
+  lost in a restart (`_reclaim_lost`), prunes the bell once a day (reading it never deletes).
+  Perf pass (2026-12-24, tests `test_audit_perf.py`): `GET /api/jobs/counts` (status counts; extension tab counts
+  use it, not the 300-row list); `/api/stats` = one GROUP BY; `/api/jobs/find` + `/api/jobs/counts` are `soft_user`;
+  `trust.pool_context` filters titles in SQL; Word print cache keyed by the deterministic `_offline_copy`;
+  `pdf_style.read` cached by hash; seed-from-preview reads descriptions only for the picked jobs and runs max 3 a
+  day (`SEED_LIMITER`); resume upload 30/h, typed save 200/h per account (`RESUME_*_LIMITER`, before reading the file).
+- CI (`.github/workflows/ci.yml`: pytest on Postgres 16, tsc, lint, autofill test); the Oracle deploy runs only after
+  CI passed on main, diffs against the last deployed commit, dumps the DB first, health-checks and rolls back to the
+  previous sha-tagged image. `deploy/backup.sh` can copy off the server (`RCLONE_REMOTE`) and alert.
 - Comments/docstrings explain the *why* in plain words; match the existing style. User-facing text is plain English.
 
-## Account gates (backend `account.gate`, enforced in `deps.current_user`, 403 + `X-Next-Step`)
+## Account gates (soft web entry since 2026-12-24; strict `current_user` on AI/Sparks/emails)
+- `deps.soft_user` allows unverified users on free browse/read/setup routes (`/api/stats`, `/api/dashboard`,
+  `/api/jobs` read/status, `/api/jobs/seed-from-preview`, `/api/config`, `/api/resume` upload/save, `/api/daily`
+  read, `/api/followups`, `/api/funnel`, `/api/profile/freshness`, `/api/notifications`, `/api/announcement`,
+  `/api/feedback/prompt`, `/api/jobs/find`, `/api/jobs/counts`, and the Resume/Job sources page reads:
+  `/api/resume/builder`, `/api/resume/check`, `/api/resume/market-score`, `/api/alerts`, `/api/sources/status`;
+  a GET that answers 403 opens the verify popup on page load, so keep free reads soft) so they see real jobs before OTP (0 welcome Sparks until verified). `deps.current_user`
+  stays strictly gated (403 + `X-Next-Step`) on welcome/daily Sparks, live runs, daily emails, and every AI call.
+- Sessions: `security.SESSION_DAYS = 30` with sliding cookie renewal inside `deps._resolve_user` when `< 15 days` left.
+  A renewal keeps the login's `jti` (`security.session_id`), and logout revokes by it too (`db._session_hashes`), so
+  one "Log out" ends the renewed and the older copy. Secure flag: `mailer.is_public_deployment()` in both places.
+- `/signup`: `GET /api/public/jobs-preview` (no login, no URLs leaked, offline `geo.py` nearest-city -> nearby km ->
+  remote -> India order; widened = the all-India count); `SignupBody.name` optional; selected `{role, city}` saved in
+  `localStorage` and seeded once via `POST /api/jobs/seed-from-preview`. Only a chip the visitor clicked
+  (`chose_role`/`chose_city`) is saved as their search, with `meta.from_preview` (never `search_reviewed`, so a
+  resume upload still fills role/skills); seeded jobs carry the user's own skill matches, not the post's skills.
+- Frontend: `AccessGate` opens the dashboard immediately and mounts `VerifyModal` (just-in-time modal triggered on
+  AI/Sparks clicks or `403 X-Next-Step`, auto-resuming queued actions after OTP). Extension keeps `renderVerifyPhone`
+  / `GATE_STEPS` unchanged.
 - `verify_phone`: SMS OTP via MSG91 (`sms_otp.py`). Active only when `require_phone_verification` is on AND MSG91
   key + template id are set (or SMS dev mode: `SMS_OTP_DEV=1` or Admin -> Site `sms_otp_dev`, off the public site
   only (`dev_allowed`); codes in the server log + Admin -> Site panel). Otherwise the older `verify_email` gate
@@ -148,17 +233,33 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   numbers alone never turn the check on (`configured` needs MSG91 or dev mode).
 - Users with `phone_legacy=1` (email-verified before phone checks) may skip until the rollout deadline
   (`app_settings.phone_rollout`, set by Admin -> Site "Start" button, `phone_grace_days`). `/api/auth/me` gives
-  `phone_prompt`.
+  `phone_prompt`; AccessGate opens VerifyModal for them once per browser session (`aa_phone_skip`, `legacyDeadline`).
 - Email is no longer the gate in phone mode: it's required for the daily search (`daily_needs_email`) and 100%
   profile (`account.completion`). Platform AI is withheld when `providers.needs_verification(ctx)`.
 - Welcome email (`account.send_welcome`, general channel/Brevo): sent once, when the address is first proven
-  (confirm link, reset link, password code, Google/GitHub/LinkedIn). Not when an admin marks it verified.
-- Auto emails (user, 2026-12-23, `agent/auto_emails.py`, Admin -> Auto emails): the admin makes the emails (who =
+  (confirm link, reset link, password code, Google sign-in). Not when an admin marks it verified.
+- Auto emails (user, 2026-12-23, `agent/auto_emails.py`, Comms -> Auto emails): the admin makes the emails (who =
   `CONDITIONS`, days after sign-up, text, button, answers to click), no code change per email. A new kind of
   condition = one line in `CONDITIONS` + its fact in `facts()`. Fixed in code: only people who said yes
   (`email_consents`, newest row counts; asked by the sign-up checkbox, never pre-ticked, and `TipsPrompt` on the
   dashboard), one per rule per person, 2 a week, 9-20 h, unsubscribe `k=tips`. Starters are seeded switched off.
-  Same page: "Where people stop" (`STAGES`). Answers land on `/email-reply` (saved only on Send).
+  The page shows 4 campaign KPIs, Brevo status, a Stage coverage bar linking to `/admin/users?stage=<key>`, and a
+  rules table; the permission question wording (`EmailConsentCard`) lives in **Settings -> Email**. Answers land on
+  `/email-reply` (saved only on Send).
+- Direct email & reusable Templates CRUD (2026-12-24, `agent/admin/users.py`, `AdminUsers.tsx`,
+  `AdminEmailTemplates.tsx`): `GET /api/admin/users` reuses `auto_emails.facts`, `STAGES`, and `reachable` to
+  annotate each user with `stage`, `stage_label`, and `emails_ok`, return `stage_counts`, and support `?stage=`
+  filtering (`_stages`: worked out once a minute or on a new sign-up, not per page). Reusable direct templates live in `app_settings.direct_email_templates` (zero DB migration; 4 starter
+  templates seeded once; changes take `pg_advisory_xact_lock(7302, 1)` via `_templates_for_change` so two saves
+  don't lose one) with full CRUD (`GET/POST/PUT/DELETE /api/admin/email-templates`) + branded HTML preview
+  (`POST /api/admin/email-templates/preview` with real DB data for `user_id`) under **Comms → Templates**.
+  `POST /api/admin/users/send-email` accepts optional `template_id`, resolves dynamic merge tags per user
+  (`{name}`, `{full_name}`, `{email}`, `{sparks}`, `{role}`, `{city}`, `{jobs}`, `{applied}`), sends via
+  `mailer.send_general_email` (`kind="admin_direct"`, `k=tips` unsubscribe when `respect_consent=True`; the
+  no-consent "account notice" mode is max `NOTICE_MAX` = 5 people, needs a confirmed email and skips anyone who
+  said no; unsubscribing always records consent "no"; 200 people max per send), and logs
+  `direct_email_sent` in `admin_audit`. `UsersTable`'s **Send email** modal lets the admin pick a template (auto-fill +
+  **Save as template**), preview the exact branded HTML iframe live for the first eligible user, and send.
 - Email look (user, 2026-12-23): every email uses the one shell in `email_templates._shell` (real logo, dark hero with
   the headline, `brand_palette` colours copied in `COLORS`: keep in step with palettes.css). New email = a `template`
   of blocks; welcome has its own hero (`_welcome`). Block `otp` = one-time code, `code` = log/traceback.
@@ -221,7 +322,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 - Login / signup / 2FA happen in the panel (`authForm`, `authPost`, `authAct` in panel.js; never `act()` while
   logged out: it re-checks the account and redraws). Same session cookie as the website. "Forgot password" is a
   panel screen (`authForm("forgot")`: email -> `/api/auth/forgot` -> "Check your email" + resend); the email's link
-  opens the website's /reset-password, then the user logs in here. Google/LinkedIn (`signInInTab`, user 2026-12-22): a new tab next to the current one with
+  opens the website's /reset-password, then the user logs in here. Google (`signInInTab`, user 2026-12-22; GitHub/LinkedIn login removed 2026-12-24): a new tab next to the current one with
   `next=/extension/signed-in`; when it lands there (after 2FA too) the panel closes it, re-activates the tab the
   user came from and runs `start()`. Only the extension passes that next. Chrome's saved passwords don't fill in an
   extension page, so the login form fills the last email that logged in (`applyalterLastEmail`, never the password;
@@ -233,7 +334,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   page sets `#back` (paid / "Go back"), the panel closes the pay tab and re-activates the tab the user came from;
   closing it by hand also returns. No payment links / UPI QR (user wants the website's payment flow only).
 - Account in the panel (2026-12-19, user: no need to open the website): Me tab `accountSections()` = profile (name,
-  email confirm), mobile (`renderVerifyPhone`), password (current or emailed code), 2-step login (setup key, no QR),
+  email confirm), mobile (`renderVerifyPhone`), password (current or emailed code),
   sparks history + payments (`/api/billing`), feedback, data export/delete. No account avatar and no sparks chip in
   the header (both in Me); an open job's stage + ⋯ menu sit there instead (`headerJobTools`, every job page), and
   Overview has no stage card. Job tabs = Overview | Resume | (Apply) | People | (Prep): no Fit tab, the full report
@@ -320,7 +421,12 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 - Without docker/venv (this machine): install deps with `pip install --target <scratch>/pydeps -r backend/requirements.txt pytest`,
   start a throwaway Postgres 16 (`/usr/lib/postgresql/16/bin/initdb -U applyalter --auth=trust`, port 5433,
   `createdb applyalter_test`), run `PYTHONPATH=<scratch>/pydeps python3 -m pytest` in `backend/`.
-  Tests pick the DB from `APPLYALTER_TEST_DATABASE_URL` (not `DATABASE_URL`): never run two pytest runs at once.
+  Tests pick the DB from `APPLYALTER_TEST_DATABASE_URL` (not `DATABASE_URL`): never run two pytest runs at once on
+  one DB (a second DB on the same server is fine).
+- Speed (2026-12-24, ~11 min -> ~3.5 min): conftest sets `BCRYPT_ROUNDS=4` (+ `APPLYALTER_TESTING`, else the floor is
+  10); the schema is built once and later tests only empty the tables with rows (`pg.empty_tables`, checked against
+  `pg.schema_fingerprint`). A test that changes the schema must go through `old_database`/`start_empty` or call
+  `db.reset_ready()` so the next one rebuilds.
   Known unrelated failures there: backup test (pg_restore newer than server), 
   2 resume-PDF tests.
 - Frontend checks: copy `frontend/` to scratch, `npm ci --ignore-scripts`, `npx tsc --noEmit`, `npx eslint <files>`.
