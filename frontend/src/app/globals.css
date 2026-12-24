@@ -1312,7 +1312,13 @@ html {
   padding: 20px 14px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
+}
+
+.aa-anav > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .aa-anav.collapsed {
@@ -1355,7 +1361,7 @@ html {
 }
 
 .aa-anav-group {
-  margin: 14px 10px 6px;
+  margin: 14px 10px 2px;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;

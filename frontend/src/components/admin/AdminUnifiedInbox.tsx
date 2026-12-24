@@ -1,7 +1,7 @@
 "use client";
 
-import { Check, ExternalLink, Inbox, Send, Star, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Briefcase, Check, ChevronDown, ExternalLink, Flag, Inbox, Mail, Send, Star, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { Button, ErrorBox, Skeleton } from "@/components/ui";
@@ -51,6 +51,24 @@ export function AdminUnifiedInbox({
   const [noteDraft, setNoteDraft] = useState("");
   const [rejectReason, setRejectReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   const load = useCallback(async () => {
     try {
@@ -241,62 +259,133 @@ export function AdminUnifiedInbox({
     );
   }
 
+  const pendingTotal = enquiries.length + jobReqs.length + reports.length + reviews.length;
+  const historyTotal = historyEnquiries.length + historyJobs.length + historyReviews.length;
+
+  const filterOptions = [
+    { id: "all" as const, short: "All", label: "All queues", icon: Inbox },
+    { id: "enquiries" as const, short: "Enquiries", label: "Enquiries", icon: Mail },
+    { id: "jobs" as const, short: "Jobs", label: "Jobs", icon: Briefcase },
+    { id: "scam" as const, short: "Scam", label: "Scam reports", icon: Flag },
+    { id: "reviews" as const, short: "Reviews", label: "Reviews", icon: Star },
+  ];
+  const activeFilterOpt = filterOptions.find((o) => o.id === filter) ?? filterOptions[0];
+  const activeFilterCount = chipCounts[activeFilterOpt.id];
+
   return (
     <div className="space-y-3">
       <ErrorBox message={error} />
       <div className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
         {/* Left queue list */}
         <aside className="flex max-h-[calc(100dvh-180px)] flex-col rounded-[18px] border border-[var(--line)] bg-[var(--surface)] p-3.5">
-          <div className="mb-2.5 flex items-center gap-1 rounded-[10px] bg-[var(--off)] p-1">
-            <button
-              type="button"
-              onClick={() => setBoxMode("pending")}
-              className={`focus-ring flex-1 rounded-[7px] py-1 text-[12px] font-semibold transition ${
-                boxMode === "pending"
-                  ? "bg-[var(--surface)] text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
-                  : "text-[var(--grey)] hover:text-[var(--ink)]"
-              }`}
-            >
-              Pending ({enquiries.length + jobReqs.length + reports.length + reviews.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setBoxMode("history")}
-              className={`focus-ring flex-1 rounded-[7px] py-1 text-[12px] font-semibold transition ${
-                boxMode === "history"
-                  ? "bg-[var(--surface)] text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
-                  : "text-[var(--grey)] hover:text-[var(--ink)]"
-              }`}
-            >
-              History ({historyEnquiries.length + historyJobs.length + historyReviews.length})
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-1.5 border-b border-[var(--line)] pb-3">
-            {(
-              [
-                ["all", "All"],
-                ["enquiries", "Enquiries"],
-                ["jobs", "Jobs"],
-                ["scam", "Scam"],
-                ["reviews", "Reviews"],
-              ] as const
-            ).map(([id, label]) => {
-              const on = filter === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => onFilterChange(id)}
-                  className={`focus-ring rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition ${
-                    on
-                      ? "bg-[var(--deep)] text-white"
-                      : "bg-[var(--off)] text-[var(--grey)] hover:text-[var(--ink)]"
-                  }`}
+          {/* Option A: single clean row — underline tabs + queue filter dropdown */}
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--line)]">
+            <div className="flex items-center gap-4" role="tablist" aria-label="Inbox view">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={boxMode === "pending"}
+                onClick={() => setBoxMode("pending")}
+                className={`focus-ring relative inline-flex items-center gap-1.5 pt-1 pb-2.5 text-[13px] transition ${
+                  boxMode === "pending" ? "font-bold text-[var(--ink)]" : "font-semibold text-[var(--grey)] hover:text-[var(--ink)]"
+                }`}
+              >
+                <span>Pending</span>
+                {pendingTotal > 0 && (
+                  <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10.5px] font-bold leading-none text-[var(--gdark)] tabular-nums">
+                    {pendingTotal}
+                  </span>
+                )}
+                {boxMode === "pending" && (
+                  <span className="absolute right-0 -bottom-px left-0 h-[2px] rounded-full bg-[var(--green)]" aria-hidden />
+                )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={boxMode === "history"}
+                onClick={() => setBoxMode("history")}
+                className={`focus-ring relative inline-flex items-center gap-1.5 pt-1 pb-2.5 text-[13px] transition ${
+                  boxMode === "history" ? "font-bold text-[var(--ink)]" : "font-semibold text-[var(--grey)] hover:text-[var(--ink)]"
+                }`}
+              >
+                <span>History</span>
+                {historyTotal > 0 && (
+                  <span className="rounded-full bg-[var(--off)] px-1.5 py-0.5 text-[10.5px] font-bold leading-none text-[var(--grey)] tabular-nums">
+                    {historyTotal}
+                  </span>
+                )}
+                {boxMode === "history" && (
+                  <span className="absolute right-0 -bottom-px left-0 h-[2px] rounded-full bg-[var(--green)]" aria-hidden />
+                )}
+              </button>
+            </div>
+
+            <div className="relative mb-1.5" ref={menuRef}>
+              <button
+                type="button"
+                onClick={() => setMenuOpen((v) => !v)}
+                aria-haspopup="listbox"
+                aria-expanded={menuOpen}
+                className={`focus-ring inline-flex h-[30px] items-center gap-1.5 rounded-[8px] border px-2.5 text-[12px] font-semibold transition ${
+                  menuOpen || filter !== "all"
+                    ? "border-[var(--green)] bg-[var(--surface)] text-[var(--ink)]"
+                    : "border-[var(--line)] bg-[var(--off)] text-[var(--ink)] hover:border-[var(--border-strong)]"
+                }`}
+              >
+                <span className="tabular-nums">
+                  {activeFilterOpt.short}
+                  {filter !== "all" && activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+                </span>
+                <ChevronDown className={`h-3.5 w-3.5 text-[var(--grey)] transition-transform ${menuOpen ? "rotate-180" : ""}`} aria-hidden />
+              </button>
+
+              {menuOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Filter queue"
+                  className="absolute right-0 z-30 mt-1.5 w-[205px] rounded-[12px] border border-[var(--line)] bg-[var(--surface)] p-1.5 shadow-[0_10px_26px_rgba(0,0,0,0.14)]"
                 >
-                  {label} ({chipCounts[id]})
-                </button>
-              );
-            })}
+                  {filterOptions.map((opt) => {
+                    const Icon = opt.icon;
+                    const count = chipCounts[opt.id];
+                    const selected = filter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => {
+                          onFilterChange(opt.id);
+                          setMenuOpen(false);
+                        }}
+                        className={`focus-ring flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[12.5px] transition ${
+                          selected
+                            ? "bg-[var(--off)] font-bold text-[var(--ink)]"
+                            : "font-medium text-[var(--ink)] hover:bg-[var(--off)]"
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Icon
+                            className={`h-3.5 w-3.5 ${selected ? "text-[var(--green)]" : "text-[var(--grey)]"}`}
+                            aria-hidden
+                          />
+                          <span>{opt.label}</span>
+                        </span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums ${
+                            count > 0 ? "bg-[var(--accent-soft)] text-[var(--gdark)]" : "text-[var(--grey)]"
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="mt-3 space-y-2 overflow-y-auto pr-0.5">
