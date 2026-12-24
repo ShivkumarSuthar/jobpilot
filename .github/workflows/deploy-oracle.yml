@@ -1,10 +1,18 @@
 name: Auto-Deploy to Oracle
 
+# Deploys only code that passed CI: this runs when the "CI" workflow (ci.yml) finishes for a push to main, and only
+# goes on if it succeeded. Manual runs (workflow_dispatch) deploy the chosen ref without waiting for CI.
+# Note: GitHub runs workflow_run workflows from the copy of this file on the default branch (main).
+#
+# What to rebuild: the commit live on the server is recorded in <app dir>/.git/applyalter-deployed-sha after every
+# healthy deploy, and this run diffs that commit against the one CI checked. That covers every commit since the
+# last deploy, also pushes of several commits and pushes whose CI failed or was skipped (`HEAD~1` saw only the
+# last commit; workflow_run has no `before`). No record, an unknown commit or rewritten history = build everything.
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
-    paths-ignore:
-      - "**.md"
   workflow_dispatch:
     inputs:
       mode:
@@ -27,14 +35,22 @@ concurrency:
 
 jobs:
   deploy:
+    # A CI run for a pull request, or one that failed / was cancelled, never deploys.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    env:
+      # The commit CI checked (workflow_run), or the ref picked by hand (workflow_dispatch).
+      DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          ref: ${{ env.DEPLOY_SHA }}
+          fetch-depth: 0   # full history: the diff below goes back to whatever commit is live on the server
 
-      - name: Determine deploy mode and changed services
+      - name: Determine deploy mode
         id: plan
         shell: bash
         run: |
@@ -49,43 +65,9 @@ jobs:
           REPO_LC="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           echo "repo_lc=$REPO_LC" >> "$GITHUB_OUTPUT"
-
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-            echo "build_backend=true" >> "$GITHUB_OUTPUT"
-            if [ "$MODE" = "full" ]; then
-              echo "build_frontend=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "build_frontend=false" >> "$GITHUB_OUTPUT"
-            fi
-            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          CHANGED="$(git diff --name-only HEAD~1 HEAD)"
-          INFRA_CHANGED=false
-          if echo "$CHANGED" | grep -Eq '^(docker-compose.*\.yml|deploy/|\.github/workflows/deploy-oracle\.yml)'; then
-            INFRA_CHANGED=true
-          fi
-
-          BUILD_BACKEND=false
-          BUILD_FRONTEND=false
-          if [ "$INFRA_CHANGED" = "true" ] || echo "$CHANGED" | grep -Eq '^backend/'; then
-            BUILD_BACKEND=true
-          fi
-          if [ "$MODE" = "full" ] && { [ "$INFRA_CHANGED" = "true" ] || echo "$CHANGED" | grep -Eq '^frontend/'; }; then
-            BUILD_FRONTEND=true
-          fi
-
-          echo "build_backend=$BUILD_BACKEND" >> "$GITHUB_OUTPUT"
-          echo "build_frontend=$BUILD_FRONTEND" >> "$GITHUB_OUTPUT"
-          if [ "$BUILD_BACKEND" = "true" ] || [ "$BUILD_FRONTEND" = "true" ]; then
-            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
-          fi
+          echo "sha=$DEPLOY_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Validate Oracle SSH secrets
-        if: steps.plan.outputs.should_deploy == 'true'
         shell: bash
         env:
           ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
@@ -96,9 +78,8 @@ jobs:
             exit 1
           fi
 
-      - name: Inspect Oracle VM architecture and site domain
+      - name: Inspect Oracle VM architecture, site domain and live commit
         id: inspect
-        if: steps.plan.outputs.should_deploy == 'true'
         shell: bash
         env:
           ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
@@ -124,19 +105,26 @@ jobs:
           ARCH="$(uname -m)"
           DOMAIN=""
           CHROME_URL=""
+          DEPLOYED_SHA=""
           if [ -f "$APP_DIR/deploy/.env" ]; then
             DOMAIN="$(grep -E '^DOMAIN=' "$APP_DIR/deploy/.env" | tail -n 1 | cut -d= -f2- | tr -d '"\r' || true)"
             CHROME_URL="$(grep -E '^CHROME_STORE_URL=' "$APP_DIR/deploy/.env" | tail -n 1 | cut -d= -f2- | tr -d '"\r' || true)"
           fi
+          if [ -f "$APP_DIR/.git/applyalter-deployed-sha" ]; then
+            DEPLOYED_SHA="$(tr -dc '0-9a-f' < "$APP_DIR/.git/applyalter-deployed-sha")"
+          fi
           echo "ARCH=$ARCH"
           echo "DOMAIN=$DOMAIN"
           echo "CHROME_URL=$CHROME_URL"
+          echo "DEPLOYED_SHA=$DEPLOYED_SHA"
           EOF
           )"
 
           ARCH="$(echo "$INFO" | grep '^ARCH=' | cut -d= -f2-)"
           DOMAIN="$(echo "$INFO" | grep '^DOMAIN=' | cut -d= -f2-)"
           CHROME_URL="$(echo "$INFO" | grep '^CHROME_URL=' | cut -d= -f2-)"
+          DEPLOYED_SHA="$(echo "$INFO" | grep '^DEPLOYED_SHA=' | cut -d= -f2-)"
+          echo "deployed_sha=$DEPLOYED_SHA" >> "$GITHUB_OUTPUT"
 
           if [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then
             echo "platform=linux/arm64" >> "$GITHUB_OUTPUT"
@@ -158,16 +146,84 @@ jobs:
           echo "site_url=$SITE_URL" >> "$GITHUB_OUTPUT"
           echo "chrome_store_url=$CHROME_FINAL" >> "$GITHUB_OUTPUT"
 
+      - name: Determine changed services since the live commit
+        id: changes
+        shell: bash
+        env:
+          MODE: ${{ steps.plan.outputs.mode }}
+          DEPLOYED_SHA: ${{ steps.inspect.outputs.deployed_sha }}
+        run: |
+          build_all() {
+            echo "Building everything: $1"
+            echo "build_backend=true" >> "$GITHUB_OUTPUT"
+            if [ "$MODE" = "full" ]; then
+              echo "build_frontend=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "build_frontend=false" >> "$GITHUB_OUTPUT"
+            fi
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          nothing_to_do() {
+            echo "Nothing to deploy: $1"
+            echo "build_backend=false" >> "$GITHUB_OUTPUT"
+            echo "build_frontend=false" >> "$GITHUB_OUTPUT"
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            build_all "manual run"
+          fi
+          if [ -z "$DEPLOYED_SHA" ] || ! git cat-file -e "$DEPLOYED_SHA^{commit}" 2>/dev/null; then
+            build_all "the server has no known deployed commit (first deploy, or it is not in this history)"
+          fi
+          if [ "$DEPLOYED_SHA" = "$DEPLOY_SHA" ]; then
+            nothing_to_do "$DEPLOY_SHA is already live"
+          fi
+          if git merge-base --is-ancestor "$DEPLOY_SHA" "$DEPLOYED_SHA"; then
+            nothing_to_do "a newer commit ($DEPLOYED_SHA) is already live; this run waited in the queue"
+          fi
+          if ! git merge-base --is-ancestor "$DEPLOYED_SHA" "$DEPLOY_SHA"; then
+            build_all "history was rewritten since $DEPLOYED_SHA"
+          fi
+
+          # Every commit since the live one, not only the last (a push of several commits used to skip changes).
+          CHANGED="$(git diff --name-only "$DEPLOYED_SHA" "$DEPLOY_SHA")"
+          echo "Changed since $DEPLOYED_SHA:"
+          echo "$CHANGED" | sed 's/^/  /'
+          INFRA_CHANGED=false
+          if echo "$CHANGED" | grep -Eq '^(docker-compose.*\.yml|deploy/|\.github/workflows/deploy-oracle\.yml)'; then
+            INFRA_CHANGED=true
+          fi
+
+          BUILD_BACKEND=false
+          BUILD_FRONTEND=false
+          if [ "$INFRA_CHANGED" = "true" ] || echo "$CHANGED" | grep -Eq '^backend/'; then
+            BUILD_BACKEND=true
+          fi
+          if [ "$MODE" = "full" ] && { [ "$INFRA_CHANGED" = "true" ] || echo "$CHANGED" | grep -Eq '^frontend/'; }; then
+            BUILD_FRONTEND=true
+          fi
+
+          echo "build_backend=$BUILD_BACKEND" >> "$GITHUB_OUTPUT"
+          echo "build_frontend=$BUILD_FRONTEND" >> "$GITHUB_OUTPUT"
+          if [ "$BUILD_BACKEND" = "true" ] || [ "$BUILD_FRONTEND" = "true" ]; then
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up QEMU (ARM64 builds)
-        if: steps.plan.outputs.should_deploy == 'true' && steps.inspect.outputs.platform == 'linux/arm64'
+        if: steps.changes.outputs.should_deploy == 'true' && steps.inspect.outputs.platform == 'linux/arm64'
         uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
-        if: steps.plan.outputs.should_deploy == 'true'
+        if: steps.changes.outputs.should_deploy == 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to GitHub Container Registry
-        if: steps.plan.outputs.should_deploy == 'true'
+        if: steps.changes.outputs.should_deploy == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -175,24 +231,29 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push backend image to GHCR
-        if: steps.plan.outputs.should_deploy == 'true' && steps.plan.outputs.build_backend == 'true'
+        if: steps.changes.outputs.should_deploy == 'true' && steps.changes.outputs.build_backend == 'true'
         uses: docker/build-push-action@v6
         with:
           context: ./backend
           platforms: ${{ steps.inspect.outputs.platform }}
           push: true
-          tags: ghcr.io/${{ steps.plan.outputs.repo_lc }}-backend:latest
+          # :sha-<commit> is what the server runs (and can go back to); :latest stays for hand-run compose.
+          tags: |
+            ghcr.io/${{ steps.plan.outputs.repo_lc }}-backend:latest
+            ghcr.io/${{ steps.plan.outputs.repo_lc }}-backend:sha-${{ steps.plan.outputs.sha }}
           cache-from: type=gha,scope=backend-${{ steps.inspect.outputs.arch_tag }}
           cache-to: type=gha,mode=max,scope=backend-${{ steps.inspect.outputs.arch_tag }}
 
       - name: Build and push frontend image to GHCR
-        if: steps.plan.outputs.should_deploy == 'true' && steps.plan.outputs.build_frontend == 'true'
+        if: steps.changes.outputs.should_deploy == 'true' && steps.changes.outputs.build_frontend == 'true'
         uses: docker/build-push-action@v6
         with:
           context: ./frontend
           platforms: ${{ steps.inspect.outputs.platform }}
           push: true
-          tags: ghcr.io/${{ steps.plan.outputs.repo_lc }}-frontend:latest
+          tags: |
+            ghcr.io/${{ steps.plan.outputs.repo_lc }}-frontend:latest
+            ghcr.io/${{ steps.plan.outputs.repo_lc }}-frontend:sha-${{ steps.plan.outputs.sha }}
           build-args: |
             BACKEND_URL=http://backend:8000
             NEXT_PUBLIC_SITE_URL=${{ steps.inspect.outputs.site_url }}
@@ -200,8 +261,10 @@ jobs:
           cache-from: type=gha,scope=frontend-${{ steps.inspect.outputs.arch_tag }}
           cache-to: type=gha,mode=max,scope=frontend-${{ steps.inspect.outputs.arch_tag }}
 
+      # On the server: back up the database (migrations run when the new backend starts), start the new images,
+      # wait for /api/health, and go back to the images (and compose files) that ran before if it never answers.
       - name: Pull prebuilt images and restart Oracle containers
-        if: steps.plan.outputs.should_deploy == 'true'
+        if: steps.changes.outputs.should_deploy == 'true'
         shell: bash
         env:
           ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
@@ -209,10 +272,10 @@ jobs:
           ORACLE_PORT: ${{ secrets.ORACLE_PORT }}
           ORACLE_APP_DIR: ${{ vars.ORACLE_APP_DIR }}
           DEPLOY_MODE: ${{ steps.plan.outputs.mode }}
-          BUILD_BACKEND: ${{ steps.plan.outputs.build_backend }}
-          BUILD_FRONTEND: ${{ steps.plan.outputs.build_frontend }}
-          BACKEND_IMAGE: ghcr.io/${{ steps.plan.outputs.repo_lc }}-backend:latest
-          FRONTEND_IMAGE: ghcr.io/${{ steps.plan.outputs.repo_lc }}-frontend:latest
+          BUILD_BACKEND: ${{ steps.changes.outputs.build_backend }}
+          BUILD_FRONTEND: ${{ steps.changes.outputs.build_frontend }}
+          BACKEND_REPO: ghcr.io/${{ steps.plan.outputs.repo_lc }}-backend
+          FRONTEND_REPO: ghcr.io/${{ steps.plan.outputs.repo_lc }}-frontend
           GHCR_ACTOR: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -224,44 +287,142 @@ jobs:
             "$USER_NAME@$ORACLE_HOST" "docker login ghcr.io -u '$GHCR_ACTOR' --password-stdin"
 
           ssh -i ~/.ssh/oracle_deploy -p "$PORT" -o StrictHostKeyChecking=accept-new "$USER_NAME@$ORACLE_HOST" bash -s -- \
-            "$APP_DIR" "$DEPLOY_MODE" "$BUILD_BACKEND" "$BUILD_FRONTEND" "$BACKEND_IMAGE" "$FRONTEND_IMAGE" << 'EOF'
+            "$APP_DIR" "$DEPLOY_MODE" "$BUILD_BACKEND" "$BUILD_FRONTEND" "$BACKEND_REPO" "$FRONTEND_REPO" "$DEPLOY_SHA" << 'EOF'
           set -euo pipefail
           APP_DIR="$1"
           DEPLOY_MODE="$2"
           BUILD_BACKEND="$3"
           BUILD_FRONTEND="$4"
-          BACKEND_IMAGE="$5"
-          FRONTEND_IMAGE="$6"
+          BACKEND_REPO="$5"
+          FRONTEND_REPO="$6"
+          DEPLOY_SHA="$7"
+          SHA_FILE=".git/applyalter-deployed-sha"
+          KEEP_IMAGES=3   # sha-tagged images kept per repo: the rollback targets
 
           cd "$APP_DIR"
-          git fetch origin main
-          git reset --hard origin/main
+          PREV_SHA="$(tr -dc '0-9a-f' 2>/dev/null < "$SHA_FILE" || true)"
 
           if [ "$DEPLOY_MODE" = "full" ]; then
-            if [ "$BUILD_BACKEND" = "true" ]; then
-              docker pull "$BACKEND_IMAGE"
-            fi
-            if [ "$BUILD_FRONTEND" = "true" ]; then
-              docker pull "$FRONTEND_IMAGE"
-            fi
-
-            export BACKEND_IMAGE FRONTEND_IMAGE
-            if [ "$BUILD_BACKEND" = "true" ] && [ "$BUILD_FRONTEND" = "true" ]; then
-              docker compose --env-file deploy/.env up -d --no-build
-            elif [ "$BUILD_FRONTEND" = "true" ]; then
-              docker compose --env-file deploy/.env up -d --no-deps --no-build frontend
-            elif [ "$BUILD_BACKEND" = "true" ]; then
-              docker compose --env-file deploy/.env up -d --no-deps --no-build backend
-            fi
-            docker compose --env-file deploy/.env ps
+            COMPOSE=(docker compose --env-file deploy/.env)
           else
-            docker pull "$BACKEND_IMAGE"
-            export BACKEND_IMAGE
             PROJECT_NAME="$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]//g')"
-            docker compose -p "$PROJECT_NAME" -f deploy/docker-compose.api.yml --env-file deploy/.env up -d --no-deps --no-build backend
-            docker compose -p "$PROJECT_NAME" -f deploy/docker-compose.api.yml --env-file deploy/.env up -d --no-build --remove-orphans
-            docker compose -p "$PROJECT_NAME" -f deploy/docker-compose.api.yml --env-file deploy/.env ps
+            COMPOSE=(docker compose -p "$PROJECT_NAME" -f deploy/docker-compose.api.yml --env-file deploy/.env)
           fi
+
+          # What runs now, read before anything changes: the rollback goes back to exactly these images.
+          running_image() {
+            local id
+            id="$("${COMPOSE[@]}" ps -q "$1" 2>/dev/null | head -n 1 || true)"
+            if [ -n "$id" ]; then docker inspect --format '{{.Config.Image}}' "$id" 2>/dev/null || true; fi
+          }
+          PREV_BACKEND="$(running_image backend)"
+          PREV_FRONTEND=""
+          if [ "$DEPLOY_MODE" = "full" ]; then PREV_FRONTEND="$(running_image frontend)"; fi
+          echo "Running now: backend=${PREV_BACKEND:-none} frontend=${PREV_FRONTEND:-none} commit=${PREV_SHA:-unknown}"
+
+          git fetch origin main
+          if ! git cat-file -e "$DEPLOY_SHA^{commit}" 2>/dev/null; then
+            git fetch origin "$DEPLOY_SHA"
+          fi
+          git reset --hard "$DEPLOY_SHA"
+
+          # A service that is not rebuilt keeps the image it runs now (falls back to :latest on a fresh server).
+          if [ "$BUILD_BACKEND" = "true" ]; then
+            BACKEND_IMAGE="$BACKEND_REPO:sha-$DEPLOY_SHA"
+            docker pull "$BACKEND_IMAGE"
+          else
+            BACKEND_IMAGE="${PREV_BACKEND:-$BACKEND_REPO:latest}"
+          fi
+          if [ "$BUILD_FRONTEND" = "true" ]; then
+            FRONTEND_IMAGE="$FRONTEND_REPO:sha-$DEPLOY_SHA"
+            docker pull "$FRONTEND_IMAGE"
+          else
+            FRONTEND_IMAGE="${PREV_FRONTEND:-$FRONTEND_REPO:latest}"
+          fi
+          export BACKEND_IMAGE FRONTEND_IMAGE
+
+          # A checked dump before the new backend starts (it runs the migrations), via deploy/backup.sh in the
+          # backup service: backups/predeploy-*.dump, kept 3 days, not uploaded, no monitor ping. A failed dump
+          # stops the deploy here, before anything changed.
+          if [ "$BUILD_BACKEND" = "true" ] && [ -n "$("${COMPOSE[@]}" ps -q --status running db 2>/dev/null || true)" ]; then
+            echo "Backing up the database before the new version starts ..."
+            "${COMPOSE[@]}" run --rm --no-deps -T -e ONCE=1 -e PREFIX=predeploy -e NO_UPLOAD=1 -e KEEP_DAYS=3 \
+              -e BACKUP_ALERT_URL= -e HEALTHCHECK_PING_URL= backup
+          fi
+
+          if [ "$DEPLOY_MODE" = "full" ]; then
+            if [ "$BUILD_BACKEND" = "true" ] && [ "$BUILD_FRONTEND" = "true" ]; then
+              "${COMPOSE[@]}" up -d --no-build
+            elif [ "$BUILD_FRONTEND" = "true" ]; then
+              "${COMPOSE[@]}" up -d --no-deps --no-build frontend
+            elif [ "$BUILD_BACKEND" = "true" ]; then
+              "${COMPOSE[@]}" up -d --no-deps --no-build backend
+            fi
+          else
+            "${COMPOSE[@]}" up -d --no-deps --no-build backend
+            "${COMPOSE[@]}" up -d --no-build --remove-orphans
+          fi
+
+          # The same check as the image's HEALTHCHECK (backend/Dockerfile), every 3 s for up to 90 s.
+          backend_healthy() {
+            "${COMPOSE[@]}" exec -T backend python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)" >/dev/null 2>&1
+          }
+          wait_healthy() {
+            local end=$((SECONDS + 90))
+            while [ "$SECONDS" -lt "$end" ]; do
+              if backend_healthy; then return 0; fi
+              sleep 3
+            done
+            return 1
+          }
+
+          if ! wait_healthy; then
+            echo "::error::The backend did not answer /api/health within 90 s after the deploy of $DEPLOY_SHA. Rolling back."
+            "${COMPOSE[@]}" logs --tail 100 backend || true
+            if [ -n "$PREV_SHA" ] && git cat-file -e "$PREV_SHA^{commit}" 2>/dev/null; then
+              git reset --hard "$PREV_SHA"   # the compose files that went with the old images
+            fi
+            ROLLED=false
+            if [ "$BUILD_BACKEND" = "true" ] && [ -n "$PREV_BACKEND" ]; then
+              BACKEND_IMAGE="$PREV_BACKEND"
+              ROLLED=true
+            fi
+            if [ "$BUILD_FRONTEND" = "true" ] && [ -n "$PREV_FRONTEND" ]; then
+              FRONTEND_IMAGE="$PREV_FRONTEND"
+              ROLLED=true
+            fi
+            export BACKEND_IMAGE FRONTEND_IMAGE
+            if [ "$ROLLED" = "true" ]; then
+              if [ "$DEPLOY_MODE" = "full" ]; then
+                "${COMPOSE[@]}" up -d --no-build
+              else
+                "${COMPOSE[@]}" up -d --no-build --remove-orphans
+              fi
+              if wait_healthy; then
+                echo "::error::Rolled back to backend=$BACKEND_IMAGE frontend=$FRONTEND_IMAGE; the server is healthy again. The database keeps any migrations the new version ran (backups/predeploy-*.dump has the copy from just before)."
+              else
+                echo "::error::The rollback is not healthy either. Check the server now: ${COMPOSE[*]} logs backend"
+              fi
+            else
+              echo "::error::No earlier image to go back to (first deploy, or the backend was not changed). Check the server: ${COMPOSE[*]} logs backend"
+            fi
+            "${COMPOSE[@]}" ps || true
+            docker logout ghcr.io >/dev/null 2>&1 || true
+            exit 1
+          fi
+
+          echo "$DEPLOY_SHA" > "$SHA_FILE"
+          echo "Deployed $DEPLOY_SHA: backend=$BACKEND_IMAGE frontend=$FRONTEND_IMAGE"
+          "${COMPOSE[@]}" ps
+
+          # Keep the newest KEEP_IMAGES sha-tagged images per repo (docker lists newest first); an image a
+          # container still uses can't be removed and is skipped. `prune -f` (no -a) only drops untagged layers.
+          keep_recent() {
+            docker image ls "$1" --format '{{.Tag}}' | grep '^sha-' | tail -n +"$((KEEP_IMAGES + 1))" \
+              | while read -r tag; do docker image rm "$1:$tag" >/dev/null 2>&1 || true; done
+          }
+          keep_recent "$BACKEND_REPO" || true
+          keep_recent "$FRONTEND_REPO" || true
 
           docker logout ghcr.io >/dev/null 2>&1 || true
           docker image prune -f >/dev/null 2>&1 || true

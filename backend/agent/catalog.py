@@ -414,7 +414,10 @@ def discover(key: str, max_new: int = DISCOVERY_MAX_NEW) -> dict | None:
                     continue
                 rid = cur.lastrowid
                 try:
-                    _read(conn, [dict(conn.execute("SELECT * FROM company_catalog WHERE id = ?", (rid,)).fetchone())])
+                    row = dict(conn.execute("SELECT * FROM company_catalog WHERE id = ?", (rid,)).fetchone())
+                    if hasattr(conn, "park"):
+                        conn.park()  # don't hold a DB connection during the HTTP board fetch
+                    _read(None, [row], open_conn=db.connect)
                 except Exception:  # noqa: BLE001
                     log.exception("discovery read failed for %s:%s", system, ident)
                 got = conn.execute("SELECT last_india_jobs, last_error FROM company_catalog WHERE id = ?", (rid,)).fetchone()

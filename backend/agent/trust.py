@@ -202,11 +202,17 @@ def pool_context(conn, rows: list[dict]) -> dict:
     places: dict[tuple[str, str], set[str]] = {}
     postings: dict[tuple[str, str, str], set[str]] = {}
     if wanted_cts:
+        # Only rows whose title (normalized like norm(), in SQL) is one of the wanted ones leave the database: a big
+        # employer has thousands of pool postings, and reading them all into Python on every list load was the
+        # costly part. The Python check below still decides, so the result is the same.
+        titles = sorted({t for _, t in wanted_cts})
+        title_marks = ",".join("?" * len(titles))
         for i in range(0, len(companies), 400):
             chunk = companies[i:i + 400]
             q = (f"SELECT job_key, company, title, location FROM job_pool "
-                 f"WHERE company IN ({','.join('?' * len(chunk))})")
-            for k, c, t, loc in conn.execute(q, chunk):
+                 f"WHERE company IN ({','.join('?' * len(chunk))}) "
+                 f"AND trim(regexp_replace(lower(title), '[^a-z0-9]+', ' ', 'g')) IN ({title_marks})")
+            for k, c, t, loc in conn.execute(q, [*chunk, *titles]):
                 ct = (norm(c), norm(t))
                 if ct not in wanted_cts:
                     continue

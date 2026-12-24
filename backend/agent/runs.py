@@ -18,7 +18,7 @@ import time
 from collections import defaultdict
 from datetime import datetime, timedelta
 
-from . import db, errors, pipeline
+from . import activity, db, errors, pipeline
 from .account import UserContext
 from .pipeline import RunResult
 
@@ -132,7 +132,7 @@ def begin(user_id: int, trigger: str = "manual") -> dict | None:
     return snap
 
 
-def execute(ctx: UserContext, use_ai: bool) -> RunResult | None:
+def execute(ctx: UserContext, use_ai: bool, *, client: str = "server") -> RunResult | None:
     """Run the pipeline for a user whose run was `begin()`-ed. Blocks until done."""
     uid = ctx.user_id
     state = RUNS[uid]
@@ -174,11 +174,22 @@ def execute(ctx: UserContext, use_ai: bool) -> RunResult | None:
             state.running = False
             state.finished_at = _now()
         save(force=True)
+        # Admin -> Users -> Activity: how the search ended (0 new jobs is a common reason to leave). From the saved
+        # result dict; the daily search is the "auto" trigger (scheduler).
+        with RUNS_LOCK:
+            got, failed, daily = state.result or {}, state.error, state.trigger == "auto"
+        if failed or not got:
+            activity.note(uid, "search_failed", client=client, detail="the search stopped with an error")
+        else:
+            errs = got.get("errors") or []
+            activity.note(uid, "daily_search_done" if daily else "search_done", client=client,
+                          detail=f"{got.get('new_jobs', 0)} new jobs" + (f", {len(errs)} sources failed" if errs else ""))
     return result
 
 
-def start_background(ctx: UserContext, use_ai: bool) -> None:
-    threading.Thread(target=execute, args=(ctx, use_ai), name="user-run", daemon=True).start()
+def start_background(ctx: UserContext, use_ai: bool, client: str = "web") -> None:
+    threading.Thread(target=execute, args=(ctx, use_ai), kwargs={"client": client}, name="user-run",
+                     daemon=True).start()
 
 
 def forget(user_id: int) -> None:

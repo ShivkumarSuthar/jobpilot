@@ -162,8 +162,25 @@ def _lines(spans: list[dict]) -> list[dict]:
     return out
 
 
+_READ_CACHE: dict[str, dict] = {}  # sha256 of the upload -> its design (pypdf is slow; every "My design" draw reads it)
+
+
 def read(data: bytes) -> dict:
-    """The design of a PDF resume (see the module docstring). "read": False when nothing could be measured."""
+    """The design of a PDF resume (see the module docstring), remembered per file. "read": False = nothing measured."""
+    import copy
+    import hashlib
+
+    key = hashlib.sha256(data).hexdigest()
+    hit = _READ_CACHE.get(key)
+    if hit is None:
+        hit = _read(data)
+        if len(_READ_CACHE) >= 64:
+            _READ_CACHE.pop(next(iter(_READ_CACHE)))  # oldest first (dicts keep insertion order)
+        _READ_CACHE[key] = hit
+    return copy.deepcopy(hit)  # callers may change it
+
+
+def _read(data: bytes) -> dict:
     from pypdf import PdfReader
 
     style = {**DEFAULT, "sizes": dict(DEFAULT["sizes"])}

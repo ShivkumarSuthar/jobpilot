@@ -1,0 +1,97 @@
+name: CI
+
+# Checks every pull request and every push to main before anything goes live: backend tests on Postgres, the web
+# app's type check and lint, and the extension's form-fill test. Auto-Deploy to Oracle (deploy-oracle.yml) starts
+# only after this workflow succeeds for a push to main. Branch protection on main should require the "backend"
+# and "frontend" checks so pull requests (including the auto-fix ones) can't merge red.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer commit on a pull request makes the older check pointless; pushes to main always finish (each one
+  # may be the commit that gets deployed).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        # Production runs postgres:17; 16 here matches the PostgreSQL 16 client tools of Ubuntu 24.04, which the
+        # backup test (pg_dump + pg_restore) needs at the same major version as the server.
+        image: postgres:16
+        env:
+          POSTGRES_USER: applyalter
+          POSTGRES_PASSWORD: applyalter
+          POSTGRES_DB: applyalter_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U applyalter -d applyalter_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # tests/conftest.py takes the test database only from this variable (never DATABASE_URL) and empties it for
+      # each test: this throwaway service database is the only one it may ever point at.
+      APPLYALTER_TEST_DATABASE_URL: postgresql://applyalter:applyalter@localhost:5432/applyalter_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"   # same as backend/Dockerfile
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: PostgreSQL 16 client tools (backup test)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-16
+          pg_restore --version
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pytest
+
+      - name: Run tests
+        run: python -m pytest -q -p no:cacheprovider
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"   # same as frontend/Dockerfile (node:22-alpine)
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
+
+      # jsdom is in devDependencies, so npm ci installed it.
+      - name: Extension form-fill test
+        run: node extension/test/autofill.test.cjs

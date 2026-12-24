@@ -14,6 +14,7 @@ hourly while active).
 from __future__ import annotations
 
 import gzip
+import hmac
 import ipaddress
 import logging
 import os
@@ -62,6 +63,20 @@ def client_ip(request, local=None) -> str:
     server (a local / private address); a request reaching the backend directly can't fake it.
     """
     peer = request.client.host if request.client else ""
+    # Behind Vercel + Cloudflare + Caddy the forwarded chain can hold the proxy's address instead of the visitor's
+    # (open /api/admin/ip-check as admin to see what arrives). TRUSTED_IP_HEADER names the header that carries the visitor,
+    # e.g. x-vercel-forwarded-for; with TRUSTED_IP_SECRET set, it is believed only when the proxy also sends
+    # x-applyalter-proxy with that secret (anyone can send a header straight to the API address).
+    named = (os.getenv("TRUSTED_IP_HEADER") or "").strip().lower()
+    if named and (local or is_local)(peer):
+        secret = os.getenv("TRUSTED_IP_SECRET") or ""
+        proof = request.headers.get("x-applyalter-proxy", "")
+        if not secret or hmac.compare_digest(proof, secret):
+            first = (request.headers.get(named) or "").split(",")[0].strip()
+            try:
+                return str(ipaddress.ip_address(first))
+            except ValueError:
+                pass
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded and (local or is_local)(peer):
         # PROXY_HOPS=2 when two proxies add an entry (Vercel -> Render): the visitor is 2nd from the end.

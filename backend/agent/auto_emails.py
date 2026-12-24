@@ -327,6 +327,7 @@ def run_due(now: datetime | None = None, *, force: bool = False) -> int:
             if cur.rowcount != 1:
                 continue
             try:
+                conn.park()  # sending only queues the email, on its own connection: don't hold two at once
                 _send(rule, f)
                 sent += 1
             except Exception as e:  # noqa: BLE001 - one bad address must not stop the others

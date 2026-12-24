@@ -104,10 +104,10 @@ def test_a_stolen_session_cannot_switch_2fa_off_by_starting_setup_again(env):
 
 def test_google_sign_in_still_asks_for_the_code(env, monkeypatch):
     c0 = TestClient(api.app)
-    signup(c0, "ravi@x.com")
+    signup(c0, "admin@x.com")  # 2-step login is for admin accounts only
     secret, _ = turn_on(c0, env)
     setup_provider("google")
-    fake_provider(monkeypatch, userinfo={"email": "ravi@x.com", "email_verified": True, "name": "Ravi"})
+    fake_provider(monkeypatch, userinfo={"email": "admin@x.com", "email_verified": True, "name": "Ravi"})
     c = TestClient(api.app)
     r = callback(c, start(c, next_path="/jobs")["state"][0])
     loc = urlparse(r.headers["location"])
@@ -116,7 +116,7 @@ def test_google_sign_in_still_asks_for_the_code(env, monkeypatch):
     assert c.get("/api/auth/me").status_code == 401  # no session yet
     assert c.post("/api/auth/mfa/verify", json={"code": "000000"}).status_code == 401
     r = c.post("/api/auth/mfa/verify", json={"code": security.totp_code(secret)})  # token from the cookie
-    assert r.status_code == 200 and r.json()["email"] == "ravi@x.com"
+    assert r.status_code == 200 and r.json()["email"] == "admin@x.com"
     assert c.get("/api/auth/me").status_code == 200
     # a browser without the pending cookie can't finish someone else's sign-in
     assert TestClient(api.app).post("/api/auth/mfa/verify", json={"code": "123456"}).status_code == 401

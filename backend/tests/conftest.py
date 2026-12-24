@@ -9,6 +9,8 @@ import tempfile
 
 os.environ["APPLYALTER_DATA_DIR"] = tempfile.mkdtemp(prefix="applyalter-test-")
 os.environ["APPLYALTER_SCHEDULER"] = "off"
+os.environ["APPLYALTER_TESTING"] = "1"
+os.environ["BCRYPT_ROUNDS"] = "4"  # bcrypt at 12 rounds was over half the suite's time (hundreds of sign-ups)
 os.environ["GEOIP_AUTO_DOWNLOAD"] = "off"  # no 130 MB download; tests fake geo.lookup
 os.environ.pop("GEOIP_DB", None)
 # Never the real database from backend/.env*: always the test database.
@@ -19,8 +21,8 @@ for _var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "APP_URL", 
              "SUPPORT_REPLY_TO", "MSG91_AUTH_KEY", "MSG91_TEMPLATE_ID", "MSG91_FLOW_URL", "MSG91_OTP_CHANNEL",
              "MSG91_WA_INTEGRATED_NUMBER", "MSG91_WA_TEMPLATE_NAME", "MSG91_WA_NAMESPACE", "MSG91_WA_LANG",
              "MSG91_WA_URL", "SMS_OTP_DEV",
-             "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET",
-             "LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET", "GITHUB_AUTOFIX_TOKEN"):
+             "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_AUTOFIX_TOKEN", "TRUSTED_IP_HEADER",
+             "TRUSTED_IP_SECRET", "PROXY_HOPS"):
     os.environ.pop(_var, None)
 # Nobody is admin automatically: tests name their owner/admin accounts here, like ADMIN_EMAILS on a server.
 os.environ["ADMIN_EMAILS"] = "boss@x.com,admin@x.com,a@x.com"
@@ -95,7 +97,8 @@ def _clear_rate_limits():
     from agent import api
 
     for lim in (api.LIMITER, api.IP_LIMITER, api.EMAIL_LIMITER, api.SIGNUP_LIMITER, api.REPORT_LIMITER,
-                api.MFA_USER_LIMITER, api.PHONE_IP_LIMITER, api.PHONE_CODE_LIMITER):
+                api.MFA_USER_LIMITER, api.MFA_DAY_LIMITER, api.RESUME_UPLOAD_LIMITER,
+                api.RESUME_SAVE_LIMITER, api.SEED_LIMITER, api.PHONE_IP_LIMITER, api.PHONE_CODE_LIMITER):
         lim.fails.clear()
     from agent import market
 
@@ -103,6 +106,9 @@ def _clear_rate_limits():
     from agent import memo
 
     memo.clear_all()
+    from agent.admin import users as admin_users
+
+    admin_users.clear_stage_cache()  # the Users list's stage counts belong to the previous test's database
     yield
 
 

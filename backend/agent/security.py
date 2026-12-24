@@ -23,7 +23,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 from .paths import DATA_DIR
 
-SESSION_DAYS = 7
+SESSION_DAYS = 30
 JWT_ALG = "HS256"
 SECRET_FILE = DATA_DIR / "secret.key"
 
@@ -64,8 +64,19 @@ def check_unsubscribe(user_id: int, token: str) -> bool:
 
 
 # ------------------------------------------------------------------ passwords
+def _bcrypt_rounds() -> int:
+    """12 (bcrypt's default, ~0.3 s a hash on the server). The test suite sets BCRYPT_ROUNDS=4: hundreds of sign-ups
+    and logins at 12 rounds were over half its run time. Never below 10 outside tests."""
+    try:
+        rounds = int(os.getenv("BCRYPT_ROUNDS") or 12)
+    except ValueError:
+        rounds = 12
+    floor = 4 if os.getenv("APPLYALTER_TESTING") == "1" else 10
+    return min(15, max(floor, rounds))
+
+
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt(_bcrypt_rounds())).decode()
 
 
 def verify_password(password: str, hashed: str) -> bool:
@@ -76,9 +87,10 @@ def verify_password(password: str, hashed: str) -> bool:
 
 
 # ------------------------------------------------------------------ sessions
-def create_token(user_id: int, epoch: int = 0) -> str:
+def create_token(user_id: int, epoch: int = 0, sid: str | None = None) -> str:
+    """`sid` keeps the login's id when the cookie is renewed, so logging out ends the renewed and the older copy."""
     now = datetime.now(timezone.utc)
-    payload = {"sub": str(user_id), "ep": epoch, "jti": secrets.token_hex(8), "iat": now,
+    payload = {"sub": str(user_id), "ep": epoch, "jti": sid or secrets.token_hex(8), "iat": now,
                "exp": now + timedelta(days=SESSION_DAYS)}
     return jwt.encode(payload, _derive("jwt"), algorithm=JWT_ALG)
 
@@ -96,6 +108,25 @@ def read_session(token: str) -> tuple[int, int] | None:
 def read_token(token: str) -> int | None:
     s = read_session(token)
     return s[0] if s else None
+
+
+def session_id(token: str) -> str | None:
+    """The login's id (jti): the same for a cookie and its renewals. None for an invalid token."""
+    try:
+        payload = jwt.decode(token, _derive("jwt"), algorithms=[JWT_ALG])
+        return str(payload["jti"]) if payload.get("jti") else None
+    except (jwt.PyJWTError, KeyError, ValueError, TypeError):
+        return None
+
+
+def session_remaining_days(token: str) -> float | None:
+    """Days left on a valid session token, or None if invalid (drives sliding cookie renewal)."""
+    try:
+        payload = jwt.decode(token, _derive("jwt"), algorithms=[JWT_ALG])
+        exp = float(payload["exp"])
+        return (exp - time.time()) / 86400.0
+    except (jwt.PyJWTError, KeyError, ValueError, TypeError):
+        return None
 
 
 # ------------------------------------------------------------------ one-time tokens (reset / verify)

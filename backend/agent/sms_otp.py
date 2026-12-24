@@ -181,7 +181,10 @@ def send(conn, user_id: int, raw_phone: str, ip: str = "") -> dict:
     cur = conn.execute(
         "INSERT INTO phone_otps (user_id, phone, code_hash, created_at, expires_at, ip) VALUES (?,?,?,?,?,?) RETURNING id",
         (user_id, phone, _hash(user_id, phone, code), now.isoformat(timespec="seconds"),
-         (now + timedelta(minutes=CODE_MINUTES)).isoformat(timespec="seconds"), (ip or "")[:64]))
+         (now + timedelta(minutes=CODE_MINUTES)).isoformat(timespec="seconds"), None))
+    # No IP is stored (privacy page); the per-network limit is the in-memory PHONE_IP_LIMITER. Old codes go after
+    # 2 days: the limits above look back at most a day.
+    conn.execute("DELETE FROM phone_otps WHERE created_at < ?", (_ago(days=2),))
     otp_id = cur.fetchone()[0]
     conn.commit()
     ch = channel(conn)

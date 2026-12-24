@@ -189,7 +189,7 @@ def setup_warnings(conn, mail: dict | None = None) -> list[str]:
                 f"The AI model for {' and '.join(pricey)} is not Haiku 5.5. Spark prices assume Haiku; other "
                 "models cost 20-40x more per call. Change it under System -> Settings -> AI & Job APIs."
             )
-    for pid, name in (("google", "Google"), ("github", "GitHub"), ("linkedin", "LinkedIn")):
+    for pid, name in (("google", "Google"),):
         if bool(keys.get(f"{pid}_client_id")) != bool(keys.get(f"{pid}_client_secret")):
             out.append(f"Login with {name}: enter both the client ID and the client secret, or the button stays hidden.")
     if s["billing_enabled"]:

@@ -1,4 +1,4 @@
-"""Continue with Google / GitHub / LinkedIn. The providers' servers are faked; no network."""
+"""Continue with Google (GitHub/LinkedIn were removed). The provider's server is faked; no network."""
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -27,7 +27,7 @@ class FakeResp:
             raise oauth.requests.HTTPError(str(self.status_code))
 
 
-def fake_provider(monkeypatch, *, userinfo=None, gh_user=None, gh_emails=None, token="tok"):
+def fake_provider(monkeypatch, *, userinfo=None, token="tok"):
     seen = {}
 
     def post(url, **kw):
@@ -35,10 +35,6 @@ def fake_provider(monkeypatch, *, userinfo=None, gh_user=None, gh_emails=None, t
         return FakeResp({"access_token": token} if token else {"error": "bad_verification_code"})
 
     def get(url, **kw):
-        if "github.com/user/emails" in url:
-            return FakeResp(gh_emails or [])
-        if "github.com/user" in url:
-            return FakeResp(gh_user or {})
         return FakeResp(userinfo or {})
 
     monkeypatch.setattr(oauth.requests, "post", post)
@@ -91,12 +87,10 @@ def test_google_signup_creates_verified_account(app_env, monkeypatch):
 def test_existing_account_logs_in(app_env, monkeypatch):
     c0 = TestClient(api.app)
     assert c0.post("/api/auth/signup", json={"name": "Ravi", "email": "ravi@x.com", "password": "password123"}).status_code == 200
-    setup_provider("github")
-    fake_provider(monkeypatch, gh_user={"login": "ravi"},
-                  gh_emails=[{"email": "other@x.com", "primary": False, "verified": True},
-                             {"email": "ravi@x.com", "primary": True, "verified": True}])
+    setup_provider("google")
+    fake_provider(monkeypatch, userinfo={"email": "Ravi@x.com", "email_verified": True, "name": "Someone Else"})
     c = TestClient(api.app)
-    r = callback(c, start(c, "github")["state"][0], "github")
+    r = callback(c, start(c)["state"][0])
     assert r.headers["location"] == "/dashboard"
     me = c.get("/api/auth/me").json()
     assert me["email"] == "ravi@x.com" and me["name"] == "Ravi" and me["email_verified"]
@@ -104,10 +98,10 @@ def test_existing_account_logs_in(app_env, monkeypatch):
 
 
 def test_unverified_email_is_refused(app_env, monkeypatch):
-    setup_provider("linkedin")
+    setup_provider("google")
     fake_provider(monkeypatch, userinfo={"email": "x@y.com", "email_verified": False})
     c = TestClient(api.app)
-    r = callback(c, start(c, "linkedin")["state"][0], "linkedin")
+    r = callback(c, start(c)["state"][0])
     assert r.headers["location"].startswith("/login?oauth_error=")
     assert c.get("/api/auth/me").status_code == 401
     assert db.user_by_email(db.connect(), "x@y.com") is None
@@ -165,3 +159,13 @@ def test_safe_next_keeps_own_paths():
     from agent.oauth import safe_next
 
     assert safe_next("/jobs?tab=new") == "/jobs?tab=new"
+
+
+def test_github_and_linkedin_are_gone(app_env):
+    """Removed (user, 2026-12-24): no button, and their old start/callback addresses are refused."""
+    assert set(oauth.PROVIDERS) == {"google"}
+    c = TestClient(api.app)
+    for pid in ("github", "linkedin"):
+        assert c.get(f"/api/auth/oauth/{pid}/start", follow_redirects=False).status_code in (303, 404)
+        r = c.get(f"/api/auth/oauth/{pid}/start", follow_redirects=False)
+        assert "github.com" not in r.headers.get("location", "") and "linkedin.com" not in r.headers.get("location", "")

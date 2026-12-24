@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel
 
 from . import admin_api, blog_ai, cms_blog, cms_guides_seed, cms_seo, integrations, seo_jobs
@@ -318,6 +318,29 @@ def public_get_blog_post(slug: str, conn=Depends(get_lazy_conn)):
 @router.get("/api/public/job-market")
 def public_job_market_index(conn=Depends(get_lazy_conn)):
     return seo_jobs.index(conn)
+
+
+@router.get("/api/public/jobs-preview")
+def public_jobs_preview(
+    request: Request,
+    role: str = Query("", max_length=60),
+    city: str = Query("", max_length=60),
+    limit: int = Query(3, ge=1, le=6),
+    conn=Depends(get_lazy_conn),
+):
+    """Live preview of real openings for /signup, sorted near -> nearby (km) -> remote -> rest of India.
+    Uses offline GeoIP without storing the IP and never leaks apply URLs before signup."""
+    from . import geo
+
+    detected = geo.lookup(geo.client_ip(request))
+    det_city = (detected or {}).get("city") or (detected or {}).get("region")
+    return seo_jobs.jobs_preview(
+        conn,
+        role_slug=role.strip().lower() or None,
+        city_slug=city.strip().lower() or None,
+        detected_city=det_city,
+        limit=limit,
+    )
 
 
 @router.get("/api/public/job-market/sitemap")

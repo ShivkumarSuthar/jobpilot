@@ -66,7 +66,7 @@ def test_log_says_who_and_where(env, monkeypatch):
     monkeypatch.setattr(api.db, "get", lambda conn, uid, job_id: boom(job_id))
     env.get("/api/jobs/12", headers={"User-Agent": "TestBrowser/1.0"})
     detail = env.get("/api/admin/errors").json()[0]["detail"]
-    assert "User: #" in detail and "admin@x.com" in detail
+    assert "User: #" in detail and "admin@x.com" not in detail  # id only: errors.log outlives deleted accounts
     assert "Request: GET /api/jobs/12" in detail and "TestBrowser/1.0" in detail and "Traceback" in detail
 
 

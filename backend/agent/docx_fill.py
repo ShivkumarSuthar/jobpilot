@@ -15,6 +15,7 @@ to_pdf() turns the .docx into a PDF with LibreOffice (headless). Not installed (
 from __future__ import annotations
 
 import copy
+from collections import OrderedDict
 import difflib
 import io
 import os
@@ -114,9 +115,29 @@ def _style_names(doc) -> dict:
         return {}
 
 
+# A .docx is a zip: a few MB can unpack to gigabytes (a "zip bomb") and python-docx reads every part into memory.
+# A real resume unpacks to a few MB; refuse anything far past that before opening it.
+MAX_UNZIPPED = 60_000_000
+MAX_RATIO = 150
+
+
+def _check_zip(data: bytes) -> None:
+    import zipfile
+
+    try:
+        infos = zipfile.ZipFile(io.BytesIO(data)).infolist()
+    except zipfile.BadZipFile as e:
+        raise DocxError("Could not read this Word file. Save it again as .docx (Word 2007 or newer).") from e
+    total = sum(i.file_size for i in infos)
+    packed = max(1, sum(i.compress_size for i in infos))
+    if total > MAX_UNZIPPED or (total > 5_000_000 and total / packed > MAX_RATIO):
+        raise DocxError("This Word file is too large to read. Save it again as .docx without big images.")
+
+
 def _open(data: bytes):
     from docx import Document
 
+    _check_zip(data)
     try:
         return Document(io.BytesIO(data))
     except Exception as e:  # noqa: BLE001 - python-docx raises many kinds of errors for files that aren't .docx
@@ -420,24 +441,98 @@ def soffice_path() -> str | None:
     return None
 
 
-def to_pdf(docx: bytes, timeout: int = 90) -> bytes:
+class OfficeBusy(OfficeMissing):
+    """Another Word file is being printed and this one waited too long: try again (503, shown as is)."""
+
+
+_PDF_CACHE: "OrderedDict[str, bytes]" = OrderedDict()  # sha256 of the .docx -> its PDF (a view repeats often)
+_PDF_CACHE_MAX = 32
+_PDF_CACHE_LOCK = threading.Lock()
+_LINK_TYPES = re.compile(r'Type="[^"]*/hyperlink"')
+# Word fields that pull in other files or URLs while printing (INCLUDETEXT, INCLUDEPICTURE, LINK, DDE...)
+_FETCH_FIELD = re.compile(r"\b(INCLUDETEXT|INCLUDEPICTURE|INCLUDE|LINK|DDE|DDEAUTO|IMPORT)\b", re.I)
+
+
+def _offline_copy(docx: bytes) -> bytes:
+    """The same .docx with nothing that makes LibreOffice reach out while printing: external relationships other
+    than hyperlinks (linked images, templates, OLE, sub-documents) and fields that include other files or URLs.
+    It is the user's own upload, printed on our server, so it must not be able to fetch internal addresses."""
+    import zipfile
+
+    src = zipfile.ZipFile(io.BytesIO(docx))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+        for info in src.infolist():
+            data = src.read(info)
+            name = info.filename
+            if name.endswith(".rels"):
+                text = data.decode("utf-8", "replace")
+                text = re.sub(r"<Relationship\b[^>]*TargetMode=\"External\"[^>]*/>",
+                              lambda m: m.group(0) if _LINK_TYPES.search(m.group(0)) else "", text)
+                data = text.encode("utf-8")
+            elif name.startswith("word/") and name.endswith(".xml"):
+                text = data.decode("utf-8", "replace")
+                text = re.sub(r"(<w:instrText\b[^>]*>)([^<]*)(</w:instrText>)",
+                              lambda m: m.group(1) + ("" if _FETCH_FIELD.search(m.group(2)) else m.group(2)) + m.group(3),
+                              text)
+                text = re.sub(r'(<w:fldSimple\b[^>]*w:instr=")([^"]*)(")',
+                              lambda m: m.group(1) + ("" if _FETCH_FIELD.search(m.group(2)) else m.group(2)) + m.group(3),
+                              text)
+                data = text.encode("utf-8")
+            # a fixed date: python-docx stamps the time of saving into every part, so the same resume saved twice
+            # gave different bytes and the PDF cache (keyed by these bytes) never matched
+            fixed = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            fixed.compress_type, fixed.external_attr = zipfile.ZIP_DEFLATED, info.external_attr
+            dst.writestr(fixed, data)
+    return out.getvalue()
+
+
+def _office_env(home: str) -> dict:
+    """Only what LibreOffice needs: none of the server's keys or database address."""
+    env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ", "SAL_USE_VCLPLUGIN")}
+    env["HOME"] = home
+    return env
+
+
+def to_pdf(docx: bytes, timeout: int = 90, wait: float = 20) -> bytes:
     exe = soffice_path()
     if not exe:
         raise OfficeMissing("Word to PDF isn't set up on this server (LibreOffice is missing).")
-    with _OFFICE_LOCK, tempfile.TemporaryDirectory(prefix="aa-docx-") as tmp:
-        src = Path(tmp) / "resume.docx"
-        src.write_bytes(docx)
-        profile = Path(tmp, "lo-profile").as_uri()  # its own profile: no lock clash with a desktop LibreOffice
-        cmd = [exe, f"-env:UserInstallation={profile}", "--headless", "--norestore", "--nolockcheck",
-               "--convert-to", "pdf:writer_pdf_Export", "--outdir", tmp, str(src)]
-        try:
-            subprocess.run(cmd, check=True, capture_output=True, timeout=timeout)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
-            raise RuntimeError(f"LibreOffice could not convert the resume: {e}") from e
-        out = Path(tmp) / "resume.pdf"
-        if not out.exists():
-            raise RuntimeError("LibreOffice ran but wrote no PDF.")
-        return out.read_bytes()
+    import hashlib
+
+    clean = _offline_copy(docx)  # also the cache key: same words in, same bytes, whenever it was saved
+    key = hashlib.sha256(clean).hexdigest()
+    with _PDF_CACHE_LOCK:
+        if key in _PDF_CACHE:
+            _PDF_CACHE.move_to_end(key)
+            return _PDF_CACHE[key]
+    from . import pg
+
+    pg.park_current()  # the wait and the print take seconds: don't hold a database connection meanwhile
+    if not _OFFICE_LOCK.acquire(timeout=wait):
+        raise OfficeBusy("We're busy turning another Word file into a PDF. Please try again in a minute.")
+    try:
+        with tempfile.TemporaryDirectory(prefix="aa-docx-") as tmp:
+            src = Path(tmp) / "resume.docx"
+            src.write_bytes(clean)
+            profile = Path(tmp, "lo-profile").as_uri()  # its own profile: no lock clash with a desktop LibreOffice
+            cmd = [exe, f"-env:UserInstallation={profile}", "--headless", "--norestore", "--nolockcheck",
+                   "--convert-to", "pdf:writer_pdf_Export", "--outdir", tmp, str(src)]
+            try:
+                subprocess.run(cmd, check=True, capture_output=True, timeout=timeout, env=_office_env(tmp))
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
+                raise RuntimeError(f"LibreOffice could not convert the resume: {e}") from e
+            out = Path(tmp) / "resume.pdf"
+            if not out.exists():
+                raise RuntimeError("LibreOffice ran but wrote no PDF.")
+            pdf_bytes = out.read_bytes()
+    finally:
+        _OFFICE_LOCK.release()
+    with _PDF_CACHE_LOCK:
+        _PDF_CACHE[key] = pdf_bytes
+        while len(_PDF_CACHE) > _PDF_CACHE_MAX:
+            _PDF_CACHE.popitem(last=False)
+    return pdf_bytes
 
 
 def pdf_pages(data: bytes) -> int:

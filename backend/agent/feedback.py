@@ -9,6 +9,8 @@ admin's approval.
 """
 from __future__ import annotations
 
+import threading
+import time
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -16,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import db, notify
-from .deps import current_user, get_conn, get_lazy_conn, require_admin
+from .deps import current_user, get_conn, get_lazy_conn, require_admin, soft_user
 
 router = APIRouter()
 
@@ -78,7 +80,7 @@ def _clean(text: str) -> str:
 
 # ------------------------------------------------------------------ the user
 @router.get("/api/feedback/prompt")
-def prompt(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def prompt(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     reason = should_ask(conn, uid)
     user = db.user_by_id(conn, uid)
     return {"ask": reason is not None, "reason": reason, "name": default_name(user["name"] if user else "")}
@@ -144,18 +146,47 @@ def delete(fid: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
     conn.commit()
     if not cur.rowcount:
         raise HTTPException(404, "Not found")
+    reset_public_cache()  # "gone from the site" means now, not after the cache runs out
     return {"deleted": True}
 
 
 # ------------------------------------------------------------------ the site (no login)
+# Every landing-page render asks for these; a short cache keeps that burst off the database pool. Cleared at once
+# when an admin approves/hides one or a person deletes theirs; the version stops an older read overwriting that.
+_PUBLIC_TTL = 300.0
+_PUBLIC_LOCK = threading.Lock()
+_PUBLIC_CACHE: dict[str, tuple[float, list]] = {}
+_PUBLIC_VERSION = 0
+
+
+def reset_public_cache() -> None:
+    global _PUBLIC_VERSION
+    with _PUBLIC_LOCK:
+        _PUBLIC_CACHE.clear()
+        _PUBLIC_VERSION += 1
+
+
 @router.get("/api/public/testimonials")
 def public_list(conn=Depends(get_lazy_conn)):
+    use_cache = not db.TEST_SCOPE  # tests expect what they just wrote
+    scope = db.scope()
+    if use_cache:
+        with _PUBLIC_LOCK:
+            hit = _PUBLIC_CACHE.get(scope)
+            if hit and time.monotonic() < hit[0]:
+                return hit[1]
+            ver = _PUBLIC_VERSION
     rows = conn.execute(
         "SELECT display_name, role_label, rating, body, created_at FROM feedback "
         "WHERE status = 'approved' AND public_ok = 1 AND body <> '' ORDER BY created_at DESC LIMIT ?",
         (SHOW_ON_SITE,)).fetchall()
-    return [{"name": r["display_name"] or "ApplyAlter user", "role": r["role_label"], "rating": r["rating"],
-             "text": r["body"], "month": (r["created_at"] or "")[:7]} for r in rows]
+    out = [{"name": r["display_name"] or "ApplyAlter user", "role": r["role_label"], "rating": r["rating"],
+            "text": r["body"], "month": (r["created_at"] or "")[:7]} for r in rows]
+    if use_cache:
+        with _PUBLIC_LOCK:
+            if _PUBLIC_VERSION == ver:
+                _PUBLIC_CACHE[scope] = (time.monotonic() + _PUBLIC_TTL, out)
+    return out
 
 
 # ------------------------------------------------------------------ the admin
@@ -191,6 +222,7 @@ def admin_set(fid: int, body: AdminFeedbackPatch, admin_id: int = Depends(requir
     conn.execute("UPDATE feedback SET status = ?, reviewed_at = ? WHERE id = ?",
                  (body.status, _now().isoformat(timespec="seconds"), fid))
     conn.commit()
+    reset_public_cache()
     from .admin_api import audit  # late import: admin_api imports a lot
 
     audit(conn, admin_id, f"feedback {body.status}", row["user_id"], f"feedback #{fid}")

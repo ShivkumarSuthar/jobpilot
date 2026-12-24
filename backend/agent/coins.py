@@ -188,9 +188,57 @@ def expiry(days: int, now: datetime | None = None) -> str:
 
 
 def _lock(uid: int) -> threading.RLock:
-    """One lock per user (re-entrant): the app runs one process, so this serialises a user's coin changes."""
+    """One lock per user (re-entrant): serialises a user's coin changes inside this process. Across processes
+    _db_lock does the same, so both are taken where coins move."""
     with _locks_lock:
         return _user_locks.setdefault(uid, threading.RLock())
+
+
+_ADVISORY_KEY = 7301  # first half of the Postgres advisory lock key for "this user's sparks"
+
+
+def _db_lock(conn, uid: int) -> None:
+    """Postgres lock on this user's sparks until the transaction ends (the next commit or rollback), so two server
+    processes can't both spend the same lot. Take it before reading the lots a change is based on."""
+    conn.execute("SELECT pg_advisory_xact_lock(?::int, ?::int)", (_ADVISORY_KEY, int(uid)))
+
+
+# ------------------------------------------------------------------ deleted accounts
+def _norm_email(email: str) -> str:
+    """One spelling per mailbox: lower case, no +tag, and no dots for Gmail (they all reach the same inbox)."""
+    email = (email or "").strip().lower()
+    local, _, domain = email.partition("@")
+    if not domain:
+        return email
+    local = local.split("+", 1)[0]
+    if domain in ("gmail.com", "googlemail.com"):
+        local, domain = local.replace(".", ""), "gmail.com"
+    return f"{local}@{domain}"
+
+
+def identity_hashes(email: str | None, phone: str | None) -> list[tuple[str, str]]:
+    """[(kind, keyed hash)] of an email and a verified mobile number, for deleted_identities (db.delete_user). The
+    hash is keyed with the server secret, so the table holds nothing that reads back as an email or a number."""
+    from . import security
+
+    out = []
+    if email and _norm_email(email):
+        out.append(("email", security.keyed_hash("deleted-identity", "email:" + _norm_email(email))))
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit())[-10:]
+    if len(digits) == 10:
+        out.append(("phone", security.keyed_hash("deleted-identity", "phone:" + digits)))
+    return out
+
+
+def was_deleted_before(conn, uid: int) -> bool:
+    """This account's email or verified number belonged to an account that was deleted: no second welcome sparks
+    or invite bonus for it."""
+    u = conn.execute("SELECT email, phone, phone_verified FROM users WHERE id = ?", (uid,)).fetchone()
+    if not u:
+        return False
+    hashes = identity_hashes(u["email"], u["phone"] if u["phone_verified"] else None)
+    return any(conn.execute("SELECT 1 FROM deleted_identities WHERE kind = ? AND hash = ?", h).fetchone()
+               for h in hashes)
 
 
 # ------------------------------------------------------------------ settings
@@ -465,7 +513,9 @@ def claim_daily(conn, uid: int, today: date | None = None, now: datetime | None 
         raise DailyError("Daily sparks are given Monday to Friday. Come back on Monday.")
     now = _now(now)
     with _lock(uid):
+        _db_lock(conn, uid)
         if conn.execute("SELECT 1 FROM daily_claims WHERE user_id = ? AND day = ?", (uid, today.isoformat())).fetchone():
+            conn.commit()  # ends the lock
             nxt = next_weekday(today)
             when = "tomorrow" if (nxt - today).days == 1 else f"on {nxt.strftime('%A')}"
             raise DailyError(f"You've already collected today's sparks. Come back {when}.")
@@ -489,6 +539,7 @@ def _repay_from_daily(conn, uid: int, lot_ids: list[int], given: int, now: datet
     if debt <= 0 or given <= 0:
         return 0, debt
     pay = min(debt, given)
+    _db_lock(conn, uid)  # grant() committed, which ended the earlier lock
     rows = conn.execute(f"SELECT id, remaining FROM coin_lots WHERE id IN ({','.join('?' * len(lot_ids))}) "
                         "ORDER BY id", lot_ids).fetchall()
     taken = _drain_lots(conn, rows, pay)
@@ -548,14 +599,20 @@ def _active_lots(conn, uid: int, now: datetime):
     ).fetchall()
 
 
-def _drain_lots(conn, rows, amount: int) -> list[list[int]]:
-    """Deduct `amount` across `rows` (soonest-expiring first) and return [[lot_id, n], ...]."""
+def _drain_lots(conn, rows, amount: int, kind: str = "spend") -> list[list[int]]:
+    """Deduct `amount` across `rows` (soonest-expiring first) and return [[lot_id, n], ...]. Each UPDATE only
+    succeeds while the lot still holds n (a lot never goes below 0, even if something changed it after `rows` was
+    read): if one doesn't, everything taken so far is rolled back and NotEnoughCoins is raised."""
     taken, left = [], amount
     for r in rows:
         n = min(left, r["remaining"])
         if n <= 0:
             continue
-        conn.execute("UPDATE coin_lots SET remaining = remaining - ? WHERE id = ?", (n, r["id"]))
+        cur = conn.execute("UPDATE coin_lots SET remaining = remaining - ? WHERE id = ? AND remaining >= ?",
+                           (n, r["id"], n))
+        if cur.rowcount != 1:
+            conn.rollback()
+            raise NotEnoughCoins(kind, amount, amount - left)
         taken.append([r["id"], n])
         left -= n
         if not left:
@@ -569,11 +626,16 @@ def deduct(conn, uid: int, coins: int, *, note: str = "", now: datetime | None =
         raise CoinError("Sparks must be more than 0.")
     now = _now(now)
     with _lock(uid):
+        _db_lock(conn, uid)
         rows = _active_lots(conn, uid, now)
         have = sum(r["remaining"] for r in rows)
         if have < coins:
+            conn.commit()  # ends the lock
             raise CoinError(f"User only has {have} active {UNIT_ONE if have == 1 else UNIT}.")
-        taken = _drain_lots(conn, rows, coins)
+        try:
+            taken = _drain_lots(conn, rows, coins)
+        except NotEnoughCoins as e:
+            raise CoinError("The balance changed meanwhile. Try again.") from e
         conn.execute(
             "INSERT INTO coin_ledger (user_id, delta, kind, note, lots, created_at) VALUES (?,?,?,?,?,?)",
             (uid, -coins, "admin_deduct", note[:200] or None, json.dumps(taken), _iso(now)),
@@ -584,15 +646,20 @@ def deduct(conn, uid: int, coins: int, *, note: str = "", now: datetime | None =
 
 def ensure_signup(conn, uid: int, now: datetime | None = None) -> bool:
     """Give the welcome coins once. Call only for accounts that may use AI (email confirmed when required).
-    True when they were given now."""
+    True when they were given now. Never for an email or number whose account was deleted before (delete + sign up
+    again must not be a way to get more free sparks; see db.delete_user)."""
     cfg = config(conn)
     if cfg["signup_coins"] <= 0:
         return False
     if conn.execute("SELECT 1 FROM coin_lots WHERE user_id = ? AND source = 'signup' LIMIT 1", (uid,)).fetchone():
         return False
+    if was_deleted_before(conn, uid):  # a plain read: these accounts never get the gift, so no lock on every /me
+        return False
     with _lock(uid):  # two requests at once must not both give the gift
+        _db_lock(conn, uid)
         if conn.execute("SELECT 1 FROM coin_lots WHERE user_id = ? AND source = 'signup' LIMIT 1",
-                        (uid,)).fetchone():
+                        (uid,)).fetchone() or was_deleted_before(conn, uid):
+            conn.commit()  # ends the lock
             return False
         grant(conn, uid, cfg["signup_coins"], "signup", days=cfg["signup_days"], note=LABELS["signup"], now=now)
     return True
@@ -615,11 +682,13 @@ def spend(conn, uid: int, kind: str, *, job_id: int | None = None, is_admin: boo
         return None
     now = _now(now)
     with _lock(uid):
+        _db_lock(conn, uid)
         rows = _active_lots(conn, uid, now)
         have = sum(r["remaining"] for r in rows)
         if have < need:
+            conn.commit()  # ends the lock
             raise NotEnoughCoins(kind, need, have, units)
-        taken = _drain_lots(conn, rows, need)
+        taken = _drain_lots(conn, rows, need, kind)
         cur = conn.execute("INSERT INTO coin_ledger (user_id, delta, kind, job_id, lots, created_at) "
                            "VALUES (?,?,?,?,?,?)", (uid, -need, kind, job_id, json.dumps(taken), _iso(now)))
         conn.commit()
@@ -651,12 +720,18 @@ def settle_extra(conn, uid: int, kind: str, *, usd: float, ledger_id: int | None
         return {"charged": already_taken, "extra": 0, "needed": needed, "absorbed": 0}
     now = _now(now)
     with _lock(uid):
+        _db_lock(conn, uid)
         rows = _active_lots(conn, uid, now)
         have = sum(r["remaining"] for r in rows)
         take = min(extra_need, have)
         absorbed = extra_need - take
         if take > 0:
-            taken = _drain_lots(conn, rows, take)
+            try:
+                taken = _drain_lots(conn, rows, take, kind)
+            except NotEnoughCoins:  # can't happen under the lock; if it does, the rest is owed like any shortfall
+                take, absorbed = 0, extra_need
+                _db_lock(conn, uid)
+        if take > 0:
             note = (
                 f"Token usage ({needed} sparks total)"
                 if absorbed == 0
@@ -697,6 +772,7 @@ def refund(conn, ledger_id: int | None, now: datetime | None = None) -> None:
     if not row or row["refunded"] or row["delta"] >= 0:
         return
     with _lock(row["user_id"]):
+        _db_lock(conn, row["user_id"])
         cur = conn.execute("UPDATE coin_ledger SET refunded = 1 WHERE id = ? AND refunded = 0", (ledger_id,))
         if not cur.rowcount:
             conn.commit()
@@ -706,6 +782,40 @@ def refund(conn, ledger_id: int | None, now: datetime | None = None) -> None:
         conn.execute("INSERT INTO coin_ledger (user_id, delta, kind, job_id, note, created_at) VALUES (?,?,?,?,?,?)",
                      (row["user_id"], -row["delta"], "refund", row["job_id"], row["kind"], _iso(_now(now))))
         conn.commit()
+
+
+def give_back(conn, ledger_id: int | None, n: int) -> int:
+    """Give back `n` of a spend's coins (an action charged up front for more than it used, e.g. form answers the
+    AI left to the user). They go back to the lots they came from, the last taken first, and the spend's ledger line
+    shrinks to what was really used. All of it = refund(). Returns the coins given back."""
+    if not ledger_id or n <= 0:
+        return 0
+    row = conn.execute("SELECT * FROM coin_ledger WHERE id = ?", (ledger_id,)).fetchone()
+    if not row or row["refunded"] or row["delta"] >= 0:
+        return 0
+    if n >= -row["delta"]:
+        refund(conn, ledger_id)
+        return -row["delta"]
+    with _lock(row["user_id"]):
+        _db_lock(conn, row["user_id"])
+        row = conn.execute("SELECT * FROM coin_ledger WHERE id = ?", (ledger_id,)).fetchone()
+        if row["refunded"] or -row["delta"] <= n:
+            conn.commit()  # ends the lock
+            return 0
+        lots_ = json.loads(row["lots"] or "[]")
+        left = n
+        for item in reversed(lots_):
+            back = min(left, int(item[1]))
+            if back:
+                conn.execute("UPDATE coin_lots SET remaining = remaining + ? WHERE id = ?", (back, int(item[0])))
+                item[1] = int(item[1]) - back
+                left -= back
+            if not left:
+                break
+        conn.execute("UPDATE coin_ledger SET delta = delta + ?, lots = ? WHERE id = ?",
+                     (n, json.dumps([x for x in lots_ if x[1] > 0]), ledger_id))
+        conn.commit()
+    return n
 
 
 def mock_turn_allowed(conn, uid: int, job_id: int) -> None:
@@ -728,8 +838,10 @@ def revoke_order(conn, order_id: str, now: datetime | None = None) -> int:
     if not row or row["remaining"] <= 0:
         return 0
     with _lock(row["user_id"]):
+        _db_lock(conn, row["user_id"])
         n = conn.execute("SELECT remaining FROM coin_lots WHERE id = ?", (row["id"],)).fetchone()[0]
         if n <= 0:
+            conn.commit()  # ends the lock
             return 0
         conn.execute("UPDATE coin_lots SET remaining = 0 WHERE id = ?", (row["id"],))
         conn.execute("INSERT INTO coin_ledger (user_id, delta, kind, note, created_at) VALUES (?,?,?,?,?)",
@@ -751,18 +863,22 @@ def refundable(conn, order_id: str, now: datetime | None = None) -> bool:
 # ------------------------------------------------------------------ expiry reminders
 REMIND_BEFORE = timedelta(days=3)
 REMIND_FROM_HOUR = 9  # no emails at night
+# Daily sparks (and the streak bonus) are small, come every weekday and show in the app, so an email each time one
+# expires would be ~5 a week: they get none. Bought, welcome, invite, reward and admin sparks are reminded.
+NO_REMINDER_SOURCES = ("daily", "daily_bonus")
 
 
 def due_expiry_reminders(conn, now: datetime | None = None) -> list[tuple[int, int, str]]:
     """Users whose unused coins expire within REMIND_BEFORE: [(user_id, coins, expires_at)], each lot once.
-    Lots that never expire (NEVER) are never due."""
+    Lots that never expire (NEVER) and daily sparks (NO_REMINDER_SOURCES) are never due."""
     now = _now(now)
     if now.hour < REMIND_FROM_HOUR:
         return []
     out: dict[int, list] = {}
     for r in conn.execute("SELECT id, user_id, remaining, expires_at FROM coin_lots WHERE remaining > 0 "
-                          "AND reminded_at IS NULL AND expires_at > ? AND expires_at <= ?",
-                          (_iso(now), _iso(now + REMIND_BEFORE))).fetchall():
+                          "AND reminded_at IS NULL AND expires_at > ? AND expires_at <= ? "
+                          f"AND source NOT IN ({','.join('?' * len(NO_REMINDER_SOURCES))})",
+                          (_iso(now), _iso(now + REMIND_BEFORE), *NO_REMINDER_SOURCES)).fetchall():
         cur = conn.execute("UPDATE coin_lots SET reminded_at = ? WHERE id = ? AND reminded_at IS NULL",
                            (_iso(now), r["id"]))
         conn.commit()

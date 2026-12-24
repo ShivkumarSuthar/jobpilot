@@ -63,12 +63,16 @@ def _skip_local_verification() -> bool:
     return APP_ENV != "production" and not mailer.is_public_deployment() and not db.TEST_SCOPE
 
 
+def _name_from_email(email: str) -> str:
+    local = re.sub(r"[._-]+", " ", email.split("@", 1)[0]).strip()
+    return local.title()[:100] if local else "Candidate"
+
+
 def signup(conn, email: str, name: str, password: str) -> int:
     email = email.strip().lower()
     if not EMAIL_RE.match(email):
         raise AccountError("Enter a valid email address.")
-    if not name.strip():
-        raise AccountError("Enter your name.")
+    clean_name = (name or "").strip() or _name_from_email(email)
     if len(password) < MIN_PASSWORD:
         raise AccountError(f"Password must be at least {MIN_PASSWORD} characters.")
     if db.user_by_email(conn, email):
@@ -84,7 +88,7 @@ def signup(conn, email: str, name: str, password: str) -> int:
     if not owner_address and not platform_settings.settings(conn)["signup_open"]:
         raise AccountError("New signups are closed. Ask the admin for access.")
     verified_by_default = make_admin or _skip_local_verification()
-    uid = db.create_user(conn, email, name, security.hash_password(password), default_config(name.strip()),
+    uid = db.create_user(conn, email, clean_name, security.hash_password(password), default_config(clean_name),
                          role="admin" if make_admin else "user", email_verified=verified_by_default)
     if first_user:
         _import_legacy_single_user_data(conn, uid)
@@ -228,7 +232,7 @@ def login(conn, email: str, password: str) -> int:
 
 
 def oauth_login(conn, email: str, name: str) -> tuple[int, bool]:
-    """Log in (or sign up) with an email a provider (Google, GitHub, LinkedIn) verified. (user id, is new).
+    """Log in (or sign up) with an email a provider (Google) verified. (user id, is new).
 
     The provider proved the person owns the address, so the account counts as email-verified. A new account
     gets an unusable password; "Forgot password" sets a real one later if they want to log in with email."""
@@ -322,6 +326,11 @@ def export_data(conn, user_id: int) -> dict:
                                 "FROM job_submissions WHERE user_id = ? ORDER BY id"),
         "feedback": rows("SELECT rating, body, public_ok, display_name, role_label, status, created_at FROM feedback "
                          "WHERE user_id = ? AND rating IS NOT NULL ORDER BY id"),
+        # how they used the product (agent/activity.py): the privacy page lists it, so the export holds it too
+        "activity_visits": rows("SELECT client, started_at, last_at, active_seconds, views, actions FROM user_sessions "
+                                "WHERE user_id = ? ORDER BY id"),
+        "activity_events": rows("SELECT client, event, page, detail, created_at FROM user_events WHERE user_id = ? "
+                                "ORDER BY id"),
     }
 
 
@@ -721,6 +730,27 @@ def disable_mfa(conn, user_id: int, password: str, code: str) -> None:
     if not check_second_factor(conn, user_id, code):
         raise AccountError("Invalid authenticator or recovery code.")
     db.update_user(conn, user_id, totp_enabled=0, totp_secret=None, totp_last_step=None, mfa_recovery=None)
+
+
+def send_mfa_lockout_notice(conn, user_id: int) -> None:
+    """10 wrong 2-step codes in a day: whoever tries has the password. Tell the owner to change it."""
+    user = db.user_by_id(conn, user_id)
+    if not user or not user["email"]:
+        return
+    mailer.send_auth_email(user["email"], "Someone is trying to log in to your ApplyAlter account", f"""Hi {user['name']},
+
+Someone entered your password correctly but got the 2-step login code wrong 10 times today, so code logins are
+stopped until tomorrow.
+
+If this was not you, change your password now: your password is known to someone else.""",
+                           kind="mfa_lockout", button=("Change your password", f"{mailer.app_url()}/forgot-password"))
+
+
+def uses_mfa(auth) -> bool:
+    """Asks for the authenticator code at login. 2-step login is for admin accounts only (decided 2026-12-24: for
+    job seekers it was friction with no real benefit); a user's old setup is cleared by db._migrate, and one left
+    on an account that stopped being admin is simply not asked for."""
+    return bool(auth and auth["role"] == "admin" and auth["totp_enabled"] and auth["totp_secret"])
 
 
 def admin_mfa_enforced(conn) -> bool:

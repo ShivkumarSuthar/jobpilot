@@ -288,10 +288,25 @@ def pool(url: str) -> ConnectionPool:
                     timeout=timeout_s,
                     max_idle=120,
                     max_lifetime=600,
-                    kwargs={"autocommit": False, "prepare_threshold": None},
+                    kwargs=_conn_kwargs(),
                 )
                 _POOLS[url] = p
     return p
+
+
+def _conn_kwargs() -> dict:
+    """psycopg settings for every pooled connection. DB_IDLE_TX_TIMEOUT_S (off when unset/0): Postgres ends a
+    transaction left open longer than this (a stuck request), so it can't hold a connection and its row locks for
+    ever. Off by default: hosted poolers (Neon's PgBouncer) refuse the `options` start-up setting, and it must stay
+    longer than any slow call made while a write is still uncommitted (park() keeps those connections)."""
+    kw: dict = {"autocommit": False, "prepare_threshold": None}
+    try:
+        secs = int(float(os.getenv("DB_IDLE_TX_TIMEOUT_S", "0") or 0))
+    except ValueError:
+        secs = 0
+    if secs > 0:
+        kw["options"] = f"-c idle_in_transaction_session_timeout={secs * 1000}"
+    return kw
 
 
 def connect(url: str) -> Connection:
@@ -308,6 +323,55 @@ def close_pools() -> None:
             p.close(timeout=1)
         except Exception:  # noqa: BLE001
             pass
+
+
+_FINGERPRINT_SQL = """
+SELECT (SELECT count(*) FROM pg_attribute a JOIN pg_class c ON a.attrelid = c.oid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped),
+       (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public'),
+       (SELECT count(*) FROM pg_constraint k JOIN pg_namespace n ON n.oid = k.connamespace WHERE n.nspname = 'public'),
+       (SELECT string_agg(tablename, ',' ORDER BY tablename) FROM pg_tables WHERE schemaname = 'public'),
+       (SELECT md5(string_agg(concat_ws('|', table_name, column_name, data_type, column_default, is_nullable), ','
+                              ORDER BY table_name, column_name))
+          FROM information_schema.columns WHERE table_schema = 'public'),
+       (SELECT md5(string_agg(indexdef, ',' ORDER BY indexdef)) FROM pg_indexes WHERE schemaname = 'public')
+"""
+
+
+def schema_fingerprint(url: str) -> tuple | None:
+    """Tests: a cheap summary of the tables, columns, indexes and constraints, to notice a test that changed the
+    schema (dropped a column, built old-style tables) so the next test rebuilds it instead of reusing it."""
+    with psycopg.connect(url, autocommit=True) as c:
+        return tuple(c.execute(_FINGERPRINT_SQL).fetchone())
+
+
+def empty_tables(url: str, fingerprint: tuple | None) -> bool:
+    """Tests: empty the database in place when its schema is still the one built for an earlier test (same
+    fingerprint): only the tables that hold rows are truncated, and used id counters restart at 1. About 20x
+    cheaper than dropping and re-creating ~60 tables for every test. False = not possible, do the full reset."""
+    if fingerprint is None:
+        return False
+    with _POOLS_LOCK:
+        old = _POOLS.pop(url, None)
+    if old is not None:
+        old.close(timeout=0)
+    with psycopg.connect(url, autocommit=True) as c:
+        # an earlier test's forgotten connection may hold locks that TRUNCATE would wait on for ever
+        c.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                  "WHERE datname = current_database() AND pid <> pg_backend_pid()")
+        if tuple(c.execute(_FINGERPRINT_SQL).fetchone()) != fingerprint:
+            return False
+        tables = fingerprint[3].split(",") if fingerprint[3] else []
+        if tables:
+            probe = " UNION ALL ".join(f"SELECT '{t}' WHERE EXISTS (SELECT 1 FROM \"{t}\")" for t in tables)
+            full = [r[0] for r in c.execute(probe).fetchall()]
+            if full:
+                c.execute("TRUNCATE " + ", ".join(f'"{t}"' for t in full) + " RESTART IDENTITY CASCADE")
+        # a table emptied by its own test (rows added, then deleted) still has an advanced id counter
+        c.execute("SELECT setval(format('%I.%I', schemaname, sequencename)::regclass, start_value, false) "
+                  "FROM pg_sequences WHERE schemaname = 'public' AND last_value IS NOT NULL")
+    return True
 
 
 def reset_schema(url: str) -> None:

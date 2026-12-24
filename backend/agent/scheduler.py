@@ -39,6 +39,16 @@ INACTIVE_DAYS = 14
 SPREAD_MINUTES = 50  # searches start 60..10 minutes before the chosen hour, so the email lands before it
 CATALOG_CLAIM_KEY = "auto_run:catalog_date"
 PAUSE_CLAIM_KEY = "auto_run:pause_notice_date"
+PRUNE_CLAIM_KEY = "auto_run:notify_prune_date"
+# A booking from before this process started was lost with the process that held it (restart, deploy, crash): it is
+# claimed again (db.claim_daily_run). A search "running" longer than this is taken as lost too.
+LOST_RUNNING_MINUTES = 30
+BOOTED_AT = datetime.now().isoformat(timespec="seconds")
+# Users whose search is queued or running in this process: never re-claimed as lost while they are.
+_in_flight: set[int] = set()
+_in_flight_lock = threading.Lock()
+# The user said no to our emails (the unsubscribe link or Settings): schedule.email_digest = false.
+EMAILS_ON_SQL = "COALESCE(s.config_json::json->'schedule'->>'email_digest', 'true') <> 'false'"
 DIGEST_MAX_JOBS = 8
 
 _thread: threading.Thread | None = None
@@ -281,6 +291,16 @@ def _skip(uid: int, reason: str, note: str, report: PassReport, lock: threading.
 
 def _run_one(uid: int, force: bool, report: PassReport, lock: threading.Lock) -> None:
     """One user's daily search + digest using short-lived DB connections (releases the pool during scraping)."""
+    with _in_flight_lock:
+        _in_flight.add(uid)
+    try:
+        _run_one_inner(uid, force, report, lock)
+    finally:
+        with _in_flight_lock:
+            _in_flight.discard(uid)
+
+
+def _run_one_inner(uid: int, force: bool, report: PassReport, lock: threading.Lock) -> None:
     try:
         _live_active(uid, f"User #{uid}: checking eligibility…")
         conn = db.connect()
@@ -499,6 +519,7 @@ def tick(now: datetime | None = None) -> bool:
             return False
         today = now.strftime("%Y-%m-%d")
         claimed = [uid for uid in due_users(conn, now) if db.claim_daily_run(conn, uid, today)]
+        claimed += _reclaim_lost(conn, today)
         if not claimed:
             return False
         workers = max(1, int(s.get("auto_run_parallel") or PARALLEL_USERS))
@@ -515,6 +536,25 @@ def tick(now: datetime | None = None) -> bool:
         pool.submit(_run_one, uid, False, _day_report, _day_lock)
     log.info("Daily search started for %d user(s)", len(claimed))
     return True
+
+
+def _reclaim_lost(conn, today: str) -> list[int]:
+    """Today's bookings lost with a process that stopped (still queued from before this process started, or running
+    since before it started or for over LOST_RUNNING_MINUTES): claimed again, once across processes."""
+    running_before = max(BOOTED_AT, (datetime.now() - timedelta(minutes=LOST_RUNNING_MINUTES))
+                         .isoformat(timespec="seconds"))
+    rows = conn.execute(
+        """SELECT user_id FROM daily_runs WHERE run_date = ? AND finished_at IS NULL
+             AND ((status = 'queued' AND COALESCE(claimed_at, '') < ?)
+               OR (status = 'running' AND COALESCE(started_at, '') < ?))""",
+        (today, BOOTED_AT, running_before)).fetchall()
+    with _in_flight_lock:
+        mine = set(_in_flight)
+    out = [r["user_id"] for r in rows if r["user_id"] not in mine
+           and db.claim_daily_run(conn, r["user_id"], today, queued_before=BOOTED_AT, running_before=running_before)]
+    if out:
+        log.info("Daily search re-queued for %d user(s) after a restart", len(out))
+    return out
 
 
 def send_pause_notices(now: datetime | None = None) -> int:
@@ -535,7 +575,8 @@ def send_pause_notices(now: datetime | None = None) -> int:
                LEFT JOIN user_settings s ON s.user_id = u.id
                WHERE u.disabled = 0 AND u.email_verified = 1 AND u.last_seen_at < ? AND d.status = 'done'
                  AND (d.paused_notice_at IS NULL OR d.paused_notice_at < u.last_seen_at)
-                 AND COALESCE(s.config_json::json->'schedule'->>'daily_run', 'true') <> 'false'""",
+                 AND COALESCE(s.config_json::json->'schedule'->>'daily_run', 'true') <> 'false'
+                 AND """ + EMAILS_ON_SQL,
             (cutoff,)).fetchall()
         url = f"{mailer.app_url()}/dashboard"
         for r in rows:
@@ -553,6 +594,7 @@ def send_pause_notices(now: datetime | None = None) -> int:
                 ],
             }
             try:
+                conn.park()  # sending only queues the email, on its own connection: don't hold two at once
                 mailer.send_general_email(r["email"], "Your daily job search is paused", text, kind="digest",
                                           button=("Restart my daily search", url), unsubscribe_user=r["id"],
                                           template=template)
@@ -570,8 +612,9 @@ def send_pause_notices(now: datetime | None = None) -> int:
 
 def send_coin_reminders(now: datetime | None = None) -> int:
     """"Your coins expire soon" emails, about 3 days before (once per batch of coins, see coins.py). Coins that never
-    expire get none. Runs on every scheduler check, whether or not the daily search is switched on. Returns emails
-    sent."""
+    expire and daily sparks get none, nor do people who turned our emails off (unsubscribe). Each email carries the
+    one-click unsubscribe link. Runs on every scheduler check, whether or not the daily search is switched on.
+    Returns emails sent."""
     if not mailer.general_configured():
         return 0
     conn = db.connect()
@@ -581,6 +624,9 @@ def send_coin_reminders(now: datetime | None = None) -> int:
             user = db.user_by_id(conn, uid)
             if not user or user["disabled"] or not user["email_verified"]:
                 continue
+            if not conn.execute(f"SELECT 1 FROM users u LEFT JOIN user_settings s ON s.user_id = u.id "
+                                f"WHERE u.id = ? AND {EMAILS_ON_SQL}", (uid,)).fetchone():
+                continue  # unsubscribed
             day = datetime.fromisoformat(when).strftime("%d %b")
             jobs_url = f"{mailer.app_url()}/jobs"
             account_url = f"{mailer.app_url()}/account"
@@ -602,8 +648,10 @@ def send_coin_reminders(now: datetime | None = None) -> int:
                 ],
             }
             try:
+                conn.park()  # sending only queues the email, on its own connection: don't hold two at once
                 mailer.send_general_email(user["email"], f"{amount} {expire} on {day}", text, kind="coin_reminder",
-                                          button=("Use my sparks", jobs_url), template=template)
+                                          button=("Use my sparks", jobs_url), unsubscribe_user=uid,
+                                          template=template)
                 sent += 1
             except Exception as e:  # noqa: BLE001 - one bad address must not stop the others
                 log.warning("Coin reminder to user %s failed: %s", uid, e)
@@ -611,6 +659,18 @@ def send_coin_reminders(now: datetime | None = None) -> int:
     finally:
         conn.close()
     return sent
+
+
+def prune_notices(now: datetime | None = None) -> int:
+    """Once a day (across processes): bell notices older than notify.KEEP_DAYS go. Reading the bell never deletes."""
+    now = now or datetime.now(IST)
+    conn = db.connect()
+    try:
+        if not db.claim_daily(conn, PRUNE_CLAIM_KEY, now.strftime("%Y-%m-%d")):
+            return 0
+        return notify.prune(conn)
+    finally:
+        conn.close()
 
 
 def _loop() -> None:
@@ -630,6 +690,11 @@ def _loop() -> None:
         except Exception as e:  # noqa: BLE001 - keep the scheduler alive
             log.exception("Coin reminders failed")
             errors.record("scheduler", "coin reminders", e)
+        try:
+            prune_notices()
+        except Exception as e:  # noqa: BLE001 - keep the scheduler alive
+            log.exception("Bell prune failed")
+            errors.record("scheduler", "bell prune", e)
         try:
             from . import auto_emails  # here: it needs admin_api, which needs this module
             auto_emails.run_due()

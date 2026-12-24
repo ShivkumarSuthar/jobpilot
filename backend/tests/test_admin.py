@@ -283,8 +283,9 @@ def test_email_and_secrets_come_from_the_admin_panel(env, monkeypatch):
                                     headers={"x-razorpay-signature": good}).status_code == 200
     # job-alert forwarding uses the domain and secret from the admin panel
     u = signup("u@x.com")
-    # email is set up now, so the app waits for the confirmation link first
-    assert u.get("/api/alerts").status_code == 403
+    # email is set up now, so the forwarding address waits for the confirmation link (the page itself opens)
+    r = u.get("/api/alerts")
+    assert r.status_code == 200 and r.json()["address"] is None
     conn = db.connect()
     conn.execute("UPDATE users SET email_verified = 1 WHERE email = 'u@x.com'")
     conn.commit()

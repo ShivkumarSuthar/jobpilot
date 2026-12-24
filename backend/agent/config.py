@@ -179,7 +179,7 @@ PERSONAL_SEARCH = ("keywords", "locations", "skills", "title_must_include", "tit
 
 def blank_template_search(cfg: dict) -> dict:
     meta = cfg.get("meta") if isinstance(cfg.get("meta"), dict) else {}
-    if not meta.get("search_reviewed") and not meta.get("from_resume"):
+    if not meta.get("search_reviewed") and not meta.get("from_resume") and not meta.get("from_preview"):
         search = cfg.setdefault("search", {})
         for k in PERSONAL_SEARCH:
             search[k] = []

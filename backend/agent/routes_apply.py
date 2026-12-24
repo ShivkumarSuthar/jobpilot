@@ -287,13 +287,16 @@ def ai_answers(job_id: int, body: AIQuestions, uid: int = Depends(current_user),
     if not ctx.coin_free and account.gate(conn, db.user_by_id(conn, uid)) is None:
         coins.ensure_signup(conn, uid)
     rate = coins.rate(conn, "form_answer")
-    have = coins.balance(conn, uid)
-    if not ctx.coin_free and have < rate * len(qs):
-        need = rate * len(qs)
-        raise HTTPException(402, str(coins.NotEnoughCoins("form_answer", need, have, len(qs))))
+    # Charged up front for every question sent (like every other AI action), so two requests at once can't both
+    # use the same sparks; the questions the AI leaves to the user are given back after it answers.
+    try:
+        charge = coins.spend(conn, uid, "form_answer", job_id=job_id, is_admin=ctx.coin_free, units=len(qs))
+    except coins.NotEnoughCoins as e:
+        raise HTTPException(402, str(e)) from e
     try:
         ai = make_ai(ctx)
     except LLMError as e:
+        coins.refund(conn, charge)
         raise HTTPException(400, str(e)) from e
     profile = apply.get(conn, uid)
     details = {"Name": " ".join(x for x in (profile["first_name"], profile["last_name"]) if x),
@@ -310,16 +313,22 @@ def ai_answers(job_id: int, body: AIQuestions, uid: int = Depends(current_user),
     except ValueError as e:
         raise HTTPException(502, "The AI returned an unexpected format. Try again.") from e
     finally:
+        if not ok:
+            coins.refund(conn, charge)  # the AI failed: the user pays nothing
         db.record_usage(conn, uid, "form_answer" if ok else "form_answer_failed", ai.billing, ai.provider,
                         ai.writing_model, ai.llm.cost, job_id=job_id)
     written = [{"ref": q["ref"], "answer": answers[q["ref"]]} for q in qs if answers.get(q["ref"])]
     left = [q["ref"] for q in qs if not answers.get(q["ref"])]
-    if written:
-        try:
-            coins.spend(conn, uid, "form_answer", job_id=job_id, is_admin=ctx.coin_free, units=len(written))
-        except coins.NotEnoughCoins:
-            pass  # spent elsewhere in the meantime: the answers are written already, so they're given
-    return {"answers": written, "left_to_you": left, "coins": rate * len(written) if not ctx.coin_free else 0,
+    charged = 0
+    if not ctx.coin_free:
+        if not written:
+            coins.refund(conn, charge)
+        else:
+            coins.give_back(conn, charge, rate * len(left))
+            # the real token cost, when it was more than the per-answer price (as the other AI actions do)
+            charged = coins.settle_extra(conn, uid, "form_answer", usd=ai.llm.cost.usd or 0.0, ledger_id=charge,
+                                         job_id=job_id)["charged"] if charge else 0
+    return {"answers": written, "left_to_you": left, "coins": charged,
             **admin_cost_fields(conn, uid, ai.llm)}
 
 

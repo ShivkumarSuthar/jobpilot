@@ -127,11 +127,11 @@ def test_unverified_user_cannot_spend_platform_ai(env, smtp):
     admin = signup("boss@x.com")
     admin.put("/api/admin/keys", json={"anthropic_key": "sk-ant-api03-PLATFORMKEY99"})
     user = signup("u@x.com")
-    # until the email is confirmed, the app itself stays closed (account.gate), AI included
+    # until the email is confirmed, browsing is open (soft_user: real jobs before the check) but AI is not
     assert user.get("/api/auth/me").json()["next_step"] == "verify_email"
-    r = user.get("/api/stats")
+    assert user.get("/api/stats").status_code == 200
+    r = user.post("/api/jobs/1/score")
     assert r.status_code == 403 and "Confirm your email" in r.json()["detail"]
-    assert user.post("/api/jobs/1/score").status_code == 403
     TestClient(api.app).post("/api/auth/verify", json={"token": link_token("verify-email")})
     assert user.get("/api/stats").json()["ai_billing"] == "platform"
 

@@ -148,6 +148,11 @@ def _grant(conn, row) -> None:
 
 
 def verify_payment(conn, uid: int, platform_keys: dict, order_id: str, payment_id: str, signature: str) -> dict:
+    """The browser's "I paid" (Checkout's handler). Razorpay's signature proves the payment was authorized for
+    this order, not that the money was captured: the sparks are given here on the understanding that the Razorpay
+    account keeps automatic capture ON (Dashboard -> Settings -> Payment capture), which captures every authorized
+    payment. If auto-capture is ever turned off, credit only from the webhook's payment.captured / order.paid (or
+    fetch the payment here and check status == 'captured') instead."""
     _, secret = keys(platform_keys)
     row = conn.execute("SELECT user_id FROM payments WHERE order_id = ?", (order_id,)).fetchone()
     if not row or row["user_id"] != uid:

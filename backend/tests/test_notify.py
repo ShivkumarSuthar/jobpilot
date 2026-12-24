@@ -42,6 +42,8 @@ def test_bell_dedupes_reads_resolves_and_mutes(client):
     conn.commit()
     client.put("/api/notifications/settings", json={"off": []})
     client.post("/api/notifications/task-done", json={"title": "Done", "link": "//evil.example"})
+    assert len(client.get("/api/notifications").json()["items"]) == 2  # reading the bell never deletes
+    assert notify.prune(conn) >= 1  # the scheduler does, once a day
     items = client.get("/api/notifications").json()["items"]
     assert [(i["title"], i["link"]) for i in items] == [("Done", "")]
     conn.close()

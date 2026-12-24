@@ -93,10 +93,12 @@ def resolve(conn, uid: int | None, key: str) -> None:
 def sync_followups(conn, uid: int) -> None:
     """Follow-ups due are a count that changes by itself over time: refreshed when the bell is read."""
     from . import followup
-    n = len(followup.due(conn, uid))
-    if not n:
-        return resolve(conn, uid, "followup")
+    n = followup.count_due(conn, uid)
     row = conn.execute("SELECT title FROM notifications WHERE user_id = ? AND key = 'followup'", (uid,)).fetchone()
+    if not n:
+        if row:  # only write when there is something to remove (the bell is read every minute per open tab)
+            resolve(conn, uid, "followup")
+        return
     title = f"{n} follow-up{'s' if n != 1 else ''} due"
     if not row or row["title"] != title:  # same count: leave it read if it was read
         push(conn, uid, "followup", "followup", title, "A short nudge to companies that haven't replied yet.",
@@ -104,10 +106,9 @@ def sync_followups(conn, uid: int) -> None:
 
 
 def listing(conn, uid: int, admin: bool) -> dict:
-    """The newest 30 notices for one side (admin_ kinds in admin mode, the rest otherwise) and the unread count."""
-    conn.execute("DELETE FROM notifications WHERE user_id = ? AND created_at < ?",
-                 (uid, (datetime.now() - timedelta(days=KEEP_DAYS)).isoformat(timespec="seconds")))
-    conn.commit()
+    """The newest 30 notices for one side (admin_ kinds in admin mode, the rest otherwise) and the unread count.
+    Only reads (old notices are removed once a day by prune(), from the scheduler), except a changed follow-up
+    count."""
     if not admin:
         sync_followups(conn, uid)
     side = "kind LIKE 'admin\\_%'" if admin else "kind NOT LIKE 'admin\\_%'"
@@ -117,6 +118,14 @@ def listing(conn, uid: int, admin: bool) -> dict:
                           (uid,)).fetchone()["n"]
     return {"items": [dict(r) for r in rows], "unread": unread, "off": sorted(off_kinds(conn, uid)),
             "kinds": USER_KINDS}
+
+
+def prune(conn, now: datetime | None = None) -> int:
+    """Remove notices older than KEEP_DAYS, for everyone. Once a day from the scheduler. Returns rows removed."""
+    cutoff = ((now or datetime.now()) - timedelta(days=KEEP_DAYS)).isoformat(timespec="seconds")
+    cur = conn.execute("DELETE FROM notifications WHERE created_at < ?", (cutoff,))
+    conn.commit()
+    return max(0, cur.rowcount)
 
 
 def mark_read(conn, uid: int, ids: list[int] | None, admin: bool) -> None:

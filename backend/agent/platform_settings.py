@@ -196,10 +196,6 @@ KEY_ENV = {
     # "Continue with Google / GitHub / LinkedIn" (agent/oauth.py); a button shows once both of its keys are set
     "google_client_id": "GOOGLE_CLIENT_ID",
     "google_client_secret": "GOOGLE_CLIENT_SECRET",
-    "github_client_id": "GITHUB_CLIENT_ID",
-    "github_client_secret": "GITHUB_CLIENT_SECRET",
-    "linkedin_client_id": "LINKEDIN_CLIENT_ID",
-    "linkedin_client_secret": "LINKEDIN_CLIENT_SECRET",
     # Server-only analytics & SEO integrations (never exposed to public frontend)
     "pagespeed_api_key": "PAGESPEED_API_KEY",
     "google_service_account_json": "GOOGLE_SERVICE_ACCOUNT_JSON",

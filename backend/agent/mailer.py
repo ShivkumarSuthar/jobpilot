@@ -242,7 +242,7 @@ def _build(channel: str, kind: str, to: str, subject: str, text: str, *, button:
     _no_breaks(to, subject, reply_to or "")
     page = one_click = None
     if unsubscribe_user is not None:
-        page, one_click = unsubscribe_links(unsubscribe_user, tips=kind == "auto")
+        page, one_click = unsubscribe_links(unsubscribe_user, tips=kind in ("auto", "admin_direct"))
         text = text.rstrip() + f"\n\nUnsubscribe from these emails: {page}\n"
     msg = EmailMessage()
     name, addr = _sender(channel)
@@ -532,7 +532,7 @@ def _flush_once(now: datetime | None) -> int:
                             last_error = 'Not sent before it went out of date (daily limit reached)'
                         WHERE status = 'queued' AND expires_at IS NOT NULL AND expires_at < ?""", (_iso(now),))
         conn.execute("""UPDATE email_queue SET status = 'failed', body_text = '', body_html = NULL,
-                            last_error = 'The server stopped while sending it; not sent again, to avoid a duplicate'
+                            last_error = 'The server stopped while sending it (it may have gone out); not sent again, to avoid a duplicate'
                         WHERE status = 'sending' AND claimed_at < ?""",
                      (_iso(now - timedelta(minutes=STUCK_MINUTES)),))
         conn.execute("DELETE FROM email_queue WHERE created_at < ? AND status IN ('sent', 'failed', 'expired')",
@@ -554,24 +554,41 @@ def _flush_once(now: datetime | None) -> int:
             if claimed.rowcount != 1:
                 continue  # another process took it
             msg = _from_row(row)
+            if hasattr(conn, "park"):
+                conn.park()  # release the DB connection while sending over SMTP/HTTP
             err = _deliver(msg)
             attempts = row["attempts"] + 1
             if not err:
-                conn.execute("""UPDATE email_queue SET status = 'sent', sent_at = ?, transport = ?, provider_id = ?,
-                                    last_error = NULL, body_text = '', body_html = NULL WHERE id = ?""",
-                             (_iso(_now()), getattr(msg, "transport", None), getattr(msg, "provider_id", None),
-                              row["id"]))
                 sent += 1
-            elif getattr(msg, "transient", False) and attempts < MAX_ATTEMPTS:
-                conn.execute("""UPDATE email_queue SET status = 'queued', send_after = ?, transport = ?,
-                                    last_error = ? WHERE id = ?""",
-                             (_iso(_now() + timedelta(minutes=RETRY_MINUTES * attempts)),
-                              getattr(msg, "transport", None), err[:500], row["id"]))
-            else:
-                conn.execute("""UPDATE email_queue SET status = 'failed', transport = ?, last_error = ?,
-                                    body_text = '', body_html = NULL WHERE id = ?""",
-                             (getattr(msg, "transport", None), err[:500], row["id"]))
-            conn.commit()
+            # The connection was parked during the send, so saving the outcome needs a fresh one: a busy pool must
+            # not leave a sent email as 'sending' (later marked failed). A few tries, then the log says what happened.
+            for attempt in range(3):
+                try:
+                    if not err:
+                        conn.execute("""UPDATE email_queue SET status = 'sent', sent_at = ?, transport = ?, provider_id = ?,
+                                            last_error = NULL, body_text = '', body_html = NULL WHERE id = ?""",
+                                     (_iso(_now()), getattr(msg, "transport", None), getattr(msg, "provider_id", None),
+                                      row["id"]))
+                    elif getattr(msg, "transient", False) and attempts < MAX_ATTEMPTS:
+                        conn.execute("""UPDATE email_queue SET status = 'queued', send_after = ?, transport = ?,
+                                            last_error = ? WHERE id = ?""",
+                                     (_iso(_now() + timedelta(minutes=RETRY_MINUTES * attempts)),
+                                      getattr(msg, "transport", None), err[:500], row["id"]))
+                    else:
+                        conn.execute("""UPDATE email_queue SET status = 'failed', transport = ?, last_error = ?,
+                                            body_text = '', body_html = NULL WHERE id = ?""",
+                                     (getattr(msg, "transport", None), err[:500], row["id"]))
+                    conn.commit()
+                    break
+                except Exception:  # noqa: BLE001 - PoolTimeout or a dropped connection
+                    try:
+                        conn.rollback()
+                    except Exception:  # noqa: BLE001 - nothing to roll back on a connection we never got
+                        pass
+                    if attempt == 2:
+                        log.warning("email.outcome-not-saved id=%s sent=%s", row["id"], not err, exc_info=True)
+                    else:
+                        time.sleep(2)
         return sent
     finally:
         conn.close()

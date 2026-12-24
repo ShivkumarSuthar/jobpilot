@@ -17,6 +17,9 @@ from .sources import Job
 DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
 # Tests only (tests/conftest.py): a name per test. Each new name starts on an empty database at its first connect.
 TEST_SCOPE: str | None = None
+# Tests: the fingerprint of the schema built for an earlier test (pg.schema_fingerprint), so the next test only
+# empties the tables (pg.empty_tables) instead of rebuilding them. None = rebuild.
+_TEST_SCHEMA: dict = {"fp": None}
 
 NO_DATABASE_MSG = ("DATABASE_URL is not set. ApplyAlter runs on Postgres: set DATABASE_URL to the database "
                    "(see DEPLOY.md). In development it defaults to the local one that `npm run db` starts.")
@@ -110,6 +113,9 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_user_status ON jobs(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_jobs_user_url ON jobs(user_id, url);
+-- the jobs list (newest first / best score first) and the daily list (found since the run started)
+CREATE INDEX IF NOT EXISTS idx_jobs_user_fetched ON jobs(user_id, fetched_at);
+CREATE INDEX IF NOT EXISTS idx_jobs_user_score ON jobs(user_id, score DESC, id DESC);
 
 -- Resume market score history (agent/market.py): one row per new score.
 CREATE TABLE IF NOT EXISTS resume_scores (
@@ -206,7 +212,7 @@ CREATE TABLE IF NOT EXISTS coin_lots (
     user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     source       TEXT NOT NULL,          -- signup / purchase / admin / reward / daily / daily_bonus
     coins        INTEGER NOT NULL,
-    remaining    INTEGER NOT NULL,
+    remaining    INTEGER NOT NULL CONSTRAINT coin_lots_remaining_ok CHECK (remaining >= 0),
     expires_at   TEXT NOT NULL,
     order_id     TEXT,                   -- purchase: the Razorpay order
     note         TEXT,
@@ -245,7 +251,19 @@ CREATE TABLE IF NOT EXISTS daily_runs (
     finished_at      TEXT,
     new_jobs         INTEGER NOT NULL DEFAULT 0,
     emailed          INTEGER NOT NULL DEFAULT 0,
-    paused_notice_at TEXT                       -- "your daily search is paused" email (away 14 days) sent
+    paused_notice_at TEXT,                      -- "your daily search is paused" email (away 14 days) sent
+    claimed_at       TEXT                       -- when it was booked (claim_daily_run): a booking from before a
+                                                -- restart was lost with that process and is claimed again
+);
+
+-- Accounts that were deleted (delete_user): a keyed hash (security.keyed_hash, the server secret) of the email and
+-- of the verified mobile number, never the readable values. Signing up again with either gets no second welcome
+-- sparks and no invite bonus (coins.ensure_signup, referral.maybe_reward), so delete + sign up isn't free sparks.
+CREATE TABLE IF NOT EXISTS deleted_identities (
+    kind       TEXT NOT NULL,                   -- 'email' / 'phone'
+    hash       TEXT NOT NULL,
+    deleted_at TEXT NOT NULL,
+    PRIMARY KEY (kind, hash)
 );
 
 -- Logins ended by "Log out" (sha256 of the cookie), kept until the token would have expired anyway. Only that
@@ -300,6 +318,12 @@ CREATE TABLE IF NOT EXISTS alert_inbox (
     added        INTEGER NOT NULL DEFAULT 0,
     confirmation TEXT
 );
+-- user_id indexes for tables read by user or emptied by delete_user's cascade (tables whose primary key or unique
+-- key starts with user_id already have one).
+CREATE INDEX IF NOT EXISTS idx_alert_inbox_user ON alert_inbox(user_id, id);
+CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id);
+CREATE INDEX IF NOT EXISTS idx_resume_scores_user ON resume_scores(user_id, at);
+CREATE INDEX IF NOT EXISTS idx_pass_packs_user ON pass_packs(user_id);
 
 -- Unexpected errors, grouped (agent/errors.py).
 CREATE TABLE IF NOT EXISTS app_errors (
@@ -705,6 +729,7 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
     expires_at TEXT NOT NULL,
     used_at    TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id);
 
 CREATE TABLE IF NOT EXISTS fetch_cache (
     query_key  TEXT PRIMARY KEY,
@@ -834,6 +859,36 @@ CREATE TABLE IF NOT EXISTS contact_messages (
     updated_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_contact_messages_status_time ON contact_messages(status, created_at);
+-- What each signed-in person does, website and extension (agent/activity.py): every action they take (from the API
+-- itself) and the screens they open. Never resume text, typed answers or email bodies: only names and short ids.
+CREATE TABLE IF NOT EXISTS user_events (
+    id         SERIAL PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    client     TEXT NOT NULL,          -- 'web' | 'extension'
+    sid        TEXT NOT NULL DEFAULT '', -- the visit it belongs to (user_sessions.sid); '' when the API saw it alone
+    event      TEXT NOT NULL,          -- 'view' (a screen), 'action' (an API call that changes something), or a name
+    page       TEXT NOT NULL DEFAULT '', -- screen path / extension view, or the API path with ids as {id}
+    detail     TEXT NOT NULL DEFAULT '', -- short: HTTP status, method, a label
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_user_events_user_time ON user_events(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_user_events_time ON user_events(created_at);
+-- One row per visit: opened -> 30 minutes without activity ends it. active_seconds counts only time the screen was
+-- in front and the person did something in the last minute (heartbeats), so a forgotten tab adds nothing.
+CREATE TABLE IF NOT EXISTS user_sessions (
+    id             SERIAL PRIMARY KEY,
+    user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    client         TEXT NOT NULL,
+    sid            TEXT NOT NULL,
+    started_at     TEXT NOT NULL,
+    last_at        TEXT NOT NULL,
+    active_seconds INTEGER NOT NULL DEFAULT 0,
+    views          INTEGER NOT NULL DEFAULT 0,
+    actions        INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (user_id, client, sid)
+);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user_time ON user_sessions(user_id, started_at);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_time ON user_sessions(started_at);
 """
 
 
@@ -877,8 +932,8 @@ def connect():
     if key not in _READY:
         with _READY_LOCK:
             if key not in _READY:
+                fresh = False
                 if TEST_SCOPE and key not in _RESET:  # tests: empty first (it ends every other session)
-                    pg.reset_schema(DATABASE_URL)
                     _RESET.add(key)
                     with _REVOKED_LOCK:
                         _REVOKED_CACHE.pop(key, None)
@@ -887,10 +942,19 @@ def connect():
                     with _COST_LOCK:
                         for ck in [k for k in _COST_CACHE if k[0] == key]:
                             _COST_CACHE.pop(ck, None)
+                    if pg.empty_tables(DATABASE_URL, _TEST_SCHEMA["fp"]):  # schema still as built: just empty it
+                        _READY.add(key)
+                        return pg.connect(DATABASE_URL)
+                    pg.reset_schema(DATABASE_URL)
+                    fresh = True
                 conn = pg.connect(DATABASE_URL)
                 conn.executescript(pg.schema_sql(SCHEMA))
                 _migrate(conn)
                 _READY.add(key)
+                if fresh:
+                    # only a schema built from nothing is reused: one upgraded from a test's old-style tables
+                    # (start_empty) differs in details a fingerprint can't see, such as column defaults
+                    _TEST_SCHEMA["fp"] = pg.schema_fingerprint(DATABASE_URL)
                 return conn
     return pg.connect(DATABASE_URL)
 
@@ -900,6 +964,7 @@ def start_empty() -> None:
     (which then upgrades them, as on a real server)."""
     from . import pg
 
+    _TEST_SCHEMA["fp"] = None  # the next test rebuilds the schema from scratch
     key = scope()
     with _READY_LOCK:
         pg.reset_schema(DATABASE_URL)
@@ -916,6 +981,7 @@ def start_empty() -> None:
 
 def reset_ready() -> None:
     """Run schema setup again on the next connect (after a restore, or in tests)."""
+    _TEST_SCHEMA["fp"] = None
     with _READY_LOCK:
         _READY.clear()
     with _REVOKED_LOCK:
@@ -993,6 +1059,8 @@ def _migrate(conn) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_company ON job_pool(company)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pool_company_title ON job_pool(company, title)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_user_url ON jobs(user_id, url)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_user_fetched ON jobs(user_id, fetched_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_user_score ON jobs(user_id, score DESC, id DESC)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_billing_time ON usage(billing, created_at)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_job_reports_user_key ON job_reports(user_id, job_key)")
     ucols = columns(conn, "users")
@@ -1046,6 +1114,16 @@ def _migrate(conn) -> None:
     for col in ("reminded_soon_at", "reminded_end_at"):
         if passcols and col not in passcols:
             conn.execute(f"ALTER TABLE passes ADD COLUMN {col} TEXT")
+    drcols = columns(conn, "daily_runs")
+    if drcols and "claimed_at" not in drcols:  # lost bookings after a restart (claim_daily_run)
+        conn.execute("ALTER TABLE daily_runs ADD COLUMN claimed_at TEXT")
+    # A lot's remaining sparks can never go below 0 (coins._drain_lots also checks it in its UPDATE). Old databases:
+    # clamp any bad row first, add the rule without checking old rows, then check them (no long lock on the table).
+    if columns(conn, "coin_lots") and not conn.execute(
+            "SELECT 1 FROM pg_constraint WHERE conname = 'coin_lots_remaining_ok'").fetchone():
+        conn.execute("UPDATE coin_lots SET remaining = 0 WHERE remaining < 0")
+        conn.execute("ALTER TABLE coin_lots ADD CONSTRAINT coin_lots_remaining_ok CHECK (remaining >= 0) NOT VALID")
+        conn.execute("ALTER TABLE coin_lots VALIDATE CONSTRAINT coin_lots_remaining_ok")
     # The old single "Pro pass" (users.pro_until) becomes a Max 30 days pass until the same date, once.
     if ucols and "pro_until" in columns(conn, "users"):
         now = _now()
@@ -1060,6 +1138,14 @@ def _migrate(conn) -> None:
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_referral_code ON users(referral_code) "
                      "WHERE referral_code IS NOT NULL")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_users_referred_by ON users(referred_by) WHERE referred_by IS NOT NULL")
+    if ucols:
+        # 2-step login is for admin accounts only (2026-12-24): a regular user's old setup is switched off, so they
+        # are never asked for a code they no longer manage anywhere. Runs until no such row is left.
+        conn.execute("UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_last_step = NULL, "
+                     "mfa_recovery = NULL WHERE role <> 'admin' AND (totp_enabled = 1 OR totp_secret IS NOT NULL)")
+    if "ip" in columns(conn, "phone_otps"):
+        # The privacy page promises no IP address is kept: old code rows had one (the limit per network is in memory).
+        conn.execute("UPDATE phone_otps SET ip = NULL WHERE ip IS NOT NULL")
     # No admin yet (installs from before roles existed): only the owner's ADMIN_EMAILS accounts become admin.
     # Never "the oldest account" or "whoever signed up first"; without ADMIN_EMAILS, use `npm run admin`.
     if not conn.execute("SELECT 1 FROM users WHERE role = 'admin'").fetchone():
@@ -1102,7 +1188,7 @@ def user_by_id(conn, user_id: int):
 def user_auth_by_id(conn, user_id: int):
     """Sensitive auth columns (password_hash, totp_secret) kept separate from user_by_id."""
     return conn.execute(
-        """SELECT id, email, password_hash, disabled, session_epoch, totp_secret, totp_enabled,
+        """SELECT id, email, role, password_hash, disabled, session_epoch, totp_secret, totp_enabled,
                   totp_last_step, mfa_recovery
            FROM users WHERE id = ?""",
         (user_id,),
@@ -1368,12 +1454,23 @@ def _job_list_select(conn) -> str:
     return _job_list_cols
 
 
-def search(conn, user_id: int, status: str | None = None, min_score: int | None = None, limit: int = 300):
-    """The user's jobs for list views: every field, but LIST_SKIPS only as '1' (exists) or None."""
+TRACKED_STATUSES = ("applied", "interview", "offer", "rejected")
+
+
+def search(conn, user_id: int, status: str | None = None, min_score: int | None = None, limit: int = 300,
+           tracked: bool = False, tailored: bool = False):
+    """The user's jobs for list views: every field, but LIST_SKIPS only as '1' (exists) or None.
+    tracked: only jobs in the Tracker (applied and later), which must never fall off a capped list;
+    tailored: only jobs with a tailored resume."""
     where, args = ["user_id = ?"], [user_id]
     if status:
         where.append("status = ?")
         args.append(status)
+    if tracked:
+        where.append(f"status IN ({','.join('?' * len(TRACKED_STATUSES))})")
+        args.extend(TRACKED_STATUSES)
+    if tailored:
+        where.append("tailored_resume IS NOT NULL AND tailored_resume <> ''")
     if min_score is not None:
         where.append("score >= ?")
         args.append(min_score)
@@ -1391,11 +1488,27 @@ def counts(conn, user_id: int) -> dict:
 # ================================================================== app settings
 def delete_user(conn, user_id: int) -> None:
     """Delete an account and everything that is theirs, except the money records: payments and AI costs stay,
-    with user_id NULL, so past months' revenue, profit and AI cost don't change when someone leaves."""
+    with user_id NULL, so past months' revenue, profit and AI cost don't change when someone leaves.
+    A keyed hash of the email and verified mobile number is kept (deleted_identities, no readable value), so the
+    same person signing up again gets no second welcome sparks or invite bonus; their email is taken out of saved
+    error details."""
+    from . import coins  # late import: coins imports db
+
+    u = conn.execute("SELECT email, phone, phone_verified FROM users WHERE id = ?", (user_id,)).fetchone()
+    if u:
+        for kind, h in coins.identity_hashes(u["email"], u["phone"] if u["phone_verified"] else None):
+            conn.execute("INSERT INTO deleted_identities (kind, hash, deleted_at) VALUES (?, ?, ?) "
+                         "ON CONFLICT (kind, hash) DO UPDATE SET deleted_at = excluded.deleted_at", (kind, h, _now()))
+        if u["email"]:  # one % each: pg.translate doubles a % written in the SQL, not one in a parameter
+            conn.execute("UPDATE app_errors SET detail = replace(detail, ?, '[deleted account]') WHERE detail LIKE ?",
+                         (u["email"], "%" + u["email"] + "%"))
     conn.execute("UPDATE payments SET user_id = NULL WHERE user_id = ?", (user_id,))
     conn.execute("UPDATE usage SET user_id = NULL WHERE user_id = ?", (user_id,))
     conn.execute("DELETE FROM users WHERE id = ?", (user_id,))  # the rest cascades (foreign keys)
     conn.commit()
+    from . import feedback  # late import: feedback imports db
+
+    feedback.reset_public_cache()  # their testimonial (cascaded away) leaves the site now
 
 
 def get_setting(conn, key: str):
@@ -1496,13 +1609,21 @@ def use_auth_token(conn, token_hash: str, purpose: str) -> int | None:
 
 
 # ================================================================== daily job
-def claim_daily_run(conn, user_id: int, day: str) -> bool:
-    """Book one user's daily search for `day`: True for exactly one caller, even with several server processes."""
+def claim_daily_run(conn, user_id: int, day: str, *, queued_before: str | None = None,
+                    running_before: str | None = None) -> bool:
+    """Book one user's daily search for `day`: True for exactly one caller, even with several server processes.
+    A booking for `day` that was lost (the process holding it restarted) can be claimed again: still `queued` and
+    booked before `queued_before`, or `running` and started before `running_before` (scheduler.tick passes both).
+    The re-claim sets claimed_at to now, so a second process asking at the same moment finds it taken."""
     cur = conn.execute(
-        """INSERT INTO daily_runs (user_id, run_date, status) VALUES (?, ?, 'queued')
+        """INSERT INTO daily_runs (user_id, run_date, status, claimed_at) VALUES (?, ?, 'queued', ?)
            ON CONFLICT (user_id) DO UPDATE SET run_date = excluded.run_date, status = 'queued', reason = NULL,
-             started_at = NULL, finished_at = NULL, new_jobs = 0, emailed = 0
-           WHERE daily_runs.run_date <> excluded.run_date""", (user_id, day))
+             started_at = NULL, finished_at = NULL, new_jobs = 0, emailed = 0, claimed_at = excluded.claimed_at
+           WHERE daily_runs.run_date <> excluded.run_date
+              OR (daily_runs.finished_at IS NULL AND (
+                    (daily_runs.status = 'queued' AND COALESCE(daily_runs.claimed_at, '') < ?)
+                 OR (daily_runs.status = 'running' AND COALESCE(daily_runs.started_at, '') < ?)))""",
+        (user_id, day, _now(), queued_before or "", running_before or ""))
     conn.commit()
     return cur.rowcount == 1
 
@@ -1601,30 +1722,40 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def _session_hashes(token: str) -> list[str]:
+    """What a logout is stored as: the token itself (rows written before renewals existed) and the login's id,
+    which a renewed cookie keeps (deps._resolve_user), so one logout ends every copy of that login."""
+    from . import security
+
+    sid = security.session_id(token)
+    return [_token_hash(token)] + ([_token_hash("sid:" + sid)] if sid else [])
+
+
 def revoke_session(conn, token: str, days: int) -> None:
     """Log out: this login token stops working at once (it is signed, so otherwise it would last until it expires)."""
     now = datetime.now()
     conn.execute("DELETE FROM revoked_sessions WHERE expires_at < ?", (now.isoformat(timespec="seconds"),))
-    conn.execute("INSERT INTO revoked_sessions (token_hash, expires_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
-                 (_token_hash(token), (now + timedelta(days=days)).isoformat(timespec="seconds")))
+    for h in _session_hashes(token):
+        conn.execute("INSERT INTO revoked_sessions (token_hash, expires_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                     (h, (now + timedelta(days=days)).isoformat(timespec="seconds")))
     conn.commit()
     with _REVOKED_LOCK:
         _REVOKED_CACHE.pop(scope(), None)
 
 
 def session_revoked(conn, token: str) -> bool:
-    h = _token_hash(token)
+    hs = _session_hashes(token)
     sc = scope()
     now_m = time.monotonic()
     with _REVOKED_LOCK:
         hit = _REVOKED_CACHE.get(sc)
         if hit and now_m < hit[0]:
-            return h in hit[1]
+            return any(h in hit[1] for h in hs)
     now_iso = datetime.now().isoformat(timespec="seconds")
     hashes = {r[0] for r in conn.execute("SELECT token_hash FROM revoked_sessions WHERE expires_at >= ?", (now_iso,))}
     with _REVOKED_LOCK:
         _REVOKED_CACHE[sc] = (now_m + _REVOKED_TTL, hashes)
-    return h in hashes
+    return any(h in hashes for h in hs)
 
 
 # ------------------------------------------------------------------ contact messages (public /contact -> admin inbox)

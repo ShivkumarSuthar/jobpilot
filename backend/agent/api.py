@@ -39,10 +39,11 @@ from . import resume_rules
 from . import feedback  # noqa: E402 - the router is included below
 from . import referral  # noqa: E402 - invite-a-friend bonus; router included below
 from . import auto_emails  # noqa: E402 - admin-written emails; router included below
-from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, market, notify, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, routes_tools, runs, scheduler, security, seo_routes, sms_otp, trust, geo
+from . import activity  # noqa: E402 - what signed-in people do (admin Users -> Activity); router included below
+from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, market, notify, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, routes_tools, runs, scheduler, security, seo_jobs, seo_routes, sms_otp, trust, geo
 from .account import AccountError
 from .config import ConfigError, blank_template_search, search_ready
-from .deps import COOKIE, admin_cost_fields, current_user, get_conn
+from .deps import COOKIE, admin_cost_fields, current_user, get_conn, soft_user
 from .llm import LLMError, verify_api_key, emit as llm_emit  # noqa: F401  (admin_api validates platform keys through api.*)
 from .providers import BUDGET_MSG, choose, gemini_models, make_ai, no_key_message, over_budget  # noqa: F401
 from .dedupe import Seen
@@ -99,7 +100,7 @@ async def lifespan(_app: FastAPI):
             raise RuntimeError("Not starting: " + "; ".join(problems) + ".")
         if APP_ENV == "production":
             if not mailer.app_url().startswith("https://"):
-                # Email links, Google/GitHub login and canonical URLs would point at localhost.
+                # Email links, Google login and canonical URLs would point at localhost.
                 raise RuntimeError("Not starting: set APP_URL (or Admin → Settings → site address) to the live "
                                    "https:// address, e.g. https://applyalter.in.")
             if not account.admin_emails():
@@ -149,6 +150,7 @@ app.include_router(routes_tools.router)
 app.include_router(feedback.router)
 app.include_router(referral.router)
 app.include_router(auto_emails.router)
+app.include_router(activity.router)
 
 
 def _request_info(request: Request) -> dict:
@@ -163,9 +165,19 @@ def _request_info(request: Request) -> dict:
 @app.middleware("http")
 async def remember_request(request: Request, call_next):
     """Errors recorded while serving this request (AI, search, anything) say which user and which page."""
-    token = errors.REQUEST.set(_request_info(request))
+    info = _request_info(request)
+    token = errors.REQUEST.set(info)
+    client_token = activity.CLIENT.set(activity.client_of(request))  # background work it starts keeps the client
     try:
         res = await call_next(request)
+        try:  # what the person did, for Admin -> Users -> Activity (in memory here; saved in batches)
+            route = request.scope.get("route")
+            path = re.sub(r"\{[^}]+\}", "{id}", getattr(route, "path", "") or request.url.path)
+            activity.note_action(info["user_id"], activity.client_of(request), request.method, path, res.status_code)
+            if res.status_code < 400:  # a login answer: the person is in the new cookie, not the request
+                activity.note_login(info["user_id"], path, res.headers.getlist("set-cookie"))
+        except Exception:  # noqa: BLE001 - never let analytics break a request
+            log.exception("activity note failed")
         # Clear any stale/invalid session cookie on 401 so Next.js middleware won't bounce /login back to /dashboard.
         if res.status_code == 401 and request.cookies.get(COOKIE):
             res.delete_cookie(COOKIE, path="/")
@@ -175,6 +187,7 @@ async def remember_request(request: Request, call_next):
             res.headers.setdefault("Vary", "Cookie")
         return res
     finally:
+        activity.CLIENT.reset(client_token)
         errors.REQUEST.reset(token)
 
 
@@ -369,6 +382,9 @@ def client_error(body: ClientError, request: Request):
     recent = [t for t in CLIENT_ERRORS.get(ip, []) if now - t < 3600]
     if len(recent) >= 20:
         return Response(status_code=204)
+    if len(CLIENT_ERRORS) > 5000:  # one entry per address: drop the ones with nothing in the last hour
+        for k in [k for k, ts in CLIENT_ERRORS.items() if not ts or now - ts[-1] > 3600]:
+            del CLIENT_ERRORS[k]
     CLIENT_ERRORS[ip] = recent + [now]
     page = re.sub(r"/\d+", "/{id}", body.page.split("?")[0])[:200]
     errors.record("browser", page or "unknown page", kind="BrowserError", message=body.message, detail=body.stack)
@@ -397,6 +413,7 @@ class LoginLimiter:
         self.WINDOW, self.MAX_FAILS, self.message = window, max_fails, message
         self.fails: dict[str, deque] = defaultdict(deque)
         self.lock = threading.Lock()
+        self._calls = 0
 
     def _recent(self, key: str) -> deque:
         q, now = self.fails[key], time.time()
@@ -415,6 +432,16 @@ class LoginLimiter:
     def fail(self, key: str) -> None:
         with self.lock:
             self._recent(key).append(time.time())
+            self._calls += 1
+            if self._calls % 500 == 0:
+                # keys that failed once and were never checked again would stay for ever (one per visitor IP)
+                now = time.time()
+                for k in [k for k, q in self.fails.items() if not q or now - q[-1] > self.WINDOW]:
+                    del self.fails[k]
+
+    def count(self, key: str) -> int:
+        with self.lock:
+            return len(self._recent(key))
 
     def reset(self, key: str) -> None:
         with self.lock:
@@ -422,9 +449,20 @@ class LoginLimiter:
 
 
 LIMITER = LoginLimiter()
+# Each resume upload reads a file (PDF/Word parsing is CPU) and is allowed before the phone check: 30 an hour
+# per account is far more than a person needs. Typed saves (Resume builder) are cheaper and more frequent.
+RESUME_UPLOAD_LIMITER = LoginLimiter(window=3600, max_fails=30,
+                                     message="Too many resume uploads. Try again in an hour.")
+RESUME_SAVE_LIMITER = LoginLimiter(window=3600, max_fails=200,
+                                   message="Too many resume saves. Try again in a little while.")
+# Starter jobs from the sign-up preview: a new account needs it once; a few tries cover a reload or a change.
+SEED_LIMITER = LoginLimiter(window=24 * 3600, max_fails=3, message="Starter jobs were already added.")
 # 2FA codes for one account from any number of addresses: 20 wrong codes per 15 min, then wait.
 MFA_USER_LIMITER = LoginLimiter(max_fails=20, message="Too many wrong codes. Try again in 15 minutes.")
-MFA_COOKIE = "aa_mfa"  # the pending 2FA step after a Google/GitHub sign-in (httpOnly, 5 minutes)
+# ...and 10 wrong codes in a day stop it for the day: 20 every 15 minutes, for ever, would find a code in months.
+MFA_DAY_LIMITER = LoginLimiter(window=24 * 3600, max_fails=10,
+                               message="Too many wrong codes today. Try again tomorrow, or reset your password.")
+MFA_COOKIE = "aa_mfa"  # the pending 2FA step after a Google sign-in (httpOnly, 5 minutes)
 # Password spraying (many emails from one address): 30 failed logins per IP per 15 min.
 IP_LIMITER = LoginLimiter(max_fails=30, message="Too many failed logins from your network. Try again in 15 minutes.")
 # Each email costs us a send and could be used to spam someone: 3 per address+IP per hour.
@@ -438,7 +476,7 @@ REPORT_LIMITER = LoginLimiter(window=3600, max_fails=10, message="Thanks, we alr
 
 # ================================================================== auth routes
 class SignupBody(BaseModel):
-    name: str = Field(max_length=100)
+    name: str = Field(default="", max_length=100)
     email: str = Field(max_length=254)
     password: str = Field(max_length=200)
     tips: bool | None = None  # the "email me reminders" checkbox; None = the form didn't show it (extension)
@@ -542,7 +580,7 @@ def login(body: LoginBody, request: Request, response: Response, conn=Depends(ge
         raise HTTPException(401, str(e)) from e
     LIMITER.reset(key)
     u = db.user_auth_by_id(conn, uid)
-    if u and u["totp_enabled"] and u["totp_secret"]:
+    if account.uses_mfa(u):
         return {"mfa_required": True, "mfa_token": security.create_mfa_token(uid, u["session_epoch"])}
     db.touch_user(conn, uid)
     geo.remember(conn, uid, ip)
@@ -551,7 +589,7 @@ def login(body: LoginBody, request: Request, response: Response, conn=Depends(ge
 
 
 class MfaVerifyBody(BaseModel):
-    # From the password login answer; after Google/GitHub sign-in it comes in the aa_mfa cookie instead.
+    # From the password login answer; after a Google sign-in it comes in the aa_mfa cookie instead.
     mfa_token: str = Field(default="", max_length=1000)
     code: str = Field(max_length=32)  # a 6-digit authenticator code or a recovery code (abcd-efgh)
 
@@ -567,14 +605,19 @@ def verify_mfa_login(body: MfaVerifyBody, request: Request, response: Response, 
     key = f"mfa|{uid}|{ip}"
     LIMITER.check(key)
     MFA_USER_LIMITER.check(f"mfa|{uid}")
+    MFA_DAY_LIMITER.check(f"mfa|{uid}")
     u = db.user_auth_by_id(conn, uid)
-    if not u or u["disabled"] or epoch != u["session_epoch"] or not u["totp_enabled"]:
+    if not u or u["disabled"] or epoch != u["session_epoch"] or not account.uses_mfa(u):
         raise HTTPException(401, "Please log in again.")
     used = account.check_second_factor(conn, uid, body.code)
     if not used:
         LIMITER.fail(key)
         MFA_USER_LIMITER.fail(f"mfa|{uid}")
+        MFA_DAY_LIMITER.fail(f"mfa|{uid}")
         IP_LIMITER.fail(f"ip|{ip}")
+        if MFA_DAY_LIMITER.count(f"mfa|{uid}") == MFA_DAY_LIMITER.MAX_FAILS:
+            # whoever is guessing already has the password: tell the owner once, so they can change it
+            account.send_mfa_lockout_notice(conn, uid)
         raise HTTPException(401, "Wrong or already used code. Enter the current code from your authenticator "
                                  "app, or one of your recovery codes.")
     LIMITER.reset(key)
@@ -670,8 +713,8 @@ def oauth_callback(provider: str, request: Request, code: str = Query("", max_le
     # Admins land on the admin panel (as with an email login), others where they were going.
     dest = "/admin" if u["role"] == "admin" and not u["act_as_user"] and next_path == "/dashboard" else next_path
     auth = db.user_auth_by_id(conn, uid)
-    if auth["totp_enabled"] and auth["totp_secret"]:
-        # Google/GitHub proved the email, not the second factor: ask for the authenticator code first.
+    if account.uses_mfa(auth):
+        # Google proved the email, not the second factor: ask for the authenticator code first.
         resp = RedirectResponse(f"/login?{urlencode({'mfa': '1', 'next': dest})}", status_code=303)
         resp.delete_cookie(oauth.STATE_COOKIE, path="/api/auth/oauth")
         resp.set_cookie(MFA_COOKIE, security.create_mfa_token(uid, auth["session_epoch"]), max_age=5 * 60,
@@ -788,6 +831,12 @@ def reset_password(body: ResetBody, response: Response, conn=Depends(get_conn)):
         raise HTTPException(400, str(e)) from e
     if db.user_by_id(conn, uid)["disabled"]:
         return {"ok": True}
+    MFA_DAY_LIMITER.reset(f"mfa|{uid}")  # the lockout email says a reset is the way back in
+    auth = db.user_auth_by_id(conn, uid)
+    if account.uses_mfa(auth):
+        # The reset link proves the mailbox, not the authenticator: the new password is saved, but the session
+        # waits for the code, as at a normal login (else a hacked mailbox would skip an admin's 2-step login).
+        return {"ok": True, "mfa_required": True, "mfa_token": security.create_mfa_token(uid, auth["session_epoch"])}
     _set_session(response, conn, uid)  # new epoch: other devices are now logged out
     return _me(conn, uid)
 
@@ -875,8 +924,8 @@ def unsubscribe(u: int, t: str = "", k: str = "", conn=Depends(get_conn)):
     user = db.user_by_id(conn, u) if security.check_unsubscribe(u, t) else None
     if not user:
         raise HTTPException(400, "This unsubscribe link is not valid. Turn emails off in Settings -> Daily search.")
-    if auto_emails.consent(conn, u):
-        auto_emails.set_consent(conn, u, False, "unsubscribe")
+    # always record the "no" (also when never asked): admin notice emails check it too
+    auto_emails.set_consent(conn, u, False, "unsubscribe")
     if k != "tips" and _emails_on(conn, u):
         cfg = account.context(conn, u).cfg
         cfg.setdefault("schedule", {})["email_digest"] = False
@@ -1015,7 +1064,7 @@ def _settle_ai(conn, ctx, kind: str, charge: int | None, ai, *, job_id: int | No
 
 
 @app.post("/api/run")
-def start_run(body: RunRequest, uid: int = Depends(current_user), conn=Depends(get_conn)):
+def start_run(body: RunRequest, request: Request, uid: int = Depends(current_user), conn=Depends(get_conn)):
     ctx = account.context(conn, uid)
     if not search_ready(ctx.cfg):
         raise HTTPException(400, "Tell the agent what to search for first: add your target role in Settings "
@@ -1024,7 +1073,7 @@ def start_run(body: RunRequest, uid: int = Depends(current_user), conn=Depends(g
     snap = runs.begin(uid)
     if snap is None:
         raise HTTPException(409, "A run is already in progress.")
-    runs.start_background(ctx, False)
+    runs.start_background(ctx, False, client=activity.client_of(request))
     return snap
 
 
@@ -1102,9 +1151,13 @@ def _jobs_out(conn, uid: int, rows, full: bool = False) -> list[dict]:
 
 
 @app.get("/api/jobs")
-def list_jobs(status: Status | None = None, min_score: int | None = None,
-              uid: int = Depends(current_user), conn=Depends(get_conn)):
-    rows = db.search(conn, uid, status, min_score)
+def list_jobs(status: Status | None = None, min_score: int | None = None, tracked: bool = False,
+              tailored: bool = False, limit: int | None = Query(default=None, ge=1, le=1000),
+              uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    """The job list (newest 300 by score). tracked=1: every Tracker job (applied and later, no cap of 300: a
+    user with many searched jobs must never lose an application); tailored=1: jobs with a tailored resume."""
+    cap = limit or (1000 if tracked else 300)
+    rows = db.search(conn, uid, status, min_score, limit=cap, tracked=tracked, tailored=tailored)
     return _jobs_out(conn, uid, rows)
 
 
@@ -1149,17 +1202,98 @@ def _find_saved_job(conn, uid: int, url: str, title: str, company: str, location
     return None
 
 
+class FindJobBody(BaseModel):
+    url: str = Field(default="", max_length=2000)
+    title: str = Field(default="", max_length=200)
+    company: str = Field(default="", max_length=120)
+    location: str = Field(default="", max_length=120)
+
+
+@app.get("/api/jobs/counts")
+def job_counts(uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    """How many jobs per status, one small query: the extension's tab counts and the Tracker's "Show all N" need
+    only these, not the 300-row list. Declared before /api/jobs/{job_id} so "counts" isn't read as an id."""
+    counts = db.counts(conn, uid)
+    return {"counts": counts, "total": sum(counts.values())}
+
+
+@app.post("/api/jobs/find")
+def find_saved_job_post(body: FindJobBody, uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    """Is the job open in the extension's tab already saved? {"id": n} or {"id": null}. A POST body, so the page
+    address never lands in a query string (access logs keep those). Declared before /api/jobs/{job_id}."""
+    row = _find_saved_job(conn, uid, body.url, body.title, body.company, body.location)
+    return {"id": row["id"] if row else None}
+
+
 @app.get("/api/jobs/find")
 def find_saved_job(url: str = "", title: str = "", company: str = "", location: str = "",
-                   uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """Is the job open in the extension's tab already saved? {"id": n} or {"id": null}. Declared before
-    /api/jobs/{job_id} so "find" isn't read as an id."""
+                   uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    """The same for extensions older than 3.12.3 (address in the query string)."""
     row = _find_saved_job(conn, uid, url[:2000], title[:200], company[:120], location[:120])
     return {"id": row["id"] if row else None}
 
 
+class SeedPreviewBody(BaseModel):
+    role: str = Field(default="", max_length=60)
+    city: str = Field(default="", max_length=60)
+    # True only when the visitor clicked that chip: an auto-picked role (top of the list) or detected city still
+    # seeds starter jobs, but is never saved as their search.
+    chose_role: bool = False
+    chose_city: bool = False
+
+
+@app.post("/api/jobs/seed-from-preview")
+def seed_from_preview(body: SeedPreviewBody, request: Request,
+                      uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    """Populate a brand-new user's empty workspace from job_pool based on the Role + City picked at /signup.
+    Never touches existing live users who already have jobs or reviewed their search settings."""
+    existing = conn.execute("SELECT 1 FROM jobs WHERE user_id = ? LIMIT 1", (uid,)).fetchone()
+    if existing:
+        return {"ok": True, "seeded": 0}
+    try:  # an account that empties its list could otherwise re-seed (a big pool read) on every call
+        SEED_LIMITER.check(f"u{uid}")
+    except HTTPException:
+        return {"ok": True, "seeded": 0}
+    SEED_LIMITER.fail(f"u{uid}")
+
+    detected = geo.lookup(_client(request))
+    det_city = (detected or {}).get("city") or (detected or {}).get("region")
+    role_slug = body.role.strip().lower()
+    city_slug = body.city.strip().lower()
+    role_obj = seo_jobs.ROLE_BY_SLUG.get(role_slug)
+    city_obj = seo_jobs.CITY_BY_SLUG.get(city_slug)
+
+    ctx = account.context(conn, uid)
+    cfg = ctx.cfg
+    meta0 = cfg.get("meta") or {}
+    if role_obj and body.chose_role and not meta0.get("search_reviewed") and not meta0.get("from_resume"):
+        new_cfg = dict(cfg)
+        search = dict(cfg.get("search") or {})
+        search["keywords"] = [role_obj.name]
+        if body.chose_city and city_slug == "remote":
+            search["locations"] = []
+            search["remote_ok"] = True
+        elif body.chose_city and city_obj and city_slug != "india":
+            search["locations"] = [city_obj.name]
+            search["remote_ok"] = True
+        new_cfg["search"] = search
+        meta = dict(meta0)
+        # Not search_reviewed: that would stop a later resume upload from filling role, skills and experience
+        # (personalize.may_personalize). from_preview keeps the role on screen until then (blank_template_search).
+        meta["from_preview"] = True
+        new_cfg["meta"] = meta
+        try:
+            account.save_config(conn, uid, new_cfg)
+        except ConfigError:
+            pass
+
+    seeded = seo_jobs.seed_starter_jobs(conn, uid, role_slug or None, city_slug or None,
+                                        detected_city=det_city, limit=18)
+    return {"ok": True, "seeded": seeded}
+
+
 @app.get("/api/jobs/{job_id}")
-def get_job(job_id: int, uid: int = Depends(current_user), conn=Depends(get_conn)):
+def get_job(job_id: int, uid: int = Depends(soft_user), conn=Depends(get_conn)):
     row = db.get(conn, uid, job_id)
     if not row:
         raise HTTPException(404, "Job not found")
@@ -1351,7 +1485,7 @@ def score_one_job(job_id: int, uid: int = Depends(current_user), conn=Depends(ge
 
 
 @app.get("/api/resume/check")
-def check_resume(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def check_resume(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     """Free checks on the base resume + a review prompt for the user's own AI assistant (no AI runs here)."""
     ctx = account.context(conn, uid)
     if not ctx.resume:
@@ -1484,10 +1618,13 @@ def _inbound_domain(conn=None) -> str:
 
 
 @app.get("/api/alerts")
-def alert_settings(uid: int = Depends(current_user), conn=Depends(get_conn)):
-    """The user's private forwarding address (when the site receives email) and what arrived recently."""
+def alert_settings(uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    """The user's private forwarding address (when the site receives email) and what arrived recently.
+    Readable before verification (the Job sources page opens without a popup), but the address, which lets mail
+    add jobs to the account, is only made for a verified account."""
     domain = _inbound_domain(conn)
-    address = f"alerts+{alerts.user_token(conn, uid)}@{domain}" if domain else None
+    verified = not account.gate(conn, db.user_by_id(conn, uid))
+    address = f"alerts+{alerts.user_token(conn, uid)}@{domain}" if domain and verified else None
     recent = [dict(r) for r in conn.execute(
         "SELECT received_at, subject, found, added, confirmation FROM alert_inbox WHERE user_id = ? "
         "ORDER BY id DESC LIMIT 8", (uid,))]
@@ -1696,7 +1833,7 @@ def _score_history(conn, uid: int, limit: int = 12) -> list[dict]:
 
 
 @app.get("/api/resume/market-score")
-def resume_market_score(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def resume_market_score(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     """The user's resume vs what matching job posts ask for (role from their search keywords, experience from
     their profile or resume). Saved to the history whenever the resume or the score changes."""
     ctx = account.context(conn, uid)
@@ -1783,7 +1920,7 @@ def _admin_side(conn, uid: int, admin: bool) -> bool:
 
 
 @app.get("/api/notifications")
-def notifications(admin: bool = False, uid: int = Depends(current_user), conn=Depends(get_conn)):
+def notifications(admin: bool = False, uid: int = Depends(soft_user), conn=Depends(get_conn)):
     """The bell: newest notices and the unread count (admin=1: the site's admin notices, admins only)."""
     return notify.listing(conn, uid, _admin_side(conn, uid, admin))
 
@@ -1809,7 +1946,7 @@ def notifications_task_done(body: TaskDone, uid: int = Depends(current_user), co
 
 
 @app.get("/api/followups")
-def followups_due(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def followups_due(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     """Applications waiting a week or more with no answer, each with a ready follow-up message."""
     name = (db.user_by_id(conn, uid)["name"] or "").strip()
     rows = followup.due(conn, uid)
@@ -1837,7 +1974,7 @@ def followup_sent(job_id: int, uid: int = Depends(current_user), conn=Depends(ge
 
 
 @app.patch("/api/jobs/{job_id}")
-def update_status(job_id: int, body: StatusUpdate, uid: int = Depends(current_user), conn=Depends(get_conn)):
+def update_status(job_id: int, body: StatusUpdate, uid: int = Depends(soft_user), conn=Depends(get_conn)):
     if not db.get(conn, uid, job_id):
         raise HTTPException(404, "Job not found")
     db.set_status(conn, uid, job_id, body.status, body.note)
@@ -2387,7 +2524,7 @@ def create_job_resume(job_id: int, body: TailorResumeBody | None = Body(default=
 
 @app.post("/api/jobs/{job_id}/resume/stream")
 def create_job_resume_stream(job_id: int, body: TailorResumeBody | None = Body(default=None),
-                             uid: int = Depends(current_user)):
+                             uid: int = Depends(current_user), conn=Depends(get_conn)):
     """The same as POST /api/jobs/{job_id}/resume, sent as it happens (one JSON object per line), so the page
     can show each line of the new resume while the AI writes it:
       {"t":"pass","n":1}  {"t":"line","path":["experience",0,"bullets",2],"text":"..."}
@@ -2412,16 +2549,21 @@ def create_job_resume_stream(job_id: int, body: TailorResumeBody | None = Body(d
 
     def work():
         conn = db.connect()
+        status = 500
         try:
             with _llm.listen(put):
                 res = create_job_resume(job_id, body, uid, conn)
             events.put({"t": "done", "data": jsonable_encoder(res)})
+            status = 200
         except HTTPException as e:
             events.put({"t": "error", "status": e.status_code, "detail": e.detail})
+            status = e.status_code
         except Exception as e:  # noqa: BLE001 - the browser still gets a clear ending
             log.exception("tailor stream failed")
             events.put({"t": "error", "status": 500, "detail": _llm.FAILED_MSG})
         finally:
+            # the HTTP answer was 200 before the work began: Activity gets the real ending instead
+            activity.note(uid, "action", page="/api/jobs/{id}/resume/stream", detail=f"POST {status}")
             conn.close()
             log.info("tailor stream job=%s timings(ms)=%s total=%s", job_id, marks, int((time.monotonic() - t0) * 1000))
             events.put(None)
@@ -2443,6 +2585,10 @@ def create_job_resume_stream(job_id: int, body: TailorResumeBody | None = Body(d
                 return
             yield (json.dumps(ev, ensure_ascii=False) + "\n").encode()
 
+    # The login check's connection (the same one, FastAPI shares it within a request) would otherwise stay checked
+    # out until the stream ends, 1-3 minutes: ~40 streams at once would empty the pool for the whole site.
+    # work() opens its own.
+    conn.close()
     return StreamingResponse(lines(), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"})
 
@@ -3249,8 +3395,15 @@ class MfaDisableBody(BaseModel):
     code: str = Field(max_length=32)  # authenticator code or a recovery code (lost phone)
 
 
+def _mfa_admin_only(conn, uid: int) -> None:
+    """2-step login is for admin accounts only (2026-12-24). Turning it off stays open to anyone."""
+    if db.user_by_id(conn, uid)["role"] != "admin":
+        raise HTTPException(403, "2-step login is only for admin accounts.")
+
+
 @app.post("/api/account/mfa/setup")
 def mfa_setup(uid: int = Depends(current_user), conn=Depends(get_conn)):
+    _mfa_admin_only(conn, uid)
     try:
         secret, otpauth_url = account.setup_mfa(conn, uid)
     except AccountError as e:
@@ -3260,6 +3413,7 @@ def mfa_setup(uid: int = Depends(current_user), conn=Depends(get_conn)):
 
 @app.post("/api/account/mfa/enable")
 def mfa_enable(body: MfaCodeBody, request: Request, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    _mfa_admin_only(conn, uid)
     key = f"mfa-enable|{uid}|{_client(request)}"
     LIMITER.check(key)
     try:
@@ -3275,6 +3429,7 @@ def mfa_enable(body: MfaCodeBody, request: Request, uid: int = Depends(current_u
 def mfa_recovery_codes(body: MfaCodeBody, request: Request, uid: int = Depends(current_user),
                        conn=Depends(get_conn)):
     """New set of 10 recovery codes; the old ones stop working. Needs a current authenticator code."""
+    _mfa_admin_only(conn, uid)
     key = f"mfa-codes|{uid}|{_client(request)}"
     LIMITER.check(key)
     try:
@@ -3528,24 +3683,56 @@ def portal_stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
 
 
 @app.get("/api/announcement")
-def announcement(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def announcement(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     """The admin's current in-app message for this user (or null)."""
     return {"announcement": admin_api.current_announcement(conn, "paid" if coins.has_purchased(conn, uid) else "free")}
 
 
+@app.get("/api/dashboard")
+def dashboard_cards(since: str | None = Query(default=None, max_length=40),
+                    uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    """The dashboard's job cards (agent/dashboard.py) plus daily jobs and expiring-spark hints in one call."""
+    from . import dashboard
+
+    ctx = account.context(conn, uid)
+    threshold = int(((ctx.cfg.get("ai") or {}).get("show_min_score")) or 60)
+    data = dashboard.summary(conn, uid, threshold, since, _jobs_out)
+    # Include the latest daily run list so the dashboard renders one unified Action Queue without extra fan-out.
+    data["daily_jobs"] = dashboard.daily_for_triage(conn, uid, scheduler.latest_jobs(conn, uid), _jobs_out)
+    data["daily_status"] = scheduler.user_status(conn, ctx)
+    # Surface any sparks expiring within the next 7 days (honest reminder in the right rail).
+    soon = []
+    cutoff = (datetime.now() + timedelta(days=7)).isoformat()
+    for lot in coins.lots(conn, uid):
+        exp = lot.get("expires_at")
+        rem = int(lot.get("remaining") or 0)
+        # daily sparks always expire within a week: warning about them would show every day (no reminders for
+        # them, as in coins.NO_REMINDER_SOURCES)
+        if exp and exp <= cutoff and rem > 0 and lot.get("source") not in coins.NO_REMINDER_SOURCES:
+            soon.append({"coins": rem, "expires_at": exp, "kind": lot.get("source") or ""})
+    data["expiring_sparks"] = soon[:3]
+    return data
+
+
 @app.get("/api/stats")
-def stats(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def stats(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     ctx = account.context(conn, uid)
     choice = choose(ctx)
-    one = lambda q: conn.execute(q, (uid,)).fetchone()[0]  # noqa: E731
     top_missing = _top_missing(conn, uid)
-    counts = db.counts(conn, uid)
+    # one pass over the user's jobs for every number below (it was four: counts, scored, average, total)
+    counts, scored, score_sum = {}, 0, 0
+    for st, n, n_scored, s_sum in conn.execute(
+            "SELECT status, COUNT(*), COUNT(score), COALESCE(SUM(score), 0) FROM jobs WHERE user_id = ? GROUP BY status",
+            (uid,)).fetchall():
+        counts[st] = n
+        scored += n_scored
+        score_sum += s_sum
     _welcome(conn, ctx)
     return {
         "counts": counts,
-        "scored": one("SELECT COUNT(*) FROM jobs WHERE user_id = ? AND score IS NOT NULL"),
-        "avg_score": round(one("SELECT AVG(score) FROM jobs WHERE user_id = ? AND score IS NOT NULL") or 0, 1),
-        "total_jobs": one("SELECT COUNT(*) FROM jobs WHERE user_id = ?"),
+        "scored": scored,
+        "avg_score": round(score_sum / scored, 1) if scored else 0,
+        "total_jobs": sum(counts.values()),
         "top_missing_skills": [{"skill": s, "count": c} for s, c in top_missing],
         "resume_found": bool(ctx.resume),
         "ai_provider": choice.provider if choice else (ctx.platform or {}).get("ai_provider", "claude"),
@@ -3582,7 +3769,7 @@ class DailySettings(BaseModel):
 
 
 @app.get("/api/daily")
-def daily_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def daily_status(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     """The daily job search for this user: on or not, what's missing, next list time, how the last one went."""
     return scheduler.user_status(conn, account.context(conn, uid))
 
@@ -3609,18 +3796,18 @@ def daily_save(body: DailySettings, uid: int = Depends(current_user), conn=Depen
 
 
 @app.get("/api/daily/jobs")
-def daily_jobs(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def daily_jobs(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     """The jobs the latest daily search found, for the in-app daily list (the email shows the top few)."""
     return scheduler.latest_jobs(conn, uid)
 
 
 @app.get("/api/config")
-def get_config(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def get_config(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     return account.context(conn, uid).cfg
 
 
 @app.put("/api/config")
-def put_config(cfg: dict, uid: int = Depends(current_user), conn=Depends(get_conn)):
+def put_config(cfg: dict, uid: int = Depends(soft_user), conn=Depends(get_conn)):
     try:
         if isinstance(cfg, dict):
             meta = cfg.get("meta") if isinstance(cfg.get("meta"), dict) else {}
@@ -3665,7 +3852,7 @@ def _save_and_personalize_resume(
 
 
 @app.get("/api/resume")
-def get_resume(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def get_resume(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     s = db.settings(conn, uid)
     text = s["resume_text"] or ""
     template = resume_builder.normalize_template(s["resume_template"] if "resume_template" in s.keys() else "classic")
@@ -3678,7 +3865,7 @@ def get_resume(uid: int = Depends(current_user), conn=Depends(get_conn)):
 
 
 @app.get("/api/resume/builder")
-def get_resume_builder(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def get_resume_builder(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     """Load the structured resume for the Resume Builder (saved JSON, parsed uploaded text, or starter profile)."""
     s = db.settings(conn, uid)
     u = db.user_by_id(conn, uid)
@@ -4053,9 +4240,11 @@ def render_resume_docx(body: ResumeBuilderBody, uid: int = Depends(current_user)
 
 
 @app.post("/api/resume")
-def upload_resume(file: UploadFile = File(...), uid: int = Depends(current_user), conn=Depends(get_conn)):
+def upload_resume(file: UploadFile = File(...), uid: int = Depends(soft_user), conn=Depends(get_conn)):
     # Sync on purpose: PDF reading and resume personalization block, so they run in the threadpool, not on the
     # event loop. Read at most one byte past the limit instead of the whole upload.
+    RESUME_UPLOAD_LIMITER.check(f"u{uid}")  # before reading the file
+    RESUME_UPLOAD_LIMITER.fail(f"u{uid}")
     data = file.file.read(5 * 1024 * 1024 + 1)
     try:
         text = extract_text(file.filename or "", data)
@@ -4075,8 +4264,10 @@ class ResumeTextBody(BaseModel):
 
 
 @app.put("/api/resume")
-def save_resume_text(body: ResumeTextBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+def save_resume_text(body: ResumeTextBody, uid: int = Depends(soft_user), conn=Depends(get_conn)):
     """Save pasted or edited master resume text directly."""
+    RESUME_SAVE_LIMITER.check(f"u{uid}")
+    RESUME_SAVE_LIMITER.fail(f"u{uid}")
     clean = body.text.strip()
     if len(clean) < 50:
         raise HTTPException(400, "Resume text must be at least 50 characters.")

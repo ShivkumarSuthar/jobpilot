@@ -1,9 +1,10 @@
 """Admin Ops & Health: daily run trigger, errors & autofix, and audit log."""
 from __future__ import annotations
 
+import os
 import threading
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import errors, scheduler
 from ..deps import get_conn, require_admin
@@ -18,6 +19,21 @@ def run_daily_now(_: int = Depends(require_admin)):
         raise HTTPException(409, "The daily search is already running.")
     threading.Thread(target=scheduler.run_pass, daemon=True).start()
     return {"ok": True}
+
+
+@router.get("/ip-check")
+def ip_check(request: Request, _: int = Depends(require_admin)):
+    """What the API sees of the admin's own request: which header carries the real visitor address behind
+    Vercel / Cloudflare / Caddy. Compare `you_are` with your real IP (search "what is my ip"); if they differ,
+    set TRUSTED_IP_HEADER to the header that shows it (see DEPLOY.md, "Client IP")."""
+    from .. import geo
+
+    names = ("x-forwarded-for", "x-real-ip", "x-vercel-forwarded-for", "cf-connecting-ip", "true-client-ip",
+             "x-applyalter-proxy")
+    return {"you_are": geo.client_ip(request), "peer": request.client.host if request.client else "",
+            "headers": {n: ("(set)" if n == "x-applyalter-proxy" else request.headers.get(n)) for n in names
+                        if request.headers.get(n)},
+            "proxy_hops": os.getenv("PROXY_HOPS") or "1", "trusted_ip_header": os.getenv("TRUSTED_IP_HEADER") or None}
 
 
 @router.get("/errors")

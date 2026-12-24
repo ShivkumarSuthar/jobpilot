@@ -23,6 +23,7 @@ import logging
 import os
 import re
 import threading
+import time
 import traceback
 from contextvars import ContextVar
 from datetime import datetime, timedelta
@@ -94,6 +95,22 @@ def _fingerprint(source: str, place: str, kind: str, detail: str) -> str:
     return hashlib.sha1(f"{source}|{place}|{kind}|{where}".encode()).hexdigest()[:20]
 
 
+_POOL_TIMEOUT_COOLDOWN_S = 60.0
+_last_pool_db_write: dict[str, float] = {}
+_pool_db_lock = threading.Lock()
+
+
+def _allow_pool_db_write() -> bool:
+    scope = db.scope()
+    now = time.monotonic()
+    with _pool_db_lock:
+        last = _last_pool_db_write.get(scope, 0.0)
+        if now - last < _POOL_TIMEOUT_COOLDOWN_S:
+            return False
+        _last_pool_db_write[scope] = now
+        return True
+
+
 def record(source: str, place: str, exc: BaseException | None = None, *, kind: str = "", message: str = "",
            detail: str = "", user_id: int | None = None) -> None:
     try:
@@ -108,13 +125,20 @@ def record(source: str, place: str, exc: BaseException | None = None, *, kind: s
         if req and user_id is None:
             user_id = req.get("user_id")
         kind, message = (kind or "Error")[:120], _scrub(message or "")[:500]
-        detail = _context(req, user_id) + (detail or "")
+        is_pool_timeout = kind == "PoolTimeout"
+        detail = _context(req, user_id, lookup_user=not is_pool_timeout, with_email=source == "report") + (detail or "")
         if len(detail) > MAX_DETAIL:  # keep the head (who/where) and the end of the traceback
             detail = detail[:800] + "\n...\n" + detail[-(MAX_DETAIL - 805):]
         detail = _scrub(detail)
         place = re.sub(r"/\d+", "/{id}", place)[:200]
         fp = _fingerprint(source, place, kind, detail)
         _to_file(source, place, kind, message, detail, fp)  # first, so it's kept even if the database is down
+        if user_id and source != "report":  # their timeline in Admin -> Users -> Activity (memory only here)
+            from . import activity
+
+            activity.note(user_id, "error", page=place, detail=kind)
+        if is_pool_timeout and not _allow_pool_db_write():
+            return  # file log already has it; don't pile onto an exhausted pool
         now = datetime.now().isoformat(timespec="seconds")
         conn = db.connect()
         try:
@@ -135,24 +159,29 @@ def record(source: str, place: str, exc: BaseException | None = None, *, kind: s
         log.exception("Could not record an error")
 
 
-def _context(req: dict | None, user_id: int | None) -> str:
+def _context(req: dict | None, user_id: int | None, *, lookup_user: bool = True, with_email: bool = False) -> str:
     """The head of every log: when, where (environment), who, and which request."""
     lines = [f"Time: {datetime.now().isoformat(timespec='seconds')}",
              f"Environment: {os.getenv('APPLYALTER_ENV') or 'development'}"]
     if user_id:
-        try:
-            conn = db.connect()
-            try:
-                u = conn.execute("SELECT email, role FROM users WHERE id = ?", (user_id,)).fetchone()
-            finally:
-                conn.close()
-            lines.append(f"User: #{user_id} {u['email']} ({u['role']})" if u else f"User: #{user_id}")
-        except Exception:  # noqa: BLE001
+        if not lookup_user:
             lines.append(f"User: #{user_id}")
+        else:
+            try:
+                conn = db.connect()
+                try:
+                    u = conn.execute("SELECT email, role FROM users WHERE id = ?", (user_id,)).fetchone()
+                finally:
+                    conn.close()
+                # id + role only for errors: this text also goes to errors.log, which outlives a deleted account.
+                # A "Report this problem" note keeps the email, so the admin can write back.
+                who = f" {u['email']}" if u and with_email else ""
+                lines.append(f"User: #{user_id}{who} ({u['role']})" if u else f"User: #{user_id}")
+            except Exception:  # noqa: BLE001
+                lines.append(f"User: #{user_id}")
     if req:
         lines.append(f"Request: {req.get('method')} {req.get('path')}")
-        if req.get("ip"):
-            lines.append(f"IP: {req['ip']}")
+        # no IP address: the privacy page promises none is kept (the user id is enough to find the person)
         if req.get("agent"):
             lines.append(f"Browser: {req['agent'][:200]}")
     return "\n".join(lines) + "\n\n"

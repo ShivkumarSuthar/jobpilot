@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
 from . import account, billing, coins, db, funnel, mailer, platform_settings
-from .deps import current_user, get_conn, get_lazy_conn
+from .deps import current_user, get_conn, get_lazy_conn, soft_user
 
 router = APIRouter()
 _LEGAL_LOCK = threading.Lock()
@@ -93,13 +93,13 @@ def legal_info(conn=Depends(get_lazy_conn)):
 
 
 @router.get("/api/stats/funnel")
-def results_funnel(days: int = Query(0, ge=0, le=3650), uid: int = Depends(current_user), conn=Depends(get_conn)):
+def results_funnel(days: int = Query(0, ge=0, le=3650), uid: int = Depends(soft_user), conn=Depends(get_conn)):
     """Applied -> replied -> interview -> offer, overall and by habit. days=0 means all time."""
     return funnel.funnel(conn, uid, days)
 
 
 @router.get("/api/sources/status")
-def sources_status(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def sources_status(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     """Where this user's jobs come from: every source with its site link, what it brings, whether the site has
     the key it needs, and how many of the user's jobs it found in the last 7 days. On/off comes from the user's
     own settings (shown live by the page, saved with Settings)."""

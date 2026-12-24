@@ -62,7 +62,11 @@ def test_new_user_must_verify_phone_before_the_app_opens(env, sms):
     user = signup("u@x.com")
     me = user.get("/api/auth/me").json()
     assert me["next_step"] == "verify_phone" and me["phone_verified"] is False
-    r = user.get("/api/stats")
+    # Soft gate: free browsing works so users see real jobs first (with 0 welcome Sparks until verified).
+    st = user.get("/api/stats")
+    assert st.status_code == 200 and st.json()["coins"]["balance"] == 0
+    # Protected actions (daily Sparks, AI, live runs) stay strictly blocked until OTP is completed.
+    r = user.post("/api/coins/daily")
     assert r.status_code == 403 and "mobile number" in r.json()["detail"]
     assert r.headers["X-Next-Step"] == "verify_phone"
 

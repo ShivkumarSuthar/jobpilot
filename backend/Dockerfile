@@ -29,4 +29,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)"
 
 # PORT: set by hosts like Render; 8000 otherwise (docker compose).
-CMD ["sh", "-c", "exec uvicorn agent.api:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]
+# --timeout-graceful-shutdown: on SIGTERM (a deploy) open requests and streams get 50 s to finish; compose's
+# stop_grace_period (60 s) is longer, so Docker never kills it mid-way.
+CMD ["sh", "-c", "exec uvicorn agent.api:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --timeout-graceful-shutdown 50"]

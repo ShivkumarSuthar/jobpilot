@@ -103,6 +103,13 @@ def maybe_reward(conn, uid: int) -> int:
     cfg = coins.config(conn)
     if not cfg["referral_enabled"] or not _verified(conn, u):
         return 0
+    if coins.was_deleted_before(conn, uid):
+        # This email or number had an account that was deleted: signing up again is not a new friend. Marked so
+        # it isn't checked on every /me.
+        conn.execute("UPDATE users SET referral_rewarded_at = ? WHERE id = ? AND referral_rewarded_at IS NULL",
+                     (_now(), uid))
+        conn.commit()
+        return 0
     inviter = db.user_by_id(conn, row["referred_by"])
     # Mark first, so two requests at once can't both pay (only the one that changes the row goes on).
     cur = conn.execute("UPDATE users SET referral_rewarded_at = ? WHERE id = ? AND referral_rewarded_at IS NULL",
@@ -117,11 +124,20 @@ def maybe_reward(conn, uid: int) -> int:
     coins.grant(conn, uid, n, "referral", days=days, note=f"Joined with {inviter_name}'s invite")
     if inviter and not inviter["disabled"]:
         cap = cfg["referral_max_month"]
-        earned = conn.execute(
-            "SELECT COUNT(*) FROM users WHERE referred_by = ? AND referral_rewarded_at >= ? AND id <> ?",
-            (inviter["id"], _month_start(), uid)).fetchone()[0]
-        if not cap or earned < cap:
-            coins.grant(conn, inviter["id"], n, "referral", days=days, note=f"{friend} joined with your invite")
+        # Count and pay under the inviter's lock (this process and the database), so two friends verifying at the
+        # same moment can't both slip under the monthly limit. Counted from the inviter's own invite lots: a
+        # friend's mark is set before this point, so it can't tell who was paid.
+        with coins._lock(inviter["id"]):
+            coins._db_lock(conn, inviter["id"])
+            earned = conn.execute(
+                "SELECT COUNT(*) FROM coin_lots WHERE user_id = ? AND source = 'referral' AND created_at >= ? "
+                "AND note LIKE '%joined with your invite'", (inviter["id"], _month_start())).fetchone()[0]
+            paid = not cap or earned < cap
+            if paid:
+                coins.grant(conn, inviter["id"], n, "referral", days=days, note=f"{friend} joined with your invite")
+            else:
+                conn.commit()  # ends the lock
+        if paid:
             notify.push(conn, inviter["id"], "referral", f"referral:{uid}",
                         f"{friend} joined with your invite: +{coins.unit(n)}",
                         "Thanks for sharing ApplyAlter. Invite more friends from your Account page.", "/account#invite")

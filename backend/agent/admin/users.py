@@ -4,13 +4,16 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
+import uuid
 from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import account, coins, db, errors, geo, mailer, platform_settings
+from .. import account, auto_emails, coins, db, errors, geo, mailer, platform_settings
+from ..config import blank_template_search
 from ..deps import get_conn, require_admin
 from .common import BALANCE_SQL, DOC_KINDS, PAID_SQL, audit, now_iso
 
@@ -19,11 +22,41 @@ router = APIRouter()
 ANNOUNCE_KEY = "announcement"
 
 
+_STAGE_CACHE: dict = {"at": 0.0, "key": None, "data": {}}
+_STAGE_LOCK = threading.Lock()
+STAGE_CACHE_SECONDS = 60
+
+
+def _stages(conn) -> dict[int, tuple[str, str, bool]]:
+    """Every user's stage (as Auto emails counts it) and whether we may email them. auto_emails.facts reads every
+    user with their jobs and sparks, so it is worked out once a minute (or at once when someone new signs up), not
+    on every page of the infinite-scroll list."""
+    key = tuple(conn.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM users").fetchone())
+    with _STAGE_LOCK:
+        c = _STAGE_CACHE
+        if c["key"] == key and time.monotonic() - c["at"] < STAGE_CACHE_SECONDS:
+            return c["data"]
+    stage_meta = {k: label for k, label, _test in auto_emails.STAGES}
+    data: dict[int, tuple[str, str, bool]] = {}
+    for f in auto_emails.facts(conn):
+        sk = next(k for k, _label, test in auto_emails.STAGES if test(f))
+        data[int(f["id"])] = (sk, stage_meta[sk], auto_emails.reachable(f))
+    with _STAGE_LOCK:
+        _STAGE_CACHE.update(at=time.monotonic(), key=key, data=data)
+    return data
+
+
+def clear_stage_cache() -> None:
+    with _STAGE_LOCK:
+        _STAGE_CACHE.update(at=0.0, key=None, data={})
+
+
 @router.get("/users")
 def list_users(
     q: str = "",
     plan: str = "",
     status: str = "",
+    stage: str = "",
     sort: str = "",
     limit: int = 50,
     offset: int = 0,
@@ -34,10 +67,29 @@ def list_users(
     """Users, newest first (or sorted by paid / cost / coins / active)."""
     today, month, now = db.today(), db.month_start(), now_iso()
     limit, offset = max(1, min(200, limit)), max(0, offset)
+
+    # Reuse auto_emails.facts / STAGES / reachable so stage counts & Email OK match Auto emails exactly.
+    stage_counts: dict[str, int] = {key: 0 for key, _label, _test in auto_emails.STAGES}
+    stage_counts["emails_ok"] = 0
+    stage_counts["no_email_ok"] = 0
+    matching_stage_ids: list[int] = []
+    want_stage = stage.strip()
+    facts_by_id = _stages(conn)
+    for fid, (sk, _label, ok) in facts_by_id.items():
+        stage_counts[sk] += 1
+        stage_counts["emails_ok" if ok else "no_email_ok"] += 1
+        if want_stage == sk or (want_stage == "emails_ok" and ok) or (want_stage == "no_email_ok" and not ok):
+            matching_stage_ids.append(fid)
+
+    if want_stage and not matching_stage_ids:
+        return {"users": [], "total": 0, "limit": limit, "offset": offset, "stage_counts": stage_counts}
+
     where, args = ["1 = 1"], {"now": now, "today": today, "month": month}
     if user_id is not None:
         where.append("u.id = :uid")
         args["uid"] = user_id
+    if want_stage:
+        where.append(f"u.id IN ({','.join(str(i) for i in matching_stage_ids)})")
     if q.strip():
         where.append(
             "(u.email ILIKE :q OR u.name ILIKE :q OR u.signup_city ILIKE :q OR u.signup_region ILIKE :q "
@@ -107,8 +159,13 @@ def list_users(
         d["last_location"] = geo.label(d.pop("last_city"), d.pop("last_region"), d.pop("last_country"))
         d["paid"] = bool(d["paid"])
         d["platform_cost_month"] = round(d["platform_cost_month"], 4)
+        st = facts_by_id.get(d["id"])
+        if st:
+            d["stage"], d["stage_label"], d["emails_ok"] = st
+        else:
+            d["stage"], d["stage_label"], d["emails_ok"] = "", "", False
         out.append(d)
-    return {"users": out, "total": total, "limit": limit, "offset": offset}
+    return {"users": out, "total": total, "limit": limit, "offset": offset, "stage_counts": stage_counts}
 
 
 def _user_row(conn, user_id: int) -> dict:
@@ -469,6 +526,388 @@ def bulk_users(body: BulkUsers, admin_id: int = Depends(require_admin), conn=Dep
     if body.action in ("resend_verification", "reset_password"):
         out["email_configured"] = mailer.auth_configured()
     return out
+
+
+class DirectEmailBody(BaseModel):
+    user_ids: list[int] = Field(min_length=1, max_length=200)
+    subject: str = Field(min_length=2, max_length=150)
+    body: str = Field(min_length=2, max_length=4000)
+    button_label: str = Field(default="", max_length=40)
+    button_path: str = Field(default="", max_length=500)
+    respect_consent: bool = True
+    template_id: str = Field(default="", max_length=80)
+
+
+NOTICE_MAX = 5  # account notices (no consent needed) go to a few people at a time
+TEMPLATES_KEY = "direct_email_templates"
+MERGE_TAGS = (
+    ("name", "First name"),
+    ("full_name", "Full name"),
+    ("email", "Email address"),
+    ("sparks", "Sparks balance"),
+    ("role", "Target role"),
+    ("city", "Preferred / detected city"),
+    ("jobs", "Jobs in list"),
+    ("applied", "Applied jobs"),
+)
+ALLOWED_TAGS = {k for k, _ in MERGE_TAGS}
+
+STARTER_DIRECT_TEMPLATES = [
+    {
+        "id": "add_resume",
+        "name": "Add resume reminder",
+        "subject": "{name}, add your resume in 30 seconds",
+        "body": (
+            "Hi {name},\n\n"
+            "You already have {jobs} jobs ready on ApplyAlter near {city}, and {sparks} sparks waiting in your account.\n\n"
+            "Upload your PDF or Word resume once so we can score jobs for {role} and tailor your resume cleanly."
+        ),
+        "button_label": "Upload my resume",
+        "button_path": "/score",
+        "respect_consent": True,
+    },
+    {
+        "id": "pick_role",
+        "name": "Choose role & cities",
+        "subject": "Which jobs should we find for you, {name}?",
+        "body": (
+            "Hi {name},\n\n"
+            "Tell us your target job title and preferred cities so our daily search sends only relevant openings instead of generic listings."
+        ),
+        "button_label": "Set role & cities",
+        "button_path": "/settings",
+        "respect_consent": True,
+    },
+    {
+        "id": "come_back",
+        "name": "Come back / check-in",
+        "subject": "Checking in, {name} — still looking for {role}?",
+        "body": (
+            "Hi {name},\n\n"
+            "We noticed you haven't checked ApplyAlter in a few days. You currently have {jobs} jobs saved/matched and {applied} marked applied.\n\n"
+            "If anything felt confusing or jobs didn't fit, just reply to this email — we read every message."
+        ),
+        "button_label": "Open my dashboard",
+        "button_path": "/dashboard",
+        "respect_consent": True,
+    },
+    {
+        "id": "sparks_reminder",
+        "name": "Sparks ready reminder",
+        "subject": "{name}, you have {sparks} sparks ready to use",
+        "body": (
+            "Hi {name},\n\n"
+            "Just a quick reminder that you have {sparks} sparks available on ApplyAlter.\n\n"
+            "Use them to score new {role} openings near {city} or generate a tailored resume before applying."
+        ),
+        "button_label": "View my sparks",
+        "button_path": "/account",
+        "respect_consent": True,
+    },
+]
+
+
+def _load_templates(conn) -> list[dict]:
+    saved = db.get_setting(conn, TEMPLATES_KEY)
+    if saved is None:
+        initial = [dict(t) for t in STARTER_DIRECT_TEMPLATES]
+        db.set_setting(conn, TEMPLATES_KEY, initial)
+        return initial
+    return [dict(t) for t in saved] if isinstance(saved, list) else []
+
+
+def _templates_for_change(conn) -> list[dict]:
+    """The templates, read for a change: the list is one JSON value, so two admins saving at once would each write
+    back their own copy and one change would be lost. The lock (released by set_setting's commit) makes the second
+    save wait and read the first one's list; read from the table, not the settings cache."""
+    conn.execute("SELECT pg_advisory_xact_lock(7302, 1)")
+    row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (TEMPLATES_KEY,)).fetchone()
+    if row is None:
+        return [dict(t) for t in STARTER_DIRECT_TEMPLATES]
+    saved = json.loads(row["value"])
+    return [dict(t) for t in saved] if isinstance(saved, list) else []
+
+
+def _validate_btn(label: str, path: str) -> tuple[str, str, str]:
+    btn_label, btn_path = label.strip(), path.strip()
+    if bool(btn_label) != bool(btn_path):
+        raise HTTPException(400, "A button needs both its label and a link/page.")
+    if btn_path and not re.fullmatch(r"(https://[^\s]+|/(?!/)[\w\-./?=&#%]*)", btn_path):
+        raise HTTPException(400, "The button link must be a site path like /dashboard or an https:// URL.")
+    full_url = btn_path if btn_path.startswith("https://") else (mailer.app_url() + btn_path if btn_path else "")
+    return btn_label, btn_path, full_url
+
+
+def _user_merge_vars(conn, u) -> dict[str, str]:
+    """Real dynamic values for one user, with safe fallbacks."""
+    uid = int(u["id"])
+    raw_name = (u["name"] or "").strip()
+    first_name = raw_name.split(" ", 1)[0] if raw_name else "there"
+    full_name = raw_name or "there"
+    srow = conn.execute("SELECT config_json FROM user_settings WHERE user_id = ?", (uid,)).fetchone()
+    role = ""
+    cfg_city = ""
+    if srow and srow["config_json"]:
+        try:
+            cfg = blank_template_search(json.loads(srow["config_json"]))
+            search = cfg.get("search") if isinstance(cfg, dict) else {}
+            kws = search.get("keywords") or []
+            locs = search.get("locations") or []
+            if kws and isinstance(kws[0], str):
+                role = kws[0].strip()
+            if locs and isinstance(locs[0], str):
+                cfg_city = locs[0].strip()
+        except ValueError:
+            pass
+    jrow = conn.execute(
+        "SELECT COUNT(*) AS jobs, SUM(CASE WHEN applied_at IS NOT NULL THEN 1 ELSE 0 END) AS applied "
+        "FROM jobs WHERE user_id = ?",
+        (uid,),
+    ).fetchone()
+    jobs_n = int(jrow["jobs"] or 0) if jrow else 0
+    applied_n = int(jrow["applied"] or 0) if jrow else 0
+    # db.user_by_id doesn't carry the location columns: read them here (it raised "No such column" for everyone)
+    loc = conn.execute("SELECT last_city, signup_city FROM users WHERE id = ?", (uid,)).fetchone()
+    city = ((loc["last_city"] if loc else None) or (loc["signup_city"] if loc else None) or cfg_city or "India").strip()
+    sparks_n = int(coins.balance(conn, uid))
+    return {
+        "name": first_name,
+        "full_name": full_name,
+        "email": str(u["email"] or ""),
+        "sparks": str(sparks_n),
+        "role": role or "your target role",
+        "city": city,
+        "jobs": str(jobs_n),
+        "applied": str(applied_n),
+    }
+
+
+def _sample_merge_vars() -> dict[str, str]:
+    return {
+        "name": "Priya",
+        "full_name": "Priya Sharma",
+        "email": "priya@example.com",
+        "sparks": "40",
+        "role": "Product Analyst",
+        "city": "Pune",
+        "jobs": "14",
+        "applied": "3",
+    }
+
+
+def _apply_merge(text: str, vars_map: dict[str, str]) -> str:
+    return re.sub(r"\{(\w+)\}", lambda m: vars_map.get(m.group(1), m.group(0)), text)
+
+
+def _check_merge_tags(text: str) -> None:
+    bad = sorted({w for w in re.findall(r"\{(\w+)\}", text) if w not in ALLOWED_TAGS})
+    if bad:
+        allowed = ", ".join(f"{{{k}}}" for k, _ in MERGE_TAGS)
+        raise HTTPException(400, f"Unknown placeholder(s): {', '.join(f'{{{b}}}' for b in bad)}. Use: {allowed}")
+
+
+class EmailTemplateBody(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    subject: str = Field(min_length=2, max_length=150)
+    body: str = Field(min_length=2, max_length=4000)
+    button_label: str = Field(default="", max_length=40)
+    button_path: str = Field(default="", max_length=500)
+    respect_consent: bool = True
+
+
+class EmailTemplatePreviewBody(BaseModel):
+    subject: str = Field(default="", max_length=150)
+    body: str = Field(default="", max_length=4000)
+    button_label: str = Field(default="", max_length=40)
+    button_path: str = Field(default="", max_length=500)
+    respect_consent: bool = True
+    user_id: int | None = None
+
+
+@router.get("/email-templates")
+def list_email_templates(_: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Reusable direct email templates for Users -> Send email and Comms -> Templates."""
+    return {
+        "templates": _load_templates(conn),
+        "merge_tags": [{"key": k, "label": label} for k, label in MERGE_TAGS],
+        "email_configured": mailer.general_configured(),
+    }
+
+
+@router.post("/email-templates")
+def create_email_template(body: EmailTemplateBody, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    subject_raw = " ".join(body.subject.split())
+    text_raw = body.body.strip()
+    _check_merge_tags(subject_raw + "\n" + text_raw)
+    btn_label, btn_path, _ = _validate_btn(body.button_label, body.button_path)
+    items = _templates_for_change(conn)
+    slug = re.sub(r"[^a-z0-9]+", "_", body.name.lower()).strip("_")[:32] or "tpl"
+    tpl_id = f"{slug}_{uuid.uuid4().hex[:6]}"
+    item = {
+        "id": tpl_id,
+        "name": " ".join(body.name.split()),
+        "subject": subject_raw,
+        "body": text_raw,
+        "button_label": btn_label,
+        "button_path": btn_path,
+        "respect_consent": bool(body.respect_consent),
+        "updated_at": now_iso(),
+    }
+    items.append(item)
+    db.set_setting(conn, TEMPLATES_KEY, items)
+    audit(conn, admin_id, "email_template_created", None, item["name"])
+    return item
+
+
+@router.put("/email-templates/{tpl_id}")
+def update_email_template(
+    tpl_id: str,
+    body: EmailTemplateBody,
+    admin_id: int = Depends(require_admin),
+    conn=Depends(get_conn),
+):
+    subject_raw = " ".join(body.subject.split())
+    text_raw = body.body.strip()
+    _check_merge_tags(subject_raw + "\n" + text_raw)
+    btn_label, btn_path, _ = _validate_btn(body.button_label, body.button_path)
+    items = _templates_for_change(conn)
+    for i, t in enumerate(items):
+        if t.get("id") == tpl_id:
+            updated = {
+                "id": tpl_id,
+                "name": " ".join(body.name.split()),
+                "subject": subject_raw,
+                "body": text_raw,
+                "button_label": btn_label,
+                "button_path": btn_path,
+                "respect_consent": bool(body.respect_consent),
+                "updated_at": now_iso(),
+            }
+            items[i] = updated
+            db.set_setting(conn, TEMPLATES_KEY, items)
+            audit(conn, admin_id, "email_template_updated", None, updated["name"])
+            return updated
+    raise HTTPException(404, "Template not found.")
+
+
+@router.delete("/email-templates/{tpl_id}")
+def delete_email_template(tpl_id: str, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    items = _templates_for_change(conn)
+    kept = [t for t in items if t.get("id") != tpl_id]
+    if len(kept) == len(items):
+        raise HTTPException(404, "Template not found.")
+    deleted_name = next((t.get("name", tpl_id) for t in items if t.get("id") == tpl_id), tpl_id)
+    db.set_setting(conn, TEMPLATES_KEY, kept)
+    audit(conn, admin_id, "email_template_deleted", None, deleted_name)
+    return {"ok": True}
+
+
+@router.post("/email-templates/preview")
+def preview_email_template(body: EmailTemplatePreviewBody, _: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Render the exact branded HTML email using real DB dynamic fields for `user_id` (or sample data)."""
+    u = db.user_by_id(conn, body.user_id) if body.user_id else None
+    vars_map = _user_merge_vars(conn, u) if u else _sample_merge_vars()
+    subject_raw = " ".join((body.subject or "Your subject line").split())
+    text_raw = (body.body or "Write your message here…").strip()
+    btn_label = body.button_label.strip()
+    btn_path = body.button_path.strip()
+    full_url = ""
+    if btn_label and btn_path and re.fullmatch(r"(https://[^\s]+|/(?!/)[\w\-./?=&#%]*)", btn_path):
+        full_url = btn_path if btn_path.startswith("https://") else mailer.app_url() + btn_path
+    subj = " ".join(_apply_merge(subject_raw, vars_map).split())
+    msg_text = _apply_merge(text_raw, vars_map)
+    blocks: list[dict] = list(mailer.email_templates.blocks_from_text(msg_text, None))
+    if btn_label and full_url:
+        blocks.append({"type": "button", "label": btn_label, "url": full_url, "fallback": False})
+    footer = ["Don't want these reminders? Unsubscribe."] if body.respect_consent else None
+    html = mailer.render_html(
+        subj,
+        msg_text,
+        button=(btn_label, full_url) if btn_label and full_url else None,
+        kind="admin_direct",
+        template={"headline": subj, "blocks": blocks},
+        footer=footer,
+    )
+    return {"subject": subj, "html": html, "vars": vars_map}
+
+
+@router.post("/users/send-email")
+def send_direct_email(body: DirectEmailBody, admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Send a direct email to 1..200 selected users via Brevo using the shared email shell & dynamic merge tags."""
+    if not mailer.general_configured():
+        raise HTTPException(
+            503,
+            "General emails (Brevo) aren't set up yet. Configure them in Settings -> Email.",
+        )
+    subject_raw = " ".join(body.subject.split())
+    text_raw = body.body.strip()
+    if not subject_raw or not text_raw:
+        raise HTTPException(400, "Enter both a subject and message.")
+    _check_merge_tags(subject_raw + "\n" + text_raw)
+    btn_label, _btn_path, full_url = _validate_btn(body.button_label, body.button_path)
+
+    targets = list(dict.fromkeys(body.user_ids))
+    # A notice (no reminder consent, no unsubscribe link) is for a few people about their account, never a mailing:
+    # a bulk send must go to people who said yes.
+    if not body.respect_consent and len(targets) > NOTICE_MAX:
+        raise HTTPException(400, f"An account notice goes to at most {NOTICE_MAX} people. For more, send it to "
+                                 "people who agreed to reminders.")
+    recipients: list[tuple[int, str, dict[str, str]]] = []
+    skipped_no_consent = 0
+    skipped_missing = 0
+
+    for uid in targets:
+        u = db.user_by_id(conn, uid)
+        if not u or u["disabled"]:
+            skipped_missing += 1
+            continue
+        said = auto_emails.consent(conn, uid)
+        # opted-in mode: only a "yes"; notice mode: anyone who didn't say no. Both need a confirmed address.
+        if not u["email_verified"] or (not said if body.respect_consent else said is False):
+            skipped_no_consent += 1
+            continue
+        recipients.append((uid, u["email"], _user_merge_vars(conn, u)))
+
+    sent = 0
+    if recipients:
+        conn.park()
+        for uid, email, vars_map in recipients:
+            subj = " ".join(_apply_merge(subject_raw, vars_map).split())
+            msg_text = _apply_merge(text_raw, vars_map)
+            blocks: list[dict] = list(mailer.email_templates.blocks_from_text(msg_text, None))
+            if btn_label and full_url:
+                blocks.append({"type": "button", "label": btn_label, "url": full_url, "fallback": False})
+            plain = msg_text + (f"\n\n{btn_label}: {full_url}" if btn_label and full_url else "") + "\n"
+            try:
+                mailer.send_general_email(
+                    email,
+                    subj,
+                    plain,
+                    kind="admin_direct",
+                    button=(btn_label, full_url) if btn_label and full_url else None,
+                    unsubscribe_user=uid if body.respect_consent else None,
+                    template={"headline": subj, "blocks": blocks},
+                )
+                sent += 1
+            except Exception as e:  # noqa: BLE001 - keep one bad row from aborting the batch
+                errors.record("admin", "direct email", e, user_id=uid)
+                skipped_missing += 1
+
+    mode = "opted-in" if body.respect_consent else "notice"
+    tpl_tag = f" · tpl={body.template_id}" if body.template_id.strip() else ""
+    audit(
+        conn,
+        admin_id,
+        "direct_email_sent",
+        targets[0] if len(targets) == 1 else None,
+        f"{sent} user{'s' if sent != 1 else ''} · {mode}{tpl_tag} · {subject_raw[:60]}",
+    )
+    return {
+        "sent": sent,
+        "skipped_no_consent": skipped_no_consent,
+        "skipped_missing": skipped_missing,
+        "email_configured": True,
+    }
 
 
 class Announcement(BaseModel):

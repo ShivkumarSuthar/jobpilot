@@ -18,6 +18,7 @@ SEO bootstrap (which the middleware calls with a 1 s timeout): the sitemap reads
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
 import time
@@ -216,7 +217,9 @@ def build(conn, now: datetime | None = None) -> dict[str, Any]:
 
 
 _LOCK = threading.Lock()
+_REBUILD_LOCK = threading.Lock()
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_VERSION = 0
 
 
 def snapshot(conn) -> dict[str, Any]:
@@ -225,18 +228,329 @@ def snapshot(conn) -> dict[str, Any]:
         hit = _CACHE.get(key)
         if hit and time.monotonic() < hit[0]:
             return hit[1]
-    data = build(conn)
-    with _LOCK:
-        _CACHE[key] = (time.monotonic() + CACHE_TTL, data)
-    return data
+    # Single-flight: only one thread scans job_pool on a cache miss instead of every concurrent request.
+    with _REBUILD_LOCK:
+        with _LOCK:
+            hit = _CACHE.get(key)
+            if hit and time.monotonic() < hit[0]:
+                return hit[1]
+            ver = _VERSION
+        data = build(conn)
+        with _LOCK:
+            if _VERSION == ver:
+                _CACHE[key] = (time.monotonic() + CACHE_TTL, data)
+        return data
 
 
 def reset_cache() -> None:
+    global _VERSION
     with _LOCK:
         _CACHE.clear()
+        _VERSION += 1
 
 
 # ------------------------------------------------------------------ what the public API serves
+# Approximate city centers (lat, lon) for near-to-far job sorting on the logged-out preview and starter seed.
+CITY_COORDS: dict[str, tuple[float, float]] = {
+    "bangalore": (12.9716, 77.5946),
+    "hyderabad": (17.3850, 78.4867),
+    "pune": (18.5204, 73.8567),
+    "chennai": (13.0827, 80.2707),
+    "mumbai": (19.0760, 72.8777),
+    "delhi": (28.6139, 77.2090),
+    "gurgaon": (28.4595, 77.0266),
+    "noida": (28.5355, 77.3910),
+    "kolkata": (22.5726, 88.3639),
+    "ahmedabad": (23.0225, 72.5714),
+    "jaipur": (26.9124, 75.7873),
+    "kochi": (9.9312, 76.2673),
+    "chandigarh": (30.7333, 76.7794),
+    "indore": (22.7196, 75.8577),
+    "coimbatore": (11.0168, 76.9558),
+}
+
+
+def _distance_km(a: str, b: str) -> int | None:
+    ca, cb = CITY_COORDS.get(a), CITY_COORDS.get(b)
+    if not ca or not cb:
+        return None
+    if a == b:
+        return 0
+    lat1, lon1, lat2, lon2 = map(math.radians, (ca[0], ca[1], cb[0], cb[1]))
+    dlat, dlon = lat2 - lat1, lon2 - lon1
+    h = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return int(round(6371 * 2 * math.asin(min(1.0, math.sqrt(h)))))
+
+
+def match_city_slug(raw_name: str | None) -> str | None:
+    """Map a GeoIP city/region name (e.g. 'Bengaluru', 'Gurugram', 'New Delhi') to one of CITIES."""
+    text = (raw_name or "").strip()
+    if not text:
+        return None
+    low = text.lower()
+    if low in CITY_BY_SLUG and low not in ("india", "remote"):
+        return low
+    for c in CITIES:
+        if c.rx is not None and c.rx.search(text):
+            return c.slug
+    return None
+
+
+def _cities_by_distance(anchor: str | None) -> list[str]:
+    physical = [c.slug for c in CITIES if c.slug not in ("india", "remote")]
+    if not anchor or anchor not in CITY_COORDS:
+        return physical
+    return sorted(physical, key=lambda s: (_distance_km(anchor, s) or 99999, s))
+
+
+def _tier_key(item_city: str, anchor: str | None) -> tuple[int, int]:
+    """Ranking order: 0 = same city, 1 = nearby cities (km asc), 2 = remote, 3 = rest of India."""
+    if item_city == "remote":
+        return (2, 0)
+    if anchor and item_city == anchor:
+        return (0, 0)
+    if anchor and anchor in CITY_COORDS and item_city in CITY_COORDS:
+        dist = _distance_km(anchor, item_city)
+        if dist is not None and dist <= 450:
+            return (1, dist)
+        return (3, dist if dist is not None else 99999)
+    return (3, 99999)
+
+
+def jobs_preview(conn, role_slug: str | None = None, city_slug: str | None = None,
+                 detected_city: str | None = None, limit: int = 3) -> dict[str, Any]:
+    """Public live job preview for /signup: no login, no AI cost, NO apply URLs leaked.
+    Orders openings near -> nearby (km) -> remote -> rest of India."""
+    limit = max(1, min(limit, 6))
+    snap = snapshot(conn)
+    pages = snap["pages"]
+
+    # Dynamic role chips: highest opening counts across India so no chip shows 0 jobs.
+    role_counts = Counter()
+    city_counts = Counter()
+    for (cs, rs), p in pages.items():
+        if cs == "india":
+            role_counts[rs] += p["openings"]
+        elif cs != "remote":
+            city_counts[cs] += p["openings"]
+
+    top_roles = [
+        {"slug": rs, "name": ROLE_BY_SLUG[rs].name, "openings": n}
+        for rs, n in role_counts.most_common(8) if rs in ROLE_BY_SLUG and n > 0
+    ]
+    eff_role = role_slug if role_slug in ROLE_BY_SLUG else (top_roles[0]["slug"] if top_roles else "frontend-developer")
+
+    det_slug = match_city_slug(detected_city)
+    eff_city = city_slug if city_slug in CITY_BY_SLUG else (det_slug or "india")
+    anchor = eff_city if eff_city in CITY_COORDS else det_slug
+
+    # City chips ordered nearest-first from the visitor's city (always include Remote + top active cities).
+    ordered_physical = _cities_by_distance(anchor)
+    top_city_slugs: list[str] = []
+    if eff_city in CITY_COORDS:
+        top_city_slugs.append(eff_city)
+    for cs in ordered_physical:
+        if cs not in top_city_slugs and city_counts[cs] > 0:
+            top_city_slugs.append(cs)
+        if len(top_city_slugs) >= 5:
+            break
+    if not top_city_slugs:
+        top_city_slugs = [cs for cs, _ in city_counts.most_common(5)]
+    top_cities = [
+        {"slug": cs, "name": CITY_BY_SLUG[cs].name,
+         "distance_km": _distance_km(anchor, cs) if anchor and cs in CITY_COORDS else None,
+         "openings": city_counts[cs]}
+        for cs in top_city_slugs if cs in CITY_BY_SLUG
+    ]
+    rem_page = pages.get(("remote", eff_role))
+    top_cities.append({"slug": "remote", "name": "Remote", "distance_km": None,
+                       "openings": rem_page["openings"] if rem_page else 0})
+
+    # Collect unique openings across candidate buckets sorted near -> far.
+    seen: set[tuple[str, str]] = set()
+    candidates: list[dict[str, Any]] = []
+    exact_page = pages.get((eff_city, eff_role))
+    exact_count = exact_page["openings"] if exact_page else 0
+    widened = False
+
+    def _add_bucket(cs: str) -> None:
+        p = pages.get((cs, eff_role))
+        if not p:
+            return
+        for j in p["latest"]:
+            key = (_norm(j["company"]), _norm(j["title"]))
+            if key in seen:
+                continue
+            seen.add(key)
+            tier, dist = _tier_key(cs, anchor)
+            candidates.append({
+                "title": j["title"],
+                "company": j["company"],
+                "location": j["location"] or CITY_BY_SLUG[cs].name,
+                "city_slug": cs,
+                "city_name": CITY_BY_SLUG[cs].name,
+                "distance_km": dist if cs not in ("india", "remote") and anchor in CITY_COORDS else None,
+                "nearby": tier == 0 or (tier == 1 and dist <= 120),
+                "remote": cs == "remote",
+                "level": j["level"],
+                "first_seen": j["first_seen"],
+                "_tier": tier,
+                "_dist": dist,
+            })
+
+    if eff_city == "remote":
+        _add_bucket("remote")
+        if len(candidates) < limit:
+            widened = True
+            for cs in ordered_physical:
+                _add_bucket(cs)
+    elif eff_city == "india":
+        for cs in ordered_physical:
+            _add_bucket(cs)
+        _add_bucket("remote")
+    else:
+        _add_bucket(eff_city)
+        if exact_count < limit:
+            widened = True
+        # Always include nearby + remote + rest of India for tier-ordered fallback / depth.
+        for cs in ordered_physical:
+            if cs != eff_city:
+                _add_bucket(cs)
+        _add_bucket("remote")
+
+    # Sort by tier asc, distance km asc, then newest first_seen (ISO descending, safe against bad dates).
+    candidates.sort(key=lambda x: x.get("first_seen") or "", reverse=True)
+    candidates.sort(key=lambda x: (x["_tier"], x["_dist"]))
+    india_page = pages.get(("india", eff_role))
+    # Widened to nearby cities + all of India: the real number is the all-India count (the candidates list keeps
+    # only each city's latest few, so its length was not a count of openings).
+    if exact_page and not widened:
+        total = exact_page["openings"]
+    elif india_page:
+        total = max(india_page["openings"], len(candidates))
+    else:
+        total = len(candidates)
+    companies = exact_page["companies"] if (exact_page and not widened) else len({j["company"].strip().lower() for j in candidates if j["company"]})
+    skill_src = exact_page if (exact_page and exact_page["skills"]) else india_page
+    skills = [s["skill"] for s in (skill_src["skills"][:5] if skill_src else [])]
+
+    widened_label = ""
+    if widened and eff_city in CITY_BY_SLUG and eff_city not in ("india", "remote"):
+        widened_label = f"Showing {CITY_BY_SLUG[eff_city].name} + nearby & remote"
+    elif eff_city == "india" and det_slug:
+        widened_label = f"Ordered nearest to {CITY_BY_SLUG[det_slug].name}"
+
+    out_jobs = [
+        {k: v for k, v in j.items() if not k.startswith("_")}
+        for j in candidates[:limit]
+    ]
+    return {
+        "roles": top_roles,
+        "cities": top_cities,
+        "selected": {
+            "role": eff_role,
+            "role_name": ROLE_BY_SLUG[eff_role].name if eff_role in ROLE_BY_SLUG else eff_role,
+            "city": eff_city,
+            "city_name": CITY_BY_SLUG[eff_city].name if eff_city in CITY_BY_SLUG else eff_city,
+            "detected_city": CITY_BY_SLUG[det_slug].name if det_slug else None,
+            "detected_slug": det_slug,
+            "widened": widened,
+            "widened_label": widened_label,
+        },
+        "total": total,
+        "companies": companies,
+        "skills": skills,
+        "jobs": out_jobs,
+        "more_count": max(0, total - len(out_jobs)),
+        "updated_at": snap["updated_at"],
+    }
+
+
+def seed_starter_jobs(conn, uid: int, role_slug: str | None, city_slug: str | None,
+                      detected_city: str | None = None, limit: int = 18) -> int:
+    """Seed real matching jobs from job_pool into a new user's jobs table (near -> far, zero AI cost).
+    Skips anything already present so calling it twice is harmless."""
+    from .sources import Job as SourceJob
+
+    role = ROLE_BY_SLUG.get(role_slug or "")
+    if not role:
+        return 0
+    anchor = city_slug if city_slug in CITY_COORDS else match_city_slug(detected_city)
+    since = (datetime.now() - timedelta(days=WINDOW_DAYS)).isoformat(timespec="seconds")
+    rows = conn.execute(
+        # light columns only: descriptions (the big part) are read below for the ~18 picked rows
+        """SELECT job_key, title, company, location, url, remote
+           FROM job_pool WHERE fetched_at >= ? ORDER BY first_seen DESC LIMIT 1200""",
+        (since,),
+    ).fetchall()
+    matched = []
+    seen_ct: set[tuple[str, str]] = set()
+    for r in rows:
+        if not role.rx.search(r["title"] or ""):
+            continue
+        url = (r["url"] or "").strip()
+        if not url.startswith(("http://", "https://")):
+            continue
+        ct = (_norm(r["company"]), _norm(r["title"]))
+        if ct in seen_ct:
+            continue
+        cs_list = _cities_by_tier_input(r["location"], bool(r["remote"]))
+        if not cs_list:
+            continue
+        best_tier = min(_tier_key(cs, anchor) for cs in cs_list)
+        if city_slug == "remote" and "remote" in cs_list:
+            best_tier = (0, 0)
+        seen_ct.add(ct)
+        matched.append((best_tier, r))
+    matched.sort(key=lambda x: x[0])
+    picked = [r["job_key"] for _, r in matched[:limit]]
+    if not picked:
+        return 0
+    full = {r["job_key"]: r for r in conn.execute(
+        f"""SELECT job_key, source, title, company, location, url, description, salary, posted, remote, skills,
+                   first_seen FROM job_pool WHERE job_key IN ({",".join("?" * len(picked))})""",
+        picked).fetchall()}
+
+    # skill_matches = the USER's skills this post asks for (as every other search fills it), not the post's own
+    # list: that showed "matches" the person never claimed and pushed these jobs up the scoring order.
+    import copy
+
+    from . import account
+    from .config import blank_template_search
+    from .prefilter import skill_matches
+
+    # the starter template's skills (React...) aren't the person's: blank_template_search empties them
+    my_cfg = blank_template_search(copy.deepcopy(account.context(conn, uid).cfg))
+    my_skills = (my_cfg.get("search") or {}).get("skills") or []
+    inserted = 0
+    for key in picked:
+        r = full.get(key)
+        if r is None:
+            continue
+        job_obj = SourceJob(
+            source=r["source"] or "pool",
+            source_id=r["job_key"],
+            title=r["title"] or "",
+            company=r["company"] or "",
+            location=r["location"] or "",
+            url=r["url"] or "",
+            description=(r["description"] or "")[:20000],
+            salary=r["salary"] or "",
+            posted=r["posted"] or (r["first_seen"] or "")[:10],
+            remote=bool(r["remote"]),
+        )
+        before = conn.execute("SELECT 1 FROM jobs WHERE user_id = ? AND job_key = ?", (uid, job_obj.key)).fetchone()
+        if not before:
+            db.insert_job(conn, uid, job_obj, skill_matches(job_obj, my_skills) if my_skills else [])
+            inserted += 1
+    return inserted
+
+
+def _cities_by_tier_input(location: str | None, remote: bool) -> list[str]:
+    cs = _cities_of(location or "", remote)
+    return [c for c in cs if c != "india"] or cs
+
+
 def _summary(p: dict[str, Any]) -> dict[str, Any]:
     return {"city": p["city"], "role": p["role"], "openings": p["openings"], "companies": p["companies"],
             "indexable": p["indexable"]}

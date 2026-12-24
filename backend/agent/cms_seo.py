@@ -666,6 +666,10 @@ BUILTIN_PAGES: list[dict[str, Any]] = [
 ]
 
 _CACHE_LOCK = threading.Lock()
+_REBUILD_LOCK = threading.Lock()
+# The middleware payload is small and hit on page navigations: its own lock, so it never waits behind a full
+# public bootstrap rebuild (sitemap, robots). Both take _SEEDED_LOCK (ensure_seed) only after their own: no cycle.
+_MW_REBUILD_LOCK = threading.Lock()
 _BOOTSTRAP_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _MW_BOOTSTRAP_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _GLOBAL_SEO_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -2266,63 +2270,73 @@ def get_public_bootstrap(conn) -> dict[str, Any]:
         if hit and now_mono < hit[0]:
             return hit[1]
 
-    ensure_seed(conn)
-    global_seo = get_global_seo(conn)
-    nav_items = list_nav(conn, public_only=True)
-    pages = list_pages(conn)
-    redirects = [
-        {"source_path": r["source_path"], "destination_url": r["destination_url"], "status_code": r["status_code"]}
-        for r in list_redirects(conn)
-        if r["enabled"]
-    ]
+    # Separate lock so reset_cache() (which only takes _CACHE_LOCK) can never deadlock during rebuild.
+    with _REBUILD_LOCK:
+        now_mono = time.monotonic()
+        with _CACHE_LOCK:
+            hit = _BOOTSTRAP_CACHE.get(scope)
+            if hit and now_mono < hit[0]:
+                return hit[1]
+            ver = _CACHE_VERSION
 
-    public_global = {
-        "brand_name": global_seo["brand_name"],
-        "resolved_base_url": global_seo["resolved_base_url"],
-        "default_title": global_seo["default_title"],
-        "default_description": global_seo["default_description"],
-        "default_og_image": global_seo["default_og_image"],
-        "default_og_image_alt": global_seo["default_og_image_alt"],
-        "default_language": global_seo["default_language"],
-        "default_index": global_seo["default_index"],
-        "default_follow": global_seo["default_follow"],
-        "google_verification": global_seo["google_verification"],
-        "bing_verification": global_seo["bing_verification"],
-        "indexnow_key": global_seo.get("indexnow_key", ""),
-        "ga4_measurement_id": global_seo["ga4_measurement_id"],
-        "gtm_container_id": global_seo["gtm_container_id"],
-        "clarity_project_id": global_seo["clarity_project_id"],
-        "cookie_consent_required": bool(global_seo.get("cookie_consent_required", True)),
-        "ga4_respect_consent": bool(global_seo.get("ga4_respect_consent", True)),
-        "organization_graph": build_organization_graph(global_seo),
-        # brand colour variant chosen in Admin (riso | slate | forest; "" = the site's .env default)
-        "brand_palette": str(db.get_setting(conn, "brand_palette") or ""),
-    }
+        ensure_seed(conn)
+        global_seo = get_global_seo(conn)
+        nav_items = list_nav(conn, public_only=True)
+        pages = list_pages(conn)
+        redirects = [
+            {"source_path": r["source_path"], "destination_url": r["destination_url"], "status_code": r["status_code"]}
+            for r in list_redirects(conn)
+            if r["enabled"]
+        ]
 
-    payload = {
-        "global": public_global,
-        "nav": nav_items,
-        "pages": [
-            {
-                "id": p["id"],
-                "slug": p["slug"],
-                "builtin_key": p["builtin_key"],
-                "title": p["title"],
-                "status": p["status"],
-                "is_public": p["is_public"],
-                "effective_seo": p["effective_seo"],
-                "structured_data": p["structured_data"],
-            }
-            for p in pages
-            if p["status"] == "published" and p["is_public"]
-        ],
-        "redirects": redirects,
-        "sitemap": get_sitemap_entries(conn),
-        "robots": get_robots_config(conn),
-    }
-    with _CACHE_LOCK:
-        _BOOTSTRAP_CACHE[scope] = (now_mono + _CACHE_TTL, payload)
-    return payload
+        public_global = {
+            "brand_name": global_seo["brand_name"],
+            "resolved_base_url": global_seo["resolved_base_url"],
+            "default_title": global_seo["default_title"],
+            "default_description": global_seo["default_description"],
+            "default_og_image": global_seo["default_og_image"],
+            "default_og_image_alt": global_seo["default_og_image_alt"],
+            "default_language": global_seo["default_language"],
+            "default_index": global_seo["default_index"],
+            "default_follow": global_seo["default_follow"],
+            "google_verification": global_seo["google_verification"],
+            "bing_verification": global_seo["bing_verification"],
+            "indexnow_key": global_seo.get("indexnow_key", ""),
+            "ga4_measurement_id": global_seo["ga4_measurement_id"],
+            "gtm_container_id": global_seo["gtm_container_id"],
+            "clarity_project_id": global_seo["clarity_project_id"],
+            "cookie_consent_required": bool(global_seo.get("cookie_consent_required", True)),
+            "ga4_respect_consent": bool(global_seo.get("ga4_respect_consent", True)),
+            "organization_graph": build_organization_graph(global_seo),
+            # brand colour variant chosen in Admin (riso | slate | forest; "" = the site's .env default)
+            "brand_palette": str(db.get_setting(conn, "brand_palette") or ""),
+        }
+
+        payload = {
+            "global": public_global,
+            "nav": nav_items,
+            "pages": [
+                {
+                    "id": p["id"],
+                    "slug": p["slug"],
+                    "builtin_key": p["builtin_key"],
+                    "title": p["title"],
+                    "status": p["status"],
+                    "is_public": p["is_public"],
+                    "effective_seo": p["effective_seo"],
+                    "structured_data": p["structured_data"],
+                }
+                for p in pages
+                if p["status"] == "published" and p["is_public"]
+            ],
+            "redirects": redirects,
+            "sitemap": get_sitemap_entries(conn),
+            "robots": get_robots_config(conn),
+        }
+        with _CACHE_LOCK:
+            if _CACHE_VERSION == ver:
+                _BOOTSTRAP_CACHE[scope] = (time.monotonic() + _CACHE_TTL, payload)
+        return payload
 
 
 def get_middleware_bootstrap(conn) -> dict[str, Any]:
@@ -2334,19 +2348,28 @@ def get_middleware_bootstrap(conn) -> dict[str, Any]:
         if hit and now_mono < hit[0]:
             return hit[1]
 
-    ensure_seed(conn)
-    redirects = [
-        {"source_path": r["source_path"], "destination_url": r["destination_url"], "status_code": r["status_code"]}
-        for r in list_redirects(conn)
-        if r["enabled"]
-    ]
-    slugs = [
-        r["slug"]
-        for r in conn.execute(
-            "SELECT slug FROM cms_pages WHERE status = 'published' AND is_public = 1"
-        ).fetchall()
-    ]
-    payload = {"redirects": redirects, "slugs": slugs}
-    with _CACHE_LOCK:
-        _MW_BOOTSTRAP_CACHE[scope] = (now_mono + _CACHE_TTL, payload)
-    return payload
+    with _MW_REBUILD_LOCK:
+        now_mono = time.monotonic()
+        with _CACHE_LOCK:
+            hit = _MW_BOOTSTRAP_CACHE.get(scope)
+            if hit and now_mono < hit[0]:
+                return hit[1]
+            ver = _CACHE_VERSION
+
+        ensure_seed(conn)
+        redirects = [
+            {"source_path": r["source_path"], "destination_url": r["destination_url"], "status_code": r["status_code"]}
+            for r in list_redirects(conn)
+            if r["enabled"]
+        ]
+        slugs = [
+            r["slug"]
+            for r in conn.execute(
+                "SELECT slug FROM cms_pages WHERE status = 'published' AND is_public = 1"
+            ).fetchall()
+        ]
+        payload = {"redirects": redirects, "slugs": slugs}
+        with _CACHE_LOCK:
+            if _CACHE_VERSION == ver:
+                _MW_BOOTSTRAP_CACHE[scope] = (time.monotonic() + _CACHE_TTL, payload)
+        return payload

@@ -28,6 +28,17 @@ def due(conn, uid: int, now: datetime | None = None) -> list:
     ).fetchall()
 
 
+def count_due(conn, uid: int, now: datetime | None = None) -> int:
+    """How many follow-ups are due (the bell's count): the same rule as due(), without loading the jobs."""
+    now = now or datetime.now()
+    cutoff = (now - timedelta(days=FOLLOWUP_DAYS)).isoformat(timespec="seconds")
+    return int(conn.execute(
+        """SELECT COUNT(*) FROM jobs
+           WHERE user_id = ? AND status = 'applied' AND applied_at IS NOT NULL AND replied_at IS NULL
+             AND followup_count < ? AND COALESCE(followup_at, applied_at) <= ?""",
+        (uid, MAX_FOLLOWUPS, cutoff)).fetchone()[0])
+
+
 def _date(iso: str | None) -> str:
     try:
         return datetime.fromisoformat(iso).strftime("%-d %B") if iso else "recently"

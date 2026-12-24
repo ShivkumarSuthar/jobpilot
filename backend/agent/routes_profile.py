@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import account, coins, db, freshness, profile_audit, social
-from .deps import admin_cost_fields, current_user, get_conn
+from .deps import admin_cost_fields, current_user, get_conn, soft_user
 from .llm import LLMError
 from .providers import make_ai
 
@@ -38,7 +38,7 @@ class RefreshedIn(BaseModel):
 
 
 @router.get("/api/profile/freshness")
-def portal_freshness(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def portal_freshness(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     """When each portal profile was last updated (as the user told us), and which are stale."""
     return {"portals": freshness.status(conn, uid)}
 

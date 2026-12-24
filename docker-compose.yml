@@ -27,6 +27,8 @@ services:
       DATABASE_URL: postgresql://applyalter:${POSTGRES_PASSWORD}@db:5432/applyalter
       COOKIE_SECURE: "true"
       DB_POOL_MIN: "3"
+      DB_POOL_MAX: "40"           # same as deploy/docker-compose.api.yml: 1 worker, Postgres allows 100
+      DB_POOL_TIMEOUT: "10"
       DB_POOL_CHECK: "0"
       APP_URL: https://${DOMAIN}
     volumes:
@@ -35,6 +37,11 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
+    # On stop (each deploy), uvicorn gets SIGTERM and up to 50 s (--timeout-graceful-shutdown in backend/Dockerfile)
+    # to finish open requests and tailor streams; Docker only kills it after 60 s.
+    stop_grace_period: 60s
+    labels:
+      autoheal: "true"   # the autoheal service restarts this container when its HEALTHCHECK says unhealthy
 
   frontend:
     image: ${FRONTEND_IMAGE:-applyalter-frontend:latest}
@@ -81,6 +88,11 @@ services:
       PGUSER: applyalter
       PGDATABASE: applyalter
       PGPASSWORD: ${POSTGRES_PASSWORD}
+    # Off-site copy + alerts (all optional, see deploy/backup.sh and DEPLOY.md "Off-site backups"):
+    # RCLONE_REMOTE, RCLONE_CONFIG_<NAME>_*, BACKUP_ALERT_URL, HEALTHCHECK_PING_URL come from deploy/.env.
+    env_file:
+      - path: ./deploy/.env
+        required: false
     volumes:
       - ./backups:/backups
     entrypoint: ["sh", "/backup.sh"]
@@ -90,6 +102,20 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    restart: unless-stopped
+
+  # `restart: unless-stopped` only restarts a container that EXITS; a hung backend that is still running but
+  # failing its HEALTHCHECK (backend/Dockerfile, /api/health) stays down. This restarts containers labelled
+  # autoheal=true once Docker marks them unhealthy (3 failed checks, 30 s apart).
+  autoheal:
+    image: willfarrell/autoheal:latest
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: autoheal
+      AUTOHEAL_INTERVAL: "10"
+      AUTOHEAL_START_PERIOD: "60"
+      AUTOHEAL_DEFAULT_STOP_TIMEOUT: "60"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped
 
 configs:

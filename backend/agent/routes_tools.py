@@ -120,8 +120,8 @@ def keyword_check(request: Request, jd: str = Form(..., max_length=MAX_TEXT), te
                   file: UploadFile | None = File(default=None), conn=Depends(get_conn)):
     if len(jd.strip()) < MIN_JD:
         raise HTTPException(400, "Paste the whole job description (at least a few lines).")
+    uid, step = gate(request, conn, "keywords")  # the limit first: reading an upload is the costly part
     resume = read_resume(file, text)
-    uid, step = gate(request, conn, "keywords")
     r = keyword_report(resume, jd)
     if uid:
         return {**r, "locked": False}
@@ -159,8 +159,8 @@ def fake_job_check(request: Request, post: str = Form(..., max_length=MAX_TEXT),
 @router.post("/api/public/tools/ats-check")
 def ats_check(request: Request, text: str = Form(default="", max_length=MAX_TEXT), file: UploadFile | None = File(default=None),
               conn=Depends(get_conn)):
+    uid, step = gate(request, conn, "ats")  # the limit first: reading an upload is the costly part
     resume = read_resume(file, text)
-    uid, step = gate(request, conn, "ats")
     r = resume_check.checks(resume)
     score = round(100 * r["passed"] / r["total"]) if r["total"] else 0
     if uid:
@@ -205,9 +205,9 @@ def _pdf_pages(file: UploadFile | None) -> int | None:
 @router.post("/api/public/tools/length-check")
 def length_check_route(request: Request, years: float = Form(..., ge=0, le=50), text: str = Form(default="", max_length=MAX_TEXT),
                        file: UploadFile | None = File(default=None), conn=Depends(get_conn)):
+    uid, step = gate(request, conn, "length")  # the limit first: reading an upload is the costly part
     pages = _pdf_pages(file)
     resume = read_resume(file, text)
-    uid, step = gate(request, conn, "length")
     r = length_check.report(resume, years, pages)
     if uid:
         return {**r, "locked": False}

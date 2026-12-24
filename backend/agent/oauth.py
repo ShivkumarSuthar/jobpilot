@@ -1,4 +1,6 @@
-"""Sign in with Google, GitHub or LinkedIn (OAuth 2.0 authorization-code flow).
+"""Sign in with Google (OAuth 2.0 authorization-code flow). GitHub and LinkedIn were removed (user, 2026-12-24):
+they gave only a name and email, like Google, and few job seekers here use them. People who joined with them log in
+with Google (same email) or set a password with "Forgot password".
 
 A provider shows on the login page only when the admin has entered its client ID and secret (Admin -> Email &
 site -> Login with...). The redirect URL to register with each provider is
@@ -42,10 +44,6 @@ class Provider:
 PROVIDERS: dict[str, Provider] = {
     "google": Provider("google", "Google", "https://accounts.google.com/o/oauth2/v2/auth",
                        "https://oauth2.googleapis.com/token", "openid email profile"),
-    "github": Provider("github", "GitHub", "https://github.com/login/oauth/authorize",
-                       "https://github.com/login/oauth/access_token", "read:user user:email"),
-    "linkedin": Provider("linkedin", "LinkedIn", "https://www.linkedin.com/oauth/v2/authorization",
-                         "https://www.linkedin.com/oauth/v2/accessToken", "openid profile email"),
 }
 
 
@@ -188,19 +186,8 @@ def _get(url: str, token: str):
 def profile(conn, pid: str, code: str, app_url: str) -> tuple[str, str]:
     """(verified email, name) for the signed-in person. Raises OAuthError."""
     token = _post_token(conn, pid, code, app_url)
-    if pid in ("google", "linkedin"):  # OpenID Connect userinfo
-        url = ("https://openidconnect.googleapis.com/v1/userinfo" if pid == "google"
-               else "https://api.linkedin.com/v2/userinfo")
-        info = _get(url, token)
-        email, verified = (info.get("email") or "").strip().lower(), info.get("email_verified")
-        if not email or verified not in (True, "true"):
-            raise OAuthError(f"Your {PROVIDERS[pid].name} email isn't verified. Verify it there, or sign up with email.")
-        return email, (info.get("name") or info.get("given_name") or email.split("@")[0]).strip()
-    # GitHub: the primary, verified address from /user/emails (the profile email may be hidden)
-    user = _get("https://api.github.com/user", token)
-    emails = _get("https://api.github.com/user/emails", token) or []
-    pick = next((e for e in emails if e.get("primary") and e.get("verified")), None) or \
-        next((e for e in emails if e.get("verified")), None)
-    if not pick:
-        raise OAuthError("Your GitHub account has no verified email. Verify one on GitHub, or sign up with email.")
-    return pick["email"].strip().lower(), (user.get("name") or user.get("login") or "").strip() or pick["email"].split("@")[0]
+    info = _get("https://openidconnect.googleapis.com/v1/userinfo", token)  # OpenID Connect userinfo
+    email, verified = (info.get("email") or "").strip().lower(), info.get("email_verified")
+    if not email or verified not in (True, "true"):
+        raise OAuthError(f"Your {PROVIDERS[pid].name} email isn't verified. Verify it there, or sign up with email.")
+    return email, (info.get("name") or info.get("given_name") or email.split("@")[0]).strip()

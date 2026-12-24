@@ -1,3 +1,6 @@
+# LEGACY / UNUSED: ApplyAlter does not run on Render any more. The live setup is Oracle (API + Postgres, deploy/
+# docker-compose.api.yml via .github/workflows/deploy-oracle.yml) + Vercel (web app); see DEPLOY.md section C.
+# Kept only for reference: not kept in step with the live setup, do not use it for production.
 # Render blueprint for the ApplyAlter API (free plan). The web app runs on Vercel, the database on Neon.
 services:
   - type: web
