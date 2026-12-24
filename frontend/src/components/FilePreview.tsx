@@ -1,7 +1,8 @@
 "use client";
 
 import { ExternalLink, Loader2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useDialogFocus } from "@/lib/useDialogFocus";
 import { Portal } from "./Portal";
 
 /* A file (the user's resume) shown in a window over the page instead of a new tab. The file is fetched and shown
@@ -10,6 +11,8 @@ import { Portal } from "./Portal";
 export function FilePreview({ src, name, onClose }: { src: string; name: string; onClose: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(panel);
 
   useEffect(() => {
     let alive = true;
@@ -43,7 +46,7 @@ export function FilePreview({ src, name, onClose }: { src: string; name: string;
     <Portal>
       <div className="fixed inset-0 z-[60] flex items-center justify-center p-0 sm:p-6" role="dialog" aria-modal="true" aria-label={name}>
         <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px]" onClick={onClose} />
-        <div className="relative flex h-full w-full max-w-4xl flex-col overflow-hidden bg-surface shadow-[var(--shadow-lg)] sm:h-[90vh] sm:rounded-[22px] sm:border sm:border-border">
+        <div ref={panel} className="relative flex h-full w-full max-w-4xl flex-col overflow-hidden bg-surface shadow-[var(--shadow-lg)] sm:h-[90vh] sm:rounded-[22px] sm:border sm:border-border">
           <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
             <p className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</p>
             <a

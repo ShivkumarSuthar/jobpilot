@@ -130,7 +130,7 @@ ${billingOpen
 
 
 ## Security & Privacy
-- HTTPS + HSTS, salted bcrypt passwords, httpOnly SameSite=Lax JWT cookies, Fernet-encrypted secrets, optional RFC 6238 TOTP 2FA, and sliding-window rate limiting.
+- HTTPS + HSTS, salted bcrypt passwords, httpOnly SameSite=Lax JWT cookies, Fernet-encrypted secrets, RFC 6238 TOTP 2FA for admin accounts, and sliding-window rate limiting.
 - Users can export all account data as JSON or permanently delete their account anytime at ${baseUrl}/account#data.
 - Full details: ${baseUrl}/privacy, ${baseUrl}/terms, ${baseUrl}/refund-policy, ${baseUrl}/security.
 

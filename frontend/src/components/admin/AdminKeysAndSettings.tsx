@@ -22,8 +22,6 @@ export const hourLabel = (h: number) => `${((h + 11) % 12) + 1}:00 ${h < 12 ? "A
 export type KeyGroup = "ai" | "sources" | "payments" | "email" | "login" | "autofix";
 const KEY_GROUP: Record<string, KeyGroup> = {
   google_client_id: "login",
-  github_client_id: "login",
-  linkedin_client_id: "login",
   msg91_auth_key: "login",
   anthropic_key: "ai",
   gemini_key: "ai",
@@ -187,26 +185,7 @@ const KEY_ROWS: {
     ],
     tag: { label: "Free", tone: "good" },
   },
-  {
-    title: "Login with GitHub",
-    help: "GitHub -> Settings -> Developer settings -> OAuth Apps -> New OAuth App. Homepage: your site. Authorization callback URL: https://<your site>/api/auth/oauth/github/callback.",
-    link: { href: "https://github.com/settings/developers", label: "GitHub OAuth Apps" },
-    fields: [
-      { name: "github_client_id", placeholder: "Client ID" },
-      { name: "github_client_secret", placeholder: "Client secret", secret: true },
-    ],
-    tag: { label: "Free", tone: "good" },
-  },
-  {
-    title: "Login with LinkedIn",
-    help: "LinkedIn Developers -> Create app (needs a LinkedIn company page) -> Products: add \"Sign In with LinkedIn using OpenID Connect\" -> Auth: add the redirect URL https://<your site>/api/auth/oauth/linkedin/callback.",
-    link: { href: "https://www.linkedin.com/developers/apps", label: "LinkedIn Developers" },
-    fields: [
-      { name: "linkedin_client_id", placeholder: "Client ID" },
-      { name: "linkedin_client_secret", placeholder: "Primary client secret", secret: true },
-    ],
-    tag: { label: "Free", tone: "good" },
-  },
+
 ];
 
 const KEY_TITLES: Record<KeyGroup, string> = {

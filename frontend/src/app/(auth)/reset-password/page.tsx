@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type FormEvent } from "react";
 import { AuthShell, Field, inputCls } from "@/components/AuthForm";
+import { resetUserCache } from "@/components/Nav";
 import { Button, ErrorBox } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, setAccount } from "@/lib/api";
 import { HOME_AFTER_LOGIN } from "@/lib/siteMode";
 
 export default function ResetPasswordPage() {
@@ -23,6 +24,19 @@ function ResetForm() {
   const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set when the account has 2-step login (admins): the password is changed, the login waits for the code.
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [useRecovery, setUseRecovery] = useState(false);
+
+  // Same ending as a normal login (AuthForm finishAuth): other tabs of a previous account switch, fresh /me.
+  function finish(userId: number, usedRecoveryCode = false) {
+    setAccount(userId);
+    resetUserCache();
+    // A recovery code means the phone may be lost: go straight to the 2-step login settings.
+    router.replace(usedRecoveryCode ? "/account#mfa" : HOME_AFTER_LOGIN);
+    router.refresh();
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -33,9 +47,32 @@ function ResetForm() {
     setLoading(true);
     setError(null);
     try {
-      await api.resetPassword(token, password);
-      router.replace(HOME_AFTER_LOGIN);
-      router.refresh();
+      const res = await api.resetPassword(token, password);
+      if ("mfa_required" in res && res.mfa_required) {
+        setMfaToken(res.mfa_token);
+        setMfaCode("");
+        setLoading(false);
+        return;
+      }
+      if ("id" in res) finish(res.id);
+      else {
+        router.replace(HOME_AFTER_LOGIN);
+        router.refresh();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+      setLoading(false);
+    }
+  }
+
+  async function submitCode(e: FormEvent) {
+    e.preventDefault();
+    if (mfaToken === null) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const user = await api.mfaVerify(mfaToken, mfaCode);
+      finish(user.id, !!user.used_recovery_code);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
       setLoading(false);
@@ -48,6 +85,44 @@ function ResetForm() {
         <Link href="/forgot-password" className="font-medium text-accent hover:underline">
           Send a new reset link
         </Link>
+      </AuthShell>
+    );
+  }
+
+  if (mfaToken !== null) {
+    return (
+      <AuthShell
+        title="One more step"
+        subtitle="Password changed. Enter the code from your authenticator app to log in."
+      >
+        <form onSubmit={submitCode} className="space-y-4">
+          <Field label={useRecovery ? "Recovery code" : "Authenticator code"}>
+            <input
+              required
+              autoFocus
+              inputMode={useRecovery ? "text" : "numeric"}
+              autoComplete="one-time-code"
+              autoCapitalize="off"
+              spellCheck={false}
+              maxLength={useRecovery ? 12 : 8}
+              value={mfaCode}
+              onChange={(e) => setMfaCode(e.target.value)}
+              className={`${inputCls} font-mono tracking-[0.25em]`}
+              placeholder={useRecovery ? "abcd-efgh" : "123456"}
+            />
+          </Field>
+          <button
+            type="button"
+            onClick={() => (setUseRecovery(!useRecovery), setMfaCode(""), setError(null))}
+            className="text-xs font-medium text-muted underline hover:text-foreground"
+          >
+            {useRecovery ? "Use the authenticator app instead" : "Lost your phone? Use a recovery code"}
+          </button>
+          <ErrorBox message={error} />
+          <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
+            Verify &amp; log in
+          </Button>
+        </form>
       </AuthShell>
     );
   }

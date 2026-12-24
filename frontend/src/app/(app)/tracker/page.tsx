@@ -53,9 +53,20 @@ function daysSince(iso: string | null): number | null {
 }
 
 const TRACKER_VIEWS = ["board", "list"] as const;
+// Saved can hold hundreds of jobs: the first page loads with the board, the rest only when asked for.
+const SAVED_PAGE = 100;
+// Cards drawn per column before "Show more" (a column of 500 cards made every drag re-render slow).
+const CARDS_SHOWN = 50;
+const NO_JOBS: Job[] = [];
 
 export default function TrackerPage() {
-  const [jobs, setJobs] = useState<Job[] | null>(null);
+  // Tracked (applied and later) and Saved load on their own, so neither waits for the other.
+  const [tracked, setTracked] = useState<Job[] | null>(null);
+  const [saved, setSaved] = useState<Job[] | null>(null);
+  const [savedTotal, setSavedTotal] = useState<number | null>(null);
+  const [savedAll, setSavedAll] = useState(false);
+  const [loadingAllSaved, setLoadingAllSaved] = useState(false);
+  const [shown, setShown] = useState<Partial<Record<BoardColId, number>>>({});
   const [funnel, setFunnel] = useState<Funnel | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
@@ -77,23 +88,62 @@ export default function TrackerPage() {
   const interviewPrepEnabled = Boolean(useUser()?.interview_prep_enabled);
   const router = useRouter();
 
+  // One list for the board: the two calls can overlap right after a move, so a job is kept once.
+  const jobs = useMemo(() => {
+    if (tracked === null && saved === null) return null;
+    const t = tracked ?? NO_JOBS;
+    const seen = new Set(t.map((j) => j.id));
+    return [...t, ...(saved ?? NO_JOBS).filter((j) => !seen.has(j.id))];
+  }, [tracked, saved]);
+
+  /* A change made on the board goes into whichever list holds the job (an optimistic move, a reply mark). */
+  function patchJobs(fn: (js: Job[]) => Job[]) {
+    setTracked((t) => (t ? fn(t) : t));
+    setSaved((s) => (s ? fn(s) : s));
+  }
+
   useEffect(() => {
-    api.jobs().then(setJobs).catch((e) => (setError(e.message), setJobs([])));
+    /* The Tracker asks for its own jobs: the plain job list stops at the newest 300, so an old applied job would
+       drop off the board. `tracked` = every applied/interview/offer/rejected job; Saved comes in its own call.
+       A failed reload keeps the board that is already on screen; empty only if nothing was loaded yet. */
+    api.jobs({ tracked: true }).then(setTracked, (e) => (setError(e.message), setTracked((t) => t ?? [])));
+    api
+      .jobs({ status: "shortlisted", limit: savedAll ? 1000 : SAVED_PAGE })
+      .then(setSaved, (e) => (setError(e.message), setSaved((s) => s ?? [])));
+    // Only the number, for "Show all N saved jobs".
+    api.jobCounts().then((c) => setSavedTotal(c.counts.shortlisted ?? 0), () => {});
     api.funnel(0).then(setFunnel).catch(() => {});
+    // savedAll is read, not watched: showAllSaved loads the rest itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refresh]);
 
+  async function showAllSaved() {
+    setLoadingAllSaved(true);
+    try {
+      setSaved(await api.jobs({ status: "shortlisted", limit: 1000 }));
+      setSavedAll(true);
+      setShown((n) => ({ ...n, shortlisted: Number.MAX_SAFE_INTEGER }));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed", "error");
+    } finally {
+      setLoadingAllSaved(false);
+    }
+  }
+
+  // Every change on the board bumps `refresh`, so that alone says when the follow-ups may have changed.
   useEffect(() => {
     api
       .followups()
       .then((f) => setDue(new Set(f.map((x) => x.job.id))))
       .catch(() => {});
-  }, [refresh, jobs?.length]);
+  }, [refresh]);
 
   async function move(id: number, status: JobStatus) {
     const job = jobs?.find((j) => j.id === id);
     if (!job || job.status === status) return;
-    const prev = jobs;
-    setJobs((js) => (js ?? []).map((j) => (j.id === id ? { ...j, status, status_at: new Date().toISOString() } : j)));
+    const prevTracked = tracked;
+    const prevSaved = saved;
+    patchJobs((js) => js.map((j) => (j.id === id ? { ...j, status, status_at: new Date().toISOString() } : j)));
     try {
       await api.setStatus(id, status);
       toast(`Moved to ${status}`);
@@ -110,7 +160,8 @@ export default function TrackerPage() {
         if (go) router.push(interviewTabHref(id));
       }
     } catch (e) {
-      setJobs(prev);
+      setTracked(prevTracked);
+      setSaved(prevSaved);
       toast(e instanceof Error ? e.message : "Failed", "error");
     }
   }
@@ -122,7 +173,7 @@ export default function TrackerPage() {
       if (job.status !== "applied") await move(id, "applied");
       if (!job.replied_at) {
         const updated = await api.setReplied(id, true);
-        setJobs((js) => (js ?? []).map((j) => (j.id === id ? { ...j, status: "applied", replied_at: updated.replied_at } : j)));
+        patchJobs((js) => js.map((j) => (j.id === id ? { ...j, status: "applied", replied_at: updated.replied_at } : j)));
         toast("Moved to Replied");
         setRefresh((n) => n + 1);
       }
@@ -139,7 +190,7 @@ export default function TrackerPage() {
     const on = !job.replied_at;
     try {
       const updated = await api.setReplied(job.id, on);
-      setJobs((js) => (js ?? []).map((j) => (j.id === job.id ? { ...j, replied_at: updated.replied_at } : j)));
+      patchJobs((js) => js.map((j) => (j.id === job.id ? { ...j, replied_at: updated.replied_at } : j)));
       toast(on ? "Marked: they replied" : "Reply mark removed");
       setRefresh((n) => n + 1);
     } catch (e) {
@@ -154,11 +205,30 @@ export default function TrackerPage() {
 
   const listItems = useMemo(() => filtered.filter((j) => TRACKED_SET.has(j.status)), [filtered]);
 
-  function itemsForCol(col: BoardColId): Job[] {
-    if (col === "applied") return filtered.filter((j) => j.status === "applied" && !j.replied_at);
-    if (col === "replied") return filtered.filter((j) => j.status === "applied" && !!j.replied_at);
-    return filtered.filter((j) => j.status === col);
-  }
+  // Each column's jobs, worked out once per change instead of once per column per render.
+  const byCol = useMemo(() => {
+    const out: Record<BoardColId, Job[]> = { shortlisted: [], applied: [], replied: [], interview: [], offer: [] };
+    for (const j of filtered) {
+      if (j.status === "applied") out[j.replied_at ? "replied" : "applied"].push(j);
+      else if (j.status === "shortlisted" || j.status === "interview" || j.status === "offer") out[j.status].push(j);
+    }
+    return out;
+  }, [filtered]);
+  const rejected = useMemo(() => filtered.filter((j) => j.status === "rejected"), [filtered]);
+  // A column is still loading while the call that fills it hasn't answered.
+  const colLoading = (col: BoardColId) => (col === "shortlisted" ? saved === null : tracked === null);
+  const moreSaved = !savedAll && saved !== null && savedTotal !== null && savedTotal > saved.length;
+  // A search must find every saved job, not only the first page: typing loads the rest once.
+  const searching = query.trim() !== "";
+  const showAllRef = useRef(showAllSaved);
+  showAllRef.current = showAllSaved;
+  const searchLoadedAll = useRef(false); // once: a failed load shows its popup, not one per keystroke
+  useEffect(() => {
+    if (searching && moreSaved && !searchLoadedAll.current) {
+      searchLoadedAll.current = true;
+      void showAllRef.current();
+    }
+  }, [searching, moreSaved]);
 
   const dueJobs = useMemo(() => filtered.filter((j) => due.has(j.id)), [filtered, due]);
   const replyRate = funnel ? Math.round(funnel.rates.reply) : 0;
@@ -338,7 +408,7 @@ export default function TrackerPage() {
             aria-label="Application stage"
           >
             {BOARD_COLS.map((col) => {
-              const cnt = itemsForCol(col.id).length;
+              const cnt = col.id === "shortlisted" && moreSaved ? savedTotal! : byCol[col.id].length;
               const on = stage === col.id;
               return (
                 <button
@@ -354,7 +424,7 @@ export default function TrackerPage() {
                   }`}
                 >
                   {col.label}{" "}
-                  <b className={`ml-0.5 font-bold tabular-nums ${on ? "text-[var(--on-deep-muted)]" : "text-[var(--muted)]"}`}>{jobs ? cnt : "–"}</b>
+                  <b className={`ml-0.5 font-bold tabular-nums ${on ? "text-[var(--on-deep-muted)]" : "text-[var(--muted)]"}`}>{colLoading(col.id) ? "–" : cnt}</b>
                 </button>
               );
             })}
@@ -363,7 +433,9 @@ export default function TrackerPage() {
           {/* 5-Column Kanban Board (.kan) */}
           <div className="-mt-2 grid grid-cols-1 gap-3 sm:mt-0 sm:grid-cols-[repeat(5,212px)] sm:overflow-x-auto sm:pb-1.5 xl:grid-cols-5 xl:overflow-visible">
             {BOARD_COLS.map((col) => {
-              const items = itemsForCol(col.id);
+              const items = byCol[col.id];
+              const limit = shown[col.id] ?? CARDS_SHOWN;
+              const loading = colLoading(col.id);
               const isInterviewCol = col.id === "interview";
               return (
                 <section
@@ -382,12 +454,12 @@ export default function TrackerPage() {
                   <div className="hidden items-center justify-between px-1.5 pt-1 pb-2.5 font-semibold sm:flex">
                     <span>{col.label}</span>
                     <span className="rounded-full bg-[var(--surface)] px-[9px] py-[1px] text-[13px] font-bold tabular-nums">
-                      {jobs ? items.length : "–"}
+                      {loading ? "–" : col.id === "shortlisted" && moreSaved ? savedTotal : items.length}
                     </span>
                   </div>
 
                   <div className="flex flex-1 flex-col gap-2.5">
-                    {jobs === null &&
+                    {loading &&
                       [0, 1].map((k) => (
                         <div
                           key={k}
@@ -397,7 +469,7 @@ export default function TrackerPage() {
                           <Skeleton className="h-3 w-1/2" />
                         </div>
                       ))}
-                    {items.map((job) => {
+                    {items.slice(0, limit).map((job) => {
                       const days = daysSince(job.status_at);
                       const followUp = due.has(job.id);
                       const darkCard = isInterviewCol;
@@ -480,7 +552,27 @@ export default function TrackerPage() {
                       );
                     })}
 
-                    {jobs && items.length === 0 && (
+                    {items.length > limit && (
+                      <button
+                        type="button"
+                        onClick={() => setShown((n) => ({ ...n, [col.id]: limit + CARDS_SHOWN }))}
+                        className="focus-ring rounded-[12px] py-2 text-[13px] font-semibold text-[var(--muted)] hover:text-[var(--foreground)]"
+                      >
+                        Show more ({items.length - limit})
+                      </button>
+                    )}
+                    {col.id === "shortlisted" && moreSaved && items.length <= limit && (
+                      <button
+                        type="button"
+                        onClick={() => void showAllSaved()}
+                        disabled={loadingAllSaved}
+                        className="focus-ring rounded-[12px] py-2 text-[13px] font-semibold text-[var(--muted)] hover:text-[var(--foreground)] disabled:opacity-50"
+                      >
+                        {loadingAllSaved ? "Loading…" : `Show all ${savedTotal} saved jobs`}
+                      </button>
+                    )}
+
+                    {!loading && items.length === 0 && (
                       <div className="rounded-[16px] border-[1.5px] border-dashed border-[var(--border-strong)] px-2.5 py-[22px] text-center text-[13px] text-[var(--muted)]">
                         {col.emptyText}
                       </div>
@@ -493,7 +585,6 @@ export default function TrackerPage() {
 
           {/* Rejected fold */}
           {(() => {
-            const rejected = filtered.filter((j) => j.status === "rejected");
             if (!rejected.length) return null;
             return (
               <details className="card px-5 py-3.5">

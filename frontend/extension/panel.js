@@ -51,6 +51,7 @@ const state = {
   jobFrom: null, // "today" | "new" | "jobs" | "resume": the open job was picked from that list (not read from the browser tab)
   today: null, // {at, due}: follow-ups due, for the Today tab and its badge
   jobsAt: 0, // when state.savedJobs was last read for the Tracker/Today tabs
+  jobCounts: null, // {counts: {status: n}, total, at} from /api/jobs/counts: the numbers without the 300 rows
   jobsFilter: "all",
   jobsQuery: "",
   jobsTab: "", // "new" | "jobs": the part of Tracker looked at last
@@ -382,6 +383,37 @@ const WRITE_TIMEOUT_MS = 120_000;
 const STREAM_IDLE_TIMEOUT_MS = 35_000;
 const STREAM_TOTAL_TIMEOUT_MS = 115_000;
 
+/* Which account the server answered as. Every signed-in answer carries X-Account (backend deps._resolve_user), so
+   the panel learns from its normal calls that it is still the same person, and sameAccount() only asks /me when
+   nothing has confirmed it for a minute (before, /me, the heaviest call, ran before every action and page read).
+   An answer for another account (someone else logged in on the site in this Chrome) starts the usual switch once.
+   No header (an older server, or it can't be read) = unknown: the 60 s /me rule still covers it. */
+const ACCOUNT_FRESH_MS = 60_000;
+let accountSeenAt = 0; // last time the server confirmed state.me's account
+let siteNavAt = 0; // last page load / route change on the ApplyAlter site in any tab: maybe a login or logout there
+let accountSwitchAt = 0;
+function noteAccount(res) {
+  const id = res && res.headers ? res.headers.get("X-Account") : null;
+  if (!id || !state.me) return;
+  if (id === String(state.me.id)) {
+    accountSeenAt = Date.now();
+    return;
+  }
+  accountSeenAt = 0;
+  if (Date.now() - accountSwitchAt < 5_000) return; // a switch is already on its way: once, not once per answer
+  accountSwitchAt = Date.now();
+  setTimeout(() => sameAccount(), 0);
+}
+
+/* Which account this panel is showing, on every call: the server refuses a change made for one account while the
+   cookie is now another's (409, deps._resolve_user), so a write in the minute noteAccount trusts can't land in the
+   wrong account after someone logs in as someone else on the site. */
+function accountHeaders(body) {
+  const h = body ? { "Content-Type": "application/json" } : {};
+  if (state.me && state.me.id != null) h["X-Expect-Account"] = String(state.me.id);
+  return h;
+}
+
 async function api(path, { method = "GET", body, timeoutMs } = {}) {
   let res = null;
   let timedOut = false;
@@ -398,7 +430,7 @@ async function api(path, { method = "GET", body, timeoutMs } = {}) {
         method,
         signal: ctrl.signal,
         credentials: "include",
-        headers: body ? { "Content-Type": "application/json" } : {},
+        headers: accountHeaders(body),
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch {
@@ -413,9 +445,11 @@ async function api(path, { method = "GET", body, timeoutMs } = {}) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) {
     state.me = null;
+    accountSeenAt = 0;
     render();
     throw new ApiError("Please log in to ApplyAlter.", 401);
   }
+  noteAccount(res);
   if (res.status === 403 && GATE_STEPS.includes(res.headers.get("X-Next-Step")) && state.me) {
     // The account must verify its mobile number / confirm its email first: show how, instead of a bare error.
     state.me.next_step = res.headers.get("X-Next-Step");
@@ -444,7 +478,7 @@ async function apiStream(path, { body, onEvent, idleTimeoutMs = STREAM_IDLE_TIME
         method: "POST",
         signal: ctrl.signal,
         credentials: "include",
-        headers: body ? { "Content-Type": "application/json" } : {},
+        headers: accountHeaders(body),
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch {
@@ -453,9 +487,11 @@ async function apiStream(path, { body, onEvent, idleTimeoutMs = STREAM_IDLE_TIME
     if (!res) throw new ApiError(navigator.onLine === false ? MSG.offline : timedOut ? MSG.timeout : MSG.busy, 0);
     if (res.status === 401) {
       state.me = null;
+      accountSeenAt = 0;
       render();
       throw new ApiError("Please log in to ApplyAlter.", 401);
     }
+    noteAccount(res);
     if (res.status === 403 && GATE_STEPS.includes(res.headers.get("X-Next-Step")) && state.me) {
       state.me.next_step = res.headers.get("X-Next-Step");
       setTimeout(render, 0);
@@ -641,8 +677,11 @@ function looksLikeJob(p) {
 
 /* Several people can use one Chrome: the panel works as whoever is logged in on the site right now. Before an
    action, and when the page changes, check that it's still the same account; if not, switch the panel to the new
-   one (and don't run the action for the wrong person). Returns true when it's the same account. */
+   one (and don't run the action for the wrong person). Returns true when it's the same account.
+   Asks /me only when no answer confirmed the account (X-Account, see noteAccount) in the last minute, or when a tab
+   has loaded the ApplyAlter site since (a login/logout there): an action never runs on an old confirmation then. */
 async function sameAccount() {
+  if (state.me && accountSeenAt > siteNavAt && Date.now() - accountSeenAt < ACCOUNT_FRESH_MS) return true;
   let res;
   try {
     res = await fetch(`${state.baseUrl}/api/auth/me`, { credentials: "include" });
@@ -658,6 +697,7 @@ async function sameAccount() {
   const me = await res.json();
   const before = state.me;
   state.me = me;
+  accountSeenAt = Date.now();
   showWho();
   if (before && before.id !== me.id) {
     clearJobWork();
@@ -1231,6 +1271,22 @@ async function applyForm(mode, payload) {
     (d) => visible(d) && d.querySelector("input:not([type=hidden]), select, textarea"),
   );
   const root = dialogs.length ? dialogs[dialogs.length - 1] : document;
+  // Some forms (SmartRecruiters, SuccessFactors) draw their fields inside web components, where querySelectorAll
+  // can't see them: search open shadow roots too. Only elements that have a shadow root are walked into, and their
+  // fields come after the page's own, so a page without web components gets exactly what it got before.
+  const deepAll = (scope, sel) => {
+    const out = [...scope.querySelectorAll(sel)];
+    const walk = (node) => {
+      for (const el of node.querySelectorAll("*")) {
+        if (!el.shadowRoot) continue;
+        out.push(...el.shadowRoot.querySelectorAll(sel));
+        walk(el.shadowRoot);
+      }
+    };
+    walk(scope);
+    return out;
+  };
+  const deepOne = (scope, sel) => scope.querySelector(sel) || deepAll(scope, sel)[0] || null;
 
   function labelOf(el) {
     const parts = [];
@@ -1387,13 +1443,13 @@ async function applyForm(mode, payload) {
   const histSections = { work: sectionFor("work"), edu: sectionFor("edu") };
   const inHistory = (el) => HIST_ID.test(el.id || "") || Object.values(histSections).some((s) => s && s.contains(el));
 
-  const all = [...root.querySelectorAll("input, select, textarea")];
+  const all = deepAll(root, "input, select, textarea");
   const fields = all.filter((el) => {
     if (el.disabled || el.readOnly || comboSet.has(el) || inHistory(el)) return false;
     if (el.tagName === "INPUT" && !TEXTLIKE.test((el.getAttribute("type") || "").toLowerCase()) && !/^(radio|checkbox)$/.test(el.type)) return false;
     return visible(el) || (/^(radio|checkbox)$/.test(el.type) && visible(el.closest("label, fieldset, div") || el));
   });
-  const files = [...root.querySelectorAll('input[type="file"]')].filter((el) => !el.disabled);
+  const files = deepAll(root, 'input[type="file"]').filter((el) => !el.disabled);
   // File boxes are often hidden behind an "Attach" button or a drop area: read their text from around them too.
   const fileDesc = (f) => {
     const box = f.closest('[data-qa], [data-testid], [data-automation-id], [class*="upload" i], [class*="drop" i], [class*="attach" i], [class*="file" i]');
@@ -1682,7 +1738,7 @@ async function applyForm(mode, payload) {
     const out = [];
     const seenGroups = new Set();
     const starred = (el) => /[*✱]\s*$/.test(labelOf(el)) || / required\b/i.test(el.getAttribute("aria-label") || "");
-    for (const el of root.querySelectorAll("input:not([type=hidden]), select, textarea")) {
+    for (const el of deepAll(root, "input:not([type=hidden]), select, textarea")) {
       if (el.disabled || el.readOnly) continue;
       const required = el.required || el.getAttribute("aria-required") === "true" || starred(el);
       if (!required) continue;
@@ -1706,7 +1762,7 @@ async function applyForm(mode, payload) {
     return { empty: out.map((x) => ({ ...x, label: x.label.replace(/\s*[*✱]\s*$/, "").slice(0, 90) })), url: location.href };
   }
   if (mode === "focus") {
-    const el = document.querySelector(`[data-applyalter-ref="${CSS.escape(payload.ref)}"]`);
+    const el = deepOne(document, `[data-applyalter-ref="${CSS.escape(payload.ref)}"]`);
     if (!el) return { found: false };
     const box = /^(radio|checkbox)$/.test(el.type) ? el.closest("fieldset, [role=radiogroup], li, div") || el : el;
     box.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -1725,7 +1781,7 @@ async function applyForm(mode, payload) {
   if (mode === "answer") {
     const filled = [];
     for (const a of payload.answers || []) {
-      const el = (root === document ? document : root).querySelector(`[data-applyalter-ref="${CSS.escape(a.ref)}"]`) || document.querySelector(`[data-applyalter-ref="${CSS.escape(a.ref)}"]`);
+      const el = deepOne(root, `[data-applyalter-ref="${CSS.escape(a.ref)}"]`) || deepOne(document, `[data-applyalter-ref="${CSS.escape(a.ref)}"]`);
       if (!el) continue;
       const how = a.source === "ai" ? "ai" : "memory";
       if (isCustom(el) || el.getAttribute("aria-haspopup") === "listbox" || el.getAttribute("role") === "combobox") {
@@ -1997,7 +2053,7 @@ async function applyForm(mode, payload) {
 
   // Required fields still empty (other than the questions above), for the user.
   const todo = [];
-  for (const el of root.querySelectorAll("input:not([type=hidden]), select, textarea")) {
+  for (const el of deepAll(root, "input:not([type=hidden]), select, textarea")) {
     if (el.disabled || !(el.required || el.getAttribute("aria-required") === "true")) continue;
     if (el.hasAttribute("data-applyalter-ref")) continue;
     if (el.type === "file") {
@@ -2027,20 +2083,22 @@ async function applyForm(mode, payload) {
   };
   // The fields of the steps already seen, so only a new step is reported.
   window.__applyalterSeen = window.__applyalterSeen || new WeakSet();
-  for (const el of root.querySelectorAll("input, select, textarea")) window.__applyalterSeen.add(el);
+  for (const el of deepAll(root, "input, select, textarea")) window.__applyalterSeen.add(el);
   if (!window.__applyalterWatch) {
     window.__applyalterWatch = true;
-    // The whole watcher ends after 30 minutes (privacy page: "until you leave it, at most 30 minutes").
-    const until = Date.now() + 30 * 60_000;
+    // The watcher ends 30 minutes after the last fill (privacy page: "until you leave it, at most 30 minutes").
+    // Each new fill in this tab starts the 30 minutes again (`__applyalterExtendWatch`), so a second job applied
+    // for in the same LinkedIn/Indeed tab an hour later is still tracked.
+    let until = Date.now() + 30 * 60_000;
     const live = () => Date.now() < until;
-    const before = DONE.test(document.body?.innerText || "");
+    let before = DONE.test(document.body?.innerText || "");
     const answers = new Map(); // question -> {answer, kind}: what the user answered, across steps
     const changes = new Map(); // profile key -> {key, label, was, value}: filled values the user changed
     const NUMBER_KEY = /^(experience_years|notice_period_days|current_ctc_lpa|expected_ctc_lpa)$/;
     const collect = () => {
       const scope = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open]')].filter(visible).pop() || document;
       const doneGroups = new Set();
-      for (const el of scope.querySelectorAll("input, select, textarea")) {
+      for (const el of deepAll(scope, "input, select, textarea")) {
         if (el.disabled || el.type === "hidden" || el.type === "file" || el.type === "password") continue;
         if (inHistory(el)) continue; // one job's details, not an answer to reuse
         const how = el.getAttribute("data-applyalter");
@@ -2139,7 +2197,7 @@ async function applyForm(mode, payload) {
     const obs = new MutationObserver(() => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        const fresh = [...document.querySelectorAll("input:not([type=hidden]), select, textarea")].filter(
+        const fresh = deepAll(document, "input:not([type=hidden]), select, textarea").filter(
           (el) => !window.__applyalterSeen.has(el) && !el.disabled && (visible(el) || el.type === "file"),
         );
         if (!fresh.length) return;
@@ -2149,14 +2207,26 @@ async function applyForm(mode, payload) {
     });
     obs.observe(document.body, { childList: true, subtree: true });
     const stopSteps = () => obs.disconnect();
+    let stopTimer = setTimeout(stopSteps, 30 * 60_000);
+    // Another fill: 30 more minutes from now, and the step watcher back on if it had stopped.
+    window.__applyalterExtendWatch = () => {
+      until = Date.now() + 30 * 60_000;
+      clearTimeout(stopTimer);
+      stopTimer = setTimeout(stopSteps, 30 * 60_000);
+      obs.disconnect();
+      obs.observe(document.body, { childList: true, subtree: true });
+    };
+    // A different job is filled in this tab: forget the last one's answers, and only a "thank you" that appears
+    // from now on counts as this one going through.
     window.__applyalterResetWatch = () => {
       answers.clear();
       changes.clear();
       watching = false;
-      obs.disconnect();
-      obs.observe(document.body, { childList: true, subtree: true });
+      before = DONE.test(document.body?.innerText || "");
+      window.__applyalterExtendWatch();
     };
-    setTimeout(stopSteps, 30 * 60_000);
+  } else if (typeof window.__applyalterExtendWatch === "function") {
+    window.__applyalterExtendWatch();
   }
 
   return {
@@ -2193,18 +2263,52 @@ async function readTab() {
   }
 }
 
+/* The parts of a link that name the job, the same list as the server's `_JOB_ID_PARAMS` (backend/agent/api.py).
+   Everything else in the query string (tracking bits, session ids, a bank's or a mail site's tokens) and the #hash
+   is cut before a link is sent: the server ignores them anyway when it matches a saved job. */
+const JOB_ID_PARAMS = new Set(["jk", "vjk", "currentjobid", "jobid", "job_id", "gh_jid", "id", "jid", "lever-via", "reqid"]);
+function lookupUrl(u) {
+  try {
+    const x = new URL(u);
+    const keep = [...x.searchParams].filter(([k]) => JOB_ID_PARAMS.has(k.toLowerCase()));
+    x.search = keep.length ? `?${new URLSearchParams(keep)}` : "";
+    x.hash = "";
+    return x.toString();
+  } catch {
+    return "";
+  }
+}
+
+/* Only pages that could hold a job are looked up: a job post (looksLikeJob), a LinkedIn/Indeed job in the link, or a
+   job board / ATS / careers site. Any other tab (mail, bank, news) never leaves the browser (privacy: we don't
+   collect what people browse). A thank-you page after a submit still finds its job through `pendingSubmit`. */
+function worthLookingUp(page) {
+  if (!page) return false;
+  if (looksLikeJob(page)) return true;
+  return [page.tabUrl, page.url].some((u) => u && (boardJobKey(u) || looksLikeCareersSite(u)));
+}
+
 /* Is this page's job already in ApplyAlter? Match by link first, then by title + company. */
 async function findSaved(page) {
-  if (!page.url && !page.title) return null;
+  if (!page || (!page.url && !page.title) || !worthLookingUp(page)) return null;
   // Ask the server first: it ignores tracking bits in the link (Naukri's ?src=&sid= change every visit) and looks
   // through every saved job, not only the 300 the list returns. A job checked once opens as checked next time.
+  // Its answer is final, {id: null} included; only a server without /find (404/405) falls back to the job list.
+  // Sent as a POST body so the page's address stays out of the server's access logs.
+  const ask = { url: lookupUrl(page.url || ""), title: page.title || "", company: page.company || "", location: page.location || "" };
+  const missing = (e) => e && (e.status === 404 || e.status === 405);
   try {
-    const q = new URLSearchParams({ url: page.url || "", title: page.title || "", company: page.company || "", location: page.location || "" });
-    const r = await api(`/api/jobs/find?${q}`);
-    if (r && r.id) return r.id;
+    const r = await api("/api/jobs/find", { method: "POST", body: ask, timeoutMs: READ_TIMEOUT_MS });
+    return (r && r.id) || null;
   } catch (e) {
-    if (e.status === 401) throw e;
-    /* older server without /find: fall back to the list below */
+    if (!missing(e)) throw e;
+  }
+  try {
+    // an older server: the same question as a GET (still without the query string)
+    const r = await api(`/api/jobs/find?${new URLSearchParams(ask)}`);
+    return (r && r.id) || null;
+  } catch (e) {
+    if (!missing(e)) throw e;
   }
   const jobs = await api("/api/jobs");
   state.savedJobs = Array.isArray(jobs) ? jobs : [];
@@ -3118,11 +3222,15 @@ async function refreshOpenJob(id) {
   return fresh;
 }
 
-async function loadJob(id) {
+/* `stale` (from detect): returns true once the user has moved to another tab/page since this load started; the
+   job that comes back late is then dropped instead of landing on the other page. Returns false when dropped. */
+async function loadJob(id, stale = null) {
+  const job = await api(`/api/jobs/${id}`);
+  if (stale && stale()) return false;
   // the fill session, "did it go through?" and a form left mid-way belong to one job: a new job starts clean
   if (state.applySession && state.applySession.jobId !== id) state.applySession = null;
   if (state.askSubmit && state.askSubmit.jobId !== id) state.askSubmit = null;
-  state.job = await api(`/api/jobs/${id}`);
+  state.job = job;
   state.tab = "match";
   state.matchView = "tailored";
   state.descOpen = false;
@@ -3137,6 +3245,7 @@ async function loadJob(id) {
   state.apply = freshApply();
   state.lastJob = { id: state.job.id, at: Date.now() };
   rememberTabJob(state.page && state.page.tabId, { id: state.job.id });
+  return true;
 }
 
 /* The job each tab was showing, kept for this browser session (chrome.storage.session), so a tab opened from it
@@ -3763,8 +3872,13 @@ async function reloadFromPage() {
   await detect();
 }
 
+/* Each detect() takes a number; switching tabs fast starts a newer one. After every wait, an older run stops
+   without touching the panel, so tab A's job (or its form scan) never lands on tab B. */
+let detectGen = 0;
 async function detect({ quiet = false } = {}) {
   if (!state.me) return;
+  const gen = ++detectGen;
+  const stale = () => gen !== detectGen;
   clearHydrationRetry();
   state.pageChanged = false;
   state.pageStale = false;
@@ -3777,9 +3891,11 @@ async function detect({ quiet = false } = {}) {
   }
   const before = state.me.id;
   await sameAccount();
-  if (!state.me) return;
+  if (stale() || !state.me) return;
   if (state.me.id !== before) return; // sameAccount() already re-read the page for the new account
-  state.page = await readTab();
+  const page = await readTab();
+  if (stale()) return;
+  state.page = page;
   state.job = null;
   state.jobFrom = null;
   // A form was just submitted and the page changed (often to a "thank you" page): finish that first.
@@ -3788,14 +3904,19 @@ async function detect({ quiet = false } = {}) {
   try {
     state.applyContext = null;
     const id = (await findSaved(state.page)) || (pending ? pending.jobId : null);
+    if (stale()) return;
     // Opened from a tab that was on a job (Apply → the company's form in a new tab): that job, on the Apply tab.
     const carried = !id && !pending ? await jobFromOpener(state.page.tabId) : null;
-    if (id) await loadJob(id);
-    else if (carried && carried.id && !state.dismissedContexts.has(state.page.tabUrl)) {
-      await loadJob(carried.id);
+    if (stale()) return;
+    if (id) {
+      if (!(await loadJob(id, stale))) return;
+    } else if (carried && carried.id && !state.dismissedContexts.has(state.page.tabUrl)) {
+      if (!(await loadJob(carried.id, stale))) return;
       state.applyContext = { jobId: state.job.id, url: state.page.tabUrl, from: carried.from };
       state.tab = "apply";
-      state.apply.scan = await scanForm().catch(() => undefined);
+      const sc = await scanForm().catch(() => undefined);
+      if (stale()) return;
+      state.apply.scan = sc;
     } else if (carried && carried.page && !looksLikeJob(state.page) && !state.dismissedContexts.has(state.page.tabUrl)) {
       // not saved yet: show the job read on the first tab, so nothing has to be read again
       state.page = { ...carried.page, tabId: state.page.tabId, tabUrl: state.page.tabUrl, readable: true, carriedFrom: carried.from };
@@ -3804,8 +3925,9 @@ async function detect({ quiet = false } = {}) {
       // An application form on another site (Indeed's apply pages, Workday, a careers portal) right after the
       // user looked at a saved job: offer to fill it for that job.
       const sc = await scanForm();
+      if (stale()) return;
       if (sc.found) {
-        await loadJob(state.lastJob.id);
+        if (!(await loadJob(state.lastJob.id, stale))) return;
         state.applyContext = { jobId: state.job.id, url: state.page.tabUrl };
         state.tab = "apply";
         state.apply.scan = sc;
@@ -3813,11 +3935,14 @@ async function detect({ quiet = false } = {}) {
     }
     if (pending && state.job) {
       state.tab = "apply";
-      if (await pageConfirmsApplied()) await markSubmitted(pending.jobId, pending.appId);
+      const confirmed = await pageConfirmsApplied();
+      if (stale()) return;
+      if (confirmed) await markSubmitted(pending.jobId, pending.appId);
       else state.askSubmit = { jobId: pending.jobId, appId: pending.appId };
     } else if (state.job && state.tab !== "apply" && !state.jobFrom) {
       // On a saved job's application form: store the scan and open the Apply tab when a form is ready.
       const sc = await scanForm();
+      if (stale()) return;
       state.apply.scan = sc;
       if (sc.found && (sc.resumeUpload || sc.fields >= 4)) {
         state.tab = "apply";
@@ -3826,6 +3951,7 @@ async function detect({ quiet = false } = {}) {
   } catch (e) {
     if (e.status === 401) return;
   }
+  if (stale()) return;
   if (!state.job && state.page && state.page.tabId && looksLikeJob(state.page) && !state.page.carriedFrom) {
     const p = state.page;
     rememberTabJob(p.tabId, { page: { url: p.url || p.tabUrl, title: p.title, company: p.company, location: p.location, description: String(p.description || "").slice(0, 20000), source: p.source, site: p.site, posted: p.posted } });
@@ -3904,7 +4030,16 @@ async function refreshCoins() {
       const before = setupSignature();
       const had = typeof state.me.coins === "number" ? state.me.coins : null;
       const owedBefore = state.me.coins_owed || 0;
-      state.me = await res.json();
+      const next = await res.json();
+      if (!state.me) return;
+      if (next && next.id && next.id !== state.me.id) {
+        // another account logged in on the site meanwhile: the switch (popup, fresh page), not a silent swap
+        accountSeenAt = 0;
+        sameAccount();
+        return;
+      }
+      state.me = next;
+      accountSeenAt = Date.now();
       const now = typeof state.me.coins === "number" ? state.me.coins : null;
       const owedNow = state.me.coins_owed || 0;
       // Buttons don't show prices any more, so say what the work used once it's done (after the "ready" toast).
@@ -3962,6 +4097,7 @@ async function checkLogin(waits = [0, 2000, 5000]) {
     if (res.ok) {
       try {
         state.me = await res.json();
+        accountSeenAt = Date.now(); // start()'s first detect() needs no second /me
         return "ok";
       } catch {
         /* not our API's answer: try again */
@@ -3984,6 +4120,7 @@ async function start(opts = {}) {
   if (!quiet) renderLoading();
   const s = await checkLogin(quiet ? [0] : undefined);
   if (s !== "ok") return renderAuth(s);
+  startActivity();
   markIntroSeen();
   state.down = null;
   state.daily = null;
@@ -3991,7 +4128,7 @@ async function start(opts = {}) {
   applyPalette(state.me.brand_palette);
   showWho();
   loadTodayDue(); // quietly: the badge on Today in the sidebar
-  loadSavedJobs().then(renderTabbar, () => {}); // and the counts next to New jobs and Tracker
+  loadJobCounts().then(renderTabbar, () => {}); // and the counts (only the numbers: a list loads its own rows)
   checkRun(); // a search started on the website shows "Searching…" here too
   maybeOpenOnboarding().then(() => maybeOpenDailyGift()); // the gift waits while the first tour runs
   if (state.view !== "tab") return render();
@@ -4485,7 +4622,7 @@ function renderAuth(kind) {
   );
 }
 
-/* ---- Google / LinkedIn sign-in from the panel. The provider's pages can't run inside the panel, so the sign-in
+/* ---- Google sign-in from the panel. The provider's pages can't run inside the panel, so the sign-in
    opens in a new tab next to the one the user is on, with next=/extension/signed-in. When that tab reaches the
    page (after the provider, and the website's 2-step code if the account has one), the panel closes it, brings the
    user back to the tab they came from (their job post) and redraws signed in. Closing the tab by hand also brings
@@ -4544,7 +4681,7 @@ function rememberLoginEmail(email) {
 }
 
 /* ---- log in / sign up right here. It is the website's own session (the same cookie), so the website is logged in
-   too. Google / LinkedIn sign-in opens the website; "forgot password" sends the email from here (its link opens the website). 2FA asks for the code here. */
+   too. Google sign-in opens the website; "forgot password" sends the email from here (its link opens the website). 2FA asks for the code here. */
 async function authPost(path, body) {
   let res;
   try {
@@ -4957,7 +5094,89 @@ function renderDown(kind) {
   mount(hero, supportList);
 }
 
+/* ---- Activity: visits, active minutes and screens opened, for Admin -> Users -> Activity (backend
+   agent/activity.py). Actions (score, tailor, fill...) are seen by the API itself. Time counts only while the panel
+   is visible AND the person used it (click, key, scroll, pointer) in the last minute; a visit ends after 30 minutes
+   without activity. Sent to our own server only; never page text or the job's URL (screens are names like
+   "job:resume"). */
+const activity = { sid: "", seenAt: 0, lastInput: Date.now(), lastTick: Date.now(), activeMs: 0, pending: [], screen: "", timer: null };
+
+function activityScreen() {
+  if (!state.me) return "";
+  if (state.me.next_step) return `gate:${state.me.next_step}`;
+  if (state.view === "tab") return state.job ? `job:${state.tab || "match"}` : state.page ? "tab:page" : "tab";
+  return String(state.view || "");
+}
+
+/* Called from render() / renderJob(): one "view" each time the screen changes. */
+function noteScreen() {
+  const screen = activityScreen();
+  if (!screen || screen === activity.screen) return;
+  activity.screen = screen;
+  activity.pending.push({ event: "view", page: screen });
+  activity.lastInput = Date.now();
+}
+
+function activitySid() {
+  const now = Date.now();
+  if (!activity.sid || now - activity.seenAt > 30 * 60_000) {
+    const b = new Uint8Array(12);
+    crypto.getRandomValues(b);
+    activity.sid = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  }
+  activity.seenAt = now;
+  return activity.sid;
+}
+
+const ACTIVITY_BEAT_MS = 60_000;
+function activitySend(final = false) {
+  const now = Date.now();
+  // Active = visible and used in the last minute: counted from the last beat up to a minute after the last input,
+  // so a longer beat doesn't count a whole idle minute for one old scroll.
+  const until = Math.min(now, activity.lastInput + 60_000);
+  if (document.visibilityState === "visible" && until > activity.lastTick) {
+    activity.activeMs += Math.min(until - activity.lastTick, ACTIVITY_BEAT_MS);
+  }
+  activity.lastTick = now;
+  const seconds = Math.round(activity.activeMs / 1000);
+  if (!state.me || (!activity.pending.length && seconds < 1)) return;
+  const events = activity.pending.splice(0, 30);
+  activity.activeMs = 0;
+  fetch(`${state.baseUrl}/api/events`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", "X-ApplyAlter-Client": "extension" },
+    body: JSON.stringify({ client: "extension", sid: activitySid(), active_seconds: seconds, events }),
+    keepalive: final,
+  }).catch(() => {});
+}
+
+/* A moment the API can't see (a popup answered "Not now"): sent at once, it often comes right before leaving. */
+function noteMoment(event, detail = "") {
+  activity.pending.push({ event, page: activityScreen(), detail: String(detail).slice(0, 80) });
+  activitySend();
+}
+
+function startActivity() {
+  if (activity.timer) return;
+  const onInput = () => {
+    activity.lastInput = Date.now();
+  };
+  for (const e of ["pointerdown", "keydown", "scroll", "mousemove", "wheel"]) window.addEventListener(e, onInput, { passive: true, capture: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") activitySend(true);
+    else activity.lastTick = Date.now(); // time hidden is not counted
+  });
+  window.addEventListener("pagehide", () => activitySend(true));
+  activity.lastTick = Date.now();
+  // Every 60 s (was 30 s: half the calls). One beat adds at most 60 s of active time (activitySend), under the
+  // server's 90 s cap per beat (activity.BEAT_MAX_S).
+  activity.timer = setInterval(() => activitySend(), ACTIVITY_BEAT_MS);
+  setTimeout(() => activitySend(), 3_000); // the visit exists before the first action, not a minute later
+}
+
 function render() {
+  noteScreen();
   clearVerifyPhone();
   if (!state.me) return renderAuth("logged-out");
   if (state.me.next_step === "verify_phone") {
@@ -5011,9 +5230,11 @@ function emptyState(ic, title, text, ...actions) {
 
 /* ---- the page isn't a job post: Portal hub, Careers prompt, or calm Workspace */
 function renderNotAJob() {
-  if (!state.jobsAt && !state.bgJobsPending) {
+  // A job site shows the saved jobs from it (portalJobsCard: the rows); anywhere else only the Tracker number.
+  const needRows = !!detectJobPortalSite((state.page && state.page.tabUrl) || "");
+  if (!state.jobsAt && (needRows || !state.jobCounts) && !state.bgJobsPending) {
     state.bgJobsPending = true;
-    loadSavedJobs()
+    (needRows ? loadSavedJobs() : loadJobCounts())
       .catch(() => {})
       .finally(() => {
         state.bgJobsPending = false;
@@ -5070,8 +5291,11 @@ function renderNotAJob() {
   }
   // Any other site (Gmail, Docs, a new tab...): say what the panel needs, then the user's own jobs and job sites.
   const jobs = state.savedJobs || [];
-  const trackedCount = jobs.filter((j) => j.status && j.status !== "new" && j.status !== "skipped").length;
-  const stat = (num, label, go) => h("button", { class: "stat-btn", type: "button", onclick: go }, h("b", { text: state.jobsAt ? String(num) : "–" }), h("span", { text: label }));
+  const jc = !state.jobsAt && state.jobCounts ? state.jobCounts.counts : null;
+  const trackedCount = jc
+    ? Object.entries(jc).reduce((n, [st, k]) => (st && st !== "new" && st !== "skipped" ? n + (Number(k) || 0) : n), 0)
+    : jobs.filter((j) => j.status && j.status !== "new" && j.status !== "skipped").length;
+  const stat = (num, label, go) => h("button", { class: "stat-btn", type: "button", onclick: go }, h("b", { text: state.jobsAt || jc ? String(num) : "–" }), h("span", { text: label }));
   return mount(
     ...[
       changedBanner(),
@@ -5513,6 +5737,7 @@ async function scoreSavedJob(btn, host, j) {
 
 function upsertSavedJobCache(job) {
   if (!job || !job.id) return;
+  state.jobCounts = null; // a job saved or moved: the numbers are read again
   const idx = state.savedJobs.findIndex((x) => x.id === job.id);
   const prev = idx >= 0 ? state.savedJobs[idx] : {};
   const compact = {
@@ -5585,6 +5810,7 @@ function closeExtSheet() {
 
 /* ---- saved: Job Hub + Dedicated Sub-Screens (Zero Nested Accordions) */
 function renderJob() {
+  noteScreen();
   const j = state.job;
   // Fit is no longer its own tab (user, 2026-12-19: Overview and Fit answered the same question). Anything that
   // still asks for it opens the full report inside Overview's fit card.
@@ -10155,7 +10381,22 @@ async function loadSavedJobs(force) {
   const jobs = await api("/api/jobs");
   state.savedJobs = Array.isArray(jobs) ? jobs : [];
   state.jobsAt = Date.now();
-  state.jobsAt = Date.now();
+  state.jobCounts = null; // the rows now say it (and stay right after a status change: upsertSavedJobCache)
+}
+
+/* How many jobs per status, for the Tracker number on "This tab": one small query instead of the 300-row list,
+   which loads only where the rows are shown (Tracker, New jobs, Resume, a job site's saved jobs). An older
+   server without /counts (404, or 422: "counts" taken for a job id) gets the list as before. */
+async function loadJobCounts(force) {
+  if (!force && state.jobsAt && Date.now() - state.jobsAt < 60_000) return;
+  if (!force && state.jobCounts && Date.now() - state.jobCounts.at < 60_000) return;
+  try {
+    const r = await api("/api/jobs/counts");
+    state.jobCounts = { counts: (r && r.counts) || {}, total: (r && r.total) || 0, at: Date.now() };
+  } catch (e) {
+    if (e && (e.status === 404 || e.status === 405 || e.status === 422)) return loadSavedJobs(force);
+    throw e;
+  }
 }
 
 /* The title row of a page: only the page's own buttons (every page is in the side menu, so no back arrow).
@@ -11102,6 +11343,7 @@ function siteAddressBox() {
     state.view = "tab";
     state.today = null;
     state.jobsAt = 0;
+    state.jobCounts = null;
     start();
   });
   return h(
@@ -11133,6 +11375,13 @@ function clearJobWork() {
   state.tailorRun = null;
   state.apply = freshApply();
   state.lastJob = null;
+  // Each tab's job (for "Applying for … from your <site> tab") belongs to the account that opened it: the next
+  // person signing in on this Chrome must not be offered it.
+  try {
+    chrome.storage.session?.remove(TAB_JOBS_KEY).catch(() => {});
+  } catch {
+    /* session storage is a nice-to-have */
+  }
 }
 
 function clearAccountCaches() {
@@ -11150,6 +11399,7 @@ function clearAccountCaches() {
   state.matchProfile = null;
   state.masterText = undefined;
   state.jobsAt = 0;
+  state.jobCounts = null;
   state.savedJobs = [];
   state.settingsFrom = null;
   state.accountOpen = false;
@@ -11825,7 +12075,6 @@ function accountSections(me) {
   const listOrEmpty = (box, items, empty, rowFn) =>
     box.replaceChildren(items.length ? h("div", { class: "ac-list" }, ...items.map(rowFn)) : h("p", { class: "muted small", text: empty }));
   const loading = (box) => box.replaceChildren(h("div", { class: "skel", style: "height:14px;width:70%" }), h("div", { class: "skel", style: "height:14px;width:45%;margin-top:8px" }));
-  const reloadMe = async () => { state.me = await api("/api/auth/me"); renderMe(); };
 
   const profile = part("profile", "user", "Profile", me.email_verified ? "" : "Email not confirmed", (box) => {
     const name = h("input", { type: "text", maxlength: "80", value: me.name || "" });
@@ -11884,56 +12133,6 @@ function accountSections(me) {
       toast("Password changed");
     }, err));
     box.append(curField, codeField, field("New password", nw), forgot, save, err);
-  });
-
-  const mfa = part("mfa", "shield-check", "2-step login", me.mfa_enabled ? "On" : "Off", (box) => {
-    const err = errBox();
-    const codeIn = () => h("input", { type: "text", inputmode: "numeric", maxlength: "6", placeholder: "6-digit code from the app" });
-    const showCodes = (codes) => box.replaceChildren(
-      h("p", { class: "small", text: "Keep these recovery codes somewhere safe. Each one works once if you lose your phone." }),
-      h("pre", { class: "ac-codes", text: (codes || []).join("\n") }),
-      h("button", { class: "sec-btn sm", type: "button", onclick: () => copy((codes || []).join("\n"), "Codes copied") }, icon("copy"), "Copy codes"),
-      h("button", { class: "pri-btn sm", type: "button", onclick: reloadMe }, "Done"));
-    if (me.mfa_enabled) {
-      const pw = h("input", { type: "password", autocomplete: "current-password" });
-      const c = codeIn();
-      const off = h("button", { class: "sec-btn sm danger", type: "button" }, "Turn off");
-      off.addEventListener("click", () => act(off, "Turning off…", async () => {
-        await api("/api/account/mfa/disable", { method: "POST", body: { password: pw.value, code: c.value.trim() } });
-        toast("2-step login is off");
-        await reloadMe();
-      }, err));
-      const c2 = codeIn();
-      const newCodes = h("button", { class: "link small", type: "button" }, "Get new recovery codes");
-      newCodes.addEventListener("click", () => act(newCodes, "Making codes…", async () => {
-        const r = await api("/api/account/mfa/recovery-codes", { method: "POST", body: { code: c2.value.trim() } });
-        showCodes(r.recovery_codes);
-      }, err));
-      box.append(
-        h("p", { class: "small", text: "On: logging in asks for a code from your authenticator app." }),
-        h("p", { class: "ac-sub", text: "Turn it off" }), field("Password", pw), field("Code", c), off,
-        h("p", { class: "ac-sub", text: "Recovery codes" }), field("Code", c2), newCodes, err);
-      return;
-    }
-    const start = h("button", { class: "pri-btn sm", type: "button" }, "Turn on");
-    start.addEventListener("click", () => act(start, "Setting up…", async () => {
-      const r = await api("/api/account/mfa/setup", { method: "POST" });
-      const c = codeIn();
-      const on = h("button", { class: "pri-btn sm", type: "button" }, "Confirm and turn on");
-      on.addEventListener("click", () => act(on, "Checking…", async () => {
-        const u = await api("/api/account/mfa/enable", { method: "POST", body: { code: c.value.trim() } });
-        state.me = u;
-        toast("2-step login is on");
-        showCodes(u.recovery_codes);
-      }, err));
-      box.replaceChildren(
-        h("ol", { class: "up-steps" },
-          h("li", null, h("span", { text: "1" }), "Open an authenticator app (Google Authenticator, Authy, Microsoft Authenticator)."),
-          h("li", null, h("span", { text: "2" }), "Add an account with this setup key:")),
-        h("div", { class: "ac-key" }, h("code", { text: r.secret }), h("button", { class: "icon-btn", type: "button", title: "Copy key", "aria-label": "Copy key", onclick: () => copy(r.secret, "Key copied") }, icon("copy"))),
-        field("Code the app shows", c), on, err);
-    }, err));
-    box.append(h("p", { class: "small", text: "Off. Turn it on so a stolen password alone can't open your account." }), start, err);
   });
 
   const owedNow = me.coins_owed || 0;
@@ -12018,7 +12217,7 @@ function accountSections(me) {
       h("p", { class: "ac-sub", text: "Delete account" }), field("Password", pw), del, err);
   });
 
-  return h("div", { class: "ac-wrap" }, profile, phone, password, mfa, history, payments, invite, feedback, data);
+  return h("div", { class: "ac-wrap" }, profile, phone, password, history, payments, invite, feedback, data);
 }
 
 function renderMe() {
@@ -12111,7 +12310,7 @@ function renderMe() {
         curChev = nextChev;
       },
     },
-    h("div", { class: "dx-rl" }, h("span", { class: "dx-ric n" }, icon("lock")), h("div", { class: "dx-rtxt" }, h("b", { text: "Account, mobile & 2-step" }), h("small", { text: "Contacts, password, payments & data" }))),
+    h("div", { class: "dx-rl" }, h("span", { class: "dx-ric n" }, icon("lock")), h("div", { class: "dx-rtxt" }, h("b", { text: "Account & mobile" }), h("small", { text: "Contacts, password, payments & data" }))),
     h("span", { class: "dx-rr" }, curChev),
   );
 
@@ -12823,6 +13022,7 @@ async function needSparks(message) {
     confirmText: "Add sparks",
     cancelText: "Not now",
   });
+  noteMoment("not_enough_sparks", add ? "add sparks" : "not now"); // Admin -> Users -> Activity
   // The user picks how many to buy (user: nobody buys just the 1 they're short), so the normal packs + own amount.
   if (add) openSparks();
 }
@@ -12986,8 +13186,14 @@ async function askSwitch(activeTab, reason) {
 const navInfo = new Map(); // tabId -> { redirect, at }: the last main-frame navigation
 const childTabs = new Map(); // tabId -> { opener, at }: tabs a page opened
 function trackNavigation() {
+  // A page or route change on the ApplyAlter site may follow a login / logout there: the next sameAccount() asks /me.
+  const onOurSite = (u) => { try { return siteOfUrl(u) === siteOfUrl(state.baseUrl); } catch { return false; } };
+  chrome.webNavigation?.onHistoryStateUpdated?.addListener((d) => {
+    if (d.frameId === 0 && onOurSite(d.url)) siteNavAt = Date.now();
+  });
   chrome.webNavigation?.onCommitted.addListener((d) => {
     if (d.frameId !== 0) return;
+    if (onOurSite(d.url)) siteNavAt = Date.now();
     const q = d.transitionQualifiers || [];
     navInfo.set(d.tabId, {
       redirect: q.includes("server_redirect") || q.includes("client_redirect") || d.transitionType === "form_submit",

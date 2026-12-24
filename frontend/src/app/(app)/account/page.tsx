@@ -13,7 +13,7 @@ import {
   Puzzle,
   UserRound,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AccountDataCard } from "@/components/AccountDataCard";
 import { InviteCard } from "@/components/InviteCard";
 import { MfaCard } from "@/components/MfaCard";
@@ -21,26 +21,63 @@ import { PhoneCard, ProfileCompletion } from "@/components/PhoneVerify";
 import { MyFeedbackCard } from "@/components/MyFeedbackCard";
 import { inputCls } from "@/components/AuthForm";
 import { CoinsSection, fmtDay, useCheckout } from "@/components/Coins";
-import { LegalLinks, primeUserCache, resetUserCache } from "@/components/Nav";
+import { LegalLinks, ModeSwitch, displayName, primeUserCache, resetUserCache, useUser } from "@/components/Nav";
 import { useToast } from "@/components/Toast";
-import { Button, ErrorBox, PageHeader, Skeleton } from "@/components/ui";
+import { Button, ErrorBox, Skeleton } from "@/components/ui";
 import { api } from "@/lib/api";
 import { CHROME_STORE_URL } from "@/lib/site";
 import { EXTENSION_ONLY } from "@/lib/siteMode";
 import type { User } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
 
-/* Account: who I am (name, email, password), my coins (balance, buy, prices, history), my payments, my data. */
+/* Account / My Profile:
+   - Admin mode (not acting as user): clean 2 tabs — Profile & Security | Data & Account (zero user-app clutter).
+   - User mode: clean 3 tabs — Profile | Sparks & Billing | More (no 10-accordion scrolling dump).
+   Existing hash anchors (#coins, #buy, #payments, #phone, #mfa, #profile, #password) auto-select the right tab. */
+type UserTab = "profile" | "billing" | "more";
+type AdminProfTab = "security" | "data";
+
+function tabForHash(hash: string, isAdminMode: boolean): UserTab | AdminProfTab | null {
+  const h = hash.replace(/^#/, "").toLowerCase();
+  if (!h) return null;
+  if (isAdminMode) {
+    if (h === "data") return "data";
+    return "security";
+  }
+  if (h === "coins" || h === "buy" || h === "payments" || h === "billing") return "billing";
+  if (h === "more" || h === "invite" || h === "feedback" || h === "data") return "more";
+  return "profile";
+}
+
 export default function AccountPage() {
-  const [user, setUser] = useState<User | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // The user AccessGate already knows draws the page at once (no /me wait); a save here shows its answer at once.
+  const sharedUser = useUser();
+  const [savedUser, setUser] = useState<User | null>(null);
+  const user = savedUser ?? sharedUser;
+  const hashApplied = useRef(false);
+  const [userTab, setUserTab] = useState<UserTab>("profile");
+  const [adminTab, setAdminTab] = useState<AdminProfTab>("security");
 
   useEffect(() => {
-    api
-      .me()
-      .then(setUser)
-      .catch((e) => setError(e.message));
-  }, []);
+    if (!user) return;
+    const onHash = () => {
+      const adminMode = user.role === "admin" && !user.act_as_user;
+      // ?buy=... (the low-sparks bell, "Add sparks" links) opens Sparks & Billing like #buy does
+      const buyLink = new URLSearchParams(window.location.search).has("buy");
+      const fromHash = tabForHash(window.location.hash || (buyLink ? "#buy" : ""), adminMode);
+      if (fromHash) {
+        if (adminMode) setAdminTab(fromHash as AdminProfTab);
+        else setUserTab(fromHash as UserTab);
+      }
+    };
+    // The link's #coins / #buy / ... picks the tab once, as soon as we know whether this is admin mode.
+    if (!hashApplied.current) {
+      hashApplied.current = true;
+      onHash();
+    }
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [user]);
 
   function updated(u: User) {
     resetUserCache();
@@ -48,13 +85,50 @@ export default function AccountPage() {
     setUser(u);
   }
 
+  const adminMode = !!user && user.role === "admin" && !user.act_as_user;
+  const initials = user
+    ? displayName(user.name, user.email)
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w[0]?.toUpperCase())
+        .join("")
+    : "";
+
+  const tabBtn = (active: boolean) =>
+    `focus-ring shrink-0 rounded-[9px] px-4 py-1.5 text-[13px] font-semibold whitespace-nowrap transition ${
+      active
+        ? "bg-[var(--surface)] text-[var(--ink)] shadow-[0_1px_3px_rgba(0,0,0,0.07)]"
+        : "text-[var(--grey)] hover:text-[var(--ink)]"
+    }`;
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Account"
-        subtitle="Your profile, sparks, payments and data."
-      />
-      {EXTENSION_ONLY && (!user || user.role !== "admin" || user.act_as_user) && (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--line)] pb-4">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <span
+            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] text-[17px] font-bold text-white ${
+              adminMode ? "bg-[var(--green)]" : "bg-[var(--deep)]"
+            }`}
+          >
+            {initials || "A"}
+          </span>
+          <div className="min-w-0">
+            <h1 className="truncate text-[22px] font-bold tracking-[-0.025em] text-[var(--ink)] sm:text-[25px]">
+              {adminMode ? "My Profile" : "My Profile & Account"}
+            </h1>
+            <p className="truncate text-[13.5px] text-[var(--grey)]">
+              {user
+                ? `${displayName(user.name, user.email)} · ${user.email}`
+                : adminMode
+                  ? "Admin personal details & security."
+                  : "Your profile, sparks, payments and data."}
+            </p>
+          </div>
+        </div>
+        {adminMode && <ModeSwitch compact />}
+      </div>
+
+      {EXTENSION_ONLY && (!user || !adminMode) && (
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-[22px] bg-[var(--deep)] p-5 text-white sm:p-6">
           <div className="max-w-xl">
             <p className="inline-flex items-center gap-1.5 text-[12px] font-bold tracking-[0.08em] text-[var(--on-deep-muted)] uppercase">
@@ -79,45 +153,108 @@ export default function AccountPage() {
           </a>
         </div>
       )}
-      <ErrorBox message={error} />
-      <div id="coins" className="scroll-mt-24">
-        <SafeSection name="Sparks">
-          <CoinsSection />
-        </SafeSection>
-      </div>
-      <div className="space-y-3">
-        <SafeSection name="Invite friends">
-          <InviteCard />
-        </SafeSection>
-        {user ? (
-          <>
-            <ProfileCompletion user={user} />
-            <SafeSection name="Profile">
-              <ProfileCard user={user} onSaved={updated} />
-            </SafeSection>
-            <SafeSection name="Mobile number">
-              <PhoneCard user={user} onSaved={updated} />
-            </SafeSection>
-            <SafeSection name="Password">
-              <PasswordCard onSaved={updated} />
-            </SafeSection>
-            <SafeSection name="Two-factor authentication">
-              <MfaCard user={user} onSaved={updated} />
-            </SafeSection>
-          </>
-        ) : (
-          <Skeleton className="h-32 !rounded-2xl" />
-        )}
-        <SafeSection name="Payments">
-          <Payments />
-        </SafeSection>
-        <SafeSection name="Your feedback">
-          <MyFeedbackCard />
-        </SafeSection>
-        <SafeSection name="Your data">
-          <AccountDataCard />
-        </SafeSection>
-      </div>
+
+      {!user ? (
+        <Skeleton className="h-48 !rounded-2xl" />
+      ) : adminMode ? (
+        <>
+          <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-[12px] bg-[var(--surface-2)] p-1" role="tablist" aria-label="Admin profile sections">
+            <button type="button" role="tab" aria-selected={adminTab === "security"} onClick={() => setAdminTab("security")} className={tabBtn(adminTab === "security")}>
+              Profile &amp; Security
+            </button>
+            <button type="button" role="tab" aria-selected={adminTab === "data"} onClick={() => setAdminTab("data")} className={tabBtn(adminTab === "data")}>
+              Data &amp; Account
+            </button>
+          </div>
+
+          {adminTab === "security" && (
+            <div className="space-y-3">
+              <SafeSection name="Profile">
+                <ProfileCard user={user} onSaved={updated} />
+              </SafeSection>
+              <SafeSection name="Mobile number">
+                <PhoneCard user={user} onSaved={updated} />
+              </SafeSection>
+              <SafeSection name="Two-factor authentication">
+                <MfaCard user={user} onSaved={updated} />
+              </SafeSection>
+              <SafeSection name="Password">
+                <PasswordCard onSaved={updated} />
+              </SafeSection>
+            </div>
+          )}
+
+          {adminTab === "data" && (
+            <div className="space-y-3">
+              <SafeSection name="Your data">
+                <AccountDataCard />
+              </SafeSection>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-[12px] bg-[var(--surface-2)] p-1" role="tablist" aria-label="Account sections">
+            <button type="button" role="tab" aria-selected={userTab === "profile"} onClick={() => setUserTab("profile")} className={tabBtn(userTab === "profile")}>
+              Profile
+            </button>
+            <button type="button" role="tab" aria-selected={userTab === "billing"} onClick={() => setUserTab("billing")} className={tabBtn(userTab === "billing")}>
+              Sparks &amp; Billing
+            </button>
+            <button type="button" role="tab" aria-selected={userTab === "more"} onClick={() => setUserTab("more")} className={tabBtn(userTab === "more")}>
+              More
+            </button>
+          </div>
+
+          {userTab === "profile" && (
+            <div className="space-y-3">
+              <ProfileCompletion user={user} />
+              <SafeSection name="Profile">
+                <ProfileCard user={user} onSaved={updated} />
+              </SafeSection>
+              <SafeSection name="Mobile number">
+                <PhoneCard user={user} onSaved={updated} />
+              </SafeSection>
+              <SafeSection name="Password">
+                <PasswordCard onSaved={updated} />
+              </SafeSection>
+              {user.mfa_enabled && (
+                <SafeSection name="Two-factor authentication">
+                  <MfaCard user={user} onSaved={updated} />
+                </SafeSection>
+              )}
+            </div>
+          )}
+
+          {userTab === "billing" && (
+            <div className="space-y-4">
+              <div id="coins" className="scroll-mt-24">
+                <SafeSection name="Sparks">
+                  <CoinsSection />
+                </SafeSection>
+              </div>
+              <SafeSection name="Payments">
+                <Payments />
+              </SafeSection>
+            </div>
+          )}
+
+          {userTab === "more" && (
+            <div className="space-y-3">
+              <SafeSection name="Invite friends">
+                <InviteCard />
+              </SafeSection>
+              <SafeSection name="Your feedback">
+                <MyFeedbackCard />
+              </SafeSection>
+              <SafeSection name="Your data">
+                <AccountDataCard />
+              </SafeSection>
+            </div>
+          )}
+        </>
+      )}
+
       <LegalLinks className="justify-center gap-x-5 pt-2 text-xs" />
     </div>
   );

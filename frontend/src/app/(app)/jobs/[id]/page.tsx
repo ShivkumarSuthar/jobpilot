@@ -30,7 +30,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { use, useCallback, useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import dynamic from "next/dynamic";
 import { RESUME_TEMPLATES, ResumeAddControls, ResumeDocument, ScaledA4Preview, type ResumeTemplate } from "@/components/ResumeDocument";
 import { swalConfirm, useToast } from "@/components/Toast";
 import { InterviewPrep } from "@/components/InterviewPrep";
@@ -48,7 +48,7 @@ import {
   Skeleton,
   STATUS_LABEL,
 } from "@/components/ui";
-import { api, ApiError, COINS_EVENT } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { confirmCoinAction } from "@/lib/coinConfirm";
 import { JobFollowUp } from "@/components/FollowUps";
 import { useTask } from "@/lib/tasks";
@@ -61,7 +61,6 @@ import {
   type MailAccountInfo,
   type ResumeVersionMatch,
   type JobStatus,
-  type CoinSummary,
   type LiveCheck,
   type TailoredResume,
   type TailorConfirmations,
@@ -76,6 +75,9 @@ import { TailorReviewDiffPanel } from "@/components/TailorReviewDiffPanel";
 import { Select } from "@/components/Select";
 import { TailorResult, TailorRunning } from "@/components/TailorResult";
 import { MatchReportDialog } from "@/components/MatchReportDialog";
+
+// Only the old "kit" tab draws markdown, so the markdown parser loads when that tab opens, not with every job page.
+const ReactMarkdown = dynamic(() => import("react-markdown"), { ssr: false });
 
 type DocKind = "resume" | "cover" | "email";
 type Tab = DocKind | "kit" | "overview" | "interview";
@@ -271,7 +273,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         : kind === "cover"
         ? { coin: "cover_letter" as CoinKind, action: "cover letter", isRedo: job?.cover_letter !== null && job?.cover_letter !== undefined }
         : { coin: "email" as CoinKind, action: "recruiter mail", isRedo: job?.hr_email !== null && job?.hr_email !== undefined };
-    const ok = await confirmCoinAction({ kinds: [meta.coin], action: meta.action, isRedo: meta.isRedo, quick: kind === "email" });
+    const ok = await confirmCoinAction({ kinds: [meta.coin], action: meta.action, isRedo: meta.isRedo });
     if (!ok) return;
 
     setError(null);
@@ -657,7 +659,6 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                         <p className="mt-[3px] text-[12.5px] text-[var(--muted)]">
                           Rewrite your resume for this role&apos;s keywords, or find recruiters &amp; alumni to message.
                         </p>
-                        <CoinHint />
                       </>
                     )}
                   </div>
@@ -2011,31 +2012,6 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   );
 }
 
-/* What the AI documents for this job cost, and the user's balance (backend agent/coins.py). */
-function CoinHint() {
-  const [c, setC] = useState<CoinSummary | null>(null);
-  useEffect(() => {
-    const load = () => api.stats().then((s) => setC(s.coins)).catch(() => {});
-    load();
-    window.addEventListener(COINS_EVENT, load);
-    return () => window.removeEventListener(COINS_EVENT, load);
-  }, []);
-  if (!c || c.admin) return null;
-  const r = c.rates;
-  const low = c.balance < r.resume + r.cover_letter + r.email;
-  return (
-    <p className="mt-2 text-xs text-body">
-      Tailored resume {r.resume} · cover letter {r.cover_letter} · email {r.email} sparks. You have{" "}
-      <b>{c.balance.toLocaleString("en-IN")}</b>.{" "}
-      {low && (
-        <Link href="/account#coins" className="font-medium underline">
-          Get more sparks
-        </Link>
-      )}
-    </p>
-  );
-}
-
 function ScoreNow({ jobId, onScored }: { jobId: number; onScored: (j: Job) => void }) {
   const [why, setWhy] = useState<string | null>(null);
   const toast = useToast();
@@ -2063,7 +2039,7 @@ function ScoreNow({ jobId, onScored }: { jobId: number; onScored: (j: Job) => vo
 
   return (
     <div className="mt-2 space-y-2.5">
-      <p className="text-sm text-muted">Not scored yet. Uses 1 of today&apos;s AI scores; the score stays saved.</p>
+      <p className="text-sm text-muted">Not scored yet. Check how well your resume fits this job; the score stays saved.</p>
       <Button variant="secondary" size="sm" loading={busy} onClick={score}>
         Check AI match score
       </Button>

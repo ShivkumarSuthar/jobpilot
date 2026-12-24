@@ -20,10 +20,11 @@ import {
 import Link from "next/link";
 import { useUser } from "./Nav";
 import { Portal } from "./Portal";
-import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { api, openVerifyModal } from "@/lib/api";
 import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
+import { useDialogFocus } from "@/lib/useDialogFocus";
 import type { Job, JobStatus } from "@/lib/types";
 import { useToast } from "./Toast";
 import { TrustBadge } from "./Trust";
@@ -40,6 +41,7 @@ export function JobDrawer({
   total,
   hasPrev,
   hasNext,
+  queueMode = false,
   onPrev,
   onNext,
   onClose,
@@ -50,6 +52,7 @@ export function JobDrawer({
   total?: number;
   hasPrev: boolean;
   hasNext: boolean;
+  queueMode?: boolean;
   onPrev: () => void;
   onNext: () => void;
   onClose: () => void;
@@ -66,13 +69,16 @@ export function JobDrawer({
       if (!late) toast("Match score updated");
     },
     onError: (message, status) => {
-      if (status !== 402) toast(message, "error");
+      if (status !== 402 && status !== 403) toast(message, "error");
     },
   });
   const scoring = scoreTask.running;
   const toast = useToast();
   const user = useUser();
   const interviewPrepEnabled = Boolean(user?.interview_prep_enabled);
+  const panel = useRef<HTMLElement>(null);
+  // Stays open while Previous/Next swap the job, so focus is only moved in and back once.
+  useDialogFocus(panel, jobId !== null);
 
   useEffect(() => {
     if (jobId === null) return;
@@ -92,23 +98,40 @@ export function JobDrawer({
     };
   }, [jobId]);
 
+  // The key handler reads this render's job/busy/callbacks through a ref, so the listener is added once per open
+  // drawer instead of being removed and added again on every render.
+  const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   useEffect(() => {
-    if (jobId === null) return;
-    const onKey = (e: KeyboardEvent) => {
+    onKeyRef.current = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) return;
+      // A popup over the drawer (a confirm) owns the keys: Escape closes it, not the drawer too.
+      if (document.querySelector(".swal2-container")) return;
+      // S/X act only on the job on screen: right after Next the old job is still in state until the new one loads.
+      const ready = !!job && job.id === jobId && !loading;
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowLeft" && hasPrev) onPrev();
       else if (e.key === "ArrowRight" && hasNext) onNext();
+      else if ((e.key === "s" || e.key === "S") && ready && job && !busy) {
+        e.preventDefault();
+        void mark(job.status === "shortlisted" ? "new" : "shortlisted");
+      } else if ((e.key === "x" || e.key === "X") && ready && !busy) {
+        e.preventDefault();
+        void mark("skipped");
+      }
     };
+  });
+  useEffect(() => {
+    if (jobId === null) return;
+    const onKey = (e: KeyboardEvent) => onKeyRef.current(e);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [jobId, hasPrev, hasNext, onClose, onPrev, onNext]);
+  }, [jobId]);
 
   if (jobId === null) return null;
 
   async function mark(status: JobStatus) {
-    if (!job) return;
+    if (!job || job.id !== jobId) return; // never the previous job while the next one loads
     setBusy(status);
     try {
       const updated = await api.setStatus(job.id, status);
@@ -123,6 +146,13 @@ export function JobDrawer({
               ? "Removed from shortlist"
               : "Skipped",
       );
+      if (queueMode && (status === "skipped" || status === "shortlisted")) {
+        if (hasNext) window.setTimeout(() => onNext(), 160);
+        else {
+          toast("All caught up for today!");
+          onClose();
+        }
+      }
     } catch (e) {
       toast(e instanceof Error ? e.message : "Failed", "error");
     } finally {
@@ -132,14 +162,27 @@ export function JobDrawer({
 
   async function scoreNow() {
     if (!job) return;
-    const ok = await confirmCoinAction({ kinds: ["score"], action: `AI match score for ${job.title}` });
-    if (!ok) return;
     const j = job;
-    scoreTask.run(() => api.scoreJob(j.id), {
-      label: "AI match score",
-      doneMessage: `AI match score for ${j.title} is ready`,
-      href: `/jobs/${j.id}`,
-    });
+    const run = async () => {
+      const ok = await confirmCoinAction({ kinds: ["score"], action: `AI match score for ${j.title}` });
+      if (!ok) return;
+      scoreTask.run(() => api.scoreJob(j.id), {
+        label: "AI match score",
+        doneMessage: `AI match score for ${j.title} is ready`,
+        href: `/jobs/${j.id}`,
+      });
+    };
+    if (user?.next_step) {
+      openVerifyModal({
+        step: user.next_step,
+        title: j.title,
+        company: j.company,
+        actionLabel: "match score",
+        onVerified: run,
+      });
+      return;
+    }
+    await run();
   }
 
   const isShortlisted = job?.status === "shortlisted";
@@ -155,7 +198,7 @@ export function JobDrawer({
       aria-modal="true"
       aria-label="Quick job preview"
     >
-      <aside className="drawer-in flex h-full w-full max-w-2xl flex-col border-l border-border bg-surface shadow-[var(--shadow-lg)]">
+      <aside ref={panel} className="drawer-in flex h-full w-full max-w-2xl flex-col border-l border-border bg-surface shadow-[var(--shadow-lg)]">
         {/* Top bar */}
         <header className="flex items-center justify-between gap-3 border-b border-border px-5 py-3.5">
           <div className="flex items-center gap-1.5">
@@ -257,7 +300,7 @@ export function JobDrawer({
                   <p className="mt-2 text-sm leading-relaxed text-body">{job.reason}</p>
                 ) : (
                   <p className="mt-2 text-sm text-muted">
-                    Not scored by AI yet. Checking uses 1 of today&apos;s AI scores; the score stays saved.
+                    Not scored yet. Check how well your resume fits this job; the score stays saved.
                   </p>
                 )}
                 {(job.matching.length > 0 || job.missing.length > 0) && (

@@ -5,9 +5,7 @@ import { CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import Swal from "sweetalert2";
-import "sweetalert2/dist/sweetalert2.min.css";
-import { adminDebugFor, isOurProblem, rememberedMe, UPGRADE_EVENT } from "@/lib/api";
+import { adminDebugFor, isOurProblem, rememberedMe, UPGRADE_EVENT, VERIFY_EVENT } from "@/lib/api";
 import { TOAST_EVENT, useRunningTasks, type ToastEventDetail } from "@/lib/tasks";
 import { ReportProblem } from "./ReportProblem";
 
@@ -24,6 +22,22 @@ interface Toast {
 }
 
 export const ERROR_POPUP_EVENT = "applyalter:error";
+
+/* SweetAlert2 (script + stylesheet) loads on the first popup instead of with every page: this provider sits in
+   the root layout, so a static import shipped it on every public and SEO page too. ToastProvider warms it up once
+   the page is idle, so a popup (even "you seem offline") doesn't wait for the download. */
+type SwalApi = (typeof import("@/lib/swal"))["default"];
+let swalLoad: Promise<SwalApi> | null = null;
+function loadSwal(): Promise<SwalApi> {
+  swalLoad ??= import("@/lib/swal").then(
+    (m) => m.default,
+    (e) => {
+      swalLoad = null; // try again on the next popup
+      throw e;
+    },
+  );
+  return swalLoad;
+}
 
 const SWAL_BTN_PRIMARY =
   "focus-ring inline-flex h-10 min-w-28 cursor-pointer items-center justify-center rounded-xl px-5 text-sm btn-press btn-press-fill font-bold";
@@ -52,6 +66,7 @@ const SWAL_ICON_HTML = {
 };
 
 let lastUpgradeAt = 0;
+let lastVerifyAt = 0;
 let lastErrorShown: { message: string; at: number } | null = null;
 
 /* Every error and warning is a SweetAlert popup (user, 2026-12-19; before that they were toasts). Every path
@@ -63,6 +78,7 @@ const pendingErrors: { message: string; title?: string }[] = [];
 function openSwalError(message: string, title?: string) {
   if (typeof window === "undefined") return;
   if (Date.now() - lastUpgradeAt < 150) return; // the coins popup is already explaining it
+  if (Date.now() - lastVerifyAt < 350) return; // the just-in-time verify modal is already explaining it
   if (lastErrorShown && lastErrorShown.message === message && Date.now() - lastErrorShown.at < 1000) return;
   lastErrorShown = { message, at: Date.now() };
   swalErrorModal(message, title);
@@ -76,8 +92,32 @@ function viewerIsAdmin(): boolean {
   return !!me && me.role === "admin" && !me.act_as_user;
 }
 
+/** Fetches the popup library once the page is idle (see loadSwal), so the first popup opens at once. Mounted
+ *  only in the signed-in app's layout: public pages (blog, tools, landing) rarely open a popup, and there it
+ *  loads on the first one instead of costing every visitor a download. */
+export function SwalWarmup() {
+  useEffect(() => {
+    const warm = () => void loadSwal().catch(() => {});
+    if ("requestIdleCallback" in window) {
+      const id = window.requestIdleCallback(warm, { timeout: 5000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const t = setTimeout(warm, 3000);
+    return () => clearTimeout(t);
+  }, []);
+  return null;
+}
+
 export function swalErrorModal(message: string, title?: string) {
   if (typeof window === "undefined") return;
+  // The popup library couldn't be downloaded (offline mid-visit): the browser's own box still tells them.
+  loadSwal().then(
+    (Swal) => showErrorModal(Swal, message, title),
+    () => window.alert(message),
+  );
+}
+
+function showErrorModal(Swal: SwalApi, message: string, title?: string) {
   // The calm "heavy load" text is only ever used for our own problems (server or a crash in the page).
   const ours = isOurProblem(message) || /heavy load/i.test(message);
   // Admins (user, 2026-12-21) see the real cause the backend sent (`admin_detail`: where + error + traceback) and
@@ -188,6 +228,8 @@ export async function swalConfirm({
   const red = danger ?? DANGER_WORDS.test(confirmText);
   const kind = red ? "error" : isLogout ? "question" : icon;
   const drawing = glyph ?? (red && /^(delete|remove|clear)/i.test(confirmText) ? "trash" : isLogout ? "logout" : undefined);
+  const Swal = await loadSwal().catch(() => null);
+  if (!Swal) return window.confirm(text ? `${title}\n\n${text}` : title);
   const res = await Swal.fire({
     icon: kind,
     iconHtml: SWAL_ICON_HTML[drawing ?? kind],
@@ -230,6 +272,8 @@ export async function swalPrompt({
   cancelText?: string;
 }): Promise<string | null> {
   if (typeof window === "undefined") return null;
+  const Swal = await loadSwal().catch(() => null);
+  if (!Swal) return window.prompt(text ? `${title}\n\n${text}` : title, defaultValue)?.trim() || null;
   const res = await Swal.fire({
     icon: "question",
     iconHtml: SWAL_ICON_HTML.question,
@@ -267,6 +311,7 @@ export async function swalGrantCoins(
   const bulk = currentBalance === null;
   let mode: "add" | "deduct" = bulk ? "add" : initialMode;
   const maxDeduct = Math.max(0, currentBalance ?? 0);
+  const Swal = await loadSwal();
   const res = await Swal.fire({
     icon: "info",
     iconHtml: SWAL_ICON_HTML.sparkles,
@@ -409,6 +454,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const onUpgrade = () => {
       lastUpgradeAt = Date.now();
     };
+    const onVerify = () => {
+      lastVerifyAt = Date.now();
+    };
     const onError = (e: Event) => {
       const detail = (e as CustomEvent<{ message?: string; title?: string } | string>).detail;
       if (typeof detail === "string") openSwalError(detail);
@@ -417,10 +465,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     // Background AI tasks (lib/tasks.ts) report here: "still working", "your cover letter is ready".
     const onToast = (e: Event) => show((e as CustomEvent<ToastEventDetail>).detail);
     window.addEventListener(UPGRADE_EVENT, onUpgrade);
+    window.addEventListener(VERIFY_EVENT, onVerify);
     window.addEventListener(ERROR_POPUP_EVENT, onError);
     window.addEventListener(TOAST_EVENT, onToast);
     return () => {
       window.removeEventListener(UPGRADE_EVENT, onUpgrade);
+      window.removeEventListener(VERIFY_EVENT, onVerify);
       window.removeEventListener(ERROR_POPUP_EVENT, onError);
       window.removeEventListener(TOAST_EVENT, onToast);
     };

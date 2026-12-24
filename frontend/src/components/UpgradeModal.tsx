@@ -2,9 +2,10 @@
 
 import { X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BUY_COINS_EVENT, UPGRADE_EVENT } from "@/lib/api";
 import { duration } from "@/lib/coinValidity";
+import { useDialogFocus } from "@/lib/useDialogFocus";
 import { CustomBuy, PackGrid, SoonNote, useCheckout } from "./Coins";
 import { Portal } from "./Portal";
 import { ErrorBox, Skeleton } from "./ui";
@@ -52,6 +53,8 @@ function Packs({ mode, onDone }: { mode: Mode; onDone: () => void }) {
 export function UpgradeModal() {
   const [mode, setMode] = useState<Mode | null>(null);
   const close = () => setMode(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(panel, !!mode);
 
   useEffect(() => {
     const need = (e: Event) =>
@@ -98,6 +101,7 @@ export function UpgradeModal() {
       >
         {/* phones: a sheet from the bottom; larger screens: a centred window */}
         <div
+          ref={panel}
           className="modal-panel-in flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-[22px] border border-border bg-surface shadow-[var(--shadow-lg)] sm:rounded-[22px]"
           onClick={(e) => e.stopPropagation()}
         >

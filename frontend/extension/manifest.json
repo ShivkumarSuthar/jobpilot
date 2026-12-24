@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill",
-  "version": "3.12.2",
+  "version": "3.12.4",
   "description": "AI-powered job assistant: check your job match, tailor your resume, write cover letters, find recruiters and autofill job forms.",
   "minimum_chrome_version": "120",
   "permissions": [

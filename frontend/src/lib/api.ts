@@ -32,6 +32,13 @@ import type {
   AdminUsersPage,
   PhoneRolloutStatus,
   SignupInsights,
+  DashboardCards,
+  AdminActivity,
+  AdminUserActivity,
+  DirectEmailPreview,
+  DirectEmailTemplate,
+  DirectEmailTemplatesResponse,
+  PublicJobsPreview,
   Announcement,
   AuditRow,
   CoinConfig,
@@ -135,6 +142,25 @@ export const BUY_COINS_EVENT = "applyalter:buy-coins";
 export function openBuyCoins() {
   window.dispatchEvent(new Event(BUY_COINS_EVENT));
 }
+/** Fired when a protected AI/Sparks action needs phone OTP or email confirmation first (403 X-Next-Step). */
+export const VERIFY_EVENT = "applyalter:verify-needed";
+export interface VerifyPromptDetail {
+  step?: "verify_phone" | "verify_email";
+  title?: string;
+  company?: string;
+  actionLabel?: string;
+  /** True when the queued action actually executes right after OTP; false when it navigates to the page. */
+  autoRuns?: boolean;
+  /** Runs automatically right after the user finishes OTP verification. */
+  onVerified?: () => void | Promise<void>;
+  /** An account from before phone checks (user.phone_prompt): add a number by this date; may close for now. */
+  legacyDeadline?: string | null;
+}
+export function openVerifyModal(detail: VerifyPromptDetail = {}) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent<VerifyPromptDetail>(VERIFY_EVENT, { detail }));
+  }
+}
 /* One browser, one account. The backend tags every signed-in answer with its account (X-Account). Each tab
    remembers its account; when an answer comes from another one (someone logged in as somebody else in another
    tab), or another tab logs in or out, this tab drops the old account at once instead of mixing two people's
@@ -217,6 +243,7 @@ export class ApiError extends Error {
     message: string,
     public status: number,
     public adminDetail: string | null = null,
+    public nextStep: string | null = null,
   ) {
     super(message);
   }
@@ -418,7 +445,12 @@ async function send<T>(
     if (res.status === 402 && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(UPGRADE_EVENT, { detail: message }));
     }
-    throw new ApiError(message, res.status, adminDetail);
+    // 403 + X-Next-Step = just-in-time verify modal instead of locking the entire app at signup.
+    const nextStep = res.headers.get("X-Next-Step");
+    if (res.status === 403 && (nextStep === "verify_phone" || nextStep === "verify_email") && typeof window !== "undefined") {
+      openVerifyModal({ step: nextStep });
+    }
+    throw new ApiError(message, res.status, adminDetail, nextStep);
   }
   if (method !== "GET" && SPENDS.test(path) && typeof window !== "undefined") {
     window.setTimeout(() => window.dispatchEvent(new Event(COINS_EVENT)), 0);
@@ -454,7 +486,7 @@ export const api = {
     }),
   login: (email: string, password: string) =>
     request<LoginResponse>("/auth/login", json("POST", { email, password }), { redirectOn401: false }),
-  /** mfa_token is empty after Google/GitHub sign-in: the server reads it from its own httpOnly cookie. */
+  /** mfa_token is empty after a Google sign-in: the server reads it from its own httpOnly cookie. */
   mfaVerify: (mfa_token: string, code: string) =>
     request<User>("/auth/mfa/verify", json("POST", { mfa_token, code }), { redirectOn401: false }),
   logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }).finally(() => setAccount(null)),
@@ -485,8 +517,14 @@ export const api = {
     request<{ saved: boolean }>("/auth/ai-touch", json("POST", { source: t.source, landing: t.landing }), { redirectOn401: false }),
   forgotPassword: (email: string) =>
     request<{ ok: boolean; message: string }>("/auth/forgot", json("POST", { email }), { redirectOn401: false }),
+  /** An admin with 2-step login gets mfa_required + mfa_token instead of the user: the password is already changed,
+   *  and the login finishes with mfaVerify. */
   resetPassword: (token: string, password: string) =>
-    request<User>("/auth/reset", json("POST", { token, password }), { redirectOn401: false }),
+    request<User | { ok: boolean; mfa_required: true; mfa_token: string }>(
+      "/auth/reset",
+      json("POST", { token, password }),
+      { redirectOn401: false },
+    ),
   contact: (body: { name: string; email: string; topic: string; message: string; website: string }) =>
     request<{ ok: boolean }>("/contact", json("POST", body), { redirectOn401: false }),
   unsubscribeCheck: (u: string, t: string, k = "") =>
@@ -517,14 +555,37 @@ export const api = {
     tracked(request<User>("/auth/phone/verify", json("POST", { code })), (u) => u.phone_verified && trackStep("phone_verified")),
 
   // dashboard + jobs
+  publicJobsPreview: (role?: string, city?: string, limit = 3) => {
+    const q = new URLSearchParams();
+    if (role) q.set("role", role);
+    if (city) q.set("city", city);
+    q.set("limit", String(limit));
+    return request<PublicJobsPreview>(`/public/jobs-preview?${q.toString()}`, undefined, { redirectOn401: false });
+  },
+  seedJobsFromPreview: (role: string, city: string, choseRole = false, choseCity = false) =>
+    request<{ ok: boolean; seeded: number }>(
+      "/jobs/seed-from-preview",
+      json("POST", { role, city, chose_role: choseRole, chose_city: choseCity }),
+    ),
   stats: () => request<Stats>("/stats"),
-  jobs: (params: { status?: JobStatus; minScore?: number } = {}) => {
+  dashboard: (since?: string | null) =>
+    request<DashboardCards>(`/dashboard${since ? `?since=${encodeURIComponent(since)}` : ""}`),
+  /* `tracked` = every applied/interview/offer/rejected job with no 300 cap (the Tracker must never lose old ones);
+     `tailored` = only jobs with a tailored resume; `limit` = 1-1000 rows (default list stops at 300). */
+  jobs: (
+    params: { status?: JobStatus; minScore?: number; tracked?: boolean; tailored?: boolean; limit?: number } = {},
+  ) => {
     const q = new URLSearchParams();
     if (params.status) q.set("status", params.status);
     if (params.minScore !== undefined) q.set("min_score", String(params.minScore));
+    if (params.tracked) q.set("tracked", "1");
+    if (params.tailored) q.set("tailored", "1");
+    if (params.limit !== undefined) q.set("limit", String(params.limit));
     const qs = q.toString();
     return request<Job[]>(`/jobs${qs ? `?${qs}` : ""}`);
   },
+  /** Jobs per status in one small query (the Tracker's "Show all N saved jobs"), no rows. */
+  jobCounts: () => request<{ counts: Partial<Record<JobStatus, number>>; total: number }>("/jobs/counts"),
   job: (id: number) => request<Job>(`/jobs/${id}`),
   scoreJob: (id: number) =>
     tracked(request<Job>(`/jobs/${id}/score`, { method: "POST" }), (j) => trackStep("job_scored", { score: j.score ?? null })),
@@ -902,7 +963,7 @@ export const api = {
     setFeedback: (id: number, status: "new" | "approved" | "hidden") =>
       request<{ id: number; status: string }>(`/admin/feedback/${id}`, json("PATCH", { status })),
     overview: () => request<AdminOverview>("/admin/overview"),
-    users: (p: { q?: string; plan?: string; status?: string; sort?: string; limit?: number; offset?: number } = {}) => {
+    users: (p: { q?: string; plan?: string; status?: string; stage?: string; sort?: string; limit?: number; offset?: number } = {}) => {
       const qs = new URLSearchParams(
         Object.entries(p).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]),
       ).toString();
@@ -913,6 +974,8 @@ export const api = {
     clearPhone: (id: number) => request<AdminUser>(`/admin/users/${id}/clear-phone`, { method: "POST" }),
     phoneRollout: () => request<PhoneRolloutStatus>("/admin/phone-rollout"),
     signupInsights: (days = 30) => request<SignupInsights>(`/admin/signup-insights?days=${days}`),
+    activity: (days = 30) => request<AdminActivity>(`/admin/activity?days=${days}`),
+    userActivity: (id: number) => request<AdminUserActivity>(`/admin/activity/user/${id}`),
     startPhoneRollout: (email: boolean) =>
       request<{ ok: boolean; deadline: string; emails: number; email_configured: boolean }>(
         "/admin/phone-rollout",
@@ -927,6 +990,34 @@ export const api = {
         "/admin/users/bulk",
         json("POST", body),
       ),
+    sendUsersEmail: (body: {
+      user_ids: number[];
+      subject: string;
+      body: string;
+      button_label?: string;
+      button_path?: string;
+      respect_consent: boolean;
+      template_id?: string;
+    }) =>
+      request<{ sent: number; skipped_no_consent: number; skipped_missing: number; email_configured: boolean }>(
+        "/admin/users/send-email",
+        json("POST", body),
+      ),
+    emailTemplates: () => request<DirectEmailTemplatesResponse>("/admin/email-templates"),
+    createEmailTemplate: (body: Omit<DirectEmailTemplate, "id" | "updated_at">) =>
+      request<DirectEmailTemplate>("/admin/email-templates", json("POST", body)),
+    updateEmailTemplate: (id: string, body: Omit<DirectEmailTemplate, "id" | "updated_at">) =>
+      request<DirectEmailTemplate>(`/admin/email-templates/${encodeURIComponent(id)}`, json("PUT", body)),
+    deleteEmailTemplate: (id: string) =>
+      request<{ ok: boolean }>(`/admin/email-templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    previewEmailTemplate: (body: {
+      subject: string;
+      body: string;
+      button_label?: string;
+      button_path?: string;
+      respect_consent: boolean;
+      user_id?: number;
+    }) => request<DirectEmailPreview>("/admin/email-templates/preview", json("POST", body)),
     deleteUser: (id: number, confirm_email: string) =>
       request<{ ok: boolean }>(`/admin/users/${id}`, json("DELETE", { confirm_email })),
     markRefunded: (orderId: string) =>

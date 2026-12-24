@@ -94,8 +94,9 @@ function ScorePageContent() {
       .resumeCheck()
       .then(setChecks, () => setChecks(null))
       .finally(() => setChecksLoading(false));
+    // Only the few tailored jobs this card shows, not the whole job list (the filter stays as a safety net).
     api
-      .jobs()
+      .jobs({ tailored: true, limit: 6 })
       .then((jobs: Job[]) => setTailoredJobs(jobs.filter((j) => j.has_tailored_resume).slice(0, 6)), () => {})
       .finally(() => setJobsLoading(false));
   }, []);

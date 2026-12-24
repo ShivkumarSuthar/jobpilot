@@ -4,12 +4,13 @@
    The proof is a line quoted from the resume (checked by code, not just the AI's word) or the user's own Skill Bank
    answer. Reading a saved check is free; a new check costs the "score" coin rate. */
 import { RefreshCw, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Portal } from "@/components/Portal";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { confirmCoinAction } from "@/lib/coinConfirm";
+import { useDialogFocus } from "@/lib/useDialogFocus";
 import type { JdRequirement, JdRequirementsView, Job } from "@/lib/types";
 
 type Filter = "all" | "matched" | "gaps";
@@ -20,6 +21,13 @@ const SHIFT: Record<string, string> = {
   adjacent: "Your resume is for a close role",
   different: "Your resume is written for another field",
 };
+
+/* Errors are popups, never a red box in the dialog. A 402 (not enough sparks) or a verify step was already asked
+   by api.ts, so a second popup would only repeat it. */
+function showError(toast: ReturnType<typeof useToast>, e: unknown, fallback: string) {
+  if (e instanceof ApiError && (e.status === 402 || e.nextStep)) return;
+  toast(e instanceof Error ? e.message : fallback, "error");
+}
 
 const matched = (r: JdRequirement) => r.state === "found" || r.state === "confirmed";
 
@@ -116,16 +124,17 @@ export function MatchReportDialog({ job, onClose, onFixResume }: { job: Job; onC
   const [loaded, setLoaded] = useState(false);
   const [checking, setChecking] = useState(false);
   const [answering, setAnswering] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(panel);
 
   useEffect(() => {
     api
       .jobRequirements(job.id)
       .then((v) => v.ready && setView(v))
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not load the report"))
+      .catch((e) => showError(toast, e, "Could not load the report"))
       .finally(() => setLoaded(true));
-  }, [job.id]);
+  }, [job.id, toast]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -142,11 +151,10 @@ export function MatchReportDialog({ job, onClose, onFixResume }: { job: Job; onC
     const ok = await confirmCoinAction({ kinds: ["score"], action: "full match report", isRedo: refresh });
     if (!ok) return;
     setChecking(true);
-    setError(null);
     try {
       setView(await api.checkJobRequirements(job.id, refresh));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not check the requirements");
+      showError(toast, e, "Could not check the requirements");
     } finally {
       setChecking(false);
     }
@@ -179,7 +187,7 @@ export function MatchReportDialog({ job, onClose, onFixResume }: { job: Job; onC
     <Portal>
       <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-[18px]" role="dialog" aria-modal="true" aria-labelledby="match-report-title">
         <div className="absolute inset-0 bg-[rgba(14,27,31,0.68)] backdrop-blur-[4px]" onClick={onClose} />
-        <div className="relative flex max-h-[min(88dvh,840px)] w-full max-w-[820px] flex-col overflow-hidden rounded-[22px] border border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] shadow-[var(--shadow-lg)]">
+        <div ref={panel} className="relative flex max-h-[min(88dvh,840px)] w-full max-w-[820px] flex-col overflow-hidden rounded-[22px] border border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] shadow-[var(--shadow-lg)]">
           <header
             className="flex items-start justify-between gap-3.5 border-b border-[var(--line)] px-4 pt-5 pb-4 sm:px-[22px]"
             style={{ background: "linear-gradient(140deg, var(--mint) 0%, var(--surface) 75%)" }}
@@ -209,8 +217,6 @@ export function MatchReportDialog({ job, onClose, onFixResume }: { job: Job; onC
           </header>
 
           <div className="flex flex-col gap-4 overflow-y-auto px-4 pt-[18px] pb-5 sm:px-[22px]">
-            {error && <p className="rounded-[16px] bg-danger-soft px-3.5 py-3 text-[13px] text-danger">{error}</p>}
-
             {!loaded ? (
               <p className="py-8 text-center text-sm text-[var(--muted)]">Loading the report…</p>
             ) : !view ? (

@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, COINS_EVENT, openBuyCoins } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
+import { trackMoment } from "@/lib/activity";
 import { validity } from "@/lib/coinValidity";
 import { sparks } from "@/lib/sparks";
 import type { BillingStatus, CoinKind, CoinMove, CoinPack, CoinSummary } from "@/lib/types";
@@ -103,9 +104,15 @@ If money was taken, your sparks are added automatically within a few minutes. Ot
             setBusy(null);
           }
         },
-        modal: { ondismiss: () => setBusy(null) },
+        modal: {
+          ondismiss: () => {
+            trackMoment("checkout_closed", item); // closed Razorpay without paying (Admin -> Users -> Activity)
+            setBusy(null);
+          },
+        },
       });
       rzp.on("payment.failed", () => {
+        trackMoment("payment_failed", item);
         swalError("No money was taken. Try again, or use another payment method.", "Payment didn't go through");
         setBusy(null);
       });

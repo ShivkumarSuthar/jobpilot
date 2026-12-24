@@ -38,8 +38,8 @@ export default function SecurityPage() {
             cookies. Resetting your password increments your session epoch and invalidates all previous sessions.
           </li>
           <li>
-            <b>Optional two-factor authentication (TOTP):</b> accounts can enable RFC 6238 authenticator-app 2FA in
-            Account settings.
+            <b>Two-factor authentication (TOTP) for admins:</b> admin accounts, which can see user data and payment
+            settings, sign in with an RFC 6238 authenticator-app code as well as their password.
           </li>
         </List>
 

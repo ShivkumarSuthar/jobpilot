@@ -736,10 +736,6 @@ export type PlatformKeyName =
   | "inbound_email_secret"
   | "google_client_id"
   | "google_client_secret"
-  | "github_client_id"
-  | "github_client_secret"
-  | "linkedin_client_id"
-  | "linkedin_client_secret"
   | "msg91_auth_key"
   | "pagespeed_api_key"
   | "google_service_account_json"
@@ -779,6 +775,11 @@ export interface AdminUser {
   signup_medium: string | null;
   signup_campaign: string | null;
   last_seen_at: string | null;
+  /** Funnel stage from auto_emails.STAGES ("email" | "phone" | "resume" | "role" | "action" | "away" | "active"), or "" for admins/disabled. */
+  stage?: string;
+  stage_label?: string;
+  /** True when email is verified and user opted into reminder/tip emails. */
+  emails_ok?: boolean;
 }
 
 export interface SignupInsights {
@@ -885,6 +886,7 @@ export interface AdminUsersPage {
   total: number;
   limit: number;
   offset: number;
+  stage_counts?: Record<string, number>;
 }
 
 export interface AuditRow {
@@ -2217,6 +2219,29 @@ export interface Referral {
   earned?: number;
 }
 
+export interface DirectEmailTemplate {
+  id: string;
+  name: string;
+  subject: string;
+  body: string;
+  button_label: string;
+  button_path: string;
+  respect_consent: boolean;
+  updated_at?: string;
+}
+
+export interface DirectEmailTemplatesResponse {
+  templates: DirectEmailTemplate[];
+  merge_tags: { key: string; label: string }[];
+  email_configured: boolean;
+}
+
+export interface DirectEmailPreview {
+  subject: string;
+  html: string;
+  vars: Record<string, string>;
+}
+
 /** Admin -> Auto emails (backend agent/auto_emails.py). */
 export interface AutoEmailDraft {
   name: string;
@@ -2254,4 +2279,123 @@ export interface AutoEmailList {
 export interface StuckUsers {
   stages: { key: string; label: string; count: number }[];
   users: { id: number; name: string; email: string; created_at: string; last_seen_at: string; emails_ok: boolean }[];
+}
+
+/** Admin -> Users -> Activity (backend agent/activity.py). Minutes = active time (screen in front, used in the last
+ *  minute); a visit ends after 30 minutes without activity. Admins are left out of the totals. */
+export interface AdminActivity {
+  days: number;
+  people: number;
+  visits: number;
+  minutes: number;
+  extension_minutes: number;
+  today: number;
+  week: number;
+  minutes_per_person: number;
+  visits_per_person: number;
+  people_list: { id: number; name: string; email: string; visits: number; minutes: number; actions: number; days: number; last_at: string | null }[];
+  top_pages: { client: string; page: string; n: number; people: number }[];
+  top_actions: { client: string; page: string; label: string; n: number; people: number; failed: number }[];
+  funnel: { key: string; label: string; n: number; pct: number }[];
+  /** errors, failed actions, "Cancel" at a spark price, closed payment window...: most people first */
+  walls: { label: string; n: number; people: number }[];
+}
+
+export interface AdminUserActivity {
+  visits: number;
+  minutes: number;
+  days_active: number;
+  visits_30: number;
+  minutes_30: number;
+  extension_minutes: number;
+  first_at: string | null;
+  last_at: string | null;
+  sessions: { client: string; started_at: string; last_at: string; minutes: number; views: number; actions: number }[];
+  timeline: { client: string; at: string; kind: string; label: string; page: string; failed: boolean; detail: string }[];
+}
+
+/** GET /api/dashboard (backend agent/dashboard.py): the dashboard's job cards. Counts are exact (SQL, no cap);
+ *  lists are each card's top jobs with scams left out. `keyword` = jobs with no AI score yet, most of the user's
+ *  skills first: the first match shown before anything is scored. */
+export interface DashboardContinueItem {
+  id: number;
+  title: string;
+  company: string;
+  kind: "stale_score" | "tailored_draft" | "saved_unscored" | "saved_ready";
+  label: string;
+  at: string;
+  href: string;
+  cta: string;
+}
+
+export interface DashboardActivityItem {
+  text: string;
+  at: string;
+  tone: "accent" | "success" | "deep" | "danger" | "muted";
+}
+
+export interface ExpiringSparkLot {
+  coins: number;
+  expires_at: string;
+  kind: string;
+}
+
+export interface PublicJobsPreview {
+  roles: { slug: string; name: string; openings: number }[];
+  cities: { slug: string; name: string; distance_km: number | null; openings: number }[];
+  selected: {
+    role: string;
+    role_name: string;
+    city: string;
+    city_name: string;
+    detected_city: string | null;
+    detected_slug: string | null;
+    widened: boolean;
+    widened_label: string;
+  };
+  total: number;
+  companies: number;
+  skills: string[];
+  jobs: {
+    title: string;
+    company: string;
+    location: string;
+    city_slug: string;
+    city_name: string;
+    distance_km: number | null;
+    nearby: boolean;
+    remote: boolean;
+    level: string;
+    first_seen: string | null;
+  }[];
+  more_count: number;
+  updated_at: string | null;
+}
+
+export interface DashboardCards {
+  threshold: number;
+  counts: {
+    total: number;
+    reviewable: number;
+    unscored: number;
+    matched: number;
+    saved: number;
+    skipped: number;
+    interviews: number;
+    acted: number;
+    since_new: number;
+  };
+  today: { count: number; new: number; scams: number };
+  best: Job[];
+  keyword: Job[];
+  saved: Job[];
+  interview: Job | null;
+  last_tailored: Job | null;
+  last_scam: Job | null;
+  continue_items?: DashboardContinueItem[];
+  recent_activity?: DashboardActivityItem[];
+  /** `today`: the run was today (else its jobs aren't labelled "Today"). Only new/saved, no scams. */
+  daily_jobs?: { date: string | null; jobs: DailyJob[]; today?: boolean };
+  daily_status?: DailyStatus;
+  expiring_sparks?: ExpiringSparkLot[];
 }

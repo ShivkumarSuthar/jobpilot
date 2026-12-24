@@ -2,7 +2,7 @@ import {
   Activity,
   Bot,
   Briefcase,
-  Bug,
+  Clock,
   CreditCard,
   Globe,
   Home,
@@ -17,10 +17,11 @@ import {
 } from "lucide-react";
 import { withFreshFetch } from "@/lib/api";
 
-/* V2 Admin architecture (Linear / Stripe style):
-   - Zero double sidebar: /admin/settings replaces the main rail with ← Back to Admin + 7 settings items.
-   - Unified Inbox (/admin/inbox) merges enquiries, job requests, scam reports, and reviews.
-   - All legacy URLs (/admin/money, /admin/plans, /admin/ai, /admin/site, /admin/system, etc.) redirect cleanly. */
+/* Max-2-Level Admin architecture (Linear / Stripe style):
+   - Permanent flat left rail (NEVER swaps on Settings).
+   - Every section uses inline Level 2 tabs (no CMS Hub grid, no giant Users stack).
+   - Every setting & rollout lives in Settings (7 tight tabs); Ops is pure monitoring.
+   - All legacy URLs redirect cleanly via resolveAdminLocation. */
 export type AdminTab =
   | "overview"
   | "inbox"
@@ -38,8 +39,8 @@ export type SettingsSectionId =
   | "auth"
   | "payments"
   | "ai"
-  | "sources"
-  | "autofix";
+  | "automation"
+  | "integrations";
 
 export const ADMIN_TABS: { id: AdminTab; label: string; shortLabel: string; icon: LucideIcon; sub?: string }[] = [
   { id: "overview", label: "Overview", shortLabel: "Overview", icon: Home },
@@ -55,7 +56,7 @@ export const ADMIN_TABS: { id: AdminTab; label: string; shortLabel: string; icon
     label: "Users",
     shortLabel: "Users",
     icon: Users,
-    sub: "Accounts, sparks, signup insights & phone verification",
+    sub: "Accounts, product activity & signup insights",
   },
   {
     id: "comms",
@@ -90,44 +91,44 @@ export const ADMIN_TABS: { id: AdminTab; label: string; shortLabel: string; icon
     label: "Ops & Logs",
     shortLabel: "Ops & Logs",
     icon: Activity,
-    sub: "Daily search run, errors, automation & audit log",
+    sub: "Daily search run, errors & audit log",
   },
   {
     id: "settings",
     label: "Settings",
     shortLabel: "Settings",
     icon: Settings,
-    sub: "Platform configuration & encrypted API keys",
+    sub: "Platform configuration, rollout & encrypted API keys",
   },
 ];
 
 export const ADMIN_GROUPS: { group: string; ids: AdminTab[] }[] = [
   { group: "Home", ids: ["overview"] },
-  { group: "Daily Work", ids: ["inbox", "users", "comms"] },
-  { group: "Product", ids: ["revenue", "jobs", "cms"] },
-  { group: "System", ids: ["ops"] },
+  { group: "Daily Work", ids: ["inbox", "users", "jobs"] },
+  { group: "Growth & Revenue", ids: ["revenue", "comms", "cms"] },
+  { group: "System", ids: ["ops", "settings"] },
 ];
 
 export const SETTINGS_NAV_ITEMS: { id: SettingsSectionId; label: string; sub: string; icon: LucideIcon }[] = [
-  { id: "general", label: "General", sub: "Site access, admin 2FA & legal details", icon: Globe },
+  { id: "general", label: "General", sub: "Site access, legal details & signup", icon: Globe },
   { id: "email", label: "Email", sub: "Resend, Brevo, SMTP senders & keys", icon: Mail },
-  { id: "auth", label: "Auth & SMS", sub: "Social login OAuth, MSG91 & SMS testing", icon: ShieldCheck },
+  { id: "auth", label: "Auth & SMS", sub: "Google OAuth, SMS/WhatsApp OTP & phone rollout", icon: ShieldCheck },
   { id: "payments", label: "Payments", sub: "Razorpay checkout toggle, keys & webhook", icon: CreditCard },
   { id: "ai", label: "AI", sub: "AI provider, models, budget & API keys", icon: Bot },
-  { id: "sources", label: "Job APIs", sub: "Job source limits & aggregator keys", icon: Plug },
-  { id: "autofix", label: "Auto-fix", sub: "GitHub issue workflow & access token", icon: Bug },
+  { id: "automation", label: "Automation", sub: "Daily search schedule, workers & pause rules", icon: Clock },
+  { id: "integrations", label: "Integrations", sub: "Job source APIs & GitHub auto-fix workflow", icon: Plug },
 ];
 
 export const ADMIN_SUB_TABS: Record<AdminTab, readonly string[]> = {
   overview: [],
   inbox: ["all", "enquiries", "jobs", "scam", "reviews"],
-  users: [],
-  comms: ["emails", "announce"],
+  users: ["accounts", "activity", "insights"],
+  comms: ["emails", "templates", "announce"],
   revenue: ["pnl", "payments", "expenses", "plans"],
   jobs: ["posted", "catalog", "sources"],
-  cms: ["hub", "pages", "blog", "brand", "contact", "seo"],
-  ops: ["run", "errors", "automation", "audit"],
-  settings: ["general", "email", "auth", "payments", "ai", "sources", "autofix"],
+  cms: ["pages", "blog", "brand", "contact", "seo"],
+  ops: ["run", "errors", "audit"],
+  settings: ["general", "email", "auth", "payments", "ai", "automation", "integrations"],
 };
 
 export interface AdminLocation {
@@ -180,12 +181,17 @@ function resolveLegacy(seg: string, rest: string[]): AdminLocation | null {
       return { tab: "settings", sub: "email", item: null, isLegacy: true };
     case "system": {
       if (next === "settings") {
+        if (third === "sources" || third === "autofix") {
+          return { tab: "settings", sub: "integrations", item: null, isLegacy: true };
+        }
         const s = third && ADMIN_SUB_TABS.settings.includes(third) ? third : "general";
         return { tab: "settings", sub: s, item: null, isLegacy: true };
       }
       if (next === "audit") return { tab: "ops", sub: "audit", item: null, isLegacy: true };
       if (third === "errors") return { tab: "ops", sub: "errors", item: null, isLegacy: true };
-      if (third === "automation") return { tab: "ops", sub: "automation", item: null, isLegacy: true };
+      if (third === "automation" || next === "automation") {
+        return { tab: "settings", sub: "automation", item: null, isLegacy: true };
+      }
       return { tab: "ops", sub: "run", item: null, isLegacy: true };
     }
     default:
@@ -221,10 +227,19 @@ export function resolveAdminLocation(pathname: string, hash = ""): AdminLocation
     return { tab: "inbox", sub: seg3 === "reviews" ? "reviews" : "scam", item: null, isLegacy: true };
   }
 
+  // Handle legacy /admin/cms/hub -> /admin/cms (Pages)
+  if (seg === "cms" && seg2 === "hub") return { tab: "cms", sub: "pages", item: null, isLegacy: true };
+  // Handle legacy /admin/ops/automation -> /admin/settings/automation
+  if (seg === "ops" && seg2 === "automation") return { tab: "settings", sub: "automation", item: null, isLegacy: true };
+  // Handle legacy /admin/settings/sources & /admin/settings/autofix -> /admin/settings/integrations
+  if (seg === "settings" && (seg2 === "sources" || seg2 === "autofix")) {
+    return { tab: "settings", sub: "integrations", item: null, isLegacy: true };
+  }
+
   if (ADMIN_TABS.some((t) => t.id === seg)) {
     const tab = seg as AdminTab;
     const allowedSubs = ADMIN_SUB_TABS[tab];
-    if (tab === "overview" || tab === "users") {
+    if (tab === "overview") {
       return { tab, sub: null, item: cleanSeg(seg2), isLegacy: false };
     }
     if (!seg2) {

@@ -3,16 +3,9 @@
 import {
   Activity,
   AlertTriangle,
-  ArrowLeft,
   ChevronDown,
   CreditCard,
-  FileText,
-  Globe,
   KeyRound,
-  Newspaper,
-  PanelTop,
-  ShieldCheck,
-  Sparkles,
   Users,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -20,8 +13,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ModeSwitch, useUser } from "@/components/Nav";
 import { AdminPageSkeleton } from "@/components/PageSkeletons";
 import { SafeSection } from "@/components/SafeSection";
-import { AdminAccordionGroup, AdminAccordionItem } from "@/components/admin/AdminAccordion";
-import { AdminAutoEmails } from "@/components/admin/AdminAutoEmails";
+import { AdminAutoEmails, EmailConsentCard } from "@/components/admin/AdminAutoEmails";
+import { AdminEmailTemplates } from "@/components/admin/AdminEmailTemplates";
 import { AdminBlogManager } from "@/components/admin/AdminBlogManager";
 import { CatalogCard } from "@/components/admin/AdminCatalog";
 import { AnnouncementCard, AuditCard, CoinsEditor } from "@/components/admin/AdminCoins";
@@ -41,6 +34,8 @@ import { AiSignupsCard } from "@/components/admin/AiSignupsCard";
 import { AutofillStatsCard } from "@/components/admin/AutofillStats";
 import { BrandThemeCard } from "@/components/admin/BrandThemeCard";
 import { SignupInsightsCard } from "@/components/admin/SignupInsightsCard";
+import { ActivityCard } from "@/components/admin/ActivityCard";
+import { setUrlParam } from "@/lib/useUrlParam";
 import { Button, ErrorBox, Skeleton } from "@/components/ui";
 import {
   ADMIN_ITEM_EVENT,
@@ -59,8 +54,14 @@ import { api } from "@/lib/api";
 import type { AdminOverview } from "@/lib/types";
 
 const VIEW_SWITCHES: Partial<Record<AdminTab, { id: string; label: string }[]>> = {
+  users: [
+    { id: "accounts", label: "Accounts" },
+    { id: "activity", label: "Activity" },
+    { id: "insights", label: "Insights" },
+  ],
   comms: [
     { id: "emails", label: "Auto emails" },
+    { id: "templates", label: "Templates" },
     { id: "announce", label: "Announcements" },
   ],
   revenue: [
@@ -74,21 +75,28 @@ const VIEW_SWITCHES: Partial<Record<AdminTab, { id: string; label: string }[]>> 
     { id: "catalog", label: "Company catalog" },
     { id: "sources", label: "Sources & Autofill" },
   ],
+  cms: [
+    { id: "pages", label: "Pages" },
+    { id: "blog", label: "Blog" },
+    { id: "brand", label: "Nav & Brand" },
+    { id: "contact", label: "Contact & Team" },
+    { id: "seo", label: "SEO" },
+  ],
   ops: [
     { id: "run", label: "Daily run" },
     { id: "errors", label: "Errors" },
-    { id: "automation", label: "Automation" },
     { id: "audit", label: "Audit log" },
   ],
+  settings: [
+    { id: "general", label: "General" },
+    { id: "email", label: "Email" },
+    { id: "auth", label: "Auth & SMS" },
+    { id: "payments", label: "Payments" },
+    { id: "ai", label: "AI" },
+    { id: "automation", label: "Automation" },
+    { id: "integrations", label: "Integrations" },
+  ],
 };
-
-const CMS_HUB_CARDS = [
-  { id: "pages", title: "Pages", desc: "Static pages, content & SEO", icon: FileText },
-  { id: "blog", title: "Blog & Guides", desc: "Posts, AI Studio & Media", icon: Newspaper },
-  { id: "brand", title: "Nav & Brand", desc: "Header links & color theme", icon: PanelTop },
-  { id: "contact", title: "Contact & Team", desc: "Form topics & team directory", icon: Users },
-  { id: "seo", title: "SEO & Analytics", desc: "Health, setup, GA4 & PageSpeed", icon: Globe },
-] as const;
 
 export default function AdminPage() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -174,12 +182,8 @@ export default function AdminPage() {
     tab === "settings"
       ? SETTINGS_NAV_ITEMS.find((s) => s.id === (activeSub as SettingsSectionId)) ?? SETTINGS_NAV_ITEMS[0]
       : null;
-  const activeCmsCard =
-    tab === "cms" && activeSub && activeSub !== "hub"
-      ? CMS_HUB_CARDS.find((c) => c.id === activeSub) ?? null
-      : null;
 
-  const headerTitle = activeSetting ? `${activeSetting.label} Settings` : activeCmsCard ? activeCmsCard.title : currentTab.label;
+  const headerTitle = currentTab.label;
   const headerMeta =
     activeSetting
       ? activeSetting.sub
@@ -187,9 +191,7 @@ export default function AdminPage() {
         ? `Updated ${loadedAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}`
         : tab === "users" && overview
           ? `${overview.users.toLocaleString("en-IN")} people · ${overview.new_users_week ?? overview.new_users_today} joined ${overview.new_users_week !== undefined ? "this week" : "today"}`
-          : activeCmsCard
-            ? activeCmsCard.desc
-            : currentTab.sub ?? "";
+          : currentTab.sub ?? "";
 
   const openSub = (next: string) => {
     setSub(next);
@@ -201,15 +203,6 @@ export default function AdminPage() {
       {/* Compact single-row header (Linear / Stripe style) */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-3.5">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-          {activeCmsCard && (
-            <button
-              type="button"
-              onClick={() => openSub("hub")}
-              className="focus-ring inline-flex items-center gap-1 rounded-[8px] px-2 py-1 text-[12.5px] font-semibold text-[var(--grey)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Website
-            </button>
-          )}
           <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.025em] text-[var(--ink)] sm:text-[24px]">
             {headerTitle}
           </h1>
@@ -292,26 +285,6 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* Mobile settings picker */}
-      {tab === "settings" && (
-        <div className="flex gap-1.5 overflow-x-auto pb-1 lg:hidden">
-          {SETTINGS_NAV_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => openSub(item.id)}
-              className={`focus-ring shrink-0 rounded-full px-3 py-1.5 text-[12.5px] font-semibold whitespace-nowrap ${
-                activeSub === item.id
-                  ? "bg-[var(--deep)] text-white"
-                  : "border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)]"
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      )}
-
       <ErrorBox message={error} />
 
       {/* Setup warnings only on Overview & Ops */}
@@ -348,8 +321,8 @@ export default function AdminPage() {
         </SafeSection>
       )}
 
-      {/* USERS */}
-      {tab === "users" && (
+      {/* USERS (Clean 3-tab workspace: Accounts | Activity | Insights) */}
+      {tab === "users" && activeSub === "accounts" && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <MiniStat
@@ -380,29 +353,31 @@ export default function AdminPage() {
           <SafeSection name="Users">
             <UsersTable />
           </SafeSection>
-          <AdminAccordionGroup defaultOpen="">
-            <AdminAccordionItem
-              id="insights"
-              title="Signup insights & AI signups"
-              subtitle="Channels, roles & 30-day trend"
-              icon={<Sparkles />}
-            >
-              <div className="space-y-4">
-                <SignupInsightsCard />
-                {overview?.ai_signups && <AiSignupsCard stats={overview.ai_signups} />}
-              </div>
-            </AdminAccordionItem>
-            <AdminAccordionItem
-              id="phone-rollout"
-              title="Phone verification rollout"
-              subtitle="SMS / WhatsApp status, dev codes & rollout deadline"
-              icon={<ShieldCheck />}
-            >
-              <SafeSection name="Phone rollout">
-                <PhoneRolloutPanel />
-              </SafeSection>
-            </AdminAccordionItem>
-          </AdminAccordionGroup>
+        </div>
+      )}
+      {tab === "users" && activeSub === "activity" && (
+        <SafeSection name="Activity">
+          <ActivityCard
+            onOpenUser={(id) => {
+              openSub("accounts");
+              window.setTimeout(() => {
+                setUrlParam("user", String(id));
+                window.dispatchEvent(new PopStateEvent("popstate"));
+              }, 0);
+            }}
+          />
+        </SafeSection>
+      )}
+      {tab === "users" && activeSub === "insights" && (
+        <div className="space-y-4">
+          <SafeSection name="Signup insights">
+            <SignupInsightsCard />
+          </SafeSection>
+          {overview?.ai_signups && (
+            <SafeSection name="AI signups">
+              <AiSignupsCard stats={overview.ai_signups} />
+            </SafeSection>
+          )}
         </div>
       )}
 
@@ -410,6 +385,11 @@ export default function AdminPage() {
       {tab === "comms" && activeSub === "emails" && (
         <SafeSection name="Auto emails">
           <AdminAutoEmails />
+        </SafeSection>
+      )}
+      {tab === "comms" && activeSub === "templates" && (
+        <SafeSection name="Email templates">
+          <AdminEmailTemplates />
         </SafeSection>
       )}
       {tab === "comms" && activeSub === "announce" && (
@@ -456,43 +436,13 @@ export default function AdminPage() {
           <SafeSection name="Sources health">
             <SourcesCard />
           </SafeSection>
-          <AdminAccordionGroup defaultOpen="">
-            <AdminAccordionItem
-              id="autofill"
-              title="Extension autofill stats"
-              subtitle="Success rates by site over the last 30 days"
-              icon={<Activity />}
-            >
-              <SafeSection name="Autofill stats">
-                <AutofillStatsCard />
-              </SafeSection>
-            </AdminAccordionItem>
-          </AdminAccordionGroup>
+          <SafeSection name="Autofill stats">
+            <AutofillStatsCard />
+          </SafeSection>
         </div>
       )}
 
-      {/* WEBSITE (CMS Hub -> clean dedicated full-page tool with ← Website back button) */}
-      {tab === "cms" && activeSub === "hub" && (
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-          {CMS_HUB_CARDS.map((card) => {
-            const Icon = card.icon;
-            return (
-              <button
-                key={card.id}
-                type="button"
-                onClick={() => openSub(card.id)}
-                className="focus-ring flex flex-col items-start rounded-[16px] border border-[var(--line)] bg-[var(--surface)] p-5 text-left transition hover:border-[var(--green)]"
-              >
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-[11px] bg-[var(--accent-soft)] text-[var(--gdark)]">
-                  <Icon className="h-5 w-5" aria-hidden />
-                </span>
-                <span className="mt-3 text-[15px] font-semibold text-[var(--ink)]">{card.title}</span>
-                <span className="mt-1 text-[13px] text-[var(--grey)]">{card.desc}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {/* WEBSITE (Direct Level 2 tabs — zero Hub screen!) */}
       {tab === "cms" && activeSub === "pages" && (
         <SafeSection name="Pages">
           <AdminPagesManager />
@@ -524,7 +474,7 @@ export default function AdminPage() {
         </SafeSection>
       )}
 
-      {/* OPS & LOGS */}
+      {/* OPS & LOGS (Pure monitoring only) */}
       {tab === "ops" && activeSub === "run" && overview && (
         <SafeSection name="Daily run">
           <DailyRunCard overview={overview} onRefresh={load} />
@@ -535,18 +485,13 @@ export default function AdminPage() {
           <ErrorsCard />
         </SafeSection>
       )}
-      {tab === "ops" && activeSub === "automation" && (
-        <SafeSection name="Automation">
-          <PlatformSettingsCard section="automation" onSaved={load} />
-        </SafeSection>
-      )}
       {tab === "ops" && activeSub === "audit" && (
         <SafeSection name="Audit log">
           <AuditCard />
         </SafeSection>
       )}
 
-      {/* DEDICATED FULL-WIDTH SETTINGS (Zero double sidebar!) */}
+      {/* SETTINGS (Same permanent left rail + 7 tight inline tabs; all config lives here!) */}
       {tab === "settings" && (
         <div className="w-full space-y-4">
           {activeSub === "general" && (
@@ -559,6 +504,9 @@ export default function AdminPage() {
               <SafeSection name="Email settings">
                 <PlatformSettingsCard section="email" />
               </SafeSection>
+              <SafeSection name="Reminder email permission">
+                <EmailConsentCard />
+              </SafeSection>
               <SafeSection name="Email secrets">
                 <PlatformKeys group="email" />
               </SafeSection>
@@ -568,6 +516,9 @@ export default function AdminPage() {
             <>
               <SafeSection name="Mobile OTP & SMS settings">
                 <PlatformSettingsCard section="sms" />
+              </SafeSection>
+              <SafeSection name="Phone rollout">
+                <PhoneRolloutPanel />
               </SafeSection>
               <SafeSection name="Auth & SMS keys">
                 <PlatformKeys group="login" />
@@ -594,7 +545,12 @@ export default function AdminPage() {
               </SafeSection>
             </>
           )}
-          {activeSub === "sources" && (
+          {activeSub === "automation" && (
+            <SafeSection name="Automation">
+              <PlatformSettingsCard section="automation" onSaved={load} />
+            </SafeSection>
+          )}
+          {activeSub === "integrations" && (
             <>
               <SafeSection name="Job source limits">
                 <PlatformSettingsCard section="sources" />
@@ -602,10 +558,6 @@ export default function AdminPage() {
               <SafeSection name="Job source keys">
                 <PlatformKeys group="sources" />
               </SafeSection>
-            </>
-          )}
-          {activeSub === "autofix" && (
-            <>
               <SafeSection name="Auto-fix settings">
                 <PlatformSettingsCard section="autofix" />
               </SafeSection>

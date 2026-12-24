@@ -5323,9 +5323,6 @@ body.has-tabbar .rr-dock { bottom: 0; } /* the scroll box already ends above the
 .ac-delta.up { color: var(--success); }
 .ac-right { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; }
 .ac-right b { font-size: var(--fs-sm); color: var(--fg); }
-.ac-key { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: var(--r-md); background: var(--surface-2); }
-.ac-key code { flex: 1; min-width: 0; font: 600 13px / 1.4 ui-monospace, monospace; letter-spacing: .06em; overflow-wrap: anywhere; color: var(--fg); }
-.ac-codes { margin: 0; padding: 12px; border-radius: var(--r-md); background: var(--surface-2); font: 600 13px / 1.7 ui-monospace, monospace; color: var(--fg); white-space: pre-wrap; }
 .sec-btn.danger { color: var(--danger); }
 
 /* ---------------------------------------------------------------- log in / sign up, same look as the website's AuthForm

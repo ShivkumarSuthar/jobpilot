@@ -1,27 +1,42 @@
 "use client";
 
 import { useUrlParam } from "@/lib/useUrlParam";
-import { Clock, MapPin, Pencil, Plus, Search } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  Clock,
+  Gift,
+  Plus,
+  Search,
+  Sparkles,
+  Upload,
+} from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AddJob } from "@/components/AddJob";
+import { DailyPrompt } from "@/components/DailyPrompt";
 import { JobDrawer } from "@/components/JobDrawer";
+import { useUser } from "@/components/Nav";
 import { DashboardBentoBody } from "@/components/PageSkeletons";
 import { QuickSetup } from "@/components/QuickSetup";
-import { DailySearchCard } from "@/components/DailySearchCard";
-import { TipsPrompt } from "@/components/TipsEmails";
-import { DailyPrompt } from "@/components/DailyPrompt";
-import { ProfileCompletion } from "@/components/PhoneVerify";
-import { useUser } from "@/components/Nav";
 import { RunPanel } from "@/components/RunPanel";
-import { useToast } from "@/components/Toast";
-import { ErrorBox } from "@/components/ui";
-import { api } from "@/lib/api";
-import { isFresh, isNewToday, postedShort } from "@/lib/freshness";
-import type { AppConfig, FollowUp, Funnel, Job, PortalFreshness, Stats } from "@/lib/types";
 import { SafeSection } from "@/components/SafeSection";
-
-const DEFAULT_MIN_SCORE = 60;
+import { useToast } from "@/components/Toast";
+import { Button, EmptyState, ErrorBox } from "@/components/ui";
+import { api, COINS_EVENT, MSG, openVerifyModal } from "@/lib/api";
+import { getSeedingPromise } from "@/lib/signupPreview";
+import { isFresh, postedShort } from "@/lib/freshness";
+import type {
+  AppConfig,
+  DashboardCards,
+  FollowUp,
+  Funnel,
+  Job,
+  JobStatus,
+  PortalFreshness,
+  Stats,
+} from "@/lib/types";
 
 function greeting() {
   const h = new Date().getHours();
@@ -31,7 +46,7 @@ function greeting() {
 function relativeTime(iso?: string | null): string {
   if (!iso) return "";
   const ms = Date.now() - Date.parse(iso);
-  if (Number.isNaN(ms) || ms < 0) return "today";
+  if (Number.isNaN(ms) || ms < 0) return "now";
   const mins = Math.floor(ms / 60_000);
   if (mins < 60) return `${Math.max(1, mins)}m`;
   const hrs = Math.floor(mins / 60);
@@ -47,461 +62,761 @@ function getInitials(name?: string | null) {
     .join("");
 }
 
-const MATCH_TABS = ["best", "new", "saved"] as const;
+function timeOfHour(h: number): string {
+  return new Date(2000, 0, 1, h).toLocaleTimeString("en-IN", { hour: "numeric", hour12: true });
+}
+
+function dayWord(iso: string): string {
+  const day = iso.slice(0, 10);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  if (day === today) return "today";
+  const tomorrow = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(Date.now() + 86_400_000));
+  if (day === tomorrow) return "tomorrow";
+  return new Date(`${day}T12:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+const MATCH_TABS = ["daily", "best", "saved"] as const;
 const NO_FOLLOWUPS: FollowUp[] = [];
+const FOLLOWUP_STATUSES = new Set<JobStatus>(["applied", "interview", "offer", "rejected"]);
 
 export default function DashboardPage() {
   const toast = useToast();
+  const router = useRouter();
   const me = useUser();
   const [stats, setStats] = useState<Stats | null>(null);
   const [config, setConfig] = useState<AppConfig | null>(null);
-  const [allJobs, setAllJobs] = useState<Job[]>([]);
-  // undefined / null below = still loading: those cards show "…" until their own answer comes in.
+  const [dash, setDash] = useState<DashboardCards | null>(null);
   const [followUpsData, setFollowUps] = useState<FollowUp[] | null>(null);
   const followUps = followUpsData ?? NO_FOLLOWUPS;
   const [funnel, setFunnel] = useState<Funnel | null | undefined>(undefined);
   const [portals, setPortals] = useState<PortalFreshness[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [statsFailed, setStatsFailed] = useState(false);
+  const [dashFailed, setDashFailed] = useState(false);
   const [previewId, setPreviewId] = useState<number | null>(null);
+  const [queueMode, setQueueMode] = useState(false);
+  const [frozenQueueIds, setFrozenQueueIds] = useState<number[] | null>(null);
+  const [seeding, setSeeding] = useState(false);
   const [addingJob, setAddingJob] = useState(false);
   const [showRunPanel, setShowRunPanel] = useState(false);
-  // New jobs from a search the user just ran here: asks once whether they want it every day (DailyPrompt).
+  // When "Find jobs now" started a run: RunPanel follows that run from then on (see its runStartedAt).
+  const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
   const [justFound, setJustFound] = useState<number | null>(null);
   const [startingRun, setStartingRun] = useState(false);
-  const [matchTab, setMatchTab] = useUrlParam<"best" | "new" | "saved">("matches", "best", MATCH_TABS);
+  const [nudgeDismissed, setNudgeDismissed] = useState(false);
+  const [savingTips, setSavingTips] = useState(false);
+  const [sendingVerify, setSendingVerify] = useState(false);
+  const [matchTab, setMatchTab] = useUrlParam<"daily" | "best" | "saved">("matches", "best", MATCH_TABS);
+
+  // Each of the three answers fills its own part of the page as it comes (a slow /dashboard no longer hides
+  // the sparks card, and a slow /stats no longer hides the jobs). A failed reload keeps what is on screen.
+  const loadStats = useCallback(
+    () =>
+      api.stats().then(
+        (s) => {
+          setStats(s);
+          setStatsFailed(false);
+        },
+        (e) => {
+          setStatsFailed(true);
+          setError(e instanceof Error ? e.message : "Failed to load");
+        },
+      ),
+    [],
+  );
+  const loadDash = useCallback(
+    () =>
+      api.dashboard().then(
+        (d) => {
+          setDash(d);
+          setDashFailed(false);
+        },
+        (e) => {
+          setDashFailed(true);
+          setError(e instanceof Error ? e.message : "Failed to load");
+        },
+      ),
+    [],
+  );
 
   const load = useCallback(async () => {
-    // The side cards load on their own, so a slow one never holds up the page: each shows
-    // its old value, or "…", until its answer comes in. Only stats, settings and jobs are waited for together.
+    setError(null);
+    // None of these depend on the starter jobs, so they start before the seeding wait.
+    api.config().then(setConfig, () => {});
     api.followups().then(setFollowUps, () => setFollowUps([]));
     api.funnel(30).then(setFunnel, () => setFunnel(null));
     api.portalFreshness().then((r) => setPortals(r.portals), () => setPortals([]));
-    try {
-      const [s, cfg, all] = await Promise.all([api.stats(), api.config(), api.jobs()]);
-      setStats(s);
-      setConfig(cfg);
-      setAllJobs(all);
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load");
+    // Job counts and lists wait for starter jobs being added from /signup (or QuickSetup would flash).
+    const pendingSeed = getSeedingPromise();
+    if (pendingSeed) {
+      setSeeding(true);
+      await pendingSeed.catch(() => {});
+      setSeeding(false);
     }
+    await Promise.all([loadStats(), loadDash()]);
+  }, [loadStats, loadDash]);
+
+  // Save/Skip in the drawer (often several in a row) and sparks moves: one /dashboard refresh after the last.
+  const dashTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (dashTimer.current !== null) window.clearTimeout(dashTimer.current);
   }, []);
+  const scheduleDash = useCallback(() => {
+    if (dashTimer.current !== null) window.clearTimeout(dashTimer.current);
+    dashTimer.current = window.setTimeout(() => {
+      dashTimer.current = null;
+      void loadDash();
+    }, 500);
+  }, [loadDash]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    void load();
+    // Starter jobs finished seeding from /signup: everything may have changed.
+    const onSeeded = () => void load();
+    // A spend or purchase moves the sparks figures (/stats) and the "expiring soon" line (/dashboard, debounced).
+    const onCoins = () => {
+      void loadStats();
+      scheduleDash();
+    };
+    window.addEventListener("applyalter:jobs-seeded", onSeeded);
+    window.addEventListener(COINS_EVENT, onCoins);
+    return () => {
+      window.removeEventListener("applyalter:jobs-seeded", onSeeded);
+      window.removeEventListener(COINS_EVENT, onCoins);
+    };
+  }, [load, loadStats, scheduleDash]);
 
-  function onJobChange(u: Job) {
-    setAllJobs((prev) => prev.map((x) => (x.id === u.id ? u : x)));
-    api.stats().then(setStats).catch(() => {});
-    api.followups().then(setFollowUps).catch(() => {});
+  function onJobChange(updated: Job) {
+    scheduleDash();
+    // Follow-ups are about applied jobs, so only a move into the tracker can change them.
+    if (FOLLOWUP_STATUSES.has(updated.status)) api.followups().then(setFollowUps, () => {});
   }
 
   async function handleFindJobsNow() {
+    if (me?.next_step) {
+      openVerifyModal({
+        step: me.next_step,
+        actionLabel: "live job search",
+        autoRuns: true,
+        // Straight to the search: `me` in this closure is from before the code, so it still says "verify first".
+        onVerified: () => startSearch(),
+      });
+      return;
+    }
+    await startSearch();
+  }
+
+  async function startSearch() {
     setStartingRun(true);
     setShowRunPanel(true);
     try {
       await api.startRun(false);
+      setRunStartedAt(Date.now());
       toast("Searching job boards for your roles…");
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Could not start search");
+      // Nothing is running, so no progress card either; the popup says why.
+      setShowRunPanel(false);
+      toast(e instanceof Error ? e.message : "Could not start search", "error");
     } finally {
       setStartingRun(false);
     }
   }
 
-  const threshold = config?.ai.show_min_score ?? DEFAULT_MIN_SCORE;
-  // Never greet with an email address: only a real name set in the profile.
-  const rawName = config?.profile.name?.trim() ?? "";
+  async function handleTipsAnswer(yes: boolean) {
+    if (!me) return;
+    setSavingTips(true);
+    try {
+      await api.emailConsent(yes, "prompt");
+      setNudgeDismissed(true);
+      toast(yes ? "Saved. You can stop these emails anytime." : "Saved. We won't send these emails.");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not save", "error");
+    } finally {
+      setSavingTips(false);
+    }
+  }
+
+  async function handleResendEmail() {
+    setSendingVerify(true);
+    try {
+      toast((await api.resendVerification()).message);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not send email", "error");
+    } finally {
+      setSendingVerify(false);
+    }
+  }
+
+  // One function for RunPanel (an inline one changed every render).
+  const onRunFinished = useCallback(
+    (result: { new_jobs: number } | null) => {
+      void load();
+      setShowRunPanel(false);
+      setRunStartedAt(null);
+      if (result) setJustFound(result.new_jobs);
+    },
+    [load],
+  );
+
+  // Never greet with an email address. The account name (already on screen from useUser) greets at once;
+  // the profile's name takes over when /config comes.
+  const rawName = (config?.profile.name || me?.name || "").trim();
   const firstName = rawName && !rawName.includes("@") ? rawName.split(" ")[0] : "";
 
-  const scamJobs = useMemo(() => allJobs.filter((j) => j.trust?.level === "scam"), [allJobs]);
-  const skippedJobs = useMemo(() => allJobs.filter((j) => j.status === "skipped"), [allJobs]);
-  const reviewable = useMemo(
-    () => allJobs.filter((j) => (j.status === "new" || j.status === "shortlisted") && j.trust?.level !== "scam"),
-    [allJobs],
-  );
+  const isUnverified = !!me && !!me.next_step && me.role !== "admin";
+  const dailyList = useMemo(() => dash?.daily_jobs?.jobs ?? [], [dash]);
+  const dailyStatus = dash?.daily_status;
+  const dailyIsToday = !!dash?.daily_jobs?.today;
+  const bestList = useMemo(() => {
+    const scored = dash?.best ?? [];
+    return scored.length > 0 ? scored : (dash?.keyword ?? []);
+  }, [dash]);
+  const savedList = useMemo(() => dash?.saved ?? [], [dash]);
+  const hasRealScores = (dash?.best?.length ?? 0) > 0;
+  const bestMatch = bestList[0] ?? null;
 
-  const rankedMatches = useMemo(() => {
-    const good = reviewable.filter((j) => j.score !== null && j.score >= threshold);
-    good.sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || Number(isFresh(b)) - Number(isFresh(a)));
-    return good; // only AI-scored jobs: a "best match" must have a real score behind it
-  }, [reviewable, threshold]);
-  const unscoredCount = useMemo(() => reviewable.filter((j) => j.score === null).length, [reviewable]);
+  // Prefer "daily" tab automatically when today's daily run returned jobs.
+  const activeTab =
+    matchTab === "daily" && dailyList.length === 0 ? "best" : matchTab;
 
-  const todayJobs = useMemo(() => {
-    const list = allJobs.filter((j) => isNewToday(j) && j.status !== "skipped" && j.trust?.level !== "scam");
-    list.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.skill_matches.length - a.skill_matches.length || b.id - a.id);
-    return list;
-  }, [allJobs]);
+  const queueJobs = useMemo(() => {
+    if (activeTab === "daily") {
+      return dailyList.map((dj) => ({
+        id: dj.id,
+        title: dj.title,
+        company: dj.company,
+        location: dj.location,
+        score: dj.score,
+        skills: dj.skills.slice(0, 3),
+        hasTailored: false,
+        freshLabel: dailyIsToday ? "Today" : "",
+      }));
+    }
+    const src = activeTab === "saved" ? savedList : bestList.filter((j) => activeTab !== "best" || !bestMatch || j.id !== bestMatch.id);
+    return src.slice(0, 4).map((j) => ({
+      id: j.id,
+      title: j.title,
+      company: j.company,
+      location: j.location,
+      score: j.score,
+      skills: (j.matching?.length ? j.matching : j.skill_matches ?? []).slice(0, 3),
+      hasTailored: !!j.has_tailored_resume,
+      freshLabel: isFresh(j) ? postedShort(j, "New") : "",
+    }));
+  }, [activeTab, dailyList, dailyIsToday, savedList, bestList, bestMatch]);
 
-  const savedJobs = useMemo(
-    () =>
-      allJobs
-        .filter((j) => j.status === "shortlisted" && j.trust?.level !== "scam")
-        .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.id - a.id),
-    [allJobs],
-  );
+  // The review queue walks the whole list behind the active tab (the card shows only its first 4), so the
+  // number on the button is the number of jobs the queue really has.
+  const triageListIds = useMemo(() => {
+    const ids: number[] = [];
+    if (bestMatch) ids.push(bestMatch.id);
+    const src = activeTab === "daily" ? dailyList : activeTab === "saved" ? savedList : bestList;
+    for (const j of src) {
+      if (!ids.includes(j.id)) ids.push(j.id);
+    }
+    return ids;
+  }, [activeTab, bestMatch, dailyList, savedList, bestList]);
 
-  const bestMatch = rankedMatches[0] ?? null;
-  const tabRows = useMemo(() => {
-    const src = matchTab === "best" ? rankedMatches : matchTab === "new" ? todayJobs : savedJobs;
-    return src.filter((j) => !bestMatch || j.id !== bestMatch.id || matchTab !== "best").slice(0, 3);
-  }, [matchTab, rankedMatches, todayJobs, savedJobs, bestMatch]);
+  const activeDrawerIds = frozenQueueIds ?? triageListIds;
+  const previewIdx = previewId === null ? -1 : activeDrawerIds.indexOf(previewId);
 
-  // "Do these today": real, dated work first (follow-ups due, interviews), then the best new chance.
-  const todayActions = useMemo(() => {
-    const out: { key: string; title: string; detail: string; href: string }[] = [];
+  function startQueueReview() {
+    if (triageListIds.length === 0) {
+      toast("No jobs to review yet — try Find jobs now.");
+      return;
+    }
+    setFrozenQueueIds([...triageListIds]);
+    setQueueMode(true);
+    setPreviewId(triageListIds[0]);
+  }
+
+  function openSinglePreview(id: number) {
+    setFrozenQueueIds(null);
+    setQueueMode(false);
+    setPreviewId(id);
+  }
+
+  function handleTailorClick(e: React.MouseEvent, job: { id: number; title: string; company: string }) {
+    if (isUnverified) {
+      e.preventDefault();
+      openVerifyModal({
+        step: me?.next_step ?? "verify_phone",
+        title: job.title,
+        company: job.company,
+        actionLabel: "tailored resume",
+        autoRuns: false,
+        onVerified: () => {
+          router.push(`/jobs/${job.id}`);
+        },
+      });
+    }
+  }
+
+  // Only show QuickSetup when user has ZERO jobs AND hasn't completed setup (never flash while seeding!).
+  const totalJobs = dash?.counts.total ?? stats?.total_jobs ?? 0;
+  // Both answers are needed: with only one of them a user with jobs could see QuickSetup for a moment.
+  const dashSettled = !!dash || dashFailed;
+  const needsFullSetup =
+    !seeding && !!stats && dashSettled && totalJobs === 0 && (!stats.resume_found || !stats.search_reviewed);
+
+  // Single-Slot Priority Nudge Strip: at most ONE compact line above the fold.
+  const nudge = useMemo(() => {
+    if (nudgeDismissed || !stats || !me) return null;
+    if (me.role !== "admin" && !stats.email_verified && stats.daily_search?.needs_email && !isUnverified) {
+      return {
+        tag: "DAILY EMAIL",
+        text: "Confirm your email to receive your morning job list.",
+        action: (
+          <button
+            type="button"
+            disabled={sendingVerify}
+            onClick={() => void handleResendEmail()}
+            className="text-[12.5px] font-bold text-[var(--green)] hover:underline disabled:opacity-50"
+          >
+            {sendingVerify ? "Sending…" : "Resend link →"}
+          </button>
+        ),
+        dismissable: true,
+      };
+    }
+    if (!stats.resume_found && totalJobs > 0) {
+      return {
+        tag: "OPTIONAL",
+        text: `Upload your resume once to check how well you match any of these ${totalJobs} jobs — or keep browsing.`,
+        action: (
+          <Link href="/score" className="inline-flex items-center gap-1 rounded-[9px] bg-[var(--green)] px-3 py-1.5 text-[12px] font-bold text-white hover:opacity-95">
+            <Upload className="h-3 w-3" aria-hidden="true" /> Upload resume
+          </Link>
+        ),
+        dismissable: true,
+      };
+    }
+    if (me.profile && me.profile.percent < 100 && !isUnverified) {
+      const firstLeft = me.profile.items.find((i) => !i.done);
+      return {
+        tag: `${me.profile.percent}%`,
+        text: `Profile ${me.profile.percent}% complete${firstLeft ? ` — ${firstLeft.label} to sharpen daily matches.` : "."}`,
+        action: (
+          <Link href="/settings" className="text-[12.5px] font-bold text-[var(--green)] hover:underline">
+            Complete →
+          </Link>
+        ),
+        dismissable: true,
+        progress: me.profile.percent,
+      };
+    }
+    if (me.role !== "admin" && me.tips_emails === null && !isUnverified) {
+      return {
+        tag: "EMAILS",
+        text: me.tips_text || "May we email occasional job-search tips and reminders?",
+        action: (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={savingTips}
+              onClick={() => void handleTipsAnswer(false)}
+              className="text-[12px] font-semibold text-[var(--muted)] hover:text-[var(--foreground)]"
+            >
+              No
+            </button>
+            <button
+              type="button"
+              disabled={savingTips}
+              onClick={() => void handleTipsAnswer(true)}
+              className="rounded-[8px] bg-[var(--green)] px-2.5 py-1 text-[12px] font-bold text-white"
+            >
+              Yes
+            </button>
+          </div>
+        ),
+        dismissable: false,
+      };
+    }
+    return null;
+  }, [nudgeDismissed, stats, me, isUnverified, totalJobs, sendingVerify, savingTips]);
+
+  // Interactive "Do these today" checklist with progress count.
+  const interviewPrepEnabled = Boolean(me?.interview_prep_enabled ?? stats?.interview_prep_enabled);
+  const nextInterview = dash?.interview ?? null;
+  const todayTasks = useMemo(() => {
+    const out: { key: string; title: string; detail: string; href?: string; done: boolean; onClick?: () => void }[] = [];
+    const dailyCoins = stats?.coins?.daily;
+    if (dailyCoins?.enabled && !isUnverified) {
+      out.push({
+        key: "sparks",
+        title: dailyCoins.available ? "Claim today's free sparks" : "Daily sparks collected",
+        detail: dailyCoins.available ? `+${dailyCoins.coins} waiting in top bar` : "Streak active",
+        done: !dailyCoins.available,
+        href: "/account#coins",
+      });
+    }
     if (followUps.length > 0) {
-      const f = followUps[0];
       out.push({
         key: "followup",
-        title: `Send follow-up to ${f.job.company}`,
+        title: `Send follow-up to ${followUps[0].job.company}`,
         detail: followUps.length > 1 ? `Draft ready · ${followUps.length - 1} more due` : "Draft ready to send",
         href: "/tracker#follow-ups",
+        done: false,
       });
     }
-    const interview = allJobs.find((j) => j.status === "interview");
-    if (interview) {
+    if (nextInterview && interviewPrepEnabled) {
       out.push({
         key: "interview",
-        title: `Prepare for ${interview.company} interview`,
-        detail: interview.has_interview_prep ? "Prep pack ready" : "Make a prep pack",
-        href: `/jobs/${interview.id}`,
+        title: `Prepare for ${nextInterview.company} interview`,
+        detail: nextInterview.has_interview_prep ? "Prep pack ready" : "Open interview prep",
+        href: `/jobs/${nextInterview.id}`,
+        done: false,
       });
     }
-    const top = rankedMatches[0];
-    if (top) {
+    const newCount = dash?.today.new ?? 0;
+    if (newCount > 0) {
       out.push({
-        key: "apply",
-        title: `Apply to ${top.title}`,
-        detail: `${top.company} · ${top.score}% match`,
-        href: `/jobs/${top.id}`,
+        key: "review",
+        title: `Review ${newCount} new ${newCount === 1 ? "job" : "jobs"}`,
+        detail: "Save the best, skip the rest",
+        href: "/jobs",
+        done: false,
       });
     }
-    // A tracked portal profile gone stale (Naukri 7 days, others 10): recruiters' search ranks it lower.
     const stale = portals.filter((p) => p.stale).sort((a, b) => (b.days ?? 0) - (a.days ?? 0))[0];
-    if (stale) {
+    if (stale && out.length < 3) {
       out.push({
         key: "portal",
         title: `Update your ${stale.name} profile`,
-        detail: `Last updated ${stale.days} days ago · fresh profiles show up first`,
+        detail: `Last updated ${stale.days} days ago`,
         href: "/score?tab=found",
-      });
-    }
-    const fresh = allJobs.filter((j) => isNewToday(j) && j.status === "new" && j.trust?.level !== "scam").length;
-    if (fresh > 0) {
-      out.push({
-        key: "review",
-        title: `Review ${fresh} new ${fresh === 1 ? "job" : "jobs"} from today`,
-        detail: "Save the good ones, skip the rest",
-        href: "/jobs?today=1",
+        done: false,
       });
     }
     return out.slice(0, 3);
-  }, [followUps, allJobs, rankedMatches, portals]);
+  }, [stats, isUnverified, followUps, nextInterview, interviewPrepEnabled, dash, portals]);
 
+  const tasksDone = todayTasks.filter((t) => t.done).length;
   const replyRate = funnel ? Math.round(funnel.rates.reply) : 0;
-  const interviewCount = stats?.counts.interview ?? 0;
-  const nextInterviewJob = useMemo(
-    () => allJobs.find((j) => j.status === "interview") ?? null,
-    [allJobs],
-  );
-
-  // Recent activity items
-  const activityFeed = useMemo(() => {
-    const items: { dot: string; text: string; ago: string }[] = [];
-    const tailored = allJobs.find((j) => j.has_tailored_resume);
-    if (tailored) {
-      items.push({
-        dot: "var(--green)",
-        text: `Resume tailored for ${tailored.company}`,
-        ago: relativeTime(tailored.status_at || tailored.fetched_at),
-      });
-    }
-    if (nextInterviewJob) {
-      items.push({
-        dot: "var(--deep)",
-        text: `${nextInterviewJob.company} moved to Interview`,
-        ago: relativeTime(nextInterviewJob.interview_at || nextInterviewJob.status_at),
-      });
-    }
-    if (scamJobs[0]) {
-      items.push({
-        dot: "var(--danger)",
-        text: `Scam flagged: “${scamJobs[0].title.slice(0, 24)}”`,
-        ago: relativeTime(scamJobs[0].fetched_at),
-      });
-    }
-    return items.slice(0, 3);
-  }, [allJobs, nextInterviewJob, scamJobs]);
-
-  const needsOnboarding = !!stats && (!stats.resume_found || !stats.search_reviewed);
-  const previewList = useMemo(() => {
-    const combined = bestMatch ? [bestMatch, ...tabRows.filter((j) => j.id !== bestMatch.id)] : tabRows;
-    return combined;
-  }, [bestMatch, tabRows]);
-  const previewIdx = useMemo(
-    () => (previewId === null ? -1 : previewList.findIndex((j) => j.id === previewId)),
-    [previewId, previewList],
-  );
-
+  const interviewCount = dash?.counts.interviews ?? stats?.counts.interview ?? 0;
+  const continueItems = dash?.continue_items ?? [];
+  const activityFeed = dash?.recent_activity ?? [];
+  const expiring = dash?.expiring_sparks ?? [];
   const coinsBalance = stats?.coins && !stats.coins.admin ? stats.coins.balance : null;
-  const perAppCost =
-    stats?.coins?.rates
-      ? Math.max(
-          1,
-          (stats.coins.rates.score ?? 1) +
-            (stats.coins.rates.resume ?? 3) +
-            (stats.coins.rates.cover_letter ?? 2) +
-            (stats.coins.rates.email ?? 1),
-        )
-      : 7;
+  const dailyStreak = stats?.coins?.daily;
+  const perAppCost = stats?.coins?.rates
+    ? Math.max(
+        1,
+        (stats.coins.rates.score ?? 1) +
+          (stats.coins.rates.resume ?? 3) +
+          (stats.coins.rates.cover_letter ?? 2) +
+          (stats.coins.rates.email ?? 1),
+      )
+    : 7;
   const appsLeft = coinsBalance !== null ? Math.floor(coinsBalance / perAppCost) : 0;
 
   return (
     <div className="aa-dash-grid">
-      {/* Main Bento Column */}
+      {/* Main Column */}
       <div className="aa-dash-main">
-        {/* Header (.hd) */}
+        {/* Compact Header */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-[14px] text-[var(--muted)] sm:text-[16px]">
+            <p className="text-[13.5px] font-medium text-[var(--muted)] sm:text-[15px]">
               {greeting()}
               {firstName ? `, ${firstName}` : ""}
+              {isUnverified && config?.search.locations?.[0] && (
+                <>
+                  {" · "}
+                  <Link href="/settings" className="font-semibold text-[var(--green)] hover:underline">
+                    Near {config.search.locations[0]} · Change
+                  </Link>
+                </>
+              )}
             </p>
-            <h1 className="mt-0.5 text-[24px] leading-[1.1] font-semibold tracking-[-0.03em] sm:text-[30px] xl:text-[36px]">
-              Your job search today
+            <h1 className="mt-0.5 text-[24px] leading-[1.08] font-bold tracking-[-0.03em] sm:text-[29px] xl:text-[32px]">
+              {isUnverified && totalJobs > 0
+                ? `We found ${totalJobs} jobs for you right now`
+                : "Your job search today"}
             </h1>
           </div>
 
-          <div className="hidden flex-wrap items-center gap-2.5 sm:flex">
+          <div className="hidden flex-wrap items-center gap-2 sm:flex">
+            {triageListIds.length > 0 && (
+              <button
+                type="button"
+                onClick={startQueueReview}
+                className="focus-ring inline-flex h-[40px] items-center gap-1.5 rounded-[12px] bg-[var(--green)] px-4 text-[13.5px] font-bold whitespace-nowrap text-white shadow-[0_4px_12px_rgba(79,70,229,0.22)] transition hover:opacity-95"
+              >
+                Start reviewing {triageListIds.length}
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => window.dispatchEvent(new Event("applyalter:command"))}
-              className="focus-ring flex w-[200px] items-center gap-2 rounded-[12px] bg-[var(--surface-2)] px-3.5 py-2.5 text-left text-[14px] text-[var(--muted)] transition hover:bg-[var(--mint)] xl:w-[240px] dark:bg-[var(--surface-2)]"
+              aria-label="Quick search"
+              className="focus-ring flex h-[40px] w-[40px] items-center justify-center rounded-[12px] border border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] transition hover:text-[var(--foreground)]"
             >
-              <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">Search jobs, companies</span>
+              <Search className="h-4 w-4" aria-hidden="true" />
             </button>
-            <button
-              type="button"
-              onClick={handleFindJobsNow}
-              disabled={startingRun}
-              className="btn-press focus-ring rounded-[12px] px-4 py-[11px] text-[14px] font-bold whitespace-nowrap"
-            >
-              {startingRun ? "Starting…" : "Find jobs now"}
-            </button>
+            {/* During setup QuickSetup has its own search step; a second button here opened a second role form. */}
+            {!needsFullSetup && (
+              <button
+                type="button"
+                onClick={() => void handleFindJobsNow()}
+                disabled={startingRun}
+                className="btn-press focus-ring h-[40px] rounded-[12px] px-3.5 text-[13.5px] font-bold whitespace-nowrap"
+              >
+                {startingRun ? "Starting…" : "Find jobs now"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setAddingJob(true)}
-              className="btn-press btn-press-fill focus-ring rounded-[12px] px-4 py-[11px] text-[14px] font-bold whitespace-nowrap"
+              className="btn-press btn-press-fill focus-ring h-[40px] rounded-[12px] px-3.5 text-[13.5px] font-bold whitespace-nowrap"
             >
               + Add a job
             </button>
           </div>
         </div>
 
-        {/* Phone quick actions: right under the header, where the thumb starts */}
-        <div className="mt-3.5 flex gap-2.5 sm:hidden">
-          <button
-            type="button"
-            onClick={handleFindJobsNow}
-            disabled={startingRun}
-            className="btn-press focus-ring flex-1 rounded-[12px] px-3.5 py-2.5 text-[14px] font-bold"
-          >
-            {startingRun ? "Searching…" : "Find jobs now"}
-          </button>
+        {/* Mobile Quick Actions */}
+        <div className="mt-3 flex gap-2 sm:hidden">
+          {triageListIds.length > 0 ? (
+            <button
+              type="button"
+              onClick={startQueueReview}
+              className="focus-ring flex-1 rounded-[12px] bg-[var(--green)] px-3.5 py-2.5 text-[13.5px] font-bold text-white"
+            >
+              Review {triageListIds.length} {triageListIds.length === 1 ? "job" : "jobs"} →
+            </button>
+          ) : !needsFullSetup ? (
+            <button
+              type="button"
+              onClick={() => void handleFindJobsNow()}
+              disabled={startingRun}
+              className="btn-press focus-ring flex-1 rounded-[12px] px-3.5 py-2.5 text-[13.5px] font-bold"
+            >
+              {startingRun ? "Searching…" : "Find jobs now"}
+            </button>
+          ) : (
+            <span className="flex-1" />
+          )}
           <button
             type="button"
             onClick={() => setAddingJob(true)}
-            className="btn-press btn-press-fill focus-ring flex-1 rounded-[12px] px-3.5 py-2.5 text-[14px] font-bold"
+            className="btn-press btn-press-fill focus-ring rounded-[12px] px-4 py-2.5 text-[13.5px] font-bold"
           >
-            <Plus className="mr-1 inline h-4 w-4" aria-hidden="true" />
-            Add a job
+            <Plus className="mr-1 inline h-4 w-4" aria-hidden="true" /> Add
           </button>
         </div>
 
-        <div className="mt-4">
-          <ErrorBox message={error} />
-        </div>
+        {error && (
+          <div className="mt-4">
+            <ErrorBox message={error} />
+          </div>
+        )}
 
-        {!stats && !error ? (
+        {seeding || (!stats && !dash && !(statsFailed && dashFailed)) ? (
           <DashboardBentoBody />
+        ) : !stats && !dash ? (
+          /* The first load failed: we don't know yet whether setup is done, so show neither layout, just a retry. */
+          <div className="mt-4">
+            <EmptyState
+              title="Your dashboard didn't load"
+              action={
+                <Button variant="primary" onClick={() => load()}>
+                  Try again
+                </Button>
+              }
+            >
+              {MSG.busy}
+            </EmptyState>
+          </div>
         ) : (
-          <>
-            <SafeSection name="Email question"><TipsPrompt /></SafeSection>
-            {!needsOnboarding && (
-              <div className="mt-5">
-                <ProfileCompletion user={me} />
+          <div className="mt-4 space-y-4">
+            {/* Single-Slot Priority Nudge Strip */}
+            {nudge && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--line)] border-l-[3.5px] border-l-[var(--green)] bg-[var(--surface)] px-4 py-2.5 text-[13px]">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <span className="shrink-0 rounded-full bg-[var(--accent-soft,var(--mint))] px-2 py-0.5 text-[10.5px] font-bold tracking-wide text-[var(--green)]">
+                    {nudge.tag}
+                  </span>
+                  {typeof nudge.progress === "number" && (
+                    <span className="hidden h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-[var(--surface-2)] sm:block">
+                      <span className="block h-full rounded-full bg-[var(--green)]" style={{ width: `${nudge.progress}%` }} />
+                    </span>
+                  )}
+                  <span className="truncate font-medium text-[var(--ink)]">{nudge.text}</span>
+                </div>
+                <div className="flex shrink-0 items-center gap-2.5">
+                  {nudge.action}
+                  {nudge.dismissable && (
+                    <button
+                      type="button"
+                      onClick={() => setNudgeDismissed(true)}
+                      aria-label="Dismiss"
+                      className="px-1 text-[16px] leading-none text-[var(--muted)] hover:text-[var(--foreground)]"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
             {justFound != null && (
-              <div className="mt-5">
-                <SafeSection name="Daily search question">
-                  <DailyPrompt found={justFound} onClose={() => setJustFound(null)} />
-                </SafeSection>
-              </div>
+              <SafeSection name="Daily search question">
+                <DailyPrompt found={justFound} onClose={() => setJustFound(null)} />
+              </SafeSection>
             )}
 
-            {!needsOnboarding && (
-              <div className="mt-5">
-                <SafeSection name="Daily job list">
-                  <DailySearchCard />
-                </SafeSection>
-              </div>
+            {needsFullSetup && config && (
+              <SafeSection name="Quick setup">
+                <QuickSetup
+                  stats={stats!}
+                  config={config}
+                  onDone={load}
+                  onSearchReady={() => void handleFindJobsNow()}
+                />
+              </SafeSection>
             )}
 
-            {needsOnboarding && config && (
-              <div className="mt-5">
-                <SafeSection name="Quick setup">
-                  <QuickSetup stats={stats!} config={config} onDone={load} onSearchReady={() => void handleFindJobsNow()} />
-                </SafeSection>
-              </div>
+            {showRunPanel && (
+              <SafeSection name="Job search">
+                <RunPanel
+                  onFinished={onRunFinished}
+                  runStartedAt={runStartedAt}
+                  aiReady={!!stats?.ai_key_set}
+                  config={config}
+                  onConfigSaved={load}
+                />
+              </SafeSection>
             )}
 
-            {(showRunPanel || !stats?.total_jobs) && (
-              <div className="mt-5">
-                <SafeSection name="Job search">
-                  <RunPanel
-                    onFinished={(result) => {
-                      load();
-                      setShowRunPanel(false);
-                      if (result) setJustFound(result.new_jobs);
-                    }}
-                    aiReady={!!stats?.ai_key_set}
-                    config={config}
-                    onConfigSaved={load}
-                  />
-                </SafeSection>
-              </div>
-            )}
-
-            {todayActions.length > 0 && (
-              <section aria-labelledby="today-actions" className="mt-5 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:rounded-[22px] sm:p-5">
-                <h2 id="today-actions" className="text-[15px] font-semibold sm:text-[17px]">
-                  Do these today
-                </h2>
-                <ol className="mt-2.5 divide-y divide-[var(--line)]">
-                  {todayActions.map((a, i) => (
-                    <li key={a.key}>
-                      <Link href={a.href} className="focus-ring group flex items-center gap-3 rounded-[10px] py-2.5">
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--mint)] text-[12px] font-bold text-[var(--foreground)] tabular-nums">
-                          {i + 1}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[14px] font-semibold group-hover:underline">{a.title}</span>
-                          <span className="block truncate text-[12.5px] text-[var(--muted)]">{a.detail}</span>
-                        </span>
-                        <span aria-hidden="true" className="shrink-0 text-[var(--muted)] group-hover:text-[var(--foreground)]">
-                          →
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            )}
-
-            {/* 12-Col Soft Finance Bento Grid */}
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-6 sm:gap-[14px] lg:grid-cols-12">
-              {/* Best match today (5 of 12 columns on desktop, next to the list; full width on tablet/phone) */}
+            {/* The job cards need /dashboard: until it comes they keep their skeleton (an empty "No jobs
+                waiting yet" would be wrong), and only they show a retry if it failed. */}
+            {!dash ? (
+              dashFailed ? (
+                <EmptyState
+                  title="Your jobs didn't load"
+                  action={
+                    <Button variant="primary" onClick={() => void loadDash()}>
+                      Try again
+                    </Button>
+                  }
+                >
+                  {MSG.busy}
+                </EmptyState>
+              ) : (
+                <DashboardBentoBody />
+              )
+            ) : (
+            <>
+            {/* Hero Split: Best Match + Unified Action Queue */}
+            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+              {/* Best Match Card (5 cols) */}
               <div
-                className="col-span-2 rounded-[20px] border border-[var(--line)] p-4 sm:col-span-6 sm:rounded-[22px] sm:p-5 lg:col-span-5"
-                style={{ background: "linear-gradient(140deg, var(--mint) 0%, var(--surface) 65%)" }}
+                className="flex flex-col rounded-[20px] border border-[var(--line)] p-5 lg:col-span-5"
+                style={{ background: "linear-gradient(148deg, var(--accent-soft, var(--mint)) 0%, var(--surface) 72%)" }}
               >
-                <div className="flex items-baseline justify-between gap-2.5">
-                  <h2 className="text-[15px] font-semibold sm:text-[17px]">Best match today</h2>
-                  <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-[15.5px] font-bold tracking-[-0.01em]">
+                    {hasRealScores ? "Best match today" : "Top pick for your role"}
+                  </h2>
+                  <span className="rounded-full border border-[var(--line)] bg-[var(--surface)]/85 px-2.5 py-0.5 text-[11.5px] font-bold text-[var(--green)]">
                     {bestMatch ? postedShort(bestMatch, "Fresh") : "Ready"}
                   </span>
                 </div>
 
                 {bestMatch ? (
                   <>
-                    {bestMatch.score != null && (
-                      <p className="mt-2.5 text-[42px] leading-none font-light tracking-[-0.04em] text-[var(--foreground)] tabular-nums sm:text-[54px]">
-                        {bestMatch.score}
-                      </p>
+                    {bestMatch.score != null ? (
+                      <div className="mt-3 flex items-baseline gap-2">
+                        <p className="text-[52px] leading-none font-light tracking-[-0.045em] text-[var(--ink)] tabular-nums">
+                          {bestMatch.score}
+                        </p>
+                        <span className="text-[13px] font-semibold text-[var(--green)]">% match</span>
+                      </div>
+                    ) : (
+                      <div className="mt-3 flex items-center justify-between gap-3 rounded-[13px] border border-dashed border-[var(--border-strong)] bg-[var(--surface)]/80 px-3.5 py-2.5">
+                        <div className="min-w-0">
+                          <b className="block text-[13px] text-[var(--ink)]">See your exact % match</b>
+                          <span className="text-[11.5px] text-[var(--muted)]">
+                            {stats?.resume_found ? "Tap Score to unlock" : "Upload resume or tap Score"}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openSinglePreview(bestMatch.id)}
+                          className="btn-press shrink-0 rounded-[9px] px-2.5 py-1.5 text-[12px] font-bold"
+                        >
+                          Score
+                        </button>
+                      </div>
                     )}
-                    <p className="mt-2.5 text-[18px] leading-snug font-semibold sm:text-[20px]">{bestMatch.title}</p>
-                    <p className="mt-0.5 text-[13px] text-[var(--muted)] sm:text-[14px]">
+
+                    <p className="mt-3 text-[19px] leading-snug font-bold tracking-[-0.02em] text-[var(--ink)]">
+                      {bestMatch.title}
+                    </p>
+                    <p className="mt-0.5 text-[13px] text-[var(--muted)]">
                       {bestMatch.company}
                       {bestMatch.location ? ` · ${bestMatch.location}` : ""}
                       {bestMatch.salary ? ` · ${bestMatch.salary}` : ""}
                     </p>
 
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
-                      {(bestMatch.matching.length ? bestMatch.matching : bestMatch.skill_matches)
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {(bestMatch.matching?.length ? bestMatch.matching : bestMatch.skill_matches ?? [])
                         .slice(0, 4)
                         .map((sk) => (
                           <span
                             key={sk}
-                            className="rounded-[6px] bg-[var(--mint)] px-2 py-0.5 text-[12px] font-semibold text-[var(--foreground)] sm:text-[13px]"
+                            className="rounded-[7px] bg-[var(--accent-soft,var(--mint))] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--ink)]"
                           >
                             {sk}
                           </span>
                         ))}
-                      {bestMatch.missing.slice(0, 2).map((sk) => (
+                      {bestMatch.missing?.slice(0, 1).map((sk) => (
                         <span
                           key={sk}
-                          className="rounded-[6px] border border-dashed border-[var(--border-strong)] px-2 py-0.5 text-[12px] font-medium text-[var(--muted)] sm:text-[13px]"
+                          className="rounded-[7px] border border-dashed border-[var(--border-strong)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--muted)]"
                         >
                           + {sk}
                         </span>
                       ))}
                     </div>
 
-                    <div className="mt-[18px] flex flex-wrap gap-2.5">
+                    <div className="mt-auto flex flex-wrap gap-2 pt-5">
                       <Link
                         href={`/jobs/${bestMatch.id}`}
-                        className="btn-press btn-press-fill focus-ring rounded-[12px] px-4 py-[11px] text-[14px] font-bold"
+                        onClick={(e) => handleTailorClick(e, bestMatch)}
+                        className="focus-ring inline-flex h-[40px] flex-1 items-center justify-center rounded-[12px] bg-[var(--deep)] px-4 text-[13.5px] font-bold text-white transition hover:bg-[var(--deep-hover)]"
                       >
-                        Review &amp; apply
+                        {bestMatch.has_tailored_resume ? "Review & apply" : "Tailor & apply"}
                       </Link>
                       <button
                         type="button"
-                        onClick={() => setPreviewId(bestMatch.id)}
-                        className="btn-press focus-ring rounded-[12px] px-4 py-[11px] text-[14px] font-bold"
+                        onClick={() => openSinglePreview(bestMatch.id)}
+                        className="btn-press focus-ring h-[40px] rounded-[12px] px-4 text-[13.5px] font-bold"
                       >
                         Quick preview
                       </button>
                     </div>
-                    <p className="mt-3 text-[12.5px] text-[var(--muted)] sm:text-[13px]">
-                      {bestMatch.has_tailored_resume
-                        ? "Resume already tailored for this job"
-                        : "Score and tailor your resume from one click"}
-                    </p>
                   </>
                 ) : (
-                  <div className="py-6">
-                    <p className="text-[38px] leading-none font-light tracking-[-0.04em] text-[var(--muted)]">—</p>
-                    <p className="mt-3 text-[15px] text-[var(--muted)]">
-                      {unscoredCount > 0 ? (
-                        <>
-                          No scored match yet.{" "}
-                          <Link href="/jobs" className="font-semibold text-[var(--foreground)] underline-offset-2 hover:underline">
-                            {unscoredCount} {unscoredCount === 1 ? "job is" : "jobs are"} waiting to be scored
-                          </Link>
-                          .
-                        </>
-                      ) : (
-                        "No jobs waiting yet. Press Find jobs now or add a job link directly."
-                      )}
+                  <div className="py-8">
+                    <p className="text-[36px] leading-none font-light text-[var(--muted)]">—</p>
+                    <p className="mt-3 text-[14px] text-[var(--muted)]">
+                      No jobs waiting yet. Press <b>Find jobs now</b> or add a link directly.
                     </p>
                     <div className="mt-4 flex flex-wrap gap-2">
                       <button
                         type="button"
-                        onClick={handleFindJobsNow}
-                        className="btn-press btn-press-fill focus-ring rounded-[12px] px-4 py-2.5 text-[14px] font-bold"
+                        onClick={() => void handleFindJobsNow()}
+                        className="btn-press btn-press-fill focus-ring rounded-[12px] px-4 py-2 text-[13.5px] font-bold"
                       >
                         Find jobs now
                       </button>
                       <button
                         type="button"
                         onClick={() => setAddingJob(true)}
-                        className="btn-press focus-ring rounded-[12px] px-4 py-2.5 text-[14px] font-bold"
+                        className="btn-press focus-ring rounded-[12px] px-4 py-2 text-[13.5px] font-bold"
                       >
                         + Add a job
                       </button>
@@ -510,124 +825,121 @@ export default function DashboardPage() {
                 )}
               </div>
 
-              {/* Best / new / saved matches (7 of 12) */}
-              <div className="col-span-2 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:col-span-6 sm:rounded-[22px] sm:p-5 lg:col-span-7">
+              {/* Unified Action Queue (7 cols: Daily list merged in!) */}
+              <div className="flex flex-col rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-5 lg:col-span-7">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex gap-1 overflow-x-auto rounded-[12px] bg-[var(--surface-2)] p-[3px] dark:bg-[var(--surface-2)]">
-                    {(
-                      [
-                        { id: "best", label: `Best matches ${rankedMatches.length}` },
-                        { id: "new", label: `All new ${todayJobs.length}` },
-                        { id: "saved", label: `Saved ${savedJobs.length}` },
-                      ] as const
-                    ).map((t) => (
+                  <div className="flex gap-1 overflow-x-auto rounded-[11px] bg-[var(--surface-2)] p-[3px]">
+                    {dailyList.length > 0 && (
                       <button
-                        key={t.id}
                         type="button"
-                        onClick={() => setMatchTab(t.id)}
-                        className={`focus-ring rounded-[10px] px-3 py-1.5 text-[13px] whitespace-nowrap transition ${
-                          matchTab === t.id
-                            ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+                        onClick={() => setMatchTab("daily")}
+                        className={`focus-ring rounded-[8px] px-3 py-1.5 text-[12.5px] whitespace-nowrap transition ${
+                          activeTab === "daily"
+                            ? "bg-[var(--surface)] font-bold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
                             : "text-[var(--muted)] hover:text-[var(--foreground)]"
                         }`}
                       >
-                        {t.label}
+                        Daily list <span className="ml-0.5 font-bold text-[var(--green)]">{dailyList.length}</span>
                       </button>
-                    ))}
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setMatchTab("best")}
+                      className={`focus-ring rounded-[8px] px-3 py-1.5 text-[12.5px] whitespace-nowrap transition ${
+                        activeTab === "best"
+                          ? "bg-[var(--surface)] font-bold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+                          : "text-[var(--muted)] hover:text-[var(--foreground)]"
+                      }`}
+                    >
+                      {hasRealScores ? "Best matches" : "Jobs to review"} {dash?.counts.reviewable ?? 0}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMatchTab("saved")}
+                      className={`focus-ring rounded-[8px] px-3 py-1.5 text-[12.5px] whitespace-nowrap transition ${
+                        activeTab === "saved"
+                          ? "bg-[var(--surface)] font-bold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+                          : "text-[var(--muted)] hover:text-[var(--foreground)]"
+                      }`}
+                    >
+                      Saved {dash?.counts.saved ?? 0}
+                    </button>
                   </div>
-                  <Link href="/jobs" className="text-[13px] font-semibold text-[var(--foreground)] hover:underline">
-                    View all
+                  <Link href="/jobs" className="text-[12.5px] font-bold text-[var(--ink)] hover:underline">
+                    View all →
                   </Link>
                 </div>
 
-                {tabRows.length === 0 ? (
-                  <p className="mt-4 border-t border-[var(--line)] py-6 text-center text-[14px] text-[var(--muted)]">
+                {queueJobs.length === 0 ? (
+                  <p className="my-auto py-8 text-center text-[13.5px] text-[var(--muted)]">
                     No jobs in this tab yet.{" "}
                     <Link href="/jobs" className="font-semibold text-[var(--foreground)] underline">
                       Browse all jobs
                     </Link>
                   </p>
                 ) : (
-                  <div className="mt-1.5">
-                    {tabRows.map((job, idx) => {
+                  <div className="mt-2 divide-y divide-[var(--line)]">
+                    {queueJobs.map((job, idx) => {
                       const mono = getInitials(job.company).slice(0, 1) || "?";
-                      const score = job.score;
-                      const segs = score !== null ? Math.max(1, Math.min(4, Math.round(score / 25))) : 0;
-                      const fresh = isFresh(job);
-                      const skills = (job.matching.length ? job.matching : job.skill_matches).slice(0, 3);
+                      const segs = job.score != null ? Math.max(1, Math.min(4, Math.round(job.score / 25))) : 0;
                       return (
                         <div
                           key={job.id}
-                          className={`grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 py-3 sm:grid-cols-[44px_minmax(0,1fr)_52px_auto] sm:gap-3.5 sm:py-3.5 ${
-                            idx > 0 ? "border-t border-[var(--line)]" : ""
-                          }`}
+                          className="grid grid-cols-[38px_minmax(0,1fr)_auto] items-center gap-3 py-3 sm:grid-cols-[38px_minmax(0,1fr)_52px_88px]"
                         >
-                          <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-[var(--mint)] font-bold text-[var(--foreground)] sm:h-11 sm:w-11">
+                          <span className="flex h-[38px] w-[38px] items-center justify-center rounded-[11px] bg-[var(--accent-soft,var(--mint))] text-[14px] font-bold text-[var(--green)]">
                             {mono}
                           </span>
                           <div className="min-w-0">
                             <button
                               type="button"
-                              onClick={() => setPreviewId(job.id)}
-                              className="focus-ring text-left font-semibold hover:underline"
+                              onClick={() => openSinglePreview(job.id)}
+                              className="focus-ring flex max-w-full items-center gap-1.5 text-left font-bold hover:underline"
                             >
-                              <span className="text-[15px]">{job.title}</span>
-                              {fresh && (
-                                <span className="ml-1.5 inline-block rounded-full bg-[var(--mint)] px-[7px] py-[1px] text-[12px] font-bold text-[var(--gdark)]">
-                                  {postedShort(job, "New")}
+                              <span className="truncate text-[14px] text-[var(--ink)]">{job.title}</span>
+                              {job.freshLabel && (
+                                <span className="shrink-0 rounded-full bg-[var(--success-soft)] px-1.5 py-0.5 text-[10.5px] font-bold text-[var(--success)]">
+                                  {job.freshLabel}
                                 </span>
                               )}
                             </button>
-                            <p className="truncate text-[13px] text-[var(--muted)] sm:text-[14px]">
+                            <p className="truncate text-[12.5px] text-[var(--muted)]">
                               {job.company}
                               {job.location ? ` · ${job.location}` : ""}
-                              {job.salary ? ` · ${job.salary}` : ""}
+                              {job.skills.length > 0 ? ` · ${job.skills.slice(0, 2).join(", ")}` : ""}
                             </p>
-                            <div className="mt-1.5 flex flex-wrap gap-1.5">
-                              {skills.map((s) => (
-                                <span
-                                  key={s}
-                                  className="rounded-[6px] bg-[var(--mint)] px-2 py-0.5 text-[12px] font-semibold text-[var(--foreground)]"
-                                >
-                                  {s}
-                                </span>
-                              ))}
-                              {job.missing.slice(0, 1).map((m) => (
-                                <span
-                                  key={m}
-                                  className="rounded-[6px] border border-dashed border-[var(--border-strong)] px-2 py-0.5 text-[12px] font-medium text-[var(--muted)]"
-                                >
-                                  + {m}
-                                </span>
-                              ))}
-                            </div>
                           </div>
 
-                          <div>
-                            <span className="block text-[22px] leading-none font-light tracking-[-0.03em] text-[var(--gdark)] tabular-nums sm:text-[26px]">
-                              {score ?? "—"}
-                            </span>
-                            {score !== null && (
-                              <div className="mt-1.5 flex gap-[3px]" aria-hidden="true">
-                                {[1, 2, 3, 4].map((i) => (
-                                  <span
-                                    key={i}
-                                    className={`h-1 flex-1 rounded-[3px] ${
-                                      i <= segs ? "bg-[var(--green)]" : "bg-[var(--border)] dark:bg-[var(--line)]"
-                                    }`}
-                                  />
-                                ))}
-                              </div>
+                          <div className="hidden text-center sm:block">
+                            {job.score != null ? (
+                              <>
+                                <span className="block text-[20px] leading-none font-normal text-[var(--green)] tabular-nums">
+                                  {job.score}
+                                </span>
+                                <div className="mt-1 flex gap-[3px]" aria-hidden="true">
+                                  {[1, 2, 3, 4].map((i) => (
+                                    <span
+                                      key={i}
+                                      className={`h-1 flex-1 rounded-full ${i <= segs ? "bg-[var(--green)]" : "bg-[var(--line)]"}`}
+                                    />
+                                  ))}
+                                </div>
+                              </>
+                            ) : (
+                              <span className="text-[11px] font-semibold text-[var(--muted)]">—</span>
                             )}
                           </div>
 
                           <Link
                             href={`/jobs/${job.id}`}
-                            className={`focus-ring col-span-3 justify-self-start rounded-[12px] px-4 py-[11px] text-[14px] font-bold whitespace-nowrap sm:col-span-1 sm:justify-self-auto ${
-                              idx === 0 ? "btn-press btn-press-fill" : "btn-press"
+                            onClick={(e) => handleTailorClick(e, job)}
+                            className={`focus-ring hidden h-[34px] items-center justify-center rounded-[10px] text-[12.5px] font-bold whitespace-nowrap sm:inline-flex ${
+                              idx === 0
+                                ? "bg-[var(--deep)] text-white hover:bg-[var(--deep-hover)]"
+                                : "border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-2)]"
                             }`}
                           >
-                            {job.has_tailored_resume ? "Review & apply" : "Tailor resume"}
+                            {job.hasTailored ? "Apply" : idx === 0 ? "Tailor" : "Review"}
                           </Link>
                         </div>
                       );
@@ -635,171 +947,320 @@ export default function DashboardPage() {
                   </div>
                 )}
 
-                <p className="mt-2 border-t border-[var(--line)] pt-3 text-[13px] text-[var(--muted)]">
-                  {scamJobs.length + skippedJobs.length} hidden: {skippedJobs.length} skipped, {scamJobs.length} scams
-                  flagged
-                </p>
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-2.5 text-[11.5px] text-[var(--muted)]">
+                  <span>
+                    {(dash?.counts.skipped ?? 0) + (dash?.today.scams ?? 0)} hidden ({dash?.counts.skipped ?? 0} skipped · {dash?.today.scams ?? 0} scams flagged)
+                  </span>
+                  <span className="hidden sm:inline">
+                    Quick triage:{" "}
+                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--surface-2)] px-1 py-0.5 text-[10.5px] font-bold text-[var(--ink)]">S</kbd> Save{" "}
+                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--surface-2)] px-1 py-0.5 text-[10.5px] font-bold text-[var(--ink)]">X</kbd> Skip{" "}
+                    <kbd className="rounded border border-[var(--border-strong)] bg-[var(--surface-2)] px-1 py-0.5 text-[10.5px] font-bold text-[var(--ink)]">→</kbd> Next
+                  </span>
+                </div>
               </div>
+            </div>
 
-              {/* Three numbers: new today, reply rate, interviews or follow-ups */}
+            {/* Continue Where You Left Off Strip */}
+            {continueItems.length > 0 && (
+              <section className="rounded-[18px] border border-[var(--line)] bg-[var(--surface)] p-4">
+                <div className="mb-2.5 flex items-baseline justify-between gap-2">
+                  <h2 className="text-[14.5px] font-bold text-[var(--ink)]">Continue where you left off</h2>
+                  <span className="text-[12px] text-[var(--muted)]">
+                    {continueItems.length} waiting — finish to keep momentum
+                  </span>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {continueItems.map((it) => (
+                    <Link
+                      key={`${it.kind}-${it.id}`}
+                      href={it.href}
+                      onClick={(e) => handleTailorClick(e, { id: it.id, title: it.title, company: it.company })}
+                      className="focus-ring flex items-center justify-between gap-3 rounded-[13px] border border-[var(--line)] bg-[var(--off)]/60 px-3 py-2.5 transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-2)]/60"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-[13px] font-bold text-[var(--ink)]">
+                          {it.company ? `${it.company} · ` : ""}
+                          {it.title}
+                        </p>
+                        <div className="mt-1 flex items-center gap-2 text-[11px]">
+                          <span
+                            className={`rounded-[6px] px-1.5 py-0.5 font-bold ${
+                              it.kind === "stale_score" || it.kind === "saved_unscored"
+                                ? "bg-[var(--warning-soft)] text-[var(--warning)]"
+                                : "bg-[var(--accent-soft,var(--mint))] text-[var(--green)]"
+                            }`}
+                          >
+                            {it.label}
+                          </span>
+                          {it.at && <span className="text-[var(--muted)]">{relativeTime(it.at)}</span>}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-[9px] bg-[var(--green)] px-2.5 py-1.5 text-[11.5px] font-bold text-white">
+                        {it.cta}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* 3 Compact KPIs */}
+            <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
               <Link
                 href="/jobs?today=1"
-                className="focus-ring col-span-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 transition hover:border-[var(--border-strong)] sm:col-span-2 lg:col-span-4 sm:rounded-[22px] sm:p-5"
+                className="focus-ring rounded-[18px] border border-[var(--line)] bg-[var(--surface)] p-4 transition hover:border-[var(--border-strong)]"
               >
-                <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">New jobs today</span>
-                <p className="mt-2.5 text-[38px] leading-none font-light tracking-[-0.04em] tabular-nums sm:text-[48px] xl:text-[54px]">
-                  {todayJobs.length}
+                <span className="text-[12.5px] text-[var(--muted)]">New jobs today</span>
+                <p className="mt-2 text-[36px] leading-none font-light tracking-[-0.04em] tabular-nums sm:text-[42px]">
+                  {dash?.today.count ?? 0}
                 </p>
-                <p className="mt-2.5 text-[12px] text-[var(--muted)] sm:text-[13px]">
-                  {scamJobs.length} scams flagged · {reviewable.length} to review
+                <p className="mt-2 text-[12px] text-[var(--muted)]">
+                  {dash?.today.scams ?? 0} scams flagged · {dash?.counts.reviewable ?? 0} to review
                 </p>
               </Link>
 
               <Link
                 href="/tracker"
-                className="focus-ring col-span-1 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 transition hover:border-[var(--border-strong)] sm:col-span-2 lg:col-span-4 sm:rounded-[22px] sm:p-5"
+                className="focus-ring rounded-[18px] border border-[var(--line)] bg-[var(--surface)] p-4 transition hover:border-[var(--border-strong)]"
               >
-                <span className="text-[12.5px] text-[var(--muted)] sm:text-[13px]">Reply rate</span>
-                <p className="mt-2.5 text-[38px] leading-none font-light tracking-[-0.04em] tabular-nums sm:text-[48px] xl:text-[54px]">
+                <span className="text-[12.5px] text-[var(--muted)]">Reply rate</span>
+                <p className="mt-2 text-[36px] leading-none font-light tracking-[-0.04em] tabular-nums sm:text-[42px]">
                   {funnel === undefined ? "…" : replyRate}
-                  <span className="text-[18px] text-[var(--muted)] sm:text-[22px]">%</span>
+                  <span className="text-[18px] text-[var(--muted)]">%</span>
                 </p>
-                <p className="mt-2.5 text-[12px] text-[var(--muted)] sm:text-[13px]">
+                <p className="mt-2 text-[12px] text-[var(--muted)]">
                   {funnel === undefined
                     ? "Loading…"
                     : funnel && funnel.totals.applied > 0
-                    ? `${funnel.totals.replied} of ${funnel.totals.applied} replied · last 30 days`
-                    : "No applications in the last 30 days"}
+                      ? `${funnel.totals.replied} of ${funnel.totals.applied} replied · 30d`
+                      : "No applications yet"}
                 </p>
               </Link>
 
               <Link
-                href={nextInterviewJob ? `/jobs/${nextInterviewJob.id}` : followUps.length > 0 ? "/tracker#follow-ups" : "/tracker"}
-                className="focus-ring col-span-2 rounded-[20px] bg-[var(--deep)] p-4 text-white transition hover:bg-[var(--deep-hover)] dark:bg-[var(--deep-hover)] dark:hover:bg-[var(--deep-hover)] sm:col-span-2 lg:col-span-4 sm:rounded-[22px] sm:p-5"
+                href={
+                  nextInterview
+                    ? `/jobs/${nextInterview.id}`
+                    : followUps.length > 0
+                      ? "/tracker#follow-ups"
+                      : "/tracker"
+                }
+                className="focus-ring col-span-2 rounded-[18px] bg-[var(--deep)] p-4 text-white transition hover:bg-[var(--deep-hover)] sm:col-span-1"
               >
-                <span className="text-[12.5px] text-[var(--on-deep-muted)] sm:text-[13px]">
-                  {nextInterviewJob ? "Interviews" : "Follow-ups due"}
+                <span className="text-[12.5px] text-[var(--on-deep-muted)]">
+                  {nextInterview ? "Interviews" : "Follow-ups due"}
                 </span>
-                <p className="mt-2.5 text-[32px] leading-none font-light tracking-[0.01em] tabular-nums sm:text-[38px] xl:text-[42px]">
-                  {nextInterviewJob ? `${interviewCount} active` : followUpsData === null ? "…" : followUps.length}
+                <p className="mt-2 text-[36px] leading-none font-light tracking-[-0.02em] tabular-nums sm:text-[42px]">
+                  {nextInterview ? interviewCount : followUpsData === null ? "…" : followUps.length}
                 </p>
-                <p className="mt-2.5 text-[13px] leading-snug text-[var(--border-strong)] sm:text-[14px]">
-                  {nextInterviewJob ? (
-                    <>
-                      {nextInterviewJob.company}
-                      <br />
-                      {nextInterviewJob.has_interview_prep ? "Prep pack ready" : "Open interview prep"}
-                    </>
-                  ) : followUpsData === null ? (
-                    <>Checking follow-ups…</>
-                  ) : followUps.length > 0 ? (
-                    <>
-                      {followUps[0].job.company}
-                      <br />
-                      {followUps[0].mail ? "Send in the same Gmail thread →" : "Review & send →"}
-                    </>
-                  ) : (
-                    <>
-                      All caught up
-                      <br />
-                      Open tracker
-                    </>
-                  )}
+                <p className="mt-2 truncate text-[12px] text-[var(--border-strong)]">
+                  {nextInterview
+                    ? interviewPrepEnabled
+                      ? `${nextInterview.company} · ${nextInterview.has_interview_prep ? "Prep ready" : "Open prep"}`
+                      : `${nextInterview.company} · Interview stage`
+                    : followUps.length > 0
+                      ? `${followUps[0].job.company} · Draft ready →`
+                      : "All caught up · Open tracker"}
                 </p>
               </Link>
-
             </div>
-
-          </>
+            </>
+            )}
+          </div>
         )}
       </div>
 
-      {/* Right Panel (.aa-side: 300px on desktop, 272px on laptop, grid below on tablet/phone) */}
-      <aside className="aa-side" aria-label="Your search, sparks and recent activity">
-        {/* Your search: what we look for, where, and when (name already lives in the top bar) */}
-        <div className="card-hover rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-4">
-          <div className="flex items-start justify-between gap-2.5">
-            <div className="min-w-0">
-              <p className="text-[13px] text-[var(--muted)]">Searching for</p>
-              <b className="mt-0.5 block truncate text-[17px] font-semibold capitalize">
-                {config?.search.keywords?.[0] || "Set your role"}
-              </b>
-              {config?.profile.experience_years != null && (
-                <span className="text-[13px] text-[var(--muted)]">{config.profile.experience_years} years experience</span>
-              )}
-            </div>
-            <Link
-              href="/settings"
-              aria-label="Edit search preferences"
-              className="focus-ring flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px] border border-[var(--line)] text-[var(--foreground)] transition hover:bg-[var(--mint)]"
+      {/* Right Habit Rail */}
+      <aside className="aa-side" aria-label="Sparks, streak, daily tasks and activity">
+        {isUnverified ? (
+          <section className="rounded-[20px] bg-[var(--deep)] p-5 text-white">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--green)]/30 px-2.5 py-0.5 text-[10.5px] font-bold tracking-wide text-[var(--on-deep-chip)] ring-1 ring-[var(--green)]">
+              <Gift className="h-3 w-3" aria-hidden="true" /> FREE BONUS
+            </span>
+            <h2 className="mt-3 text-[17px] leading-snug font-bold">Unlock your free welcome Sparks</h2>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-[var(--on-deep-muted)]">
+              Browse all you want right now. Whenever you&apos;re ready to run AI, verify once:
+            </p>
+            <ul className="mt-3 space-y-1.5 text-[12.5px] text-white/90">
+              <li className="flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-[#4ade80]" /> AI match scores on the jobs you pick</li>
+              <li className="flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-[#4ade80]" /> 1-click tailored resumes &amp; PDFs</li>
+              <li className="flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-[#4ade80]" /> Daily fresh job list &amp; streak bonus</li>
+            </ul>
+            <button
+              type="button"
+              onClick={() => openVerifyModal({ step: me?.next_step ?? "verify_phone" })}
+              className="focus-ring mt-4 inline-flex h-[40px] w-full items-center justify-center rounded-[12px] bg-[var(--green)] text-[13.5px] font-bold text-white transition hover:opacity-95"
             >
-              <Pencil className="h-[14px] w-[14px]" aria-hidden="true" />
+              Verify &amp; claim Sparks →
+            </button>
+          </section>
+        ) : (
+          coinsBalance !== null && (
+            <section
+              className="rounded-[20px] border border-[var(--line)] p-4.5"
+              style={{ background: "linear-gradient(155deg, var(--accent-soft, var(--mint)) 0%, var(--surface) 92%)" }}
+            >
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[12.5px] font-semibold text-[var(--green)]">Sparks &amp; daily streak</span>
+                <Link href="/account#buy" className="text-[12.5px] font-bold text-[var(--ink)] hover:underline">
+                  Top up
+                </Link>
+              </div>
+              <p className="mt-1.5 text-[38px] leading-none font-light tracking-[-0.04em] text-[var(--ink)] tabular-nums">
+                {coinsBalance.toLocaleString("en-IN")}
+              </p>
+              <p className="mt-1 text-[12px] text-[var(--muted)]">
+                About {appsLeft} full {appsLeft === 1 ? "application" : "applications"} left
+              </p>
+
+              {dailyStreak?.enabled && dailyStreak.bonus > 0 && (
+                <div className="mt-3 border-t border-[var(--line)] pt-3">
+                  <div className="flex items-center justify-between text-[12px] font-bold">
+                    <span className="text-[var(--ink)]">Weekday streak</span>
+                    <span className="text-[var(--green)]">
+                      {dailyStreak.streak_progress} / {dailyStreak.streak_days} days
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex gap-1.5" aria-label={`Streak: ${dailyStreak.streak_progress} of ${dailyStreak.streak_days}`}>
+                    {Array.from({ length: dailyStreak.streak_days }, (_, i) => (
+                      <span
+                        key={i}
+                        className={`h-1.5 flex-1 rounded-full ${
+                          i < dailyStreak.streak_progress ? "bg-[var(--green)]" : "bg-[var(--surface-2)]"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <p className="mt-1.5 text-[11.5px] text-[var(--muted)]">
+                    {dailyStreak.streak_progress >= dailyStreak.streak_days
+                      ? `Streak bonus (+${dailyStreak.bonus}) unlocked!`
+                      : `${dailyStreak.streak_days - dailyStreak.streak_progress} more weekday${
+                          dailyStreak.streak_days - dailyStreak.streak_progress === 1 ? "" : "s"
+                        } for +${dailyStreak.bonus} bonus`}
+                  </p>
+                </div>
+              )}
+
+              {expiring.length > 0 && (
+                <p className="mt-2.5 rounded-[10px] bg-[var(--warning-soft)] px-2.5 py-1.5 text-[11.5px] font-semibold text-[var(--warning)]">
+                  {expiring[0].coins} sparks expiring {dayWord(expiring[0].expires_at)} — use them first.
+                </p>
+              )}
+            </section>
+          )
+        )}
+
+        {/* Interactive Do These Today */}
+        <section className="rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[15px] font-bold text-[var(--ink)]">Do these today</h2>
+            {todayTasks.length > 0 && (
+              <span className="rounded-full bg-[var(--success-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--success)] tabular-nums">
+                {tasksDone} / {todayTasks.length} done
+              </span>
+            )}
+          </div>
+
+          {todayTasks.length === 0 ? (
+            <p className="mt-3 text-[13px] text-[var(--muted)]">All caught up! Check back tomorrow for fresh matches.</p>
+          ) : (
+            <ol className="mt-2 divide-y divide-[var(--line)]">
+              {todayTasks.map((t, i) => {
+                const body = (
+                  <div className="flex items-start gap-2.5 py-2.5">
+                    <span
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                        t.done
+                          ? "bg-[var(--success)] text-white"
+                          : "bg-[var(--accent-soft,var(--mint))] text-[var(--green)]"
+                      }`}
+                    >
+                      {t.done ? <Check className="h-3 w-3" aria-hidden="true" /> : i + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <b className={`block truncate text-[13px] leading-tight ${t.done ? "text-[var(--muted)] line-through font-medium" : "text-[var(--ink)]"}`}>
+                        {t.title}
+                      </b>
+                      <small className="mt-0.5 block truncate text-[11.5px] text-[var(--muted)]">{t.detail}</small>
+                    </div>
+                  </div>
+                );
+                return (
+                  <li key={t.key}>
+                    {t.onClick ? (
+                      <button type="button" onClick={t.onClick} className="focus-ring w-full rounded-[8px] text-left hover:opacity-80">
+                        {body}
+                      </button>
+                    ) : (
+                      <Link href={t.href || "/jobs"} className="focus-ring block rounded-[8px] hover:opacity-80">
+                        {body}
+                      </Link>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--line)] pt-2.5 text-[11.5px] text-[var(--muted)]">
+            <span className="flex min-w-0 items-center gap-1 truncate">
+              <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+              {dailyStatus?.on && dailyStatus.next_at
+                ? `Next list: ${dayWord(dailyStatus.next_at)} ${timeOfHour(dailyStatus.hour)}`
+                : "Daily list off"}
+            </span>
+            <Link href="/settings#daily" className="shrink-0 font-bold text-[var(--green)] hover:underline">
+              Edit
             </Link>
           </div>
-          <div className="mt-3 divide-y divide-[var(--line)] border-t border-[var(--line)] text-[14px]">
-            <div className="flex items-center gap-2.5 py-2.5">
-              <MapPin className="h-4 w-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />
-              <span className="truncate">
-                {[
-                  ...(config?.search.locations ?? []),
-                  ...(config?.search.remote_ok ? ["Remote"] : []),
-                ]
-                  .slice(0, 3)
-                  .join(", ") || "Set cities in Settings"}
-              </span>
-            </div>
-            <div className="flex items-center gap-2.5 pt-2.5">
-              <Clock className="h-4 w-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />
-              <span className="truncate">
-                {stats?.daily_search
-                  ? stats.daily_search.on
-                    ? `Daily list by ${new Date(2000, 0, 1, stats.daily_search.hour_ist).toLocaleTimeString("en-IN", { hour: "numeric", hour12: true })} (India time)`
-                    : "Daily search off"
-                  : config?.schedule?.daily_run
-                    ? "Daily search on"
-                    : "Daily search off"}
-              </span>
-            </div>
-          </div>
-        </div>
+        </section>
 
-        {/* Mint Coins card */}
-        {coinsBalance !== null && (
-          <div className="card-hover rounded-[22px] border border-[var(--line)] bg-[var(--mint)] p-5">
-            <div className="flex items-baseline justify-between gap-2.5">
-              <span className="text-[13px] text-[var(--deep-hover)] dark:text-[var(--on-deep-muted)]">Sparks</span>
-              <Link
-                href="/account#buy"
-                className="text-[13px] font-semibold text-[var(--foreground)] hover:underline"
-              >
-                Top up
-              </Link>
-            </div>
-            <p className="mt-2 text-[36px] leading-none font-light tracking-[-0.04em] text-[var(--foreground)] tabular-nums">
-              {coinsBalance.toLocaleString("en-IN")}
+        {/* Real Recent Activity Feed */}
+        <section className="flex flex-1 flex-col rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4.5">
+          <h2 className="text-[15px] font-bold text-[var(--ink)]">Recent activity</h2>
+          {activityFeed.length === 0 ? (
+            <p className="mt-2.5 flex items-center gap-1.5 text-[12.5px] text-[var(--muted)]">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Your actions will show up here as you review jobs.
             </p>
-            <p className="mt-1.5 text-[13px] text-[var(--deep-hover)] dark:text-[var(--on-deep-muted)]">
-              About {appsLeft} full {appsLeft === 1 ? "application" : "applications"} left
-            </p>
-          </div>
-        )}
+          ) : (
+            <ul className="mt-2 space-y-2">
+              {activityFeed.map((a, idx) => {
+                const dotColor =
+                  a.tone === "success"
+                    ? "var(--success)"
+                    : a.tone === "danger"
+                      ? "var(--danger)"
+                      : a.tone === "deep"
+                        ? "var(--deep)"
+                        : a.tone === "accent"
+                          ? "var(--green)"
+                          : "var(--muted)";
+                return (
+                  <li key={`${a.text}-${idx}`} className="grid grid-cols-[8px_minmax(0,1fr)_auto] items-start gap-2.5 text-[12.5px]">
+                    <span className="mt-1.5 h-2 w-2 rounded-full" style={{ background: dotColor }} aria-hidden="true" />
+                    <span className="truncate text-[var(--ink)]">{a.text}</span>
+                    <span className="text-[11px] text-[var(--muted)] tabular-nums">{relativeTime(a.at)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
 
-        {/* Recent activity */}
-        {activityFeed.length > 0 && (
-          <div>
-            <p className="my-1 text-[13px] text-[var(--muted)]">Recent activity</p>
-            {activityFeed.map((a) => (
-              <div
-                key={a.text}
-                className="grid grid-cols-[8px_minmax(0,1fr)_auto] items-start gap-2.5 py-[7px] text-[13px]"
-              >
-                <i className="mt-1.5 h-2 w-2 rounded-full" style={{ background: a.dot }} aria-hidden="true" />
-                <span className="min-w-0 truncate">{a.text}</span>
-                <span className="text-[12px] text-[var(--muted)] tabular-nums">{a.ago}</span>
-              </div>
-            ))}
+          <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--line)] pt-2.5 text-[11.5px] text-[var(--muted)]">
+            <span className="truncate">
+              Searching:{" "}
+              <b className="text-[var(--ink)]">
+                {config?.search.keywords?.[0] || "Set role"}
+                {config?.search.locations?.[0] ? ` · ${config.search.locations[0]}` : config?.search.remote_ok ? " · Remote" : ""}
+              </b>
+            </span>
+            <Link href="/settings" className="shrink-0 font-bold text-[var(--green)] hover:underline">
+              Edit
+            </Link>
           </div>
-        )}
+        </section>
       </aside>
 
       {addingJob && <AddJob onClose={() => setAddingJob(false)} />}
@@ -808,12 +1269,17 @@ export default function DashboardPage() {
         <JobDrawer
           jobId={previewId}
           position={previewIdx >= 0 ? previewIdx + 1 : undefined}
-          total={previewList.length}
+          total={activeDrawerIds.length}
           hasPrev={previewIdx > 0}
-          hasNext={previewIdx >= 0 && previewIdx < previewList.length - 1}
-          onPrev={() => previewIdx > 0 && setPreviewId(previewList[previewIdx - 1].id)}
-          onNext={() => previewIdx >= 0 && previewIdx < previewList.length - 1 && setPreviewId(previewList[previewIdx + 1].id)}
-          onClose={() => setPreviewId(null)}
+          hasNext={previewIdx >= 0 && previewIdx < activeDrawerIds.length - 1}
+          queueMode={queueMode}
+          onPrev={() => previewIdx > 0 && setPreviewId(activeDrawerIds[previewIdx - 1])}
+          onNext={() => previewIdx >= 0 && previewIdx < activeDrawerIds.length - 1 && setPreviewId(activeDrawerIds[previewIdx + 1])}
+          onClose={() => {
+            setPreviewId(null);
+            setQueueMode(false);
+            setFrozenQueueIds(null);
+          }}
           onChange={onJobChange}
         />
       </SafeSection>

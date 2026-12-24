@@ -21,6 +21,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { useDialogFocus } from "@/lib/useDialogFocus";
 import type { AppNotification, NotificationList } from "@/lib/types";
 
 const ICONS: Record<string, typeof Bell> = {
@@ -58,6 +59,8 @@ export function NotificationBell({ adminMode, small = false }: { adminMode: bool
   const [open, setOpen] = useState(false);
   const [prefs, setPrefs] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(panel, open);
 
   const load = useCallback(() => {
     api.notifications(adminMode).then(setData, () => {});
@@ -137,6 +140,7 @@ export function NotificationBell({ adminMode, small = false }: { adminMode: bool
 
       {open && (
         <div
+          ref={panel}
           role="dialog"
           aria-label="Notifications"
           className="fixed inset-x-3 top-16 z-50 flex max-h-[70vh] flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-[360px]"

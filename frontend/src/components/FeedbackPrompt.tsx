@@ -6,6 +6,7 @@ import { api, FEEDBACK_EVENT } from "@/lib/api";
 import { CHROME_STORE_URL } from "@/lib/site";
 import type { FeedbackPrompt as Prompt, FeedbackReason } from "@/lib/types";
 import { inputCls } from "./AuthForm";
+import { useToast } from "./Toast";
 import { Button } from "./ui";
 
 /** Open the card from anywhere (e.g. "Give feedback" on the Account page). */
@@ -31,7 +32,9 @@ export function FeedbackPrompt() {
   const [name, setName] = useState("");
   const [role, setRole] = useState("");
   const [sent, setSent] = useState<number | null>(null); // the rating that was sent
-  const [error, setError] = useState<string | null>(null);
+  // A quiet note after sending (not an error: failures are a popup).
+  const [note, setNote] = useState<string | null>(null);
+  const toast = useToast();
 
   const check = useCallback(() => {
     api
@@ -46,8 +49,8 @@ export function FeedbackPrompt() {
   }, []);
 
   useEffect(() => {
-    const t = setTimeout(check, 2500); // after the page settles
-    const later = () => setTimeout(check, 1200); // after the result (status / resume) is saved
+    // Never interrupt dashboard load after 2.5s; ask only after a real milestone event (tailor/interview/offer) or manual open.
+    const later = () => setTimeout(check, 1500);
     const open = () =>
       api
         .feedbackPrompt()
@@ -60,7 +63,6 @@ export function FeedbackPrompt() {
     window.addEventListener(FEEDBACK_EVENT, later);
     window.addEventListener(FEEDBACK_OPEN_EVENT, open);
     return () => {
-      clearTimeout(t);
       window.removeEventListener(FEEDBACK_EVENT, later);
       window.removeEventListener(FEEDBACK_OPEN_EVENT, open);
     };
@@ -74,7 +76,7 @@ export function FeedbackPrompt() {
     setBody("");
     setPublicOk(false);
     setSent(null);
-    setError(null);
+    setNote(null);
   };
 
   async function notNow() {
@@ -83,13 +85,13 @@ export function FeedbackPrompt() {
   }
 
   async function send() {
-    setError(null);
+    setNote(null);
     try {
       const r = await api.sendFeedback({ rating, body, public_ok: publicOk, display_name: name, role_label: role, reason });
       setSent(rating);
-      if (publicOk && !r.public_ok) setError("Nothing to show on the site without a few words, so it stays private.");
+      if (publicOk && !r.public_ok) setNote("Nothing to show on the site without a few words, so it stays private.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't send. Please try again.");
+      toast(e instanceof Error ? e.message : "Couldn't send. Please try again.", "error");
     }
   }
 
@@ -153,7 +155,6 @@ export function FeedbackPrompt() {
               )}
             </>
           )}
-          {error && <p className="text-xs text-danger">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={notNow}>
               Not now
@@ -170,7 +171,7 @@ export function FeedbackPrompt() {
               ? "That means a lot. We read every one."
               : "Thanks for being honest. We read every one and work on what you tell us."}
           </p>
-          {error && <p className="text-xs text-muted">{error}</p>}
+          {note && <p className="text-xs text-muted">{note}</p>}
           {sent >= 4 && CHROME_STORE_URL && (
             <p className="text-sm">
               Using our Chrome extension? A rating on the{" "}

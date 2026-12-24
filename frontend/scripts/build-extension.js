@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Replaced by scripts/build-extension.mjs at the repo root (`npm run build:extension` runs that one); unused, kept for reference.
 /* eslint-disable @typescript-eslint/no-require-imports */
 
 /**

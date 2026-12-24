@@ -12,6 +12,9 @@ import { Button, Card } from "./ui";
  * Inline 2-step onboarding shown on the Dashboard until the user has uploaded
  * a resume and confirmed their job-search role & cities.
  */
+const ROLE_CHIPS = ["Frontend Developer", "Backend Developer", "Full Stack Developer", "Data Analyst", "Product Manager", "UI/UX Designer"];
+const CITY_CHIPS = ["Bengaluru", "Pune", "Hyderabad", "Delhi NCR", "Mumbai"];
+
 export function QuickSetup({
   stats,
   config,
@@ -119,6 +122,16 @@ export function QuickSetup({
     }
   }
 
+  function toggleChip(current: string, item: string, setter: (v: string) => void) {
+    const list = current
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+    const exists = list.some((x) => x.toLowerCase() === item.toLowerCase());
+    const next = exists ? list.filter((x) => x.toLowerCase() !== item.toLowerCase()) : [...list, item];
+    setter(next.join(", "));
+  }
+
   return (
     <Card className="border-2 !border-foreground/15">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -218,7 +231,12 @@ export function QuickSetup({
             type="file"
             accept=".pdf,.docx,.txt,.md"
             className="hidden"
-            onChange={(e) => e.target.files?.[0] && handleUpload(e.target.files[0])}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              // Cleared at once so picking the same file again (after a failed upload) still fires onChange.
+              e.target.value = "";
+              if (file) void handleUpload(file);
+            }}
           />
         </div>
 
@@ -255,28 +273,69 @@ export function QuickSetup({
               {fromResume && (
                 <p className="text-xs text-muted">Pre-filled from your resume — adjust if needed:</p>
               )}
-              <label className="block">
-                <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted">
-                  <Search className="h-3 w-3" /> Roles / keywords (comma separated)
-                </span>
+              {/* A div, not a label: a label around the chips sends a click on the caption to the first chip. */}
+              <div>
+                <label htmlFor="qs-roles" className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted">
+                  <Search className="h-3 w-3" /> Roles / keywords (tap or type)
+                </label>
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {ROLE_CHIPS.map((role) => {
+                    const active = keywordsText.toLowerCase().includes(role.toLowerCase());
+                    return (
+                      <button
+                        key={role}
+                        type="button"
+                        onClick={() => toggleChip(keywordsText, role, setKeywordsText)}
+                        className={`rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold transition ${
+                          active
+                            ? "border-[var(--green)] bg-[var(--green)] text-white"
+                            : "border-border bg-surface text-muted hover:text-foreground"
+                        }`}
+                      >
+                        {role.replace(" Developer", "").replace(" Manager", " Mgr")}
+                      </button>
+                    );
+                  })}
+                </div>
                 <input
+                  id="qs-roles"
                   value={keywordsText}
                   onChange={(e) => setKeywordsText(e.target.value)}
                   placeholder="e.g. frontend developer, data analyst"
                   className="focus-ring h-9 w-full rounded-lg border border-border bg-background px-3 text-sm"
                 />
-              </label>
-              <label className="block">
-                <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted">
-                  <MapPin className="h-3 w-3" /> Cities (comma separated)
-                </span>
+              </div>
+              <div>
+                <label htmlFor="qs-cities" className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted">
+                  <MapPin className="h-3 w-3" /> Cities (tap or type)
+                </label>
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {CITY_CHIPS.map((city) => {
+                    const active = citiesText.toLowerCase().includes(city.toLowerCase());
+                    return (
+                      <button
+                        key={city}
+                        type="button"
+                        onClick={() => toggleChip(citiesText, city, setCitiesText)}
+                        className={`rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold transition ${
+                          active
+                            ? "border-[var(--deep)] bg-[var(--deep)] text-white"
+                            : "border-border bg-surface text-muted hover:text-foreground"
+                        }`}
+                      >
+                        {city}
+                      </button>
+                    );
+                  })}
+                </div>
                 <input
+                  id="qs-cities"
                   value={citiesText}
                   onChange={(e) => setCitiesText(e.target.value)}
                   placeholder="e.g. Jaipur, Pune (empty = anywhere)"
                   className="focus-ring h-9 w-full rounded-lg border border-border bg-background px-3 text-sm"
                 />
-              </label>
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <label className="flex cursor-pointer items-center gap-2 text-xs">
                   <input
@@ -288,7 +347,7 @@ export function QuickSetup({
                   Include remote jobs
                 </label>
                 <Button variant="primary" size="sm" onClick={confirmSearch} loading={saving}>
-                  Save &amp; continue <ArrowRight className="h-3.5 w-3.5" />
+                  Show my jobs <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
               </div>
             </div>

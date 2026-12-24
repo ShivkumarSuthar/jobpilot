@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, SlidersHorizontal } from "lucide-react";
+import { Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAdminRefresh } from "@/components/admin/AdminRefreshButton";
 import { AdminSeoManager } from "@/components/admin/AdminSeoManager";
@@ -74,15 +74,44 @@ export function AdminSeoWorkspace() {
     [pages],
   );
 
+  const switcher = (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 py-2">
+      <div className="inline-flex gap-1 rounded-[9px] bg-[var(--surface-2)] p-0.5">
+        <button
+          type="button"
+          onClick={() => setView("table")}
+          className={`focus-ring rounded-[7px] px-3 py-1 text-[12.5px] font-semibold transition ${
+            view === "table"
+              ? "bg-[var(--surface)] text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+              : "text-[var(--grey)] hover:text-[var(--ink)]"
+          }`}
+        >
+          Health &amp; Pages
+        </button>
+        <button
+          type="button"
+          onClick={() => setView("advanced")}
+          className={`focus-ring rounded-[7px] px-3 py-1 text-[12.5px] font-semibold transition ${
+            view === "advanced"
+              ? "bg-[var(--surface)] text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+              : "text-[var(--grey)] hover:text-[var(--ink)]"
+          }`}
+        >
+          Setup &amp; Analytics
+        </button>
+      </div>
+      <span className="text-[12px] text-[var(--grey)]">
+        {view === "table"
+          ? "Audit scores, missing meta & 301 redirects"
+          : "Global SEO, sitemap, schema, GA4 & PageSpeed"}
+      </span>
+    </div>
+  );
+
   if (view === "advanced") {
     return (
-      <div className="space-y-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <Button size="sm" variant="secondary" onClick={() => setView("table")}>
-            ← Back to SEO table
-          </Button>
-          <span className="text-[12.5px] text-[var(--grey)]">Full SEO setup, GA4, Search Console &amp; PageSpeed</span>
-        </div>
+      <div className="space-y-4">
+        {switcher}
         <AdminSeoManager />
       </div>
     );
@@ -90,6 +119,7 @@ export function AdminSeoWorkspace() {
 
   return (
     <div className="space-y-4">
+      {switcher}
       <ErrorBox message={error} />
 
       {/* Compact health KPI strip */}
@@ -160,9 +190,6 @@ export function AdminSeoWorkspace() {
                 {label}
               </button>
             ))}
-            <Button size="sm" variant="secondary" onClick={() => setView("advanced")}>
-              <SlidersHorizontal className="h-3.5 w-3.5" /> Setup &amp; Analytics
-            </Button>
           </div>
         </div>
 

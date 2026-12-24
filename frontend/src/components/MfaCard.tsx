@@ -120,7 +120,7 @@ export function MfaCard({ user, onSaved }: { user: User; onSaved: (u: User) => v
           ? "Enabled with an authenticator app"
           : user.admin_mfa_required
             ? "Required: turn this on to open the admin panel"
-            : "Recommended, and required for admins"
+            : "Required for admin accounts"
       }
       defaultOpen={!!user.admin_mfa_required || !!codes}
     >
@@ -151,11 +151,14 @@ export function MfaCard({ user, onSaved }: { user: User; onSaved: (u: User) => v
       ) : user.mfa_enabled ? (
         <div className="space-y-3">
           <p className="text-sm text-muted">
-            Signing in asks for a 6-digit code from your authenticator app, with a password or with Google / GitHub.
+            Signing in asks for a 6-digit code from your authenticator app, with a password or with Google.
           </p>
+          {user.role !== "admin" && (
+            <p className="text-sm text-muted">2-step login is now only for admin accounts. You can turn it off below.</p>
+          )}
           <p className={`text-sm ${(user.recovery_codes_left ?? 0) <= 3 ? "font-semibold text-danger" : "text-muted"}`}>
             Recovery codes left: {user.recovery_codes_left ?? 0} of 10
-            {(user.recovery_codes_left ?? 0) <= 3 && ". Make new ones so you don't get locked out."}
+            {(user.recovery_codes_left ?? 0) <= 3 && user.role === "admin" && ". Make new ones so you don't get locked out."}
           </p>
           {renewing ? (
             <div className="space-y-3 rounded-xl border border-border bg-surface-2/40 p-4">
@@ -181,9 +184,11 @@ export function MfaCard({ user, onSaved }: { user: User; onSaved: (u: User) => v
             </div>
           ) : !disabling ? (
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" onClick={() => (setRenewing(true), setCode(""), setError(null))}>
-                New recovery codes
-              </Button>
+              {user.role === "admin" && (
+                <Button variant="secondary" size="sm" onClick={() => (setRenewing(true), setCode(""), setError(null))}>
+                  New recovery codes
+                </Button>
+              )}
               <Button variant="ghost" size="sm" onClick={() => (setDisabling(true), setCode(""), setError(null))}>
                 Turn off 2FA
               </Button>

@@ -89,7 +89,7 @@ export default function TermsPage() {
       <H>Your account</H>
       <List>
         <li>
-          Give a real email address and keep your password private. If you sign in with Google, GitHub or LinkedIn,
+          Give a real email address and keep your password private. If you sign in with Google,
           keep that account secure too. You are responsible for activity on your account.
         </li>
         <li>One account per person.</li>

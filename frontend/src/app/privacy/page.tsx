@@ -27,7 +27,7 @@ export default function PrivacyPage() {
       <List>
         <li>
           <b>Account:</b> your name and email address, and your password stored only as a salted bcrypt hash that
-          nobody can read. If you sign in with Google, GitHub or LinkedIn, we receive your name and verified email
+          nobody can read. If you sign in with Google, we receive your name and verified email
           from them; no password is stored until you set one.
         </li>
         <li>
@@ -81,6 +81,13 @@ export default function PrivacyPage() {
           Used for spark charges and cost control.
         </li>
         <li>
+          <b>How you use ApplyAlter (signed in, website and Chrome extension):</b> which screens you open, which
+          actions you take (for example scoring a job or tailoring a resume, and whether it worked), and how long and
+          how often you use it. Kept on our own server for 180 days, never sent to analytics companies, and used only to
+          find what is confusing or broken and improve the product. It never includes your resume text, your answers,
+          your emails or the pages you visit outside ApplyAlter.
+        </li>
+        <li>
           <b>Problem reports and errors:</b> if you press &quot;Report this problem&quot;, the error message, the page
           and what you wrote. Errors that happen while you use the site are recorded with your account so we can fix
           them.
@@ -118,7 +125,7 @@ export default function PrivacyPage() {
           out.
         </li>
         <li>
-          <b>oauth_state:</b> only while you sign in with Google, GitHub or LinkedIn, for at most 10 minutes, to make
+          <b>oauth_state:</b> only while you sign in with Google, for at most 10 minutes, to make
           sure the sign-in is yours.
         </li>
         <li>
@@ -218,7 +225,7 @@ export default function PrivacyPage() {
           see or store them.
         </li>
         <li>
-          <b>Sign-in providers</b> (Google, GitHub, LinkedIn), only if you choose to sign in with them.
+          <b>Sign-in provider</b> (Google), only if you choose to sign in with it.
         </li>
         <li>
           <b>Email forwarding</b> (only if you set up job-alert forwarding): the alert emails pass through the

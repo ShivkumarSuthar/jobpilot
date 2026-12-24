@@ -1,33 +1,41 @@
 "use client";
 
 import { X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { api, COINS_EVENT } from "@/lib/api";
+import { api, ApiError, COINS_EVENT } from "@/lib/api";
+import { statsFresh } from "@/lib/statsCache";
 import { sparks } from "@/lib/sparks";
 import type { DailyCoins } from "@/lib/types";
+import { useDialogFocus } from "@/lib/useDialogFocus";
+import { useUser } from "./Nav";
 import { Portal } from "./Portal";
+import { useToast } from "./Toast";
 
 /* Today's daily sparks, handed over as a gift: once a day (Monday to Friday, while today's sparks are waiting) a
    wrapped box pops up after the page has loaded; opening it collects them (backend coins.claim_daily) and counts
    the sparks up. "Later" closes it for today and the top bar's gift button keeps glowing. Users only: the backend
    sends no daily sparks to admins. Mounted once in the app layout. */
 
-const SEEN_KEY = "aa_daily_gift_seen"; // the day (YYYY-MM-DD, India) the popup was last shown in this browser
+// The day (YYYY-MM-DD, India) the popup was last shown to this account in this browser; per account, so a second
+// account on the same browser still gets its own gift popup.
+const SEEN_KEY = "aa_daily_gift_seen";
+const seenKey = (uid: number) => `${SEEN_KEY}:${uid}`;
 const SHOW_AFTER_MS = 1200; // let the page appear first
 
 type Claimed = { coins: number; bonus: number; balance: number; daily: DailyCoins; repaid?: number; owed?: number };
 
-function seenToday(day: string): boolean {
+function seenToday(uid: number, day: string): boolean {
   try {
-    return localStorage.getItem(SEEN_KEY) === day;
+    return localStorage.getItem(seenKey(uid)) === day;
   } catch {
     return true; // no storage: never nag on every page load
   }
 }
 
-function markSeen(day: string) {
+function markSeen(uid: number, day: string) {
   try {
-    localStorage.setItem(SEEN_KEY, day);
+    localStorage.setItem(seenKey(uid), day);
   } catch {
     /* no storage */
   }
@@ -109,40 +117,52 @@ function StreakDots({ done, of }: { done: number; of: number }) {
 }
 
 export function DailyGift() {
+  const router = useRouter();
   const [daily, setDaily] = useState<DailyCoins | null>(null);
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [got, setGot] = useState<Claimed | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const openBtn = useRef<HTMLButtonElement>(null);
+  const matchesBtn = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const toast = useToast();
+  const user = useUser();
+  const uid = user?.id ?? null;
+  const needsStep = !!user?.next_step;
+  useDialogFocus(panel, show && !!daily, openBtn);
   const total = got ? got.coins + got.bonus : 0;
   const counted = useCountUp(total, !!got);
 
-  // Once per page load: is today's gift waiting, and not shown in this browser today?
+  // Only show the gift popup once verified, after setup, on a calm visit with no other dialog open.
   useEffect(() => {
+    if (uid === null || needsStep) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    api
-      .stats()
+    // The top bar asked /stats a moment ago: reuse that answer (statsCache) instead of a second request.
+    statsFresh()
       .then((s) => {
         const d = s.coins?.daily;
-        if (!d?.available || seenToday(d.next_claim)) return;
+        if (!s.resume_found || !s.search_reviewed) return;
+        if (!d?.available || seenToday(uid, d.next_claim)) return;
         setDaily(d);
         timer = setTimeout(() => {
-          // another window already open (buying sparks, a verify step): don't stack on top, the gift button waits
           if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-          markSeen(d.next_claim);
+          markSeen(uid, d.next_claim);
           setShow(true);
-        }, SHOW_AFTER_MS);
+        }, Math.max(SHOW_AFTER_MS, 4500));
       })
       .catch(() => {});
     return () => clearTimeout(timer);
-  }, []);
+  }, [uid, needsStep]);
+
+  // After opening, the "Open my gift" button is gone: move focus to the next thing to do.
+  useEffect(() => {
+    if (got) matchesBtn.current?.focus({ preventScroll: true });
+  }, [got]);
 
   const close = () => setShow(false);
 
   useEffect(() => {
     if (!show) return;
-    openBtn.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setShow(false);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -155,13 +175,14 @@ export function DailyGift() {
 
   async function open() {
     setBusy(true);
-    setError(null);
     try {
       const r = await api.claimDailyCoins();
       setGot(r);
       window.dispatchEvent(new Event(COINS_EVENT)); // the balance in the top bar updates too
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't open your gift. Try the gift button at the top.");
+      // A verify step was already opened by api.ts; anything else is a popup, never red text in the box.
+      if (!(e instanceof ApiError && e.nextStep))
+        toast(e instanceof Error ? e.message : "Couldn't open your gift. Try the gift button at the top.", "error");
     } finally {
       setBusy(false);
     }
@@ -182,6 +203,7 @@ export function DailyGift() {
         onClick={close}
       >
         <div
+          ref={panel}
           className="modal-panel-in relative w-full max-w-sm overflow-hidden rounded-[24px] border border-border bg-surface px-6 pt-7 pb-6 text-center shadow-[var(--shadow-lg)]"
           style={{ background: "linear-gradient(170deg, var(--mint) 0%, var(--surface) 55%)" }}
           onClick={(e) => e.stopPropagation()}
@@ -224,7 +246,6 @@ export function DailyGift() {
                 )}
               </p>
               {daily.bonus > 0 && <StreakDots done={daily.streak_progress} of={daily.streak_days} />}
-              {error && <p className="mt-3 text-sm text-danger">{error}</p>}
               <button
                 ref={openBtn}
                 type="button"
@@ -267,12 +288,21 @@ export function DailyGift() {
                   </p>
                 </>
               )}
+              {/* give the sparks a use right away: today's matches are where "Check match" spends them */}
               <button
+                ref={matchesBtn}
                 type="button"
-                onClick={close}
+                onClick={() => {
+                  close();
+                  if (window.location.pathname !== "/dashboard") router.push("/dashboard#matches");
+                  else document.getElementById("matches")?.scrollIntoView({ behavior: "smooth" });
+                }}
                 className="btn-press btn-press-fill focus-ring mt-5 w-full rounded-[12px] px-4 py-3 text-[15px] font-bold"
               >
-                Great, thanks!
+                Use them on today&apos;s matches
+              </button>
+              <button type="button" onClick={close} className="focus-ring mt-2 rounded px-2 py-1 text-sm text-muted hover:text-foreground">
+                Close
               </button>
             </>
           )}

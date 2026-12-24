@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { Check, Eye, EyeOff, Loader2, MapPin } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
@@ -9,7 +9,9 @@ import { resetUserCache } from "@/components/Nav";
 import { api, setAccount } from "@/lib/api";
 import { trackEvent } from "@/lib/analytics";
 import { useFieldTips } from "@/lib/fieldTips";
+import { clearPreviewChoice, savePreviewChoice } from "@/lib/signupPreview";
 import { HOME_AFTER_LOGIN } from "@/lib/siteMode";
+import type { PublicJobsPreview } from "@/lib/types";
 import { Button, ErrorBox } from "./ui";
 import { PublicHeader } from "./PublicHeader";
 import { SiteFooter } from "./SiteFooter";
@@ -30,23 +32,49 @@ export function AuthForm({
 }) {
   const router = useRouter();
   const params = useSearchParams();
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
-  // null = no 2FA step. "" = after Google/GitHub sign-in (?mfa=1): the server keeps the token in a cookie.
+  // null = no 2FA step. "" = after a Google sign-in (?mfa=1): the server keeps the token in a cookie.
   const [mfaToken, setMfaToken] = useState<string | null>(() => (params.get("mfa") === "1" ? "" : null));
   const [mfaCode, setMfaCode] = useState("");
   const [useRecovery, setUseRecovery] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isSignup = mode === "signup";
-  // Permission for reminder emails: never ticked for them. null text = not loaded, so not shown and not recorded.
-  const [tipsText, setTipsText] = useState<string | null>(null);
-  const [tipsOk, setTipsOk] = useState(false);
+  // Live geo-sorted preview for /signup: lets visitors see REAL jobs near their city before entering details.
+  const [preview, setPreview] = useState<PublicJobsPreview | null>(null);
+  const [pickRole, setPickRole] = useState("");
+  const [pickCity, setPickCity] = useState("");
+  const [previewBusy, setPreviewBusy] = useState(false);
+
   useEffect(() => {
-    if (isSignup) api.emailConsentText().then((r) => setTipsText(r.text), () => {});
-  }, [isSignup]);
+    if (!isSignup) return;
+    let alive = true;
+    setPreviewBusy(true);
+    api
+      .publicJobsPreview(pickRole || undefined, pickCity || undefined, 3)
+      .then((res) => {
+        if (!alive) return;
+        setPreview(res);
+        savePreviewChoice({
+          role: res.selected.role,
+          city: res.selected.city,
+          roleName: res.selected.role_name,
+          cityName: res.selected.city_name,
+          choseRole: !!pickRole,
+          choseCity: !!pickCity,
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setPreviewBusy(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [isSignup, pickRole, pickCity]);
+
   const tips = useFieldTips(); // our red bubble on a wrong field instead of Chrome's grey one
 
   function finishAuth(userId: number, usedRecoveryCode = false) {
@@ -71,7 +99,17 @@ export function AuthForm({
         return;
       }
       if (isSignup) {
-        const user = await api.signup(name, email, password, tipsText ? tipsOk : null);
+        if (preview) {
+          savePreviewChoice({
+            role: preview.selected.role,
+            city: preview.selected.city,
+            roleName: preview.selected.role_name,
+            cityName: preview.selected.city_name,
+            choseRole: !!pickRole,
+            choseCity: !!pickCity,
+          });
+        }
+        const user = await api.signup("", email, password, null);
         trackEvent("sign_up", { method: "email" });
         finishAuth(user.id);
         return;
@@ -83,6 +121,7 @@ export function AuthForm({
         setLoading(false);
         return;
       }
+      clearPreviewChoice(); // existing user logging in must never trigger starter-job seeding
       trackEvent("login", { method: "email" });
       finishAuth(res.id);
     } catch (err) {
@@ -108,34 +147,142 @@ export function AuthForm({
               Don&rsquo;t get{" "}
               <s className="text-[var(--border-strong)] decoration-[3px]">applied</s>, get shortlisted.
             </h1>
-            <p className="mt-3 max-w-[460px] text-[15px] leading-[1.6] text-[var(--border-strong)] sm:mt-4 sm:text-[18px]">
-              Fresh jobs every morning, ranked against your resume. A tailored resume for each. The people who can refer
-              you.
+            <p className="mt-3 max-w-[460px] text-[15px] leading-[1.55] text-[var(--border-strong)] sm:mt-3.5 sm:text-[17px]">
+              {isSignup
+                ? "Tap your role & city below to preview real jobs from today’s pool — no OTP or resume needed to look around."
+                : "Fresh jobs every morning, ranked against your resume. A tailored resume for each. The people who can refer you."}
             </p>
           </div>
-          <div className="hidden max-w-[420px] rounded-[22px] bg-[var(--off)] p-5 text-[var(--ink)] lg:block">
-            <div className="flex items-baseline justify-between gap-2.5 text-[13px] text-[var(--grey)]">
-              <span>Best match today</span>
-              <span>6h ago</span>
+
+          {isSignup && preview ? (
+            <div className="max-w-[500px] rounded-[20px] bg-[var(--off)] p-3.5 text-[var(--ink)] shadow-[0_20px_50px_rgba(0,0,0,0.28)] sm:rounded-[22px] sm:p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12.5px] font-bold text-[var(--ink)]">Preview matches right now</span>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11.5px] font-bold text-[var(--success)] tabular-nums">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" aria-hidden="true" />
+                  {previewBusy ? "Updating…" : `${preview.total} open roles`}
+                </span>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {preview.roles.slice(0, 6).map((r) => {
+                  const active = preview.selected.role === r.slug;
+                  return (
+                    <button
+                      key={r.slug}
+                      type="button"
+                      onClick={() => setPickRole(r.slug)}
+                      className={`focus-ring rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition ${
+                        active
+                          ? "border-[var(--green)] bg-[var(--green)] text-white"
+                          : "border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--border-strong)]"
+                      }`}
+                    >
+                      {r.name.replace(" Developer", "").replace(" Engineer", "")}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {preview.selected.detected_city && (
+                  <MapPin className="mr-0.5 h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+                )}
+                {preview.cities.slice(0, 6).map((c) => {
+                  const active = preview.selected.city === c.slug;
+                  return (
+                    <button
+                      key={c.slug}
+                      type="button"
+                      onClick={() => setPickCity(c.slug)}
+                      className={`focus-ring rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold transition ${
+                        active
+                          ? "border-[var(--deep)] bg-[var(--deep)] text-white"
+                          : "border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)]"
+                      }`}
+                    >
+                      {c.name}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 space-y-2">
+                {preview.jobs.length > 0 ? (
+                  preview.jobs.map((j, idx) => (
+                    <div
+                      key={`${j.company}-${j.title}-${idx}`}
+                      className="flex items-center gap-2.5 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 py-2"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[var(--accent-soft,var(--mint))] text-[13px] font-bold text-[var(--green)]">
+                        {(j.company || "?").slice(0, 1).toUpperCase()}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px] font-bold leading-tight text-[var(--ink)]">{j.title}</p>
+                        <p className="truncate text-[11.5px] text-[var(--muted)]">
+                          {j.company} · {j.location}
+                          {j.nearby && !j.remote ? " · Nearby" : ""}
+                          {j.distance_km && j.distance_km > 0 ? ` · ~${j.distance_km} km` : ""}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--muted)] capitalize">
+                        {j.level && j.level !== "unknown" ? j.level : j.remote ? "Remote" : "Open"}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <p className="rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 py-4 text-center text-[12.5px] text-[var(--muted)]">
+                    Fresh openings sync daily — sign up free to run a live search for your role.
+                  </p>
+                )}
+              </div>
+
+              <div className="mt-2.5 flex items-center justify-between text-[11.5px] text-[var(--muted)]">
+                <span>
+                  {preview.selected.widened_label
+                    ? preview.selected.widened_label
+                    : preview.more_count > 0
+                      ? `+${preview.more_count} more matches unlocked inside`
+                      : "Updated from today’s job pool"}
+                </span>
+                {preview.skills.length > 0 && (
+                  <span className="truncate pl-2 font-semibold text-[var(--green)]">
+                    {preview.skills.slice(0, 2).join(" · ")}
+                  </span>
+                )}
+              </div>
             </div>
-            <p className="mt-2.5 text-[48px] leading-none font-light tracking-[-0.04em] text-[var(--deep)] tabular-nums">
-              92
-            </p>
-            <p className="mt-2 font-semibold text-[var(--ink)]">Senior Frontend Engineer</p>
-            <p className="text-[13px] text-[var(--grey)]">Northwind Labs · Bengaluru · ₹28–36 LPA</p>
-            <p className="mt-2 text-[13px] text-[var(--grey)]">Example</p>
-          </div>
+          ) : (
+            <div className="hidden max-w-[420px] rounded-[22px] bg-[var(--off)] p-5 text-[var(--ink)] lg:block">
+              <div className="flex items-baseline justify-between gap-2.5 text-[13px] text-[var(--grey)]">
+                <span>Best match today</span>
+                <span>6h ago</span>
+              </div>
+              <p className="mt-2.5 text-[48px] leading-none font-light tracking-[-0.04em] text-[var(--deep)] tabular-nums">
+                92
+              </p>
+              <p className="mt-2 font-semibold text-[var(--ink)]">Senior Frontend Engineer</p>
+              <p className="text-[13px] text-[var(--grey)]">Northwind Labs · Bengaluru · Example</p>
+            </div>
+          )}
         </div>
 
         {/* Right form — only this panel scrolls on short screens */}
         <div className="flex items-center justify-center px-[18px] pt-6 pb-8 sm:p-10 lg:overflow-y-auto">
           <div className="w-full max-w-[400px]">
+            {isSignup && preview && preview.total > 0 && (
+              <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--accent-soft,var(--mint))] px-3 py-1 text-[12.5px] font-bold text-[var(--ink)]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" aria-hidden="true" />
+                {preview.total} {preview.selected.role_name.replace(" Developer", "")} jobs ready
+                {preview.selected.city !== "india" ? ` near ${preview.selected.city_name}` : " in India"}
+              </div>
+            )}
             <h2 className="text-[28px] font-semibold tracking-[-0.03em] text-[var(--foreground)] sm:text-[32px]">
-              {isSignup ? "Create your account" : "Welcome back"}
+              {isSignup ? "Save your shortlist" : "Welcome back"}
             </h2>
             <p className="mt-1.5 text-[15px] text-[var(--muted)]">
               {isSignup
-                ? "Jobs found for you, ranked against your resume."
+                ? "Open your dashboard in 1 click. No mobile number or resume required to browse."
                 : "Log in to see this morning’s shortlist."}
             </p>
 
@@ -191,18 +338,6 @@ export function AuthForm({
                   </>
                 ) : (
                   <>
-                    {isSignup && (
-                      <Field label="Full name">
-                        <input
-                          required
-                          autoComplete="name"
-                          value={name}
-                          onChange={(e) => setName(e.target.value)}
-                          className={inputCls}
-                          placeholder="Asha Sharma"
-                        />
-                      </Field>
-                    )}
                     <Field label="Email">
                       <input
                         required
@@ -249,18 +384,22 @@ export function AuthForm({
                       </div>
                     </Field>
 
-                    {isSignup && tipsText && (
-                      <label className="flex cursor-pointer items-start gap-2.5 text-[13px] leading-relaxed text-[var(--muted)]">
-                        <input type="checkbox" className="mt-[3px]" checked={tipsOk} onChange={(e) => setTipsOk(e.target.checked)} />
-                        {tipsText}
-                      </label>
-                    )}
-
                     <ErrorBox message={error} onDismiss={() => setError(null)} />
 
                     <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-3 w-full">
-                      {isSignup ? "Create account" : "Log in"}
+                      {isSignup
+                        ? preview && preview.total > 0
+                          ? `View my ${preview.total} matches →`
+                          : "Create free account →"
+                        : "Log in"}
                     </Button>
+                    {isSignup && (
+                      <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12px] font-semibold text-[var(--success)]">
+                        <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" aria-hidden="true" /> No OTP to browse</span>
+                        <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" aria-hidden="true" /> No spam emails</span>
+                        <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" aria-hidden="true" /> Free to start</span>
+                      </div>
+                    )}
                   </>
                 )}
                 {isSignup && (
@@ -337,7 +476,7 @@ function writeCachedOAuthProviders(list: { id: string; name: string }[]) {
   }
 }
 
-/* "Continue with Google / GitHub / LinkedIn". Each is a plain link to the backend, which sends the browser to the
+/* "Continue with Google". Each is a plain link to the backend, which sends the browser to the
    provider and back (agent/oauth.py). Shows nothing until the admin has set a provider up. */
 function OAuthButtons({
   isSignup,
@@ -461,18 +600,6 @@ function ProviderLogo({ id }: { id: string }) {
         <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
         <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" />
         <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
-      </svg>
-    );
-  if (id === "github")
-    return (
-      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="currentColor" aria-hidden>
-        <path d="M12 .5C5.7.5.5 5.7.5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 23.5 12C23.5 5.7 18.3.5 12 .5z" />
-      </svg>
-    );
-  if (id === "linkedin")
-    return (
-      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" aria-hidden>
-        <path fill="#0A66C2" d="M20.4 20.5h-3.6v-5.6c0-1.3 0-3-1.8-3s-2.1 1.4-2.1 2.9v5.7H9.4V9h3.4v1.6h.1c.5-.9 1.6-1.8 3.4-1.8 3.6 0 4.3 2.4 4.3 5.5v6.2zM5.3 7.4a2.1 2.1 0 1 1 0-4.2 2.1 2.1 0 0 1 0 4.2zM7.1 20.5H3.6V9h3.5v11.5zM22.2 0H1.8C.8 0 0 .8 0 1.7v20.6c0 .9.8 1.7 1.8 1.7h20.4c1 0 1.8-.8 1.8-1.7V1.7C24 .8 23.2 0 22.2 0z" />
       </svg>
     );
   return null;

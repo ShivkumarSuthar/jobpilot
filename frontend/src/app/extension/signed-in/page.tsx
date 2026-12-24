@@ -1,7 +1,7 @@
 import { CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 
-/* Where a Google / LinkedIn sign-in started in the extension ends (next=/extension/signed-in). The panel watches
+/* Where a Google sign-in started in the extension ends (next=/extension/signed-in). The panel watches
    this tab: as soon as it lands here it closes it and returns the user to the tab they came from, so this page is
    only seen for a moment. If the panel isn't watching any more (closed, or the tab was left for 30 minutes), the
    text says what to do and the link goes on to the web app. */

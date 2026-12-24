@@ -21,6 +21,7 @@ import { AddJob } from "@/components/AddJob";
 import { JobCard, JobList } from "@/components/JobCard";
 import { JobDrawer } from "@/components/JobDrawer";
 import { SafeSection } from "@/components/SafeSection";
+import { ScoreButton } from "@/components/ScoreButton";
 import { useToast } from "@/components/Toast";
 import { EmptyState, ErrorBox, JobCardSkeleton } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -38,6 +39,8 @@ const TRACKED = new Set<JobStatus>(["applied", "interview", "offer", "rejected"]
 type SortBy = "match" | "newest" | "oldest" | "score" | "company";
 
 const PAGE = 25;
+// GET /api/jobs without `limit` stops at this many rows (db.search); keep in step with the backend.
+const JOBS_CAP = 300;
 const VIEW_KEY = "applyalter:jobs-view";
 const FILTERS_KEY = "applyalter:jobs-filters"; // the user's filters stay as they left them
 
@@ -86,6 +89,28 @@ function statusPillStyle(status: JobStatus): { bg: string; color: string; label:
   }
 }
 
+// Moving 200 selected jobs sent 200 requests at once: the browser queued them anyway and the server took them
+// all together. A few at a time is as fast for the user and gentle on the server.
+const BULK_PARALLEL = 6;
+
+/** Promise.allSettled, but at most `limit` calls running at a time; results keep the order of `items`. */
+async function settleLimited<T, R>(items: T[], limit: number, run: (item: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
+  const out: PromiseSettledResult<R>[] = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const i = next++;
+      try {
+        out[i] = { status: "fulfilled", value: await run(items[i]) };
+      } catch (reason) {
+        out[i] = { status: "rejected", reason };
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
 export default function JobsPage() {
   const [all, setAll] = useState<Job[] | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -106,6 +131,8 @@ export default function JobsPage() {
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [shown, setShown] = useState(PAGE);
   const [error, setError] = useState<string | null>(null);
+  // Every job the user has, asked for only when the list came back full (see JOBS_CAP).
+  const [totalJobs, setTotalJobs] = useState<number | null>(null);
   const toast = useToast();
 
   useEffect(() => {
@@ -208,10 +235,20 @@ export default function JobsPage() {
   const loadJobs = useCallback(() => {
     api
       .jobs()
-      .then(setAll)
+      .then((jobs) => {
+        setAll(jobs);
+        // The list stops at the newest JOBS_CAP; only then is the full count worth asking for (one small call).
+        if (jobs.length >= JOBS_CAP)
+          api
+            .stats()
+            .then((s) => setTotalJobs(s.total_jobs))
+            .catch(() => setTotalJobs(null));
+        else setTotalJobs(null);
+      })
       .catch((e) => {
         setError(e.message);
-        setAll([]);
+        // A failed reload keeps the list already on screen; empty only if nothing was loaded yet.
+        setAll((prev) => prev ?? []);
       });
   }, []);
   useEffect(() => loadJobs(), [loadJobs]);
@@ -283,12 +320,22 @@ export default function JobsPage() {
     setBulkBusy(true);
     try {
       const ids = [...selectedIds];
-      const updated = await Promise.all(ids.map((id) => api.setStatus(id, status)));
+      // Each job is its own request: show the ones that moved even when some others failed.
+      const results = await settleLimited(ids, BULK_PARALLEL, (id) => api.setStatus(id, status));
+      const updated = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+      const failed = results.flatMap((r, i) => (r.status === "rejected" ? [{ id: ids[i], reason: r.reason }] : []));
       const map = new Map(updated.map((j) => [j.id, j]));
       setAll((prev) => (prev ?? []).map((j) => (map.has(j.id) ? { ...j, ...map.get(j.id)! } : j)));
-      toast(`${ids.length} ${ids.length === 1 ? "job" : "jobs"} moved to ${STATUS_LABEL[status]}`);
-      setSelectedIds(new Set());
-      setSelectMode(false);
+      if (updated.length > 0)
+        toast(`${updated.length} ${updated.length === 1 ? "job" : "jobs"} moved to ${STATUS_LABEL[status]}`);
+      // Failed ones stay selected so trying again is one click.
+      setSelectedIds(new Set(failed.map((f) => f.id)));
+      if (failed.length === 0) setSelectMode(false);
+      else {
+        const first = failed[0].reason;
+        const why = first instanceof Error ? first.message : "Please try again.";
+        toast(updated.length > 0 ? `${failed.length} of ${ids.length} jobs didn't move. ${why}` : why, "error");
+      }
     } catch (e) {
       toast(e instanceof Error ? e.message : "Bulk update failed", "error");
     } finally {
@@ -592,6 +639,12 @@ export default function JobsPage() {
         <div className="mt-3">
           <ErrorBox message={error} />
         </div>
+        {all !== null && all.length >= JOBS_CAP && totalJobs !== null && totalJobs > all.length && (
+          <p className="mt-2 text-[13px] text-[var(--muted)]">
+            Showing the newest {all.length.toLocaleString("en-IN")} of {totalJobs.toLocaleString("en-IN")} jobs. Use
+            search or filters to find older ones.
+          </p>
+        )}
 
         {/* Body */}
         {all === null ? (
@@ -737,14 +790,12 @@ export default function JobsPage() {
                             {j.score}
                           </span>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewId(j.id)}
-                            title="Not scored yet: open the job to get an AI match score"
-                            className="focus-ring rounded-full border border-dashed border-[var(--line)] px-2 py-0.5 text-[11.5px] font-semibold whitespace-nowrap text-[var(--muted)] hover:border-[var(--foreground)] hover:text-[var(--foreground)]"
-                          >
-                            Open to score
-                          </button>
+                          // scored right here (price question first), no detour through the drawer
+                          <ScoreButton
+                            job={j}
+                            small
+                            onScored={(u) => setAll((prev) => (prev ?? []).map((x) => (x.id === u.id ? { ...x, ...u } : x)))}
+                          />
                         )}
                       </td>
                       <td className="order-4 justify-self-end sm:order-none sm:justify-self-auto sm:px-3 sm:py-3.5">

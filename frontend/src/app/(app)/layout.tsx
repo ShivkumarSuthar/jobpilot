@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AccessGate } from "@/components/AccessGate";
+import { ActivityTracker } from "@/components/ActivityTracker";
 import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { AppRouteViewport } from "@/components/AppRouteViewport";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -7,6 +8,7 @@ import { DailyGift } from "@/components/DailyGift";
 import { FeedbackPrompt } from "@/components/FeedbackPrompt";
 import { AppRail, MobileNav, Sidebar, UserModeBanner } from "@/components/Nav";
 import { SafeSection } from "@/components/SafeSection";
+import { SwalWarmup } from "@/components/Toast";
 import { UpgradeModal } from "@/components/UpgradeModal";
 import { VerifyBanner } from "@/components/VerifyBanner";
 
@@ -18,6 +20,10 @@ export const metadata: Metadata = {
 export default function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <AccessGate>
+      {/* visits, active minutes, screens opened (lib/activity.ts) */}
+      <ActivityTracker />
+      {/* the popup library, fetched while idle so the first error/confirm popup opens at once */}
+      <SwalWarmup />
       <SafeSection name="Quick jump" quiet>
         <CommandPalette />
       </SafeSection>

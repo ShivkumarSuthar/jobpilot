@@ -2,7 +2,7 @@
 
 import { Download, Filter, Flag, Globe, ListOrdered, MapPin, Pencil, Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "@/lib/api";
+import { api, MSG } from "@/lib/api";
 import { todayKey } from "@/lib/freshness";
 import { usePoll } from "@/lib/usePoll";
 import type { AppConfig, RunState } from "@/lib/types";
@@ -10,6 +10,13 @@ import { useToast } from "./Toast";
 import { Button, ErrorBox } from "./ui";
 
 const POLL_MS = 2000;
+
+/* The run's own error is the raw exception text (the admin sees it in Admin -> Errors). Users get the calm words,
+   except the one message the server writes for them (a restart stopped the search). */
+const RESTART_MSG_START = "The search stopped because our server restarted";
+function runFailedMessage(err: string): string {
+  return err.startsWith(RESTART_MSG_START) ? err : MSG.busy;
+}
 
 const STEPS = [
   { key: "Fetching", label: "Search boards", hint: "Scanning job boards", icon: Download },
@@ -34,12 +41,15 @@ export function RunPanel({
   aiReady,
   config,
   onConfigSaved,
+  runStartedAt,
 }: {
   /** After a search ends; `result` is set when it finished without an error. */
   onFinished?: (result: RunState["result"] | null) => void;
   aiReady: boolean;
   config?: AppConfig | null;
   onConfigSaved?: () => void;
+  /** Set (to Date.now()) when the parent started a search itself: the panel then follows that run until it ends. */
+  runStartedAt?: number | null;
 }) {
   // Searches are free and never run AI: a job gets its AI match score when the user asks for it on the job.
   void aiReady;
@@ -51,6 +61,11 @@ export function RunPanel({
   const [remoteInput, setRemoteInput] = useState(true);
   const [savingSearch, setSavingSearch] = useState(false);
   const wasRunning = useRef(false);
+  // Kept in a ref so a parent passing a new function each render doesn't re-fetch the run status every time.
+  const onFinishedRef = useRef(onFinished);
+  useEffect(() => {
+    onFinishedRef.current = onFinished;
+  }, [onFinished]);
   const toast = useToast();
 
   function openSearchEditor() {
@@ -95,8 +110,8 @@ export function RunPanel({
       const s = await api.runStatus();
       setState(s);
       if (wasRunning.current && !s.running) {
-        onFinished?.(s.error ? null : (s.result ?? null));
-        if (s.error) toast(s.error || "Run failed", "error");
+        onFinishedRef.current?.(s.error ? null : (s.result ?? null));
+        if (s.error) toast(runFailedMessage(s.error), "error");
         else if (s.result)
           toast(
             `Done: ${s.result.new_jobs} new jobs this run, ${s.result.top_matches} good matches waiting for review`,
@@ -108,11 +123,18 @@ export function RunPanel({
       setError(e instanceof Error ? e.message : "Failed to load run status");
       return false;
     }
-  }, [onFinished, toast]);
+  }, [toast]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // The parent started a run (dashboard "Find jobs now"): follow it, so the steps show and onFinished fires when it ends.
+  useEffect(() => {
+    if (!runStartedAt) return;
+    wasRunning.current = true;
+    void refresh();
+  }, [runStartedAt, refresh]);
 
   usePoll(refresh, !!state?.running, POLL_MS);
 
@@ -130,7 +152,10 @@ export function RunPanel({
   const running = !!state?.running;
   const step = running ? Math.max(0, currentStep(state)) : -1;
   const r = state?.result;
-  const problem = error || state?.error || (r && r.errors.length > 0 ? (r.errors.length === 1 ? r.errors[0] : `${r.errors.length} job boards had problems. First: ${r.errors[0]}`) : null);
+  /* Board errors are raw exception text (the admin has them in Admin -> Errors). Users only hear that some boards
+     didn't answer, and only when the run still found jobs; a failed run was already a popup when it ended. */
+  const someBoardsFailed = !running && !state?.error && !!r && r.errors.length > 0 && r.fetched > 0;
+  const lastRunFailed = !running && !!state?.error;
   const kw = config?.search.keywords ?? [];
   const cities = config?.search.locations ?? [];
   const lastRun = state?.finished_at || state?.started_at;
@@ -264,9 +289,18 @@ export function RunPanel({
         </div>
       )}
 
-      {problem && (
+      {someBoardsFailed && (
+        <p className="mt-2 text-xs text-muted">
+          Some job boards didn&apos;t answer this time; you&apos;ll get their jobs in the next search.
+        </p>
+      )}
+      {lastRunFailed && !editingSearch && (
+        <p className="mt-2 text-xs text-muted">The last search didn&apos;t finish. Press Run now to try again.</p>
+      )}
+
+      {error && (
         <div className="mt-3">
-          <ErrorBox message={problem} popup={!!error} />
+          <ErrorBox message={error} />
         </div>
       )}
 

@@ -1,6 +1,7 @@
 import { cachedUser } from "@/components/Nav";
 import { swalConfirm } from "@/components/Toast";
 import { api, openBuyCoins } from "@/lib/api";
+import { trackMoment } from "@/lib/activity";
 import { sparks } from "@/lib/sparks";
 import type { CoinKind, User } from "@/lib/types";
 
@@ -46,8 +47,6 @@ export interface CoinConfirmOptions {
   isRedo?: boolean;
   /** Optional short context line shown before the coin notice. */
   summary?: string;
-  /** The button already showed the cost: skip the dialog for a 1-spark first run the balance covers. */
-  quick?: boolean;
 }
 
 /**
@@ -57,7 +56,7 @@ export interface CoinConfirmOptions {
 /** How long the dialog waits for fresh coin numbers before opening without them. */
 const FRESH_WAIT_MS = 300;
 
-export async function confirmCoinAction({ kinds, action, isRedo = false, summary, quick: skipCheap = false }: CoinConfirmOptions): Promise<boolean> {
+export async function confirmCoinAction({ kinds, action, isRedo = false, summary }: CoinConfirmOptions): Promise<boolean> {
   if (kinds.length === 0) return true;
   // Never keep the click waiting on the server: fresh numbers if they arrive within FRESH_WAIT_MS, otherwise
   // the user already loaded for this page (its rates; its balance may be old, so it isn't shown), otherwise a
@@ -103,8 +102,6 @@ export async function confirmCoinAction({ kinds, action, isRedo = false, summary
     });
   }
 
-  if (skipCheap && !isRedo && totalCoins <= 1 && exact && typeof user.coins === "number" && user.coins >= totalCoins) return true;
-
   // Not enough: no "continue?" that can only fail. One question, then the usual buy popup (packs + own amount,
   // nothing preset: the user picks how many, user 2026-12-19); they press the button again after paying.
   if (exact && typeof user.coins === "number" && user.coins < totalCoins) {
@@ -115,6 +112,7 @@ export async function confirmCoinAction({ kinds, action, isRedo = false, summary
       cancelText: "Not now",
       icon: "info",
     });
+    trackMoment("not_enough_sparks", `${action}: ${add ? "add sparks" : "not now"}`); // Admin -> Users -> Activity
     if (add) openBuyCoins();
     return false;
   }
@@ -133,20 +131,27 @@ export async function confirmCoinAction({ kinds, action, isRedo = false, summary
 
   const prefix = summary ? `${summary} ` : "";
   if (isRedo) {
-    return swalConfirm({
+    return asked(action, swalConfirm({
       title: `Run ${action} again?`,
       text: `${prefix}Doing this again will overwrite the existing result and deduct ${coinWord} from your balance.${balanceNote} Do you want to continue?`,
       confirmText: `Yes, use ${coinWord}`,
       cancelText: "Cancel",
       icon: "warning",
-    });
+    }));
   }
 
-  return swalConfirm({
+  return asked(action, swalConfirm({
     title: `Use ${coinWord} for ${action}?`,
     text: `${prefix}This action will deduct ${coinWord} from your balance.${balanceNote} Do you want to continue?`,
     confirmText: `Yes, use ${coinWord}`,
     cancelText: "Cancel",
     icon: "question",
-  });
+  }));
+}
+
+/** The person saw a spark price and answered: kept for Admin -> Users -> Activity ("cancel" = stopped at the price). */
+async function asked(action: string, answer: Promise<boolean>): Promise<boolean> {
+  const yes = await answer;
+  trackMoment("spark_prompt", `${action}: ${yes ? "yes" : "cancel"}`);
+  return yes;
 }
