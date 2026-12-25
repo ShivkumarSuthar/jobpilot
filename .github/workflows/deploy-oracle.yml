@@ -350,9 +350,28 @@ jobs:
               -e BACKUP_ALERT_URL= -e HEALTHCHECK_PING_URL= backup </dev/null
           fi
 
+          # If the currently running backend is already unhealthy, print its logs before replacing it.
+          CUR_CID="$("${COMPOSE[@]}" ps -q backend 2>/dev/null | head -n 1 || true)"
+          if [ -n "$CUR_CID" ]; then
+            CUR_HEALTH="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$CUR_CID" 2>/dev/null || echo unknown)"
+            echo "Current backend health: $CUR_HEALTH"
+            if [ "$CUR_HEALTH" = "unhealthy" ] || [ "$CUR_HEALTH" = "restarting" ]; then
+              echo "=== Previous unhealthy backend logs (last 200 lines) ==="
+              "${COMPOSE[@]}" logs --tail 200 backend || true
+            fi
+          fi
+
+          # Keep a fallback reference to the pre-deploy image before recreating.
+          FALLBACK_BACKEND="$PREV_BACKEND"
+          if [ -z "$FALLBACK_BACKEND" ] || [ "$FALLBACK_BACKEND" = "$BACKEND_IMAGE" ]; then
+            if docker image inspect "$BACKEND_REPO:latest" >/dev/null 2>&1; then
+              FALLBACK_BACKEND="$BACKEND_REPO:latest"
+            fi
+          fi
+
           if [ "$DEPLOY_MODE" = "full" ]; then
             if [ "$BUILD_BACKEND" = "true" ] && [ "$BUILD_FRONTEND" = "true" ]; then
-              "${COMPOSE[@]}" up -d --no-build
+              "${COMPOSE[@]}" up -d --no-deps --no-build backend
             elif [ "$BUILD_FRONTEND" = "true" ]; then
               "${COMPOSE[@]}" up -d --no-deps --no-build frontend
             elif [ "$BUILD_BACKEND" = "true" ]; then
@@ -360,10 +379,10 @@ jobs:
             fi
           else
             "${COMPOSE[@]}" up -d --no-deps --no-build backend
-            "${COMPOSE[@]}" up -d --no-build --remove-orphans
           fi
 
           # The same check as the image's HEALTHCHECK (backend/Dockerfile), every 3 s for up to 90 s.
+          # Checked BEFORE starting dependent services (caddy) so a failing backend always prints its logs and rolls back.
           backend_healthy() {
             "${COMPOSE[@]}" exec -T backend python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)" </dev/null >/dev/null 2>&1
           }
@@ -378,13 +397,15 @@ jobs:
 
           if ! wait_healthy; then
             echo "::error::The backend did not answer /api/health within 90 s after the deploy of $DEPLOY_SHA. Rolling back."
-            "${COMPOSE[@]}" logs --tail 100 backend || true
+            echo "=== Failing backend logs (last 200 lines) ==="
+            "${COMPOSE[@]}" logs --tail 200 backend || true
+            "${COMPOSE[@]}" ps || true
             if [ -n "$PREV_SHA" ] && git cat-file -e "$PREV_SHA^{commit}" 2>/dev/null; then
               git reset --hard "$PREV_SHA"   # the compose files that went with the old images
             fi
             ROLLED=false
-            if [ "$BUILD_BACKEND" = "true" ] && [ -n "$PREV_BACKEND" ]; then
-              BACKEND_IMAGE="$PREV_BACKEND"
+            if [ "$BUILD_BACKEND" = "true" ] && [ -n "$FALLBACK_BACKEND" ] && [ "$FALLBACK_BACKEND" != "$BACKEND_IMAGE" ]; then
+              BACKEND_IMAGE="$FALLBACK_BACKEND"
               ROLLED=true
             fi
             if [ "$BUILD_FRONTEND" = "true" ] && [ -n "$PREV_FRONTEND" ]; then
@@ -394,9 +415,10 @@ jobs:
             export BACKEND_IMAGE FRONTEND_IMAGE
             if [ "$ROLLED" = "true" ]; then
               if [ "$DEPLOY_MODE" = "full" ]; then
-                "${COMPOSE[@]}" up -d --no-build
+                "${COMPOSE[@]}" up -d --no-build || true
               else
-                "${COMPOSE[@]}" up -d --no-build --remove-orphans
+                "${COMPOSE[@]}" up -d --no-deps --no-build backend || true
+                "${COMPOSE[@]}" up -d --no-build --remove-orphans || true
               fi
               if wait_healthy; then
                 echo "::error::Rolled back to backend=$BACKEND_IMAGE frontend=$FRONTEND_IMAGE; the server is healthy again. The database keeps any migrations the new version ran (backups/predeploy-*.dump has the copy from just before)."
@@ -409,6 +431,15 @@ jobs:
             "${COMPOSE[@]}" ps || true
             docker logout ghcr.io >/dev/null 2>&1 || true
             exit 1
+          fi
+
+          # Backend is healthy: now start/update dependent services (frontend/caddy/backup/autoheal).
+          if [ "$DEPLOY_MODE" = "full" ]; then
+            if [ "$BUILD_BACKEND" = "true" ] && [ "$BUILD_FRONTEND" = "true" ]; then
+              "${COMPOSE[@]}" up -d --no-build
+            fi
+          else
+            "${COMPOSE[@]}" up -d --no-build --remove-orphans
           fi
 
           echo "$DEPLOY_SHA" > "$SHA_FILE"
