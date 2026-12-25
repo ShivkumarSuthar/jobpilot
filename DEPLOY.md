@@ -1,8 +1,12 @@
 # Deploying ApplyAlter
 
+**Live setup (2026-12): [C. Oracle Free + Vercel + GitHub Actions](#c-oracle-free--vercel--github-actions-auto-deploy-private-repo-supported)**
+(API + Postgres on Oracle in `api` mode, web app on Vercel). B (Render + Neon, `render.yaml`) is **legacy and not
+used**; it is kept only for reference.
+
 There are two ready ways to run ApplyAlter for real users. Pick one:
 
-| | **A. One server with Docker** | **B. Render + Vercel + Neon** |
+| | **A. One server with Docker** | **B. Render + Vercel + Neon (legacy, unused)** |
 |---|---|---|
 | What runs where | API, web app, HTTPS (Caddy) and daily backups on one Linux server | API on Render, web app on Vercel, database on Neon Postgres |
 | Database | Postgres 17 in its own container (Docker volume) | Neon Postgres (`DATABASE_URL`) |
@@ -101,6 +105,48 @@ A server can die with its disk, so **copy `./backups` off the server** too:
 rsync -az user@server:/opt/applyalter/backups/ ~/applyalter-backups/
 ```
 
+#### Off-site backups (rclone) and alerts
+
+The `backup` service can copy each dump off the server itself and tell you when a backup fails. Everything is set
+in `deploy/.env` (read by the backup service; see `deploy/.env.example`), nothing to install on the host: the
+service installs `rclone` and `curl` into its own container the first time they are needed.
+
+1. **A bucket.** Cloudflare R2 (10 GB free), Backblaze B2 or OCI Object Storage (S3-compatible). Make a private
+   bucket (e.g. `applyalter-backups`) and an API token that can only write to it. Add a **lifecycle rule** on the
+   bucket that deletes objects older than 30 days: the script only adds files there, it never deletes remote ones.
+2. **The remote, as rclone environment config** in `deploy/.env` (here an R2 remote called `r2`):
+   ```bash
+   RCLONE_REMOTE=r2:applyalter-backups
+   RCLONE_CONFIG_R2_TYPE=s3
+   RCLONE_CONFIG_R2_PROVIDER=Cloudflare
+   RCLONE_CONFIG_R2_ACCESS_KEY_ID=...
+   RCLONE_CONFIG_R2_SECRET_ACCESS_KEY=...
+   RCLONE_CONFIG_R2_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
+   RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
+   ```
+   For B2 or another provider, run `rclone config` once on any machine (install: `curl https://rclone.org/install.sh
+   | sudo bash`, or `sudo apt install rclone`), then turn each `key = value` of that remote in
+   `~/.config/rclone/rclone.conf` into `RCLONE_CONFIG_<REMOTE NAME>_<KEY>=value`. Check it from a machine with
+   rclone and the same settings: `rclone lsd r2:` lists the bucket.
+3. **Alerts.** `BACKUP_ALERT_URL` gets a POST with a plain-text message when a dump or its upload fails (an
+   [ntfy.sh](https://ntfy.sh) topic URL for phone notifications, or a healthchecks.io `.../fail` URL).
+   `HEALTHCHECK_PING_URL` gets a GET after every good backup: make a healthchecks.io check with a 1-day period and
+   a few hours' grace, and it emails you when backups stop altogether (container gone, server down).
+4. Apply: `docker compose --env-file deploy/.env up -d backup` (Oracle `api` mode: add
+   `-p applyalter -f deploy/docker-compose.api.yml`), then `docker compose logs -f backup` shows
+   `backup written` and `backup uploaded`. After a failure the service tries again in an hour.
+
+A one-off backup with the same checks, upload and alerts (from cron or before risky work), exits non-zero on
+failure:
+
+```bash
+# crontab -e on the server: an extra backup at 03:30 every day, logged next to the dumps
+30 3 * * * cd /opt/applyalter && docker compose -p applyalter -f deploy/docker-compose.api.yml --env-file deploy/.env run --rm --no-deps -T -e ONCE=1 backup >> backups/cron.log 2>&1
+```
+
+Restore from the bucket: `rclone copy r2:applyalter-backups/app-YYYYmmdd-HHMMSS.dump ./backups/` (or download it
+in the provider's console), then the restore commands below.
+
 A backup right now (before an update, say):
 
 ```bash
@@ -136,6 +182,9 @@ Logs: `docker compose logs -f backend` (or `db`, `frontend`, `caddy`, `backup`).
 ---
 
 ## B. Render + Vercel + Neon
+
+> **Legacy / unused.** This is not how ApplyAlter runs today (see C). `render.yaml` and this section are kept only
+> for reference and are not kept in step with the live setup: don't follow them for production.
 
 The API runs on Render (Docker, Singapore), the web app on Vercel, the database on Neon. The browser only talks
 to Vercel; Vercel forwards `/api/*` to Render.
@@ -353,21 +402,21 @@ To publish it on the **Chrome Web Store** (easier for users, and it updates itse
 If the extension starts reading or sending anything new, update the "Chrome extension" section of
 `frontend/src/app/privacy/page.tsx` before publishing.
 
-## Login with Google, GitHub, LinkedIn (optional)
+## Login with Google (optional)
 
-Each provider needs an OAuth app; paste its client ID and secret in Admin → Email & site → **Login with Google,
-GitHub, LinkedIn**. Its "Continue with..." button appears on the login and sign-up pages once both are saved.
-The redirect (callback) URL to register is `https://your-domain/api/auth/oauth/<google|github|linkedin>/callback`,
-exactly, and the **Site address** in Email & site must be `https://your-domain`.
+Make an OAuth app and paste its client ID and secret in Admin → Email & site → **Login with Google**. The
+"Continue with Google" button appears on the login and sign-up pages once both are saved. The redirect (callback)
+URL to register is `https://your-domain/api/auth/oauth/google/callback`, exactly, and the **Site address** in Email
+& site must be `https://your-domain`.
 
-- **Google**: console.cloud.google.com → APIs & Services → OAuth consent screen (External, then Publish), then
-  Credentials → Create OAuth client ID → Web application → add the redirect URI.
-- **GitHub**: Settings → Developer settings → OAuth Apps → New OAuth App → callback URL.
-- **LinkedIn**: linkedin.com/developers → Create app (needs a company page) → Products → "Sign In with LinkedIn
-  using OpenID Connect" → Auth → add the redirect URL.
+- console.cloud.google.com → APIs & Services → OAuth consent screen (External, then Publish), then Credentials →
+  Create OAuth client ID → Web application → add the redirect URI.
 
-Only emails the provider has verified are accepted. An existing account with that email is logged in; otherwise a
-new, already-verified account is made (no password: "Forgot password" sets one).
+Only emails Google has verified are accepted. An existing account with that email is logged in; otherwise a new,
+already-verified account is made (no password: "Forgot password" sets one).
+
+GitHub and LinkedIn login were removed (2026-12-24). People who joined with them log in with Google (same email) or
+set a password with "Forgot password" on the login page.
 
 ## Sending recruiter mail from the user's Gmail
 
@@ -472,10 +521,10 @@ When the site is behind Cloudflare:
 | Where | Setting | Why |
 |---|---|---|
 | Backend | `APPLYALTER_ENV=production` | Strict startup checks. Set in both compose files. |
-| Backend | `APP_URL=https://your-domain` (or Admin → site address) | Email links, Google/GitHub login, canonical URLs. The backend won't start in production with a non-https address. |
+| Backend | `APP_URL=https://your-domain` (or Admin → site address) | Email links, Google login, canonical URLs. The backend won't start in production with a non-https address. |
 | Backend | `DATABASE_URL`, `ADMIN_EMAILS`, `APP_SECRET` | Database; the owner's address; a fixed secret (losing it logs everyone out and makes saved keys unreadable). |
 | Frontend (Vercel / CI) | `BACKEND_URL`, `NEXT_PUBLIC_SITE_URL` | Without them every `/api` call, the sitemap, canonical and OpenGraph tags point at localhost. A Vercel/CI build now fails if they're missing. |
-| Backend, optional | `AI_TIMEOUT_SECONDS` (default 180), `DB_POOL_MAX` (default 20) | One AI call never holds a database connection longer than this. |
+| Backend, optional | `AI_TIMEOUT_SECONDS` (default 180), `DB_POOL_MAX` (code default 20; both compose files set 40, with `DB_POOL_TIMEOUT` 10 s) | One AI call never holds a database connection longer than this. |
 
 **Before opening signups:** set up the account email (Resend). On a public site, new accounts must confirm their
 email before they get welcome Sparks or can use AI; without Resend nobody can confirm. An `ADMIN_EMAILS` address
@@ -578,4 +627,52 @@ in ~10 seconds (eliminating slow 20-minute `next build` runs on Oracle):
    - `ORACLE_DEPLOY_MODE`: `full` (default — pulls both frontend + backend on Oracle using `docker-compose.yml`) or `api` (backend + DB only using `deploy/docker-compose.api.yml`, paired with Vercel frontend)
    - `ORACLE_APP_DIR`: `/opt/applyalter` (default)
    - `NEXT_PUBLIC_SITE_URL`: auto-read from `DOMAIN` in Oracle's `deploy/.env` if left empty
+3. **Only tested code goes live.** `.github/workflows/ci.yml` (backend pytest on Postgres, `tsc`, ESLint, the
+   extension's form-fill test) runs on every pull request and every push to `main`; the deploy starts only when CI
+   **succeeds for a push to `main`** (`workflow_run`). A manual run (Actions → Auto-Deploy to Oracle → Run
+   workflow) skips that wait and rebuilds everything. Turn on **branch protection** for `main` (Settings →
+   Branches): require a pull request and the `backend` + `frontend` checks, so red code (auto-fix PRs too) can't
+   merge. Vercel deploys the web app on its own on every push; to make it wait for CI as well, use Vercel's
+   "Ignored Build Step" or deploy checks.
+4. **What gets rebuilt:** the server records the commit it runs in `.git/applyalter-deployed-sha`; the workflow
+   diffs that against the new commit (all commits in between, not only the last). No record = everything is built.
+5. **Safety on every deploy:**
+   - Images are tagged `:sha-<commit>` (plus `:latest`); the server runs the sha tag and keeps the 3 newest per
+     image, so earlier versions stay on disk to go back to.
+   - Before a new backend starts (it runs the database migrations), a checked `pg_dump` is written to
+     `backups/predeploy-*.dump` (kept 3 days). If that dump fails, the deploy stops before anything changes.
+   - After `up -d` the workflow polls `/api/health` inside the backend for up to 90 s. If it never answers, it puts
+     back the previous images and compose files, waits for health again, and fails the run (red in Actions).
+     Migrations the new version already ran stay; restore the predeploy dump only if they broke the old version.
+   - Deploys are graceful: uvicorn gets 50 s to finish open requests and streams (`--timeout-graceful-shutdown`),
+     Docker waits 60 s (`stop_grace_period`). The `autoheal` service restarts the backend when its health check
+     says unhealthy (a hang that `restart: unless-stopped` would not catch).
+   - Needs Docker Compose 2.24+ on the server (`env_file` with `required: false`): `docker compose version`.
+6. **Roll back by hand** to any kept version:
+   ```bash
+   cd /opt/applyalter
+   docker image ls | grep backend                  # the sha-<commit> tags on the server
+   git reset --hard <commit>
+   BACKEND_IMAGE=ghcr.io/<owner>/<repo>-backend:sha-<commit> \
+     docker compose -p applyalter -f deploy/docker-compose.api.yml --env-file deploy/.env up -d --no-deps --no-build backend
+   echo <commit> > .git/applyalter-deployed-sha
+   ```
+
+## Client IP (rate limits and location)
+
+Rate limits (sign-up, failed logins, free tools, SMS codes) and the sign-up location use the visitor's IP. Behind
+Vercel -> Cloudflare -> Caddy the API may see the proxy's address for everyone instead; then one person's failed
+logins block logins for all.
+
+1. Logged in as admin, open `https://applyalter.in/api/admin/ip-check`. It shows `you_are` (what the API thinks
+   your IP is), `peer` and the forwarding headers it received.
+2. Compare `you_are` with your real IP (search "what is my ip"). If they match, nothing to do.
+3. If not, find the header that holds your real IP (often `x-vercel-forwarded-for` or `x-real-ip`) and set it in
+   `deploy/.env`: `TRUSTED_IP_HEADER=x-vercel-forwarded-for`, then restart the backend and check again.
+4. Anyone can send that header straight to `api.applyalter.in`. To stop that, also set `TRUSTED_IP_SECRET` and make
+   the proxy send it as `x-applyalter-proxy` (not done yet: the Next.js rewrite can't add headers; it needs the
+   middleware to handle `/api/*`). Until then rate limits can be dodged by calling the API address directly with a
+   fake header, which is still better than everyone sharing one limit.
+
+Code: `backend/agent/geo.py` `client_ip`.
 
