@@ -347,7 +347,7 @@ jobs:
           if [ "$BUILD_BACKEND" = "true" ] && [ -n "$("${COMPOSE[@]}" ps -q --status running db 2>/dev/null || true)" ]; then
             echo "Backing up the database before the new version starts ..."
             "${COMPOSE[@]}" run --rm --no-deps -T -e ONCE=1 -e PREFIX=predeploy -e NO_UPLOAD=1 -e KEEP_DAYS=3 \
-              -e BACKUP_ALERT_URL= -e HEALTHCHECK_PING_URL= backup
+              -e BACKUP_ALERT_URL= -e HEALTHCHECK_PING_URL= backup </dev/null
           fi
 
           if [ "$DEPLOY_MODE" = "full" ]; then
@@ -365,7 +365,7 @@ jobs:
 
           # The same check as the image's HEALTHCHECK (backend/Dockerfile), every 3 s for up to 90 s.
           backend_healthy() {
-            "${COMPOSE[@]}" exec -T backend python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)" >/dev/null 2>&1
+            "${COMPOSE[@]}" exec -T backend python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)" </dev/null >/dev/null 2>&1
           }
           wait_healthy() {
             local end=$((SECONDS + 90))
