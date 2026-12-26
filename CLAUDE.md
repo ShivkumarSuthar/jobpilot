@@ -397,8 +397,8 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   under that field instead of Chrome's grey one (`noValidate` + website `lib/fieldTips.ts` `useFieldTips`,
   extension `withFieldTips`; same words in both, `.ft-tip` CSS in globals.css + ui.css). Login/signup/2FA use it.
   Exception, login and verification forms (login, signup, email/phone code, 2FA, forgot, reset; user 2026-12-26): what
-  the server refuses (wrong password, wrong code) is a red line in the form + a red box, never a popup; only our own
-  fault still pops up. Website `components/FormError.tsx` (`badField`), extension `showFormError`/`authBadField`: same
+  the server refuses (wrong password, wrong code) is the same red bubble under the box it's about (`.ft-tip`), never a
+  toast or popup; about no box (offline, "wait 30 seconds") = a red line in the form; only our own fault pops up. Website `components/FormError.tsx` (`badField`), extension `showFormError`/`authBadField`: same
   rules in both.
 - Owed sparks (user, 2026-12-19): when an AI action's real cost (`coins.settle_extra`) is more than the whole
   balance, it still finishes; the rest is written to `spark_debts` (ledger kind `owed`, delta 0, note says why) and

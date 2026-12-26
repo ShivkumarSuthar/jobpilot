@@ -4757,8 +4757,9 @@ function clearFormError(spot) {
   spot.replaceChildren();
 }
 
-/* What went wrong, written in the form itself: a red line, the red box it's about with the cursor in it, and nothing
-   typed is lost. Typing takes it away. */
+/* What went wrong: the same red bubble under the box it's about as for an empty field, with the cursor in that box and
+   nothing typed lost (user, 2026-12-26). About no box in particular (offline, "wait 30 seconds") = a red line in the
+   form. Typing takes it away. */
 function showFormError(spot, msg) {
   clearFormError(spot);
   const form = spot.closest("form");
@@ -4774,14 +4775,17 @@ function showFormError(spot, msg) {
   };
   const jump = (text, mode) => h("button", { class: "au-err-link", type: "button", onclick: toForm(mode) }, text);
   const words = /incorrect email or password/i.test(msg)
-    ? ["Wrong email or password. Try again or ", jump("reset your password", "forgot"), "."]
+    ? [h("b", { text: "Wrong email or password" }), "Try again or ", jump("reset your password", "forgot")]
     : /account with this email already exists/i.test(msg)
-      ? ["An account with this email already exists. ", jump("Log in", "login")]
-      : [msg];
-  spot.replaceChildren(h("p", { class: "au-err", role: "alert" }, icon("circle-alert"), h("span", null, ...words)));
+      ? [h("b", { text: "You already have an account" }), jump("Log in", "login"), " with this email"]
+      : [h("b", { text: msg })];
   const which = authBadField(msg);
   const input = which && form?.querySelector(which);
-  if (input) {
+  let tip = null;
+  if (!input) spot.replaceChildren(h("p", { class: "au-err", role: "alert" }, icon("circle-alert"), h("span", null, msg)));
+  else {
+    form.classList.add("ft-form");
+    tip = fieldTip(form, input, words);
     input.classList.add("ft-bad");
     input.setAttribute("aria-invalid", "true");
     input.focus();
@@ -4791,6 +4795,7 @@ function showFormError(spot, msg) {
   form?.addEventListener("input", onType);
   spot.clearBad = () => {
     form?.removeEventListener("input", onType);
+    tip?.remove();
     input?.classList.remove("ft-bad");
     input?.removeAttribute("aria-invalid");
   };
@@ -4832,7 +4837,7 @@ async function signedIn(me, isNew) {
 /* Field checks with our own bubble instead of Chrome's grey one (which can't be styled). The form keeps its
    required/type/minlength rules; novalidate only turns Chrome's bubble off. On submit the first field that breaks
    a rule gets a red border and a red bubble under it (it floats over the next field, nothing moves); typing in it
-   or leaving it closes the bubble. Server answers (wrong password...) still come as the usual popup. Same look as
+   or leaving it closes the bubble. Server answers (wrong password...) look the same: showFormError. Same look as
    the website's lib/fieldTips.ts: keep the words in step. */
 function fieldProblem(input) {
   const v = input.validity;
@@ -4859,6 +4864,21 @@ function fieldProblem(input) {
   return [input.validationMessage || "Check this", ""];
 }
 
+/* The red bubble under `input`, put in its form. */
+function fieldTip(form, input, words) {
+  const ic = h("span", { class: "ft-ic", "aria-hidden": "true" });
+  ic.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#fff"/><path d="M12 6.8v6.4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="12" cy="17" r="1.5" fill="currentColor"/></svg>';
+  const el = h("div", { class: "ft-tip", role: "alert" }, ic, h("span", null, ...words));
+  const fr = form.getBoundingClientRect();
+  const ir = input.getBoundingClientRect();
+  el.style.top = `${ir.bottom - fr.top + 10}px`;
+  el.style.left = `${ir.left - fr.left + 12}px`;
+  el.style.maxWidth = `${Math.max(160, fr.right - ir.left - 24)}px`;
+  form.append(el);
+  el.scrollIntoView({ block: "nearest" });
+  return el;
+}
+
 function withFieldTips(form) {
   form.noValidate = true;
   form.classList.add("ft-form");
@@ -4882,16 +4902,8 @@ function withFieldTips(form) {
     e.stopImmediatePropagation();
     const [title, hint] = fieldProblem(bad);
     const id = `ft-${Math.random().toString(36).slice(2, 8)}`;
-    const ok = h("span", { class: "ft-ic", "aria-hidden": "true" });
-    ok.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#fff"/><path d="M12 6.8v6.4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="12" cy="17" r="1.5" fill="currentColor"/></svg>';
-    const el = h("div", { class: "ft-tip", id, role: "alert" }, ok,
-      h("span", null, h("b", { text: title }), hint ? h("span", { text: hint }) : null));
-    const fr = form.getBoundingClientRect();
-    const ir = bad.getBoundingClientRect();
-    el.style.top = `${ir.bottom - fr.top + 10}px`;
-    el.style.left = `${ir.left - fr.left + 12}px`;
-    el.style.maxWidth = `${Math.max(160, fr.right - ir.left - 24)}px`;
-    form.append(el);
+    const el = fieldTip(form, bad, [h("b", { text: title }), hint ? h("span", { text: hint }) : null]);
+    el.id = id;
     bad.classList.add("ft-bad");
     bad.setAttribute("aria-invalid", "true");
     bad.setAttribute("aria-describedby", id);
@@ -4899,7 +4911,6 @@ function withFieldTips(form) {
     bad.addEventListener("blur", close);
     tip = { el, input: bad };
     bad.focus({ preventScroll: true });
-    el.scrollIntoView({ block: "nearest" });
   }, true);
   return form;
 }

@@ -2,7 +2,7 @@
 
 import { AlertCircle } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { adminDebugFor, isOurProblem } from "@/lib/api";
 import { ErrorBox } from "./ui";
 
@@ -23,44 +23,97 @@ export function badField(message: string | null | undefined): BadField {
 /** Red border for the box the message is about (`.ft-bad` in globals.css). */
 export const badCls = (bad: boolean) => (bad ? " ft-bad" : "");
 
-/* What went wrong in a login or verification form, written in the form itself: no popup to close, the typed text stays
-   and the cursor goes back to the red box. Only a problem on our side still gets the popup (it carries "Report"). */
+/* What went wrong in a login or verification form: the same red bubble under the box it's about as for an empty field
+   (`.ft-tip`, lib/fieldTips.ts; user, 2026-12-26). The typed text stays and the cursor goes back to that box; typing or
+   sending again closes it. A message about no box in particular (offline, "wait 30 seconds") is a red line in the form.
+   Only a problem on our side gets the message card (it carries "Report"). */
 export function FormError({ message, className = "" }: { message: string | null; className?: string }) {
-  const ref = useRef<HTMLParagraphElement | null>(null);
-  useEffect(() => {
-    if (!message) return;
-    const input = ref.current?.closest("form, [role=dialog]")?.querySelector<HTMLInputElement>("input.ft-bad");
-    input?.focus();
-    input?.select();
-  }, [message]);
-
   if (!message) return null;
   if (isOurProblem(message) || /heavy load/i.test(message) || adminDebugFor(message)) return <ErrorBox message={message} />;
-
-  const link = "font-semibold underline underline-offset-2";
+  if (badField(message)) return <Bubble key={message} message={message} />;
   return (
-    <p ref={ref} role="alert" className={`flex items-start gap-1.5 text-left text-[13.5px] leading-snug text-danger ${className}`}>
+    <p role="alert" className={`flex items-start gap-1.5 text-left text-[13.5px] leading-snug text-danger ${className}`}>
       <AlertCircle className="mt-[2px] h-4 w-4 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 break-words">
-        {/incorrect email or password/i.test(message) ? (
-          <>
-            Wrong email or password. Try again or{" "}
-            <Link href="/forgot-password" className={link}>
-              reset your password
-            </Link>
-            .
-          </>
-        ) : /account with this email already exists/i.test(message) ? (
-          <>
-            An account with this email already exists.{" "}
-            <Link href="/login" className={link}>
-              Log in
-            </Link>
-          </>
-        ) : (
-          message
-        )}
-      </span>
+      <span className="min-w-0 break-words">{message}</span>
     </p>
   );
 }
+
+function Bubble({ message }: { message: string }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [open, setOpen] = useState(true);
+
+  useLayoutEffect(() => {
+    const tip = ref.current;
+    const form = tip?.closest("form, [role=dialog]");
+    const input = form?.querySelector<HTMLInputElement>("input.ft-bad");
+    if (!tip || !form || !input) return;
+    const place = () => {
+      const host = tip.offsetParent ?? document.body;
+      const hr = host.getBoundingClientRect();
+      const ir = input.getBoundingClientRect();
+      tip.style.top = `${ir.bottom - hr.top - host.clientTop + host.scrollTop + 10}px`;
+      tip.style.left = `${ir.left - hr.left - host.clientLeft + 12}px`;
+      tip.style.maxWidth = `${Math.max(160, form.getBoundingClientRect().right - ir.left - 24)}px`;
+    };
+    place();
+    input.focus({ preventScroll: true });
+    input.select();
+    tip.scrollIntoView({ block: "nearest" });
+    const close = () => {
+      form.querySelectorAll("input.ft-bad").forEach((el) => {
+        el.classList.remove("ft-bad");
+        el.removeAttribute("aria-invalid");
+      });
+      setOpen(false);
+    };
+    form.addEventListener("input", close);
+    document.addEventListener("submit", close, true); // before the form's own check, which may show its bubble instead
+    window.addEventListener("resize", place);
+    return () => {
+      form.removeEventListener("input", close);
+      document.removeEventListener("submit", close, true);
+      window.removeEventListener("resize", place);
+    };
+  }, []);
+
+  if (!open) return null;
+  const link = "font-semibold text-white underline underline-offset-2";
+  return (
+    // margin 0: the form's own spacing between rows would push it down
+    <div ref={ref} role="alert" className="ft-tip" style={{ margin: 0 }}>
+      <TipIcon />
+      <span className="min-w-0 break-words">
+        {/incorrect email or password/i.test(message) ? (
+          <>
+            <b>Wrong email or password</b>
+            Try again or{" "}
+            <Link href="/forgot-password" className={link}>
+              reset your password
+            </Link>
+          </>
+        ) : /account with this email already exists/i.test(message) ? (
+          <>
+            <b>You already have an account</b>
+            <Link href="/login" className={link}>
+              Log in
+            </Link>{" "}
+            with this email
+          </>
+        ) : (
+          <b>{message}</b>
+        )}
+      </span>
+    </div>
+  );
+}
+
+const TipIcon = () => (
+  <span className="ft-ic" aria-hidden="true">
+    <svg width="22" height="22" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="11" fill="#fff" />
+      <path d="M12 6.8v6.4" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+      <circle cx="12" cy="17" r="1.5" fill="currentColor" />
+    </svg>
+  </span>
+);
