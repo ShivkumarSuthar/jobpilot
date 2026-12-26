@@ -588,6 +588,15 @@ export function AuthForm({
 
                     <FormError message={error} />
 
+                    {isSignup && (
+                      <label className="flex cursor-pointer items-start gap-2.5 text-[13.5px] leading-normal text-[var(--muted)]">
+                        <input required type="checkbox" name="terms" className="focus-ring mt-0.5 h-[18px] w-[18px] shrink-0 cursor-pointer accent-[var(--green)]" />
+                        <span>
+                          I agree to the <LegalLinks />
+                        </span>
+                      </label>
+                    )}
+
                     <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-3 w-full">
                       {loading
                         ? isSignup
@@ -598,25 +607,6 @@ export function AuthForm({
                           : "Log in"}
                     </Button>
                   </>
-                )}
-                {isSignup && (
-                  <p className="text-center text-xs leading-relaxed text-[var(--muted)]">
-                    By signing up, you agree to our{" "}
-                    <Link
-                      href="/terms"
-                      className="font-semibold whitespace-nowrap text-[var(--foreground)] underline underline-offset-4"
-                    >
-                      Terms
-                    </Link>{" "}
-                    and{" "}
-                    <Link
-                      href="/privacy"
-                      className="font-semibold whitespace-nowrap text-[var(--foreground)] underline underline-offset-4"
-                    >
-                      Privacy Policy
-                    </Link>
-                    .
-                  </p>
                 )}
               </form>
             </div>
@@ -636,10 +626,33 @@ export function AuthForm({
               </Link>
               {!isSignup && " · free Sparks to start"}
             </p>
+            {/* Google makes an account here too, so the login page says it as well; no box to tick at every login. */}
+            {!isSignup && (
+              <p className="mt-3 text-center text-[12.5px] text-[var(--muted)]">
+                By continuing, you agree to our <LegalLinks />
+              </p>
+            )}
           </div>
         </div>
       </main>
     </div>
+  );
+}
+
+/** New tab: reading them never loses what was typed in the form. */
+function LegalLinks() {
+  const cls = "font-semibold whitespace-nowrap text-[var(--foreground)] underline underline-offset-4";
+  return (
+    <>
+      <Link href="/terms" target="_blank" className={cls}>
+        Terms &amp; Conditions
+      </Link>{" "}
+      and{" "}
+      <Link href="/privacy" target="_blank" className={cls}>
+        Privacy Policy
+      </Link>
+      .
+    </>
   );
 }
 
@@ -778,6 +791,11 @@ function OAuthButtons({
               </a>
             ))}
           </div>
+          {isSignup && (
+            <p className="mt-2.5 text-center text-[12.5px] text-[var(--muted)]">
+              By signing up with Google, you agree to our <LegalLinks />
+            </p>
+          )}
           <div className="mt-[22px] flex items-center gap-3 text-[13px] text-[var(--muted)]">
             <span className="h-px flex-1 bg-[var(--line)]" />
             or

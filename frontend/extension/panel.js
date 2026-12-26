@@ -4840,6 +4840,7 @@ function fieldProblem(input) {
   const isPass = /password/.test(ac);
   const isEmail = input.type === "email";
   if (v.valueMissing) {
+    if (input.type === "checkbox") return ["Tick this box first", "To create your account"];
     if (isEmail) return ["Add your email", "Like name@gmail.com"];
     if (isPass) return ["Add your password", ac === "new-password" ? "At least 8 characters" : ""];
     if (ac === "name") return ["Add your name", "Like Asha Sharma"];
@@ -4967,6 +4968,7 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
     return wrap;
   }
   const signup = mode === "signup";
+  const legalLinks = () => [link(`${b}/terms`, "Terms & Conditions", "au-tlink"), " and ", link(`${b}/privacy`, "Privacy Policy", "au-tlink"), "."];
   const [nameRow, name] = field("Full name", { type: "text", autocomplete: "name", maxlength: "100", required: true, placeholder: "Asha Sharma" });
   const [emailRow, email] = field("Email", { type: "email", autocomplete: "email", maxlength: "254", required: true, placeholder: "you@example.com" });
   const pass = h("input", { type: "password", autocomplete: signup ? "new-password" : "current-password", minlength: signup ? "8" : null, maxlength: "200", required: true, placeholder: signup ? "At least 8 characters" : "Enter your password" });
@@ -4989,10 +4991,10 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
     emailRow,
     passRow,
     err,
+    signup ? h("label", { class: "au-agree" }, h("input", { type: "checkbox", name: "terms", required: true }), h("span", null, "I agree to the ", ...legalLinks())) : null,
     go,
-    signup
-      ? h("p", { class: "au-terms" }, "By signing up, you agree to our ", link(`${b}/terms`, "Terms", "au-tlink"), " and ", link(`${b}/privacy`, "Privacy Policy", "au-tlink"), ".")
-      : null,
+    // Google makes an account from the login screen too, so it says it as well; no box to tick at every login
+    signup ? null : h("p", { class: "au-terms" }, "By continuing, you agree to our ", ...legalLinks()),
   ));
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -5033,6 +5035,7 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
             onclick: (e) => { e.preventDefault(); signInInTab(href); },
           }, providerLogo(p.id), `${signup ? "Sign up" : "Continue"} with ${p.name}`);
         }),
+        signup ? h("p", { class: "au-terms" }, "By signing up with Google, you agree to our ", ...legalLinks()) : "",
         h("div", { class: "au-or" }, h("span"), "or", h("span")));
     })
     .catch(() => {});

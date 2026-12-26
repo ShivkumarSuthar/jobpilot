@@ -18,6 +18,7 @@ export function fieldProblem(input: HTMLInputElement): [string, string] | null {
   const isPass = /password/.test(ac);
   const isEmail = input.type === "email";
   if (v.valueMissing) {
+    if (input.type === "checkbox") return ["Tick this box first", "To create your account"];
     if (isEmail) return ["Add your email", "Like name@gmail.com"];
     if (isPass) return ["Add your password", ac === "new-password" ? "At least 8 characters" : ""];
     if (ac === "name") return ["Add your name", "Like Asha Sharma"];
