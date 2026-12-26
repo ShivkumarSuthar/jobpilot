@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Eye, EyeOff, Loader2, Mail, MapPin } from "lucide-react";
+import { Eye, EyeOff, Loader2, Mail, MapPin } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -585,13 +585,6 @@ export function AuthForm({
                           : "Create free account →"
                         : "Log in"}
                     </Button>
-                    {isSignup && (
-                      <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12px] font-semibold text-[var(--success)]">
-                        <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" aria-hidden="true" /> 100 free Sparks</span>
-                        <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" aria-hidden="true" /> Quick 6-digit OTP</span>
-                        <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" aria-hidden="true" /> No spam</span>
-                      </div>
-                    )}
                   </>
                 )}
                 {isSignup && (
