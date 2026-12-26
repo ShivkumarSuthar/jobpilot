@@ -1111,7 +1111,7 @@ export default function DashboardPage() {
                 <p className="mt-2 text-[36px] leading-none font-light tracking-[-0.02em] tabular-nums sm:text-[42px]">
                   {nextInterview ? interviewCount : followUpsData === null ? "…" : followUps.length}
                 </p>
-                <p className="mt-2 truncate text-[12px] text-[var(--border-strong)]">
+                <p className="mt-2 truncate text-[12px] text-[var(--on-deep-muted)]">
                   {nextInterview
                     ? interviewPrepEnabled
                       ? `${nextInterview.company} · ${nextInterview.has_interview_prep ? "Prep ready" : "Open prep"}`

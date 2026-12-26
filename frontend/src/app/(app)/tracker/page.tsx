@@ -503,7 +503,7 @@ export default function TrackerPage() {
                           </span>
 
                           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                            <span className={darkCard ? "text-[var(--border-strong)]" : "text-[var(--muted)]"}>
+                            <span className={darkCard ? "text-[var(--on-deep-muted)]" : "text-[var(--muted)]"}>
                               {(() => {
                                 const verb = { shortlisted: "Saved", applied: "Applied", replied: "Replied", interview: "Moved", offer: "Offer" }[col.id];
                                 return days === null ? verb : days === 0 ? `${verb} today` : col.id === "shortlisted" ? `${verb} ${days}d` : `${verb} ${days}d ago`;

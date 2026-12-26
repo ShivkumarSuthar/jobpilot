@@ -247,9 +247,9 @@ export function AuthForm({
             <h1 className="max-w-[520px] text-[28px] leading-[1.06] font-semibold tracking-[-0.04em] sm:text-[40px] sm:leading-[1.04] lg:text-[46px] xl:text-[52px]">
               {/* The brand slogan, same as the home page H1 (user, 2026-12-22): "applied" struck through. */}
               Don&rsquo;t get{" "}
-              <s className="text-[var(--border-strong)] decoration-[3px]">applied</s>, get shortlisted.
+              <s className="text-[var(--on-deep-muted)] decoration-[3px]">applied</s>, get shortlisted.
             </h1>
-            <p className="mt-3 max-w-[460px] text-[15px] leading-[1.55] text-[var(--border-strong)] sm:mt-3.5 sm:text-[17px]">
+            <p className="mt-3 max-w-[460px] text-[15px] leading-[1.55] text-[var(--on-deep-faint)] sm:mt-3.5 sm:text-[17px]">
               {isSignup
                 ? "Tap your role & city below to preview real jobs from today’s pool — no OTP or resume needed to look around."
                 : "Fresh jobs every morning, ranked against your resume. A tailored resume for each. The people who can refer you."}
@@ -360,7 +360,7 @@ export function AuthForm({
                 <span>Best match today</span>
                 <span>6h ago</span>
               </div>
-              <p className="mt-2.5 text-[48px] leading-none font-light tracking-[-0.04em] text-[var(--deep)] tabular-nums">
+              <p className="mt-2.5 text-[48px] leading-none font-light tracking-[-0.04em] text-[var(--ink)] tabular-nums">
                 92
               </p>
               <p className="mt-2 font-semibold text-[var(--ink)]">Senior Frontend Engineer</p>

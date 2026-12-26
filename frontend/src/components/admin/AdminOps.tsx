@@ -211,7 +211,7 @@ function LiveDailyRun({ live }: { live: NonNullable<AdminOverview["auto_run"]["l
 
       {live && (
         <>
-          <div className="mt-3.5 flex flex-wrap gap-2 text-[12px] text-[var(--border-strong)]">
+          <div className="mt-3.5 flex flex-wrap gap-2 text-[12px] text-[var(--on-deep-muted)]">
             {live.catalog_total > 0 && (
               <span className="rounded-lg bg-[var(--on-deep-line)] px-2.5 py-1 tabular-nums">
                 Catalog: <b className="text-white">{live.catalog_done}/{live.catalog_total}</b>
@@ -1147,7 +1147,7 @@ export function OpsSummary({ overview, onOpen }: { overview: AdminOverview; onOp
             <span key={i} className={`h-2 flex-1 rounded-[4px] ${i < filled ? "bg-[var(--green)]" : "bg-[var(--on-deep-line)]"}`} />
           ))}
         </div>
-        <p className="mt-3.5 text-[14px] text-[var(--border-strong)]">
+        <p className="mt-3.5 text-[14px] text-[var(--on-deep-muted)]">
           {live
             ? live.stage === "users"
               ? `Scoring jobs for ${live.users_done} of ${live.users_total} users`
