@@ -45,7 +45,8 @@ const SWAL_BTN_PRIMARY =
 const SWAL_BTN_SECONDARY =
   "focus-ring inline-flex h-10 cursor-pointer items-center justify-center rounded-xl px-4 text-sm btn-press font-semibold";
 
-/* What kind of message it is, drawn by us, next to the headline in the popup's header. SweetAlert's own animated icons are never used. A glyph can swap the drawing. */
+/* What kind of message it is. The popups are plain dialogs without an icon (globals.css hides the slot, user
+   2026-12-26); these keep SweetAlert's own animated drawings from ever showing. */
 const SWAL_ICON_HTML = {
   info:
     '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',

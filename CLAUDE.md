@@ -382,12 +382,10 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   "Try again" (`viewError`, emptyState) stay on the page.
   Its title says what went wrong (`lib/errorTitle.ts` = `ERROR_TITLES` in panel.js, by the message's words; user
   2026-12-26: never one fixed line for everything).
-  Every popup has an icon (user, 2026-12-22), our own drawings (website `SWAL_ICON_HTML`, extension `MODAL_ICONS`),
-  and the brand look (user, 2026-12-26): header in `--deep` with the icon + headline (Cal Sans, white) side by side,
-  left-aligned text, brand buttons on the right. NO logo in popups, no pastel icon tile, nothing centred. CSS:
-  `.applyalter-swal-popup` in globals.css = `.applyalter-ext-popup` in ui.css, keep in step. Questions:
-  website `swalConfirm` (a confirm word like delete/remove/clear/disable = red button + bin icon, log out = log-out
-  icon), extension `confirmModal`.
+  Popup look (user, 2026-12-26: "like other platforms do it"): a plain dialog: title, short text, small buttons on
+  the right, all left-aligned. No icon (CSS hides the slot; only the busy spinner shows), no logo, no coloured
+  header. CSS: `.applyalter-swal-popup` in globals.css = `.applyalter-ext-popup` in ui.css, keep in step. Questions:
+  website `swalConfirm` (a confirm word like delete/remove/clear/disable = red button), extension `confirmModal`.
   Exception, a field breaking its own rule (empty, email without @, too short; user 2026-12-22): a red bubble
   under that field instead of Chrome's grey one (`noValidate` + website `lib/fieldTips.ts` `useFieldTips`,
   extension `withFieldTips`; same words in both, `.ft-tip` CSS in globals.css + ui.css). Login/signup/2FA use it.

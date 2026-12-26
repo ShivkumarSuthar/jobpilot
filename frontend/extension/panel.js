@@ -268,7 +268,7 @@ const MODAL_ICONS = {
   trash: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
 };
 
-/* Every yes/no question is a SweetAlert popup in our look, always with an icon (user, 2026-12-22) in the brand header,
+/* Every yes/no question is a SweetAlert popup in our look: a plain dialog, no icon shown (ui.css),
    brand buttons (never SweetAlert's own purple/grey), Cancel on the left. kind = warning | error | info | question;
    glyph picks another drawing for it (logout, trash); danger = a red confirm button for what can't be undone.
    Resolves true when the user confirms. */
