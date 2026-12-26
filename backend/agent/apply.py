@@ -233,14 +233,33 @@ def suggest(name: str, email: str, cfg: dict, resume: str, structured: dict | No
     elif isinstance(structured, dict) and (structured.get("headline") or "").strip():
         out["current_title"] = str(structured["headline"]).strip()
 
-    if wh["education"]:
-        edu = wh["education"][0]
-        if edu.get("degree"):
-            out["degree"] = edu["degree"]
-        if edu.get("school"):
-            out["college"] = edu["school"]
-        if edu.get("end_year"):
-            out["graduation_year"] = edu["end_year"]
+    picked_edu = next(
+        (e for e in wh["education"] if e.get("level") and (e.get("end_year") or e.get("school"))),
+        None,
+    ) or next((e for e in wh["education"] if e.get("level")), None)
+    if not picked_edu and isinstance(structured, dict):
+        # Scan all parsed education rows in case old scrambled PDF text pushed the real degree past work_history()'s cap.
+        for e in structured.get("education") or []:
+            if not isinstance(e, dict):
+                continue
+            deg = str(e.get("degree") or "").strip()
+            if deg and any(re.search(pat, deg, re.I) for pat, _ in _LEVELS):
+                yr = [int(y) for y in re.findall(r"(?:19|20)\d{2}", str(e.get("year") or ""))]
+                picked_edu = {
+                    "degree": deg,
+                    "school": str(e.get("school") or "").strip(),
+                    "end_year": yr[-1] if yr else None,
+                }
+                break
+    if not picked_edu and wh["education"]:
+        picked_edu = next((e for e in wh["education"] if e.get("end_year")), None) or wh["education"][0]
+    if picked_edu:
+        if picked_edu.get("degree"):
+            out["degree"] = picked_edu["degree"]
+        if picked_edu.get("school"):
+            out["college"] = picked_edu["school"]
+        if picked_edu.get("end_year"):
+            out["graduation_year"] = picked_edu["end_year"]
 
     skills = list(((cfg or {}).get("search") or {}).get("skills") or [])
     if isinstance(structured, dict):
