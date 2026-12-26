@@ -1,5 +1,6 @@
 "use client";
 
+import { AsyncButton } from "@/components/AsyncButton";
 import { getUrlParam, setUrlParam, useUrlParam, useUrlText } from "@/lib/useUrlParam";
 import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, Image as ImageIcon, Info, Monitor, Newspaper, Plus, Search, Send, Smartphone, Sparkles, Trash2, Upload, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -231,6 +232,7 @@ export function AdminBlogManager() {
 
   const coverFileRef = useRef<HTMLInputElement>(null);
   const mediaUploadRef = useRef<HTMLInputElement>(null);
+  const [mediaUploading, setMediaUploading] = useState(false);
   const toast = useToast();
 
   const loadAll = useCallback(async () => {
@@ -1386,7 +1388,7 @@ export function AdminBlogManager() {
                             <Button size="sm" variant="secondary" onClick={edit}>
                               Edit
                             </Button>
-                            <button
+                            <AsyncButton swap
                               type="button"
                               aria-label={`Delete ${p.title}`}
                               title="Delete"
@@ -1394,7 +1396,7 @@ export function AdminBlogManager() {
                               className="rounded-lg p-2 text-muted transition hover:bg-surface-2 hover:text-danger"
                             >
                               <Trash2 className="h-4 w-4" />
-                            </button>
+                            </AsyncButton>
                           </div>
                         </td>
                       </tr>
@@ -1615,18 +1617,21 @@ export function AdminBlogManager() {
                   onChange={async (e) => {
                     const f = e.target.files?.[0];
                     if (f) {
+                      setMediaUploading(true);
                       try {
                         await api.admin.uploadMedia(f, f.name.replace(/\.[^.]+$/, ""));
                         toast("Image uploaded to media library");
                         await loadAll();
                       } catch (err) {
                         toast(err instanceof Error ? err.message : "Upload failed", "error");
+                      } finally {
+                        setMediaUploading(false);
                       }
                     }
                     e.target.value = "";
                   }}
                 />
-                <Button size="sm" variant="primary" onClick={() => mediaUploadRef.current?.click()}>
+                <Button size="sm" variant="primary" loading={mediaUploading} onClick={() => mediaUploadRef.current?.click()}>
                   <Upload className="h-3.5 w-3.5" /> Upload Image (Max 3MB)
                 </Button>
               </div>
@@ -1660,17 +1665,21 @@ export function AdminBlogManager() {
                       >
                         Copy URL
                       </button>
-                      <button
+                      <AsyncButton
                         type="button"
                         onClick={async () => {
-                          await api.admin.deleteMedia(m.id);
-                          toast("Image deleted");
-                          await loadAll();
+                          try {
+                            await api.admin.deleteMedia(m.id);
+                            toast("Image deleted");
+                            await loadAll();
+                          } catch (e) {
+                            toast(e instanceof Error ? e.message : "Couldn't delete it", "error");
+                          }
                         }}
                         className="text-danger hover:underline"
                       >
                         Delete
-                      </button>
+                      </AsyncButton>
                     </div>
                   </div>
                 </div>

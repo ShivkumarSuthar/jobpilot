@@ -363,7 +363,7 @@ html {
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(-12px) scale(0.98);
+    transform: translateX(16px);
   }
 
   to {
@@ -374,6 +374,37 @@ html {
 
 .toast-in {
   animation: toast-in 0.2s ease-out both;
+}
+
+/* The message cards (components/Toast.tsx, user's reference 2026-12-26): soft tint, coloured edge, solid round icon.
+   --tone = the kind's colour, the same in every palette so green/yellow/red always mean the same. */
+.toast-card {
+  --tone: #2f86eb;
+  pointer-events: auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 12px 14px 14px;
+  border: 1.5px solid var(--tone);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--tone) 10%, var(--surface));
+  color: var(--foreground);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+}
+.toast-card[data-tone="success"] { --tone: #3ecf5f; }
+.toast-card[data-tone="warning"] { --tone: #fbb91b; }
+.toast-card[data-tone="error"] { --tone: #f55050; }
+.toast-dot {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--tone);
+  color: #fff;
 }
 
 /* A toast's countdown (components/Toast.tsx): the bar shrinks; when it ends the toast closes. */
@@ -697,75 +728,63 @@ html {
   --swal2-close-button-color: var(--muted);
 }
 
-/* Every popup is a plain dialog, the way other products do it (user, 2026-12-26; the pastel icon tile and then a dark
-   header band both looked made-up): title, one or two lines of text, small buttons on the right. No icon, logo or
-   coloured header; the brand is the font and the button colour. Only the "working on it" spinner uses the icon slot. */
+/* Popups are the classic SweetAlert (user, 2026-12-26, from their own reference pictures): its big animated ring icon,
+   title and text in the middle, buttons side by side under them. Ours are only the font, the buttons and the colours. */
 .applyalter-swal-popup {
-  grid-template-columns: auto minmax(0, 1fr) !important;
-  padding: 20px !important;
-  border-radius: 16px !important;
+  --swal2-icon-zoom: 1;
+  padding: 26px 24px 26px !important;
+  border-radius: 14px !important;
   border: 1px solid var(--border) !important;
   background: var(--surface) !important;
   font-family: inherit !important;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.22) !important;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.26) !important;
 }
-.applyalter-swal-popup > * { grid-column: 1 / -1; }
-.applyalter-swal-popup .swal2-icon:not(:has(.aa-pop-spin)) { display: none !important; }
-.applyalter-swal-popup .swal2-icon {
-  grid-column: 1;
-  width: auto !important;
-  height: auto !important;
-  margin: 0 12px 0 0 !important;
-  border: 0 !important;
-  color: var(--foreground) !important;
-  animation: none !important;
-}
-.applyalter-swal-popup .swal2-icon .swal2-icon-content { font-size: 0 !important; line-height: 0 !important; animation: none !important; }
-.applyalter-swal-popup .swal2-icon:has(.aa-pop-spin) ~ .swal2-title { grid-column: 2; }
-.aa-pop-spin { display: block; width: 20px; height: 20px; border: 2.5px solid color-mix(in srgb, currentColor 20%, transparent); border-top-color: currentColor; border-radius: 50%; animation: aa-pop-spin 0.8s linear infinite; }
-@keyframes aa-pop-spin { to { transform: rotate(360deg); } }
+.applyalter-swal-popup .swal2-icon { margin: 8px auto 18px !important; }
+.applyalter-swal-popup .swal2-icon.swal2-warning { border-color: #f5a524 !important; color: #f5a524 !important; }
+.applyalter-swal-popup .swal2-icon.swal2-error { border-color: #f05252 !important; color: #f05252 !important; }
+.applyalter-swal-popup .swal2-icon.swal2-error [class^="swal2-x-mark-line"] { background-color: #f05252 !important; }
+.applyalter-swal-popup .swal2-icon.swal2-question,
+.applyalter-swal-popup .swal2-icon.swal2-info { border-color: var(--green) !important; color: var(--green) !important; }
 .applyalter-swal-popup .swal2-title {
   margin: 0 !important;
   padding: 0 !important;
   color: var(--foreground) !important;
   font-family: inherit !important;
-  font-size: 17px !important;
-  font-weight: 600 !important;
-  line-height: 1.35 !important;
+  font-size: 25px !important;
+  font-weight: 700 !important;
+  line-height: 1.25 !important;
   letter-spacing: -0.01em !important;
-  text-align: left !important;
+  text-align: center !important;
 }
 .applyalter-swal-popup .swal2-html-container {
-  margin: 6px 0 0 !important;
+  margin: 10px 0 0 !important;
   padding: 0 !important;
   color: var(--muted) !important;
-  font-size: 14.5px !important;
+  font-size: 16px !important;
   line-height: 1.5 !important;
-  text-align: left !important;
+  text-align: center !important;
   white-space: pre-line !important;
   word-break: break-word !important;
 }
 .applyalter-swal-popup .swal2-actions {
-  width: 100% !important;
-  box-sizing: border-box !important;
-  margin: 20px 0 0 !important;
+  margin: 22px 0 0 !important;
   padding: 0 !important;
-  justify-content: flex-end !important;
-  gap: 8px !important;
+  justify-content: center !important;
+  gap: 10px !important;
 }
 .applyalter-swal-popup .swal2-actions button { margin: 0 !important; }
+.applyalter-swal-popup .swal2-loader { border-color: var(--green) transparent var(--green) transparent !important; }
 .applyalter-swal-popup .swal2-footer {
-  margin: 14px 0 0 !important;
-  padding: 0 !important;
-  border-top: 0 !important;
-  justify-content: flex-start !important;
-  text-align: left !important;
+  margin: 18px 0 0 !important;
+  padding: 14px 0 0 !important;
+  border-top: 1px solid var(--border) !important;
+  justify-content: center !important;
+  text-align: center !important;
 }
 .applyalter-swal-popup > .swal2-input {
   width: auto !important;
   margin: 14px 0 0 !important;
 }
-.applyalter-swal-alert { width: min(400px, calc(100vw - 2rem)) !important; }
 
 /* Confirm button for what can't be undone (swalConfirm: delete, remove, clear, disable...). */
 .applyalter-swal-popup .swal-danger {

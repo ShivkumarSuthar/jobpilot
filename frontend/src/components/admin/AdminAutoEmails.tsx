@@ -1,5 +1,6 @@
 "use client";
 
+import { AsyncButton } from "@/components/AsyncButton";
 import { ArrowUpRight, CheckCircle2, Eye, Pencil, Plus, Send, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -297,12 +298,12 @@ export function AdminAutoEmails() {
                           </td>
                           <td className="px-3 py-3.5 text-right tabular-nums text-[var(--ink)]">{replies}</td>
                           <td className="px-3 py-3.5">
-                            <button
+                            <AsyncButton
                               type="button"
                               role="switch"
                               aria-checked={r.enabled}
                               aria-label={`${r.enabled ? "Switch off" : "Switch on"} ${r.name}`}
-                              onClick={() => void flip(r)}
+                              onClick={() => flip(r)}
                               className={`focus-ring inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition ${
                                 r.enabled
                                   ? "bg-success-soft text-success hover:opacity-85"
@@ -314,7 +315,7 @@ export function AdminAutoEmails() {
                                 aria-hidden="true"
                               />
                               {r.enabled ? "On" : "Off"}
-                            </button>
+                            </AsyncButton>
                           </td>
                           <td className="py-3.5 pl-3 text-right">
                             <div className="inline-flex items-center gap-1">
@@ -330,7 +331,7 @@ export function AdminAutoEmails() {
                                 size="sm"
                                 variant="ghost"
                                 aria-label={`Delete ${r.name}`}
-                                onClick={() => void remove(r)}
+                                onClick={() => remove(r)}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </Button>

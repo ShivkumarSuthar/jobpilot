@@ -1,5 +1,6 @@
 "use client";
 
+import { AsyncButton } from "@/components/AsyncButton";
 import { Smartphone } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -152,9 +153,9 @@ export function PhoneVerifyForm({
         {wait > 0 ? (
           <>Didn&apos;t get it? Send again in 0:{String(wait).padStart(2, "0")}</>
         ) : (
-          <button type="button" className="font-semibold text-accent underline underline-offset-2" onClick={() => send()}>
+          <AsyncButton type="button" className="font-semibold text-accent underline underline-offset-2" onClick={() => send()}>
             Send the code again
-          </button>
+          </AsyncButton>
         )}
       </p>
     </form>

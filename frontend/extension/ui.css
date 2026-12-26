@@ -277,7 +277,16 @@ button:disabled,
   cursor: not-allowed;
 }
 
-button[aria-busy="true"] {
+/* A button whose own handler is still running (showBusy in panel.js, act in ready/ready.js): its words give way to a
+   spinner in the same space, so nothing jumps. */
+button.is-busy { position: relative; color: transparent !important; pointer-events: none; }
+button.is-busy > * { visibility: hidden; }
+button.is-busy::after { content: ""; position: absolute; inset: 0; width: 15px; height: 15px; margin: auto; box-sizing: border-box; border: 2px solid color-mix(in srgb, var(--fg) 20%, transparent); border-top-color: var(--green); border-radius: 50%; animation: is-busy-spin 0.7s linear infinite; }
+button.pri-btn.is-busy::after, button.dx-cta.is-busy::after, button.main.is-busy::after { border-color: rgba(255, 255, 255, 0.35); border-top-color: #fff; }
+select.is-busy, input.is-busy { opacity: 0.55; pointer-events: none; }
+@keyframes is-busy-spin { to { transform: rotate(360deg); } }
+
+button[aria-busy="true"]:not(.is-busy) {
   cursor: progress;
   opacity: 0.8;
 }
@@ -330,7 +339,7 @@ button[aria-busy="true"] {
   flex: none;
 }
 
-button[aria-busy="true"] {
+button[aria-busy="true"]:not(.is-busy) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -5023,7 +5032,7 @@ body.has-tabbar:not(.rail-slim) .nj-actions { bottom: 0; } /* the scroll box alr
 .sw-job { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--border); }
 .sw-job b { font: 650 var(--fs-sm) / 1.3 var(--font); color: var(--fg); overflow-wrap: anywhere; }
 .sw-job span { font-size: var(--fs-xs); color: var(--muted); }
-.sw-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.sw-note { margin: 0; text-align: center; font-size: var(--fs-sm); color: var(--muted); }
 
 /* ---------------------------------------------------------------- long job titles in lists wrap, never push the panel wide */
 .lrow, .lrow-head { min-width: 0; max-width: 100%; }
@@ -5182,69 +5191,58 @@ body.has-tabbar .rr-dock { bottom: 0; } /* the scroll box already ends above the
 .up-body + div:has(.status) { margin-top: 12px; }
 
 .swal2-container:has(.applyalter-ext-popup) { background: rgba(15, 23, 20, .46) !important; backdrop-filter: blur(2px); }
-/* Every popup is a plain dialog, the way other products do it (user, 2026-12-26; the pastel icon tile and then a dark
-   header band both looked made-up): title, one or two lines of text, small buttons on the right. No icon, logo or
-   coloured header; the brand is the font and the button colour. Only the "working on it" spinner uses the icon slot. */
+/* Popups are the classic SweetAlert (user, 2026-12-26, from their own reference pictures): its big animated ring icon,
+   title and text in the middle, buttons side by side under them. Ours are only the font, the buttons and the colours. */
 .applyalter-ext-popup {
-  grid-template-columns: auto minmax(0, 1fr) !important;
-  padding: 20px !important;
-  border-radius: 16px !important;
+  --swal2-icon-zoom: .8;
+  padding: 22px 20px 22px !important;
+  border-radius: 14px !important;
   border: 1px solid var(--border) !important;
   background: var(--surface) !important;
   font-family: inherit !important;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.22) !important;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.26) !important;
 }
-.applyalter-ext-popup > * { grid-column: 1 / -1; }
-.applyalter-ext-popup .swal2-icon:not(:has(.aa-pop-spin)) { display: none !important; }
-.applyalter-ext-popup .swal2-icon {
-  grid-column: 1;
-  width: auto !important;
-  height: auto !important;
-  margin: 0 12px 0 0 !important;
-  border: 0 !important;
-  color: var(--fg) !important;
-  animation: none !important;
-}
-.applyalter-ext-popup .swal2-icon .swal2-icon-content { font-size: 0 !important; line-height: 0 !important; animation: none !important; }
-.applyalter-ext-popup .swal2-icon:has(.aa-pop-spin) ~ .swal2-title { grid-column: 2; }
-.aa-pop-spin { display: block; width: 20px; height: 20px; border: 2.5px solid color-mix(in srgb, currentColor 20%, transparent); border-top-color: currentColor; border-radius: 50%; animation: aa-pop-spin 0.8s linear infinite; }
-@keyframes aa-pop-spin { to { transform: rotate(360deg); } }
+.applyalter-ext-popup .swal2-icon { margin: 4px auto 18px !important; }
+.applyalter-ext-popup .swal2-icon.swal2-warning { border-color: #f5a524 !important; color: #f5a524 !important; }
+.applyalter-ext-popup .swal2-icon.swal2-error { border-color: #f05252 !important; color: #f05252 !important; }
+.applyalter-ext-popup .swal2-icon.swal2-error [class^="swal2-x-mark-line"] { background-color: #f05252 !important; }
+.applyalter-ext-popup .swal2-icon.swal2-question,
+.applyalter-ext-popup .swal2-icon.swal2-info { border-color: var(--green) !important; color: var(--green) !important; }
 .applyalter-ext-popup .swal2-title {
   margin: 0 !important;
   padding: 0 !important;
   color: var(--fg) !important;
   font-family: inherit !important;
-  font-size: 17px !important;
-  font-weight: 600 !important;
-  line-height: 1.35 !important;
+  font-size: 20px !important;
+  font-weight: 700 !important;
+  line-height: 1.25 !important;
   letter-spacing: -0.01em !important;
-  text-align: left !important;
+  text-align: center !important;
 }
 .applyalter-ext-popup .swal2-html-container {
-  margin: 6px 0 0 !important;
+  margin: 10px 0 0 !important;
   padding: 0 !important;
   color: var(--muted) !important;
-  font-size: 13.5px !important;
+  font-size: 14px !important;
   line-height: 1.5 !important;
-  text-align: left !important;
+  text-align: center !important;
   white-space: pre-line !important;
   word-break: break-word !important;
 }
 .applyalter-ext-popup .swal2-actions {
-  width: 100% !important;
-  box-sizing: border-box !important;
-  margin: 20px 0 0 !important;
+  margin: 22px 0 0 !important;
   padding: 0 !important;
-  justify-content: flex-end !important;
-  gap: 8px !important;
+  justify-content: center !important;
+  gap: 10px !important;
 }
 .applyalter-ext-popup .swal2-actions button { margin: 0 !important; }
+.applyalter-ext-popup .swal2-loader { border-color: var(--green) transparent var(--green) transparent !important; }
 .applyalter-ext-popup .swal2-footer {
-  margin: 14px 0 0 !important;
-  padding: 0 !important;
-  border-top: 0 !important;
-  justify-content: flex-start !important;
-  text-align: left !important;
+  margin: 18px 0 0 !important;
+  padding: 14px 0 0 !important;
+  border-top: 1px solid var(--border) !important;
+  justify-content: center !important;
+  text-align: center !important;
 }
 .applyalter-ext-popup { width: min(340px, calc(100vw - 28px)) !important; max-width: none !important; }
 .applyalter-ext-popup .swal2-actions button { width: auto !important; min-height: 38px !important; padding: 0 16px !important; border-radius: 10px !important; justify-content: center !important; font-size: 13.5px !important; font-weight: 600 !important; }
@@ -5259,7 +5257,7 @@ body.has-tabbar .rr-dock { bottom: 0; } /* the scroll box already ends above the
   background: color-mix(in srgb, var(--sw-red) 86%, #000) !important;
   border-color: color-mix(in srgb, var(--sw-red) 86%, #000) !important;
 }
-.applyalter-ext-footer .report { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin: 0; }
+.applyalter-ext-footer .report { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 4px; margin: 0; }
 .applyalter-ext-footer .report .link, .applyalter-ext-footer .report .muted { font-size: var(--fs-xs) !important; }
 .applyalter-ext-footer .report textarea { width: 100%; }
 

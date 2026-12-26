@@ -1,5 +1,6 @@
 "use client";
 
+import { AsyncButton } from "@/components/AsyncButton";
 import { useUrlParam } from "@/lib/useUrlParam";
 import {
   ArrowRight,
@@ -602,14 +603,14 @@ export default function DashboardPage() {
             </button>
             {/* During setup QuickSetup has its own search step; a second button here opened a second role form. */}
             {!needsFullSetup && (
-              <button
+              <AsyncButton
                 type="button"
-                onClick={() => void handleFindJobsNow()}
+                onClick={() => handleFindJobsNow()}
                 disabled={startingRun}
                 className="btn-press focus-ring h-[40px] rounded-[12px] px-3.5 text-[13.5px] font-bold whitespace-nowrap"
               >
                 {startingRun ? "Starting…" : "Find jobs now"}
-              </button>
+              </AsyncButton>
             )}
             <button
               type="button"
@@ -632,14 +633,14 @@ export default function DashboardPage() {
               Review {triageListIds.length} {triageListIds.length === 1 ? "job" : "jobs"} →
             </button>
           ) : !needsFullSetup ? (
-            <button
+            <AsyncButton
               type="button"
-              onClick={() => void handleFindJobsNow()}
+              onClick={() => handleFindJobsNow()}
               disabled={startingRun}
               className="btn-press focus-ring flex-1 rounded-[12px] px-3.5 py-2.5 text-[13.5px] font-bold"
             >
               {startingRun ? "Searching…" : "Find jobs now"}
-            </button>
+            </AsyncButton>
           ) : (
             <span className="flex-1" />
           )}
@@ -862,13 +863,13 @@ export default function DashboardPage() {
                       No jobs waiting yet. Press <b>Find jobs now</b> or add a link directly.
                     </p>
                     <div className="mt-4 flex flex-wrap gap-2">
-                      <button
+                      <AsyncButton
                         type="button"
-                        onClick={() => void handleFindJobsNow()}
+                        onClick={() => handleFindJobsNow()}
                         className="btn-press btn-press-fill focus-ring rounded-[12px] px-4 py-2 text-[13.5px] font-bold"
                       >
                         Find jobs now
-                      </button>
+                      </AsyncButton>
                       <button
                         type="button"
                         onClick={() => setAddingJob(true)}

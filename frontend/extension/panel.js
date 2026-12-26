@@ -125,6 +125,24 @@ function hydrateIcons(root = document) {
   }
 }
 
+/* Every action shows it's working (user, 2026-12-26): a handler that returns a promise puts a spinner on its button and
+   blocks a second click until it's done. Buttons run by act()/authAct() already show their own (they are disabled). */
+function showBusy(el, result) {
+  if (!result || typeof result.then !== "function" || el.classList.contains("is-busy")) return;
+  const on = () => {
+    if (el.disabled || (typeof Swal !== "undefined" && Swal.isVisible())) return; // its own spinner, or a question is open
+    el.classList.add("is-busy");
+    el.setAttribute("aria-busy", "true");
+  };
+  on();
+  const off = () => {
+    if (!el.classList.contains("is-busy")) return;
+    el.classList.remove("is-busy");
+    el.removeAttribute("aria-busy");
+  };
+  result.then(off, off);
+}
+
 function h(tag, props, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -135,6 +153,8 @@ function h(tag, props, ...children) {
       if (parts) el.append(...parts);
       else el.textContent = v;
     }
+    else if (k === "onclick" && el.tagName === "BUTTON") el.addEventListener("click", (e) => showBusy(el, v.call(el, e)));
+    else if (k === "onchange") el.addEventListener("change", (e) => showBusy(el, v.call(el, e)));
     else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (k === "style") el.setAttribute("style", v);
     else el.setAttribute(k, v === true ? "" : v);
@@ -259,24 +279,13 @@ window.addEventListener("unhandledrejection", (e) => {
   reportCrash(r, state.view || "panel");
 });
 
-const MODAL_ICONS = {
-  warning: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>',
-  error: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg>',
-  info: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
-  question: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.3-2.4 3.6"/><path d="M12 17h.01"/></svg>',
-  logout: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>',
-  trash: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
-};
-
-/* Every yes/no question is a SweetAlert popup in our look: a plain dialog, no icon shown (ui.css),
-   brand buttons (never SweetAlert's own purple/grey), Cancel on the left. kind = warning | error | info | question;
-   glyph picks another drawing for it (logout, trash); danger = a red confirm button for what can't be undone.
+/* Every yes/no question is a SweetAlert popup with its own ring icon (user, 2026-12-26) and brand buttons, Cancel on the
+   left. kind = warning | info | question; danger = a red confirm button for what can't be undone.
    Resolves true when the user confirms. */
-function confirmModal({ kind = "question", glyph, title, text, confirmText = "OK", cancelText = "Cancel", danger = false, focusCancel = false }) {
+function confirmModal({ kind = "question", title, text, confirmText = "OK", cancelText = "Cancel", danger = false, focusCancel = false }) {
   if (typeof Swal === "undefined") return Promise.resolve(false);
   return Swal.fire({
     icon: kind,
-    iconHtml: MODAL_ICONS[glyph] || MODAL_ICONS[kind] || MODAL_ICONS.question,
     titleText: title, // plain text: SweetAlert2 renders `title` as HTML
     text,
     showCancelButton: true,
@@ -301,10 +310,8 @@ function confirmModal({ kind = "question", glyph, title, text, confirmText = "OK
 function busyModal(title) {
   if (typeof Swal === "undefined") return;
   void Swal.fire({
-    icon: "info",
-    iconHtml: '<span class="aa-pop-spin"></span>',
     titleText: title,
-    showConfirmButton: false,
+    didOpen: () => Swal.showLoading(), // SweetAlert's own ring in place of the button
     allowOutsideClick: false,
     allowEscapeKey: false,
     heightAuto: false,
@@ -340,7 +347,6 @@ function showErrorModal(msg, title = errorTitle(String(msg)), ours = false, kind
   const footer = opts.footer || (ours ? reportButton(msg) : undefined);
   void Swal.fire({
     icon: kind,
-    iconHtml: MODAL_ICONS[kind] || MODAL_ICONS.error,
     titleText: title, // plain text: SweetAlert2 renders `title` as HTML
     text: msg,
     confirmButtonText: opts.confirmText || "OK",
@@ -3886,7 +3892,6 @@ async function reloadFromPage() {
     const running = state.busy > 0;
     const r = await Swal.fire({
       icon: "warning",
-      iconHtml: MODAL_ICONS.warning,
       titleText: "Reload for this page?",
       text: running
         ? "Your current work is still running. Reloading switches the side panel to the active page."
@@ -7065,10 +7070,13 @@ function openUploadSheet() {
     // 3 · Done
     const done = (host, found) => {
       runId++;
-      const again = h("button", { type: "button", class: "link small up-alt" }, "Attach again");
-      again.addEventListener("click", async () => {
-        try { await attach(found); } catch (e) { showErrorModal(e.message || MSG.busy, "Couldn't attach the resume", false, "warning"); }
-      });
+      const again = h("button", {
+        type: "button",
+        class: "link small up-alt",
+        onclick: async () => {
+          try { await attach(found); } catch (e) { showErrorModal(e.message || MSG.busy, "Couldn't attach the resume", false, "warning"); }
+        },
+      }, "Attach again");
       body.replaceChildren(
         h("div", { class: "up-done" }, h("span", { class: "up-done-ic" }, icon("check")),
           h("strong", { text: `Resume attached on ${host.replace(/^www\./, "")}` }),
@@ -11490,7 +11498,6 @@ function clearAccountCaches() {
 async function logOut() {
   const ok = await confirmModal({
     kind: "question",
-    glyph: "logout",
     title: "Log out of ApplyAlter?",
     text: "You'll be logged out on the ApplyAlter site in this browser too.",
     confirmText: "Log out",
@@ -11614,7 +11621,11 @@ async function setJobStatus(j, to, btn) {
     render();
   };
   if (btn) await act(btn, "", run);
-  else await run().catch((e) => showErrorModal(userMessage(e)));
+  else {
+    // from a menu that has closed: no button to put a spinner on
+    const slow = setTimeout(() => toast("Saving…"), 300);
+    await run().catch((e) => showErrorModal(userMessage(e))).finally(() => clearTimeout(slow));
+  }
 }
 
 async function renderNew(force) {
@@ -12294,7 +12305,7 @@ function accountSections(me) {
     const del = h("button", { class: "sec-btn sm danger", type: "button" }, icon("trash-2"), "Delete my account");
     del.addEventListener("click", async () => {
       if (!pw.value) { showErrorModal("Type your password first.", "Password needed", false, "warning"); return; }
-      const ok = await confirmModal({ kind: "error", glyph: "trash", title: "Delete your account for good?", text: "Your jobs, resumes and sparks are removed. This can't be undone.", confirmText: "Delete for good", cancelText: "Keep it", danger: true, focusCancel: true });
+      const ok = await confirmModal({ kind: "warning", title: "Delete your account for good?", text: "Your jobs, resumes and sparks are removed. This can't be undone.", confirmText: "Delete for good", cancelText: "Keep it", danger: true, focusCancel: true });
       if (!ok) return;
       await act(del, "Deleting…", async () => {
         await api("/api/account/delete", { method: "POST", body: { password: pw.value } });
@@ -13243,7 +13254,6 @@ async function askSwitch(activeTab, reason) {
   state.switchOpen = true;
   const r = await Swal.fire({
     icon: lose ? "warning" : "question",
-    iconHtml: lose ? MODAL_ICONS.warning : MODAL_ICONS.question,
     titleText: hasJob
       ? (lose ? "Switch to the new job?" : "New job on this page")
       : (reason === "activated" ? "You switched tabs" : "This page changed"),
@@ -13342,7 +13352,6 @@ async function askFormStep(activeTab) {
   state.stepOpen = true;
   const r = await Swal.fire({
     icon: "question",
-    iconHtml: MODAL_ICONS.question,
     titleText: "The form moved to its next page",
     text: `Fill this page too? Your job (${j.title}${j.company ? ` · ${j.company}` : ""}) and your answers stay as they are.`,
     showCancelButton: true,

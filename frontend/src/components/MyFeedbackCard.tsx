@@ -1,5 +1,6 @@
 "use client";
 
+import { AsyncButton } from "@/components/AsyncButton";
 import { LinkedText } from "@/components/Url";
 import { MessageSquareHeart, Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -68,14 +69,14 @@ export function MyFeedbackCard() {
                   </p>
                   {f.body && <p className="mt-1 whitespace-pre-line"><LinkedText text={f.body} /></p>}
                 </div>
-                <button
+                <AsyncButton swap
                   type="button"
                   onClick={() => remove(f)}
                   aria-label="Delete this feedback"
                   className="focus-ring rounded-md p-1.5 text-muted hover:text-foreground"
                 >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </AsyncButton>
               </li>
             ))}
           </ul>

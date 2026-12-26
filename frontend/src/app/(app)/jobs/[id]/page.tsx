@@ -1,5 +1,6 @@
 "use client";
 
+import { AsyncButton } from "@/components/AsyncButton";
 import { LinkedText, Url } from "@/components/Url";
 import { ShareTag } from "@/components/ShareTag";
 import {
@@ -558,7 +559,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                   <Button size="sm" onClick={() => setApplyClicked(false)}>
                     Not yet
                   </Button>
-                  <Button size="sm" variant="primary" onClick={() => (changeStatus("applied"), setApplyClicked(false))}>
+                  <Button size="sm" variant="primary" onClick={() => changeStatus("applied").then(() => setApplyClicked(false))}>
                     <CheckCircle2 className="h-3.5 w-3.5" /> Mark as applied
                   </Button>
                 </span>
@@ -1425,9 +1426,9 @@ ${draft.body}`).then(() => toast("Copied to clipboard"))}
             {new Date(sent.sent_at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
             {sent.attachments.length > 0 && <span className="text-muted"> · {sent.attachments.join(", ")}</span>}
             {" · "}
-            <button type="button" onClick={reportBounce} className="text-muted underline hover:text-foreground">
+            <AsyncButton type="button" onClick={reportBounce} className="text-muted underline hover:text-foreground">
               Bounced?
-            </button>
+            </AsyncButton>
           </p>
         </div>
       )}
@@ -1533,9 +1534,9 @@ ${draft.body}`).then(() => toast("Copied to clipboard"))}
                 </span>
               )}{" "}
               ·{" "}
-              <button type="button" onClick={disconnect} className="underline hover:text-foreground">
+              <AsyncButton type="button" onClick={disconnect} className="underline hover:text-foreground">
                 Disconnect
-              </button>
+              </AsyncButton>
             </p>
             {limitReached && (
               <p className="w-full text-xs text-muted">

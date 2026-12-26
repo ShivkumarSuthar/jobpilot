@@ -1,5 +1,6 @@
 "use client";
 
+import { AsyncButton } from "@/components/AsyncButton";
 import { Url } from "@/components/Url";
 import { useUrlParam, useUrlText } from "@/lib/useUrlParam";
 import {
@@ -790,14 +791,14 @@ export function AdminSeoManager() {
                       <Button size="sm" variant="secondary" onClick={() => setRedirDraft({ ...r })}>
                         Edit
                       </Button>
-                      <button
+                      <AsyncButton swap
                         type="button"
                         onClick={() => removeRedirect(r)}
                         title="Delete redirect"
                         className="focus-ring rounded-lg p-1.5 text-muted hover:bg-danger-soft hover:text-danger"
                       >
                         <Trash2 className="h-4 w-4" />
-                      </button>
+                      </AsyncButton>
                     </div>
                   </div>
                 ))}

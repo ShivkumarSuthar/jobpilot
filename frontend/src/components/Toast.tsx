@@ -2,20 +2,20 @@
 
 import { errorText, errorTitle } from "@/lib/errorTitle";
 import { sparks } from "@/lib/sparks";
-import { AlertCircle, Check, Info, Loader2, X } from "lucide-react";
+import { Check, Info, Loader2, X } from "lucide-react";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { adminDebugFor, isOurProblem, rememberedMe, UPGRADE_EVENT, VERIFY_EVENT } from "@/lib/api";
 import { TOAST_EVENT, useRunningTasks, type ToastEventDetail } from "@/lib/tasks";
 import { ReportProblem } from "./ReportProblem";
 
-type Tone = "success" | "error" | "info";
+type Tone = "success" | "warning" | "error" | "info" | "busy";
 interface Toast {
   id: number;
   tone: Tone;
   message: string;
   title?: string;
+  /** our own fault: offers "Report this problem" */
   report?: boolean;
   action?: { label: string; href: string };
   /** how long it stays (paused while hovered or focused) */
@@ -45,32 +45,14 @@ const SWAL_BTN_PRIMARY =
 const SWAL_BTN_SECONDARY =
   "focus-ring inline-flex h-10 cursor-pointer items-center justify-center rounded-xl px-4 text-sm btn-press font-semibold";
 
-/* What kind of message it is. The popups are plain dialogs without an icon (globals.css hides the slot, user
-   2026-12-26); these keep SweetAlert's own animated drawings from ever showing. */
-const SWAL_ICON_HTML = {
-  info:
-    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
-  question:
-    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.3-2.4 3.6"/><path d="M12 17h.01"/></svg>',
-  logout:
-    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>',
-  trash:
-    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
-  sparkles:
-    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 3v4M21 5h-4"/></svg>',
-  warning:
-    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>',
-  error:
-    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg>',
-};
-
 let lastUpgradeAt = 0;
 let lastVerifyAt = 0;
 let lastErrorShown: { message: string; at: number } | null = null;
 
-/* Every error and warning is a SweetAlert popup (user, 2026-12-19; before that they were toasts). Every path
-   (toast(msg, "error"), swalError, ErrorBox, ERROR_POPUP_EVENT) lands in openSwalError -> swalErrorModal. The
-   sink below is no longer fed; it stays so the provider's old wiring keeps compiling. */
+/* Where a message shows (user, 2026-12-26, from their reference pictures): "saved", errors and waits = a coloured card
+   top right (green done, blue info, yellow for what the user can fix, red + report for a fault on our side); a question
+   (delete, log out) = a SweetAlert popup. Every error path (toast(msg, "error"), swalError, ErrorBox,
+   ERROR_POPUP_EVENT) lands in openSwalError. Only an admin's traceback is still a popup: it needs the room. */
 let errorSink: ((message: string, title?: string) => void) | null = null;
 const pendingErrors: { message: string; title?: string }[] = [];
 
@@ -80,11 +62,14 @@ function openSwalError(message: string, title?: string) {
   if (Date.now() - lastVerifyAt < 350) return; // the just-in-time verify modal is already explaining it
   if (lastErrorShown && lastErrorShown.message === message && Date.now() - lastErrorShown.at < 1000) return;
   lastErrorShown = { message, at: Date.now() };
-  swalErrorModal(message, title);
+  if (viewerIsAdmin() && adminDebugFor(message)) swalAdminError(message, title);
+  else if (errorSink) errorSink(message, title);
+  else pendingErrors.push({ message, title }); // the provider isn't mounted yet: it shows these when it is
 }
 
-/** The error/warning popup. Our problem: "error" icon + Report this problem; anything the user can fix or that
- *  isn't available yet: "warning" icon, title from errorTitle. */
+/** The calm "heavy load" text is only ever used for our own problems (server or a crash in the page). */
+const isOurFault = (message: string) => isOurProblem(message) || /heavy load/i.test(message);
+
 /** An admin who hasn't switched to the user app (same test as Nav's useAdminMode, read from the kept /me). */
 function viewerIsAdmin(): boolean {
   const me = rememberedMe<{ role?: string; act_as_user?: boolean }>();
@@ -107,86 +92,30 @@ export function SwalWarmup() {
   return null;
 }
 
-export function swalErrorModal(message: string, title?: string) {
-  if (typeof window === "undefined") return;
-  // The popup library couldn't be downloaded (offline mid-visit): the browser's own box still tells them.
+/* Admins (user, 2026-12-21) see the real cause the backend sent (`admin_detail`: where + error + traceback) and never
+   "Report this problem": reporting to themselves is pointless, they need the cause to fix it. */
+function swalAdminError(message: string, title?: string) {
+  const debug = adminDebugFor(message) ?? "";
   loadSwal().then(
-    (Swal) => showErrorModal(Swal, message, title),
+    async (Swal) => {
+      const r = await Swal.fire({
+        icon: "error",
+        // titleText, never title: SweetAlert2 renders `title` as HTML, and titles carry user-chosen names.
+        titleText: title || "Server error (admin view)",
+        html: `<p style="margin-bottom:8px">${escapeHtml(message)}</p><pre style="text-align:left;white-space:pre-wrap;word-break:break-word;max-height:50vh;overflow:auto;font-size:12px;padding:10px;border-radius:10px;background:rgba(127,127,127,.12)">${escapeHtml(debug)}</pre>`,
+        showCancelButton: true,
+        cancelButtonText: "Copy details",
+        confirmButtonText: "OK",
+        buttonsStyling: false,
+        heightAuto: false,
+        width: 760,
+        customClass: { popup: "applyalter-swal-popup", confirmButton: SWAL_BTN_PRIMARY, cancelButton: SWAL_BTN_SECONDARY },
+      });
+      if (r.dismiss === Swal.DismissReason.cancel) void navigator.clipboard?.writeText(`${message}\n\n${debug}`).catch(() => {});
+    },
+    // The popup library couldn't be downloaded (offline mid-visit): the browser's own box still tells them.
     () => window.alert(message),
   );
-}
-
-function showErrorModal(Swal: SwalApi, message: string, title?: string) {
-  // The calm "heavy load" text is only ever used for our own problems (server or a crash in the page).
-  const ours = isOurProblem(message) || /heavy load/i.test(message);
-  // Admins (user, 2026-12-21) see the real cause the backend sent (`admin_detail`: where + error + traceback) and
-  // never "Report this problem": reporting to themselves is pointless, they need the cause to fix it.
-  const admin = viewerIsAdmin();
-  const debug = admin ? adminDebugFor(message) : null;
-  if (debug) {
-    void Swal.fire({
-      icon: "error",
-      iconHtml: SWAL_ICON_HTML.error,
-      titleText: title || "Server error (admin view)",
-      html: `<p style="margin-bottom:8px">${escapeHtml(message)}</p><pre style="text-align:left;white-space:pre-wrap;word-break:break-word;max-height:50vh;overflow:auto;font-size:12px;padding:10px;border-radius:10px;background:rgba(127,127,127,.12)">${escapeHtml(debug)}</pre>`,
-      showCancelButton: true,
-      cancelButtonText: "Copy details",
-      confirmButtonText: "OK",
-      buttonsStyling: false,
-      heightAuto: false,
-      width: 760,
-      customClass: {
-        popup: "applyalter-swal-popup",
-        title: "applyalter-swal-title",
-        htmlContainer: "applyalter-swal-text",
-        actions: "gap-3",
-        confirmButton: SWAL_BTN_PRIMARY,
-        cancelButton: SWAL_BTN_SECONDARY,
-      },
-    }).then((r) => {
-      if (r.dismiss === Swal.DismissReason.cancel) void navigator.clipboard?.writeText(`${message}\n\n${debug}`).catch(() => {});
-    });
-    return;
-  }
-  const showReport = ours && !admin;
-  let footerEl: HTMLDivElement | undefined;
-  let footerRoot: Root | null = null;
-  if (showReport) {
-    footerEl = document.createElement("div");
-    footerEl.className = "w-full";
-  }
-
-  const kind = ours ? "error" : "warning";
-  void Swal.fire({
-    icon: kind,
-    iconHtml: SWAL_ICON_HTML[kind],
-    // titleText, never title: SweetAlert2 renders `title` as HTML, and titles carry user-chosen names.
-    titleText: title || (ours ? "Something went wrong" : errorTitle(message)),
-    text: title ? message : errorText(message),
-    confirmButtonText: "OK",
-    buttonsStyling: false,
-    heightAuto: false,
-    allowOutsideClick: true,
-    allowEscapeKey: true,
-    customClass: {
-      popup: "applyalter-swal-popup applyalter-swal-alert",
-      title: "applyalter-swal-title",
-      htmlContainer: "applyalter-swal-text",
-      confirmButton: SWAL_BTN_PRIMARY,
-      footer: "applyalter-swal-footer",
-    },
-    ...(footerEl ? { footer: footerEl } : {}),
-    didOpen: () => {
-      if (footerEl) {
-        footerRoot = createRoot(footerEl);
-        footerRoot.render(<ReportProblem message={message} compact />);
-      }
-    },
-    didDestroy: () => {
-      footerRoot?.unmount();
-      footerRoot = null;
-    },
-  });
 }
 
 function escapeHtml(s: string): string {
@@ -198,8 +127,8 @@ export function swalError(message: string, title?: string) {
   openSwalError(message, title);
 }
 
-/* What a confirm is about, read from its words when the caller doesn't say: a delete/remove/clear/disable can't be
-   undone (red button + bin icon); a log out gets the log-out icon. Callers can still pass danger/glyph. */
+/* A delete/remove/clear/disable can't be undone: red button, and the cursor starts on Cancel. Read from the confirm
+   word when the caller doesn't say (danger). */
 const DANGER_WORDS = /^(delete|remove|clear|disable|disconnect|unpublish)\b/i;
 
 export async function swalConfirm({
@@ -208,7 +137,6 @@ export async function swalConfirm({
   confirmText = "Confirm",
   cancelText = "Cancel",
   icon = "warning",
-  glyph,
   danger,
 }: {
   title: string;
@@ -216,19 +144,14 @@ export async function swalConfirm({
   confirmText?: string;
   cancelText?: string;
   icon?: "warning" | "question" | "info";
-  glyph?: "logout" | "trash" | "sparkles";
   danger?: boolean;
 }): Promise<boolean> {
   if (typeof window === "undefined") return false;
-  const isLogout = /^log ?out\b/i.test(confirmText) || /^log ?out\b/i.test(title);
   const red = danger ?? DANGER_WORDS.test(confirmText);
-  const kind = red ? "error" : isLogout ? "question" : icon;
-  const drawing = glyph ?? (red && /^(delete|remove|clear)/i.test(confirmText) ? "trash" : isLogout ? "logout" : undefined);
   const Swal = await loadSwal().catch(() => null);
   if (!Swal) return window.confirm(text ? `${title}\n\n${text}` : title);
   const res = await Swal.fire({
-    icon: kind,
-    iconHtml: SWAL_ICON_HTML[drawing ?? kind],
+    icon: red ? "warning" : icon,
     focusCancel: red,
     titleText: title,
     text,
@@ -240,9 +163,6 @@ export async function swalConfirm({
     reverseButtons: true,
     customClass: {
       popup: "applyalter-swal-popup",
-      title: "applyalter-swal-title",
-      htmlContainer: "applyalter-swal-text",
-      actions: "gap-3",
       confirmButton: red ? `${SWAL_BTN_PRIMARY} swal-danger` : SWAL_BTN_PRIMARY,
       cancelButton: SWAL_BTN_SECONDARY,
     },
@@ -250,24 +170,12 @@ export async function swalConfirm({
   return res.isConfirmed;
 }
 
-/* "Working on it" popup for a short step the user waits for (log out). Can't be dismissed; call the answer to close it. */
-export async function swalBusy(title: string): Promise<() => void> {
-  const Swal = await loadSwal().catch(() => null);
-  if (!Swal) return () => {};
-  void Swal.fire({
-    icon: "info",
-    iconHtml: '<span class="aa-pop-spin"></span>',
-    titleText: title,
-    showConfirmButton: false,
-    allowOutsideClick: false,
-    allowEscapeKey: false,
-    heightAuto: false,
-    customClass: { popup: "applyalter-swal-popup", title: "applyalter-swal-title", htmlContainer: "applyalter-swal-text" },
-  });
-  const mine = Swal.getPopup();
-  return () => {
-    if (mine && Swal.getPopup() === mine) Swal.close(); // an error popup may have taken its place
-  };
+/** "Logging you out…" in a message card, with a spinner. It stays until the next message takes its place
+ *  ("You're logged out.") or the returned function is called. */
+export function busyToast(message: string): () => void {
+  const send = (detail: ToastEventDetail) => window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail }));
+  send({ message, tone: "busy" });
+  return () => send({ message: "", tone: "busy" });
 }
 
 export async function swalPrompt({
@@ -292,7 +200,6 @@ export async function swalPrompt({
   if (!Swal) return window.prompt(text ? `${title}\n\n${text}` : title, defaultValue)?.trim() || null;
   const res = await Swal.fire({
     icon: "question",
-    iconHtml: SWAL_ICON_HTML.question,
     titleText: title,
     text,
     input: inputType,
@@ -306,10 +213,7 @@ export async function swalPrompt({
     reverseButtons: true,
     customClass: {
       popup: "applyalter-swal-popup",
-      title: "applyalter-swal-title",
-      htmlContainer: "applyalter-swal-text",
       input: "applyalter-swal-input",
-      actions: "gap-3",
       confirmButton: SWAL_BTN_PRIMARY,
       cancelButton: SWAL_BTN_SECONDARY,
     },
@@ -330,7 +234,6 @@ export async function swalGrantCoins(
   const Swal = await loadSwal();
   const res = await Swal.fire({
     icon: "info",
-    iconHtml: SWAL_ICON_HTML.sparkles,
     titleText: `Adjust sparks · ${userName}`,
     html:
       '<div class="space-y-3 text-left text-sm">' +
@@ -354,9 +257,6 @@ export async function swalGrantCoins(
     reverseButtons: true,
     customClass: {
       popup: "applyalter-swal-popup",
-      title: "applyalter-swal-title",
-      htmlContainer: "applyalter-swal-text",
-      actions: "gap-3",
       confirmButton: SWAL_BTN_PRIMARY,
       cancelButton: SWAL_BTN_SECONDARY,
     },
@@ -415,48 +315,56 @@ export function useToast() {
   return useContext(ToastContext);
 }
 
-const TOAST_STYLES: Record<Tone, { icon: ReactNode; chip: string; bar: string }> = {
-  success: {
-    icon: <Check className="h-[18px] w-[18px]" strokeWidth={2.5} aria-hidden="true" />,
-    chip: "bg-[var(--success-soft)] text-[var(--green)]",
-    bar: "bg-[var(--green)]",
-  },
-  info: {
-    icon: <Info className="h-[18px] w-[18px]" strokeWidth={2.1} aria-hidden="true" />,
-    chip: "bg-[var(--info-soft)] text-[var(--info)]",
-    bar: "bg-[var(--info)]",
-  },
-  error: {
-    icon: <AlertCircle className="h-[18px] w-[18px]" strokeWidth={2.1} aria-hidden="true" />,
-    chip: "bg-[var(--danger-soft)] text-[var(--danger)]",
-    bar: "bg-[var(--danger)]",
-  },
+/* The "!" of a warning; lucide's has its own circle around it. */
+const Bang = () => (
+  <svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" aria-hidden="true">
+    <path d="M12 5v8.5M12 18.6h.01" />
+  </svg>
+);
+
+const TOAST_ICONS: Record<Tone, ReactNode> = {
+  success: <Check className="h-5 w-5" strokeWidth={2.8} aria-hidden="true" />,
+  info: <Info className="h-[22px] w-[22px]" aria-hidden="true" />,
+  warning: <Bang />,
+  error: <X className="h-5 w-5" strokeWidth={3} aria-hidden="true" />,
+  busy: <Loader2 className="h-5 w-5 animate-spin" strokeWidth={2.6} aria-hidden="true" />,
 };
+
+/** Long enough to read it: about 15 letters a second, at least 4 s (yellow 6 s, red 12 s: it has a
+ *  report button). Hovering stops the clock. */
+const readTime = (text: string, tone: Tone) => Math.max(tone === "error" ? 12000 : tone === "warning" ? 6000 : 4000, text.length * 70);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
 
+  /* One message at a time: a new one takes the old one's place, so "Logging you out…" turns into "You're logged
+     out." Only one with a link ("Your cover letter is ready · Open") stays above it until its own time is up. */
+  const add = useCallback((t: Omit<Toast, "id">) => {
+    const id = Date.now() + Math.random();
+    setToasts((all) => [...all.filter((x) => x.action).slice(-1), ...(t.message ? [{ ...t, id }] : [])]);
+  }, []);
+
   const show = useCallback(
-    ({ message, tone = "success", action, durationMs = 3500 }: ToastEventDetail) => {
-      const id = Date.now() + Math.random();
-      setToasts((t) => [...t, { id, tone, message, action, durationMs }]);
-    },
-    [],
+    ({ message, tone = "success", action, durationMs }: ToastEventDetail) =>
+      add({ tone, message, action, durationMs: durationMs ?? readTime(message, tone) }),
+    [add],
   );
 
   const showError = useCallback(
     (message: string, title?: string) => {
-      const id = Date.now() + Math.random();
-      const report = isOurProblem(message);
-      // at most 3 errors on screen; a report button needs time to be clicked
-      setToasts((t) => [
-        ...t.filter((x) => x.tone !== "error").concat(t.filter((x) => x.tone === "error").slice(-2)),
-        { id, tone: "error", message, title, report, durationMs: report ? 12000 : 6000 },
-      ]);
+      const report = isOurFault(message);
+      const tone: Tone = report ? "error" : "warning";
+      add({
+        tone,
+        report,
+        title: title || (report ? "Something went wrong" : errorTitle(message)),
+        message: title ? message : errorText(message),
+        durationMs: readTime(message, tone),
+      });
     },
-    [],
+    [add],
   );
 
   useEffect(() => {
@@ -507,8 +415,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={push}>
       {children}
-      {/* top-right below header bar so header buttons stay clickable; respects notch safe-area on phones */}
-      <div className="pointer-events-none fixed top-[max(1rem,env(safe-area-inset-top))] right-5 left-5 z-[1100] flex flex-col items-end gap-2.5 sm:left-auto lg:top-[72px] lg:right-6" aria-live="polite">
+      {/* top right under the header, so its buttons stay clickable; full width on phones (respects the notch) */}
+      <div className="pointer-events-none fixed top-[max(1rem,env(safe-area-inset-top))] right-4 left-4 z-[1100] flex flex-col items-end gap-3 sm:left-auto sm:w-[420px] lg:top-[72px] lg:right-6" aria-live="polite">
         <BackgroundTasks />
         {toasts.map((t) => (
           <ToastItem key={t.id} t={t} onDismiss={() => dismiss(t.id)} />
@@ -544,51 +452,39 @@ function BackgroundTasks() {
   );
 }
 
-/* One toast (Option B: crisp white accent card, clean corners with no bottom timer bar). The timer runs via a
-   hidden animation span so hovering or focusing inside pauses auto-dismiss seamlessly. */
+/* One message card. The timer is a hidden animation, so hovering or focusing inside pauses it. */
 function ToastItem({ t, onDismiss }: { t: Toast; onDismiss: () => void }) {
-  const tone = TOAST_STYLES[t.tone];
   return (
-    <div
-      role={t.tone === "error" ? "alert" : "status"}
-      className={`toast-in group pointer-events-auto relative flex w-full max-w-[440px] items-center gap-3.5 overflow-hidden rounded-[14px] border bg-white py-3.5 pr-3.5 pl-5 shadow-[0_12px_32px_rgba(28,43,34,0.14),0_2px_6px_rgba(28,43,34,0.06)] [[data-theme=dark]_&]:bg-[var(--surface)] sm:w-auto sm:min-w-[360px] ${
-        t.tone === "error" ? "border-danger/35" : "border-border"
-      }`}
-    >
-      <span aria-hidden="true" className={`absolute top-3 bottom-3 left-0 w-[3.5px] rounded-r-full ${tone.bar}`} />
-      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] ${tone.chip}`}>
-        {tone.icon}
-      </span>
-      <div className="min-w-0 flex-1">
-        {t.title && <p className="text-[14.5px] leading-snug font-semibold text-foreground">{t.title}</p>}
-        <p className={t.title ? "mt-0.5 text-[13px] leading-snug text-muted" : "text-[14.5px] leading-snug font-semibold text-foreground"}>
-          {t.message}
-        </p>
+    <div role={t.tone === "error" || t.tone === "warning" ? "alert" : "status"} data-tone={t.tone} className="toast-card toast-in group">
+      <span className="toast-dot">{TOAST_ICONS[t.tone]}</span>
+      <div className="min-w-0 flex-1 break-words">
+        <p className="text-[15.5px] leading-snug font-bold">{t.title || t.message}</p>
+        {t.title && <p className="mt-0.5 text-[14px] leading-snug text-muted">{t.message}</p>}
+        {t.action && (
+          <Link href={t.action.href} onClick={onDismiss} className="mt-1 inline-block text-[14px] font-semibold underline underline-offset-2">
+            {t.action.label}
+          </Link>
+        )}
         {t.report && !viewerIsAdmin() && <ReportProblem message={t.message} compact />}
       </div>
-      {t.action && (
-        <Link
-          href={t.action.href}
-          onClick={onDismiss}
-          className="focus-ring shrink-0 rounded-[9px] border border-border bg-surface-2 px-3 py-1.5 text-[12.5px] font-semibold text-foreground transition hover:border-border-strong"
-        >
-          {t.action.label}
-        </Link>
+      {t.tone !== "busy" && (
+        <>
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label="Dismiss"
+            className="focus-ring flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[10px] text-muted transition hover:bg-surface hover:text-foreground"
+          >
+            <X className="h-[18px] w-[18px]" aria-hidden="true" />
+          </button>
+          <span
+            aria-hidden
+            onAnimationEnd={(e) => (e.stopPropagation(), onDismiss())}
+            className="toast-timer pointer-events-none absolute top-0 left-0 h-0 w-0 opacity-0 group-focus-within:[animation-play-state:paused] group-hover:[animation-play-state:paused]"
+            style={{ animationDuration: `${t.durationMs ?? 4000}ms` }}
+          />
+        </>
       )}
-      <button
-        type="button"
-        onClick={onDismiss}
-        aria-label="Dismiss"
-        className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-muted transition hover:bg-surface-2 hover:text-foreground"
-      >
-        <X className="h-4 w-4" aria-hidden="true" />
-      </button>
-      <span
-        aria-hidden
-        onAnimationEnd={onDismiss}
-        className="toast-timer pointer-events-none absolute top-0 left-0 h-0 w-0 opacity-0 group-focus-within:[animation-play-state:paused] group-hover:[animation-play-state:paused]"
-        style={{ animationDuration: `${t.durationMs ?? 3500}ms` }}
-      />
     </div>
   );
 }

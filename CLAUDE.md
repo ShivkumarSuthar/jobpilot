@@ -374,18 +374,21 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   Error list status (`autofix.with_status`, on every `/api/admin/errors` load, GitHub answers cached 60 s): badge
   sending/working/pr_open/needs_human/closed/came_back/unknown; a merged PR marks the error fixed by itself and its
   fingerprint is kept 3 days (`autofix_merged` setting): if it comes back meanwhile, no new issue, badge "came back".
-- Errors and warnings, website + extension (user, 2026-12-19): always a SweetAlert popup, never a toast or a box in
-  the page. Website: every path (`toast(msg, "error")`, `swalError`, `ErrorBox`) ends in `Toast.tsx`
-  `swalErrorModal` (error icon + Report for our problems, warning icon otherwise). Extension: `showErrorModal(msg,
-  title, ours, kind)`, never a red/amber box inside the panel. Our fault = "error" + Report this problem; anything the user can
-  fix or that isn't set up = "warning". `act()` does this for every action. Only whole-view load failures with a
-  "Try again" (`viewError`, emptyState) stay on the page.
-  Its title says what went wrong (`lib/errorTitle.ts` = `ERROR_TITLES` in panel.js, by the message's words; user
-  2026-12-26: never one fixed line for everything).
-  Popup look (user, 2026-12-26: "like other platforms do it"): a plain dialog: title, short text, small buttons on
-  the right, all left-aligned. No icon (CSS hides the slot; only the busy spinner shows), no logo, no coloured
-  header. CSS: `.applyalter-swal-popup` in globals.css = `.applyalter-ext-popup` in ui.css, keep in step. Questions:
-  website `swalConfirm` (a confirm word like delete/remove/clear/disable = red button), extension `confirmModal`.
+- Messages (user, 2026-12-26, from their own reference pictures). WEBSITE: "saved", errors, waits = a coloured card top
+  right (`Toast.tsx`, `.toast-card`: tint + coloured edge + solid round icon + title + text + X; green done, blue info,
+  yellow = the user can fix it, red = our fault, with "Report this problem"; `busyToast` = "Logging you out…"). Every
+  path (`toast(msg, "error")`, `swalError`, `ErrorBox`) ends there; only an admin's traceback is a popup. Questions
+  (delete, log out) = `swalConfirm`. EXTENSION: errors and questions = SweetAlert (`showErrorModal(msg, title, ours,
+  kind)`, `confirmModal`), "saved" = its small bottom `toast`. Never a red/amber box inside the page; only whole-view
+  load failures with a "Try again" (`viewError`, emptyState) stay there.
+  Titles say what went wrong (`lib/errorTitle.ts` = `ERROR_TITLES` in panel.js, by the message's words; never one
+  fixed line for everything).
+  SweetAlert look = the classic one: its own animated ring icon, centred title and text, brand buttons side by side, red
+  button for delete/remove/clear/disable. No logo, no own icons, no coloured header (all rejected 2026-12-26). CSS:
+  `.applyalter-swal-popup` in globals.css = `.applyalter-ext-popup` in ui.css, keep in step.
+  Every action shows it's working (user, 2026-12-26). Website: `Button`, or `AsyncButton` for a plain-looking one (`swap`
+  for icon-only); the handler must RETURN its promise (`() => save()`, never `() => void save()`). Extension: `act()`,
+  or any `h("button", { onclick })` whose handler returns a promise (`showBusy`, `.is-busy`); Auto apply = its own `act`.
   Exception, a field breaking its own rule (empty, email without @, too short; user 2026-12-22): a red bubble
   under that field instead of Chrome's grey one (`noValidate` + website `lib/fieldTips.ts` `useFieldTips`,
   extension `withFieldTips`; same words in both, `.ft-tip` CSS in globals.css + ui.css). Login/signup/2FA use it.

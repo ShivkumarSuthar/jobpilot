@@ -23,11 +23,11 @@ import { api, ApiError } from "./api";
 export const TOAST_EVENT = "applyalter:toast";
 export interface ToastEventDetail {
   message: string;
-  tone?: "success" | "info";
+  tone?: "success" | "info" | "warning" | "error" | "busy";
   action?: { label: string; href: string };
   durationMs?: number;
 }
-/** Shown as the error popup (components/Toast listens). */
+/** An error, shown by components/Toast. */
 const ERROR_POPUP_EVENT = "applyalter:error";
 
 export interface TaskMeta {

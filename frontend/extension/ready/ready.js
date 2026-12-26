@@ -41,6 +41,8 @@ async function problem(e) {
 async function act(fn, reload = false) {
   if (busy) return;
   busy++;
+  const pressed = document.activeElement?.closest?.("button"); // the clicked one gets the spinner, the rest just wait
+  if (pressed && root.contains(pressed)) pressed.classList.add("is-busy");
   for (const b of root.querySelectorAll("button")) b.disabled = true;
   const mine = s;
   try {
@@ -51,6 +53,7 @@ async function act(fn, reload = false) {
     await problem(e);
   } finally {
     busy--;
+    pressed?.classList.remove("is-busy");
     refreshCoins();
     draw();
   }

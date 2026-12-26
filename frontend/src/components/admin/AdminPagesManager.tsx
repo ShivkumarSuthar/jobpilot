@@ -1,5 +1,6 @@
 "use client";
 
+import { AsyncButton } from "@/components/AsyncButton";
 import { getUrlParam, setUrlParam, useUrlParam, useUrlText } from "@/lib/useUrlParam";
 import {
   AlertCircle,
@@ -973,7 +974,7 @@ export function AdminPagesManager() {
                             SEO
                           </Button>
                           {!p.is_builtin && (
-                            <button
+                            <AsyncButton swap
                               type="button"
                               onClick={() => removePage(p)}
                               title="Delete custom page"
@@ -981,7 +982,7 @@ export function AdminPagesManager() {
                               className="focus-ring flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger"
                             >
                               <Trash2 className="h-4 w-4" />
-                            </button>
+                            </AsyncButton>
                           )}
                         </div>
                       </td>

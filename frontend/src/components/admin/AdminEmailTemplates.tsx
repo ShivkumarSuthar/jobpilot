@@ -174,7 +174,7 @@ export function AdminEmailTemplates() {
                             size="sm"
                             variant="ghost"
                             aria-label={`Delete ${tpl.name}`}
-                            onClick={() => void remove(tpl)}
+                            onClick={() => remove(tpl)}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>

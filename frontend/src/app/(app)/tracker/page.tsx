@@ -1,5 +1,6 @@
 "use client";
 
+import { AsyncButton } from "@/components/AsyncButton";
 import { useUrlParam } from "@/lib/useUrlParam";
 import {
   Bookmark,
@@ -518,7 +519,7 @@ export default function TrackerPage() {
                               </Link>
                             )}
                             {col.id === "applied" && (
-                              <button
+                              <AsyncButton
                                 type="button"
                                 onClick={() => toggleReplied(job)}
                                 className={`rounded-full px-2.5 py-[3px] text-[12px] font-bold whitespace-nowrap ${
@@ -528,16 +529,16 @@ export default function TrackerPage() {
                                 }`}
                               >
                                 {followUp ? "Follow up" : "Waiting"}
-                              </button>
+                              </AsyncButton>
                             )}
                             {col.id === "replied" && (
-                              <button
+                              <AsyncButton
                                 type="button"
                                 onClick={() => move(job.id, "interview")}
                                 className="font-semibold text-[var(--foreground)] hover:underline"
                               >
                                 Interview →
-                              </button>
+                              </AsyncButton>
                             )}
                             {col.id === "interview" && (
                               <Link

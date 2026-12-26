@@ -1,5 +1,6 @@
 "use client";
 
+import { AsyncButton } from "@/components/AsyncButton";
 import { Plus, ReceiptText, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { DatePicker, MonthPicker } from "@/components/DatePicker";
@@ -250,7 +251,7 @@ export function ExpensesCard() {
                             {e.note && <span className="block truncate text-xs text-muted sm:inline sm:before:content-['_·_']">{e.note}</span>}
                           </span>
                           <span className="shrink-0 font-semibold tabular-nums">{inr(e.amount)}</span>
-                          <button
+                          <AsyncButton swap
                             type="button"
                             onClick={() => remove(e.id, `${label} · ${inr(e.amount)}`)}
                             aria-label={`Delete ${label}`}
@@ -258,7 +259,7 @@ export function ExpensesCard() {
                             className="focus-ring shrink-0 rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-foreground"
                           >
                             <Trash2 className="h-4 w-4" />
-                          </button>
+                          </AsyncButton>
                         </li>
                       );
                     })}
