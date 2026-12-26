@@ -7710,3 +7710,34 @@ html:has(.intro-screen), html:has(.intro-screen) body { overflow: hidden !import
 .ls-foot { position: sticky; bottom: -18px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px -14px -18px; padding: 12px 14px 16px; background: var(--surface); border-top: 1px solid var(--border); }
 .ls-act { justify-content: center; min-height: 44px; }
 @media (max-width: 360px) { .ls-fcard .ls-aa { font-size: 28px; } .ls-pgs { grid-template-columns: 1fr; } .ls-pg + .ls-pg { border-left: 0; border-top: 1.5px solid var(--border); } }
+
+/* ---------------------------------------------------------------- Auto apply (ready/ready.js) */
+.tabbar.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.tabbar-item.hidden { display: none; }
+.ar { display: grid; gap: 14px; overflow-wrap: anywhere; }
+.ar > * { min-width: 0; margin: 0; }
+.ar .stack { display: grid; gap: 10px; }
+.ar .stack > * { margin: 0; min-width: 0; }
+.ar .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ar h2 { font-size: var(--fs-lg, 16px); line-height: 1.3; margin: 0; }
+.ar h3 { font-size: var(--fs-md); line-height: 1.4; margin: 0; }
+.ar p { margin: 0; }
+.ar .pri-btn, .ar .sec-btn { white-space: normal; text-align: center; }
+.ar .good { color: var(--success); }
+.ar .warn { color: var(--warning); }
+.ar .list, .ar .plain, .ar .steps { list-style: none; margin: 0; padding: 0; }
+.ar .steps { list-style: decimal; padding-left: 20px; display: grid; gap: 6px; }
+.ar .plain { display: grid; gap: 6px; }
+.ar .list { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; }
+.ar .list > li { display: grid; gap: 2px; padding: 10px 14px; }
+.ar .list > li + li { border-top: 1px solid var(--border); }
+.ar .list > li.press { padding: 0; }
+.ar .line { display: flex; justify-content: space-between; gap: 12px; }
+.ar .line > :last-child:not(:first-child) { flex: none; max-width: 55%; text-align: right; }
+.ar .pick { display: grid; gap: 2px; width: 100%; padding: 10px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ar .pick:hover { background: var(--surface-2); }
+.ar .pick:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
+.ar details { display: grid; gap: 8px; }
+.ar summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.ar label { display: grid; gap: 4px; font-weight: 600; }
+.ar textarea { min-height: 170px; resize: vertical; }

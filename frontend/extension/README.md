@@ -69,6 +69,8 @@ ui.css                   design system v3: type scale, buttons, cards, tabs, job
 icons.js                 Lucide icons (ISC), generated from frontend/node_modules/lucide-react; use icon("name")
 fonts/                   Golos Text (body) and Cal Sans (titles), latin subsets, same as the website
 panel.js                 everything the panel does (no build step, no dependencies besides SweetAlert2)
+ready/                   Auto apply (the "Auto apply" tab): ES modules loaded after panel.js, which they use by its
+                         global names. Mounted by renderReady(); shown only when /me says apply_ready
 background.js            opens the side panel when the icon is clicked
 manifest.json            permissions, side panel, version
 sweetalert2.all.min.js   error and confirm popups
@@ -138,7 +140,8 @@ written in place of `http://localhost:3000`. Unzip, open `chrome://extensions`, 
 5. Debug: right-click inside the panel → **Inspect** for the panel's console; the page's own DevTools console
    shows errors from code injected into the page.
 
-`node --check frontend/extension/panel.js` catches syntax errors. There are no automated tests for the panel;
+`node --check frontend/extension/panel.js` catches syntax errors. `node --test extension/test/ready.test.mjs` (in
+`frontend/`) runs the Auto apply tab in a pretend browser; the rest of the panel has no automated tests.
 `applyForm` is easiest to try on a saved HTML copy of a form, calling `await applyForm("fill", payload)` from
 DevTools (stub `chrome.runtime.sendMessage` first).
 

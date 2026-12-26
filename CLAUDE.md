@@ -26,7 +26,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   build: `npm run build:extension` in frontend/ = root `scripts/build-extension.mjs`, not part of `npm run build`; form-fill test `node extension/test/autofill.test.cjs`, needs jsdom).
   The root `applyalter-extension/` + `.zip` are an OLD build: never edit or upload them.
   Store name (≤75) + summary (≤132) come from manifest `name`/`description`; dashboard cannot edit them. Current
-  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21; v3.12.4 now).
+  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21; v3.13.0 now).
   "Is this page saved?" = `POST /api/jobs/find` (body, never a query string), only for pages that look like a job
   (`worthLookingUp`), with the address stripped to job-id params (`lookupUrl`); GET kept for old versions.
   Account check (3.12.4): `sameAccount()` trusts the `X-Account` header of any answer for 60 s (`noteAccount`,
@@ -41,6 +41,17 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 - Platform settings: add to `platform_settings.DEFAULTS` + `BOOLS`/`LIMITS`/validation in `save_settings`; secret
   keys go in `KEY_ENV` (encrypted in DB, env fallback; read one with `platform_settings.key(conn, name)`).
   Admin UI for them: `components/admin/AdminKeysAndSettings.tsx` (`KEY_ROWS`, `KEY_GROUP`, sections).
+- Job sources (2026-12-26, JOB-COVERAGE-AUDIT.md): Careerjet = API v4 (`careerjet_affid` holds the key, Basic login);
+  its links change in every answer, so the job id is title+company+place; `pagesize` works, the documented
+  `page_size` doesn't. A source that doesn't use `sources._get` must count its paid calls itself (`_CALLS.n`), or its
+  limit never applies (DataForSEO did this). Excerpt-only sources go in `trust`/`market` `SNIPPET_SOURCES`.
+  Checked company list (`agent/known_boards.json`, `catalog.add_known`): never added by itself; Admin -> Jobs ->
+  Catalog adds `KNOWN_STEP` (50) per click because the server has 1 GB RAM. These boards store only
+  `prefilter.maybe_open_to_india` jobs. Remote = judged per job, not per company: `open_to_india` (the place says
+  India/Asia/worldwide), `maybe_open_to_india` (also a bare "Remote" with no country limit in its text).
+  Zoho Recruit (`sources.fetch_zoho`, ident = `acme.zohorecruit.in/jobs/Careers`): jobs are JSON in the page's hidden
+  inputs; never run a regex over those 2 MB pages (it hung for minutes). Admin adds these, users can't. Agencies use
+  Zoho too, so it is never "verified" (`trust.SHARED_BOARDS`).
 - User row: `db.user_by_id` selects explicit columns and `db.update_user` whitelists fields: add new columns to both.
 - Client IP: `geo.client_ip(request)` (api.py `_client` wraps it; tests monkeypatch `api._is_local`).
 - Loading (decided 2026-12-14): never hold a whole page behind one `Promise.all`; each card loads and shows its
@@ -399,6 +410,21 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `referral_coins` once the friend is really verified (phone in phone mode, else email), at most
   `referral_max_month` for the inviter (friend still paid). Settings in `coins.REFERRAL_DEFAULTS` (Admin -> Sparks).
   UI: Account `InviteCard`, extension Me "Invite friends". Bell kind `referral`. Manual test: TEST-REFERRAL.md.
+
+## Auto apply (2026-12-26, not deployed, never run on a real company form yet)
+- Name for users: "Auto apply". Off for everyone but admins until Admin -> Settings -> AI "Auto apply"
+  (`apply_ready_enabled`, default off); `/me.apply_ready` says who sees it, `/api/ar/*` answers 404 otherwise.
+- Backend `agent/apply_ready/` (tables `ar_*`, schema in its `store.py`, run by `db.connect` after `_migrate`): `routes.py`
+  setup / jobs / sessions, `routes_work.py` opened jobs, proof, follow-ups, report; `rank.py` groups jobs without AI.
+  Jobs = the user's own new + saved jobs. Its AI work goes through the normal endpoints, so sparks work as always.
+- Extension `frontend/extension/ready/` (ES modules after panel.js, using its globals): 6th tab, Start -> list -> prepare
+  (score, tailored resume, letter, within the session's spark limit) -> fill the form -> the USER presses Submit -> next.
+  Never press Apply/Next/Submit, never read or fill LinkedIn pages here, never answer personal questions.
+  A form this tab filled is recorded by it alone (`ApplyReady.owns`, checked by panel.js's submit listener).
+- Website `/auto-apply`: tabs Today (sent, follow-ups `#followups`, last 30 days) | Roles & skills. Applying is in the panel only.
+- Follow-ups (`followups.tick`, every scheduler tick): max 2 per job, the first mail is always sent by the user, announced a day before.
+- `apply-ready/` in the root is the old separate prototype: not used, don't edit it.
+- Tests: `backend/tests/auto_apply/`, `frontend/extension/test/ready.test.mjs`. Manual: TEST-AUTO-APPLY.md.
 
 ## Location and sign-up source
 - `geo.py`: IP -> country/state/city offline (DB-IP Lite mmdb in `<data dir>/geo/`, auto-downloaded monthly;

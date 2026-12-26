@@ -701,6 +701,12 @@ def _loop() -> None:
         except Exception as e:  # noqa: BLE001 - keep the scheduler alive
             log.exception("Auto emails failed")
             errors.record("scheduler", "auto emails", e)
+        try:
+            from .apply_ready import followups  # here: its mail route needs this module's callers
+            followups.tick()
+        except Exception as e:  # noqa: BLE001 - keep the scheduler alive
+            log.exception("Auto apply follow-ups failed")
+            errors.record("scheduler", "auto apply follow-ups", e)
         if time.time() - _last_indexnow[0] >= INDEXNOW_EVERY_SECONDS:
             _last_indexnow[0] = time.time()
             try:

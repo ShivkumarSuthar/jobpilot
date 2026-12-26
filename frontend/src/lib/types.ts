@@ -490,6 +490,8 @@ export interface User {
   coin_rates?: Partial<Record<CoinKind, number>>;
   /** Admin only: using the user app like a normal user (coins charged). False = admin mode. */
   act_as_user?: boolean;
+  /** Auto apply is open for this person (Admin -> Settings switch; admins always). */
+  apply_ready?: boolean;
   interview_prep_enabled?: boolean;
   mfa_enabled?: boolean;
   /** What the user has set up (backend api._setup): drives the "finish setting up" checklist. */
@@ -663,6 +665,7 @@ export interface PlatformSettings {
   auto_run_enabled: boolean;
   auto_run_hour: number;
   auto_run_parallel: number;
+  apply_ready_enabled: boolean;
   autofix_enabled: boolean;
   autofix_repo: string;
   autofix_agent: "claude" | "gemini" | "codex";
@@ -1352,7 +1355,7 @@ export interface SourceInfo {
   jobs_7d: number;
 }
 export interface BoardInfo {
-  id: "greenhouse" | "lever" | "ashby" | "recruitee" | "smartrecruiters" | "workable" | "careers";
+  id: "greenhouse" | "lever" | "ashby" | "recruitee" | "smartrecruiters" | "workable" | "zoho" | "careers";
   name: string;
   example: string;
   jobs_7d: number;
@@ -1385,6 +1388,8 @@ export interface CatalogResponse {
     last_sweep: { started_at: string; finished_at: string; companies_read: number; due: number; seconds: number } | null;
   };
   sweeping: boolean;
+  /** The checked list of company boards, added a few at a time (backend catalog.add_known). */
+  known?: { total: number; left: number; step: number };
   /** Finding more company boards from Google results (backend catalog.discover). */
   discovery?: {
     running: boolean;

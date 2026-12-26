@@ -63,6 +63,11 @@ export default function PrivacyPage() {
           many answers came from your profile, your saved answers or AI, and when you submitted it.
         </li>
         <li>
+          <b>Auto apply:</b> the roles, skill levels and cities you choose, the jobs you open there, and for each
+          application you send, the answers that went into the form and when. Personal questions such as gender, caste
+          or date of birth are never filled or kept. Also the follow-up emails you plan.
+        </li>
+        <li>
           <b>Saved answers:</b> if you allow it (on by default, Settings → Apply profile), the answers you typed
           yourself to other questions on forms you submitted, for example &quot;Are you open to night shifts?&quot;, so
           they can be filled next time. An answer that names a company is used for that company only.

@@ -47,7 +47,7 @@ CALLS_PER_MIN = 60                    # per user, /api/events
 # Calls that are not something the person did, or that would only repeat the screen views.
 _SKIP_ACTIONS = re.compile(
     r"^/api/(events|client-error|admin/|auth/(me|first-touch|ai-touch|referral)|notifications/(read|seen|task-done)"
-    r"|public/seo/redirect-hit|jobs/find$)")  # jobs/find: the extension asking "is this page saved?", not an action
+    r"|public/seo/redirect-hit|jobs/find$|ar/(check|role-count|items/[^/]+/(claim|release))$)")  # jobs/find: the extension asking "is this page saved?", not an action
 _ID = re.compile(r"/(\d+|[0-9a-f]{8}-[0-9a-f-]{27,}|[0-9a-f]{24,})(?=/|$)", re.I)
 _EVENT_NAME = re.compile(r"^[a-z][a-z0-9_.:-]{0,39}$")
 _SID = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
@@ -319,6 +319,11 @@ ACTION_LABELS = {  # the API paths people use most, in words; anything else show
     "/api/auth/resend-verification": "Asked for the email link again", "/api/feedback": "Sent feedback",
     "/api/feedback/dismiss": "Closed the feedback question", "/api/report-problem": "Reported a problem",
     "/api/account/delete": "Deleted their account",
+    "/api/ar/setup": "Auto apply: saved setup", "/api/ar/sessions": "Auto apply: started",
+    "/api/ar/sessions/{id}": "Auto apply: paused / finished / next role", "/api/ar/items": "Auto apply: opened a job",
+    "/api/ar/items/{id}": "Auto apply: changed a job", "/api/ar/items/{id}/work": "Auto apply: prepared a job",
+    "/api/ar/items/{id}/proof": "Auto apply: marked as sent", "/api/ar/items/{id}/followup": "Auto apply: chose a follow-up",
+    "/api/ar/followups/{id}": "Auto apply: answered a follow-up", "/api/ar/report/order": "Auto apply: changed role order",
 }
 
 

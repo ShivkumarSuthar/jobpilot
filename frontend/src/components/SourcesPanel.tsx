@@ -13,7 +13,7 @@ import { buttonClass, Skeleton } from "./ui";
    (check those yourself). Grouped in an accordion. On/off edits the settings page's config, saved with its Save. */
 
 type Sources = AppConfig["sources"];
-type BoardKey = `${BoardInfo["id"]}_companies`;
+type BoardKey = `${Exclude<BoardInfo["id"], "zoho">}_companies`; // Zoho Recruit sites: the admin adds them, not users
 type State = "on" | "off" | "no_key" | "paused";
 
 const STATE: Record<State, { label: string; cls: string; icon?: ReactNode }> = {
@@ -241,8 +241,13 @@ export function SourcesPanel({
                     {more > 0 && <span className="px-1 py-1 text-xs text-muted">and {more} more</span>}
                   </div>
                 )}
-                {tagInput(own, (v) => set({ [key]: v } as Partial<Sources>), b.id === "careers" ? "Add a careers page link" : `Add a company on ${b.name}`)}
-                <p className="mt-1 text-[11px] text-muted">From the careers page address: {b.example}</p>
+                {/* Zoho Recruit sites are added by the admin only: there is no zoho_companies setting. */}
+                {b.id !== "zoho" && (
+                  <>
+                    {tagInput(own, (v) => set({ [key]: v } as Partial<Sources>), b.id === "careers" ? "Add a careers page link" : `Add a company on ${b.name}`)}
+                    <p className="mt-1 text-[11px] text-muted">From the careers page address: {b.example}</p>
+                  </>
+                )}
               </div>
             );
           })}

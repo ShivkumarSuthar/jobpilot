@@ -5191,6 +5191,7 @@ function render() {
   if (state.view === "me") return renderMe(); // account and log out stay reachable
   // joined before phone checks: asked once per panel session, skippable until the deadline
   if (state.me.phone_prompt && !state.phoneSkipped && state.view !== "me") return renderVerifyPhone(true);
+  if (state.view === "ready") return renderReady();
   if (state.view === "daily") return renderDaily();
   if (state.view === "today") return renderToday();
   if (state.view === "jobs") return renderJobs();
@@ -5203,6 +5204,14 @@ function render() {
   if (portal) return renderProfile(portal);
   if (!looksLikeJob(state.page)) return renderNotAJob();
   return renderForm();
+}
+
+/* Auto apply lives in ready/ready.js, a module that loads after this file. */
+function renderReady() {
+  if (state.me.apply_ready && window.ApplyReady) return window.ApplyReady.mount();
+  state.view = "tab"; // switched off meanwhile (Admin -> Settings)
+  renderTabbar();
+  return render();
 }
 
 /* Where the user is: an icon tile, a line saying what the panel sees on this tab, and "Read again". */
@@ -10067,8 +10076,8 @@ function interviewTab() {
 /* ---- Side menu: This tab · Daily jobs · Today · Jobs · Resume · Profile check · Search & answers · Me. New jobs
    and Tracker sit under Jobs, so the item that holds the open place stays lit. On a wide enough panel the menu is a
    slim strip down the left edge (applyRail); the user can hide it, and the ☰ button then opens it over the page. */
-const TAB_OF_VIEW = { tab: "tab", daily: "daily", today: "today", new: "jobs", jobs: "jobs", resume: "resume", profile: "profile", settings: "settings", me: "me" };
-const PRIMARY_TABS = new Set(["tab", "daily", "jobs", "resume"]);
+const TAB_OF_VIEW = { tab: "tab", ready: "ready", daily: "daily", today: "today", new: "jobs", jobs: "jobs", resume: "resume", profile: "profile", settings: "settings", me: "me" };
+const PRIMARY_TABS = new Set(["tab", "ready", "daily", "jobs", "resume"]);
 const DAILY_SEEN_KEY = "applyalterDailySeen";
 
 function renderTabbar() {
@@ -10083,6 +10092,8 @@ function renderTabbar() {
   // the daily list's count, fetched in the background now and then (never blocks the panel)
   if (!state.dailyLoading && (!state.daily || Date.now() - state.daily.at > DAILY_TTL)) loadDaily().then(updateDailyBadge, () => {});
   updateDailyBadge();
+  bar.classList.toggle("six", !!state.me.apply_ready);
+  bar.querySelector('[data-view="ready"]')?.classList.toggle("hidden", !state.me.apply_ready);
   const here = TAB_OF_VIEW[state.view === "tab" && state.jobFrom ? state.jobFrom : state.view] || "tab"; // a job opened from a list keeps that list lit
   const activeNav = PRIMARY_TABS.has(here) ? here : null;
   for (const b of bar.querySelectorAll("[data-view]")) {
@@ -10118,6 +10129,7 @@ function headerInfo() {
     return { ic: "mail", title: "Confirm your email", sub: state.me.email || "" };
   }
   const pages = {
+    ready: { ic: "zap", title: "Auto apply", sub: "We prepare and fill, you press Submit" },
     today: { ic: "clock", title: "Follow-ups", sub: "Applications waiting 7+ days" },
     daily: { ic: "calendar-clock", title: "Daily jobs", sub: "New jobs found for you every day" },
     new: { ic: "briefcase-business", title: "Tracker", sub: "New for you" },
@@ -11358,6 +11370,7 @@ function siteAddressBox() {
 /* Everything about one account's work on a job: dropped on log out and when another account logs in, so the next
    person never sees (or fills a form with) the last one's resume, answers or notes. */
 function clearJobWork() {
+  window.ApplyReady?.reset();
   state.job = null;
   state.jobFrom = null;
   state.applySession = null;
@@ -13501,6 +13514,7 @@ async function init() {
   // The application form reports Submit (applyForm's watcher): mark Applied, or ask, or wait for the next page.
   chrome.runtime.onMessage.addListener((msg, sender) => {
     if (!msg || !/^applyalter-(submit|answers|step)$/.test(msg.type || "") || !msg.jobId || !msg.appId) return;
+    if (window.ApplyReady?.owns(msg.appId)) return; // a form filled in Auto apply: handled there (ready/ready.js)
     if (state.windowId !== null && sender.tab && sender.tab.windowId !== state.windowId) return;
     if (msg.type === "applyalter-answers" || (msg.type === "applyalter-submit" && msg.answers)) {
       const answers = Array.isArray(msg.answers) ? msg.answers : [];

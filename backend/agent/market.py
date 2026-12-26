@@ -32,7 +32,7 @@ from .sources import Job
 MIN_SAMPLE = 15          # below this, the skills part isn't scored
 GOOD_SAMPLE = 30         # below this, filters are widened
 POOL_DAYS = 60           # only posts seen recently count as "the market"
-SNIPPET_SOURCES = {"adzuna"}   # short descriptions: skills can't be read reliably
+SNIPPET_SOURCES = {"adzuna", "careerjet"}   # short descriptions: skills can't be read reliably
 SHOW_SKILLS = 20
 MIN_PCT = 8              # skills asked for by fewer posts than this are noise
 TAG_PER_REQUEST = 500    # at most this many unread posts are read while a user waits for a score

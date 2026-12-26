@@ -1,0 +1,272 @@
+[
+ {
+  "title": "React Developer",
+  "company": "Neelam Labs (sample)",
+  "location": "Bengaluru, Karnataka, India",
+  "url": "https://example.com/jobs/1",
+  "posted": "1 day ago",
+  "description": "Requirements:\n- 2-4 years of experience building web apps\n- Strong React and JavaScript\n- REST APIs integration\n- HTML, CSS and Git\nGood to have:\n- Next.js, Jest\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "ready"
+ },
+ {
+  "title": "Next.js Developer",
+  "company": "Tara Commerce (sample)",
+  "location": "Remote, India",
+  "url": "https://example.com/jobs/2",
+  "posted": "5 hours ago",
+  "description": "What you need:\n- Next.js and React in production\n- TypeScript\n- Tailwind CSS\n- REST APIs or GraphQL\nNice to have: Redis\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "ready"
+ },
+ {
+  "title": "Frontend Engineer",
+  "company": "Kosh Finance (sample)",
+  "location": "Pune, Maharashtra, India (Hybrid)",
+  "url": "https://example.com/jobs/3",
+  "posted": "3 days ago",
+  "description": "Must have:\n- 3+ years of experience with React, Angular or Vue\n- JavaScript, HTML/CSS\n- Redux\n- Unit testing with Jest is a plus\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "ready"
+ },
+ {
+  "title": "Senior Frontend Engineer",
+  "company": "Mitti Farms (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/4",
+  "posted": "4 days ago",
+  "description": "We ask for 3-5 years of experience.\nRequirements:\n- React, TypeScript\n- Web performance and accessibility\n- REST APIs\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "small"
+ },
+ {
+  "title": "MERN Stack Developer",
+  "company": "Udaan Soft (sample)",
+  "location": "Noida, India",
+  "url": "https://example.com/jobs/5",
+  "posted": "1 day ago",
+  "description": "Requirements:\n- MongoDB, Express.js, React and Node.js\n- 2+ years of experience\n- REST APIs\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "gap"
+ },
+ {
+  "title": "Full Stack Developer (React + Node)",
+  "company": "Lekha Apps (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/6",
+  "posted": "today",
+  "description": "Requirements:\n- React on the front\n- Node.js and Express.js APIs\n- MongoDB or PostgreSQL\n- 2-4 years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "gap"
+ },
+ {
+  "title": "Frontend Developer",
+  "company": "Pahal Health (sample)",
+  "location": "Hyderabad, India",
+  "url": "https://example.com/jobs/7",
+  "posted": "2 days ago",
+  "description": "Requirements:\n- React, JavaScript, HTML, CSS\n- Some Node.js for our small backend\n- Git, Jira, Agile\n- 2+ years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "small"
+ },
+ {
+  "title": "Backend Developer",
+  "company": "Setu Pay (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/8",
+  "posted": "1 day ago",
+  "description": "Requirements:\n- Java and Spring Boot\n- PostgreSQL, Kafka, Redis\n- Microservices\n- 3+ years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "gap"
+ },
+ {
+  "title": "Node.js Developer",
+  "company": "Dhaaga Tech (sample)",
+  "location": "Remote, India",
+  "url": "https://example.com/jobs/9",
+  "posted": "6 hours ago",
+  "description": "Requirements:\n- Node.js, NestJS\n- PostgreSQL\n- Docker, AWS\n- 3+ years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "gap"
+ },
+ {
+  "title": "Angular Developer",
+  "company": "Vistaar Systems (sample)",
+  "location": "Chennai, India",
+  "url": "https://example.com/jobs/10",
+  "posted": "2 days ago",
+  "description": "Requirements:\n- Angular and TypeScript\n- RxJS\n- REST APIs\n- 3+ years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "gap"
+ },
+ {
+  "title": "UI/UX Designer",
+  "company": "Rangoli Studio (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/11",
+  "posted": "3 days ago",
+  "description": "Requirements:\n- Figma, wireframing, prototyping\n- User research and usability testing\n- 2+ years of experience\n- HTML and CSS are a plus\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "gap"
+ },
+ {
+  "title": "UI Developer",
+  "company": "Jharokha Homes (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/12",
+  "posted": "1 day ago",
+  "description": "Requirements:\n- HTML, CSS, JavaScript\n- React\n- Figma to code, design systems\n- 2+ years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "small"
+ },
+ {
+  "title": "React Developer",
+  "company": "Neelam Labs (sample)",
+  "location": "Bangalore, India",
+  "url": "https://example.com/jobs/13",
+  "posted": "1 day ago",
+  "description": "Strong React and JavaScript. HTML, CSS. Same opening as on our own site.\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "duplicate"
+ },
+ {
+  "title": "React Native Developer",
+  "company": "Chalo Rides (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/14",
+  "posted": "2 days ago",
+  "description": "Requirements:\n- React Native, JavaScript\n- iOS app and Android app releases\n- 2+ years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "gap"
+ },
+ {
+  "title": "Frontend Architect",
+  "company": "Himalaya Cloud (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/15",
+  "posted": "1 day ago",
+  "description": "Requirements:\n- 10+ years of experience\n- React, TypeScript, micro-frontends\n- System design\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "gap"
+ },
+ {
+  "title": "Frontend Intern",
+  "company": "Chhota Startup (sample)",
+  "location": "Remote, India",
+  "url": "https://example.com/jobs/16",
+  "posted": "today",
+  "description": "Learn with us for six months.\nRequirements:\n- HTML, CSS, JavaScript\n- React basics\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "gap"
+ },
+ {
+  "title": "React Developer (Work From Home)",
+  "company": "Quick Hire Solutions (sample)",
+  "location": "Remote, India",
+  "url": "https://example.com/jobs/17",
+  "posted": "today",
+  "description": "Requirements:\n- React, JavaScript\nSelected candidates must pay a registration fee of Rs 1,500 before joining. Contact on WhatsApp 9876500000.\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "scam"
+ },
+ {
+  "title": "Frontend Developer - Talent Pool",
+  "company": "Bada Corp (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/18",
+  "posted": "today",
+  "description": "We are always looking for people for our talent pool and for future openings.\nRequirements:\n- React, JavaScript, HTML, CSS\n- 2+ years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "ghost"
+ },
+ {
+  "title": "React Developer",
+  "company": "Purana Tech (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/19",
+  "posted": "6 days ago",
+  "description": "Requirements:\n- React, JavaScript, REST APIs\n- 2+ years of experience\nThis position has been filled.\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "closed"
+ },
+ {
+  "title": "React Developer",
+  "company": "Der Se Systems (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/20",
+  "posted": "3 weeks ago",
+  "description": "Requirements:\n- React, JavaScript, REST APIs\n- 2+ years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "old"
+ },
+ {
+  "title": "Software Engineer - Frontend",
+  "company": "Akshar Edu (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/21",
+  "posted": "2 days ago",
+  "description": "Requirements:\n- React or Vue\n- TypeScript/JavaScript\n- REST APIs\n- Git\n- 2-5 years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "ready"
+ },
+ {
+  "title": "Web Developer",
+  "company": "Mandi Mart (sample)",
+  "location": "Jaipur, India",
+  "url": "https://example.com/jobs/22",
+  "posted": "1 day ago",
+  "description": "Requirements:\n- PHP, Laravel, MySQL\n- jQuery, Bootstrap\n- 2+ years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "gap"
+ },
+ {
+  "title": "Frontend Developer (Next.js)",
+  "company": "Safar Travels (sample)",
+  "location": "Kolkata, India",
+  "url": "https://example.com/jobs/23",
+  "posted": "1 day ago",
+  "description": "Requirements:\n- Next.js, React, TypeScript\n- REST APIs\n- 2+ years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "ready"
+ },
+ {
+  "title": "Python Developer",
+  "company": "Ganit Data (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/24",
+  "posted": "2 days ago",
+  "description": "Requirements:\n- Python, Django or FastAPI\n- PostgreSQL\n- 2+ years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "gap"
+ },
+ {
+  "title": "Product Engineer",
+  "company": "Naya Desk (sample)",
+  "location": "Remote, India",
+  "url": "https://example.com/jobs/25",
+  "posted": "1 day ago",
+  "description": "You will build features end to end with a small team, talk to customers and decide what to build next. We look for curiosity, clear writing and care for detail. Two years of experience or more helps.\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "unsure"
+ },
+ {
+  "title": "React.js Engineer",
+  "company": "Bijli Energy (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/26",
+  "posted": "3 days ago",
+  "description": "Requirements:\n- React, Redux, TypeScript\n- GraphQL\n- Cypress or Playwright\n- 3+ years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "small"
+ },
+ {
+  "title": "Frontend Developer",
+  "company": "Client of Alpha Staffing Services (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/27",
+  "posted": "2 days ago",
+  "description": "Hiring for our reputed client.\nRequirements:\n- React, JavaScript, HTML, CSS\n- 2+ years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "ready"
+ },
+ {
+  "title": "Lead Frontend Engineer",
+  "company": "Shikhar Games (sample)",
+  "location": "Bengaluru, India",
+  "url": "https://example.com/jobs/28",
+  "posted": "2 days ago",
+  "description": "You will lead a team of six.\nRequirements:\n- React, TypeScript\n- Three.js\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "gap"
+ },
+ {
+  "title": "Frontend Developer",
+  "company": "Sadak Maps (sample)",
+  "location": "Remote, US only",
+  "url": "https://example.com/jobs/29",
+  "posted": "today",
+  "description": "Requirements:\n- React, TypeScript\n- 2+ years of experience\nYou must be based in the United States.\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "gap"
+ },
+ {
+  "title": "Full Stack Engineer",
+  "company": "Dawa Box (sample)",
+  "location": "Mumbai, India",
+  "url": "https://example.com/jobs/30",
+  "posted": "2 days ago",
+  "description": "Requirements:\n- React and Next.js\n- Python, Java, Node.js or Go on the server\n- MySQL\n- 2-4 years of experience\nAbout us: we are a small product team and we care about good work, clear writing and calm releases. You will work with designers and product managers, review code, and ship every week. We reply to every applicant within ten working days.",
+  "expect": "gap"
+ }
+]

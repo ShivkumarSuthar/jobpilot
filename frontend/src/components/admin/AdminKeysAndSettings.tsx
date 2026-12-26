@@ -86,10 +86,10 @@ const KEY_ROWS: {
     tag: { label: "Free", tone: "good" },
   },
   {
-    title: "Careerjet affiliate ID",
-    help: "Job search engine with jobs in Indian cities. Sign up as a partner with your site's address (Careerjet checks that calls come from it), then paste the affiliate ID.",
+    title: "Careerjet key",
+    help: "Job search engine with jobs in Indian cities. Sign up as a partner with your site's address (Careerjet checks that calls come from it), then paste the API key.",
     link: { href: "https://www.careerjet.co.in/partners/", label: "Become a partner" },
-    fields: [{ name: "careerjet_affid", placeholder: "Affiliate ID (affid)" }],
+    fields: [{ name: "careerjet_affid", placeholder: "API key", secret: true }],
     tag: { label: "Free", tone: "good" },
   },
   {
@@ -442,6 +442,16 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
                 >
                   <option value="off">Off — Coming soon (not live yet)</option>
                   <option value="on">On — Live for all users</option>
+                </Select>
+              </Labeled>
+              <Labeled label="Auto apply" hint="Admins can always use it, so you can try it first">
+                <Select
+                  className={INPUT}
+                  value={s.apply_ready_enabled ? "on" : "off"}
+                  onChange={(e) => set("apply_ready_enabled", e.target.value === "on")}
+                >
+                  <option value="off">Off: only admins see it</option>
+                  <option value="on">On: live for all users</option>
                 </Select>
               </Labeled>
               <Labeled label="Min skill matches for a job to be listed" hint="0-20">

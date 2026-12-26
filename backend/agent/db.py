@@ -446,7 +446,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
 );
 
 -- Companies whose career boards ApplyAlter reads every day for all users (agent/catalog.py): a hiring system
--- (greenhouse, lever, ashby, recruitee, smartrecruiters, workable) with the company's board id, or "careers"
+-- (greenhouse, lever, ashby, recruitee, smartrecruiters, workable, zoho) with the company's board id, or "careers"
 -- with the address of the company's own careers page.
 CREATE TABLE IF NOT EXISTS company_catalog (
     id              SERIAL PRIMARY KEY,
@@ -963,6 +963,10 @@ def connect():
                 conn = pg.connect(DATABASE_URL)
                 conn.executescript(pg.schema_sql(SCHEMA))
                 _migrate(conn)
+                from .apply_ready.store import SCHEMA as AUTO_APPLY_SCHEMA  # here: that package imports db
+
+                conn.executescript(AUTO_APPLY_SCHEMA)
+                conn.commit()
                 _READY.add(key)
                 if fresh:
                     # only a schema built from nothing is reused: one upgraded from a test's old-style tables

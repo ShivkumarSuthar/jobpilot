@@ -23,6 +23,7 @@ const SYSTEM_NAMES: Record<string, string> = {
   recruitee: "Recruitee",
   smartrecruiters: "SmartRecruiters",
   workable: "Workable",
+  zoho: "Zoho Recruit",
   careers: "Careers page",
 };
 
@@ -38,6 +39,7 @@ export function CatalogCard() {
   const [url, setUrl] = useState("");
   const [name, setName] = useState("");
   const [adding, setAdding] = useState(false);
+  const [addingKnown, setAddingKnown] = useState(false);
   const [q, setQ] = useUrlText("q");
   const [systemFilter, setSystemFilter] = useUrlText("system");
   const [healthFilter, setHealthFilter] = useUrlParam<"all" | "active" | "errors" | "paused">("health", "all", ["all", "active", "errors", "paused"]);
@@ -183,6 +185,19 @@ export function CatalogCard() {
     }
   }
 
+  async function addKnown() {
+    setAddingKnown(true);
+    try {
+      const r = await api.admin.addKnownCatalog();
+      toast(`${r.added} companies added. Reading their boards now.`, "success");
+      load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't add them", "error");
+    } finally {
+      setAddingKnown(false);
+    }
+  }
+
   if (error && !data) return <ErrorBox message={error} />;
   if (!data) return <Skeleton className="h-64 !rounded-2xl" />;
   const s = data.summary;
@@ -192,7 +207,19 @@ export function CatalogCard() {
       <SectionTitle
         icon={<Building2 className="h-4 w-4" />}
         aside={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
+            {!!data.known?.left && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={addKnown}
+                loading={addingKnown}
+                disabled={addingKnown || data.sweeping}
+                title={`${data.known.left} checked companies with jobs open to India are waiting. Add a few, check the server, then add more.`}
+              >
+                <Plus className="h-3.5 w-3.5" /> Add {Math.min(data.known.step, data.known.left)} checked companies
+              </Button>
+            )}
             {data.discovery?.available && (
               <Button
                 size="sm"
@@ -221,8 +248,8 @@ export function CatalogCard() {
           <span className="mt-1 block text-xs">
             Last search for new companies {when(data.discovery.last.finished_at ?? data.discovery.last.started_at)}:{" "}
             {data.discovery.last.found} boards found, {data.discovery.last.checked} checked,{" "}
-            <b>{data.discovery.last.added.length} added</b> (with jobs in India), {data.discovery.last.rejected} skipped
-            (no India jobs). Runs every week by itself.
+            <b>{data.discovery.last.added.length} added</b> (with jobs open to India), {data.discovery.last.rejected} skipped
+            (no jobs open to India). Runs every week by itself.
           </span>
         )}
       </p>

@@ -331,6 +331,13 @@ def export_data(conn, user_id: int) -> dict:
                                 "FROM job_submissions WHERE user_id = ? ORDER BY id"),
         "feedback": rows("SELECT rating, body, public_ok, display_name, role_label, status, created_at FROM feedback "
                          "WHERE user_id = ? AND rating IS NOT NULL ORDER BY id"),
+        # Auto apply (agent/apply_ready): setup, the jobs opened there and what was sent
+        "auto_apply_setup": rows("SELECT mode, cover_letter, daily_target, max_age_days, years, cities, remote_ok FROM ar_prefs WHERE user_id = ?"),
+        "auto_apply_roles": rows("SELECT name, aliases FROM ar_roles WHERE user_id = ? ORDER BY position"),
+        "auto_apply_skills": rows("SELECT skill, level FROM ar_skills WHERE user_id = ? ORDER BY position"),
+        "auto_apply_jobs": rows("SELECT title, company, location, url, role, status, opened_at, applied_at FROM ar_items WHERE user_id = ? ORDER BY id"),
+        "auto_apply_sent": rows("SELECT item_id, answers, confirmed_by, page_url, at FROM ar_proofs WHERE user_id = ? ORDER BY at"),
+        "auto_apply_followups": rows("SELECT job_id, mode, status, to_name, body FROM ar_followups WHERE user_id = ? ORDER BY id"),
         # how they used the product (agent/activity.py): the privacy page lists it, so the export holds it too
         "activity_visits": rows("SELECT client, started_at, last_at, active_seconds, views, actions FROM user_sessions "
                                 "WHERE user_id = ? ORDER BY id"),

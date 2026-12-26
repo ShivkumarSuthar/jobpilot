@@ -88,6 +88,8 @@ BOARD_INFO: dict[str, dict] = {
     "smartrecruiters": {"name": "SmartRecruiters", "page": "https://careers.smartrecruiters.com/{}",
                         "example": "careers.smartrecruiters.com/Freshworks -> Freshworks"},
     "workable": {"name": "Workable", "page": "https://apply.workable.com/{}", "example": "apply.workable.com/acme -> acme"},
+    "zoho": {"name": "Zoho Recruit", "page": "https://{}",
+             "example": "acme.zohorecruit.in -> acme.zohorecruit.in/jobs/Careers"},
     "careers": {"name": "Company careers page", "page": "{}", "example": "https://acme.com/careers"},
 }
 COMPANY_NAMES = {"cred": "CRED", "fampay": "FamPay", "hevodata": "Hevo Data", "mindtickle": "MindTickle",
@@ -402,6 +404,7 @@ DFS_POST = "https://api.dataforseo.com/v3/serp/google/jobs/task_post"
 DFS_GET = "https://api.dataforseo.com/v3/serp/google/jobs/task_get/advanced/{}"
 DFS_INDIA = 2356          # Google's location code for India
 DFS_DEPTH = 30            # results per search (billed per 10)
+DFS_NO_RESULTS = 40102    # "No Search Results."
 DFS_WAIT_S = 100          # priority queue answers in about a minute
 DFS_MAX_QUERIES = 12      # searches per run (each one cached 24h and shared by every user)
 COST_PER_DFS_USD = 0.0036  # priority queue, depth 30 (3 x $0.0012)
@@ -453,6 +456,8 @@ def fetch_dataforseo(query: str, login: str, password: str) -> list[Job]:
     if pending and time.time() - pending[1] < 3 * 86400:
         task_id = pending[0]
     else:
+        # Counted here, not in _get: this is the call that is paid for. Collecting a task posted earlier is free.
+        _CALLS.n = calls_made() + 1
         r = requests.post(DFS_POST, auth=auth, timeout=TIMEOUT, headers=HEADERS,
                           json=[{"keyword": query[:700], "location_code": DFS_INDIA, "language_code": "en",
                                  "depth": DFS_DEPTH, "priority": 2}])
@@ -474,6 +479,10 @@ def fetch_dataforseo(query: str, login: str, password: str) -> list[Job]:
             with _dfs_lock:
                 _dfs_pending.pop(query, None)
             return parse_dataforseo(data)
+        if task.get("status_code") == DFS_NO_RESULTS:  # an answer, not a failure: kept 24h like any other
+            with _dfs_lock:
+                _dfs_pending.pop(query, None)
+            return []
         if (task.get("status_code") or 0) >= 40000 and task.get("status_code") not in (40601, 40602):
             with _dfs_lock:
                 _dfs_pending.pop(query, None)
@@ -502,7 +511,8 @@ def fetch_lever(company: str) -> list[Job]:
     out = []
     for j in r.json():
         cats = j.get("categories") or {}
-        loc = cats.get("location", "") or ""
+        # allLocations has every place of a job open in several; `location` is only the first one.
+        loc = "; ".join(dict.fromkeys(x for x in [cats.get("location"), *(cats.get("allLocations") or [])] if x))
         out.append(Job(
             source="lever", source_id=f"{company}-{j['id']}", title=j.get("text", ""), company=company,
             location=loc, url=j.get("hostedUrl", ""),
@@ -600,6 +610,91 @@ def fetch_workable(company: str) -> list[Job]:
     return out
 
 
+ZOHO_MAX_DETAILS = 15  # job pages (2 MB each) read per Zoho Recruit site per day, when its list has no descriptions
+ZOHO_DELAY = 0.6       # seconds between requests to one site
+_JS_ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|(.))", re.S)
+
+
+def _zoho_input(page: str, name: str):
+    """The JSON a Zoho Recruit career page keeps in <input type="hidden" value="..." id="name">, or None.
+    Plain string searches: a regex over these 2 MB pages can take minutes."""
+    end = page.find(f'id="{name}"')
+    start = page.rfind('value="', 0, end) if end > 0 else -1
+    if start < 0:
+        return None
+    start += len('value="')
+    try:
+        return json.loads(html.unescape(page[start:page.find('"', start)]))
+    except ValueError:
+        return None
+
+
+def _zoho_detail(page: str) -> dict:
+    """The job on a Zoho Recruit job page: var jobs = JSON.parse('[{\\x22...}]')."""
+    mark = "var jobs = JSON.parse('"
+    start = page.find(mark)
+    if start < 0:
+        return {}
+    start += len(mark)
+    raw = page[start:page.find("')", start)]
+    simple = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
+    text = _JS_ESCAPE.sub(lambda m: chr(int(m[1] or m[2], 16)) if m[1] or m[2] else simple.get(m[3], m[3]), raw)
+    try:
+        jobs = json.loads(text)
+    except ValueError:
+        return {}
+    return jobs[0] if jobs and isinstance(jobs[0], dict) else {}
+
+
+def fetch_zoho(ident: str) -> list[Job]:
+    """A company's Zoho Recruit career site (`ident` = "acme.zohorecruit.in/jobs/Careers"). Its list page holds every
+    job as data. Some sites leave the description out: then the job's own page is read, for ZOHO_MAX_DETAILS jobs.
+    Only jobs in India or remote. robots.txt allows /jobs; it is still checked on every read."""
+    url = f"https://{ident}"
+    rp = _robots(url)
+    if not rp.can_fetch(HEADERS["User-Agent"], url):
+        raise ValueError("robots.txt doesn't allow reading this career site")
+    page = _get(url).text
+    rows = _zoho_input(page, "jobs")
+    if not isinstance(rows, list):
+        raise ValueError("No Zoho Recruit job list on that page")
+    org = (_zoho_input(page, "meta") or {}).get("org_info") or {}
+    company = "" if org.get("hide_company_name") else " ".join((org.get("company_name") or "").split())
+    out, details = [], 0
+    for j in sorted(rows, key=lambda r: str(r.get("id") or "").zfill(30), reverse=True):  # newest first: ids only grow
+        if j.get("Publish") is False or not j.get("id"):
+            continue
+        cities = [c.strip() for c in (j.get("City") or "").split(",") if c.strip()]
+        state = "" if j.get("State") in cities else j.get("State")
+        place = ", ".join(x for x in ("; ".join(cities), state, j.get("Country")) if x)
+        remote = bool(j.get("Remote_Job"))
+        if not (remote or INDIA_PLACES.search(place)):
+            continue
+        title = clean_html(j.get("Posting_Title") or j.get("Job_Opening_Name"))
+        link = f"{url}/{j['id']}/{re.sub(r'[^A-Za-z0-9]+', '-', title).strip('-') or 'job'}"
+        if not j.get("Job_Description"):
+            if details >= ZOHO_MAX_DETAILS:
+                continue
+            details += 1
+            time.sleep(ZOHO_DELAY)
+            try:
+                j = {**j, **_zoho_detail(_get(link).text)}
+            except requests.RequestException:
+                continue
+        text = clean_html(j.get("Job_Description"))
+        if not text:
+            continue
+        if j.get("Work_Experience"):
+            text += f"\nExperience: {j['Work_Experience']}"
+        out.append(Job(
+            source="zoho", source_id=f"{ident.split('/')[0]}-{j['id']}", title=title,
+            company=company or company_name(ident.split(".")[0]),
+            location=(f"Remote, {place}" if place else "Remote") if remote else place, url=link, description=text,
+            salary=str(j.get("Salary") or ""), posted=str(j.get("Date_Opened") or ""), remote=remote,
+        ))
+    return out
+
+
 # ================================================================== Hacker News "Who is hiring" (no key)
 INDIA_PLACES = re.compile(r"\b(india|bengaluru|bangalore|hyderabad|pune|mumbai|delhi|new delhi|ncr|gurgaon|gurugram|"
                           r"noida|chennai|kolkata|ahmedabad|kochi|jaipur|indore|chandigarh|coimbatore)\b", re.I)
@@ -641,13 +736,18 @@ def fetch_hn_hiring() -> list[Job]:
     return out
 
 
-# ================================================================== Careerjet (free affiliate ID)
-def fetch_careerjet(kw: str, loc: str, affid: str, site_url: str) -> list[Job]:
-    """Careerjet's public search API (affiliate ID from careerjet.co.in/partners). It refuses calls without a
-    Referer naming the calling site."""
-    r = _get("https://public.api.careerjet.net/search", headers={"Referer": site_url or "https://applyalter.in"},
-             params={"locale_code": "en_IN", "keywords": kw, "location": loc, "affid": affid, "pagesize": 99,
-                     "sort": "date", "user_ip": "127.0.0.1", "user_agent": HEADERS["User-Agent"]})
+# ================================================================== Careerjet (free partner key)
+def fetch_careerjet(kw: str, loc: str, api_key: str, site_url: str) -> list[Job]:
+    """Careerjet's search API v4 (partner key from careerjet.co.in/partners, sent as the Basic login; the old
+    affiliate ID works as the key). The old address, public.api.careerjet.net, refuses connections since Dec 2026.
+    It needs a Referer naming the calling site. `pagesize` is on purpose: the documented `page_size` is ignored (20
+    jobs come back whatever it says, checked 2026-12-26). Descriptions are excerpts of about 250 characters."""
+    params = {"locale_code": "en_IN", "keywords": kw, "pagesize": 99, "fragment_size": 1000, "sort": "date",
+              "user_ip": "127.0.0.1", "user_agent": HEADERS["User-Agent"]}
+    if loc:
+        params["location"] = loc
+    r = _get("https://search.api.careerjet.net/v4/query", params=params, auth=(api_key, ""),
+             headers={"Referer": site_url or "https://applyalter.in"})
     d = r.json()
     if d.get("type") == "ERROR":
         raise ValueError(f"Careerjet: {d.get('error')}")
@@ -655,8 +755,10 @@ def fetch_careerjet(kw: str, loc: str, affid: str, site_url: str) -> list[Job]:
     for j in d.get("jobs") or []:
         url = j.get("url") or ""
         place = j.get("locations") or ""
+        # The link is a tracking link, different in every answer: as the id, each search would save the job again.
+        ident = "|".join((j.get("title") or "", j.get("company") or "", place)).lower()
         out.append(Job(
-            source="careerjet", source_id=hashlib.sha1(url.encode()).hexdigest()[:20], title=clean_html(j.get("title")),
+            source="careerjet", source_id=hashlib.sha1(ident.encode()).hexdigest()[:20], title=clean_html(j.get("title")),
             company=j.get("company") or "", location=place, url=url, description=clean_html(j.get("description")),
             salary=j.get("salary") or "", posted=_careerjet_date(j.get("date") or ""),
             remote="remote" in (place + " " + (j.get("title") or "")).lower(),
@@ -852,6 +954,9 @@ def detect_board(url: str) -> tuple[str, str]:
         return "workable", parts[0].lower()
     if host.endswith(".workable.com") and host.count(".") == 2:
         return "workable", host.split(".")[0]
+    if re.search(r"\.zohorecruit\.(com|in|eu|com\.au)$", host):
+        site = parts[1] if len(parts) > 1 and parts[0] == "jobs" else "Careers"
+        return "zoho", f"{host}/jobs/{site}"
     return "careers", u._replace(fragment="").geturl()
 
 
@@ -859,7 +964,7 @@ BOARD_FETCHERS = {"greenhouse": fetch_greenhouse, "lever": fetch_lever, "ashby":
                   "recruitee": fetch_recruitee}
 # Everything the shared company catalog can read (agent/catalog.py), by system.
 CATALOG_FETCHERS = {**BOARD_FETCHERS, "smartrecruiters": fetch_smartrecruiters, "workable": fetch_workable,
-                    "careers": fetch_careers_page}
+                    "zoho": fetch_zoho, "careers": fetch_careers_page}
 
 
 # ================================================================== planning
@@ -946,7 +1051,7 @@ def plan(cfg: dict, keys: SourceKeys) -> tuple[list[Query], list[str]]:
                     add(f"careerjet:{kw}:{loc.lower()}", "careerjet", fetch_careerjet, kw, loc, keys.careerjet_affid,
                         keys.site_url or "")
         else:
-            notes.append("Careerjet skipped: the admin has not added a Careerjet affiliate ID yet.")
+            notes.append("Careerjet skipped: the admin has not added a Careerjet key yet.")
 
     if src.get("jsearch"):  # "Google Jobs": JSearch (with job descriptions) and/or DataForSEO (more searches)
         def phrase(kw: str, place: str) -> str:

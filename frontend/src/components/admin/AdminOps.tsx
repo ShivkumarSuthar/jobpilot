@@ -732,6 +732,7 @@ const SOURCE_LABEL: Record<string, string> = {
   serper_discovery: "Company discovery (Serper)",
   smartrecruiters: "SmartRecruiters boards",
   workable: "Workable boards",
+  zoho: "Zoho Recruit sites",
   careers: "Company careers pages",
   adzuna: "Adzuna",
   jooble: "Jooble",

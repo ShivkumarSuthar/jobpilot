@@ -1,0 +1,58 @@
+# Test: Auto apply
+
+Nothing here presses Submit. On real company forms, stop before Submit unless you really want the job.
+
+## 1. Automatic tests
+
+From the project root:
+
+```
+npm run db:local
+cd backend
+.venv\Scripts\python.exe -m pytest tests/auto_apply tests/test_catalog.py tests/test_job_coverage.py tests/test_quota.py tests/test_sources.py tests/test_core.py
+cd ../frontend
+npm run test:auto-apply
+npm run test:autofill
+npx tsc --noEmit
+```
+
+All must pass. Then the full `npm test` once, because `db.py`, `api.py` and `scheduler.py` changed.
+
+## 2. Set up
+
+1. `npm run dev`.
+2. Chrome -> `chrome://extensions` -> Developer mode -> Load unpacked -> `frontend/extension` (or reload it). Version must be 3.13.0.
+3. Log in as an admin with a resume and at least 10 new jobs. Turn "user mode" on and off once: the tab must stay visible or hide without an error.
+
+## 3. Switch
+
+| Step | Expected |
+|---|---|
+| Normal user, switch off | No "Auto apply" in the website menu or the panel; `/auto-apply` says it isn't open yet |
+| Admin, switch off | Both are visible |
+| Admin -> Settings -> AI -> Auto apply -> On, save; the normal user reloads | Both are visible for the user |
+
+## 4. Website, `/auto-apply`
+
+| Step | Expected |
+|---|---|
+| First visit | "Roles & skills" is filled from the resume |
+| Remove all roles, Save | A popup asks for one role |
+| Correct it, Save | "Today" opens with "0 of 15 applications sent today" |
+
+## 5. Panel
+
+| Step | Expected |
+|---|---|
+| Auto apply -> Start | Jobs best first, in groups. No LinkedIn page is opened |
+| Open the first job | Countdown, then score, resume and letter; the job page opens |
+| Open a second job while the first is prepared | The first one goes on by itself |
+| Fill the form on Greenhouse, Lever, Ashby and Zoho Recruit | Fields right, resume attached, personal questions empty, Submit NOT pressed |
+| Set a low spark limit | It stops at the limit and says so |
+| Submit one test application (your own test posting) | Proof under "Sent today", job is Applied in the Tracker once, "Next job" appears |
+| Mail the hiring team, plan a follow-up | It is listed under Follow-ups; "They answered" stops it |
+| Log out in the middle, log in as another account | Nothing of the first account is shown |
+
+## 6. Report back
+
+For each failed row: the site, the job link, a screenshot and Admin -> Errors -> Copy details.

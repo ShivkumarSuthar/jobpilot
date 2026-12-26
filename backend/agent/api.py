@@ -40,6 +40,7 @@ from . import feedback  # noqa: E402 - the router is included below
 from . import referral  # noqa: E402 - invite-a-friend bonus; router included below
 from . import auto_emails  # noqa: E402 - admin-written emails; router included below
 from . import activity  # noqa: E402 - what signed-in people do (admin Users -> Activity); router included below
+from .apply_ready import followups as ar_followups, routes as ar_routes, routes_work as ar_routes_work  # Auto apply
 from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, email_otp, market, notify, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, routes_tools, runs, scheduler, security, seo_jobs, seo_routes, sms_otp, trust, geo
 from .account import AccountError
 from .config import ConfigError, blank_template_search, search_ready
@@ -151,6 +152,8 @@ app.include_router(feedback.router)
 app.include_router(referral.router)
 app.include_router(auto_emails.router)
 app.include_router(activity.router)
+app.include_router(ar_routes.router)
+app.include_router(ar_routes_work.router)
 
 
 def _request_info(request: Request) -> dict:
@@ -326,6 +329,7 @@ def cron_daily(request: Request):
         for name, fn in (("cron daily run", scheduler.tick), ("cron pause notices", scheduler.send_pause_notices),
                          ("cron coin reminders", scheduler.send_coin_reminders),
                          ("cron auto emails", auto_emails.run_due),
+                         ("cron auto apply follow-ups", ar_followups.tick),
                          ("cron email queue", mailer.flush_queue)):
             try:
                 fn()
@@ -533,6 +537,7 @@ def _me(conn, uid: int) -> dict:
             # sparks still owed from an AI action that cost more than the balance (paid back from daily sparks)
             "coins_owed": coins.owed(conn, uid),
             "interview_prep_enabled": bool(plat.get("interview_prep_enabled")),
+            "apply_ready": ar_routes.allowed(conn, u["role"]),  # Auto apply is open for this person
             # the extension paints itself in the site's colour variant (Admin -> Email & site -> Brand theme)
             "brand_palette": plat.get("brand_palette") or "",
             # for the extension: what each AI button costs, today's spend, and daily gift status

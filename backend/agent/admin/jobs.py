@@ -54,6 +54,7 @@ def catalog_list(_: int = Depends(require_admin), conn=Depends(get_conn)):
             **catalog.discovery_status(conn),
             "available": bool(platform_settings.keys(conn).get("serper_key")),
         },
+        "known": catalog.known_status(conn),
     }
 
 
@@ -100,6 +101,18 @@ def catalog_discover(admin_id: int = Depends(require_admin), conn=Depends(get_co
     if started:
         audit(conn, admin_id, "catalog_discover", None, "")
     return {"started": started, **catalog.discovery_status(conn)}
+
+
+@router.post("/catalog/known")
+def catalog_known(admin_id: int = Depends(require_admin), conn=Depends(get_conn)):
+    """Add the next few boards of the checked list and start reading them."""
+    if catalog.is_sweeping():
+        raise HTTPException(409, "Companies are being read right now. Try again when that finishes.")
+    added = catalog.add_known(conn)
+    if added:
+        audit(conn, admin_id, "catalog_known", None, f"{len(added)} companies")
+        catalog.sweep_in_background()
+    return {"added": len(added), **catalog.known_status(conn)}
 
 
 @router.get("/sources")

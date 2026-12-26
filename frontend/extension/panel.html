@@ -48,6 +48,10 @@
       <button type="button" class="tabbar-item" data-view="tab" aria-current="page">
         <span class="tabbar-ic"><span data-icon="scan-text"></span></span><span class="tabbar-label">This tab</span>
       </button>
+      <!-- Auto apply (ready/ready.js): shown only when the server says it is open for this person (me.apply_ready) -->
+      <button type="button" class="tabbar-item hidden" data-view="ready">
+        <span class="tabbar-ic"><span data-icon="zap"></span></span><span class="tabbar-label">Auto apply</span>
+      </button>
       <button type="button" class="tabbar-item" data-view="daily">
         <span class="tabbar-ic"><span data-icon="calendar-clock"></span><span id="daily-count" class="tabbar-badge hidden"></span></span><span class="tabbar-label">Daily</span>
       </button>
@@ -82,5 +86,6 @@
     <script src="sweetalert2.all.min.js"></script>
     <script src="icons.js"></script>
     <script src="panel.js"></script>
+    <script src="ready/ready.js" type="module"></script>
   </body>
 </html>

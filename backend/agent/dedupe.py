@@ -28,7 +28,7 @@ from .sources import Job
 from .trust import norm
 
 # The company's own hiring systems (trust.COMPANY_BOARDS) plus its own careers page.
-COMPANY_BOARDS = {"greenhouse", "lever", "ashby", "recruitee", "smartrecruiters", "workable", "careers"}
+COMPANY_BOARDS = {"greenhouse", "lever", "ashby", "recruitee", "smartrecruiters", "workable", "zoho", "careers"}
 
 _YEARS = re.compile(r"\b\d+\s*(?:-|to|–)?\s*\d*\s*\+?\s*(?:yrs?|years?)\b")
 _EXP_BRACKET = re.compile(r"[(\[][^)\]]*\b(?:yrs?|years?|exp|experience)\b[^)\]]*[)\]]")

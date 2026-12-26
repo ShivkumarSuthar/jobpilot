@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "test:autofill": "node extension/test/autofill.test.cjs",
+    "test:auto-apply": "node --test extension/test/ready.test.mjs",
     "dev": "next dev",
     "build": "next build",
     "build:extension": "node ../scripts/build-extension.mjs",

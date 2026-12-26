@@ -73,6 +73,7 @@ const APP_PRIVATE_PREFIXES = [
   "/account",
   "/score",
   "/portals",
+  "/auto-apply",
   "/share",
   "/guide",
   "/admin",

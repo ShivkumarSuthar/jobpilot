@@ -28,9 +28,11 @@ _AGENCY_MEMO = memo.new()  # agency_reason, by company + text
 # Jobs from these come straight from the employer's own applicant-tracking system:
 # only the company itself can publish there.
 COMPANY_BOARDS = {"greenhouse", "lever", "ashby", "recruitee", "smartrecruiters", "workable"}
+# Zoho Recruit is also sold to staffing agencies, so a post there doesn't prove who the employer is.
+SHARED_BOARDS = {"zoho"}
 
 # These APIs return only a snippet of the description, so "very little detail" says nothing about the post.
-SNIPPET_SOURCES = {"adzuna", "jooble", "dataforseo"}
+SNIPPET_SOURCES = {"adzuna", "jooble", "dataforseo", "careerjet"}
 
 LEVELS = ("scam", "ghost", "caution", "unverified", "verified")  # worst first
 
@@ -174,11 +176,12 @@ def _text_flags(title: str | None, company: str | None, description: str | None)
 
 # Sources that give only the listing (title, company, place), no job description.
 TITLE_ONLY_SOURCES = {"dataforseo"}
+EXCERPT_SOURCES = {"careerjet"}  # a couple of sentences around the search word (~250 characters)
 
 
 def too_little_to_score(row) -> bool:
-    """An AI match score needs the job's description; from a title alone it would be a guess."""
-    return row["source"] in TITLE_ONLY_SOURCES and len((row["description"] or "").strip()) < 300
+    """An AI match score needs the job's description; from a title or an excerpt it would be a guess."""
+    return row["source"] in TITLE_ONLY_SOURCES | EXCERPT_SOURCES and len((row["description"] or "").strip()) < 300
 
 
 def is_scam_text(row) -> bool:
@@ -314,7 +317,9 @@ def assess(job: dict, ctx: dict | None = None, reports: dict[str, int] | None = 
         level = "verified"
     else:
         level = "unverified"
-    if level != "verified" and source not in COMPANY_BOARDS:
+    if source in SHARED_BOARDS and not agency:
+        add("info", "Posted on a Zoho Recruit career site; recruitment agencies use it too")
+    elif level != "verified" and source not in COMPANY_BOARDS:
         add("info", "From a job board / aggregator, so the employer is not verified")
     # Show the problems first.
     order = {"scam": 0, "ghost": 1, "caution": 2, "ok": 3, "info": 4}

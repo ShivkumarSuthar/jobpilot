@@ -1,5 +1,6 @@
 """More job sources and the shared company catalog (agent/sources.py, agent/catalog.py). No network: the HTTP
 calls are replaced with canned answers."""
+import html
 import json
 
 import pytest
@@ -42,6 +43,8 @@ def conn(tmp_path, monkeypatch):
     ("https://acme.recruitee.com/o/dev", ("recruitee", "acme")),
     ("https://careers.smartrecruiters.com/Freshworks", ("smartrecruiters", "Freshworks")),
     ("https://apply.workable.com/acme/", ("workable", "acme")),
+    ("https://acme.zohorecruit.in/jobs/Careers/12345/Dev?source=x", ("zoho", "acme.zohorecruit.in/jobs/Careers")),
+    ("acme.zohorecruit.com", ("zoho", "acme.zohorecruit.com/jobs/Careers")),
     ("https://acme.com/careers#top", ("careers", "https://acme.com/careers")),
 ])
 def test_detect_board(url, want):
@@ -75,6 +78,54 @@ def test_smartrecruiters_reads_only_india_with_full_ads(monkeypatch):
     assert [j.title for j in jobs] == ["Backend Engineer"]
     assert jobs[0].location == "Pune, India" and "Build APIs in Python" in jobs[0].description and "3 years" in jobs[0].description
     assert len(calls) == 2  # the list, then only the India posting's ad
+
+
+def _zoho_page(jobs, org=None):
+    def field(name, data):
+        return f'<input type="hidden" value="{html.escape(json.dumps(data))}" id="{name}">'
+    return "<html>" + field("moduleMeta", [{"api_name": "Posting_Title"}]) + field("jobs", jobs) + field(
+        "meta", {"org_info": org or {"company_name": "Acme  Labs"}}) + "</html>"
+
+
+def _zoho_job_page(desc):
+    # The site escapes its JSON for a JavaScript string: " is \\x22, - is \\-, and \\n keeps its own backslash.
+    raw = json.dumps([{"id": "2", "Job_Description": desc}]).replace("\\", "\\\\").replace('"', "\\x22").replace("-", "\\-")
+    return f"<script>var x = 1;\nvar jobs = JSON.parse('{raw}');</script>"
+
+
+def test_zoho_reads_the_list_and_opens_only_jobs_without_a_description(monkeypatch):
+    base = {"Publish": True, "Remote_Job": False, "Country": "India", "State": None}
+    listed = [
+        {**base, "id": "1", "Posting_Title": "Backend & API Developer", "City": "Noida,Pune", "Work_Experience": "3+ years",
+         "Job_Description": "<p>Build APIs</p>", "Date_Opened": "2026-12-09"},
+        {**base, "id": "2", "Posting_Title": "React Developer", "City": None, "Country": None, "Remote_Job": True},
+        {**base, "id": "3", "Posting_Title": "Nurse", "City": "Austin", "Country": "United States"},
+        {**base, "id": "4", "Posting_Title": "Hidden", "City": "Pune", "Publish": False, "Job_Description": "x"},
+    ]
+    opened = []
+
+    def fake(url, **kw):
+        opened.append(url)
+        return Resp(text=_zoho_page(listed) if url.endswith("/Careers") else _zoho_job_page('<b>Full-time</b><br>"Hooks"'))
+
+    monkeypatch.setattr(sources, "_get", fake)
+    monkeypatch.setattr(sources, "_robots", lambda url: _robots_allowing())
+    monkeypatch.setattr(sources, "ZOHO_DELAY", 0)
+    jobs = sources.fetch_zoho("acme.zohorecruit.in/jobs/Careers")
+    assert [(j.title, j.company, j.location, j.remote) for j in jobs] == [
+        ("React Developer", "Acme Labs", "Remote", True),
+        ("Backend & API Developer", "Acme Labs", "Noida; Pune, India", False)]
+    assert jobs[1].description == "Build APIs\nExperience: 3+ years" and jobs[1].posted == "2026-12-09"
+    assert jobs[0].description == 'Full-time\n"Hooks"'
+    assert opened == ["https://acme.zohorecruit.in/jobs/Careers",
+                      "https://acme.zohorecruit.in/jobs/Careers/2/React-Developer"]
+
+
+def test_zoho_page_without_a_job_list_is_an_error(monkeypatch):
+    monkeypatch.setattr(sources, "_get", lambda url, **kw: Resp(text="<html>No such site</html>"))
+    monkeypatch.setattr(sources, "_robots", lambda url: _robots_allowing())
+    with pytest.raises(ValueError):
+        sources.fetch_zoho("acme.zohorecruit.in/jobs/Careers")
 
 
 def test_hn_keeps_india_and_remote_anywhere(monkeypatch):
@@ -151,9 +202,23 @@ def test_careerjet_needs_a_key_and_sends_a_referer(monkeypatch):
                                                "description": "React", "date": "Wed, 25 Nov 2026 10:00:00 GMT"}]})
 
     monkeypatch.setattr(sources, "_get", fake)
-    jobs = sources.fetch_careerjet("react", "Pune", "AFF", "https://applyalter.in")
-    assert got["headers"]["Referer"] == "https://applyalter.in" and got["params"]["affid"] == "AFF"
+    jobs = sources.fetch_careerjet("react", "Pune", "KEY", "https://applyalter.in")
+    assert got["headers"]["Referer"] == "https://applyalter.in" and got["auth"] == ("KEY", "")
+    assert "KEY" not in str(got["params"])  # a key in the address would end up in logs
     assert jobs[0].title == "React Dev" and jobs[0].posted.startswith("2026-11-25")
+
+
+def test_careerjet_job_keeps_its_id_when_the_tracking_link_changes(monkeypatch):
+    links = iter(["https://jobviewtrack.com/v2/aaa", "https://jobviewtrack.com/v2/bbb"])
+    monkeypatch.setattr(sources, "_get", lambda url, **kw: Resp({"type": "JOBS", "jobs": [
+        {"title": "React Dev", "company": "X", "locations": "Pune", "url": next(links), "description": "React"}]}))
+    first, second = (sources.fetch_careerjet("react", "Pune", "KEY", "")[0] for _ in range(2))
+    assert first.url != second.url and first.key == second.key
+
+
+def test_careerjet_unknown_place_gives_no_jobs(monkeypatch):
+    monkeypatch.setattr(sources, "_get", lambda url, **kw: Resp({"type": "LOCATIONS", "locations": [], "message": "no matching location found"}))
+    assert sources.fetch_careerjet("react", "Zzqx", "KEY", "") == []
 
 
 def test_user_boards_share_the_catalog_cache_key():
@@ -220,6 +285,42 @@ def test_jobs_for_finds_only_what_fits_in_sql(conn):
     cfg["search"]["remote_ok"] = True
     assert sorted(j.source_id for j in catalog.jobs_for(conn, cfg)) == ["co-1", "co-3"]
     assert catalog.jobs_for(conn, {"search": {"keywords": []}}) == []
+
+
+# ------------------------------------------------------------------ the checked list
+def test_known_boards_file_is_usable():
+    boards = catalog.known_boards()
+    assert len(boards) > 300
+    for (system, ident), name in boards.items():
+        assert system in catalog.CATALOG_FETCHERS and ident.strip() == ident and ident and name.strip()
+
+
+def test_add_known_adds_a_few_and_respects_removals(conn, monkeypatch):
+    boards = {("greenhouse", "a"): "A", ("lever", "b"): "B", ("ashby", "c"): "C", ("ashby", "d"): "D"}
+    monkeypatch.setattr(catalog, "known_boards", lambda: boards)
+    conn.execute("INSERT INTO company_catalog (name, system, ident, created_at) VALUES ('A', 'greenhouse', 'a', '2026-01-01')")
+    db.set_setting(conn, catalog.REMOVED_KEY, ["lever:b"])
+    conn.commit()
+    assert catalog.known_status(conn)["left"] == 2
+    assert catalog.add_known(conn, 1) == ["C"]
+    assert catalog.add_known(conn, 5) == ["D"]
+    assert catalog.add_known(conn, 5) == []
+
+
+def test_checked_list_companies_keep_only_jobs_open_to_india(monkeypatch):
+    jobs = [_job(1, "Dev", "Pune, India"), _job(2, "Dev", "London"), _job(3, "Dev", "Remote - US", remote=True),
+            _job(4, "Dev", "Remote", remote=True), _job(5, "Dev", "Remote (APAC)", remote=True)]
+    monkeypatch.setitem(catalog.CATALOG_FETCHERS, "greenhouse", lambda ident: jobs)
+    monkeypatch.setattr(catalog, "known_boards", lambda: {("greenhouse", "big"): "Big"})
+    assert [j.source_id for j in catalog._fetch("greenhouse", "big")] == ["co-1", "co-4", "co-5"]
+    assert len(catalog._fetch("greenhouse", "other")) == 5  # every other board is kept whole, as before
+
+
+def test_lever_keeps_every_place_of_a_job(monkeypatch):
+    monkeypatch.setattr(sources, "_get", lambda url, **kw: Resp([
+        {"id": "1", "text": "Dev", "hostedUrl": "https://x", "descriptionPlain": "d",
+         "categories": {"location": "New York", "allLocations": ["New York", "Bangalore"]}}]))
+    assert sources.fetch_lever("acme")[0].location == "New York; Bangalore"
 
 
 def test_seed_runs_once(conn):

@@ -16,6 +16,7 @@ export const WEB_APP_PREFIXES = [
   "/tracker",
   "/score",
   "/portals",
+  "/auto-apply",
   "/share",
   "/guide",
   "/settings",

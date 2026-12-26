@@ -235,9 +235,9 @@ user and emails each one their good new matches. This run is free: it never runs
 | Adzuna | Jobs in Indian cities | free key |
 | Jooble | Aggregator, Indian cities | free key (request at jooble.org/api/about) |
 | JSearch (Google for Jobs) | LinkedIn, Indeed, Glassdoor and other job sites indexed by Google | paid (RapidAPI); capped at 6 searches per run, cached 24h |
-| Careerjet | Job search engine, Indian cities | free affiliate ID (careerjet.co.in/partners) |
+| Careerjet | Job search engine, Indian cities | free partner key (careerjet.co.in/partners) |
 | Hacker News "Who is hiring" | The monthly thread: posts naming a place in India, or remote work open worldwide | none |
-| **Company catalog**: Greenhouse, Lever, Ashby, Recruitee, SmartRecruiters, Workable boards, and companies' own careers pages | Companies hiring in India, read once a day for all users (Admin → Ops & Health → Company catalog). Careers pages are read from the schema.org JobPosting data they publish (only where it's in the page itself), honouring robots.txt | none |
+| **Company catalog**: Greenhouse, Lever, Ashby, Recruitee, SmartRecruiters, Workable boards, Zoho Recruit career sites, and companies' own careers pages | Companies hiring in India, read once a day for all users (Admin → Ops & Health → Company catalog). Careers pages are read from the schema.org JobPosting data they publish (only where it's in the page itself), honouring robots.txt | none |
 | The user's own companies | Any company on the same systems, or a careers page link (Settings → Job Search → Company career pages) | none |
 | Job-alert emails | Alerts users forward from Naukri, LinkedIn, Indeed | inbound email setup (DEPLOY.md) |
 | Admin posts | Openings the admin posts for matching users (Admin → Ops) | none |
@@ -251,7 +251,11 @@ deduping and scoring still happen per user.
 first, within a 20-minute budget, so a big catalog is covered over a few days). A user's run doesn't call those
 boards: it asks the pool, in SQL, for catalog jobs whose title or keywords fit and that are in India, the user's
 cities or remote. Admins add a company by pasting its careers link; the system is recognised from the link and the
-board is read once at once. **Never read:** LinkedIn, Naukri, Indeed, Foundit, Glassdoor and other portals whose
+board is read once at once. `agent/known_boards.json` is a list of more boards that had jobs open to India when
+checked; Admin → Jobs → Catalog adds them a few at a time ("Add 50 checked companies"), never by itself. From these
+only jobs someone in India could take are stored (in India, or remote and not limited to another country). The board
+addresses come from the [LastRound AI ATS Company Directory](https://datahub.io/lastroundai-hiring-data/lastroundai-hiring-data/ats-directory)
+(CC BY 4.0); the Zoho Recruit sites were found through Common Crawl. **Never read:** LinkedIn, Naukri, Indeed, Foundit, Glassdoor and other portals whose
 terms forbid it (their jobs arrive through Google Jobs, forwarded alert emails and the extension), and Workday
 sites, which rate-limit automated clients. Every request identifies itself as ApplyAlter; nothing is disguised.
 
@@ -382,6 +386,7 @@ account; the shared caches and platform settings belong to no user.
 | `jobs` | Each user's jobs, scores, status dates and AI documents (tailored resume, cover letter, mail, prep, mock interviews) |
 | `coin_lots`, `coin_ledger`, `payments` | Coins by expiry, every spend and refund, Razorpay orders |
 | `apply_profiles`, `saved_answers`, `applications` | Apply profile, saved answers, forms filled by the extension |
+| `ar_*` | Auto apply: setup, sessions, opened jobs, proof of what was sent, planned follow-ups (`apply_ready/store.py`) |
 | `run_state` | Each user's last search run, so it survives a restart |
 | `daily_runs` | Each user's daily search today: booked/ran/skipped (and why), new jobs, emailed; marks the in-app daily list |
 | `phone_otps` | SMS codes for the mobile number check (only an HMAC of each code) |
@@ -426,6 +431,7 @@ backend/
     social.py            open-to-work posts
     apply.py             Apply profile, saved answers (matching), the record of filled forms, application systems
     routes_apply.py      routes for the extension's form filling, incl. AI answers
+    apply_ready/         Auto apply (/api/ar): roles and skill levels, jobs ranked in groups, what was sent, follow-up mails
     dashboard.py         the dashboard's job cards in one small answer (GET /api/dashboard)
     routes_tools.py      free tool pages (keyword, fake job, ATS, profile checker): teaser for visitors, full when logged in
     bullet_check.py, length_check.py   free resume bullet checker and resume length checker, plain Python

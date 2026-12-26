@@ -95,3 +95,5 @@ jobs:
       # jsdom is in devDependencies, so npm ci installed it.
       - name: Extension form-fill test
         run: node extension/test/autofill.test.cjs
+      - name: Extension Auto apply test
+        run: node --test extension/test/ready.test.mjs

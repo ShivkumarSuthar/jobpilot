@@ -5,7 +5,8 @@ Instead a daily sweep reads each company once into the shared job pool, and a us
 for jobs that fit (title or keyword, and a place in India or remote). The sweep has a time budget; companies read
 longest ago go first, so a big catalog is covered over a few days when needed.
 
-Systems: greenhouse, lever, ashby, recruitee, smartrecruiters, workable (their public job board APIs), and
+Systems: greenhouse, lever, ashby, recruitee, smartrecruiters, workable (their public job board APIs), zoho (the
+job data in a Zoho Recruit career page), and
 "careers" (a company's own careers page, read from the schema.org JobPosting data it publishes; works only where
 that data is in the page itself). Workday sites block automated reading and are never added.
 
@@ -16,8 +17,12 @@ Growing the catalog without guessing:
   * seed batches (SEED_BATCHES): companies checked live to have India roles. A new batch is added to existing
     databases once; a company the admin removed is remembered (REMOVED_KEY) and never added back.
   * discovery (discover()): Google results (Serper.dev, the admin's key) for public ATS boards that mention
-    Indian cities. Each found board is read once; only boards with at least one job located in India are kept.
-    Boards with none are remembered for REJECT_DAYS so they aren't read again and again.
+    Indian cities. Each found board is read once; only boards with at least one job in India, or a remote one that
+    says India / Asia / worldwide is fine, are kept. The others are remembered for REJECT_DAYS so they aren't read
+    again and again.
+  * the checked list (known_boards.json, add_known()): boards read live that had such a job. Never added by itself:
+    the admin adds KNOWN_STEP at a time, because the server is small. Many of these companies hire all over the
+    world, so only their jobs someone in India could take go into the shared pool (_fetch).
 """
 from __future__ import annotations
 
@@ -27,10 +32,12 @@ import re
 import threading
 import time
 from datetime import datetime, timedelta
+from functools import lru_cache
+from pathlib import Path
 
 from . import db, jobpool
-from .sources import (BUILTIN_COMPANIES, CATALOG_FETCHERS, INDIA_PLACES, BOARD_INFO, Job, Query, company_name,
-                      detect_board)
+from .prefilter import maybe_open_to_india, open_to_india
+from .sources import (BUILTIN_COMPANIES, CATALOG_FETCHERS, BOARD_INFO, Job, Query, company_name, detect_board)
 
 log = logging.getLogger(__name__)
 
@@ -47,7 +54,9 @@ DISCOVERY_KEY = "catalog_last_discovery"   # the last discovery run's report
 DISCOVERY_EVERY_DAYS = 7
 REJECT_DAYS = 30
 DISCOVERY_MAX_NEW = 60                     # boards read (validated) per discovery run
-DISCOVERY_SYSTEMS = {"greenhouse", "lever", "ashby", "workable", "smartrecruiters", "recruitee"}
+KNOWN_FILE = Path(__file__).with_name("known_boards.json")
+KNOWN_STEP = 50                            # boards added per click: watch the server, then add more
+DISCOVERY_SYSTEMS = {"greenhouse", "lever", "ashby", "workable", "smartrecruiters", "recruitee", "zoho"}
 AUTO_SWEEP = True          # the daily pass reads the catalog first (tests switch it off: no network in tests)
 
 # Companies checked live (30 Nov 2026) to have open roles in India on a board ApplyAlter can read, on top of
@@ -181,14 +190,48 @@ def remove(conn, row_id: int) -> bool:
     return True
 
 
-def _india(job: Job) -> bool:
-    return bool(job.remote or INDIA_PLACES.search(job.location or ""))
+@lru_cache(maxsize=1)
+def known_boards() -> dict[tuple[str, str], str]:
+    """The checked list: (system, ident) -> company name, best first (most jobs open to India)."""
+    data = json.loads(KNOWN_FILE.read_text(encoding="utf-8"))
+    return {(system, ident): name for name, system, ident in data["boards"]}
+
+
+def _known_left(conn) -> list[tuple[str, str, str]]:
+    """Boards of the checked list that aren't in the catalog and that no admin removed."""
+    skip = {f"{r['system']}:{r['ident']}".lower() for r in conn.execute("SELECT system, ident FROM company_catalog")}
+    skip |= {str(k).lower() for k in db.get_setting(conn, REMOVED_KEY) or []}
+    return [(name, system, ident) for (system, ident), name in known_boards().items()
+            if f"{system}:{ident}".lower() not in skip]
+
+
+def known_status(conn) -> dict:
+    return {"total": len(known_boards()), "left": len(_known_left(conn)), "step": KNOWN_STEP}
+
+
+def add_known(conn, count: int = KNOWN_STEP) -> list[str]:
+    """Add the next `count` boards of the checked list. The next sweep reads them first (never read yet)."""
+    added = []
+    for name, system, ident in _known_left(conn)[:max(0, count)]:
+        cur = conn.execute("INSERT INTO company_catalog (name, system, ident, created_at) VALUES (?, ?, ?, ?) "
+                           "ON CONFLICT DO NOTHING", (name, system, ident, _now()))
+        if cur.rowcount > 0:
+            added.append(name)
+    conn.commit()
+    return added
+
+
+def _fetch(system: str, ident: str) -> list[Job]:
+    jobs = CATALOG_FETCHERS[system](ident)
+    if (system, ident) in known_boards():
+        jobs = [j for j in jobs if maybe_open_to_india(j)]
+    return jobs
 
 
 def _read(conn, rows: list[dict], *, open_conn=None) -> int:
     """Read these companies' boards now (in parallel) into the shared pool and record what each had."""
     queries = [Query(key=query_key(r["system"], r["ident"]), source=r["system"],
-                     run=(lambda f=CATALOG_FETCHERS[r["system"]], i=r["ident"]: f(i)), ttl_hours=SWEEP_EVERY_H)
+                     run=(lambda s=r["system"], i=r["ident"]: _fetch(s, i)), ttl_hours=SWEEP_EVERY_H)
                for r in rows if r["system"] in CATALOG_FETCHERS]
     res = jobpool.collect(conn, queries, open_conn=open_conn)
     failed = {e.split(": ", 1)[0]: e.split(": ", 1)[1] if ": " in e else e for e in res.errors}
@@ -205,7 +248,7 @@ def _read(conn, rows: list[dict], *, open_conn=None) -> int:
             keys = json.loads(cached["job_keys"]) if cached else []
             jobs = jobpool._load(c, keys) if keys else []
             c.execute("UPDATE company_catalog SET last_fetched_at = ?, last_jobs = ?, last_india_jobs = ?, last_error = NULL "
-                      "WHERE id = ?", (now, len(jobs), sum(_india(j) for j in jobs), r["id"]))
+                      "WHERE id = ?", (now, len(jobs), sum(maybe_open_to_india(j) for j in jobs), r["id"]))
         c.commit()
     finally:
         if conn is None and c is not None:
@@ -324,6 +367,8 @@ DISCOVERY_QUERIES = [
     'site:careers.smartrecruiters.com ("India" OR "Bengaluru" OR "Hyderabad")',
     'site:jobs.smartrecruiters.com ("India" OR "Bengaluru" OR "Hyderabad")',
     'site:recruitee.com ("India" OR "Bengaluru")',
+    'site:zohorecruit.in/jobs',
+    'site:zohorecruit.com/jobs ("India" OR "Bengaluru" OR "Bangalore" OR "Hyderabad" OR "Pune" OR "Chennai")',
 ]
 DISCOVERY_PAGES = 3          # Serper result pages per query (10 results each)
 _discovering = threading.Lock()
@@ -337,7 +382,7 @@ def name_from_title(title: str) -> str:
     """The company in a Google result title for an ATS page, or "".
     "Job Application for SDE II at Razorpay" / "SDE II @ Tekion" / "Jobs at Glance" -> the company;
     "Pocket FM - Backend Engineer" (Lever) -> the part before the dash."""
-    t = re.sub(r"\s*[|–—]\s*(Lever|Greenhouse|Ashby|Workable|SmartRecruiters|Recruitee).*$", "", title or "",
+    t = re.sub(r"\s*[|–—]\s*(Lever|Greenhouse|Ashby|Workable|SmartRecruiters|Recruitee|Zoho Recruit).*$", "", title or "",
                flags=re.I).strip()
     m = re.search(r"(?:\bat|@)\s+([^@|]{2,60}?)\s*$", t)
     if m:
@@ -375,7 +420,7 @@ def _serper_page(key: str, q: str, page: int) -> list[dict]:
 
 
 def discover(key: str, max_new: int = DISCOVERY_MAX_NEW) -> dict | None:
-    """Find new company boards with India jobs and add them. None if a discovery is already running."""
+    """Find new company boards with jobs open to India and add them. None if a discovery is already running."""
     if not _discovering.acquire(blocking=False):
         return None
     t0, searches, errors = time.monotonic(), 0, []
@@ -422,8 +467,8 @@ def discover(key: str, max_new: int = DISCOVERY_MAX_NEW) -> dict | None:
                     log.exception("discovery read failed for %s:%s", system, ident)
                 got = conn.execute("SELECT last_india_jobs, last_error FROM company_catalog WHERE id = ?", (rid,)).fetchone()
                 report["checked"] += 1
-                # Kept only with a job located in India (a "Remote" job alone may be US-only).
-                if got and not got["last_error"] and _india_located(conn, system, ident):
+                # Kept only with a job in India, or remote and open to it (a bare "Remote" may be US-only).
+                if got and not got["last_error"] and _hires_from_india(conn, system, ident):
                     report["added"].append(f"{name} ({system})")
                     better = "" if found_name else _board_company(conn, system, ident)
                     if better:
@@ -453,8 +498,8 @@ def _pool_jobs(conn, system: str, ident: str) -> list[Job]:
     return jobpool._load(conn, keys) if keys else []
 
 
-def _india_located(conn, system: str, ident: str) -> bool:
-    return any(INDIA_PLACES.search(j.location or "") for j in _pool_jobs(conn, system, ident))
+def _hires_from_india(conn, system: str, ident: str) -> bool:
+    return any(open_to_india(j) for j in _pool_jobs(conn, system, ident))
 
 
 def _board_company(conn, system: str, ident: str) -> str:

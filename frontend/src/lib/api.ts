@@ -1,3 +1,4 @@
+import type { AutoFollowup, AutoReport, AutoSetup, AutoSetupAnswer } from "./autoApplyTypes";
 import { trackStep, tracked } from "./analytics";
 import { HOME_AFTER_LOGIN } from "./siteMode";
 import type {
@@ -467,6 +468,16 @@ const feedbackCheck = () => {
 };
 
 export const api = {
+  // Auto apply (backend agent/apply_ready)
+  autoApply: {
+    setup: () => request<AutoSetupAnswer>("/ar/setup"),
+    saveSetup: (s: AutoSetup) => request<{ setup: AutoSetup }>("/ar/setup", json("PUT", s)),
+    report: () => request<AutoReport>("/ar/report"),
+    acceptOrder: () => request<{ setup: AutoSetup }>("/ar/report/order", { method: "POST" }),
+    followups: () => request<{ followups: AutoFollowup[] }>("/ar/followups"),
+    followup: (id: number, action: string, body = "") =>
+      request<{ followups: AutoFollowup[] }>(`/ar/followups/${id}`, json("POST", { action, body })),
+  },
   // auth
   /** tips = the "email me reminders" checkbox; null when it wasn't shown. */
   signup: (name: string, email: string, password: string, tips: boolean | null = null) =>
@@ -1102,6 +1113,7 @@ export const api = {
     addExpense: (e: Omit<Expense, "id" | "created_at">) => request<Expense>("/admin/expenses", json("POST", e)),
     removeExpense: (id: number) => request<{ ok: boolean }>(`/admin/expenses/${id}`, { method: "DELETE" }),
     sweepCatalog: () => request<{ started: boolean; sweeping: boolean }>("/admin/catalog/sweep", { method: "POST" }),
+    addKnownCatalog: () => request<{ added: number; left: number }>("/admin/catalog/known", { method: "POST" }),
     discoverCatalog: () => request<{ started: boolean; running: boolean }>("/admin/catalog/discover", { method: "POST" }),
     postJob: (body: {
       url: string;

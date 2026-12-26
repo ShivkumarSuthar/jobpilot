@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from .sources import Job
+from .sources import INDIA_PLACES, Job
 
 TITLE_ONLY_SOURCES = {"dataforseo"}  # = trust.TITLE_ONLY_SOURCES (no import: trust imports nothing here)
 
@@ -181,13 +181,17 @@ _REGION_LOCK = re.compile(
 _INDIA_OK = re.compile(r"(?<![a-z])(india|apac|asia|worldwide|anywhere\s+in\s+the\s+world|global(ly)?)(?![a-z])", re.I)
 
 
+_OPEN_LOC = re.compile(r"(?<![a-z])(india|apac|asia|worldwide|global(ly)?|anywhere\s+in\s+the\s+world)(?![a-z])", re.I)
+_ANYWHERE = re.compile(r"(?<![a-z])anywhere(?!\s+in\b)(?![a-z])", re.I)  # not "Anywhere in Spain"
+
+
 def region_locked(job: Job, regions: list[str]) -> bool:
     """A remote job whose location or text limits it to a region outside the user's (e.g. US-only), unless it
     also says India / Asia / worldwide is fine. Regions the user allows (remote_allowed_regions) never lock."""
     allowed = " ".join(r.lower() for r in regions)
     loc = (job.location or "").lower()
     text = f"{loc}\n{(job.description or '')[:6000]}"
-    if _INDIA_OK.search(loc):
+    if _INDIA_OK.search(loc) or INDIA_PLACES.search(loc):  # "Remote - US; Bengaluru" is open to India too
         return False
     m = _FOREIGN_LOC.search(loc)
     if m and m.group(1).strip() not in allowed:
@@ -201,6 +205,26 @@ def region_locked(job: Job, regions: list[str]) -> bool:
     return not _INDIA_OK.search(text)
 
 
+def open_to_india(job: Job) -> bool:
+    """Is this job in India, or remote with a place that says India / Asia / worldwide is fine? A bare "Remote"
+    says neither, so it is False here (it often means US-only); see maybe_open_to_india."""
+    loc = (job.location or "").lower()
+    if INDIA_PLACES.search(loc):
+        return True
+    if not (job.remote or re.search(r"remote|anywhere|worldwide", loc)):
+        return False
+    # Place by place: "Remote - US; Anywhere" is open, "Anywhere (USA)" is not.
+    return any(_OPEN_LOC.search(p) or (_ANYWHERE.search(p) and not _FOREIGN_LOC.search(p)) for p in loc.split(";"))
+
+
+def maybe_open_to_india(job: Job) -> bool:
+    """open_to_india, or a bare "Remote" whose text doesn't limit it to another country."""
+    if open_to_india(job):
+        return True
+    bare = (job.location or "").strip().lower() in ("", "remote", "fully remote")
+    return bool(bare and (job.remote or job.location) and not region_locked(job, []))
+
+
 def location_ok(job: Job, s: dict) -> bool:
     loc = (job.location or "").lower()
     regions = s.get("remote_allowed_regions") or []
@@ -209,6 +233,9 @@ def location_ok(job: Job, s: dict) -> bool:
             return False
         if region_locked(job, regions):
             return False
+        # Boards often name only the city of a remote job ("Bengaluru"), never the word India.
+        if INDIA_PLACES.search(loc) and "india" in " ".join(regions).lower():
+            return True
         return not loc or loc == "remote" or _has_any(loc, regions)
     cities = expand_cities(s.get("locations") or [])
     if not cities:
