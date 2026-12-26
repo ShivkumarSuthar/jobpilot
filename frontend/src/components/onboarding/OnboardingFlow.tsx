@@ -463,6 +463,24 @@ export function OnboardingFlow() {
     }));
   }
 
+  const parseSummary = useMemo(() => {
+    const checks = [
+      keywords.length > 0,
+      skills.length > 0,
+      profile.experience_years !== "",
+      !!profile.current_title,
+      !!(profile.current_company || pastCompanies.length > 0),
+      !!profile.email,
+      !!profile.phone,
+      !!(profile.linkedin || profile.github || profile.portfolio),
+      !!profile.city,
+      !!(profile.degree && (profile.college || profile.graduation_year)),
+    ];
+    const found = checks.filter(Boolean).length;
+    const total = checks.length;
+    return { found, total, pct: Math.round((found / total) * 100) };
+  }, [keywords, skills, profile, pastCompanies]);
+
   const strength = useMemo(() => {
     let score = 0;
     if (resumeUploaded || stats?.resume_found) score += 20;
@@ -737,7 +755,8 @@ export function OnboardingFlow() {
                                   <div className="min-w-0">
                                     <b className="block truncate text-[14.5px] text-[var(--ink)]">{resumeFileName}</b>
                                     <span className="text-[12.5px] font-medium text-[var(--green)]">
-                                      {resumeSizeLabel ? `${resumeSizeLabel} · ` : ""}Parsed &amp; auto-filled
+                                      {resumeSizeLabel ? `${resumeSizeLabel} · ` : ""}
+                                      {parseSummary.pct}% data fetched ({parseSummary.found}/{parseSummary.total} fields)
                                     </span>
                                   </div>
                                 </div>

@@ -344,19 +344,27 @@ def parse_resume_text(text: str, *, fallback_name: str = "", fallback_email: str
         buckets.append((cur_kind, cur_title, cur_lines))
 
     # Extract name/headline/location from header_lines before first section
-    for idx, hl in enumerate(header_lines[:4]):
-        has_contact = bool(_EMAIL_RE.search(hl) or _PHONE_RE.search(hl) or "linkedin.com" in hl.lower() or "|" in hl)
-        if idx == 0 and not has_contact and len(hl) <= 60:
+    for idx, hl in enumerate(header_lines[:6]):
+        has_real_contact = bool(
+            _EMAIL_RE.search(hl)
+            or _PHONE_RE.search(hl)
+            or "linkedin.com" in hl.lower()
+            or "github.com" in hl.lower()
+            or _URL_RE.search(_EMAIL_RE.sub(" ", hl))
+        )
+        if idx == 0 and not has_real_contact and "|" not in hl and len(hl) <= 60:
             name = hl
-        elif idx == 1 and not has_contact and len(hl) <= 90 and not headline:
+        elif idx == 1 and not has_real_contact and len(hl) <= 90 and not headline:
             headline = hl
         elif "|" in hl:
             for part in hl.split("|"):
                 p = part.strip()
-                if not p or _EMAIL_RE.search(p) or _PHONE_RE.search(p) or _URL_RE.search(p):
+                if not p or _EMAIL_RE.search(p) or _PHONE_RE.search(p) or _URL_RE.search(_EMAIL_RE.sub(" ", p)):
                     continue
                 if len(p) <= 45 and not location:
                     location = p
+        elif idx >= 2 and not has_real_contact and not location and "," in hl and len(hl) <= 45:
+            location = hl.strip()
 
     summary = ""
     skills: list[dict] = []
@@ -383,7 +391,7 @@ def parse_resume_text(text: str, *, fallback_name: str = "", fallback_email: str
                         skills.append({"group": "Skills" if not skills else f"Group {len(skills) + 1}", "items": items})
         elif kind == "experience":
             current: dict | None = None
-            for ln in sec_lines:
+            for i_ln, ln in enumerate(sec_lines):
                 bm = _BULLET_RE.match(ln)
                 if bm:
                     if current is None:
@@ -391,7 +399,24 @@ def parse_resume_text(text: str, *, fallback_name: str = "", fallback_email: str
                     current["bullets"].append(bm.group(1).strip())
                     continue
                 dm = _DATE_RANGE_RE.search(ln)
-                looks_like_header = any(sep in ln for sep in (" — ", " - ", " | ")) and not ln.rstrip().endswith(".")
+                next_has_date = (i_ln + 1 < len(sec_lines)) and bool(_DATE_RANGE_RE.search(sec_lines[i_ln + 1]))
+                looks_like_company_line = next_has_date and len(ln) <= 60 and not ln.rstrip().endswith(".")
+                looks_like_header = (
+                    (any(sep in ln for sep in (" — ", " - ", " | ")) and not ln.rstrip().endswith("."))
+                    or looks_like_company_line
+                )
+                # Handle 2-line format: line 1 = company name only, line 2 = "Role | Jan 2023 - Present"
+                if dm and current is not None and not current["start"] and not current["company"] and not current["bullets"]:
+                    start, end = dm.group(1), dm.group(2)
+                    rest = _DATE_RANGE_RE.sub("", ln).strip(" |·,-–—()")
+                    role, comp_raw = _split_role_company(rest)
+                    current["company"], current["location"] = _split_company_location(current["title"])
+                    current["title"] = role or current["title"]
+                    if comp_raw and not current["location"]:
+                        current["location"] = comp_raw
+                    current["start"] = start
+                    current["end"] = end
+                    continue
                 if dm or (current is None) or (looks_like_header and len(ln) <= 110 and current["bullets"]):
                     if current and (current["title"] or current["bullets"]):
                         experience.append(current)
@@ -437,14 +462,24 @@ def parse_resume_text(text: str, *, fallback_name: str = "", fallback_email: str
             if current_p and (current_p["name"] or current_p["bullets"]):
                 projects.append(current_p)
         elif kind == "education":
+            _deg_kw = ("b.tech", "b.e", "m.tech", "m.e", "b.sc", "bsc", "m.sc", "msc", "bca", "mca", "bba", "mba", "b.com", "m.com", "b.des", "m.des", "bachelor", "master", "diploma", "ph.d", "phd")
+            _sch_kw = ("university", "institute", "college", "school", "iit ", "nit ", "iim ", "bits ")
             for ln in sec_lines:
                 clean_ln = _strip_bullet(ln)
                 ym = _YEAR_RE.search(clean_ln)
                 yr = ym.group(1) if ym else ""
                 rest = _YEAR_RE.sub("", clean_ln).strip(" |·,-–—()")
-                if education and not yr and (
-                    any(k in clean_ln.lower() for k in ("cgpa", "gpa", "%", "percentage", "grade", "honors"))
-                    or (len(clean_ln) < 60 and not any(k in clean_ln.lower() for k in ("university", "institute", "college", "school", "b.tech", "b.e", "m.tech", "bsc", "msc", "mba", "bachelor", "master")))
+                low_ln = clean_ln.lower()
+                has_deg = any(k in low_ln for k in _deg_kw)
+                has_sch = any(k in low_ln for k in _sch_kw)
+                # Handle stacked multi-line education: degree -> school -> year
+                if education and not rest and yr and not education[-1]["year"]:
+                    education[-1]["year"] = yr
+                elif education and not yr and not has_deg and has_sch and not education[-1]["school"]:
+                    education[-1]["school"] = clean_ln.strip(" |·,-–—")
+                elif education and not yr and (
+                    any(k in low_ln for k in ("cgpa", "gpa", "%", "percentage", "grade", "honors"))
+                    or (len(clean_ln) < 60 and not has_sch and not has_deg)
                 ):
                     prev = education[-1]
                     prev["details"] = f"{prev['details']} · {clean_ln}".strip(" ·") if prev["details"] else clean_ln
