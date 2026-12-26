@@ -588,7 +588,7 @@ export function OnboardingFlow() {
                           </p>
                         </div>
 
-                        <section className="card flex flex-1 flex-col p-6 sm:p-8">
+                        <section className="card flex flex-col p-6 sm:p-8">
                           <input
                             ref={fileRef}
                             type="file"
@@ -614,21 +614,21 @@ export function OnboardingFlow() {
                                   setDragOver(false);
                                   void handleFile(e.dataTransfer.files?.[0]);
                                 }}
-                                className={`flex flex-wrap items-center justify-between gap-4 rounded-[18px] border-2 px-6 py-7 transition ${
+                                className={`flex flex-wrap items-center justify-between gap-4 rounded-[16px] border px-5 py-4 transition ${
                                   dragOver
                                     ? "border-dashed border-[var(--green)] bg-[var(--accent-soft)]"
                                     : "border-[var(--green)]/35 bg-[var(--success-soft)]/55"
                                 }`}
                               >
-                                <div className="flex min-w-0 items-center gap-4">
-                                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[13px] bg-[var(--deep)] text-[11px] font-extrabold tracking-[0.04em] text-[var(--mint)] uppercase">
+                                <div className="flex min-w-0 items-center gap-3.5">
+                                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[11px] bg-[var(--deep)] text-[11px] font-extrabold tracking-[0.04em] text-[var(--mint)] uppercase">
                                     {resumeFileName.toLowerCase().endsWith(".docx") || resumeFileName.toLowerCase().endsWith(".doc")
                                       ? "DOC"
                                       : "PDF"}
                                   </span>
                                   <div className="min-w-0">
-                                    <b className="block truncate text-[16px] text-[var(--ink)]">{resumeFileName}</b>
-                                    <span className="mt-0.5 flex items-center gap-1.5 text-[13px] font-medium text-[var(--success)]">
+                                    <b className="block truncate text-[15px] text-[var(--ink)]">{resumeFileName}</b>
+                                    <span className="mt-0.5 flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--success)]">
                                       <Check className="h-3.5 w-3.5 shrink-0" />
                                       Uploaded &amp; parsed · drop a new file here to replace
                                     </span>
@@ -639,13 +639,94 @@ export function OnboardingFlow() {
                                 </Button>
                               </div>
 
-                              <p className="mt-4 text-[13.5px] text-[var(--muted)]">
-                                Your details are pre-filled across Steps 2–5 — check and edit anything before finishing.
-                              </p>
+                              <ul className="mt-5 divide-y divide-[var(--line)]">
+                                {[
+                                  {
+                                    label: "Roles & skills",
+                                    ok: keywords.length > 0 && skills.length > 0,
+                                    status:
+                                      keywords.length > 0 && skills.length > 0
+                                        ? `${keywords.length} roles · ${skills.length} skills found`
+                                        : keywords.length > 0
+                                          ? `${keywords.length} roles found · add skills`
+                                          : skills.length > 0
+                                            ? `${skills.length} skills found · add roles`
+                                            : "Add in Step 2",
+                                    target: "roles" as SectionId,
+                                    stepLabel: "Step 2 →",
+                                  },
+                                  {
+                                    label: "Experience",
+                                    ok: profile.experience_years !== "" && !!(profile.current_title || profile.current_company),
+                                    status:
+                                      profile.experience_years !== "" && (profile.current_title || profile.current_company)
+                                        ? "Years, title & company found"
+                                        : profile.experience_years !== ""
+                                          ? "Years found · verify title"
+                                          : "Add in Step 3",
+                                    target: "experience" as SectionId,
+                                    stepLabel: "Step 3 →",
+                                  },
+                                  {
+                                    label: "Contact & links",
+                                    ok: !!(profile.first_name && profile.email && profile.phone && profile.linkedin),
+                                    status: [
+                                      profile.first_name && profile.email && profile.phone ? "Contact found" : "Phone/name missing",
+                                      profile.linkedin ? "LinkedIn found" : "LinkedIn missing",
+                                    ].join(" · "),
+                                    target: "education" as SectionId,
+                                    stepLabel: "Step 5 →",
+                                  },
+                                  {
+                                    label: "Education",
+                                    ok: !!(profile.degree && profile.college && profile.graduation_year),
+                                    status: (() => {
+                                      const missing = [
+                                        !profile.degree ? "degree" : "",
+                                        !profile.college ? "college" : "",
+                                        !profile.graduation_year ? "grad year" : "",
+                                      ].filter(Boolean);
+                                      return missing.length === 0
+                                        ? "Degree, college & year found"
+                                        : missing.length === 3
+                                          ? "Not found — add in Step 5"
+                                          : `${missing.join(" & ")} missing`;
+                                    })(),
+                                    target: "education" as SectionId,
+                                    stepLabel: "Step 5 →",
+                                  },
+                                  {
+                                    label: "CTC, notice & eligibility",
+                                    ok: profile.notice_period_days !== "" && profile.expected_ctc_lpa !== "" && profile.work_authorized !== "",
+                                    status:
+                                      profile.notice_period_days !== "" && profile.expected_ctc_lpa !== "" && profile.work_authorized !== ""
+                                        ? "Complete"
+                                        : "Not on resumes — add in Step 3",
+                                    target: "experience" as SectionId,
+                                    stepLabel: "Step 3 →",
+                                  },
+                                ].map((row) => (
+                                  <li key={row.label} className="flex items-center justify-between gap-4 py-3.5">
+                                    <div className="min-w-0">
+                                      <b className="block text-[14px] text-[var(--ink)]">{row.label}</b>
+                                      <span className={`text-[12.5px] ${row.ok ? "text-[var(--success)]" : "text-[var(--muted)]"}`}>
+                                        {row.ok ? `✓ ${row.status}` : row.status}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => setActive(row.target)}
+                                      className="focus-ring shrink-0 text-[12.5px] font-semibold text-[var(--accent)] hover:underline"
+                                    >
+                                      {row.stepLabel}
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
 
-                              <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] pt-5">
+                              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] pt-5">
                                 <span className="text-[12.5px] text-[var(--muted)]">
-                                  Max 5 MB · PDF or DOCX
+                                  Edit or correct any field in the next steps.
                                 </span>
                                 <Button variant="primary" size="md" onClick={() => setActive("roles")}>
                                   Next: Target roles &amp; cities <ArrowRight className="h-4 w-4" />
