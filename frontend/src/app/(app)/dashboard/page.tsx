@@ -19,7 +19,7 @@ import { DailyPrompt } from "@/components/DailyPrompt";
 import { JobDrawer } from "@/components/JobDrawer";
 import { useUser } from "@/components/Nav";
 import { DashboardBentoBody } from "@/components/PageSkeletons";
-import { onboardingSkipKey } from "@/components/onboarding/OnboardingFlow";
+import { ONBOARDING_WELCOME_KEY, onboardingSkipKey } from "@/components/onboarding/OnboardingFlow";
 import { QuickSetup } from "@/components/QuickSetup";
 import { RunPanel } from "@/components/RunPanel";
 import { SafeSection } from "@/components/SafeSection";
@@ -359,6 +359,18 @@ export default function DashboardPage() {
   const dashSettled = !!dash || dashFailed;
   const needsFullSetup =
     !seeding && !!stats && dashSettled && totalJobs === 0 && (!stats.resume_found || !stats.search_reviewed);
+
+  useEffect(() => {
+    try {
+      const msg = sessionStorage.getItem(ONBOARDING_WELCOME_KEY);
+      if (msg) {
+        sessionStorage.removeItem(ONBOARDING_WELCOME_KEY);
+        toast(msg);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [toast]);
 
   // Send brand-new non-admin users (including Google OAuth sign-ups) straight to the 3-step /onboarding page
   // unless they already clicked "Skip for now".

@@ -12,6 +12,7 @@ import {
   FileText,
   GraduationCap,
   Info,
+  Loader2,
   MapPin,
   Phone,
   Plus,
@@ -72,6 +73,8 @@ const SECTIONS: { id: SectionId; num: number; label: string }[] = [
 export function onboardingSkipKey(userId: number) {
   return `aa_onboarding_skip:${userId}`;
 }
+
+export const ONBOARDING_WELCOME_KEY = "aa_onboarding_welcome";
 
 function extrasKey(userId: number) {
   return `aa_onboarding_extras:${userId}`;
@@ -255,6 +258,7 @@ export function OnboardingFlow() {
   const [active, setActive] = useState<SectionId>("resume");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
@@ -390,6 +394,12 @@ export function OnboardingFlow() {
       alive = false;
     };
   }, [applyServerState, loadExtras]);
+
+  useEffect(() => {
+    if (active === "review") {
+      router.prefetch("/dashboard");
+    }
+  }, [active, router]);
 
   function setField<K extends keyof ApplyProfile>(key: K, val: ApplyProfile[K]) {
     setProfile((prev) => ({ ...prev, [key]: val }));
@@ -548,6 +558,7 @@ export function OnboardingFlow() {
       return;
     }
     setSaving(true);
+    let navigating = false;
     try {
       await persistAll();
       setVerifiedSections((prev) => new Set(prev).add("review"));
@@ -556,18 +567,23 @@ export function OnboardingFlow() {
       } catch {
         /* ignore */
       }
+      let welcomeMsg = "Profile saved — welcome to ApplyAlter!";
       if (user && !user.next_step) {
         api.startRun(false).catch(() => {});
-        toast("Profile verified — finding your matching jobs!");
-      } else {
-        toast("Profile saved — welcome to ApplyAlter!");
+        welcomeMsg = "Profile verified — finding your matching jobs!";
       }
+      try {
+        sessionStorage.setItem(ONBOARDING_WELCOME_KEY, welcomeMsg);
+      } catch {
+        /* ignore */
+      }
+      navigating = true;
+      setRedirecting(true);
       router.replace("/dashboard");
-      router.refresh();
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not finish setup", "error");
     } finally {
-      setSaving(false);
+      if (!navigating) setSaving(false);
     }
   }
 
@@ -1941,11 +1957,21 @@ export function OnboardingFlow() {
                             </Button>
                             <button
                               type="button"
-                              disabled={saving}
+                              disabled={saving || redirecting}
                               onClick={() => void finishOnboarding()}
-                              className="focus-ring inline-flex h-11 items-center gap-2 rounded-[12px] bg-[var(--deep)] px-5 text-[14px] font-semibold text-white transition hover:bg-[var(--deep-hover)] disabled:opacity-60"
+                              className="focus-ring inline-flex h-11 items-center gap-2 rounded-[12px] bg-[var(--deep)] px-5 text-[14px] font-semibold text-white transition hover:bg-[var(--deep-hover)] disabled:cursor-wait disabled:opacity-75"
                             >
-                              {saving ? "Saving…" : "Finish & see jobs"} <ArrowRight className="h-4 w-4" />
+                              {saving || redirecting ? (
+                                <>
+                                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                                  <span>{redirecting ? "Opening dashboard…" : "Saving…"}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <span>Finish &amp; see jobs</span>
+                                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                                </>
+                              )}
                             </button>
                           </div>
                         </section>
