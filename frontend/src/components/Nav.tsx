@@ -45,7 +45,7 @@ import { sparks } from "@/lib/sparks";
 import { DailyCoinsPill } from "./DailyCoins";
 import { NotificationBell } from "./NotificationBell";
 import { ThemeSwitch } from "./ThemeControl";
-import { swalConfirm } from "./Toast";
+import { swalBusy, swalConfirm, useToast } from "./Toast";
 
 const TOP_USER_LINKS = [
   { href: "/dashboard", label: "Today", icon: Home },
@@ -239,6 +239,7 @@ export function useUser() {
 
 function useLogout() {
   const router = useRouter();
+  const toast = useToast();
   return async () => {
     const ok = await swalConfirm({
       title: "Log out?",
@@ -248,13 +249,21 @@ function useLogout() {
       icon: "question",
     });
     if (!ok) return;
+    const done = await swalBusy("Logging you out…");
     try {
-      await api.logout();
-    } finally {
-      mePromise = null;
-      router.replace("/login");
-      router.refresh();
+      await Promise.all([api.logout(), new Promise((r) => setTimeout(r, 500))]); // long enough to be read, no flash
+    } catch (e) {
+      done();
+      toast((e as Error).message, "error"); // still logged in: stay here instead of pretending
+      return;
     }
+    mePromise = null;
+    router.replace("/login");
+    router.refresh();
+    // Keep the popup until the login page is there, so the old page never shows again in between.
+    for (let i = 0; i < 80 && window.location.pathname !== "/login"; i++) await new Promise((r) => setTimeout(r, 100));
+    done();
+    toast("You're logged out.");
   };
 }
 

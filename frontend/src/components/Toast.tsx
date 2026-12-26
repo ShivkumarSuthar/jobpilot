@@ -254,6 +254,25 @@ export async function swalConfirm({
   return res.isConfirmed;
 }
 
+/* "Working on it" popup for a short step the user waits for (log out). Can't be dismissed; call the answer to close it. */
+export async function swalBusy(title: string): Promise<() => void> {
+  const Swal = await loadSwal().catch(() => null);
+  if (!Swal) return () => {};
+  void Swal.fire({
+    titleText: title,
+    html: '<span class="mx-auto block h-8 w-8 animate-spin rounded-full border-[3px] border-border border-t-foreground" aria-hidden="true"></span>',
+    showConfirmButton: false,
+    allowOutsideClick: false,
+    allowEscapeKey: false,
+    heightAuto: false,
+    customClass: { popup: "applyalter-swal-popup", title: "applyalter-swal-title", htmlContainer: "applyalter-swal-text" },
+  });
+  const mine = Swal.getPopup();
+  return () => {
+    if (mine && Swal.getPopup() === mine) Swal.close(); // an error popup may have taken its place
+  };
+}
+
 export async function swalPrompt({
   title,
   text,

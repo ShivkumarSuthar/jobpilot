@@ -297,6 +297,20 @@ function confirmModal({ kind = "question", glyph, title, text, confirmText = "OK
   }).then((r) => r.isConfirmed);
 }
 
+/* "Working on it" popup for a short step the user waits for (log out). Can't be dismissed; Swal.close() ends it. */
+function busyModal(title) {
+  if (typeof Swal === "undefined") return;
+  void Swal.fire({
+    titleText: title,
+    html: h("span", { class: "spinner", style: "display:block;margin:4px auto", "aria-hidden": "true" }),
+    showConfirmButton: false,
+    allowOutsideClick: false,
+    allowEscapeKey: false,
+    heightAuto: false,
+    customClass: { popup: "applyalter-ext-popup", title: "applyalter-ext-title", htmlContainer: "applyalter-ext-msg" },
+  });
+}
+
 /* Every error and warning is a SweetAlert popup (user, 2026-12-19), never a box inside the page. "warning" for
    things the user can fix or that aren't available; "error" (with Report this problem) when it's our fault. */
 function showErrorModal(msg, title = "Something went wrong", ours = false, kind = "error", opts = {}) {
@@ -11431,13 +11445,28 @@ async function logOut() {
     confirmText: "Log out",
   });
   if (!ok) return;
+  busyModal("Logging you out…");
+  let res = null;
   try {
-    await fetch(`${state.baseUrl}/api/auth/logout`, { method: "POST", credentials: "include" });
+    [res] = await Promise.all([
+      fetch(`${state.baseUrl}/api/auth/logout`, { method: "POST", credentials: "include", signal: AbortSignal.timeout(READ_TIMEOUT_MS) }),
+      sleep(500), // long enough to be read, no flash
+    ]);
   } catch {
-    /* offline: the check below shows that */
+    /* offline or no answer: told below */
+  }
+  if (!res || !res.ok) {
+    // still logged in: say so instead of pretending
+    showErrorModal(!navigator.onLine ? MSG.offline : MSG.busy, "You're still logged in", navigator.onLine);
+    return;
   }
   clearAccountCaches();
-  start();
+  try {
+    await start();
+  } finally {
+    Swal.close();
+  }
+  toast("You're logged out.");
 }
 
 /* Open a profile on the browser tab: the panel's profile check takes over there. */
