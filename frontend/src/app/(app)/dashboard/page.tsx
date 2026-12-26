@@ -104,6 +104,7 @@ export default function DashboardPage() {
   const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
   const [justFound, setJustFound] = useState<number | null>(null);
   const [startingRun, setStartingRun] = useState(false);
+  const [scoringTop, setScoringTop] = useState(false);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
   const [savingTips, setSavingTips] = useState(false);
   const [sendingVerify, setSendingVerify] = useState(false);
@@ -220,6 +221,37 @@ export default function DashboardPage() {
       toast(e instanceof Error ? e.message : "Could not start search", "error");
     } finally {
       setStartingRun(false);
+    }
+  }
+
+  async function handleScoreTop10() {
+    if (!me || scoringTop) return;
+    if (me.next_step) {
+      openVerifyModal({
+        actionLabel: "AI match scores",
+        autoRuns: true,
+        onVerified: () => handleScoreTop10(),
+      });
+      return;
+    }
+    setScoringTop(true);
+    try {
+      const res = await api.scoreTopJobs(10);
+      window.dispatchEvent(new Event(COINS_EVENT));
+      await Promise.all([loadStats(), loadDash()]);
+      if (res.scored > 0) {
+        toast(`Scored your top ${res.scored} skill-matched ${res.scored === 1 ? "job" : "jobs"}!`);
+      } else if (res.no_sparks) {
+        toast(res.error || "Not enough Sparks to score right now.", "error");
+      } else if (res.error) {
+        toast(res.error, "error");
+      } else {
+        toast("Top jobs are already scored!");
+      }
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not score jobs", "error");
+    } finally {
+      setScoringTop(false);
     }
   }
 
@@ -761,20 +793,31 @@ export default function DashboardPage() {
                         <span className="text-[13px] font-semibold text-[var(--green)]">% match</span>
                       </div>
                     ) : (
-                      <div className="mt-3 flex items-center justify-between gap-3 rounded-[13px] border border-dashed border-[var(--border-strong)] bg-[var(--surface)]/80 px-3.5 py-2.5">
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-[13px] border border-dashed border-[var(--border-strong)] bg-[var(--surface)]/80 px-3.5 py-2.5">
                         <div className="min-w-0">
                           <b className="block text-[13px] text-[var(--ink)]">See your exact % match</b>
                           <span className="text-[11.5px] text-[var(--muted)]">
-                            {stats?.resume_found ? "Tap Score to unlock" : "Upload resume or tap Score"}
+                            {stats?.resume_found ? "Rank top 10 skill matches · 10 Sparks" : "Upload resume or tap Score"}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => openSinglePreview(bestMatch.id)}
-                          className="btn-press shrink-0 rounded-[9px] px-2.5 py-1.5 text-[12px] font-bold"
-                        >
-                          Score
-                        </button>
+                        {stats?.resume_found && !isUnverified ? (
+                          <button
+                            type="button"
+                            disabled={scoringTop}
+                            onClick={() => void handleScoreTop10()}
+                            className="btn-press shrink-0 rounded-[9px] bg-[var(--deep)] px-3 py-1.5 text-[12px] font-bold text-white transition hover:bg-[var(--deep-hover)] disabled:opacity-60"
+                          >
+                            {scoringTop ? "Scoring…" : "Score top 10"}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openSinglePreview(bestMatch.id)}
+                            className="btn-press shrink-0 rounded-[9px] px-2.5 py-1.5 text-[12px] font-bold"
+                          >
+                            Score
+                          </button>
+                        )}
                       </div>
                     )}
 

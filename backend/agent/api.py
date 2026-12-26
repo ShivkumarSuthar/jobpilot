@@ -40,7 +40,7 @@ from . import feedback  # noqa: E402 - the router is included below
 from . import referral  # noqa: E402 - invite-a-friend bonus; router included below
 from . import auto_emails  # noqa: E402 - admin-written emails; router included below
 from . import activity  # noqa: E402 - what signed-in people do (admin Users -> Activity); router included below
-from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, market, notify, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, routes_tools, runs, scheduler, security, seo_jobs, seo_routes, sms_otp, trust, geo
+from . import account, contact_email, mail_send, admin_api, apply, paths, alerts, billing, coins, db, email_otp, market, notify, errors, followup, social, funnel, interview, jobpage, liveness, oauth, pdf, resume_builder, resume_check, mailer, people, personalize, pipeline, platform_settings, routes_apply, routes_mail, routes_profile, routes_public, routes_talent, routes_tools, runs, scheduler, security, seo_jobs, seo_routes, sms_otp, trust, geo
 from .account import AccountError
 from .config import ConfigError, blank_template_search, search_ready
 from .deps import COOKIE, admin_cost_fields, current_user, get_conn, soft_user
@@ -841,6 +841,27 @@ def reset_password(body: ResetBody, response: Response, conn=Depends(get_conn)):
     return _me(conn, uid)
 
 
+class EmailOtpVerifyBody(BaseModel):
+    code: str = Field(min_length=4, max_length=12)
+
+
+@app.post("/api/auth/email-otp/send")
+def send_email_otp(uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    try:
+        return email_otp.send(conn, uid)
+    except email_otp.EmailOtpError as e:
+        raise HTTPException(e.status, str(e)) from e
+
+
+@app.post("/api/auth/email-otp/verify")
+def verify_email_otp(body: EmailOtpVerifyBody, uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    try:
+        email_otp.verify(conn, uid, body.code)
+    except email_otp.EmailOtpError as e:
+        raise HTTPException(e.status, str(e)) from e
+    return {"ok": True, "user": _me(conn, uid)}
+
+
 @app.post("/api/auth/verify")
 def verify_email(body: TokenBody, conn=Depends(get_conn)):
     try:
@@ -1469,6 +1490,42 @@ def check_open(job_id: int, force: bool = False, uid: int = Depends(current_user
         db.set_live(conn, uid, job_id, state, reason)
         row = db.get(conn, uid, job_id)
     return {"state": row["live_state"], "reason": row["live_reason"], "checked_at": row["live_checked_at"]}
+
+
+class ScoreTopBody(BaseModel):
+    limit: int = Field(default=10, ge=1, le=10)
+
+
+@app.post("/api/jobs/score-top")
+def score_top_jobs(body: ScoreTopBody, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """AI-score up to the top 10 unscored jobs ordered by skill match count (1 Spark per job, refunded on failure)."""
+    rows = db.unscored(conn, uid, body.limit)
+    if not rows:
+        return {"scored": 0, "failed": 0, "no_sparks": False, "remaining": 0, "error": ""}
+    scored = 0
+    failed = 0
+    no_sparks = False
+    last_err = ""
+    for row in rows:
+        try:
+            ok, why = _score_one(conn, uid, row["id"])
+        except coins.NotEnoughCoins as e:
+            no_sparks = True
+            last_err = str(e)
+            break
+        if ok:
+            scored += 1
+        else:
+            failed += 1
+            last_err = why
+    remaining = len(db.unscored(conn, uid, body.limit))
+    return {
+        "scored": scored,
+        "failed": failed,
+        "no_sparks": no_sparks,
+        "remaining": remaining,
+        "error": last_err if (failed or no_sparks) else "",
+    }
 
 
 @app.post("/api/jobs/{job_id}/score")

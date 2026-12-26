@@ -16,6 +16,7 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
   const [detail, setDetail] = useState<VerifyPromptDetail | null>(null);
   const [sending, setSending] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
 
@@ -72,26 +73,29 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
     setSending(true);
     setError(null);
     try {
-      toast((await api.resendVerification()).message);
+      await api.sendEmailOtp();
+      setOtpCode("");
+      toast("6-digit verification code sent to your email.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not send the email");
+      setError(e instanceof Error ? e.message : "Could not send the code");
     } finally {
       setSending(false);
     }
   }
 
-  async function checkEmail() {
+  async function verifyEmailCode() {
+    const clean = otpCode.replace(/\D/g, "");
+    if (clean.length !== 6) {
+      setError("Enter the 6-digit code from your email.");
+      return;
+    }
     setChecking(true);
     setError(null);
     try {
-      const fresh = await api.me();
-      if (!fresh.next_step) {
-        await finish();
-      } else {
-        setError("Not confirmed yet. Open the link in the email we sent you, then press this again.");
-      }
+      await api.verifyEmailOtp(clean);
+      await finish();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not check");
+      setError(e instanceof Error ? e.message : "Could not verify code");
     } finally {
       setChecking(false);
     }
@@ -141,7 +145,7 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
                   ? `One-time check — right after OTP, your ${detail.actionLabel || "AI action"} starts automatically.`
                   : `One-time check — right after OTP, we’ll open ${detail.company} ready to tailor.`
                 : "One-time mobile check to unlock free Sparks, AI match scores, and tailored resumes."
-              : <>We sent a confirmation link to <b className="text-[var(--foreground)]"><Url text={user.email} /></b>. Open it to unlock AI actions and free Sparks.</>}
+              : <>Enter the 6-digit code sent to <b className="text-[var(--foreground)]"><Url text={user.email} /></b> to unlock AI actions and free Sparks.</>}
           </p>
 
           {(detail.title || detail.company) && (
@@ -166,11 +170,21 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
               />
             ) : (
               <div className="space-y-2.5">
-                <Button variant="primary" className="w-full" onClick={checkEmail} loading={checking}>
-                  I&apos;ve confirmed it
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="Enter 6-digit code"
+                  className="focus-ring h-12 w-full rounded-[12px] border-[1.5px] border-[var(--border-strong)] bg-[var(--background)] px-4 text-center font-mono text-[20px] font-bold tracking-[0.35em] text-[var(--ink)] placeholder:font-sans placeholder:text-[14px] placeholder:font-normal placeholder:tracking-normal"
+                />
+                <Button variant="primary" className="w-full" onClick={() => void verifyEmailCode()} loading={checking}>
+                  Verify &amp; unlock Sparks
                 </Button>
-                <Button variant="secondary" className="w-full" onClick={resendEmail} loading={sending}>
-                  Send the link again
+                <Button variant="secondary" className="w-full" onClick={() => void resendEmail()} loading={sending}>
+                  Send a new 6-digit code
                 </Button>
                 <ErrorBox message={error} />
               </div>

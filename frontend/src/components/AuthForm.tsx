@@ -1,9 +1,9 @@
 "use client";
 
-import { Check, Eye, EyeOff, Loader2, MapPin } from "lucide-react";
+import { Check, Eye, EyeOff, Loader2, Mail, MapPin } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { BrandLockup } from "@/components/BrandMark";
 import { resetUserCache } from "@/components/Nav";
 import { api, setAccount } from "@/lib/api";
@@ -39,6 +39,12 @@ export function AuthForm({
   const [mfaToken, setMfaToken] = useState<string | null>(() => (params.get("mfa") === "1" ? "" : null));
   const [mfaCode, setMfaCode] = useState("");
   const [useRecovery, setUseRecovery] = useState(false);
+  // Option 2 inline 6-digit email OTP step right on the /signup card (never leaves the tab)
+  const [otpPendingUserId, setOtpPendingUserId] = useState<number | null>(null);
+  const [otpDigits, setOtpDigits] = useState<string[]>(["", "", "", "", "", ""]);
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [otpResending, setOtpResending] = useState(false);
+  const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isSignup = mode === "signup";
@@ -77,7 +83,13 @@ export function AuthForm({
 
   const tips = useFieldTips(); // our red bubble on a wrong field instead of Chrome's grey one
 
-  function finishAuth(userId: number, usedRecoveryCode = false, toOnboarding = false) {
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const id = setTimeout(() => setOtpCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(id);
+  }, [otpCooldown]);
+
+  const finishAuth = useCallback((userId: number, usedRecoveryCode = false, toOnboarding = false) => {
     setAccount(userId); // other open tabs of a previous account switch at once
     const next = params.get("next");
     // Only allow same-site relative paths to prevent open redirects.
@@ -90,10 +102,79 @@ export function AuthForm({
         : (safeNextPath(next) ?? HOME_AFTER_LOGIN);
     router.replace(target);
     router.refresh();
+  }, [params, router]);
+
+  const verifySignupOtp = useCallback(async (rawCode: string) => {
+    const clean = rawCode.replace(/\D/g, "").slice(0, 6);
+    if (clean.length !== 6) {
+      setError("Enter the 6-digit code from your email.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.verifyEmailOtp(clean);
+      trackEvent("email_verified", { method: "email_otp" });
+      finishAuth(res.user.id, false, true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not verify code");
+      setLoading(false);
+    }
+  }, [finishAuth]);
+
+  function handleOtpChange(idx: number, raw: string) {
+    const digits = raw.replace(/\D/g, "");
+    if (!digits) {
+      setOtpDigits((prev) => {
+        const next = [...prev];
+        next[idx] = "";
+        return next;
+      });
+      return;
+    }
+    if (digits.length > 1) {
+      const filled = ["", "", "", "", "", ""];
+      for (let i = 0; i < Math.min(6, digits.length); i += 1) filled[i] = digits[i];
+      setOtpDigits(filled);
+      const focusIdx = Math.min(5, digits.length - 1);
+      otpRefs.current[focusIdx]?.focus();
+      if (digits.length >= 6) void verifySignupOtp(digits.slice(0, 6));
+      return;
+    }
+    const next = [...otpDigits];
+    next[idx] = digits;
+    setOtpDigits(next);
+    if (idx < 5) otpRefs.current[idx + 1]?.focus();
+    const joined = next.join("");
+    if (joined.length === 6) void verifySignupOtp(joined);
+  }
+
+  async function resendSignupOtp() {
+    if (otpCooldown > 0 || otpResending) return;
+    setOtpResending(true);
+    setError(null);
+    try {
+      const res = await api.sendEmailOtp();
+      if (res.already_verified && otpPendingUserId) {
+        finishAuth(otpPendingUserId, false, true);
+        return;
+      }
+      setOtpDigits(["", "", "", "", "", ""]);
+      setOtpCooldown(res.resend_in || 30);
+      otpRefs.current[0]?.focus();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not resend code");
+    } finally {
+      setOtpResending(false);
+    }
   }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (otpPendingUserId !== null) {
+      await verifySignupOtp(otpDigits.join(""));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -116,6 +197,16 @@ export function AuthForm({
         }
         const user = await api.signup("", email, password, null);
         trackEvent("sign_up", { method: "email" });
+        if (user.next_step === "verify_email") {
+          setAccount(user.id);
+          resetUserCache();
+          setOtpPendingUserId(user.id);
+          setOtpDigits(["", "", "", "", "", ""]);
+          setOtpCooldown(30);
+          setLoading(false);
+          setTimeout(() => otpRefs.current[0]?.focus(), 50);
+          return;
+        }
         finishAuth(user.id, false, true);
         return;
       }
@@ -283,24 +374,120 @@ export function AuthForm({
               </div>
             )}
             <h2 className="text-[28px] font-semibold tracking-[-0.03em] text-[var(--foreground)] sm:text-[32px]">
-              {isSignup ? "Save your shortlist" : "Welcome back"}
+              {otpPendingUserId !== null
+                ? "Check your inbox"
+                : isSignup
+                  ? "Save your shortlist"
+                  : "Welcome back"}
             </h2>
             <p className="mt-1.5 text-[15px] text-[var(--muted)]">
-              {isSignup
-                ? "Open your dashboard in 1 click. No mobile number or resume required to browse."
-                : "Log in to see this morning’s shortlist."}
+              {otpPendingUserId !== null ? (
+                <>
+                  Enter the 6-digit code we sent to{" "}
+                  <b className="text-[var(--foreground)]">{email}</b>.
+                </>
+              ) : isSignup ? (
+                "Sign up once with Google or email — 100 free Sparks unlock after quick verification."
+              ) : (
+                "Log in to see this morning’s shortlist."
+              )}
             </p>
 
-            <OAuthButtons
-              isSignup={isSignup}
-              next={params.get("next")}
-              error={params.get("oauth_error")}
-              initialProviders={initialProviders}
-            />
+            {otpPendingUserId === null && (
+              <OAuthButtons
+                isSignup={isSignup}
+                next={params.get("next")}
+                error={params.get("oauth_error")}
+                initialProviders={initialProviders}
+              />
+            )}
 
             <div ref={tips.host} className="relative">
               <form ref={tips.form} noValidate onSubmit={submit} className="mt-4 space-y-3.5">
-                {mfaToken !== null ? (
+                {otpPendingUserId !== null ? (
+                  <>
+                    <div className="flex flex-col items-center rounded-[18px] border border-[var(--line)] bg-[var(--surface)] px-5 py-6 shadow-[0_8px_24px_rgba(28,43,34,0.06)]">
+                      <span className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[var(--success-soft)] text-[var(--green)]">
+                        <Mail className="h-5 w-5" aria-hidden="true" />
+                      </span>
+                      <div className="mt-5 flex items-center justify-center gap-2">
+                        {otpDigits.map((d, idx) => (
+                          <div key={idx} className="flex items-center gap-2">
+                            {idx === 3 && <span className="font-bold text-[var(--muted)]" aria-hidden="true">–</span>}
+                            <input
+                              ref={(el) => {
+                                otpRefs.current[idx] = el;
+                              }}
+                              type="text"
+                              inputMode="numeric"
+                              autoComplete={idx === 0 ? "one-time-code" : "off"}
+                              aria-label={`Digit ${idx + 1}`}
+                              maxLength={6}
+                              value={d}
+                              onChange={(e) => handleOtpChange(idx, e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Backspace" && !otpDigits[idx] && idx > 0) {
+                                  otpRefs.current[idx - 1]?.focus();
+                                } else if (e.key === "ArrowLeft" && idx > 0) {
+                                  otpRefs.current[idx - 1]?.focus();
+                                } else if (e.key === "ArrowRight" && idx < 5) {
+                                  otpRefs.current[idx + 1]?.focus();
+                                }
+                              }}
+                              className={`focus-ring h-[54px] w-[44px] rounded-[12px] border-[1.5px] text-center text-[22px] font-bold text-[var(--ink)] transition sm:w-[48px] ${
+                                d
+                                  ? "border-[var(--green)] bg-[var(--success-soft)]/40"
+                                  : "border-[var(--border-strong)] bg-[var(--background)] focus:border-[var(--green)] focus:bg-[var(--surface)]"
+                              }`}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      <p className="mt-2.5 text-[11.5px] text-[var(--muted)]">
+                        Tip: Paste the full 6-digit code directly.
+                      </p>
+
+                      <div className="mt-4 w-full">
+                        <ErrorBox message={error} onDismiss={() => setError(null)} />
+                      </div>
+
+                      <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-4 w-full">
+                        Verify &amp; continue →
+                      </Button>
+
+                      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[12.5px] text-[var(--muted)]">
+                        <button
+                          type="button"
+                          disabled={otpCooldown > 0 || otpResending}
+                          onClick={() => void resendSignupOtp()}
+                          className="font-semibold text-[var(--green)] hover:underline disabled:cursor-not-allowed disabled:text-[var(--muted)] disabled:no-underline"
+                        >
+                          {otpResending
+                            ? "Sending…"
+                            : otpCooldown > 0
+                              ? `Resend in ${otpCooldown}s`
+                              : "Resend code"}
+                        </button>
+                        <span aria-hidden="true">·</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOtpPendingUserId(null);
+                            setOtpDigits(["", "", "", "", "", ""]);
+                            setError(null);
+                          }}
+                          className="font-medium hover:text-[var(--foreground)] hover:underline"
+                        >
+                          Use a different email
+                        </button>
+                      </div>
+
+                      <span className="mt-4 inline-flex items-center rounded-full bg-[var(--success-soft)] px-3 py-1 text-[11.5px] font-semibold text-[var(--green)]">
+                        ✦ Unlocks 100 free Sparks immediately
+                      </span>
+                    </div>
+                  </>
+                ) : mfaToken !== null ? (
                   <>
                     <div className="rounded-[12px] border border-[var(--line)] bg-[var(--panel)] p-3 text-xs text-[var(--muted)]">
                       {useRecovery
@@ -394,15 +581,15 @@ export function AuthForm({
                     <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-3 w-full">
                       {isSignup
                         ? preview && preview.total > 0
-                          ? `View my ${preview.total} matches →`
+                          ? `Continue with ${preview.total} matches →`
                           : "Create free account →"
                         : "Log in"}
                     </Button>
                     {isSignup && (
                       <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12px] font-semibold text-[var(--success)]">
-                        <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" aria-hidden="true" /> No OTP to browse</span>
-                        <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" aria-hidden="true" /> No spam emails</span>
-                        <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" aria-hidden="true" /> Free to start</span>
+                        <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" aria-hidden="true" /> 100 free Sparks</span>
+                        <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" aria-hidden="true" /> Quick 6-digit OTP</span>
+                        <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" aria-hidden="true" /> No spam</span>
                       </div>
                     )}
                   </>

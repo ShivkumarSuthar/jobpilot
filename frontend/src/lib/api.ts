@@ -545,6 +545,13 @@ export const api = {
       (r) => r.ok && trackStep("email_verified"),
     ),
   resendVerification: () => request<{ ok: boolean; message: string }>("/auth/resend-verification", { method: "POST" }),
+  sendEmailOtp: () =>
+    request<{ ok: boolean; email: string; resend_in: number; expires_in?: number; already_verified?: boolean; channel?: string }>(
+      "/auth/email-otp/send",
+      { method: "POST" },
+    ),
+  verifyEmailOtp: (code: string) =>
+    request<{ ok: boolean; user: User }>("/auth/email-otp/verify", json("POST", { code })),
   // mobile number: a 6-digit WhatsApp or SMS code, then verified (backend agent/sms_otp.py)
   phoneSend: (phone: string) =>
     request<{ ok: boolean; phone: string; resend_in: number; expires_in: number; channel?: "sms" | "whatsapp" }>(
@@ -865,6 +872,11 @@ export const api = {
   // agent runs
   startRun: (useAi: boolean) => request<RunState>("/run", json("POST", { use_ai: useAi })),
   runStatus: () => request<RunState>("/run"),
+  scoreTopJobs: (limit = 10) =>
+    request<{ scored: number; failed: number; no_sparks: boolean; remaining: number; error: string }>(
+      "/jobs/score-top",
+      json("POST", { limit }),
+    ),
 
   // settings
   daily: () => request<DailyStatus>("/daily"),

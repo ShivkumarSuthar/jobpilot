@@ -95,7 +95,12 @@ def signup(conn, email: str, name: str, password: str) -> int:
     if verified_by_default:
         _joined_before_phone_checks(conn, uid)
     if not verified_by_default:
-        send_verification(conn, uid)
+        from . import email_otp
+
+        try:
+            email_otp.send(conn, uid, bypass_cooldown=True)
+        except email_otp.EmailOtpError:
+            pass  # signup still succeeds; the inline OTP card lets the user tap Resend
     return uid
 
 

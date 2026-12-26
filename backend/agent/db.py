@@ -721,6 +721,19 @@ CREATE TABLE IF NOT EXISTS phone_otps (
 CREATE INDEX IF NOT EXISTS idx_phone_otps_user ON phone_otps(user_id, id);
 CREATE INDEX IF NOT EXISTS idx_phone_otps_phone ON phone_otps(phone, created_at);
 
+-- 6-digit email verification codes (agent/email_otp.py): only an HMAC hash of the code is stored.
+CREATE TABLE IF NOT EXISTS email_otps (
+    id         SERIAL PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email      TEXT NOT NULL,
+    code_hash  TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    used       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_email_otps_user ON email_otps(user_id, id);
+
 -- One-time tokens for password reset and email verification (only the SHA-256 hash is stored).
 CREATE TABLE IF NOT EXISTS auth_tokens (
     token_hash TEXT PRIMARY KEY,
@@ -1475,7 +1488,7 @@ def search(conn, user_id: int, status: str | None = None, min_score: int | None 
         where.append("score >= ?")
         args.append(min_score)
     q = (f"SELECT {_job_list_select(conn)} FROM jobs WHERE {' AND '.join(where)} "
-         "ORDER BY score IS NULL, score DESC, id DESC LIMIT ?")
+         "ORDER BY score IS NULL, score DESC, COALESCE(json_array_length(skill_matches), 0) DESC, id DESC LIMIT ?")
     return conn.execute(q, (*args, limit)).fetchall()
 
 
