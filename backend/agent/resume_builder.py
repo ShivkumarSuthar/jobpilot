@@ -468,16 +468,22 @@ def parse_resume_text(text: str, *, fallback_name: str = "", fallback_email: str
             if current_p and (current_p["name"] or current_p["bullets"]):
                 projects.append(current_p)
         elif kind == "education":
-            _deg_kw = ("b.tech", "b.e", "m.tech", "m.e", "b.sc", "bsc", "m.sc", "msc", "bca", "mca", "bba", "mba", "b.com", "m.com", "b.des", "m.des", "bachelor", "master", "diploma", "ph.d", "phd")
-            _sch_kw = ("university", "institute", "college", "school", "iit ", "nit ", "iim ", "bits ")
+            _deg_re = re.compile(
+                r"\b(?:b\.?\s?tech|b\.?\s?e|m\.?\s?tech|m\.?\s?e|b\.?\s?sc|bsc|m\.?\s?sc|msc|bca|mca|bba|mba|"
+                r"b\.?\s?com|m\.?\s?com|b\.?\s?des|m\.?\s?des|bachelor|master|diploma|ph\.?\s?d|phd)\b",
+                re.I,
+            )
+            _sch_re = re.compile(r"\b(?:university|institute|college|school|iit|nit|iim|bits)\b", re.I)
             for ln in sec_lines:
                 clean_ln = _strip_bullet(ln)
                 ym = _YEAR_RE.search(clean_ln)
                 yr = ym.group(1) if ym else ""
-                rest = _YEAR_RE.sub("", clean_ln).strip(" |·,-–—()")
+                rest = _YEAR_RE.sub("", clean_ln).strip(" |·,-–—")
+                if rest.startswith("(") and rest.endswith(")") and rest.count("(") == 1:
+                    rest = rest[1:-1].strip()
                 low_ln = clean_ln.lower()
-                has_deg = any(k in low_ln for k in _deg_kw)
-                has_sch = any(k in low_ln for k in _sch_kw)
+                has_deg = bool(_deg_re.search(clean_ln))
+                has_sch = bool(_sch_re.search(clean_ln))
                 # Handle stacked multi-line education:
                 # (a) degree -> school -> year
                 # (b) degree -> "school | year"

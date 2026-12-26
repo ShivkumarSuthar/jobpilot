@@ -284,10 +284,10 @@ def _year_month(s: str) -> tuple[int | None, int | None]:
     return int(y.group(0)), int(n.group(1) or n.group(4)) if n else None
 
 
-_LEVELS = [(r"ph\.?\s?d|doctor", "Doctorate"), (r"m\.?\s?tech|m\.?\s?e\b|m\.?\s?sc|mca|mba|m\.?\s?com|master|\bm\.?a\b|pgdm|post ?grad", "Master"),
-           (r"b\.?\s?tech|b\.?\s?e\b|b\.?\s?sc|bca|bba|b\.?\s?com|bachelor|\bb\.?a\b|graduat", "Bachelor"),
-           (r"diploma|polytechnic", "Diploma"), (r"12th|hsc|higher secondary|intermediate", "High School"),
-           (r"10th|ssc|secondary|matric", "High School")]
+_LEVELS = [(r"\bph\.?\s?d\b|\bdoctor", "Doctorate"), (r"\bm\.?\s?tech\b|\bm\.?\s?e\b|\bm\.?\s?sc\b|\bmca\b|\bmba\b|\bm\.?\s?com\b|\bmaster\b|\bm\.?a\b|\bpgdm\b|post ?grad", "Master"),
+           (r"\bb\.?\s?tech\b|\bb\.?\s?e\b|\bb\.?\s?sc\b|\bbca\b|\bbba\b|\bb\.?\s?com\b|\bbachelor\b|\bb\.?a\b|\bgraduat", "Bachelor"),
+           (r"\bdiploma\b|\bpolytechnic\b", "Diploma"), (r"\b12th\b|\bhsc\b|higher secondary|intermediate", "High School"),
+           (r"\b10th\b|\bssc\b|\bsecondary\b|\bmatric", "High School")]
 
 
 def work_history(structured: dict | None) -> dict:
