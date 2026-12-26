@@ -405,15 +405,21 @@ def parse_resume_text(text: str, *, fallback_name: str = "", fallback_email: str
                     (any(sep in ln for sep in (" — ", " - ", " | ")) and not ln.rstrip().endswith("."))
                     or looks_like_company_line
                 )
-                # Handle 2-line format: line 1 = company name only, line 2 = "Role | Jan 2023 - Present"
-                if dm and current is not None and not current["start"] and not current["company"] and not current["bullets"]:
+                # Handle 2-line experience headers:
+                # (a) line 1 = "Company", line 2 = "Role | Jan 2023 - Present"
+                # (b) line 1 = "Role — Company", line 2 = "Jan 2023 - Present | City, Country"
+                if dm and current is not None and not current["start"] and not current["bullets"]:
                     start, end = dm.group(1), dm.group(2)
                     rest = _DATE_RANGE_RE.sub("", ln).strip(" |·,-–—()")
-                    role, comp_raw = _split_role_company(rest)
-                    current["company"], current["location"] = _split_company_location(current["title"])
-                    current["title"] = role or current["title"]
-                    if comp_raw and not current["location"]:
-                        current["location"] = comp_raw
+                    if not current["company"]:
+                        role, comp_raw = _split_role_company(rest)
+                        current["company"], current["location"] = _split_company_location(current["title"])
+                        current["title"] = role or current["title"]
+                        if comp_raw and not current["location"]:
+                            current["location"] = comp_raw
+                    else:
+                        if rest and not current["location"]:
+                            current["location"] = rest
                     current["start"] = start
                     current["end"] = end
                     continue
