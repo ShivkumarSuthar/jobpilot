@@ -491,8 +491,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={push}>
       {children}
-      {/* phones: above the bottom tab bar; desktop: 24px inset away from rounded frame corners */}
-      <div className="pointer-events-none fixed right-5 bottom-20 left-5 z-[1100] flex flex-col items-end gap-2.5 sm:left-auto lg:right-6 lg:bottom-6" aria-live="polite">
+      {/* top-right below header bar so header buttons stay clickable; respects notch safe-area on phones */}
+      <div className="pointer-events-none fixed top-[max(1rem,env(safe-area-inset-top))] right-5 left-5 z-[1100] flex flex-col items-end gap-2.5 sm:left-auto lg:top-[72px] lg:right-6" aria-live="polite">
         <BackgroundTasks />
         {toasts.map((t) => (
           <ToastItem key={t.id} t={t} onDismiss={() => dismiss(t.id)} />
