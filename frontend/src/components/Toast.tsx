@@ -1,7 +1,7 @@
 "use client";
 
 import { sparks } from "@/lib/sparks";
-import { CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react";
+import { AlertCircle, Check, Info, Loader2, X } from "lucide-react";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -399,10 +399,22 @@ export function useToast() {
   return useContext(ToastContext);
 }
 
-const TOAST_ICONS = {
-  success: <CheckCircle2 className="mt-px h-4 w-4 shrink-0 text-success" />,
-  info: <Info className="mt-px h-4 w-4 shrink-0 text-info" />,
-  error: <XCircle className="mt-px h-4 w-4 shrink-0 text-danger" />,
+const TOAST_STYLES: Record<Tone, { icon: ReactNode; chip: string; bar: string }> = {
+  success: {
+    icon: <Check className="h-[18px] w-[18px]" strokeWidth={2.5} aria-hidden="true" />,
+    chip: "bg-[var(--success-soft)] text-[var(--green)]",
+    bar: "bg-[var(--green)]",
+  },
+  info: {
+    icon: <Info className="h-[18px] w-[18px]" strokeWidth={2.1} aria-hidden="true" />,
+    chip: "bg-[var(--info-soft)] text-[var(--info)]",
+    bar: "bg-[var(--info)]",
+  },
+  error: {
+    icon: <AlertCircle className="h-[18px] w-[18px]" strokeWidth={2.1} aria-hidden="true" />,
+    chip: "bg-[var(--danger-soft)] text-[var(--danger)]",
+    bar: "bg-[var(--danger)]",
+  },
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -479,8 +491,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={push}>
       {children}
-      {/* phones: above the bottom tab bar */}
-      <div className="pointer-events-none fixed right-4 bottom-20 left-4 z-[1100] flex flex-col items-end gap-2 sm:left-auto lg:bottom-4" aria-live="polite">
+      {/* phones: above the bottom tab bar; desktop: 24px inset away from rounded frame corners */}
+      <div className="pointer-events-none fixed right-5 bottom-20 left-5 z-[1100] flex flex-col items-end gap-2.5 sm:left-auto lg:right-6 lg:bottom-6" aria-live="polite">
         <BackgroundTasks />
         {toasts.map((t) => (
           <ToastItem key={t.id} t={t} onDismiss={() => dismiss(t.id)} />
@@ -516,41 +528,49 @@ function BackgroundTasks() {
   );
 }
 
-/* One toast. Its timer is the CSS animation of the thin bar along the bottom: it pauses while the pointer is on the
-   toast or focus is inside it (reading it, pressing Report), and the toast closes when the bar runs out. */
+/* One toast (Option B: crisp white accent card, clean corners with no bottom timer bar). The timer runs via a
+   hidden animation span so hovering or focusing inside pauses auto-dismiss seamlessly. */
 function ToastItem({ t, onDismiss }: { t: Toast; onDismiss: () => void }) {
+  const tone = TOAST_STYLES[t.tone];
   return (
     <div
       role={t.tone === "error" ? "alert" : "status"}
-      className={`toast-in card group pointer-events-auto relative flex w-full max-w-sm items-start gap-3 overflow-hidden px-4 py-3 text-sm sm:w-auto sm:min-w-72 ${
-        t.tone === "error" ? "border-danger/40" : ""
+      className={`toast-in group pointer-events-auto relative flex w-full max-w-[440px] items-center gap-3.5 overflow-hidden rounded-[14px] border bg-white py-3.5 pr-3.5 pl-5 shadow-[0_12px_32px_rgba(28,43,34,0.14),0_2px_6px_rgba(28,43,34,0.06)] [[data-theme=dark]_&]:bg-[var(--surface)] sm:w-auto sm:min-w-[360px] ${
+        t.tone === "error" ? "border-danger/35" : "border-border"
       }`}
-      style={{ boxShadow: "var(--shadow-lg)" }}
     >
-      {TOAST_ICONS[t.tone]}
+      <span aria-hidden="true" className={`absolute top-3 bottom-3 left-0 w-[3.5px] rounded-r-full ${tone.bar}`} />
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] ${tone.chip}`}>
+        {tone.icon}
+      </span>
       <div className="min-w-0 flex-1">
-        {t.title && <p className="font-semibold">{t.title}</p>}
-        <p className={t.title ? "mt-0.5 text-muted" : ""}>{t.message}</p>
+        {t.title && <p className="text-[14.5px] leading-snug font-semibold text-foreground">{t.title}</p>}
+        <p className={t.title ? "mt-0.5 text-[13px] leading-snug text-muted" : "text-[14.5px] leading-snug font-semibold text-foreground"}>
+          {t.message}
+        </p>
         {t.report && !viewerIsAdmin() && <ReportProblem message={t.message} compact />}
       </div>
       {t.action && (
         <Link
           href={t.action.href}
           onClick={onDismiss}
-          className="focus-ring shrink-0 rounded-lg border border-border px-2.5 py-1 text-xs font-semibold hover:border-foreground"
+          className="focus-ring shrink-0 rounded-[9px] border border-border bg-surface-2 px-3 py-1.5 text-[12.5px] font-semibold text-foreground transition hover:border-border-strong"
         >
           {t.action.label}
         </Link>
       )}
-      <button type="button" onClick={onDismiss} aria-label="Dismiss" className="focus-ring shrink-0 rounded-md p-0.5 text-muted hover:text-foreground">
-        <X className="h-3.5 w-3.5" />
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss"
+        className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-muted transition hover:bg-surface-2 hover:text-foreground"
+      >
+        <X className="h-4 w-4" aria-hidden="true" />
       </button>
       <span
         aria-hidden
         onAnimationEnd={onDismiss}
-        className={`toast-timer absolute bottom-0 left-0 h-0.5 w-full origin-left group-focus-within:[animation-play-state:paused] group-hover:[animation-play-state:paused] ${
-          t.tone === "error" ? "bg-danger/60" : t.tone === "success" ? "bg-success/60" : "bg-foreground/30"
-        }`}
+        className="toast-timer pointer-events-none absolute top-0 left-0 h-0 w-0 opacity-0 group-focus-within:[animation-play-state:paused] group-hover:[animation-play-state:paused]"
         style={{ animationDuration: `${t.durationMs ?? 3500}ms` }}
       />
     </div>
