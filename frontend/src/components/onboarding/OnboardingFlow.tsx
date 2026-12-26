@@ -602,88 +602,119 @@ export function OnboardingFlow() {
                           />
 
                           {resumeUploaded ? (
-                            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--green)]/35 bg-[var(--success-soft)]/70 p-4">
-                              <div className="flex items-center gap-3">
-                                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--green)] text-white">
-                                  <Check className="h-5 w-5" />
-                                </span>
-                                <div>
-                                  <b className="block text-[14.5px] text-[var(--ink)]">{resumeFileName}</b>
-                                  <span className="text-[12.5px] text-[var(--muted)]">
-                                    Details extracted — review &amp; verify in Steps 2–5.
-                                  </span>
-                                </div>
-                              </div>
-                              <Button variant="secondary" size="sm" loading={uploading} onClick={() => fileRef.current?.click()}>
-                                Replace file
-                              </Button>
-                            </div>
-                          ) : null}
-
-                          <div
-                            onDragOver={(e) => {
-                              e.preventDefault();
-                              setDragOver(true);
-                            }}
-                            onDragLeave={() => setDragOver(false)}
-                            onDrop={(e) => {
-                              e.preventDefault();
-                              setDragOver(false);
-                              void handleFile(e.dataTransfer.files?.[0]);
-                            }}
-                            className={`flex flex-1 flex-col items-center justify-center gap-3 rounded-[18px] border-2 border-dashed px-6 py-14 text-center transition ${
-                              dragOver
-                                ? "border-[var(--green)] bg-[var(--accent-soft)]"
-                                : "border-[var(--border-strong)] bg-[var(--off)]"
-                            }`}
-                          >
-                            <span className="flex h-13 w-13 items-center justify-center rounded-[14px] border border-[var(--mint-mid)] bg-[var(--accent-soft)] text-[var(--green)]">
-                              <CloudUpload className="h-6 w-6" />
-                            </span>
-                            <b className="text-[17.5px] text-[var(--ink)]">Drop your PDF or DOCX here</b>
-                            <span className="text-[13.5px] text-[var(--muted)]">
-                              Max 5 MB · Single-column resumes parse most accurately
-                            </span>
-                            <Button
-                              variant="primary"
-                              size="md"
-                              loading={uploading}
-                              onClick={() => fileRef.current?.click()}
-                              className="mt-2"
-                            >
-                              {uploading ? "Reading resume…" : resumeUploaded ? "Upload another file" : "Choose file"}
-                            </Button>
-                          </div>
-
-                          <div className="mt-5 grid gap-2.5 sm:grid-cols-3">
-                            {["Auto-fills profile fields", "Real facts only", "No ID / caste / gender"].map((t) => (
+                            <>
                               <div
-                                key={t}
-                                className="flex items-center justify-center gap-1.5 rounded-[10px] border border-[var(--line)] bg-[var(--off)] px-3 py-2 text-[12.5px] font-semibold text-[var(--anav-text)]"
+                                onDragOver={(e) => {
+                                  e.preventDefault();
+                                  setDragOver(true);
+                                }}
+                                onDragLeave={() => setDragOver(false)}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  setDragOver(false);
+                                  void handleFile(e.dataTransfer.files?.[0]);
+                                }}
+                                className={`flex flex-wrap items-center justify-between gap-4 rounded-[18px] border-2 px-6 py-7 transition ${
+                                  dragOver
+                                    ? "border-dashed border-[var(--green)] bg-[var(--accent-soft)]"
+                                    : "border-[var(--green)]/35 bg-[var(--success-soft)]/55"
+                                }`}
                               >
-                                <Check className="h-3.5 w-3.5 shrink-0 text-[var(--green)]" />
-                                {t}
+                                <div className="flex min-w-0 items-center gap-4">
+                                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[13px] bg-[var(--deep)] text-[11px] font-extrabold tracking-[0.04em] text-[var(--mint)] uppercase">
+                                    {resumeFileName.toLowerCase().endsWith(".docx") || resumeFileName.toLowerCase().endsWith(".doc")
+                                      ? "DOC"
+                                      : "PDF"}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <b className="block truncate text-[16px] text-[var(--ink)]">{resumeFileName}</b>
+                                    <span className="mt-0.5 flex items-center gap-1.5 text-[13px] font-medium text-[var(--success)]">
+                                      <Check className="h-3.5 w-3.5 shrink-0" />
+                                      Uploaded &amp; parsed · drop a new file here to replace
+                                    </span>
+                                  </div>
+                                </div>
+                                <Button variant="secondary" size="sm" loading={uploading} onClick={() => fileRef.current?.click()}>
+                                  Replace file
+                                </Button>
                               </div>
-                            ))}
-                          </div>
 
-                          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] pt-5">
-                            <button
-                              type="button"
-                              onClick={() => setActive("roles")}
-                              className="text-[13px] font-medium text-[var(--muted)] underline underline-offset-4 hover:text-[var(--ink)]"
-                            >
-                              No file handy? Enter details manually
-                            </button>
-                            <Button
-                              variant="primary"
-                              size="md"
-                              disabled={!resumeUploaded}
-                              onClick={() => setActive("roles")}
-                            >
-                              Review extracted details <ArrowRight className="h-4 w-4" />
-                            </Button>
-                          </div>
+                              <p className="mt-4 text-[13.5px] text-[var(--muted)]">
+                                Your details are pre-filled across Steps 2–5 — check and edit anything before finishing.
+                              </p>
+
+                              <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] pt-5">
+                                <span className="text-[12.5px] text-[var(--muted)]">
+                                  Max 5 MB · PDF or DOCX
+                                </span>
+                                <Button variant="primary" size="md" onClick={() => setActive("roles")}>
+                                  Next: Target roles &amp; cities <ArrowRight className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div
+                                onDragOver={(e) => {
+                                  e.preventDefault();
+                                  setDragOver(true);
+                                }}
+                                onDragLeave={() => setDragOver(false)}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  setDragOver(false);
+                                  void handleFile(e.dataTransfer.files?.[0]);
+                                }}
+                                className={`flex flex-1 flex-col items-center justify-center gap-3 rounded-[18px] border-2 border-dashed px-6 py-14 text-center transition ${
+                                  dragOver
+                                    ? "border-[var(--green)] bg-[var(--accent-soft)]"
+                                    : "border-[var(--border-strong)] bg-[var(--off)]"
+                                }`}
+                              >
+                                <span className="flex h-13 w-13 items-center justify-center rounded-[14px] border border-[var(--mint-mid)] bg-[var(--accent-soft)] text-[var(--green)]">
+                                  <CloudUpload className="h-6 w-6" />
+                                </span>
+                                <b className="text-[17.5px] text-[var(--ink)]">Drop your PDF or DOCX here</b>
+                                <span className="text-[13.5px] text-[var(--muted)]">
+                                  Max 5 MB · Single-column resumes parse most accurately
+                                </span>
+                                <Button
+                                  variant="primary"
+                                  size="md"
+                                  loading={uploading}
+                                  onClick={() => fileRef.current?.click()}
+                                  className="mt-2"
+                                >
+                                  {uploading ? "Reading resume…" : "Choose file"}
+                                </Button>
+                              </div>
+
+                              <div className="mt-5 grid gap-2.5 sm:grid-cols-3">
+                                {["Auto-fills profile fields", "Real facts only", "No ID / caste / gender"].map((t) => (
+                                  <div
+                                    key={t}
+                                    className="flex items-center justify-center gap-1.5 rounded-[10px] border border-[var(--line)] bg-[var(--off)] px-3 py-2 text-[12.5px] font-semibold text-[var(--anav-text)]"
+                                  >
+                                    <Check className="h-3.5 w-3.5 shrink-0 text-[var(--green)]" />
+                                    {t}
+                                  </div>
+                                ))}
+                              </div>
+
+                              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] pt-5">
+                                <button
+                                  type="button"
+                                  onClick={() => setActive("roles")}
+                                  className="text-[13px] font-medium text-[var(--muted)] underline underline-offset-4 hover:text-[var(--ink)]"
+                                >
+                                  No file handy? Enter details manually
+                                </button>
+                                <Button variant="primary" size="md" disabled>
+                                  Review &amp; verify details <ArrowRight className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </>
+                          )}
                         </section>
                       </>
                     )}
