@@ -1458,6 +1458,7 @@ export type ApplyFieldKey = Exclude<keyof ApplyProfile, "skill_years">;
 export interface ApplyProfileResponse {
   profile: ApplyProfile;
   suggested: ApplyProfile;
+  suggested_past_companies?: string[];
   saved: boolean;
   missing: ApplyFieldKey[];
   fields: Record<ApplyFieldKey, { label: string; kind: string }>;

@@ -332,7 +332,7 @@ export function OnboardingFlow() {
       meRes: User,
       statsRes: Stats,
       cfgRes: AppConfig,
-      profRes: { profile: ApplyProfile; suggested: ApplyProfile } | null,
+      profRes: { profile: ApplyProfile; suggested: ApplyProfile; suggested_past_companies?: string[] } | null,
       resMeta?: { name: string | null; characters: number; preview: string; text?: string } | null,
     ) => {
       setUser(meRes);
@@ -348,7 +348,9 @@ export function OnboardingFlow() {
       setTitleExclude((cfgRes.search?.title_exclude ?? []).filter(Boolean));
       setLocations((cfgRes.search?.locations ?? []).filter(Boolean));
       setSkills((cfgRes.search?.skills ?? []).filter(Boolean));
-      setPastCompanies((cfgRes.profile?.past_companies ?? []).filter(Boolean));
+      const savedCompanies = (cfgRes.profile?.past_companies ?? []).filter(Boolean);
+      const suggestedCompanies = (profRes?.suggested_past_companies ?? []).filter(Boolean);
+      setPastCompanies(savedCompanies.length > 0 ? savedCompanies : suggestedCompanies);
 
       const merged = mergeProfile(profRes?.profile ?? emptyApplyProfile(), profRes?.suggested ?? emptyApplyProfile());
       if (!merged.email && meRes.email) merged.email = meRes.email;

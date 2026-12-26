@@ -57,11 +57,25 @@ def get_profile(uid: int = Depends(soft_user), conn=Depends(get_conn)):
             fallback_email=user["email"] or "",
         )
     suggested = apply.suggest(user["name"] or "", user["email"] or "", ctx.cfg, ctx.resume or "", structured)
+    suggested_past_companies: list[str] = []
+    if isinstance(structured, dict):
+        seen_comp: set[str] = set()
+        for exp in structured.get("experience") or []:
+            if not isinstance(exp, dict):
+                continue
+            comp = str(exp.get("company") or "").strip(" ,|·—-")
+            key = comp.lower()
+            if comp and key not in seen_comp:
+                seen_comp.add(key)
+                suggested_past_companies.append(comp)
+            if len(suggested_past_companies) >= 5:
+                break
     # A row made only by the "remember answers" switch holds no profile yet.
     saved = conn.execute("SELECT 1 FROM apply_profiles WHERE user_id = ? AND data != '{}'", (uid,)).fetchone() is not None
     return {
         "profile": profile,
         "suggested": suggested,
+        "suggested_past_companies": suggested_past_companies,
         "saved": saved,
         "missing": apply.missing(profile),
         "fields": {k: {"label": label, "kind": kind} for k, (label, kind, _) in apply.FIELDS.items()},
