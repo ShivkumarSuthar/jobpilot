@@ -538,14 +538,14 @@ export function OnboardingFlow() {
       }
       if (user && !user.next_step) {
         api.startRun(false).catch(() => {});
-        toast("Profile verified — launching your job feed!");
+        toast("Profile verified — finding your matching jobs!");
       } else {
         toast("Profile saved — welcome to ApplyAlter!");
       }
       router.replace("/dashboard");
       router.refresh();
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Could not launch job feed", "error");
+      toast(e instanceof Error ? e.message : "Could not finish setup", "error");
     } finally {
       setSaving(false);
     }
@@ -1815,7 +1815,7 @@ export function OnboardingFlow() {
                         <div className="mb-5">
                           <p className="text-[12.5px] font-semibold text-[var(--green)]">Step 6 of 6</p>
                           <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.03em] text-[var(--ink)] sm:text-[34px]">
-                            Verify &amp; launch your job feed
+                            Review &amp; finish setup
                           </h1>
                           <p className="mt-1 text-[14.5px] text-[var(--muted)]">
                             Confirm everything looks right before we run your personalized match scan.
@@ -1924,7 +1924,7 @@ export function OnboardingFlow() {
                               onClick={() => void finishOnboarding()}
                               className="focus-ring inline-flex h-11 items-center gap-2 rounded-[12px] bg-[var(--deep)] px-5 text-[14px] font-semibold text-white transition hover:bg-[var(--deep-hover)] disabled:opacity-60"
                             >
-                              {saving ? "Launching…" : "Launch job feed"} <ArrowRight className="h-4 w-4" />
+                              {saving ? "Saving…" : "Finish & see jobs"} <ArrowRight className="h-4 w-4" />
                             </button>
                           </div>
                         </section>
