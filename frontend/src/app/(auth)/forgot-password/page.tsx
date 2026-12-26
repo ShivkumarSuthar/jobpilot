@@ -4,7 +4,8 @@ import { MailCheck } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { AuthShell, Field, inputCls } from "@/components/AuthForm";
-import { Button, ErrorBox } from "@/components/ui";
+import { FormError, badCls, badField } from "@/components/FormError";
+import { Button } from "@/components/ui";
 import { api } from "@/lib/api";
 
 export default function ForgotPasswordPage() {
@@ -48,12 +49,13 @@ export default function ForgotPasswordPage() {
               type="email"
               autoComplete="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className={inputCls}
+              onChange={(e) => (setEmail(e.target.value), setError(null))}
+              aria-invalid={badField(error) === "email" || undefined}
+              className={`${inputCls}${badCls(badField(error) === "email")}`}
               placeholder="you@example.com"
             />
           </Field>
-          <ErrorBox message={error} />
+          <FormError message={error} />
           <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
             Send reset link
           </Button>

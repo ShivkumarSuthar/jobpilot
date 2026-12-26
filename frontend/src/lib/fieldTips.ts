@@ -5,7 +5,7 @@ import { useCallback, useRef } from "react";
 /* Field checks with our own red bubble instead of Chrome's grey one (which can't be styled). The form keeps its
    required/type/minLength rules; noValidate only turns Chrome's bubble off. On submit the first field that breaks a
    rule gets a red border and a bubble under it (it floats over the next field, nothing moves); typing in it or
-   leaving it closes the bubble. Server answers (wrong password...) still come as the usual popup.
+   leaving it closes the bubble. Server answers (wrong password...) are a red line in the form: components/FormError.tsx.
    The extension has the same look and words (withFieldTips / fieldProblem in extension/panel.js): keep them in step.
 
    Usage: const tips = useFieldTips();  <div className="relative" ref={tips.host}><form ref={tips.form} noValidate ...>

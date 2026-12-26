@@ -5,7 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type FormEvent } from "react";
 import { AuthShell, Field, inputCls } from "@/components/AuthForm";
 import { resetUserCache } from "@/components/Nav";
-import { Button, ErrorBox } from "@/components/ui";
+import { FormError, badCls, badField } from "@/components/FormError";
+import { Button } from "@/components/ui";
 import { api, setAccount } from "@/lib/api";
 import { HOME_AFTER_LOGIN } from "@/lib/siteMode";
 
@@ -106,8 +107,9 @@ function ResetForm() {
               spellCheck={false}
               maxLength={useRecovery ? 12 : 8}
               value={mfaCode}
-              onChange={(e) => setMfaCode(e.target.value)}
-              className={`${inputCls} font-mono tracking-[0.25em]`}
+              onChange={(e) => (setMfaCode(e.target.value), setError(null))}
+              aria-invalid={badField(error) === "code" || undefined}
+              className={`${inputCls} font-mono tracking-[0.25em]${badCls(badField(error) === "code")}`}
               placeholder={useRecovery ? "abcd-efgh" : "123456"}
             />
           </Field>
@@ -118,7 +120,7 @@ function ResetForm() {
           >
             {useRecovery ? "Use the authenticator app instead" : "Lost your phone? Use a recovery code"}
           </button>
-          <ErrorBox message={error} />
+          <FormError message={error} />
           <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
             Verify &amp; log in
           </Button>
@@ -137,8 +139,9 @@ function ResetForm() {
             autoComplete="new-password"
             minLength={8}
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className={inputCls}
+            onChange={(e) => (setPassword(e.target.value), setError(null))}
+            aria-invalid={badField(error) === "password" || undefined}
+            className={`${inputCls}${badCls(badField(error) === "password")}`}
             placeholder="At least 8 characters"
           />
         </Field>
@@ -149,11 +152,12 @@ function ResetForm() {
             autoComplete="new-password"
             minLength={8}
             value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            className={inputCls}
+            onChange={(e) => (setConfirm(e.target.value), setError(null))}
+            aria-invalid={badField(error) === "confirm" || undefined}
+            className={`${inputCls}${badCls(badField(error) === "confirm")}`}
           />
         </Field>
-        <ErrorBox message={error} />
+        <FormError message={error} />
         {error?.includes("expired") && (
           <Link href="/forgot-password" className="block text-sm font-medium text-accent hover:underline">
             Send a new reset link

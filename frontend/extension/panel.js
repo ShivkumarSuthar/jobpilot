@@ -4349,11 +4349,12 @@ function renderVerifyPhone(skippable = false) {
     : null;
 
   const askNumber = (prefill = "") => {
+    clearFormError(err);
     clearInterval(verifyPhoneTimer);
     verifyPhoneTimer = 0;
     const num = h("input", { type: "tel", inputmode: "numeric", autocomplete: "tel-national", maxlength: "14", placeholder: "98765 43210", value: prefill, required: true });
     const go = h("button", { class: "pri-btn full", type: "submit" }, "Send code");
-    const form = h("form", { class: "stack-8" }, h("label", { class: "field" }, h("span", null, "Mobile number (+91)"), num), go, err);
+    const form = h("form", { class: "stack-8" }, h("label", { class: "field" }, h("span", null, "Mobile number (+91)"), num), err, go);
     form.onsubmit = (e) => {
       e.preventDefault();
       authAct(go, "Sending…", async () => {
@@ -4398,16 +4399,15 @@ function renderVerifyPhone(skippable = false) {
       { class: "stack-8" },
       h("p", { class: "muted small" }, `We sent a code${viaTxt} to `, h("b", { text: masked }), ". ", h("button", { class: "link small", type: "button", onclick: () => askNumber(raw) }, "Change number")),
       code,
+      err,
       go,
       again,
-      err,
     );
     form.onsubmit = (e) => {
       e.preventDefault();
       const cleaned = code.value.replace(/\D/g, "");
       if (cleaned.length !== 6) {
-        showErrorModal("Enter the 6-digit code we sent to your mobile.", "6-digit code needed", false, "warning");
-        setTimeout(() => code.focus(), 0);
+        showFormError(err, "Enter the 6-digit code we sent to your mobile.");
         return;
       }
       authAct(go, "Checking…", async () => {
@@ -4734,47 +4734,76 @@ async function authPost(path, body) {
   return data;
 }
 
+/* The field a login/verification answer is about, or null (offline, "wait 30 seconds"). Same rules as `badField` in
+   the website's components/FormError.tsx: keep them in step. */
+function authBadField(msg) {
+  if (/password/i.test(msg)) return 'input[autocomplete*="password"]';
+  if (/already exists|valid email/i.test(msg)) return 'input[type="email"]';
+  if (/mobile number|this number/i.test(msg)) return 'input[type="tel"]';
+  if (/^(incorrect|wrong)\b.*code|6-digit code|code has expired|no active code|too many wrong/i.test(msg)) return 'input[autocomplete="one-time-code"]';
+  return null;
+}
+
+function clearFormError(spot) {
+  spot.clearBad?.();
+  spot.clearBad = null;
+  spot.replaceChildren();
+}
+
+/* What went wrong, written in the form itself: a red line, the red box it's about with the cursor in it, and nothing
+   typed is lost. Typing takes it away. */
+function showFormError(spot, msg) {
+  clearFormError(spot);
+  const form = spot.closest("form");
+  const toForm = (mode) => (e) => {
+    e.preventDefault();
+    const typed = form?.querySelector('input[type="email"]')?.value.trim() || "";
+    if (mode === "forgot") state.forgotEmail = typed; // the reset screen fills this in
+    state.authMode = mode;
+    const next = authForm(mode);
+    form?.closest(".au-wrap")?.replaceWith(next);
+    const email = next.querySelector('input[type="email"]');
+    if (typed && email) email.value = typed;
+  };
+  const jump = (text, mode) => h("button", { class: "au-err-link", type: "button", onclick: toForm(mode) }, text);
+  const words = /incorrect email or password/i.test(msg)
+    ? ["Wrong email or password. Try again or ", jump("reset your password", "forgot"), "."]
+    : /account with this email already exists/i.test(msg)
+      ? ["An account with this email already exists. ", jump("Log in", "login")]
+      : [msg];
+  spot.replaceChildren(h("p", { class: "au-err", role: "alert" }, icon("circle-alert"), h("span", null, ...words)));
+  const which = authBadField(msg);
+  const input = which && form?.querySelector(which);
+  if (input) {
+    input.classList.add("ft-bad");
+    input.setAttribute("aria-invalid", "true");
+    input.focus();
+    input.select();
+  }
+  const onType = () => clearFormError(spot);
+  form?.addEventListener("input", onType);
+  spot.clearBad = () => {
+    form?.removeEventListener("input", onType);
+    input?.classList.remove("ft-bad");
+    input?.removeAttribute("aria-invalid");
+  };
+}
+
 /* Like act() but for the logged-out forms: act() first checks who is logged in, which redraws this screen. */
 async function authAct(button, busyLabel, fn, errorSpot) {
   const label = [...button.childNodes];
   button.disabled = true;
   button.replaceChildren(h("span", { class: "spinner xs", "aria-hidden": "true" }), busyLabel);
-  errorSpot.replaceChildren();
+  clearFormError(errorSpot);
   try {
     await fn();
   } catch (e) {
-    errorSpot.replaceChildren();
     const msg = userMessage(e);
     const ours = !(e instanceof ApiError) || e.ours;
-    if (!ours && /incorrect email or password/i.test(msg)) {
-      const forgotLink = h("a", {
-        class: "au-modal-link",
-        href: "#",
-        text: "Forgot password?",
-        onclick: (ev) => { // the reset screen right here in the panel, with the email they typed
-          ev.preventDefault();
-          if (typeof Swal !== "undefined") Swal.close();
-          state.forgotEmail = button.form?.querySelector('input[type="email"]')?.value.trim() || "";
-          state.authMode = "forgot";
-          button.closest(".au-wrap")?.replaceWith(authForm("forgot"));
-        },
-      });
-      showErrorModal(
-        "Double-check your details or reset your password to continue.",
-        "Incorrect email or password",
-        false,
-        "warning",
-        { confirmText: "Try again", footer: forgotLink },
-      );
-    } else {
-      showErrorModal(
-        msg,
-        ours ? "That didn't work" : "Couldn't continue",
-        ours,
-        ours ? "error" : "warning",
-        ours ? {} : { confirmText: "Try again" },
-      );
-    }
+    // Our fault = the popup with "Report". The user's to fix = in the form (a screen without one, "Resend email",
+    // has no place for the line).
+    if (!ours && errorSpot.isConnected) showFormError(errorSpot, msg);
+    else showErrorModal(msg, ours ? "That didn't work" : undefined, ours, ours ? "error" : "warning");
   } finally {
     if (button.isConnected) {
       button.disabled = false;
@@ -4922,7 +4951,7 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
   if (mode === "mfa") {
     const [codeRow, code] = field("Code from your authenticator app", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "20", required: true, placeholder: "123456 or a recovery code" });
     const go = h("button", { class: "pri-btn full", type: "submit" }, "Verify and log in");
-    form = withFieldTips(h("form", { class: "stack-8" }, h("p", { class: "muted small", text: "Two-factor authentication is on for this account." }), codeRow, go, err));
+    form = withFieldTips(h("form", { class: "stack-8" }, h("p", { class: "muted small", text: "Two-factor authentication is on for this account." }), codeRow, err, go));
     form.onsubmit = (e) => {
       e.preventDefault();
       authAct(go, "Checking…", async () => signedIn(await authPost("/api/auth/mfa/verify", { mfa_token: mfaToken, code: code.value.trim() }), false), err);

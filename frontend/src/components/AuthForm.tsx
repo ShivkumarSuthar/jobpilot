@@ -12,7 +12,8 @@ import { useFieldTips } from "@/lib/fieldTips";
 import { clearPreviewChoice, savePreviewChoice } from "@/lib/signupPreview";
 import { HOME_AFTER_LOGIN } from "@/lib/siteMode";
 import type { PublicJobsPreview } from "@/lib/types";
-import { Button, ErrorBox } from "./ui";
+import { FormError, badCls, badField } from "./FormError";
+import { Button } from "./ui";
 import { PublicHeader } from "./PublicHeader";
 import { SiteFooter } from "./SiteFooter";
 
@@ -47,6 +48,7 @@ export function AuthForm({
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const bad = badField(error);
   const isSignup = mode === "signup";
   // Live geo-sorted preview for /signup: lets visitors see REAL jobs near their city before entering details.
   const [preview, setPreview] = useState<PublicJobsPreview | null>(null);
@@ -117,13 +119,17 @@ export function AuthForm({
       trackEvent("email_verified", { method: "email_otp" });
       finishAuth(res.user.id, false, true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not verify code");
+      const message = err instanceof Error ? err.message : "Could not verify code";
+      // A wrong code: empty boxes to type the next one into (a full set would send itself again on the first digit).
+      if (badField(message) === "code") setOtpDigits(["", "", "", "", "", ""]);
+      setError(message);
       setLoading(false);
     }
   }, [finishAuth]);
 
   function handleOtpChange(idx: number, raw: string) {
     const digits = raw.replace(/\D/g, "");
+    setError(null);
     if (!digits) {
       setOtpDigits((prev) => {
         const next = [...prev];
@@ -438,7 +444,8 @@ export function AuthForm({
                                 d
                                   ? "border-[var(--green)] bg-[var(--success-soft)]/40"
                                   : "border-[var(--border-strong)] bg-[var(--background)] focus:border-[var(--green)] focus:bg-[var(--surface)]"
-                              }`}
+                              }${badCls(bad === "code")}`}
+                              aria-invalid={bad === "code" || undefined}
                             />
                           </div>
                         ))}
@@ -448,7 +455,7 @@ export function AuthForm({
                       </p>
 
                       <div className="mt-4 w-full">
-                        <ErrorBox message={error} onDismiss={() => setError(null)} />
+                        <FormError message={error} />
                       </div>
 
                       <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-4 w-full">
@@ -504,8 +511,9 @@ export function AuthForm({
                         spellCheck={false}
                         maxLength={useRecovery ? 12 : 8}
                         value={mfaCode}
-                        onChange={(e) => setMfaCode(e.target.value)}
-                        className={`${inputCls} font-mono tracking-[0.25em]`}
+                        onChange={(e) => (setMfaCode(e.target.value), setError(null))}
+                        aria-invalid={bad === "code" || undefined}
+                        className={`${inputCls} font-mono tracking-[0.25em]${badCls(bad === "code")}`}
                         placeholder={useRecovery ? "abcd-efgh" : "123456"}
                       />
                     </Field>
@@ -516,7 +524,7 @@ export function AuthForm({
                     >
                       {useRecovery ? "Use the authenticator app instead" : "Lost your phone? Use a recovery code"}
                     </button>
-                    <ErrorBox message={error} onDismiss={() => setError(null)} />
+                    <FormError message={error} />
                     <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
                       Verify &amp; log in
                     </Button>
@@ -536,8 +544,9 @@ export function AuthForm({
                         type="email"
                         autoComplete="email"
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        className={inputCls}
+                        onChange={(e) => (setEmail(e.target.value), setError(null))}
+                        aria-invalid={bad === "email" || undefined}
+                        className={`${inputCls}${badCls(bad === "email")}`}
                         placeholder="asha.rao@example.com"
                       />
                     </Field>
@@ -561,8 +570,9 @@ export function AuthForm({
                           autoComplete={isSignup ? "new-password" : "current-password"}
                           minLength={isSignup ? 8 : undefined}
                           value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          className={`${inputCls} pr-11`}
+                          onChange={(e) => (setPassword(e.target.value), setError(null))}
+                          aria-invalid={bad === "password" || undefined}
+                          className={`${inputCls} pr-11${badCls(bad === "password")}`}
                           placeholder={isSignup ? "At least 8 characters" : "••••••••"}
                         />
                         <button
@@ -576,7 +586,7 @@ export function AuthForm({
                       </div>
                     </Field>
 
-                    <ErrorBox message={error} onDismiss={() => setError(null)} />
+                    <FormError message={error} />
 
                     <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-3 w-full">
                       {loading
@@ -735,7 +745,7 @@ function OAuthButtons({
   const safeNext = safeNextPath(next);
   return (
     <div className="mt-7">
-      {error && <ErrorBox message={error} />}
+      <FormError message={error} />
       {loading && providers.length === 0 && (
         <div className="space-y-2.5" aria-hidden="true">
           <div className="h-11 w-full animate-pulse rounded-xl border border-border bg-surface-2/60" />

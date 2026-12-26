@@ -8,7 +8,8 @@ import { deadlineLabel, PhoneVerifyForm } from "./PhoneVerify";
 import { Portal } from "./Portal";
 import { useToast } from "./Toast";
 import { Url } from "./Url";
-import { Button, ErrorBox } from "./ui";
+import { FormError, badCls, badField } from "./FormError";
+import { Button } from "./ui";
 
 /** Just-in-Time Verify Modal: opens over the live dashboard ONLY when the user clicks an AI/Sparks action
  *  (Tailor, Score, Claim Sparks) or an API returns 403 X-Next-Step. Never blocks free job browsing. */
@@ -176,17 +177,18 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
                   autoComplete="one-time-code"
                   maxLength={6}
                   value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  onChange={(e) => (setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6)), setError(null))}
+                  aria-invalid={badField(error) === "code" || undefined}
                   placeholder="Enter 6-digit code"
-                  className="focus-ring h-12 w-full rounded-[12px] border-[1.5px] border-[var(--border-strong)] bg-[var(--background)] px-4 text-center font-mono text-[20px] font-bold tracking-[0.35em] text-[var(--ink)] placeholder:font-sans placeholder:text-[14px] placeholder:font-normal placeholder:tracking-normal"
+                  className={`focus-ring h-12 w-full rounded-[12px] border-[1.5px] border-[var(--border-strong)] bg-[var(--background)] px-4 text-center font-mono text-[20px] font-bold tracking-[0.35em] text-[var(--ink)] placeholder:font-sans placeholder:text-[14px] placeholder:font-normal placeholder:tracking-normal${badCls(badField(error) === "code")}`}
                 />
+                <FormError message={error} />
                 <Button variant="primary" className="w-full" onClick={() => void verifyEmailCode()} loading={checking}>
                   Verify &amp; unlock Sparks
                 </Button>
                 <Button variant="secondary" className="w-full" onClick={() => void resendEmail()} loading={sending}>
                   Send a new 6-digit code
                 </Button>
-                <ErrorBox message={error} />
               </div>
             )}
           </div>

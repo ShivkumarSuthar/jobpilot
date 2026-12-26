@@ -7,7 +7,8 @@ import { api } from "@/lib/api";
 import { EXTENSION_ONLY } from "@/lib/siteMode";
 import type { User } from "@/lib/types";
 import { Accordion } from "./Accordion";
-import { Button, ErrorBox } from "./ui";
+import { FormError, badCls, badField } from "./FormError";
+import { Button } from "./ui";
 
 const INPUT =
   "min-h-[44px] w-full rounded-[12px] border-[1.5px] border-[var(--line)] bg-[var(--surface)] px-3.5 text-[15px] text-foreground outline-none focus:border-[var(--border-strong)] focus-ring";
@@ -83,7 +84,8 @@ export function PhoneVerifyForm({
           </span>
           <input
             id="phone"
-            className={INPUT}
+            className={`${INPUT}${badCls(badField(error) === "phone")}`}
+            aria-invalid={badField(error) === "phone" || undefined}
             type="tel"
             inputMode="numeric"
             autoComplete="tel-national"
@@ -97,12 +99,10 @@ export function PhoneVerifyForm({
             required
           />
         </div>
+        <FormError message={error} className="mt-2" />
         <Button type="submit" variant="primary" className="mt-4 w-full" loading={busy}>
           Send code
         </Button>
-        <div className="mt-3">
-          <ErrorBox message={error} />
-        </div>
       </form>
     );
   }
@@ -129,7 +129,8 @@ export function PhoneVerifyForm({
       <input
         id="otp"
         ref={codeRef}
-        className={`${INPUT} mt-1.5 text-center font-mono text-[22px] tracking-[0.5em]`}
+        className={`${INPUT} mt-1.5 text-center font-mono text-[22px] tracking-[0.5em]${badCls(badField(error) === "code")}`}
+        aria-invalid={badField(error) === "code" || undefined}
         type="text"
         inputMode="numeric"
         autoComplete="one-time-code"
@@ -143,6 +144,7 @@ export function PhoneVerifyForm({
         }}
         required
       />
+      <FormError message={error} className="mt-2" />
       <Button type="submit" variant="primary" className="mt-4 w-full" loading={busy} disabled={code.length !== 6}>
         Verify
       </Button>
@@ -155,9 +157,6 @@ export function PhoneVerifyForm({
           </button>
         )}
       </p>
-      <div className="mt-3">
-        <ErrorBox message={error} />
-      </div>
     </form>
   );
 }
