@@ -20,6 +20,7 @@ const CSP = [
   "font-src 'self' data:",
   `connect-src 'self' https://*.razorpay.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://*.clarity.ms ${EXTRA}`,
   "frame-src 'self' blob: data: https://*.razorpay.com https://www.googletagmanager.com",
+  "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'none'",
