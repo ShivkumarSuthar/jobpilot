@@ -21,6 +21,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrandLockup } from "@/components/BrandMark";
+import { FilePreview } from "@/components/FilePreview";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -266,11 +267,7 @@ export function OnboardingFlow() {
   const [resumeUploaded, setResumeUploaded] = useState(false);
   const [resumeFileName, setResumeFileName] = useState("");
   const [resumeSizeLabel, setResumeSizeLabel] = useState("");
-  const [resumePreview, setResumePreview] = useState<{ open: boolean; text: string; name: string }>({
-    open: false,
-    text: "",
-    name: "",
-  });
+  const [resumePreviewOpen, setResumePreviewOpen] = useState(false);
   const [verifiedSections, setVerifiedSections] = useState<Set<SectionId>>(new Set());
 
   // Section 2
@@ -450,13 +447,8 @@ export function OnboardingFlow() {
     }
   }
 
-  async function openPreview() {
-    try {
-      const r = await api.resume();
-      setResumePreview({ open: true, name: r.name || resumeFileName || "Resume", text: r.text || r.preview || "No preview text available." });
-    } catch {
-      toast("Could not load resume preview.", "error");
-    }
+  function openPreview() {
+    setResumePreviewOpen(true);
   }
 
   function handleLocationInput(val: string) {
@@ -748,7 +740,7 @@ export function OnboardingFlow() {
                                   </div>
                                 </div>
                                 <div className="flex shrink-0 items-center gap-2">
-                                  <Button variant="secondary" size="sm" onClick={() => void openPreview()}>
+                                  <Button variant="secondary" size="sm" onClick={openPreview}>
                                     <Eye className="h-3.5 w-3.5" /> Preview
                                   </Button>
                                   <Button variant="secondary" size="sm" loading={uploading} onClick={() => fileRef.current?.click()}>
@@ -1946,32 +1938,13 @@ export function OnboardingFlow() {
         </div>
       </div>
 
-      {/* Resume Preview Modal */}
-      {resumePreview.open && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-          onClick={() => setResumePreview((p) => ({ ...p, open: false }))}
-        >
-          <div
-            className="flex max-h-[82vh] w-full max-w-[680px] flex-col rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] pb-3">
-              <b className="truncate text-[15px] text-[var(--ink)]">{resumePreview.name}</b>
-              <button
-                type="button"
-                aria-label="Close preview"
-                onClick={() => setResumePreview((p) => ({ ...p, open: false }))}
-                className="rounded-lg bg-[var(--surface-2)] p-1.5 text-[var(--muted)] hover:text-[var(--ink)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <pre className="mt-3 overflow-y-auto whitespace-pre-wrap rounded-[12px] bg-[var(--off)] p-4 font-sans text-[13px] leading-[1.55] text-[var(--ink)]">
-              {resumePreview.text}
-            </pre>
-          </div>
-        </div>
+      {/* Original PDF Preview Modal (reuses native FilePreview blob viewer) */}
+      {resumePreviewOpen && (
+        <FilePreview
+          src={`/api/resume/view?v=${encodeURIComponent(resumeFileName)}`}
+          name={resumeFileName || "Resume"}
+          onClose={() => setResumePreviewOpen(false)}
+        />
       )}
     </div>
   );

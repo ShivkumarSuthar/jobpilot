@@ -3992,7 +3992,7 @@ def download_resume_pdf(template: str | None = None, uid: int = Depends(current_
 
 
 @app.get("/api/resume/view")
-def view_resume(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def view_resume(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     """Open the user's uploaded resume file (or generated PDF fallback) inline in a new browser tab."""
     s = db.settings(conn, uid, include_file=True)
     u = db.user_by_id(conn, uid)
