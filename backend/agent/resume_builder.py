@@ -12,9 +12,13 @@ TEMPLATES = ("classic", "modern", "compact")
 
 _EMAIL_RE = re.compile(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", re.I)
 _PHONE_RE = re.compile(r"(\+?\d[\d\s()-]{8,}\d)")
-_URL_RE = re.compile(r"(?:https?://)?(?:www\.)?(?:linkedin\.com/in/[\w-]+|github\.com/[\w.-]+|gitlab\.com/[\w.-]+|"
-                     r"behance\.net/[\w.-]+|dribbble\.com/[\w.-]+|[\w-]+\.(?:dev|io|me|app|tech|in|com)(?:/[\w./?%&=~-]*)?)",
-                     re.I)
+_URL_RE = re.compile(
+    r"(?<![@\w.-])(?:https?://)?(?:www\.)?(?:linkedin\.com/in/[\w-]+|github\.com/[\w.-]+|gitlab\.com/[\w.-]+|"
+    r"behance\.net/[\w.-]+|dribbble\.com/[\w.-]+|"
+    r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:dev|io|me|app|tech|in|com|org|net|co|ai|xyz|site|info)(?:/[\w./?%&=~-]*)?)",
+    re.I,
+)
+_IGNORED_LINK_HOSTS = ("gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com", "proton.me", "protonmail.com")
 _BULLET_RE = re.compile(r"^\s*(?:[-•*▪●◦‣–]|\d+[.)])\s+(.+)$")
 _DATE_RANGE_RE = re.compile(
     r"((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}|\d{1,2}/\d{4}|(?:19|20)\d{2})"
@@ -230,6 +234,55 @@ def _classify_heading(line: str) -> tuple[str, str] | None:
     return None
 
 
+def _split_skills(raw: str) -> list[str]:
+    """Split skill items on commas/pipes/bullets without breaking inside parentheses like AWS (EC2, S3, RDS, IAM)."""
+    items: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    for ch in raw:
+        if ch == "(":
+            depth += 1
+            buf.append(ch)
+        elif ch == ")":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+        elif depth == 0 and ch in ",|•·":
+            tok = "".join(buf).strip()
+            if tok:
+                items.append(tok)
+            buf = []
+        else:
+            buf.append(ch)
+    tok = "".join(buf).strip()
+    if tok:
+        items.append(tok)
+    return items
+
+
+def _split_company_location(company: str) -> tuple[str, str]:
+    """Split a trailing 'City, Country' (or '· City, State') off an experience company string."""
+    s = (company or "").strip(" |·,-–—")
+    if not s:
+        return "", ""
+    if "·" in s:
+        left, right = s.rsplit("·", 1)
+        if left.strip() and right.strip():
+            return left.strip(" ,|—-"), right.strip(" ,|·—-")
+    # Prefer splitting right after a company legal suffix when present ("Dev Technosys Pvt Ltd Jaipur, India").
+    m = re.match(
+        r"^(?P<comp>.+?\b(?:Pvt\.?\s*Ltd\.?|Ltd\.?|Inc\.?|LLC|LLP|Corp\.?))\s+(?P<loc>[A-Z][A-Za-z., ]{2,45})$",
+        s,
+    )
+    if not m:
+        m = re.match(
+            r"^(?P<comp>.+?)\s+(?P<loc>[A-Z][A-Za-z.]+,\s*[A-Z][A-Za-z.]+(?:\s+[A-Z][A-Za-z.]+)?)$",
+            s,
+        )
+    if m and m.group("comp").strip() and "," not in m.group("comp"):
+        return m.group("comp").strip(" ,|·—-"), m.group("loc").strip()
+    return s, ""
+
+
 def _split_role_company(header: str) -> tuple[str, str]:
     for sep in (" — ", " - ", " | ", " at ", ", "):
         if sep in header:
@@ -253,11 +306,16 @@ def parse_resume_text(text: str, *, fallback_name: str = "", fallback_email: str
         phone = re.sub(r"\s+", " ", phone_m.group(1)).strip()
 
     links: list[str] = []
-    for m in _URL_RE.finditer(head_text):
-        u = m.group(0).rstrip(".,)")
+    # Strip email addresses before scanning for URLs so "name@gmail.com" never becomes "https://gmail.com" or "https://name.dev".
+    head_no_emails = _EMAIL_RE.sub(" ", head_text)
+    for m in _URL_RE.finditer(head_no_emails):
+        u = m.group(0).rstrip(".,)|")
         if "@" in u or u.lower() == email.lower():
             continue
-        if not u.lower().startswith(("http://", "https://")):
+        low_u = u.lower()
+        if any(low_u.endswith(h) or f"://{h}" in low_u or f"www.{h}" in low_u for h in _IGNORED_LINK_HOSTS):
+            continue
+        if not low_u.startswith(("http://", "https://")):
             u = f"https://{u}"
         if u not in links:
             links.append(u)
@@ -316,11 +374,11 @@ def parse_resume_text(text: str, *, fallback_name: str = "", fallback_email: str
                 clean_ln = _strip_bullet(ln)
                 if ":" in clean_ln:
                     grp, rest = clean_ln.split(":", 1)
-                    items = [x.strip() for x in re.split(r"[,|•·]", rest) if x.strip()]
+                    items = _split_skills(rest)
                     if items:
                         skills.append({"group": grp.strip()[:40], "items": items})
                 else:
-                    items = [x.strip() for x in re.split(r"[,|•·]", clean_ln) if x.strip()]
+                    items = _split_skills(clean_ln)
                     if items:
                         skills.append({"group": "Skills" if not skills else f"Group {len(skills) + 1}", "items": items})
         elif kind == "experience":
@@ -333,16 +391,21 @@ def parse_resume_text(text: str, *, fallback_name: str = "", fallback_email: str
                     current["bullets"].append(bm.group(1).strip())
                     continue
                 dm = _DATE_RANGE_RE.search(ln)
-                if dm or (current is None) or (len(ln) <= 90 and current["bullets"]):
+                looks_like_header = any(sep in ln for sep in (" — ", " - ", " | ")) and not ln.rstrip().endswith(".")
+                if dm or (current is None) or (looks_like_header and len(ln) <= 110 and current["bullets"]):
                     if current and (current["title"] or current["bullets"]):
                         experience.append(current)
                     start, end = (dm.group(1), dm.group(2)) if dm else ("", "")
                     rest = _DATE_RANGE_RE.sub("", ln).strip(" |·,-–—()")
-                    role, comp = _split_role_company(rest)
-                    current = {"title": role, "company": comp, "location": "", "start": start, "end": end, "bullets": []}
+                    role, comp_raw = _split_role_company(rest)
+                    comp, loc = _split_company_location(comp_raw)
+                    current = {"title": role, "company": comp, "location": loc, "start": start, "end": end, "bullets": []}
                 elif current is not None:
-                    if not current["company"] and len(ln) <= 60:
-                        current["company"] = ln
+                    if not current["company"] and len(ln) <= 60 and not ln.rstrip().endswith("."):
+                        comp, loc = _split_company_location(ln)
+                        current["company"] = comp
+                        if loc and not current["location"]:
+                            current["location"] = loc
                     else:
                         current["bullets"].append(ln)
             if current and (current["title"] or current["bullets"]):

@@ -26,7 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from . import account, apply, coins, db, pdf
+from . import account, apply, coins, db, pdf, resume_builder
 from .deps import admin_cost_fields, current_user, get_conn, soft_user
 from .llm import LLMError
 from .providers import make_ai
@@ -44,10 +44,18 @@ def get_profile(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     user = db.user_by_id(conn, uid)
     ctx = account.context(conn, uid)
     s = db.settings(conn, uid)
-    try:
-        structured = json.loads(s["resume_json"]) if s and s["resume_json"] else None
-    except ValueError:
-        structured = None
+    structured = None
+    if s and s["resume_json"]:
+        try:
+            structured = json.loads(s["resume_json"])
+        except ValueError:
+            structured = None
+    if structured is None and (ctx.resume or "").strip():
+        structured = resume_builder.parse_resume_text(
+            ctx.resume or "",
+            fallback_name=user["name"] or "",
+            fallback_email=user["email"] or "",
+        )
     suggested = apply.suggest(user["name"] or "", user["email"] or "", ctx.cfg, ctx.resume or "", structured)
     # A row made only by the "remember answers" switch holds no profile yet.
     saved = conn.execute("SELECT 1 FROM apply_profiles WHERE user_id = ? AND data != '{}'", (uid,)).fetchone() is not None

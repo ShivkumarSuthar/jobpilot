@@ -171,7 +171,9 @@ def missing(profile: dict) -> list[str]:
 def suggest(name: str, email: str, cfg: dict, resume: str, structured: dict | None = None) -> dict:
     """Starting values from what ApplyAlter already knows. Only fills; the user confirms before it's saved."""
     out: dict = {k: "" for k in FIELDS}
-    parts = (name or "").strip().split()
+    s_name = (structured.get("name") or "").strip() if isinstance(structured, dict) else ""
+    raw_name = (s_name if s_name else (name or "")).strip()
+    parts = raw_name.split()
     if parts:
         out["first_name"] = parts[0]
         out["last_name"] = " ".join(parts[1:])
@@ -181,19 +183,65 @@ def suggest(name: str, email: str, cfg: dict, resume: str, structured: dict | No
     m = PHONE_RE.search(head)
     if m and len(re.sub(r"\D", "", m.group(1))) >= 10:
         out["phone"] = re.sub(r"\s+", " ", m.group(1)).strip()
-    for link in LINK_RE.findall(text):
-        url = "https://" + link.rstrip(".,)")
-        if "linkedin.com" in link.lower() and not out["linkedin"]:
-            out["linkedin"] = url
-        elif "github.com" in link.lower() and not out["github"]:
-            out["github"] = url
+
+    s_contact = (structured.get("contact") or {}) if isinstance(structured, dict) else {}
+    if not out["phone"] and s_contact.get("phone"):
+        out["phone"] = str(s_contact["phone"]).strip()
+    if not out["email"] and s_contact.get("email"):
+        out["email"] = str(s_contact["email"]).strip()
+
+    candidate_links: list[str] = []
+    if isinstance(s_contact.get("links"), list):
+        candidate_links.extend(str(u).strip() for u in s_contact["links"] if str(u).strip())
+    for link in LINK_RE.findall(head):
+        candidate_links.append("https://" + link.rstrip(".,)"))
+    for url in candidate_links:
+        low = url.lower()
+        if "linkedin.com" in low and not out["linkedin"]:
+            out["linkedin"] = url if low.startswith(("http://", "https://")) else f"https://{url}"
+        elif "github.com" in low and not out["github"]:
+            out["github"] = url if low.startswith(("http://", "https://")) else f"https://{url}"
+        elif not out["portfolio"] and not any(d in low for d in ("linkedin.com", "github.com", "gmail.com", "yahoo.com", "outlook.com")):
+            out["portfolio"] = url if low.startswith(("http://", "https://")) else f"https://{url}"
+
     profile = (cfg or {}).get("profile") or {}
     if profile.get("experience_years") not in (None, ""):
         out["experience_years"] = profile["experience_years"]
+
     cities = [c for c in ((cfg or {}).get("search") or {}).get("locations") or [] if c and c.lower() != "remote"]
     if cities:
         out["city"] = cities[0]
-    out["country"] = "India"
+    elif s_contact.get("location"):
+        loc_parts = [p.strip() for p in str(s_contact["location"]).split(",") if p.strip()]
+        if loc_parts:
+            out["city"] = loc_parts[0]
+        if len(loc_parts) >= 3:
+            out["state"] = loc_parts[1]
+            out["country"] = loc_parts[2]
+        elif len(loc_parts) == 2:
+            out["country"] = loc_parts[1]
+    if not out["country"]:
+        out["country"] = "India"
+
+    wh = work_history(structured)
+    if wh["experience"]:
+        latest = wh["experience"][0]
+        if latest.get("title"):
+            out["current_title"] = latest["title"]
+        if latest.get("company"):
+            out["current_company"] = latest["company"]
+    elif isinstance(structured, dict) and (structured.get("headline") or "").strip():
+        out["current_title"] = str(structured["headline"]).strip()
+
+    if wh["education"]:
+        edu = wh["education"][0]
+        if edu.get("degree"):
+            out["degree"] = edu["degree"]
+        if edu.get("school"):
+            out["college"] = edu["school"]
+        if edu.get("end_year"):
+            out["graduation_year"] = edu["end_year"]
+
     skills = list(((cfg or {}).get("search") or {}).get("skills") or [])
     if isinstance(structured, dict):
         for g in structured.get("skills") or []:

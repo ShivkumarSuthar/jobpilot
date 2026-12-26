@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import re
 
 ALLOWED_SUFFIXES = {".pdf", ".docx", ".txt", ".md"}
 MAX_BYTES = 5 * 1024 * 1024
@@ -27,7 +28,19 @@ def extract_text(filename: str, data: bytes) -> str:
             if len(reader.pages) > MAX_PDF_PAGES:
                 raise ResumeError(f"This PDF has {len(reader.pages)} pages. Upload your resume only "
                                   f"(at most {MAX_PDF_PAGES} pages).")
-            text = "\n".join(page.extract_text() or "" for page in reader.pages)
+            def _extract_page(page) -> str:
+                try:
+                    raw = page.extract_text(extraction_mode="layout") or ""
+                    # Preserve visual top-to-bottom order from layout mode while collapsing layout padding spaces.
+                    lines = [re.sub(r"[ \t]{2,}", " ", ln).strip() for ln in raw.replace("\r", "").split("\n")]
+                    cleaned = "\n".join(ln for ln in lines if ln)
+                    if cleaned.strip():
+                        return cleaned
+                except Exception:  # noqa: BLE001 - fall back to default extractor on unusual PDFs
+                    pass
+                return page.extract_text() or ""
+
+            text = "\n".join(_extract_page(page) for page in reader.pages)
         except ResumeError:
             raise
         except Exception as e:  # noqa: BLE001 - broken PDFs raise many kinds of errors inside pypdf, not only PdfReadError
