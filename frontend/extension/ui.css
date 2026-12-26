@@ -277,6 +277,10 @@ button:disabled,
   cursor: not-allowed;
 }
 
+/* Example text in an empty box: clearly lighter than typed text, so it never looks already filled in (user, 2026-12-26).
+   Same rule in the website's globals.css. */
+input::placeholder, textarea::placeholder { color: color-mix(in srgb, var(--muted) 62%, transparent); font-weight: 400; opacity: 1; }
+
 /* A button whose own handler is still running (showBusy in panel.js, act in ready/ready.js): its words give way to a
    spinner in the same space, so nothing jumps. */
 button.is-busy { position: relative; color: transparent !important; pointer-events: none; }

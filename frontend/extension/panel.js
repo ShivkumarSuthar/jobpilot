@@ -4920,7 +4920,7 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
   document.body.classList.toggle("au-forgot-on", mode === "forgot");
   if (mode === "forgot") {
     const back = h("button", { class: "au-back", type: "button", onclick: () => swap("login") }, icon("arrow-left"), "Back to log in");
-    const [emailRow, email] = field("Email", { type: "email", autocomplete: "email", maxlength: "254", required: true, placeholder: "asha.rao@example.com" });
+    const [emailRow, email] = field("Email", { type: "email", autocomplete: "email", maxlength: "254", required: true, placeholder: "you@example.com" });
     email.value = state.forgotEmail || "";
     const go = h("button", { class: "pri-btn full lg", type: "submit" }, "Send reset link");
     const send = (button, to) => authAct(button, "Sending…", async () => {
@@ -4968,8 +4968,8 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
   }
   const signup = mode === "signup";
   const [nameRow, name] = field("Full name", { type: "text", autocomplete: "name", maxlength: "100", required: true, placeholder: "Asha Sharma" });
-  const [emailRow, email] = field("Email", { type: "email", autocomplete: "email", maxlength: "254", required: true, placeholder: "asha.rao@example.com" });
-  const pass = h("input", { type: "password", autocomplete: signup ? "new-password" : "current-password", minlength: signup ? "8" : null, maxlength: "200", required: true, placeholder: signup ? "At least 8 characters" : "••••••••" });
+  const [emailRow, email] = field("Email", { type: "email", autocomplete: "email", maxlength: "254", required: true, placeholder: "you@example.com" });
+  const pass = h("input", { type: "password", autocomplete: signup ? "new-password" : "current-password", minlength: signup ? "8" : null, maxlength: "200", required: true, placeholder: signup ? "At least 8 characters" : "Enter your password" });
   const eye = h("button", { class: "au-eye", type: "button", "aria-label": "Show password" }, icon("eye"));
   eye.addEventListener("click", () => {
     const show = pass.type === "password";

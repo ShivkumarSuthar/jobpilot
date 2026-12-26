@@ -547,7 +547,7 @@ export function AuthForm({
                         onChange={(e) => (setEmail(e.target.value), setError(null))}
                         aria-invalid={bad === "email" || undefined}
                         className={`${inputCls}${badCls(bad === "email")}`}
-                        placeholder="asha.rao@example.com"
+                        placeholder="you@example.com"
                       />
                     </Field>
                     <Field
@@ -573,7 +573,7 @@ export function AuthForm({
                           onChange={(e) => (setPassword(e.target.value), setError(null))}
                           aria-invalid={bad === "password" || undefined}
                           className={`${inputCls} pr-11${badCls(bad === "password")}`}
-                          placeholder={isSignup ? "At least 8 characters" : "••••••••"}
+                          placeholder={isSignup ? "At least 8 characters" : "Enter your password"}
                         />
                         <button
                           type="button"
