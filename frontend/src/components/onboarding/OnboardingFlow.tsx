@@ -21,7 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrandLockup } from "@/components/BrandMark";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui";
-import { api, openVerifyModal } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { AppConfig, ApplyProfile, Stats, User, YesNo } from "@/lib/types";
 
 const ROLE_SUGGESTIONS = [
@@ -454,7 +454,6 @@ export function OnboardingFlow() {
   const currentIdx = SECTIONS.findIndex((s) => s.id === active);
   const nextSection = SECTIONS[currentIdx + 1]?.id;
   const prevSection = SECTIONS[currentIdx - 1]?.id;
-  const isVerifiedAccount = !!user && !user.next_step;
 
   return (
     <div className="aa-app-bg">
@@ -1350,34 +1349,6 @@ export function OnboardingFlow() {
                               />
                             </div>
                           </div>
-
-                          {!isVerifiedAccount && (
-                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--line)] bg-[var(--deep)] p-4 text-[var(--off)]">
-                              <div>
-                                <b className="block text-[14px] text-white">Verify account to unlock AI scoring &amp; Sparks</b>
-                                <span className="text-[12.5px] text-[var(--on-deep-muted)]">
-                                  Optional now — you can still open your job list immediately.
-                                </span>
-                              </div>
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() =>
-                                  openVerifyModal({
-                                    step: user?.next_step ?? "verify_email",
-                                    autoRuns: false,
-                                    onVerified: async () => {
-                                      const fresh = await api.me();
-                                      setUser(fresh);
-                                      toast("Account verified.");
-                                    },
-                                  })
-                                }
-                              >
-                                Verify now
-                              </Button>
-                            </div>
-                          )}
 
                           <p className="flex items-center gap-2 text-[12.5px] text-[var(--muted)]">
                             <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--success)]" />

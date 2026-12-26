@@ -27,7 +27,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from . import account, apply, coins, db, pdf
-from .deps import admin_cost_fields, current_user, get_conn
+from .deps import admin_cost_fields, current_user, get_conn, soft_user
 from .llm import LLMError
 from .providers import make_ai
 from .writer import write_form_answers
@@ -39,7 +39,7 @@ BEFORE_APPLYING = ("new", "shortlisted", "skipped")
 
 
 @router.get("/api/apply/profile")
-def get_profile(uid: int = Depends(current_user), conn=Depends(get_conn)):
+def get_profile(uid: int = Depends(soft_user), conn=Depends(get_conn)):
     profile = apply.get(conn, uid)
     user = db.user_by_id(conn, uid)
     ctx = account.context(conn, uid)
@@ -63,7 +63,7 @@ def get_profile(uid: int = Depends(current_user), conn=Depends(get_conn)):
 
 
 @router.put("/api/apply/profile")
-def put_profile(body: dict, uid: int = Depends(current_user), conn=Depends(get_conn)):
+def put_profile(body: dict, uid: int = Depends(soft_user), conn=Depends(get_conn)):
     try:
         profile = apply.save(conn, uid, body)
     except apply.ApplyError as e:

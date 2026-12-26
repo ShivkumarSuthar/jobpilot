@@ -63,7 +63,10 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
       try {
         if (!sessionStorage.getItem(PHONE_SKIP_KEY)) {
           sessionStorage.setItem(PHONE_SKIP_KEY, "1");
-          setTimeout(() => openVerifyModal({ step: "verify_phone", legacyDeadline: u.phone_prompt?.deadline ?? null }), 1500);
+          setTimeout(() => {
+            if (window.location.pathname === "/onboarding") return;
+            openVerifyModal({ step: "verify_phone", legacyDeadline: u.phone_prompt?.deadline ?? null });
+          }, 1500);
         }
       } catch {
         /* no storage: don't ask on every load */
