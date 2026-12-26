@@ -25,16 +25,24 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
   // /me failed for a reason other than "not logged in" (a 502 right after sign-up...) and no kept user to show:
   // the calm message + "Try again" instead of a skeleton that never ends.
   const [failed, setFailed] = useState(false);
+  const [fresh, setFresh] = useState(false); // user came from /me just now, not from sessionStorage (may be older than the setup)
   const pathname = usePathname();
   const router = useRouter();
   // Admin mode: the admin's home is the Admin panel (and their Account). The user app opens with "Open user app".
   const adminMode = !!user && user.role === "admin" && !user.act_as_user;
   const userPage = !pathname.startsWith("/admin") && !pathname.startsWith("/account");
   const webBlocked = EXTENSION_ONLY && !!user && !adminMode && isWebAppPath(pathname);
+  // Setup isn't finished (resume, role, or the details every company form asks for): no way around /onboarding
+  // (user, 2026-12-26: half-empty profiles send bad applications, which hurts our name). /account stays open.
+  const s = user?.setup;
+  const unfinished =
+    fresh && !!user && user.role !== "admin" && userPage && pathname !== "/onboarding" &&
+    !!s && s.details !== undefined && !(s.resume && s.target_role && s.details); // details unknown = older server
   useEffect(() => {
     if (adminMode && userPage) router.replace("/admin");
     else if (webBlocked) router.replace("/account");
-  }, [adminMode, userPage, webBlocked, router]);
+    else if (unfinished) router.replace("/onboarding");
+  }, [adminMode, userPage, webBlocked, unfinished, router]);
 
   const toast = useToast();
   const load = useCallback(async () => {
@@ -42,6 +50,7 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
     primeUserCache(u, true);
     applyPalette(u.brand_palette);  // the admin's latest theme, even if this page's HTML was cached
     setUser(u);
+    setFresh(true);
     void sendAiTouch(api.aiTouch, true);  // a new account that came from an AI answer
     void sendFirstTouch(api.firstTouch, true);  // ...and how any new account found us
     void sendReferral(api.referralClaim);  // ...and whose invite link they came through
@@ -121,6 +130,7 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
     );
   if (!user) return <AppShellSkeleton pathname={pathname} />;
   if (adminMode && userPage) return <AppShellSkeleton pathname={pathname} />;
+  if (unfinished) return <AppShellSkeleton pathname={pathname} />;
   if (webBlocked) return <AppShellSkeleton pathname={pathname} />;
   return (
     <>

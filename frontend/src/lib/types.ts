@@ -495,7 +495,7 @@ export interface User {
   interview_prep_enabled?: boolean;
   mfa_enabled?: boolean;
   /** What the user has set up (backend api._setup): drives the "finish setting up" checklist. */
-  setup?: { resume: boolean; target_role: boolean; apply_profile: boolean };
+  setup?: { resume: boolean; target_role: boolean; apply_profile: boolean; details?: boolean };
   /** Unused 2FA recovery codes left (0 when 2FA is off). */
   recovery_codes_left?: number;
   /** Admin on the live site without 2FA: the admin panel stays closed until it is turned on. */

@@ -23,7 +23,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrandLockup } from "@/components/BrandMark";
 import { FilePreview } from "@/components/FilePreview";
-import { useToast } from "@/components/Toast";
+import { swalError, useToast } from "@/components/Toast";
 import { Button } from "@/components/ui";
 import { api } from "@/lib/api";
 import { CHROME_STORE_URL } from "@/lib/site";
@@ -69,10 +69,6 @@ const SECTIONS: { id: SectionId; num: number; label: string }[] = [
   { id: "education", num: 5, label: "Education & contact" },
   { id: "review", num: 6, label: "Verify & finish" },
 ];
-
-export function onboardingSkipKey(userId: number) {
-  return `aa_onboarding_skip:${userId}`;
-}
 
 export const ONBOARDING_WELCOME_KEY = "aa_onboarding_welcome";
 
@@ -506,6 +502,21 @@ export function OnboardingFlow() {
     return Math.min(100, score);
   }, [resumeUploaded, stats?.resume_found, keywords, locations, extras.work_mode, profile, skills]);
 
+  /* What a job application can't go out without. No way around it: a half-empty profile fills company forms wrong.
+     Same list as the server's setup check (api._setup), which sends an unfinished account back here. */
+  const missing = useMemo(() => {
+    const all: { section: SectionId; what: string; ok: boolean }[] = [
+      { section: "resume", what: "your resume", ok: resumeUploaded },
+      { section: "roles", what: "a target role", ok: keywords.length > 0 },
+      { section: "experience", what: "your years of experience", ok: profile.experience_years !== "" },
+      { section: "skills", what: "your skills", ok: skills.length > 0 },
+      { section: "education", what: "your first name", ok: !!profile.first_name.trim() },
+      { section: "education", what: "your mobile number", ok: profile.phone.replace(/\D/g, "").length >= 10 },
+      { section: "education", what: "your city", ok: !!profile.city.trim() },
+    ];
+    return all.filter((m) => !m.ok);
+  }, [resumeUploaded, keywords, skills, profile]);
+
   async function persistAll() {
     const freshCfg = config ?? (await api.config());
     const expYrs = profile.experience_years === "" ? 0 : Number(profile.experience_years);
@@ -531,7 +542,7 @@ export function OnboardingFlow() {
     const nextProfile: ApplyProfile = {
       ...profile,
       city: profile.city || locations[0] || "",
-      experience_years: expYrs,
+      // left empty stays empty: saving 0 told company forms "no experience" for someone who just skipped it
     };
     const [savedCfg] = await Promise.all([api.saveConfig(nextCfg), api.saveApplyProfile(nextProfile)]);
     setConfig(savedCfg);
@@ -552,9 +563,11 @@ export function OnboardingFlow() {
   }
 
   async function finishOnboarding() {
-    if (keywords.length === 0) {
-      toast("Add at least one target role first.", "error");
-      setActive("roles");
+    if (missing.length > 0) {
+      const names = missing.map((m) => m.what);
+      const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+      swalError(`Please add ${list}. Company forms are filled from these details.`, "A few details are missing");
+      setActive(missing[0].section);
       return;
     }
     setSaving(true);
@@ -562,11 +575,6 @@ export function OnboardingFlow() {
     try {
       await persistAll();
       setVerifiedSections((prev) => new Set(prev).add("review"));
-      try {
-        if (user?.id) localStorage.setItem(onboardingSkipKey(user.id), String(Date.now()));
-      } catch {
-        /* ignore */
-      }
       let welcomeMsg = "Profile saved — welcome to ApplyAlter!";
       if (user && !user.next_step) {
         api.startRun(false).catch(() => {});
@@ -587,15 +595,6 @@ export function OnboardingFlow() {
     }
   }
 
-  function skipToDashboard() {
-    try {
-      if (user?.id) localStorage.setItem(onboardingSkipKey(user.id), String(Date.now()));
-    } catch {
-      /* ignore */
-    }
-    router.replace("/dashboard");
-  }
-
   const isSectionDone = (id: SectionId) => verifiedSections.has(id);
   const topKeySkills = useMemo(() => skills.slice(0, 5), [skills]);
   const isFresher = profile.experience_years === 0;
@@ -606,21 +605,11 @@ export function OnboardingFlow() {
         <div className="aa-frame">
           {/* Native ApplyAlter Dark Header */}
           <header className="aa-top flex items-center justify-between gap-4 px-3 sm:px-5" style={{ minBlockSize: 64 }}>
-            <Link href="/dashboard" className="focus-ring inline-flex shrink-0 items-center rounded-md">
-              <BrandLockup variant="dark" iconSize={28} textClassName="text-[18px]" />
-            </Link>
+            <BrandLockup variant="dark" iconSize={28} textClassName="text-[18px]" />
 
             <span className="hidden text-[13.5px] font-medium text-[var(--on-deep-muted)] md:block">
               Upload once, review every auto-filled detail, and unlock matching jobs
             </span>
-
-            <button
-              type="button"
-              onClick={skipToDashboard}
-              className="focus-ring rounded-[10px] border border-[var(--on-deep-line)] bg-white/5 px-3.5 py-2 text-[13px] font-semibold text-[var(--on-deep-faint)] transition hover:bg-white/10"
-            >
-              Open dashboard anyway
-            </button>
           </header>
 
           {/* Native rounded .aa-inner workspace */}

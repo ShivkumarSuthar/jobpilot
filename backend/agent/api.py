@@ -499,11 +499,19 @@ def _setup(conn, uid: int) -> dict:
         cfg = json.loads(row["config_json"] or "{}") if row else {}
     except (TypeError, ValueError):
         cfg = {}
-    apply_saved = conn.execute("SELECT 1 FROM apply_profiles WHERE user_id = ? AND data != '{}'", (uid,)).fetchone()
+    saved = conn.execute("SELECT data FROM apply_profiles WHERE user_id = ? AND data != '{}'", (uid,)).fetchone()
+    try:
+        details = json.loads(saved["data"]) if saved else {}
+    except (TypeError, ValueError):
+        details = {}
     return {
         "resume": bool(row and (row["resume_text"] or "").strip()),
         "target_role": search_ready(blank_template_search(cfg) if isinstance(cfg, dict) else {}),
-        "apply_profile": apply_saved is not None,
+        "apply_profile": saved is not None,
+        # what no company form goes out without; the website keeps /onboarding open until it's there
+        "details": isinstance(details, dict) and all(
+            str(details.get(k) if details.get(k) is not None else "").strip()
+            for k in ("first_name", "phone", "city", "experience_years")),
     }
 
 

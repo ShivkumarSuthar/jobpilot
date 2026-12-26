@@ -19,7 +19,7 @@ import { DailyPrompt } from "@/components/DailyPrompt";
 import { JobDrawer } from "@/components/JobDrawer";
 import { useUser } from "@/components/Nav";
 import { DashboardBentoBody } from "@/components/PageSkeletons";
-import { ONBOARDING_WELCOME_KEY, onboardingSkipKey } from "@/components/onboarding/OnboardingFlow";
+import { ONBOARDING_WELCOME_KEY } from "@/components/onboarding/OnboardingFlow";
 import { QuickSetup } from "@/components/QuickSetup";
 import { RunPanel } from "@/components/RunPanel";
 import { SafeSection } from "@/components/SafeSection";
@@ -403,19 +403,6 @@ export default function DashboardPage() {
       /* ignore */
     }
   }, [toast]);
-
-  // Send brand-new non-admin users (including Google OAuth sign-ups) straight to the 3-step /onboarding page
-  // unless they already clicked "Skip for now".
-  useEffect(() => {
-    if (seeding || !me || !stats || !dashSettled || me.role === "admin") return;
-    if (stats.resume_found || stats.search_reviewed) return;
-    try {
-      if (localStorage.getItem(onboardingSkipKey(me.id))) return;
-    } catch {
-      return;
-    }
-    router.replace("/onboarding");
-  }, [seeding, me, stats, dashSettled, router]);
 
   // Single-Slot Priority Nudge Strip: at most ONE compact line above the fold.
   const nudge = useMemo(() => {

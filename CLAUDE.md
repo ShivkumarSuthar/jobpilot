@@ -232,7 +232,10 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `localStorage` and seeded once via `POST /api/jobs/seed-from-preview`. Only a chip the visitor clicked
   (`chose_role`/`chose_city`) is saved as their search, with `meta.from_preview` (never `search_reviewed`, so a
   resume upload still fills role/skills); seeded jobs carry the user's own skill matches, not the post's skills.
-- Frontend: `AccessGate` opens the dashboard immediately and mounts `VerifyModal` (just-in-time modal triggered on
+- Setup can't be skipped (user, 2026-12-26: half-empty profiles send bad applications): no "Open dashboard anyway";
+  `/me.setup` without `resume`, `target_role` or `details` (first name, mobile, city, years of experience; `api._setup`,
+  same list as `missing` in `OnboardingFlow`) sends every non-admin from any app page but `/account` to `/onboarding`.
+- Frontend: `AccessGate` opens the dashboard (once set up) and mounts `VerifyModal` (just-in-time modal triggered on
   AI/Sparks clicks or `403 X-Next-Step`, auto-resuming queued actions after OTP). Extension keeps `renderVerifyPhone`
   / `GATE_STEPS` unchanged.
 - `verify_phone`: SMS OTP via MSG91 (`sms_otp.py`). Active only when `require_phone_verification` is on AND MSG91
@@ -423,7 +426,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   A form this tab filled is recorded by it alone (`ApplyReady.owns`, checked by panel.js's submit listener).
 - Website `/auto-apply`: tabs Today (sent, follow-ups `#followups`, last 30 days) | Roles & skills. Applying is in the panel only.
 - Follow-ups (`followups.tick`, every scheduler tick): max 2 per job, the first mail is always sent by the user, announced a day before.
-- `apply-ready/` in the root is the old separate prototype: not used, don't edit it.
+- The old separate prototype (`apply-ready/`) was removed 2026-12-26; its plans stay in APPLY-READY-PLAN.md and APPLY-READY-DEV-PLAN.md.
 - Tests: `backend/tests/auto_apply/`, `frontend/extension/test/ready.test.mjs`. Manual: TEST-AUTO-APPLY.md.
 
 ## Location and sign-up source

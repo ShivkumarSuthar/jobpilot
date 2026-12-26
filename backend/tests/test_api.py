@@ -244,7 +244,7 @@ def test_resume_fills_empty_search_for_new_user(client):
 def test_me_reports_setup_steps(client):
     signup(client, "setup@x.com")
     setup = client.get("/api/auth/me").json()["setup"]
-    assert setup == {"resume": False, "target_role": False, "apply_profile": False}
+    assert setup == {"resume": False, "target_role": False, "apply_profile": False, "details": False}
     r = client.post("/api/resume", files={"file": ("cv.txt", b"Experienced React developer. " * 20, "text/plain")})
     assert r.status_code == 200, r.text
     assert client.get("/api/auth/me").json()["setup"]["resume"] is True
@@ -252,3 +252,9 @@ def test_me_reports_setup_steps(client):
     cfg["search"]["keywords"] = ["Data Analyst"]
     assert client.put("/api/config", json=cfg).status_code == 200
     assert client.get("/api/auth/me").json()["setup"]["target_role"] is True
+    # details = what no company form goes out without; a missing one keeps the website on /onboarding
+    details = {"first_name": "Asha", "phone": "+91 98765 43210", "city": "Pune", "experience_years": ""}
+    assert client.put("/api/apply/profile", json=details).status_code == 200
+    assert client.get("/api/auth/me").json()["setup"]["details"] is False
+    assert client.put("/api/apply/profile", json={**details, "experience_years": 0}).status_code == 200  # a fresher
+    assert client.get("/api/auth/me").json()["setup"]["details"] is True

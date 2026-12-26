@@ -367,14 +367,13 @@ List ki baaki jobs server par nahi, browser me rehti hain (90 din). Isliye `next
 | LinkedIn note | [writer.py](backend/agent/writer.py) | Bana, par limit 300. Bina Premium ke 200 chahiye |
 | Form bharna, submit pehchanna | [panel.js](frontend/extension/panel.js), [routes_apply.py](backend/agent/routes_apply.py) | Bana |
 
-### Apply Ready ([apply-ready/](apply-ready/))
+### Apply Ready (`apply-ready/`, 2026-12-26 ko app me jod kar hata diya)
 | Cheez | Haal |
 |---|---|
 | Skills level, order, duplicate, fake check, session, resume point, sparks limit, saboot, follow-up, report | Bana |
 | Bridge aur website ke click se panel khulna | Bana, par sirf `localhost` ke liye |
 | **Asli** LinkedIn login, Easy Apply, AI, Gmail | **Test nahi hua**, ab tak sab nakli data par |
 
-**Zaroori:** `apply-ready/` aur dono purane plan abhi git me commit nahi hain. Computer kharab hua to sab jayega.
 
 ### Naya banana hai
 1. Onboarding se Start screen, extension popup, phone wala raasta.

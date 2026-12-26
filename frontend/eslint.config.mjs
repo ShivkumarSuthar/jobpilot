@@ -20,6 +20,7 @@ const eslintConfig = [
       "build/**",
       "dist/**",
       "extension/sweetalert2.all.min.js",
+      "public/**/*.min.mjs",
       "next-env.d.ts",
     ],
   },
