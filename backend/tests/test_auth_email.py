@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import account, api, db, mailer, pipeline, platform_settings, scheduler, security
+from agent import account, api, db, email_otp, mailer, pipeline, platform_settings, scheduler, security
 from agent.sources import Job, Query
 
 
@@ -17,6 +17,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "verify_api_key", lambda k: None)
     monkeypatch.setattr(mailer, "_deliver", lambda msg: None)  # never talk to a real SMTP server
     mailer.OUTBOX.clear()
+    email_otp.OUTBOX.clear()
     api.LIMITER.fails.clear()
     api.EMAIL_LIMITER.fails.clear()
     api.RUNS.clear()
@@ -28,17 +29,32 @@ def smtp(monkeypatch):
     monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
 
 
+def _signup_otp_code() -> str:
+    if mailer.OUTBOX:
+        body = mailer.OUTBOX[-1].get_content()
+        m = re.search(r"\b(\d{6})\b", body)
+        if m:
+            return m.group(1)
+    if email_otp.OUTBOX:
+        return email_otp.OUTBOX[-1][1]
+    raise AssertionError("No 6-digit verification OTP found in mailer.OUTBOX or email_otp.OUTBOX")
+
+
 def signup(email: str, name: str = "T", confirm_owner: bool = True) -> TestClient:
     c = TestClient(api.app)
     sent = len(mailer.OUTBOX)
+    otp_sent = len(email_otp.OUTBOX)
     r = c.post("/api/auth/signup", json={"name": name, "email": email, "password": "password123"})
     assert r.status_code == 200, r.text
-    # With email set up, an ADMIN_EMAILS address becomes admin only after opening its confirmation link (the
+    # With email set up, an ADMIN_EMAILS address becomes admin only after confirming its 6-digit OTP (the
     # owner does that once). Do it here, and drop that email so tests see only their own mail.
-    if confirm_owner and email in account.admin_emails() and len(mailer.OUTBOX) > sent:
-        token = link_token("verify-email")
-        mailer.OUTBOX.pop()
-        assert TestClient(api.app).post("/api/auth/verify", json={"token": token}).status_code == 200
+    if confirm_owner and email in account.admin_emails() and (len(mailer.OUTBOX) > sent or len(email_otp.OUTBOX) > otp_sent):
+        code = _signup_otp_code()
+        if len(mailer.OUTBOX) > sent:
+            mailer.OUTBOX.pop()
+        if len(email_otp.OUTBOX) > otp_sent:
+            email_otp.OUTBOX.pop()
+        assert c.post("/api/auth/email-otp/verify", json={"code": code}).status_code == 200
     return c
 
 
@@ -106,8 +122,8 @@ def test_owner_address_becomes_admin_only_after_confirming(env, smtp):
     me = squatter.get("/api/auth/me").json()
     assert me["role"] == "user" and me["email_verified"] is False
     assert squatter.get("/api/admin/overview").status_code in (401, 403)
-    token = link_token("verify-email")
-    TestClient(api.app).post("/api/auth/verify", json={"token": token})
+    code = _signup_otp_code()
+    squatter.post("/api/auth/email-otp/verify", json={"code": code})
     assert squatter.get("/api/auth/me").json()["role"] == "admin"
 
 
@@ -116,10 +132,11 @@ def test_first_user_verified_others_get_link(env):
     admin = signup("boss@x.com")
     assert admin.get("/api/auth/me").json()["email_verified"] is True
     mailer.OUTBOX.clear()
+    email_otp.OUTBOX.clear()
     user = signup("u@x.com")
     assert user.get("/api/auth/me").json()["email_verified"] is False
-    token = link_token("verify-email")
-    assert TestClient(api.app).post("/api/auth/verify", json={"token": token}).json()["email"] == "u@x.com"
+    code = _signup_otp_code()
+    assert user.post("/api/auth/email-otp/verify", json={"code": code}).json()["ok"] is True
     assert user.get("/api/auth/me").json()["email_verified"] is True
 
 
@@ -132,7 +149,7 @@ def test_unverified_user_cannot_spend_platform_ai(env, smtp):
     assert user.get("/api/stats").status_code == 200
     r = user.post("/api/jobs/1/score")
     assert r.status_code == 403 and "Confirm your email" in r.json()["detail"]
-    TestClient(api.app).post("/api/auth/verify", json={"token": link_token("verify-email")})
+    user.post("/api/auth/email-otp/verify", json={"code": _signup_otp_code()})
     assert user.get("/api/stats").json()["ai_billing"] == "platform"
 
 
@@ -435,7 +452,7 @@ def test_each_email_uses_its_channel(env, smtp):
     """Confirmation and reset are auth emails; the daily digest is a general one."""
     signup("boss@x.com")
     signup("u@x.com")
-    assert mailer.OUTBOX[-1].channel == mailer.AUTH and "Confirm your email" in mailer.OUTBOX[-1]["Subject"]
+    assert mailer.OUTBOX[-1].channel == mailer.AUTH and "verification code" in mailer.OUTBOX[-1]["Subject"]
     assert "Reply-To" not in mailer.OUTBOX[-1]
     TestClient(api.app).post("/api/auth/forgot", json={"email": "u@x.com"})
     assert mailer.OUTBOX[-1].channel == mailer.AUTH and "Reset" in mailer.OUTBOX[-1]["Subject"]
@@ -743,16 +760,16 @@ def _welcomes(to):
 
 
 def test_welcome_email_once_after_confirming(env, smtp):
-    signup("new@x.com", name="Asha")
-    token = link_token("verify-email")
+    user = signup("new@x.com", name="Asha")
+    code = _signup_otp_code()
     assert _welcomes("new@x.com") == []  # not before the address is proven
     c = TestClient(api.app)
-    assert c.post("/api/auth/verify", json={"token": token}).status_code == 200
+    assert user.post("/api/auth/email-otp/verify", json={"code": code}).status_code == 200
     [msg] = _welcomes("new@x.com")
     assert msg.channel == mailer.GENERAL
     assert "Hi Asha" in msg.get_content() and "/score" in msg.get_content()
     assert "Welcome, Asha" in msg.html and "/icon-192.png" in msg.html and "100 free sparks" in msg.html
-    c.post("/api/auth/verify", json={"token": token})  # the used link again
+    user.post("/api/auth/email-otp/verify", json={"code": code})  # already verified: sends nothing
     c.post("/api/auth/forgot", json={"email": "new@x.com"})  # a reset later proves nothing new
     c.post("/api/auth/reset", json={"token": link_token("reset-password"), "password": "password456"})
     assert len(_welcomes("new@x.com")) == 1
@@ -779,13 +796,13 @@ def test_welcome_email_escapes_the_name(env, smtp):
 
 
 def test_welcome_email_failure_does_not_break_confirming(env, smtp, monkeypatch):
-    signup("new@x.com")
-    token = link_token("verify-email")
+    user = signup("new@x.com")
+    code = _signup_otp_code()
 
     def boom(*a, **k):
         raise RuntimeError("mail down")
     monkeypatch.setattr(mailer, "send_general_email", boom)
-    assert TestClient(api.app).post("/api/auth/verify", json={"token": token}).status_code == 200
+    assert user.post("/api/auth/email-otp/verify", json={"code": code}).status_code == 200
 
 
 # ------------------------------------------------------------------ the look

@@ -478,11 +478,15 @@ def parse_resume_text(text: str, *, fallback_name: str = "", fallback_email: str
                 low_ln = clean_ln.lower()
                 has_deg = any(k in low_ln for k in _deg_kw)
                 has_sch = any(k in low_ln for k in _sch_kw)
-                # Handle stacked multi-line education: degree -> school -> year
+                # Handle stacked multi-line education:
+                # (a) degree -> school -> year
+                # (b) degree -> "school | year"
                 if education and not rest and yr and not education[-1]["year"]:
                     education[-1]["year"] = yr
-                elif education and not yr and not has_deg and has_sch and not education[-1]["school"]:
-                    education[-1]["school"] = clean_ln.strip(" |·,-–—")
+                elif education and not has_deg and has_sch and not education[-1]["school"]:
+                    education[-1]["school"] = rest.strip(" |·,-–—")
+                    if yr and not education[-1]["year"]:
+                        education[-1]["year"] = yr
                 elif education and not yr and (
                     any(k in low_ln for k in ("cgpa", "gpa", "%", "percentage", "grade", "honors"))
                     or (len(clean_ln) < 60 and not has_sch and not has_deg)
