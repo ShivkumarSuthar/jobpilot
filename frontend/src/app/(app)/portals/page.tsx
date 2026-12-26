@@ -35,6 +35,9 @@ const PORTAL_VIEWS: readonly PortalView[] = ["precision", "basic", "onsite"];
 const SEARCH_MODES: readonly SearchMode[] = ["all", "focused"];
 const WORK_MODES: readonly WorkMode[] = ["any", "remote", "hybrid"];
 
+/** Phones show this many site cards first (the full list is ~9 screens long there), then "Show all". */
+const PHONE_ROWS = 6;
+
 const VIEW_TABS: { id: PortalView; label: string; hint: string }[] = [
   {
     id: "precision",
@@ -74,6 +77,7 @@ function saveChecked(ids: Set<string>) {
 
 export default function PortalsPage() {
   const toast = useToast();
+  const [allRows, setAllRows] = useState(false);
   const [keywords, setKeywords] = useState<string[]>([]);
   const [cities, setCities] = useState<string[]>([]);
   const [coreSkills, setCoreSkills] = useState<string[]>([]);
@@ -707,8 +711,8 @@ export default function PortalsPage() {
             No portals match your filter.
           </p>
         ) : (
-          <div className="grid gap-3.5 md:grid-cols-2">
-            {rows.map(({ p }) => {
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+            {rows.map(({ p }, i) => {
               const cv = cov(p);
               // this site's own titles first: the ones the user saved or applied to here (not ones switched off)
               const off = new Set(choices.removed.map((x) => x.toLowerCase()));
@@ -730,7 +734,7 @@ export default function PortalsPage() {
                   key={p.id}
                   className={`card flex flex-col justify-between gap-3.5 p-4 transition sm:p-5 ${
                     done ? "opacity-75" : ""
-                  }`}
+                  } ${i >= PHONE_ROWS && !allRows ? "max-md:hidden" : ""}`}
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">
@@ -873,6 +877,11 @@ export default function PortalsPage() {
               );
             })}
           </div>
+        )}
+        {rows.length > PHONE_ROWS && !allRows && (
+          <button type="button" onClick={() => setAllRows(true)} className={buttonClass("secondary", "md", "w-full md:hidden")}>
+            Show all {rows.length} sites
+          </button>
         )}
       </section>
 

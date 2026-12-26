@@ -127,6 +127,16 @@ input:disabled {
   cursor: not-allowed;
 }
 
+/* iPhones zoom the whole page in when a field with text under 16px is tapped. Touch screens only; the big code boxes
+   (one digit each) set their own larger size. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [class*="text-2xl"], [class*="text-lg"], [class*="text-[2"], [class*="text-[17"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
 /* Scrollbars follow the theme everywhere (scrollbar-color is inherited); side-scrolling tables get a thin one.
    A default white track looked broken in dark mode. */
 html {

@@ -110,8 +110,8 @@ export function AutoApplyToday({ onSetup }: { onSetup: () => void }) {
         ) : (
           <p className="text-sm">You looked at every role, opened every good job, and sent everything you prepared.</p>
         )}
-        <p className="mt-4 text-sm text-muted">To go on, open the ApplyAlter panel in Chrome and press <b className="font-semibold text-foreground">Auto apply</b>.</p>
-        <a className={buttonClass("secondary", "sm", "mt-3")} href={CHROME_STORE_URL} target="_blank" rel="noreferrer">Get the Chrome extension</a>
+        <p className="mt-4 text-sm text-muted">To go on, open the ApplyAlter panel in Chrome on a computer and press <b className="font-semibold text-foreground">Auto apply</b>.</p>
+        <a className={buttonClass("secondary", "sm", "mt-3 max-lg:hidden")} href={CHROME_STORE_URL} target="_blank" rel="noreferrer">Get the Chrome extension</a>
       </Card>
 
       {open.length > 0 && (

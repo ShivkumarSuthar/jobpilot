@@ -438,6 +438,17 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 - The old separate prototype (`apply-ready/`) was removed 2026-12-26; its plans stay in APPLY-READY-PLAN.md and APPLY-READY-DEV-PLAN.md.
 - Tests: `backend/tests/auto_apply/`, `frontend/extension/test/ready.test.mjs`. Manual: TEST-AUTO-APPLY.md.
 
+## Phones and the Terms record (2026-12-26, INDUSTRY-MOBILE-AUDIT-2026-12.md)
+- A window over a page (`JobDrawer`, `AddJob`) uses `lib/useBackCloses.ts`: the phone's Back closes it; links inside call
+  `leaving()` and navigate with `replace`. New windows of this kind do the same.
+  `NavProgress` starts the skeleton after the click (setTimeout 0): during it, React loses the link and the browser reloads.
+- Extensions don't install on phones: every "Add to Chrome" is `lg` and up only; below that `SendToComputer` (share sheet
+  or copied link) or "Start free". Touch screens get 16px form text (globals.css), or iPhones zoom in on tap.
+- Sign-up on phones: form first, the jobs preview under it (`jobsPreview` in AuthForm, drawn once per layout).
+- Agreeing to the Terms is kept in `terms_consents` (`account.record_terms`): `signup` = ticked, `google` = the line at the
+  button. Editing /terms or /privacy: change the page's "Last updated" AND `TERMS_VERSION`/`PRIVACY_VERSION` in account.py.
+  `terms` missing in the sign-up call = an old extension: allowed, nothing recorded.
+
 ## Location and sign-up source
 - `geo.py`: IP -> country/state/city offline (DB-IP Lite mmdb in `<data dir>/geo/`, auto-downloaded monthly;
   `GEOIP_DB` to override). Saved as `signup_*` (signup / new OAuth) and `last_*` (login, MFA, hourly in deps).

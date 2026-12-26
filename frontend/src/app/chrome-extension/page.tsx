@@ -28,6 +28,7 @@ import {
   fetchPublicTestimonials,
 } from "@/lib/seo";
 import { CHROME_STORE_URL } from "@/lib/site";
+import { SendToComputer } from "@/components/SendToComputer";
 import { sparks } from "@/lib/sparks";
 
 /* Chrome extension landing page (also served at extension.applyalter.in by middleware). Few words, honest claims, every number from live billing config.
@@ -111,12 +112,18 @@ const FREE_TOOLS: { href: string; label: string }[] = [
 ];
 
 function ChromeButton({ children = "Add to Chrome — it’s free", className = "" }: { children?: ReactNode; className?: string }) {
+  // Extensions don't install on phones: there the main button starts the web app instead.
+  const look = "focus-ring items-center justify-center gap-2.5 rounded-[12px] bg-[var(--green)] px-6 py-[15px] text-[16px] font-semibold text-white transition hover:bg-[var(--green-hover)] sm:text-[17px]";
   return (
+    <>
+    <Link href="/signup" className={`${look} inline-flex lg:hidden ${className}`}>
+      Start free on this phone
+    </Link>
     <a
       href={CHROME_STORE_URL}
       target="_blank"
       rel="noopener noreferrer"
-      className={`focus-ring inline-flex items-center justify-center gap-2.5 rounded-[12px] bg-[var(--green)] px-6 py-[15px] text-[16px] font-semibold text-white transition hover:bg-[var(--green-hover)] sm:text-[17px] ${className}`}
+      className={`${look} hidden lg:inline-flex ${className}`}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
         <circle cx="12" cy="12" r="9.5" />
@@ -125,6 +132,7 @@ function ChromeButton({ children = "Add to Chrome — it’s free", className = 
       </svg>
       {children}
     </a>
+    </>
   );
 }
 
@@ -310,6 +318,7 @@ export default async function ChromeExtensionPage() {
           </p>
           <div className="anim-enter anim-enter-delay-1 mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <ChromeButton className="w-full sm:w-auto" />
+            <SendToComputer className="w-full sm:w-auto" />
             <a
               href="#demo"
               className="focus-ring inline-flex min-h-[52px] items-center justify-center rounded-[14px] border border-[var(--line)] bg-[var(--surface)] px-5 py-3 text-[15.5px] font-semibold text-[var(--foreground)] transition hover:border-[var(--border-strong)]"
@@ -647,6 +656,7 @@ export default async function ChromeExtensionPage() {
             </p>
             <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <ChromeButton className="w-full sm:w-auto" />
+              <SendToComputer className="w-full sm:w-auto" />
               <Link
                 href="#demo"
                 className="focus-ring inline-flex w-full items-center justify-center rounded-[12px] border border-white/25 px-6 py-[15px] text-[16px] font-semibold text-white transition hover:bg-white/10 sm:w-auto sm:text-[17px]"

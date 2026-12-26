@@ -382,6 +382,17 @@ CREATE TABLE IF NOT EXISTS email_consents (
 );
 CREATE INDEX IF NOT EXISTS email_consents_user ON email_consents (user_id, id);
 
+-- Who agreed to the Terms and Privacy Policy, when, where, and which version of each (account.record_terms).
+CREATE TABLE IF NOT EXISTS terms_consents (
+    id              SERIAL PRIMARY KEY,
+    user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    source          TEXT NOT NULL,              -- signup (ticked the box) / google (the line under the button)
+    terms_version   TEXT NOT NULL,              -- the "Last updated" date shown on that page
+    privacy_version TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS terms_consents_user ON terms_consents (user_id, id);
+
 -- Emails the admin sets up (Admin -> Auto emails): who, when, and the text.
 CREATE TABLE IF NOT EXISTS auto_email_rules (
     id           SERIAL PRIMARY KEY,

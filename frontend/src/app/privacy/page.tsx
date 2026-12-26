@@ -16,7 +16,7 @@ export default function PrivacyPage() {
   return (
     <>
       <BreadcrumbJsonLd items={[{ name: "Privacy Policy", path: "/privacy" }]} />
-      <LegalPage title="Privacy Policy" updated="14 December 2026">
+      <LegalPage title="Privacy Policy" updated="26 December 2026">
       <p>
         ApplyAlter is run by <Operator />. This page explains what we store about you, what the ApplyAlter Chrome
         extension reads and does, who else receives your data, how long we keep it, and how you can see, correct or
@@ -28,7 +28,8 @@ export default function PrivacyPage() {
         <li>
           <b>Account:</b> your name and email address, and your password stored only as a salted bcrypt hash that
           nobody can read. If you sign in with Google, we receive your name and verified email
-          from them; no password is stored until you set one.
+          from them; no password is stored until you set one. We also keep when you agreed to our Terms and this policy,
+          and which version.
         </li>
         <li>
           <b>Approximate location and how you found us:</b> when you sign up and log in, we work out your country,

@@ -484,6 +484,7 @@ class SignupBody(BaseModel):
     email: str = Field(max_length=254)
     password: str = Field(max_length=200)
     tips: bool | None = None  # the "email me reminders" checkbox; None = the form didn't show it (extension)
+    terms: bool | None = None  # the required Terms box; None = an older extension that has no box: nothing is recorded
 
 
 class LoginBody(BaseModel):
@@ -556,6 +557,8 @@ def _me(conn, uid: int) -> dict:
 
 @app.post("/api/auth/signup")
 def signup(body: SignupBody, request: Request, response: Response, conn=Depends(get_conn)):
+    if body.terms is False:
+        raise HTTPException(400, "Please agree to the Terms & Conditions and Privacy Policy first.")
     ip = _client(request)
     SIGNUP_LIMITER.check(ip)
     try:
@@ -564,6 +567,8 @@ def signup(body: SignupBody, request: Request, response: Response, conn=Depends(
         raise HTTPException(400, str(e)) from e
     SIGNUP_LIMITER.fail(ip)  # counts successful signups
     geo.remember(conn, uid, ip, signup=True)
+    if body.terms:
+        account.record_terms(conn, uid, "signup")
     if body.tips is not None:
         auto_emails.set_consent(conn, uid, body.tips, "signup")
     _set_session(response, conn, uid)
@@ -721,6 +726,7 @@ def oauth_callback(provider: str, request: Request, code: str = Query("", max_le
         return _oauth_fail(str(e))
     if is_new:
         SIGNUP_LIMITER.fail(ip)
+        account.record_terms(conn, uid, "google")  # every Google button has "you agree to our Terms" next to it
     geo.remember(conn, uid, ip, signup=is_new)
     u = db.user_by_id(conn, uid)
     # Admins land on the admin panel (as with an email login), others where they were going.

@@ -172,7 +172,7 @@ export function ApplyProfileCard() {
           href={CHROME_STORE_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted hover:text-foreground"
+          className="hidden items-center gap-1.5 text-[13px] font-medium text-muted hover:text-foreground lg:inline-flex"
         >
           <Puzzle className="h-4 w-4" /> Get the Chrome extension
         </a>

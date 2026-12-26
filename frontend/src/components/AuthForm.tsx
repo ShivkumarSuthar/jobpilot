@@ -201,7 +201,7 @@ export function AuthForm({
             choseCity: !!pickCity,
           });
         }
-        const user = await api.signup("", email, password, null);
+        const user = await api.signup("", email, password, null, true /* the Terms box is required */);
         trackEvent("sign_up", { method: "email" });
         if (!user.email_verified && user.next_step === "verify_email") {
           setAccount(user.id);
@@ -232,6 +232,108 @@ export function AuthForm({
     }
   }
 
+  // Real openings to look at before signing up. Desktop: in the brand panel; phones: under the form, so the form is
+  // what a new person sees first.
+  const jobsPreview = isSignup && preview && (
+    <div className="max-w-[500px] rounded-[20px] bg-[var(--off)] p-3.5 text-[var(--ink)] shadow-[0_20px_50px_rgba(0,0,0,0.12)] sm:rounded-[22px] sm:p-4 lg:shadow-[0_20px_50px_rgba(0,0,0,0.28)]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12.5px] font-bold text-[var(--ink)]">Preview matches right now</span>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11.5px] font-bold text-[var(--success)] tabular-nums">
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" aria-hidden="true" />
+          {previewBusy ? "Updating…" : `${preview.total} open roles`}
+        </span>
+      </div>
+
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
+        {preview.roles.slice(0, 6).map((r) => {
+          const active = preview.selected.role === r.slug;
+          return (
+            <button
+              key={r.slug}
+              type="button"
+              onClick={() => setPickRole(r.slug)}
+              className={`focus-ring rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition ${
+                active
+                  ? "border-[var(--green)] bg-[var(--green)] text-white"
+                  : "border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--border-strong)]"
+              }`}
+            >
+              {r.name.replace(" Developer", "").replace(" Engineer", "")}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {preview.selected.detected_city && (
+          <MapPin className="mr-0.5 h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
+        )}
+        {preview.cities.slice(0, 6).map((c) => {
+          const active = preview.selected.city === c.slug;
+          return (
+            <button
+              key={c.slug}
+              type="button"
+              onClick={() => setPickCity(c.slug)}
+              className={`focus-ring rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold transition ${
+                active
+                  ? "border-[var(--deep)] bg-[var(--deep)] text-white"
+                  : "border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)]"
+              }`}
+            >
+              {c.name}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mt-3 space-y-2">
+        {preview.jobs.length > 0 ? (
+          preview.jobs.map((j, idx) => (
+            <div
+              key={`${j.company}-${j.title}-${idx}`}
+              className="flex items-center gap-2.5 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 py-2"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[var(--accent-soft,var(--mint))] text-[13px] font-bold text-[var(--green)]">
+                {(j.company || "?").slice(0, 1).toUpperCase()}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-bold leading-tight text-[var(--ink)]">{j.title}</p>
+                <p className="truncate text-[11.5px] text-[var(--muted)]">
+                  {j.company} · {j.location}
+                  {j.nearby && !j.remote ? " · Nearby" : ""}
+                  {j.distance_km && j.distance_km > 0 ? ` · ~${j.distance_km} km` : ""}
+                </p>
+              </div>
+              <span className="shrink-0 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--muted)] capitalize">
+                {j.level && j.level !== "unknown" ? j.level : j.remote ? "Remote" : "Open"}
+              </span>
+            </div>
+          ))
+        ) : (
+          <p className="rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 py-4 text-center text-[12.5px] text-[var(--muted)]">
+            Fresh openings sync daily — sign up free to run a live search for your role.
+          </p>
+        )}
+      </div>
+
+      <div className="mt-2.5 flex items-center justify-between text-[11.5px] text-[var(--muted)]">
+        <span>
+          {preview.selected.widened_label
+            ? preview.selected.widened_label
+            : preview.more_count > 0
+              ? `+${preview.more_count} more matches unlocked inside`
+              : "Updated from today’s job pool"}
+        </span>
+        {preview.skills.length > 0 && (
+          <span className="truncate pl-2 font-semibold text-[var(--green)]">
+            {preview.skills.slice(0, 2).join(" · ")}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--background)]">
       <main
@@ -239,7 +341,7 @@ export function AuthForm({
         className="grid flex-1 grid-cols-1 bg-[var(--background)] lg:h-dvh lg:overflow-hidden lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"
       >
         {/* Brand panel: a rounded green card. Desktop: left, full height. Tablet/phone: on top, without the example card */}
-        <div className="m-2.5 flex flex-col justify-between gap-[18px] rounded-[24px] bg-[var(--deep)] p-6 text-white sm:m-3.5 sm:gap-5 sm:rounded-[30px] sm:p-9 lg:gap-8 lg:p-11">
+        <div className="m-2.5 flex flex-col justify-between gap-[18px] rounded-[24px] bg-[var(--deep)] p-6 text-white max-sm:gap-3 max-sm:p-5 sm:m-3.5 sm:gap-5 sm:rounded-[30px] sm:p-9 lg:gap-8 lg:p-11">
           <Link href="/" className="focus-ring inline-flex w-fit items-center rounded-md transition hover:opacity-90">
             <BrandLockup variant="dark" iconSize={30} textClassName="text-[18px]" />
           </Link>
@@ -249,7 +351,7 @@ export function AuthForm({
               Don&rsquo;t get{" "}
               <s className="text-[var(--on-deep-muted)] decoration-[3px]">applied</s>, get shortlisted.
             </h1>
-            <p className="mt-3 max-w-[460px] text-[15px] leading-[1.55] text-[var(--on-deep-faint)] sm:mt-3.5 sm:text-[17px]">
+            <p className={`mt-3 max-w-[460px] text-[15px] leading-[1.55] text-[var(--on-deep-faint)] sm:mt-3.5 sm:text-[17px] ${isSignup ? "max-lg:hidden" : ""}`}>
               {isSignup
                 ? "Tap your role & city below to preview real jobs from today’s pool — no OTP or resume needed to look around."
                 : "Fresh jobs every morning, ranked against your resume. A tailored resume for each. The people who can refer you."}
@@ -257,103 +359,7 @@ export function AuthForm({
           </div>
 
           {isSignup && preview ? (
-            <div className="max-w-[500px] rounded-[20px] bg-[var(--off)] p-3.5 text-[var(--ink)] shadow-[0_20px_50px_rgba(0,0,0,0.28)] sm:rounded-[22px] sm:p-4">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[12.5px] font-bold text-[var(--ink)]">Preview matches right now</span>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11.5px] font-bold text-[var(--success)] tabular-nums">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" aria-hidden="true" />
-                  {previewBusy ? "Updating…" : `${preview.total} open roles`}
-                </span>
-              </div>
-
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {preview.roles.slice(0, 6).map((r) => {
-                  const active = preview.selected.role === r.slug;
-                  return (
-                    <button
-                      key={r.slug}
-                      type="button"
-                      onClick={() => setPickRole(r.slug)}
-                      className={`focus-ring rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition ${
-                        active
-                          ? "border-[var(--green)] bg-[var(--green)] text-white"
-                          : "border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--border-strong)]"
-                      }`}
-                    >
-                      {r.name.replace(" Developer", "").replace(" Engineer", "")}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                {preview.selected.detected_city && (
-                  <MapPin className="mr-0.5 h-3.5 w-3.5 shrink-0 text-[var(--muted)]" aria-hidden="true" />
-                )}
-                {preview.cities.slice(0, 6).map((c) => {
-                  const active = preview.selected.city === c.slug;
-                  return (
-                    <button
-                      key={c.slug}
-                      type="button"
-                      onClick={() => setPickCity(c.slug)}
-                      className={`focus-ring rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold transition ${
-                        active
-                          ? "border-[var(--deep)] bg-[var(--deep)] text-white"
-                          : "border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)]"
-                      }`}
-                    >
-                      {c.name}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="mt-3 space-y-2">
-                {preview.jobs.length > 0 ? (
-                  preview.jobs.map((j, idx) => (
-                    <div
-                      key={`${j.company}-${j.title}-${idx}`}
-                      className="flex items-center gap-2.5 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 py-2"
-                    >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[var(--accent-soft,var(--mint))] text-[13px] font-bold text-[var(--green)]">
-                        {(j.company || "?").slice(0, 1).toUpperCase()}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-bold leading-tight text-[var(--ink)]">{j.title}</p>
-                        <p className="truncate text-[11.5px] text-[var(--muted)]">
-                          {j.company} · {j.location}
-                          {j.nearby && !j.remote ? " · Nearby" : ""}
-                          {j.distance_km && j.distance_km > 0 ? ` · ~${j.distance_km} km` : ""}
-                        </p>
-                      </div>
-                      <span className="shrink-0 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--muted)] capitalize">
-                        {j.level && j.level !== "unknown" ? j.level : j.remote ? "Remote" : "Open"}
-                      </span>
-                    </div>
-                  ))
-                ) : (
-                  <p className="rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3 py-4 text-center text-[12.5px] text-[var(--muted)]">
-                    Fresh openings sync daily — sign up free to run a live search for your role.
-                  </p>
-                )}
-              </div>
-
-              <div className="mt-2.5 flex items-center justify-between text-[11.5px] text-[var(--muted)]">
-                <span>
-                  {preview.selected.widened_label
-                    ? preview.selected.widened_label
-                    : preview.more_count > 0
-                      ? `+${preview.more_count} more matches unlocked inside`
-                      : "Updated from today’s job pool"}
-                </span>
-                {preview.skills.length > 0 && (
-                  <span className="truncate pl-2 font-semibold text-[var(--green)]">
-                    {preview.skills.slice(0, 2).join(" · ")}
-                  </span>
-                )}
-              </div>
-            </div>
+            <div className="hidden lg:block">{jobsPreview}</div>
           ) : (
             <div className="hidden max-w-[420px] rounded-[22px] bg-[var(--off)] p-5 text-[var(--ink)] lg:block">
               <div className="flex items-baseline justify-between gap-2.5 text-[13px] text-[var(--grey)]">
@@ -631,6 +637,14 @@ export function AuthForm({
               <p className="mt-3 text-center text-[12.5px] text-[var(--muted)]">
                 By continuing, you agree to our <LegalLinks />
               </p>
+            )}
+            {jobsPreview && otpPendingUserId === null && (
+              <div className="mt-8 lg:hidden">
+                <p className="mb-3 text-center text-[13.5px] text-[var(--muted)]">
+                  Just looking? Tap a role and city to see real jobs first.
+                </p>
+                {jobsPreview}
+              </div>
             )}
           </div>
         </div>

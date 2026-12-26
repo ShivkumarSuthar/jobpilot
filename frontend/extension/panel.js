@@ -5001,7 +5001,7 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
     authAct(go, signup ? "Creating…" : "Logging in…", async () => {
       const typed = email.value.trim();
       if (signup) {
-        const r = await authPost("/api/auth/signup", { name: name.value.trim(), email: typed, password: pass.value });
+        const r = await authPost("/api/auth/signup", { name: name.value.trim(), email: typed, password: pass.value, terms: true }); // the box is required
         rememberLoginEmail(typed);
         return signedIn(r, true);
       }

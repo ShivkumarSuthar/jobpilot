@@ -23,7 +23,9 @@ export function NavProgress() {
       if (url.origin !== window.location.origin) return;
       if (url.pathname === window.location.pathname) return; // same page / hash / query tab
       if (isAppRoute(url.pathname)) {
-        startNavTransition(url.pathname);
+        // After the click, not during it: the skeleton replaces the page, and a link that is gone before React sees
+        // its click makes the browser reload the whole site instead.
+        setTimeout(() => startNavTransition(url.pathname), 0);
       }
     }
 

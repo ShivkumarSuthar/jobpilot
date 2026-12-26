@@ -185,6 +185,9 @@ def user_detail(user_id: int, _: int = Depends(require_admin), conn=Depends(get_
     ).fetchall()
     return {
         "user": _user_row(conn, user_id),
+        "terms": next((dict(r) for r in conn.execute(
+            "SELECT source, terms_version, privacy_version, created_at FROM terms_consents WHERE user_id = ? "
+            "ORDER BY id DESC LIMIT 1", (user_id,))), None),
         "coins": coins.summary(conn, user_id),
         "lots": [
             dict(r)

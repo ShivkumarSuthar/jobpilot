@@ -8,6 +8,7 @@ import { COMPARE_BY_SLUG, COMPARE_PAGES } from "@/lib/compare";
 import { loadLandingConfig } from "@/lib/landingConfig";
 import { buildBreadcrumbJsonLd, buildRouteMetadata, fetchPublicBootstrap } from "@/lib/seo";
 import { CHROME_STORE_URL, SITE_URL } from "@/lib/site";
+import { SendToComputer } from "@/components/SendToComputer";
 
 /* /compare/<slug>: an honest side-by-side, data in lib/compare.ts. Our prices come from the live billing config. */
 export const revalidate = 3600;
@@ -127,10 +128,11 @@ export default async function ComparePageView({ params }: Params) {
               href={CHROME_STORE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="focus-ring inline-flex items-center justify-center rounded-[12px] bg-[var(--green)] px-5 py-3 font-semibold text-white transition hover:bg-[var(--green-hover)]"
+              className="focus-ring hidden items-center justify-center rounded-[12px] bg-[var(--green)] px-5 py-3 font-semibold text-white transition hover:bg-[var(--green-hover)] lg:inline-flex"
             >
               Add ApplyAlter to Chrome — free
             </a>
+            <SendToComputer />
             <Link
               href="/resume-score"
               className="focus-ring inline-flex items-center justify-center rounded-[12px] px-5 py-3 font-semibold shadow-[inset_0_0_0_1.5px_var(--foreground)] transition hover:bg-[var(--mint)]"

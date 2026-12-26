@@ -480,8 +480,8 @@ export const api = {
   },
   // auth
   /** tips = the "email me reminders" checkbox; null when it wasn't shown. */
-  signup: (name: string, email: string, password: string, tips: boolean | null = null) =>
-    request<User>("/auth/signup", json("POST", { name, email, password, tips }), { redirectOn401: false }),
+  signup: (name: string, email: string, password: string, tips: boolean | null = null, terms: boolean | null = null) =>
+    request<User>("/auth/signup", json("POST", { name, email, password, tips, terms }), { redirectOn401: false }),
   emailConsentText: () => request<{ text: string }>("/public/email-consent", undefined, { redirectOn401: false }),
   emailConsent: (yes: boolean, source: "prompt" | "settings") =>
     request<{ yes: boolean }>("/auth/email-consent", json("POST", { yes, source })),

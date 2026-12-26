@@ -21,6 +21,7 @@ import Link from "next/link";
 import { useUser } from "./Nav";
 import { Portal } from "./Portal";
 import { useEffect, useRef, useState } from "react";
+import { useBackCloses } from "@/lib/useBackCloses";
 import { api, openVerifyModal } from "@/lib/api";
 import { confirmCoinAction } from "@/lib/coinConfirm";
 import { useTask } from "@/lib/tasks";
@@ -77,6 +78,12 @@ export function JobDrawer({
   const user = useUser();
   const interviewPrepEnabled = Boolean(user?.interview_prep_enabled);
   const panel = useRef<HTMLElement>(null);
+  const leaving = useBackCloses(jobId !== null, onClose);
+  // A link to the job page takes the sheet's place in the history (useBackCloses).
+  const leave = () => {
+    leaving();
+    onClose();
+  };
   // Stays open while Previous/Next swap the job, so focus is only moved in and back once.
   useDialogFocus(panel, jobId !== null);
 
@@ -325,7 +332,8 @@ export function JobDrawer({
                 <div className={`grid gap-2 ${interviewPrepEnabled ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-3"}`}>
                   <Link
                     href={`/jobs/${job.id}?tab=resume`}
-                    onClick={onClose}
+                    replace
+                    onClick={leave}
                     className="focus-ring flex items-center gap-2.5 rounded-xl border border-border bg-background p-3 text-left transition hover:border-foreground/40 hover:bg-surface-2/60"
                   >
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-foreground">
@@ -344,7 +352,8 @@ export function JobDrawer({
 
                   <Link
                     href={`/jobs/${job.id}?tab=email`}
-                    onClick={onClose}
+                    replace
+                    onClick={leave}
                     className="focus-ring flex items-center gap-2.5 rounded-xl border border-border bg-background p-3 text-left transition hover:border-foreground/40 hover:bg-surface-2/60"
                   >
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-foreground">
@@ -363,7 +372,8 @@ export function JobDrawer({
 
                   <Link
                     href={`/jobs/${job.id}?tab=cover`}
-                    onClick={onClose}
+                    replace
+                    onClick={leave}
                     className="focus-ring flex items-center gap-2.5 rounded-xl border border-border bg-background p-3 text-left transition hover:border-foreground/40 hover:bg-surface-2/60"
                   >
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-foreground">
@@ -383,7 +393,8 @@ export function JobDrawer({
                   {interviewPrepEnabled && (
                     <Link
                       href={`/jobs/${job.id}?tab=interview`}
-                      onClick={onClose}
+                      replace
+                      onClick={leave}
                       className="focus-ring flex items-center gap-2.5 rounded-xl border border-border bg-background p-3 text-left transition hover:border-foreground/40 hover:bg-surface-2/60"
                     >
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-foreground">
@@ -418,7 +429,7 @@ export function JobDrawer({
         {/* phones: the main action across the full width, the others as equal halves under it */}
         {job && (
           <footer className="grid grid-cols-2 gap-2 border-t border-border bg-surface px-5 py-3.5 sm:flex sm:flex-wrap sm:items-center">
-            <Link href={`/jobs/${job.id}?tab=resume`} onClick={onClose} className={buttonClass("primary", "sm", "col-span-2")}>
+            <Link href={`/jobs/${job.id}?tab=resume`} replace onClick={leave} className={buttonClass("primary", "sm", "col-span-2")}>
               Tailor resume &amp; outreach <ArrowRight className="h-3.5 w-3.5" />
             </Link>
             <Button

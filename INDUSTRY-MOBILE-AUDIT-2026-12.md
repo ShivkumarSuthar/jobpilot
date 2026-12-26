@@ -1,6 +1,8 @@
 # ApplyAlter: industry standard aur mobile report (26 Dec 2026)
 
-Isme sirf report hai, code nahi badla gaya.
+**Update (26 Dec):** no. 1, 2, 3, 4, 5, 6 aur 13 theek ho gaye. Job sources par phone mein pehle 6 sites dikhti hain, baaki "Show all"
+se. Raaste mein ek purani bug bhi theek hui: app ke links dabane par kabhi-kabhi poora page dobara load hota tha. Neeche
+purani report waisi hi hai.
 
 **Kaise dekha:** phone size (375 x 760, aur chhota 320) mein 22 pages, onboarding ke 4 steps, menu, job sheet, "Add a job"
 aur bina tick ka sign-up khol kar. Baaki cheezein code aur live site se.

@@ -20,6 +20,11 @@ log = logging.getLogger(__name__)
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MIN_PASSWORD = 8
+
+# The "Last updated" dates on the website's /terms and /privacy pages: what a new account agrees to. Change them
+# together with the pages (test_terms_consent checks).
+TERMS_VERSION = "30 November 2026"
+PRIVACY_VERSION = "26 December 2026"
 RESET_HOURS = 1
 VERIFY_HOURS = 48
 
@@ -66,6 +71,14 @@ def _skip_local_verification() -> bool:
 def _name_from_email(email: str) -> str:
     local = re.sub(r"[._-]+", " ", email.split("@", 1)[0]).strip()
     return local.title()[:100] if local else "Candidate"
+
+
+def record_terms(conn, uid: int, source: str) -> None:
+    """Keep the proof that this person agreed to the Terms and Privacy Policy, and to which version."""
+    conn.execute("INSERT INTO terms_consents (user_id, source, terms_version, privacy_version, created_at) "
+                 "VALUES (?, ?, ?, ?, ?)",
+                 (uid, source, TERMS_VERSION, PRIVACY_VERSION, datetime.now().isoformat(timespec="seconds")))
+    conn.commit()
 
 
 def signup(conn, email: str, name: str, password: str) -> int:
@@ -316,6 +329,8 @@ def export_data(conn, user_id: int) -> dict:
         "payments": rows("SELECT order_id, payment_id, amount_paise, days, status, created_at, paid_at FROM payments "
                          "WHERE user_id = ? ORDER BY id"),
         "email_consents": rows("SELECT yes, source, wording, created_at FROM email_consents WHERE user_id = ? ORDER BY id"),
+        "terms_consents": rows("SELECT source, terms_version, privacy_version, created_at FROM terms_consents "
+                               "WHERE user_id = ? ORDER BY id"),
         "auto_emails": rows("SELECT r.subject, a.sent_at, a.reason, a.note, a.replied_at FROM auto_email_sends a "
                             "JOIN auto_email_rules r ON r.id = a.rule_id WHERE a.user_id = ? ORDER BY a.id"),
         "alert_emails": rows("SELECT received_at, subject, found, added FROM alert_inbox WHERE user_id = ? ORDER BY id"),

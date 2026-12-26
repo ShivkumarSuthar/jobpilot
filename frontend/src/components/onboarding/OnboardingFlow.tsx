@@ -1918,7 +1918,7 @@ export function OnboardingFlow() {
                             <div>
                               <b className="block text-[13.5px] text-[var(--ink)]">ApplyAlter Chrome Extension</b>
                               <span className="text-[12.5px] text-[var(--muted)]">
-                                Uses this saved profile to autofill Greenhouse, Lever, Workday &amp; Naukri forms.
+                                Uses this saved profile to autofill Greenhouse, Lever, Workday &amp; Naukri forms, in Chrome on a computer.
                               </span>
                             </div>
                             {CHROME_STORE_URL ? (
@@ -1926,7 +1926,7 @@ export function OnboardingFlow() {
                                 href={CHROME_STORE_URL}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="focus-ring rounded-full border border-[var(--green)]/40 bg-[var(--surface)] px-3 py-1.5 text-[12px] font-bold text-[var(--green)] hover:bg-[var(--accent-soft)]"
+                                className="focus-ring rounded-full border border-[var(--green)]/40 bg-[var(--surface)] px-3 py-1.5 text-[12px] font-bold text-[var(--green)] hover:bg-[var(--accent-soft)] max-lg:hidden"
                               >
                                 Get extension →
                               </a>

@@ -95,7 +95,7 @@ export function SiteFooter({ wide = false, cta = true }: { wide?: boolean; cta?:
               href={CHROME_STORE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="focus-ring inline-flex min-h-[44px] items-center justify-center rounded-[10px] px-5 text-[15px] font-semibold text-[var(--on-deep-chip)] shadow-[inset_0_0_0_1.5px_var(--on-deep-line)] transition hover:shadow-[inset_0_0_0_1.5px_var(--on-deep-chip)]"
+              className="focus-ring hidden min-h-[44px] items-center justify-center rounded-[10px] px-5 text-[15px] font-semibold text-[var(--on-deep-chip)] lg:inline-flex shadow-[inset_0_0_0_1.5px_var(--on-deep-line)] transition hover:shadow-[inset_0_0_0_1.5px_var(--on-deep-chip)]"
             >
               Add to Chrome
             </a>

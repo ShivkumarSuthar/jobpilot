@@ -907,6 +907,8 @@ export interface AdminUserDetail {
   lots: CoinLot[];
   history: CoinMove[];
   payments: { order_id: string; payment_id: string | null; item: string | null; amount_paise: number; status: string; created_at: string; paid_at: string | null }[];
+  /** Newest record of agreeing to the Terms; null = signed up before it was kept, or from an old extension. */
+  terms: { source: string; terms_version: string; privacy_version: string; created_at: string } | null;
   ai_last_30_days: { kind: string; n: number; cost_usd: number }[];
   audit: AuditRow[];
 }

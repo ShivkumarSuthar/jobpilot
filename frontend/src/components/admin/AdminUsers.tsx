@@ -1351,6 +1351,11 @@ function UserDetailWorkspace({
                   </button>
                 )}
                 {u?.created_at && <span>· Joined {day(u.created_at)}</span>}
+                {d?.terms && (
+                  <span title={`Terms of ${d.terms.terms_version}, Privacy Policy of ${d.terms.privacy_version} (${d.terms.source})`}>
+                    · Agreed to Terms {day(d.terms.created_at)}
+                  </span>
+                )}
                 {(u?.last_location || u?.signup_location) && <span>· {u.last_location || u.signup_location}</span>}
                 {u?.source && <span>· via {u.source}</span>}
               </div>

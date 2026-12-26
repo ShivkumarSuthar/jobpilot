@@ -4,6 +4,7 @@ import { Link2, Plus, X } from "lucide-react";
 import { Portal } from "./Portal";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useBackCloses } from "@/lib/useBackCloses";
 import { api } from "@/lib/api";
 import { startNavTransition } from "@/lib/navTransition";
 import { useTask } from "@/lib/tasks";
@@ -27,6 +28,7 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
   const [hint, setHint] = useState<string | null>(null);
   const [everyone, setEveryone] = useState(false);
   const router = useRouter();
+  useBackCloses(!admin, onClose); // admin: part of the page, not a window
   const toast = useToast();
 
   /* Adding a job may score it (coins), so it runs as a background task (lib/tasks.ts): closing this window or
@@ -36,7 +38,7 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
       if (late) return; // the "job added" toast with its Open link already told the user
       toast(r.note);
       startNavTransition(`/jobs/${r.job.id}`);
-      router.push(`/jobs/${r.job.id}`);
+      router.replace(`/jobs/${r.job.id}`); // takes this window's place in the history (useBackCloses)
     },
     onError: (message, status) => {
       if (status !== 402) setError(message);

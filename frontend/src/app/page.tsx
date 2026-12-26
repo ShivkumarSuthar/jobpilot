@@ -31,6 +31,7 @@ import {
   fetchPublicTestimonials,
 } from "@/lib/seo";
 import { CHROME_STORE_URL } from "@/lib/site";
+import { SendToComputer } from "@/components/SendToComputer";
 
 /* Public home page for logged-out visitors: crystal-clear split between Web App and Chrome Extension. */
 
@@ -324,11 +325,13 @@ export default async function WelcomePage() {
                 href={CHROME_STORE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="focus-ring inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-5 text-[15.5px] font-semibold text-[var(--foreground)] transition hover:border-[var(--border-strong)] hover:bg-[var(--mint)]/45"
+                className="focus-ring hidden min-h-[48px] items-center justify-center gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-5 text-[15.5px] lg:inline-flex font-semibold text-[var(--foreground)] transition hover:border-[var(--border-strong)] hover:bg-[var(--mint)]/45"
               >
                 <Chrome className="h-4 w-4" aria-hidden="true" />
                 Add to Chrome
               </a>
+              {/* extensions don't install on phones */}
+              <SendToComputer />
               <Link
                 href="/ats-resume-checker"
                 className="focus-ring inline-flex min-h-[44px] items-center justify-center px-2 text-[14.5px] font-semibold text-[var(--foreground)] transition hover:text-[var(--green)]"
@@ -451,7 +454,7 @@ export default async function WelcomePage() {
                     href={CHROME_STORE_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="focus-ring inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[10px] bg-[var(--deep)] px-5 text-[14.5px] font-semibold text-white transition hover:opacity-90"
+                    className="focus-ring hidden min-h-[42px] items-center justify-center gap-2 rounded-[10px] bg-[var(--deep)] lg:inline-flex px-5 text-[14.5px] font-semibold text-white transition hover:opacity-90"
                   >
                     Add to Chrome — free
                   </a>
