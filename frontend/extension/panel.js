@@ -4716,6 +4716,7 @@ async function signInInTab(url) {
 /* Chrome's saved passwords don't show in an extension's own pages (they belong to the website's address), so the
    panel keeps just the last email that logged in here and fills it in on the login form. Never the password. */
 const LOGIN_EMAIL_KEY = "applyalterLastEmail";
+const TERMS_TICKED_KEY = "applyalterTermsTicked"; // the Terms box was ticked here before: log in keeps it ticked
 
 function rememberLoginEmail(email) {
   if (email) chrome.storage.local.set({ [LOGIN_EMAIL_KEY]: email }).catch(() => {});
@@ -4840,7 +4841,7 @@ function fieldProblem(input) {
   const isPass = /password/.test(ac);
   const isEmail = input.type === "email";
   if (v.valueMissing) {
-    if (input.type === "checkbox") return ["Tick this box first", "To create your account"];
+    if (input.type === "checkbox") return ["Tick this box first", "To continue"];
     if (isEmail) return ["Add your email", "Like name@gmail.com"];
     if (isPass) return ["Add your password", ac === "new-password" ? "At least 8 characters" : ""];
     if (ac === "name") return ["Add your name", "Like Asha Sharma"];
@@ -4984,6 +4985,9 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
     h("span", { class: "au-lab" }, h("span", { text: "Password" }), signup ? null : h("button", { class: "au-forgot", type: "button", onclick: (e) => { e.preventDefault(); state.forgotEmail = email.value.trim(); swap("forgot"); } }, "Forgot password?")),
     h("div", { class: "au-pw" }, pass, eye));
   const go = h("button", { class: "pri-btn full lg", type: "submit" }, signup ? "Create account" : "Log in");
+  const terms = h("input", { type: "checkbox", name: "terms", required: true });
+  const termsTicked = () => chrome.storage.local.set({ [TERMS_TICKED_KEY]: true }).catch(() => {});
+  if (!signup) chrome.storage.local.get(TERMS_TICKED_KEY).then((v) => { if (v?.[TERMS_TICKED_KEY]) terms.checked = true; }, () => {});
   form = withFieldTips(h(
     "form",
     { class: "au-form" },
@@ -4991,7 +4995,7 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
     emailRow,
     passRow,
     err,
-    signup ? h("label", { class: "au-agree" }, h("input", { type: "checkbox", name: "terms", required: true }), h("span", null, "I agree to the ", ...legalLinks())) : null,
+    h("label", { class: "au-agree" }, terms, h("span", null, "I agree to the ", ...legalLinks())),
     go,
   ));
   form.onsubmit = (e) => {
@@ -5001,10 +5005,12 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
       if (signup) {
         const r = await authPost("/api/auth/signup", { name: name.value.trim(), email: typed, password: pass.value, terms: true }); // the box is required
         rememberLoginEmail(typed);
+        termsTicked();
         return signedIn(r, true);
       }
       const r = await authPost("/api/auth/login", { email: typed, password: pass.value });
       rememberLoginEmail(typed); // the password was right: worth filling in next time, even before the 2-step code
+      termsTicked();
       if (r.mfa_required) return wrap.replaceWith(authForm("mfa", r.mfa_token));
       return signedIn(r, false);
     }, err);
@@ -5047,9 +5053,7 @@ function authForm(mode = state.authMode || "login", mfaToken = "") {
       signup ? "Already have an account? " : "New to ApplyAlter? ",
       h("button", { class: "link", type: "button", onclick: () => swap(signup ? "login" : "signup") }, signup ? "Log in" : "Create a free account")),
     // Google makes an account without the box above, from the login screen too: this line covers it.
-    signup
-      ? h("p", { class: "au-terms" }, "Signing up with Google means you agree to these too.")
-      : h("p", { class: "au-terms" }, "By continuing with Google, you agree to our ", ...legalLinks(), "."),
+    h("p", { class: "au-terms" }, `${signup ? "Signing up" : "Continuing"} with Google means you agree to these too.`),
   );
   return wrap;
 }

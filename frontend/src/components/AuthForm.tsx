@@ -50,6 +50,16 @@ export function AuthForm({
   const [error, setError] = useState<string | null>(null);
   const bad = badField(error);
   const isSignup = mode === "signup";
+  // The Terms box, on both forms. Log in remembers a tick this person made here before, so it's asked once per browser.
+  const [agreed, setAgreed] = useState(false);
+  useEffect(() => {
+    if (isSignup) return;
+    try {
+      if (localStorage.getItem(TERMS_TICKED_KEY)) setAgreed(true);
+    } catch {
+      /* storage blocked: they tick it again */
+    }
+  }, [isSignup]);
   const hasOAuth = initialProviders === null || initialProviders.length > 0;
   // Live geo-sorted preview for /signup: lets visitors see REAL jobs near their city before entering details.
   const [preview, setPreview] = useState<PublicJobsPreview | null>(null);
@@ -203,6 +213,7 @@ export function AuthForm({
           });
         }
         const user = await api.signup("", email, password, null, true /* the Terms box is required */);
+        rememberTermsTick();
         trackEvent("sign_up", { method: "email" });
         if (!user.email_verified && user.next_step === "verify_email") {
           setAccount(user.id);
@@ -218,6 +229,7 @@ export function AuthForm({
         return;
       }
       const res = await api.login(email, password);
+      rememberTermsTick();
       if ("mfa_required" in res) {
         setMfaToken(res.mfa_token);
         setMfaCode("");
@@ -595,14 +607,19 @@ export function AuthForm({
 
                     <FormError message={error} />
 
-                    {isSignup && (
-                      <label className="mt-3 flex cursor-pointer items-start gap-[7px] text-[13px] leading-[20px] text-[var(--foreground)] sm:text-[14px]">
-                        <input required type="checkbox" name="terms" className="agree-box focus-ring mt-px" />
-                        <span>
-                          I agree to the <LegalLinks />
-                        </span>
-                      </label>
-                    )}
+                    <label className="mt-3 flex cursor-pointer items-start gap-[7px] text-[13px] leading-[20px] text-[var(--foreground)] sm:text-[14px]">
+                      <input
+                        required
+                        type="checkbox"
+                        name="terms"
+                        checked={agreed}
+                        onChange={(e) => setAgreed(e.target.checked)}
+                        className="agree-box focus-ring mt-px"
+                      />
+                      <span>
+                        I agree to the <LegalLinks />
+                      </span>
+                    </label>
 
                     <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-3 w-full">
                       {loading
@@ -636,13 +653,7 @@ export function AuthForm({
             {/* Google makes an account without the box above, from the login page too: this line covers it. */}
             {hasOAuth && otpPendingUserId === null && (
               <p className="mt-4 text-center text-[12px] leading-[18px] text-[var(--muted)]">
-                {isSignup ? (
-                  "Signing up with Google means you agree to these too."
-                ) : (
-                  <>
-                    By continuing with Google, you agree to our <LegalLinks quiet />.
-                  </>
-                )}
+                {isSignup ? "Signing up" : "Continuing"} with Google means you agree to these too.
               </p>
             )}
             {jobsPreview && otpPendingUserId === null && (
@@ -660,11 +671,20 @@ export function AuthForm({
   );
 }
 
+const TERMS_TICKED_KEY = "applyalter:terms-ticked";
+
+function rememberTermsTick() {
+  try {
+    localStorage.setItem(TERMS_TICKED_KEY, "1");
+  } catch {
+    /* storage blocked: they tick it again next time */
+  }
+}
+
 /** New tab: reading them never loses what was typed in the form. */
-function LegalLinks({ quiet = false }: { quiet?: boolean }) {
-  const cls = `whitespace-nowrap underline decoration-1 underline-offset-[3px] transition hover:decoration-2 ${
-    quiet ? "text-inherit" : "font-medium text-[var(--accent)]"
-  }`;
+function LegalLinks() {
+  const cls =
+    "whitespace-nowrap font-medium text-[var(--accent)] underline decoration-1 underline-offset-[3px] transition hover:decoration-2";
   return (
     <>
       <Link href="/terms" target="_blank" className={cls}>

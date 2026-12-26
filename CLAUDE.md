@@ -452,6 +452,8 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 - Terms line look (user, 2026-12-26, from their reference): ONE line "I agree to the Terms of Service and Privacy Policy",
   brand-colour links with a thin underline, thin rounded box (`.agree-box` = extension `.au-agree input`); nothing under
   the Google button, its small grey line sits last on the page. The page is called "Terms of Service".
+  The box is on sign-up AND log in (user, 2026-12-26), website + extension, required on both; log in keeps it ticked once
+  the person ticked it in that browser. Only sign-up is written to `terms_consents`.
 - Agreeing to the Terms is kept in `terms_consents` (`account.record_terms`): `signup` = ticked, `google` = the line at the
   button. Editing /terms or /privacy: change the page's "Last updated" AND `TERMS_VERSION`/`PRIVACY_VERSION` in account.py.
   `terms` missing in the sign-up call = an old extension: allowed, nothing recorded.
