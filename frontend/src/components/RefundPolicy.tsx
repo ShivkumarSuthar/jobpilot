@@ -121,7 +121,7 @@ export function RefundPolicy() {
       <p>
         Write to <Contact /> first: most payment problems are solved quickly with the order or payment ID. Full terms:{" "}
         <Link href="/terms" className="font-semibold underline">
-          Terms of Use
+          Terms of Service
         </Link>
         . How we handle payment data:{" "}
         <Link href="/privacy" className="font-semibold underline">

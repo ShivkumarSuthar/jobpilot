@@ -445,6 +445,9 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 - Extensions don't install on phones: every "Add to Chrome" is `lg` and up only; below that `SendToComputer` (share sheet
   or copied link) or "Start free". Touch screens get 16px form text (globals.css), or iPhones zoom in on tap.
 - Sign-up on phones: form first, the jobs preview under it (`jobsPreview` in AuthForm, drawn once per layout).
+- Terms line look (user, 2026-12-26, from their reference): ONE line "I agree to the Terms of Service and Privacy Policy",
+  brand-colour links with a thin underline, thin rounded box (`.agree-box` = extension `.au-agree input`); nothing under
+  the Google button, its small grey line sits last on the page. The page is called "Terms of Service".
 - Agreeing to the Terms is kept in `terms_consents` (`account.record_terms`): `signup` = ticked, `google` = the line at the
   button. Editing /terms or /privacy: change the page's "Last updated" AND `TERMS_VERSION`/`PRIVACY_VERSION` in account.py.
   `terms` missing in the sign-up call = an old extension: allowed, nothing recorded.

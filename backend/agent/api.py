@@ -558,7 +558,7 @@ def _me(conn, uid: int) -> dict:
 @app.post("/api/auth/signup")
 def signup(body: SignupBody, request: Request, response: Response, conn=Depends(get_conn)):
     if body.terms is False:
-        raise HTTPException(400, "Please agree to the Terms & Conditions and Privacy Policy first.")
+        raise HTTPException(400, "Please agree to the Terms of Service and Privacy Policy first.")
     ip = _client(request)
     SIGNUP_LIMITER.check(ip)
     try:

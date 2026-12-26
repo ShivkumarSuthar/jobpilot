@@ -169,7 +169,7 @@ ${COMPARE_PAGES.map((c) => `- [ApplyAlter vs ${c.name}](${baseUrl}/compare/${c.s
 - [System status](${baseUrl}/status): live service health status
 - [Sign up](${baseUrl}/signup)
 - [Privacy policy](${baseUrl}/privacy)
-- [Terms of use](${baseUrl}/terms)
+- [Terms of Service](${baseUrl}/terms)
 - [Refund policy](${baseUrl}/refund-policy)
 - [Contact](${baseUrl}/contact)
 `;

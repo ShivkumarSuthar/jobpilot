@@ -127,6 +127,11 @@ input:disabled {
   cursor: not-allowed;
 }
 
+/* "I agree to the Terms" box (sign-up): thin rounded square. Same as .au-agree input in the extension's ui.css. */
+.agree-box { appearance: none; flex: none; width: 18px; height: 18px; min-height: 0; margin: 1px 0 0; padding: 0; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface) center / 12px no-repeat; cursor: pointer; transition: background-color .15s, border-color .15s; }
+.agree-box:hover { border-color: var(--green); }
+.agree-box:checked { border-color: var(--green); background-color: var(--green); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.3l2.4 2.4 4.6-5'/%3E%3C/svg%3E"); }
+
 /* iPhones zoom the whole page in when a field with text under 16px is tapped. Touch screens only; the big code boxes
    (one digit each) set their own larger size. */
 @media (pointer: coarse) {

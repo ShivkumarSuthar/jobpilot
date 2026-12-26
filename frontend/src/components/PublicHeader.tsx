@@ -106,7 +106,7 @@ const DEFAULT_GUIDE_LINKS: MenuLink[] = [
 const DEFAULT_LEGAL_LINKS: MenuLink[] = [
   { href: "/contact", label: "Contact us", note: "Support & business details", matchPrefixes: ["/contact"] },
   { href: "/privacy", label: "Privacy policy", note: "How your data is handled", matchPrefixes: ["/privacy"] },
-  { href: "/terms", label: "Terms of use", note: "Service rules & spark terms", matchPrefixes: ["/terms"] },
+  { href: "/terms", label: "Terms of Service", note: "Service rules & spark terms", matchPrefixes: ["/terms"] },
   { href: "/refund-policy", label: "Refunds & cancellation", note: "Eligibility & timeline", matchPrefixes: ["/refund-policy"] },
 ];
 

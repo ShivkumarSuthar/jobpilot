@@ -7,8 +7,8 @@ import { buildRouteMetadata } from "@/lib/seo";
 
 export async function generateMetadata(): Promise<Metadata> {
   return buildRouteMetadata("/terms", {
-    title: "Terms of Use",
-    description: "Terms of Use for ApplyAlter.",
+    title: "Terms of Service",
+    description: "Terms of Service for ApplyAlter.",
   });
 }
 
@@ -17,8 +17,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function TermsPage() {
   return (
     <>
-      <BreadcrumbJsonLd items={[{ name: "Terms of Use", path: "/terms" }]} />
-      <LegalPage title="Terms of Use" updated="30 November 2026">
+      <BreadcrumbJsonLd items={[{ name: "Terms of Service", path: "/terms" }]} />
+      <LegalPage title="Terms of Service" updated="30 November 2026">
       <p>
         These terms apply to your use of ApplyAlter (the website and the ApplyAlter Chrome extension), run by{" "}
         <Operator />. By creating an account or using the extension you agree to them. If you don&apos;t agree, please

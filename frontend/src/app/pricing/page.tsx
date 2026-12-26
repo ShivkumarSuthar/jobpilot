@@ -153,7 +153,7 @@ export default async function PricingPage() {
                   Refunds &amp; cancellation policy
                 </Link>
                 <Link href="/terms" className="font-semibold underline underline-offset-4">
-                  Terms of use
+                  Terms of Service
                 </Link>
               </div>
             </div>

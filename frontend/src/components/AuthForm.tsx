@@ -50,6 +50,7 @@ export function AuthForm({
   const [error, setError] = useState<string | null>(null);
   const bad = badField(error);
   const isSignup = mode === "signup";
+  const hasOAuth = initialProviders === null || initialProviders.length > 0;
   // Live geo-sorted preview for /signup: lets visitors see REAL jobs near their city before entering details.
   const [preview, setPreview] = useState<PublicJobsPreview | null>(null);
   const [pickRole, setPickRole] = useState("");
@@ -579,7 +580,7 @@ export function AuthForm({
                           onChange={(e) => (setPassword(e.target.value), setError(null))}
                           aria-invalid={bad === "password" || undefined}
                           className={`${inputCls} pr-11${badCls(bad === "password")}`}
-                          placeholder={isSignup ? "At least 8 characters" : "Enter your password"}
+                          placeholder={isSignup ? "Create a password (8+ characters)" : "Enter your password"}
                         />
                         <button
                           type="button"
@@ -595,8 +596,8 @@ export function AuthForm({
                     <FormError message={error} />
 
                     {isSignup && (
-                      <label className="flex cursor-pointer items-start gap-2.5 text-[13.5px] leading-normal text-[var(--muted)]">
-                        <input required type="checkbox" name="terms" className="focus-ring mt-0.5 h-[18px] w-[18px] shrink-0 cursor-pointer accent-[var(--green)]" />
+                      <label className="mt-3 flex cursor-pointer items-start gap-[7px] text-[13px] leading-[20px] text-[var(--foreground)] sm:text-[14px]">
+                        <input required type="checkbox" name="terms" className="agree-box focus-ring mt-px" />
                         <span>
                           I agree to the <LegalLinks />
                         </span>
@@ -632,10 +633,16 @@ export function AuthForm({
               </Link>
               {!isSignup && " · free Sparks to start"}
             </p>
-            {/* Google makes an account here too, so the login page says it as well; no box to tick at every login. */}
-            {!isSignup && (
-              <p className="mt-3 text-center text-[12.5px] text-[var(--muted)]">
-                By continuing, you agree to our <LegalLinks />
+            {/* Google makes an account without the box above, from the login page too: this line covers it. */}
+            {hasOAuth && otpPendingUserId === null && (
+              <p className="mt-4 text-center text-[12px] leading-[18px] text-[var(--muted)]">
+                {isSignup ? (
+                  "Signing up with Google means you agree to these too."
+                ) : (
+                  <>
+                    By continuing with Google, you agree to our <LegalLinks quiet />.
+                  </>
+                )}
               </p>
             )}
             {jobsPreview && otpPendingUserId === null && (
@@ -654,18 +661,19 @@ export function AuthForm({
 }
 
 /** New tab: reading them never loses what was typed in the form. */
-function LegalLinks() {
-  const cls = "font-semibold whitespace-nowrap text-[var(--foreground)] underline underline-offset-4";
+function LegalLinks({ quiet = false }: { quiet?: boolean }) {
+  const cls = `whitespace-nowrap underline decoration-1 underline-offset-[3px] transition hover:decoration-2 ${
+    quiet ? "text-inherit" : "font-medium text-[var(--accent)]"
+  }`;
   return (
     <>
       <Link href="/terms" target="_blank" className={cls}>
-        Terms &amp; Conditions
+        Terms of Service
       </Link>{" "}
       and{" "}
       <Link href="/privacy" target="_blank" className={cls}>
         Privacy Policy
       </Link>
-      .
     </>
   );
 }
@@ -805,11 +813,6 @@ function OAuthButtons({
               </a>
             ))}
           </div>
-          {isSignup && (
-            <p className="mt-2.5 text-center text-[12.5px] text-[var(--muted)]">
-              By signing up with Google, you agree to our <LegalLinks />
-            </p>
-          )}
           <div className="mt-[22px] flex items-center gap-3 text-[13px] text-[var(--muted)]">
             <span className="h-px flex-1 bg-[var(--line)]" />
             or

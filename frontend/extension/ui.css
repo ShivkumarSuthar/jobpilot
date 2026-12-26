@@ -5341,9 +5341,12 @@ body.au-forgot-on .au-brand { display: none; }
 .au-eye .ic { width: 16px; height: 16px; margin: 0 !important; }
 .au-form .pri-btn { margin-top: 4px; min-height: 48px; font-size: var(--fs-md); }
 .au-terms { margin: 0; text-align: center; font-size: var(--fs-xs); line-height: 1.6; color: var(--muted); }
-.au-agree { display: flex; align-items: flex-start; gap: 9px; font-size: var(--fs-sm); line-height: 1.45; color: var(--muted); cursor: pointer; }
-.au-agree input { flex: none; width: 17px; height: 17px; min-height: 0; margin: 1px 0 0; padding: 0; accent-color: var(--green); cursor: pointer; }
-.au-tlink { font-weight: 600; color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
+.au-agree { display: flex; align-items: flex-start; gap: 8px; margin-top: 4px; font-size: var(--fs-sm); line-height: 20px; color: var(--fg); cursor: pointer; }
+.au-agree input { appearance: none; flex: none; width: 18px; height: 18px; min-height: 0; margin: 1px 0 0; padding: 0; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface) center / 12px no-repeat; cursor: pointer; transition: background-color .15s, border-color .15s; }
+.au-agree input:checked { border-color: var(--green); background-color: var(--green); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.3l2.4 2.4 4.6-5'/%3E%3C/svg%3E"); }
+.au-tlink { font-weight: 500; color: var(--brand-text); text-decoration: underline 1px; text-underline-offset: 3px; white-space: nowrap; }
+.au-terms .au-tlink { font-weight: inherit; color: inherit; }
+.au-swap + .au-terms { margin-top: 12px; }
 .au-swap { margin: 18px 0 0; text-align: center; font-size: var(--fs-sm); color: var(--muted); }
 .au-foot { margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--border); text-align: center; font-size: var(--fs-xs); color: var(--muted); }
 
