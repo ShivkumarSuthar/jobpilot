@@ -110,17 +110,23 @@ def test_email_no_longer_blocks_but_daily_search_waits_for_it(env, sms, smtp):
     signup("boss@x.com")
     user = signup("u@x.com")
     me = user.get("/api/auth/me").json()
-    assert me["next_step"] == "verify_phone"  # not verify_email: the number is the check now
+    assert me["next_step"] == "verify_email"  # email 6-digit OTP always runs first when email is configured
+    assert me["email_verified"] is False
+    assert me["daily_needs_email"] is True
+    import re
+    code = re.search(r"\b(\d{6})\b", mailer.OUTBOX[-1].get_content()).group(1)
+    assert user.post("/api/auth/email-otp/verify", json={"code": code}).status_code == 200
+    assert user.get("/api/auth/me").json()["next_step"] == "verify_phone"
     verify(user)
     me = user.get("/api/auth/me").json()
-    assert me["next_step"] is None and me["email_verified"] is False
-    assert me["daily_needs_email"] is True
+    assert me["next_step"] is None and me["email_verified"] is True
+    assert me["daily_needs_email"] is False
     items = {i["key"]: i["done"] for i in me["profile"]["items"]}
-    assert items["phone"] is True and items["email"] is False and me["profile"]["percent"] < 100
+    assert items["phone"] is True and items["email"] is True
     daily = user.get("/api/stats").json()["daily_search"]
-    assert daily["on"] is False and daily["needs_email"] is True
+    assert daily["needs_email"] is False
     ctx = account.context(db.connect(), me["id"])
-    assert ctx.identity_verified and ctx.email_required and not ctx.email_verified
+    assert ctx.identity_verified and ctx.email_verified
 
 
 def test_unverified_number_gets_no_platform_ai(env, sms):
@@ -258,8 +264,8 @@ def test_email_confirmed_before_sms_counts_as_joined_before(env, smtp, monkeypat
     signup("boss@x.com")
     user = signup("u@x.com")
     import re
-    token = re.search(r"/verify-email\?token=([\w-]+)", mailer.OUTBOX[-1].get_content()).group(1)
-    assert TestClient(api.app).post("/api/auth/verify", json={"token": token}).status_code == 200
+    code = re.search(r"\b(\d{6})\b", mailer.OUTBOX[-1].get_content()).group(1)
+    assert user.post("/api/auth/email-otp/verify", json={"code": code}).status_code == 200
     monkeypatch.setenv("SMS_OTP_DEV", "1")  # MSG91 goes live later
     assert user.get("/api/auth/me").json()["phone_prompt"] == {"deadline": None}
 

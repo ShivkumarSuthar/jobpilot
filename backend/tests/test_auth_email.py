@@ -169,8 +169,13 @@ def test_local_dev_skips_email_verification(env, smtp, monkeypatch):
 
     local_user = signup("local@x.com")
     me = local_user.get("/api/auth/me").json()
-    assert me["email_verified"] is True and me["next_step"] is None
-    assert mailer.OUTBOX == []
+    # With email configured, even local dev verifies email via 6-digit OTP so the flow matches production.
+    assert me["email_verified"] is False and me["next_step"] == "verify_email"
+    code = _signup_otp_code()
+    assert local_user.post("/api/auth/email-otp/verify", json={"code": code}).status_code == 200
+    assert local_user.get("/api/auth/me").json()["email_verified"] is True
+    assert len(mailer.OUTBOX) >= 1
+    mailer.OUTBOX.clear()
 
     monkeypatch.setattr(account, "APP_ENV", "production")
     prod_user = signup("prod@x.com")

@@ -197,7 +197,7 @@ export function AuthForm({
         }
         const user = await api.signup("", email, password, null);
         trackEvent("sign_up", { method: "email" });
-        if (user.next_step === "verify_email") {
+        if (!user.email_verified && user.next_step === "verify_email") {
           setAccount(user.id);
           resetUserCache();
           setOtpPendingUserId(user.id);
@@ -579,11 +579,13 @@ export function AuthForm({
                     <ErrorBox message={error} onDismiss={() => setError(null)} />
 
                     <Button type="submit" variant="primary" size="lg" loading={loading} className="mt-3 w-full">
-                      {isSignup
-                        ? preview && preview.total > 0
-                          ? `Continue with ${preview.total} matches →`
-                          : "Create free account →"
-                        : "Log in"}
+                      {loading
+                        ? isSignup
+                          ? "Creating account…"
+                          : "Logging in…"
+                        : isSignup
+                          ? "Create account"
+                          : "Log in"}
                     </Button>
                   </>
                 )}

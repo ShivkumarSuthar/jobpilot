@@ -87,7 +87,7 @@ def signup(conn, email: str, name: str, password: str) -> int:
     make_admin = owner_address and _trust_admin_address(conn)
     if not owner_address and not platform_settings.settings(conn)["signup_open"]:
         raise AccountError("New signups are closed. Ask the admin for access.")
-    verified_by_default = make_admin or _skip_local_verification()
+    verified_by_default = make_admin or (_skip_local_verification() and not mailer.auth_configured())
     uid = db.create_user(conn, email, clean_name, security.hash_password(password), default_config(clean_name),
                          role="admin" if make_admin else "user", email_verified=verified_by_default)
     if first_user:
@@ -105,7 +105,7 @@ def signup(conn, email: str, name: str, password: str) -> int:
 
 
 # ------------------------------------------------------------------ first steps before the app opens
-VERIFY_FIRST_MSG = "Confirm your email first: open the link we sent you (check spam too), then come back."
+VERIFY_FIRST_MSG = "Confirm your email first: enter the 6-digit verification code we sent to your email."
 VERIFY_PHONE_MSG = "Verify your mobile number first: open ApplyAlter and enter the code we send you by SMS."
 PHONE_ROLLOUT_KEY = "phone_rollout"  # {"deadline": iso, "started_at": iso}: when joined-before users must verify
 
@@ -149,16 +149,16 @@ def gate(conn, user) -> str | None:
     site, where a missing email setup must not let unconfirmed sign-ups in. Set it up before opening signups."""
     if user["role"] == "admin":
         return None
+    plat = platform_settings.settings(conn)
+    if (plat["require_email_verification"] and not user["email_verified"]
+            and (mailer.auth_configured() or mailer.is_public_deployment())):
+        return "verify_email"
     if phone_mode(conn):
         if user["phone_verified"] or phone_skip_until(conn, user) is not None:
             return None
         return "verify_phone"
     if _skip_local_verification():
         return None
-    plat = platform_settings.settings(conn)
-    if (plat["require_email_verification"] and not user["email_verified"]
-            and (mailer.auth_configured() or mailer.is_public_deployment())):
-        return "verify_email"
     return None
 
 
