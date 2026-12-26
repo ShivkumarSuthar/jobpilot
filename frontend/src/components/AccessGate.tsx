@@ -59,7 +59,7 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
     }
     // People who joined before phone checks (phone_legacy) may skip until the deadline: ask once per browser
     // session, in the same popup the AI actions use (closing it = later).
-    if (u.phone_prompt && !u.next_step && u.role !== "admin") {
+    if (u.phone_prompt && !u.next_step && u.role !== "admin" && window.location.pathname !== "/onboarding") {
       try {
         if (!sessionStorage.getItem(PHONE_SKIP_KEY)) {
           sessionStorage.setItem(PHONE_SKIP_KEY, "1");

@@ -1,6 +1,6 @@
 "use client";
 
-import { Gift, MailCheck, ShieldCheck, Smartphone, X } from "lucide-react";
+import { MailCheck, Smartphone, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, COINS_EVENT, VERIFY_EVENT, type VerifyPromptDetail } from "@/lib/api";
 import type { User } from "@/lib/types";
@@ -156,15 +156,6 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
             </div>
           )}
 
-          {detail.legacyDeadline === undefined && (
-          <div className="mt-3 flex items-center justify-between rounded-[12px] border border-[var(--line)] bg-[var(--accent-soft,var(--mint))]/60 px-3.5 py-2 text-[12.5px] font-semibold text-[var(--ink)]">
-            <span className="flex items-center gap-1.5">
-              <Gift className="h-3.5 w-3.5 text-[var(--green)]" aria-hidden="true" /> Free welcome Sparks included
-            </span>
-            <span className="text-[var(--green)]">Takes 20 sec</span>
-          </div>
-          )}
-
           <div className="mt-5">
             {isPhone ? (
               <PhoneVerifyForm
@@ -186,17 +177,16 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
             )}
           </div>
 
-          <p className="mt-3.5 flex items-center justify-center gap-1.5 text-center text-[12px] font-semibold text-[var(--success)]">
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Never shared · Zero spam calls or WhatsApp blasts
+          <p className="mt-3 text-center text-[12px] text-[var(--muted)]">
+            Used only to verify your account. Never shared or spammed.
           </p>
 
           <button
             type="button"
             onClick={close}
-            className="focus-ring mt-4 block w-full border-t border-[var(--line)] pt-3.5 text-center text-[13.5px] font-semibold text-[var(--muted)] transition hover:text-[var(--foreground)]"
+            className="focus-ring mt-4 block w-full border-t border-[var(--line)] pt-3.5 text-center text-[13px] font-medium text-[var(--muted)] transition hover:text-[var(--foreground)]"
           >
-            Maybe later — keep browsing free jobs
+            Do this later
           </button>
         </div>
       </div>
