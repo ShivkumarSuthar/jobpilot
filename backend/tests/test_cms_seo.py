@@ -362,7 +362,7 @@ def test_plain_words_positioning_upgrade(cms_env):
     cms_seo.ensure_seed(conn)
     conn.execute("UPDATE cms_pages SET seo_title = ?, meta_description = ? WHERE builtin_key = 'home'",
                  (cms_seo._PREV_HOME_TITLE, "My own description"))
-    conn.execute("DELETE FROM cms_nav_items WHERE menu_group = 'tools' AND label <> 'Chrome extension'")
+    conn.execute("DELETE FROM cms_nav_items WHERE menu_group = 'tools' AND label <> 'Chrome Extension'")
     db.set_setting(conn, "seo_global", {"default_title": cms_seo._PREV_HOME_TITLE, "default_description": "Mine"})
     db.set_setting(conn, "cms_seed_2026_12_positioning", False)
     conn.commit()
@@ -385,9 +385,33 @@ def test_fresh_install_tools_menu_lists_free_checkers(cms_env):
     conn = db.connect()
     cms_seo.ensure_seed(conn)
     labels = [r[0] for r in conn.execute("SELECT label FROM cms_nav_items WHERE menu_group = 'tools' ORDER BY sort_order")]
-    assert labels[:4] == ["ATS resume checker", "Resume keyword checker", "LinkedIn & Naukri profile checker",
-                          "Fake job checker"]
-    assert len(labels) == len(set(labels))
+    assert labels == [label for _key, label, _sub in cms_seo.TOOL_NAV] + ["Chrome Extension"]
+
+
+def test_shorter_header_moves_defaults_and_keeps_admin_changes(cms_env):
+    conn = db.connect()
+    cms_seo.ensure_seed(conn)
+    # an existing site: old labels and places, one tool missing, one item the admin renamed
+    page = {r["builtin_key"]: r["id"] for r in conn.execute("SELECT id, builtin_key FROM cms_pages").fetchall()}
+    conn.execute("DELETE FROM cms_nav_items")
+    for group, label, pid, url in (("main", "Home", page["home"], ""), ("main", "Features", None, "/#features"),
+                                   ("main", "Our prices", None, "/#pricing"), ("main", "Blog", page["blog"], ""),
+                                   ("tools", "Resume score", page["score"], ""),
+                                   ("tools", "Chrome extension", None, "/#extension"),
+                                   ("pages_legal", "Privacy policy", page["privacy"], "")):
+        conn.execute("INSERT INTO cms_nav_items (menu_group, label, page_id, external_url, sort_order, visible, "
+                     "open_in_new_tab, updated_at) VALUES (?, ?, ?, ?, 9, 1, 0, 'x')", (group, label, pid, url))
+    for _ in range(2):  # the second run changes nothing
+        db.set_setting(conn, "cms_seed_2026_12_header", False)
+        cms_seo._seed_2026_12_header(conn, "2026-12-26T00:00:00")
+        conn.commit()
+        nav = cms_seo.list_nav(conn, public_only=True)
+        by = {g: [(n["label"], n["resolved_href"]) for n in nav if n["menu_group"] == g]
+              for g in ("main", "tools", "pages_guide", "pages_legal")}
+        assert by["main"] == [("Features", "/features"), ("Our prices", "/#pricing")]
+        assert [x[0] for x in by["tools"]] == [t[1] for t in cms_seo.TOOL_NAV] + ["Chrome Extension"]
+        assert [x[1] for x in by["pages_guide"]] == ["/blog", "/guides", "/how-it-works", "/#faq"]
+        assert [x[1] for x in by["pages_legal"]] == ["/about", "/careers", "/contact"]
 
 
 def test_signup_leaves_sitemap_and_new_guides_join_it(cms_env):

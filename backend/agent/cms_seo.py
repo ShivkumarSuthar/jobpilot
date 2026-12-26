@@ -966,18 +966,81 @@ def _run_seed(conn) -> None:
     _seed_2026_12_ai_powered(conn, now)
     _seed_2026_12_landing_copy(conn, now)
     _seed_2026_12_job_assistant(conn, now)
+    _seed_2026_12_header(conn, now)
     conn.commit()
 
 
 # The free tools in the header's Tools menu: (builtin page key, label, subtitle).
 TOOL_NAV = (
-    ("ats-checker", "ATS resume checker", "Can ATS software read your resume?"),
-    ("keyword-checker", "Resume keyword checker", "Skills a job asks for that you're missing"),
-    ("profile-checker", "LinkedIn & Naukri profile checker", "Headline, About and skills, scored"),
-    ("fake-job-checker", "Fake job checker", "Red flags in a job post or offer"),
-    ("score", "Resume score", "Benchmark against real job posts"),
-    ("builder", "Resume builder", "3 ATS templates & live A4 preview"),
+    ("ats-checker", "ATS Resume Checker", "Scan & fix readability"),
+    ("keyword-checker", "Keyword Checker", "Find missing JD skills"),
+    ("bullet-checker", "Bullet Point Checker", "Impact & metric score"),
+    ("length-checker", "Length Checker", "1-page vs 2-page check"),
+    ("builder", "Resume Builder", "3 ATS templates, live A4"),
+    ("profile-checker", "Profile Checker", "Score LinkedIn & Naukri"),
+    ("fake-job-checker", "Fake Job Checker", "Spot scam & red flags"),
+    ("score", "Resume Score", "Benchmark vs real JDs"),
 )
+
+# The Resources menu: (menu group, builtin page key, fixed address when it isn't a page, label, subtitle).
+RESOURCE_NAV = (
+    ("pages_guide", "blog", "", "Blog", "Resume, interview & hiring tips"),
+    ("pages_guide", "guides", "", "Guides", "Tailoring, matching & tracking"),
+    ("pages_guide", "how-it-works", "", "How it works", "Setup to morning shortlist"),
+    ("pages_guide", "", "/#faq", "FAQ", "Common questions answered"),
+    ("pages_legal", "about", "", "About", "Who we are & our principles"),
+    ("pages_legal", "careers", "", "Careers", "Open roles at ApplyAlter"),
+    ("pages_legal", "contact", "", "Contact us", "Support & business details"),
+)
+
+# Labels these menu items had by default before 2026-12-26: only rows still carrying one are changed.
+_OLD_NAV_LABELS = {
+    "ATS resume checker", "Resume keyword checker", "Bullet point checker", "Resume length checker", "Resume builder",
+    "LinkedIn & Naukri profile checker", "Fake job checker", "Resume score", "Chrome extension", "Home", "Features",
+    "Pricing", "Blog", "Careers", "How it works", "FAQ", "Contact us", "Recruiter outreach", "Profile optimizer",
+    "Privacy policy", "Terms of use", "Refunds & cancellation",
+}
+
+
+def _seed_2026_12_header(conn, now: str) -> None:
+    """Once: the shorter header (user, 2026-12-26): Tools, Features, Pricing, Resources. Home (the logo does it), the
+    legal pages and two feature pages (all in the footer) are switched off, not deleted; Blog and Careers move into
+    Resources. Items the admin renamed stay as they are, and everything can be changed in Admin -> Website -> Nav."""
+    if db.get_setting(conn, "cms_seed_2026_12_header"):
+        return
+    pages = {r["builtin_key"]: (r["id"], r["slug"]) for r in conn.execute(
+        "SELECT id, builtin_key, slug FROM cms_pages WHERE builtin_key IS NOT NULL").fetchall()}
+
+    def put(group: str, key: str, url: str, label: str, subtitle: str, order: int, *old_urls: str) -> None:
+        page_id, slug = pages.get(key, (None, ""))
+        if not page_id and not url:
+            return
+        targets = [u for u in (slug, url, *old_urls) if u]
+        rows = [r for r in conn.execute("SELECT id, label, page_id, external_url FROM cms_nav_items ORDER BY id").fetchall()
+                if (page_id and r["page_id"] == page_id) or (not r["page_id"] and r["external_url"] in targets)]
+        if not rows:
+            conn.execute("INSERT INTO cms_nav_items (menu_group, parent_id, label, subtitle, page_id, external_url, "
+                         "sort_order, visible, open_in_new_tab, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                         (group, None, label, subtitle, page_id, "" if page_id else url, order, 1, 0, now))
+        for r in rows:
+            if r["label"] in _OLD_NAV_LABELS or r["label"] == label:
+                conn.execute("UPDATE cms_nav_items SET menu_group = ?, label = ?, subtitle = ?, page_id = ?, "
+                             "external_url = ?, sort_order = ?, updated_at = ? WHERE id = ?",
+                             (group, label, subtitle, page_id, "" if page_id else url, order, now, r["id"]))
+
+    put("main", "features", "", "Features", "", 1, "/#features")
+    put("main", "pricing", "", "Pricing", "", 2, "/#pricing")
+    for i, (key, label, sub) in enumerate(TOOL_NAV):
+        put("tools", key, "", label, sub, i + 1)
+    put("tools", "chrome-extension", "", "Chrome Extension", "LinkedIn, Naukri & Workday autofill",
+        len(TOOL_NAV) + 1, "/#extension")
+    for i, (group, key, url, label, sub) in enumerate(RESOURCE_NAV):
+        put(group, key, url, label, sub, i + 1, *(["/#how"] if key == "how-it-works" else []))
+    for label in ("Home", "Recruiter outreach", "Profile optimizer", "Privacy policy", "Terms of use",
+                  "Refunds & cancellation"):
+        conn.execute("UPDATE cms_nav_items SET visible = 0, updated_at = ? WHERE label = ?", (now, label))
+    conn.execute("UPDATE cms_nav_items SET label = 'Terms of Service' WHERE label = 'Terms of use'")
+    db.set_setting(conn, "cms_seed_2026_12_header", True)
 
 
 def _seed_2026_12_signup_noindex(conn, now: str) -> None:

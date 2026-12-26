@@ -34,10 +34,10 @@ const INPUT =
   "focus-ring h-10 w-full rounded-[12px] border border-border bg-surface px-3 text-sm transition placeholder:text-muted focus:border-accent";
 
 const GROUPS: { id: CmsNavItem["menu_group"]; label: string; help: string }[] = [
-  { id: "main", label: "Top navigation bar", help: "Primary links shown horizontally in the site header." },
-  { id: "tools", label: "Tools submenu", help: "Items inside the Tools dropdown menu." },
-  { id: "pages_guide", label: "Pages submenu — Guide", help: "Left column inside the Pages dropdown menu." },
-  { id: "pages_legal", label: "Pages submenu — Company & Legal", help: "Right column inside the Pages dropdown menu." },
+  { id: "main", label: "Top navigation bar", help: "Links between Tools and Resources in the site header. Keep it to 2 or 3, without Home: the logo goes there." },
+  { id: "tools", label: "Tools submenu", help: "Two columns in the Tools menu: resume checks on the left, the rest on the right. The Chrome extension link is the bottom row." },
+  { id: "pages_guide", label: "Resources submenu — Learn", help: "Left column of the Resources menu." },
+  { id: "pages_legal", label: "Resources submenu — Company", help: "Right column of the Resources menu. Legal pages are in the footer." },
 ];
 
 type NavDraft = {

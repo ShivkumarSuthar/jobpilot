@@ -297,6 +297,10 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   everyone lands in the web app.
 - Slogan everywhere (user, 2026-12-22): "Don't get applied, get shortlisted." with "applied" struck through (home H1,
   website login, extension login card + intro, cms_seo home title). No other taglines.
+- Public header (user, 2026-12-26, from their reference): logo | Tools ▾, Features, Pricing, Resources ▾ in the true
+  centre | Log in + Add to Chrome. Home = the logo; legal pages only in the footer. Items come from Admin -> Website ->
+  Nav (`cms_nav_items`, moved once by `cms_seo._seed_2026_12_header`); the built-in lists in `PublicHeader.tsx` must match
+  `TOOL_NAV`/`RESOURCE_NAV`. A saved menu that still has "/" in `main` is the old list, so the built-in one shows.
 - Landing copy (user, 2026-12-20, LANDING-COPY-DRAFT.md): title/meta/H1 lead with the search phrase in our
   wording ("AI-powered job assistant": never plain "AI", never "job search assistant"; AI helps, the user decides and presses Submit), the slogan stays the big
   H1 line. Every card/FAQ line must be something the product does today (interview prep is off: don't promise it).
