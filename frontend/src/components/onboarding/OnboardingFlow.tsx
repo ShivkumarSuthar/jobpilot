@@ -998,10 +998,10 @@ export function OnboardingFlow() {
                                       key={c}
                                       type="button"
                                       onClick={() => toggleTag(c, locations, setLocations)}
-                                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[12.5px] font-semibold transition ${
+                                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[12.5px] transition ${
                                         on
-                                          ? "border-[var(--border-strong)] bg-[var(--off)] text-[var(--ink)]"
-                                          : "border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)]"
+                                          ? "border-[var(--green)] bg-[var(--success-soft)] font-bold text-[var(--ink)]"
+                                          : "border-[var(--line)] bg-[var(--surface)] font-medium text-[var(--muted)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
                                       }`}
                                     >
                                       {c}
@@ -1016,7 +1016,7 @@ export function OnboardingFlow() {
                                       key={c}
                                       type="button"
                                       onClick={() => setLocations((p) => p.filter((x) => x !== c))}
-                                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--off)] px-3 py-1 text-[12.5px] font-semibold text-[var(--ink)]"
+                                      className="inline-flex items-center gap-1 rounded-full border border-[var(--green)] bg-[var(--success-soft)] px-3 py-1 text-[12.5px] font-bold text-[var(--ink)]"
                                     >
                                       {c} <X className="h-3 w-3" />
                                     </button>
