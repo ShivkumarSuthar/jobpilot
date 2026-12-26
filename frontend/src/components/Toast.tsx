@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText, errorTitle } from "@/lib/errorTitle";
 import { sparks } from "@/lib/sparks";
 import { AlertCircle, Check, Info, Loader2, X } from "lucide-react";
 import Link from "next/link";
@@ -85,7 +86,7 @@ function openSwalError(message: string, title?: string) {
 }
 
 /** The error/warning popup. Our problem: "error" icon + Report this problem; anything the user can fix or that
- *  isn't available yet: "warning" icon, title "Can't do that yet". */
+ *  isn't available yet: "warning" icon, title from errorTitle. */
 /** An admin who hasn't switched to the user app (same test as Nav's useAdminMode, read from the kept /me). */
 function viewerIsAdmin(): boolean {
   const me = rememberedMe<{ role?: string; act_as_user?: boolean }>();
@@ -163,8 +164,8 @@ function showErrorModal(Swal: SwalApi, message: string, title?: string) {
     icon: kind,
     iconHtml: SWAL_ICON_HTML[kind],
     // titleText, never title: SweetAlert2 renders `title` as HTML, and titles carry user-chosen names.
-    titleText: title || (ours ? "Something went wrong" : "Can't do that yet"),
-    text: message,
+    titleText: title || (ours ? "Something went wrong" : errorTitle(message)),
+    text: title ? message : errorText(message),
     confirmButtonText: "OK",
     buttonsStyling: false,
     heightAuto: false,

@@ -26,7 +26,7 @@ let pageForm = null; // what applyForm reports on the open page
 Object.assign(globalThis, {
   document: dom.window.document, window: dom.window,
   state: { baseUrl: "https://site.test", me: { id: 7 }, windowId: 1 },
-  toast: (m) => said.toast.push(m), confirmModal: async () => true, showErrorModal: (m) => said.modal.push(m), needSparks: (m) => said.sparks.push(m),
+  toast: (m) => said.toast.push(m), confirmModal: async () => true, showErrorModal: (m) => said.modal.push(m), errorTitle: () => "", needSparks: (m) => said.sparks.push(m),
   reportCrash: (e) => said.crash.push(e), refreshCoins() {}, noteAccount() {}, render() {},
   mountView: (n) => document.getElementById("main").replaceChildren(n),
   extractFromPage: "read", applyForm: "form", pageSaysApplied: "said",

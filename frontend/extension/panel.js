@@ -311,9 +311,30 @@ function busyModal(title) {
   });
 }
 
+/* The headline of an error popup, read from what the message says. Same list as the website's lib/errorTitle.ts. */
+const ERROR_TITLES = [
+  [/incorrect email or password/i, "Wrong email or password"],
+  [/password is wrong|^wrong password/i, "Wrong password"],
+  [/already exists/i, "You already have an account"],
+  [/\bcode\b.*(wrong|expired|incorrect)|(wrong|invalid|incorrect|already used)\b.*\bcode\b/i, "That code didn't work"],
+  [/offline|internet connection/i, "You're offline"],
+  [/log in again/i, "You've been logged out"],
+  [/too (large|big|long)|under \d+ ?MB/i, "That's too big"],
+  [/too many|please wait|used up|try again (in an?|in \d+|tomorrow)|last hour/i, "Please wait a little"],
+  [/expired|no longer/i, "This has expired"],
+  [/(isn't|aren't|not) (set up|switched on|available)|turned off|coming soon|are closed/i, "Not available right now"],
+  [/must be|at least \d|valid (email|web|link)/i, "Please check this"],
+  [/^(please )?(enter|add|type|write|choose|upload|paste|select|pick|fill|tell|build|create|find|mark|check)\b|first\b/i, "One thing first"],
+  [/could ?n[o']t|can't/i, "That didn't work"],
+];
+function errorTitle(message) {
+  if (/heavy load/i.test(message)) return "Something went wrong";
+  return (ERROR_TITLES.find(([words]) => words.test(message)) || [null, "Please check this"])[1];
+}
+
 /* Every error and warning is a SweetAlert popup (user, 2026-12-19), never a box inside the page. "warning" for
    things the user can fix or that aren't available; "error" (with Report this problem) when it's our fault. */
-function showErrorModal(msg, title = "Something went wrong", ours = false, kind = "error", opts = {}) {
+function showErrorModal(msg, title = errorTitle(String(msg)), ours = false, kind = "error", opts = {}) {
   if (typeof Swal === "undefined") return;
   const footer = opts.footer || (ours ? reportButton(msg) : undefined);
   void Swal.fire({
@@ -760,7 +781,7 @@ async function act(button, busyLabel, fn, errorSpot, progress) {
       // Always a popup (user, 2026-12-19): our fault = error with "Report this problem"; anything else (not set
       // up, bad input, not available) = warning that says the fix.
       if (errorSpot && errorSpot.isConnected) errorSpot.replaceChildren();
-      showErrorModal(msg, ours ? "That didn't work" : "Can't do that yet", ours, ours ? "error" : "warning");
+      showErrorModal(msg, ours ? "That didn't work" : errorTitle(msg), ours, ours ? "error" : "warning");
     }
   } finally {
     if (prog) prog.stop();

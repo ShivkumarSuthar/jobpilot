@@ -380,6 +380,8 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   title, ours, kind)`, never a red/amber box inside the panel. Our fault = "error" + Report this problem; anything the user can
   fix or that isn't set up = "warning". `act()` does this for every action. Only whole-view load failures with a
   "Try again" (`viewError`, emptyState) stay on the page.
+  Its title says what went wrong (`lib/errorTitle.ts` = `ERROR_TITLES` in panel.js, by the message's words; user
+  2026-12-26: never one fixed line for everything).
   Every popup has an icon (user, 2026-12-22) in the rounded badge with our own drawings (website `SWAL_ICON_HTML` +
   `.applyalter-swal-badge`; extension `MODAL_ICONS`) and brand buttons, never SweetAlert's purple/grey. Questions:
   website `swalConfirm` (a confirm word like delete/remove/clear/disable = red button + bin icon, log out = log-out

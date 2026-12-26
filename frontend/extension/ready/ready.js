@@ -34,7 +34,7 @@ async function problem(e) {
   if (e.status === 401 || e.code === "account" || e.code === "verify") return; // the panel already shows what to do
   if (e.status === 402) return needSparks(e.message);
   const ours = e.status >= 500;
-  showErrorModal(e.message, ours ? "That didn't work" : "Can't do that yet", ours, ours ? "error" : "warning");
+  showErrorModal(e.message, ours ? "That didn't work" : errorTitle(e.message), ours, ours ? "error" : "warning");
 }
 
 /* Every button that talks to a server: one at a time, errors as a popup, the job read again when it may have changed. */
