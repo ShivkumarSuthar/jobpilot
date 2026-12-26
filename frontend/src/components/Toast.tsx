@@ -42,13 +42,10 @@ function loadSwal(): Promise<SwalApi> {
 
 const SWAL_BTN_PRIMARY =
   "focus-ring inline-flex h-10 min-w-28 cursor-pointer items-center justify-center rounded-xl px-5 text-sm btn-press btn-press-fill font-bold";
-const SWAL_BTN_FULL =
-  "focus-ring inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl px-5 text-sm btn-press btn-press-fill font-semibold";
 const SWAL_BTN_SECONDARY =
   "focus-ring inline-flex h-10 cursor-pointer items-center justify-center rounded-xl px-4 text-sm btn-press font-semibold";
 
-/* Every popup has an icon in the same rounded badge (user, 2026-12-22), drawn by us: SweetAlert's own animated
-   icons don't match. kind picks the badge colour (warning, error, info, question); a glyph can swap the drawing. */
+/* What kind of message it is, drawn by us, next to the headline in the popup's header. SweetAlert's own animated icons are never used. A glyph can swap the drawing. */
 const SWAL_ICON_HTML = {
   info:
     '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
@@ -136,10 +133,9 @@ function showErrorModal(Swal: SwalApi, message: string, title?: string) {
       confirmButtonText: "OK",
       buttonsStyling: false,
       heightAuto: false,
-      showCloseButton: true,
       width: 760,
       customClass: {
-        popup: "applyalter-swal-popup applyalter-swal-badge",
+        popup: "applyalter-swal-popup",
         title: "applyalter-swal-title",
         htmlContainer: "applyalter-swal-text",
         actions: "gap-3",
@@ -156,7 +152,7 @@ function showErrorModal(Swal: SwalApi, message: string, title?: string) {
   let footerRoot: Root | null = null;
   if (showReport) {
     footerEl = document.createElement("div");
-    footerEl.className = "w-full text-center";
+    footerEl.className = "w-full";
   }
 
   const kind = ours ? "error" : "warning";
@@ -171,20 +167,18 @@ function showErrorModal(Swal: SwalApi, message: string, title?: string) {
     heightAuto: false,
     allowOutsideClick: true,
     allowEscapeKey: true,
-    showCloseButton: false,
     customClass: {
-      popup: "applyalter-swal-popup applyalter-swal-alert applyalter-swal-badge",
+      popup: "applyalter-swal-popup applyalter-swal-alert",
       title: "applyalter-swal-title",
       htmlContainer: "applyalter-swal-text",
-      actions: "w-full",
-      confirmButton: SWAL_BTN_FULL,
+      confirmButton: SWAL_BTN_PRIMARY,
       footer: "applyalter-swal-footer",
     },
     ...(footerEl ? { footer: footerEl } : {}),
     didOpen: () => {
       if (footerEl) {
         footerRoot = createRoot(footerEl);
-        footerRoot.render(<ReportProblem message={message} />);
+        footerRoot.render(<ReportProblem message={message} compact />);
       }
     },
     didDestroy: () => {
@@ -244,7 +238,7 @@ export async function swalConfirm({
     heightAuto: false,
     reverseButtons: true,
     customClass: {
-      popup: "applyalter-swal-popup applyalter-swal-badge",
+      popup: "applyalter-swal-popup",
       title: "applyalter-swal-title",
       htmlContainer: "applyalter-swal-text",
       actions: "gap-3",
@@ -260,8 +254,9 @@ export async function swalBusy(title: string): Promise<() => void> {
   const Swal = await loadSwal().catch(() => null);
   if (!Swal) return () => {};
   void Swal.fire({
+    icon: "info",
+    iconHtml: '<span class="aa-pop-spin"></span>',
     titleText: title,
-    html: '<span class="mx-auto block h-8 w-8 animate-spin rounded-full border-[3px] border-border border-t-foreground" aria-hidden="true"></span>',
     showConfirmButton: false,
     allowOutsideClick: false,
     allowEscapeKey: false,
@@ -309,7 +304,7 @@ export async function swalPrompt({
     heightAuto: false,
     reverseButtons: true,
     customClass: {
-      popup: "applyalter-swal-popup applyalter-swal-badge",
+      popup: "applyalter-swal-popup",
       title: "applyalter-swal-title",
       htmlContainer: "applyalter-swal-text",
       input: "applyalter-swal-input",
@@ -357,7 +352,7 @@ export async function swalGrantCoins(
     heightAuto: false,
     reverseButtons: true,
     customClass: {
-      popup: "applyalter-swal-popup applyalter-swal-badge",
+      popup: "applyalter-swal-popup",
       title: "applyalter-swal-title",
       htmlContainer: "applyalter-swal-text",
       actions: "gap-3",

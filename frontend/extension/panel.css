@@ -1233,28 +1233,6 @@ a {
   --swal2-footer-border-color: var(--border);
   --swal2-timer-progress-bar-background: var(--fg);
 }
-.applyalter-ext-popup {
-  width: 100% !important;
-  max-width: 300px !important;
-  padding: 16px !important;
-  font-family: inherit !important;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35) !important;
-}
-.applyalter-ext-title {
-  font-size: 14px !important;
-  font-weight: 700 !important;
-  color: var(--fg) !important;
-}
-.applyalter-ext-msg {
-  font-size: 12.5px !important;
-  color: var(--muted) !important;
-  word-break: break-word !important;
-  white-space: pre-line !important;
-}
-.applyalter-ext-footer {
-  padding-top: 10px !important;
-  margin-top: 10px !important;
-}
 .applyalter-ext-toast {
   background: var(--surface) !important;
   color: var(--fg) !important;

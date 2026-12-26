@@ -268,9 +268,9 @@ const MODAL_ICONS = {
   trash: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
 };
 
-/* Every yes/no question is a SweetAlert popup in our look, always with an icon (user, 2026-12-22): the badge icon,
+/* Every yes/no question is a SweetAlert popup in our look, always with an icon (user, 2026-12-22) in the brand header,
    brand buttons (never SweetAlert's own purple/grey), Cancel on the left. kind = warning | error | info | question;
-   glyph picks another drawing for that badge (logout, trash); danger = a red confirm button for what can't be undone.
+   glyph picks another drawing for it (logout, trash); danger = a red confirm button for what can't be undone.
    Resolves true when the user confirms. */
 function confirmModal({ kind = "question", glyph, title, text, confirmText = "OK", cancelText = "Cancel", danger = false, focusCancel = false }) {
   if (typeof Swal === "undefined") return Promise.resolve(false);
@@ -301,8 +301,9 @@ function confirmModal({ kind = "question", glyph, title, text, confirmText = "OK
 function busyModal(title) {
   if (typeof Swal === "undefined") return;
   void Swal.fire({
+    icon: "info",
+    iconHtml: '<span class="aa-pop-spin"></span>',
     titleText: title,
-    html: h("span", { class: "spinner", style: "display:block;margin:4px auto", "aria-hidden": "true" }),
     showConfirmButton: false,
     allowOutsideClick: false,
     allowEscapeKey: false,

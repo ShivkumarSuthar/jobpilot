@@ -5019,14 +5019,12 @@ body.has-tabbar:not(.rail-slim) .nj-actions { bottom: 0; } /* the scroll box alr
 .stage-menu .menu-item.on .ic { color: var(--green); }
 
 /* ---------------------------------------------------------------- job switch modal (SweetAlert) */
-.sw-popup { border-radius: 18px !important; padding: 20px 18px 16px !important; }
-.sw-popup .swal2-icon { transform: scale(.72); margin: 0 auto -4px !important; }
 .sw-body { display: flex; flex-direction: column; gap: 10px; text-align: left; }
 .sw-job { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--border); }
 .sw-job b { font: 650 var(--fs-sm) / 1.3 var(--font); color: var(--fg); overflow-wrap: anywhere; }
 .sw-job span { font-size: var(--fs-xs); color: var(--muted); }
-.sw-note { margin: 0; text-align: center; font-size: var(--fs-sm); color: var(--muted); }
-.sw-actions { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; margin-top: 14px !important; }
+.sw-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.sw-actions { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
 .sw-actions button { width: 100%; margin: 0 !important; justify-content: center; }
 
 /* ---------------------------------------------------------------- long job titles in lists wrap, never push the panel wide */
@@ -5185,48 +5183,88 @@ body.has-tabbar .rr-dock { bottom: 0; } /* the scroll box already ends above the
 .up-done small { font-size: var(--fs-xs); color: var(--muted); }
 .up-body + div:has(.status) { margin-top: 12px; }
 
-/* SweetAlert error/warning popup (Option A: compact squircle badge + centered full-width button) */
 .swal2-container:has(.applyalter-ext-popup) { background: rgba(15, 23, 20, .46) !important; backdrop-filter: blur(2px); }
+/* Every popup in the brand's look (user, 2026-12-26: the pastel icon tile over centred text looked like any template):
+   a header in the brand's deep colour with a plain icon and the headline in our display font, then left-aligned text.
+   No logo in popups (user). The header is SweetAlert's icon + title side by side; everything else spans both columns. */
 .applyalter-ext-popup {
-  width: min(332px, calc(100vw - 28px)) !important;
-  padding: 24px 22px 20px !important;
+  grid-template-columns: auto minmax(0, 1fr) !important;
+  padding: 0 !important;
+  overflow: hidden !important;
   border-radius: 22px !important;
   border: 1px solid var(--border) !important;
   background: var(--surface) !important;
-  box-shadow: 0 20px 48px rgba(0, 0, 0, .18) !important;
+  font-family: inherit !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28) !important;
 }
+.applyalter-ext-popup > * { grid-column: 1 / -1; }
 .applyalter-ext-popup .swal2-icon {
-  width: 48px !important;
-  height: 48px !important;
-  margin: 2px auto 14px !important;
-  border-radius: 14px !important;
-  border-width: 1px !important;
+  grid-column: 1;
+  --kind: var(--on-deep-faint);
+  width: auto !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 20px 0 20px 22px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
   box-sizing: border-box !important;
-  display: grid !important;
-  place-items: center !important;
+  background: var(--deep) !important;
+  color: var(--kind) !important;
+  line-height: 1 !important;
+  animation: none !important;
 }
-.applyalter-ext-popup .swal2-icon.swal2-warning {
-  background: color-mix(in srgb, #d97706 11%, var(--surface)) !important;
-  border-color: color-mix(in srgb, #d97706 28%, transparent) !important;
-  color: #d97706 !important;
+.applyalter-ext-popup .swal2-icon.swal2-warning { --kind: color-mix(in srgb, var(--warning) 45%, #ffe9b8); }
+.applyalter-ext-popup .swal2-icon.swal2-error { --kind: color-mix(in srgb, var(--danger) 45%, #ffc9c2); }
+.applyalter-ext-popup .swal2-icon .swal2-icon-content {
+  display: block !important;
+  align-self: flex-start;
+  font-size: 0 !important;
+  line-height: 0 !important;
+  animation: none !important;
 }
-.applyalter-ext-popup .swal2-icon.swal2-error {
-  background: color-mix(in srgb, var(--danger, #dc2626) 11%, var(--surface)) !important;
-  border-color: color-mix(in srgb, var(--danger, #dc2626) 28%, transparent) !important;
-  color: var(--danger, #dc2626) !important;
+.aa-pop-spin { display: block; width: 20px; height: 20px; border: 2.5px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; border-radius: 50%; animation: aa-pop-spin 0.8s linear infinite; }
+@keyframes aa-pop-spin { to { transform: rotate(360deg); } }
+.applyalter-ext-popup .swal2-title {
+  grid-column: 2;
+  margin: 0 !important;
+  padding: 18px 22px 18px 12px !important;
+  background: var(--deep) !important;
+  color: #fff !important;
+  font-family: var(--font-display) !important;
+  font-size: 20px !important;
+  font-weight: 400 !important;
+  line-height: 1.2 !important;
+  letter-spacing: 0.005em !important;
+  text-align: left !important;
 }
-.applyalter-ext-popup .swal2-icon.swal2-info {
-  background: var(--accent-soft) !important;
-  border-color: color-mix(in srgb, var(--green) 28%, transparent) !important;
-  color: var(--green) !important;
+.applyalter-ext-popup .swal2-html-container {
+  margin: 0 !important;
+  padding: 18px 22px 0 !important;
+  color: var(--fg) !important;
+  font-size: 14px !important;
+  line-height: 1.5 !important;
+  text-align: left !important;
+  white-space: pre-line !important;
+  word-break: break-word !important;
 }
-/* Questions (log out, switch page, next form step) wear the brand colour like info. */
-.applyalter-ext-popup .swal2-icon.swal2-question {
-  background: var(--accent-soft) !important;
-  border-color: color-mix(in srgb, var(--green) 28%, transparent) !important;
-  color: var(--green) !important;
+.applyalter-ext-popup .swal2-actions {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  padding: 20px 22px !important;
+  justify-content: flex-end !important;
+  gap: 8px !important;
 }
-.applyalter-ext-popup .swal2-icon .swal2-icon-content { display: grid; place-items: center; font-size: 0 !important; }
+.applyalter-ext-popup .swal2-actions button { margin: 0 !important; }
+.applyalter-ext-popup .swal2-footer {
+  margin: 0 !important;
+  padding: 0 22px 18px !important;
+  border-top: 0 !important;
+  justify-content: flex-start !important;
+  text-align: left !important;
+}
+.applyalter-ext-popup { width: min(340px, calc(100vw - 28px)) !important; max-width: none !important; }
+.applyalter-ext-popup .swal2-confirm.pri-btn, .applyalter-ext-popup .swal2-cancel.sec-btn { width: 100% !important; min-height: 44px !important; border-radius: 12px !important; justify-content: center !important; font-size: 14px !important; font-weight: 600 !important; }
 /* Confirm button for what can't be undone (confirmModal danger: delete account). */
 .applyalter-ext-popup .pri-btn.sw-danger {
   --sw-red: color-mix(in oklab, var(--danger) 72%, #7f1d1d); /* darker than --danger so white text reads in dark mode */
@@ -5238,51 +5276,7 @@ body.has-tabbar .rr-dock { bottom: 0; } /* the scroll box already ends above the
   background: color-mix(in srgb, var(--sw-red) 86%, #000) !important;
   border-color: color-mix(in srgb, var(--sw-red) 86%, #000) !important;
 }
-.applyalter-ext-popup .swal2-icon .swal2-icon-content {
-  display: grid !important;
-  place-items: center !important;
-  font-size: 0 !important;
-  line-height: 0 !important;
-}
-.applyalter-ext-popup .swal2-title {
-  padding: 0 !important;
-  margin: 0 0 6px !important;
-  font: 400 19px / 1.24 var(--font-display, var(--font)) !important;
-  letter-spacing: .005em !important;
-  color: var(--fg) !important;
-}
-.applyalter-ext-popup .swal2-html-container {
-  padding: 0 !important;
-  margin: 0 !important;
-  font-size: 13.5px !important;
-  line-height: 1.5 !important;
-  color: var(--muted) !important;
-}
-.applyalter-ext-popup .swal2-actions {
-  width: 100% !important;
-  box-sizing: border-box !important;
-  margin: 18px 0 0 !important;
-  padding: 0 !important;
-  gap: 8px !important;
-}
-.applyalter-ext-popup .swal2-confirm.pri-btn {
-  width: 100% !important;
-  margin: 0 !important;
-  min-height: 44px !important;
-  border-radius: 12px !important;
-  justify-content: center !important;
-  font-size: 14px !important;
-  font-weight: 600 !important;
-}
-.applyalter-ext-footer {
-  width: 100% !important;
-  box-sizing: border-box !important;
-  margin: 12px 0 0 !important;
-  padding: 0 !important;
-  border-top: 0 !important;
-  justify-content: center !important;
-}
-.applyalter-ext-footer .report { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 4px; margin: 0; text-align: center; }
+.applyalter-ext-footer .report { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin: 0; }
 .applyalter-ext-footer .report .link, .applyalter-ext-footer .report .muted { font-size: var(--fs-xs) !important; }
 .applyalter-ext-footer .report textarea { width: 100%; }
 
