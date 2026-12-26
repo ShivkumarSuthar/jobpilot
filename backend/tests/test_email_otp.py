@@ -77,3 +77,29 @@ def test_search_orders_score_then_skill_matches(conn):
     finally:
         conn.execute("DELETE FROM users WHERE id = ?", (uid,))
         conn.commit()
+
+
+def test_key_without_a_sender_address_is_not_called_sent(monkeypatch):
+    """A Resend key with no "from" address: every email failed, yet the user was told the code was on its way."""
+    monkeypatch.setenv("RESEND_API_KEY", "re_test_123")
+    mailer.reset_cache()
+    c = db.connect()
+    uid = _make_user(c, "otp-no-sender@example.com")
+    try:
+        monkeypatch.setattr(email_otp, "dev_allowed", lambda: False)
+        with pytest.raises(email_otp.EmailOtpError) as exc:
+            email_otp.send(c, uid)
+        assert exc.value.status == 503
+
+        monkeypatch.setattr(email_otp, "dev_allowed", lambda: True)
+        assert email_otp.send(c, uid, bypass_cooldown=True)["channel"] == "dev"  # the code is in the server log
+
+        monkeypatch.setenv("RESEND_FROM_EMAIL", "no-reply@applyalter.in")
+        mailer.reset_cache()
+        monkeypatch.setattr(mailer, "send_auth_email", lambda *a, **k: None)
+        assert email_otp.send(c, uid, bypass_cooldown=True)["channel"] == "email"
+    finally:
+        c.execute("DELETE FROM users WHERE id = ?", (uid,))
+        c.commit()
+        c.close()
+        mailer.reset_cache()

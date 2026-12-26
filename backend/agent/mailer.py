@@ -149,6 +149,11 @@ def auth_configured() -> bool:
     return transport(AUTH) is not None
 
 
+def auth_can_send() -> bool:
+    """auth_configured, and Resend has a sender address too: a key without one fails every email (_deliver_resend)."""
+    return auth_configured() and (transport(AUTH) != "resend" or "@" in _sender(AUTH)[1])
+
+
 def general_configured() -> bool:
     """Daily job emails, coin reminders, announcements and contact messages can be sent."""
     return transport(GENERAL) is not None

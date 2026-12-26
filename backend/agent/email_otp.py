@@ -89,7 +89,7 @@ def send(conn, user_id: int, *, bypass_cooldown: bool = False) -> dict:
     otp_id = cur.fetchone()[0]
     conn.commit()
 
-    if not mailer.auth_configured():
+    if not mailer.auth_can_send():  # sending happens in the background, so a missing sender must be caught here
         if dev_allowed():
             log.warning("EMAIL_OTP_DEV: code for %s is %s (not sent)", email, code)
             OUTBOX.append((email, code, now.isoformat(timespec="seconds")))
