@@ -11,6 +11,7 @@ import {
   Eye,
   FileText,
   GraduationCap,
+  Info,
   MapPin,
   Phone,
   Plus,
@@ -178,6 +179,26 @@ function AutoBadge({ label = "Auto-filled · Verify" }: { label?: string }) {
   return (
     <span className="inline-flex items-center rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--success)]">
       {label}
+    </span>
+  );
+}
+
+function InfoTip({ text }: { text: string }) {
+  return (
+    <span className="group relative inline-flex shrink-0 items-center align-middle">
+      <button
+        type="button"
+        aria-label={text}
+        className="focus-ring inline-flex h-4 w-4 items-center justify-center rounded-full text-[var(--muted)] transition hover:text-[var(--ink)]"
+      >
+        <Info className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+      <span
+        role="tooltip"
+        className="pointer-events-none invisible absolute bottom-full left-1/2 z-30 mb-2 w-[230px] -translate-x-1/2 rounded-[10px] bg-[var(--deep)] px-3 py-2 text-left text-[11.5px] leading-[1.4] font-medium text-[var(--off)] opacity-0 shadow-lg transition duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+      >
+        {text}
+      </span>
     </span>
   );
 }
@@ -1226,8 +1247,9 @@ export function OnboardingFlow() {
                             </div>
 
                             <div>
-                              <label htmlFor="ob-rel" className="mb-1 block text-[13px] font-semibold text-[var(--ink)]">
+                              <label htmlFor="ob-rel" className="mb-1 flex items-center gap-1.5 text-[13px] font-semibold text-[var(--ink)]">
                                 Relevant Exp <span className="font-normal text-[var(--muted)]">(opt)</span>
+                                <InfoTip text="Years spent specifically in your target role (e.g. 3.5 yrs in React out of 4.1 yrs total)." />
                               </label>
                               <input
                                 id="ob-rel"
@@ -1381,7 +1403,10 @@ export function OnboardingFlow() {
 
                             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                               <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
-                                <span className="font-semibold text-[var(--muted)]">Notice buyout / negotiable?</span>
+                                <span className="inline-flex items-center gap-1 font-semibold text-[var(--muted)]">
+                                  Notice buyout / negotiable?
+                                  <InfoTip text="Whether you can leave earlier than your official notice period by paying a buyout or negotiating." />
+                                </span>
                                 {(["yes", "no", "negotiable"] as const).map((b) => (
                                   <button
                                     key={b}
@@ -1399,7 +1424,10 @@ export function OnboardingFlow() {
                                 ))}
                               </div>
                               <div className="flex items-center gap-2 text-[12.5px]">
-                                <span className="font-semibold text-[var(--muted)]">Holding any offer?</span>
+                                <span className="inline-flex items-center gap-1 font-semibold text-[var(--muted)]">
+                                  Holding any offer?
+                                  <InfoTip text="Select YES if you already have a signed or written job offer — helps HR prioritize timelines." />
+                                </span>
                                 <YesNoToggle value={extras.holding_offer} onChange={(v) => setExtra("holding_offer", v)} />
                               </div>
                             </div>
@@ -1410,46 +1438,65 @@ export function OnboardingFlow() {
                               Eligibility &amp; logistics
                             </p>
                             <div className="grid gap-2.5 sm:grid-cols-2">
-                              <div className="flex items-center justify-between rounded-[12px] border border-[var(--line)] bg-[var(--off)] px-3.5 py-2.5">
-                                <span className="text-[13px] font-semibold text-[var(--ink)]">Authorized to work in India</span>
+                              <div className="flex items-center justify-between gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--off)] px-3.5 py-2.5">
+                                <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--ink)]">
+                                  Authorized to work in India
+                                  <InfoTip text="Select YES if you are an Indian citizen or already hold a valid Indian work permit." />
+                                </span>
                                 <YesNoToggle value={profile.work_authorized} onChange={(v) => setField("work_authorized", v)} />
                               </div>
-                              <div className="flex items-center justify-between rounded-[12px] border border-[var(--line)] bg-[var(--off)] px-3.5 py-2.5">
-                                <span className="text-[13px] font-semibold text-[var(--ink)]">Open to relocate</span>
+                              <div className="flex items-center justify-between gap-2 rounded-[12px] border border-[var(--line)] bg-[var(--off)] px-3.5 py-2.5">
+                                <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--ink)]">
+                                  Open to relocate
+                                  <InfoTip text="Select YES if you are willing to move to another city for the right opportunity." />
+                                </span>
                                 <YesNoToggle value={profile.relocate} onChange={(v) => setField("relocate", v)} />
                               </div>
                             </div>
 
-                            <div className="mt-2.5 overflow-hidden rounded-[12px] border border-[var(--line)] bg-[var(--off)]">
+                            <div className="mt-2.5 rounded-[12px] border border-[var(--line)] bg-[var(--off)]">
                               <button
                                 type="button"
                                 onClick={() => setShowMoreElig((v) => !v)}
                                 className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[12.5px] font-semibold text-[var(--ink)]"
                               >
                                 {showMoreElig ? <ChevronUp className="h-4 w-4 text-[var(--muted)]" /> : <ChevronDown className="h-4 w-4 text-[var(--muted)]" />}
-                                More eligibility preferences (Visa, Shift, Bond, Travel, Reason for change)
+                                More eligibility preferences (Visa, Office, Shift, Bond, Reason)
                               </button>
                               {showMoreElig && (
-                                <div className="grid gap-2.5 border-t border-[var(--line)] bg-[var(--surface)] p-4 sm:grid-cols-2">
-                                  <div className="flex items-center justify-between rounded-[10px] border border-[var(--line)] px-3 py-2 text-[12.5px] font-semibold">
-                                    <span>Need visa sponsorship</span>
+                                <div className="grid gap-2.5 rounded-b-[12px] border-t border-[var(--line)] bg-[var(--surface)] p-4 sm:grid-cols-2">
+                                  <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--line)] px-3 py-2 text-[12.5px] font-semibold">
+                                    <span className="inline-flex items-center gap-1.5">
+                                      Need visa sponsorship
+                                      <InfoTip text="YES only if an employer must sponsor your work visa. Most Indian residents select NO." />
+                                    </span>
                                     <YesNoToggle value={profile.needs_sponsorship} onChange={(v) => setField("needs_sponsorship", v)} />
                                   </div>
-                                  <div className="flex items-center justify-between rounded-[10px] border border-[var(--line)] px-3 py-2 text-[12.5px] font-semibold">
-                                    <span>OK with office / hybrid</span>
+                                  <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--line)] px-3 py-2 text-[12.5px] font-semibold">
+                                    <span className="inline-flex items-center gap-1.5">
+                                      OK with office / hybrid
+                                      <InfoTip text="YES if you are comfortable going to the office some or all days of the week." />
+                                    </span>
                                     <YesNoToggle value={profile.office_ok} onChange={(v) => setField("office_ok", v)} />
                                   </div>
-                                  <div className="flex items-center justify-between rounded-[10px] border border-[var(--line)] px-3 py-2 text-[12.5px] font-semibold">
-                                    <span>Night / rotational shifts</span>
+                                  <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--line)] px-3 py-2 text-[12.5px] font-semibold">
+                                    <span className="inline-flex items-center gap-1.5">
+                                      Night / rotational shifts
+                                      <InfoTip text="YES if you can work evening, night, or rotating shifts (common for US/UK support or ops teams)." />
+                                    </span>
                                     <YesNoToggle value={profile.shifts_ok} onChange={(v) => setField("shifts_ok", v)} />
                                   </div>
-                                  <div className="flex items-center justify-between rounded-[10px] border border-[var(--line)] px-3 py-2 text-[12.5px] font-semibold">
-                                    <span>Bond / agreement OK</span>
+                                  <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--line)] px-3 py-2 text-[12.5px] font-semibold">
+                                    <span className="inline-flex items-center gap-1.5">
+                                      Bond / agreement OK
+                                      <InfoTip text="Some companies require a 1–2 year service bond or exit fee. Select NO to avoid them." />
+                                    </span>
                                     <YesNoToggle value={profile.bond_ok} onChange={(v) => setField("bond_ok", v)} />
                                   </div>
                                   <div className="sm:col-span-2">
-                                    <label htmlFor="ob-reason" className="mb-1 block text-[12.5px] font-semibold text-[var(--ink)]">
+                                    <label htmlFor="ob-reason" className="mb-1 flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--ink)]">
                                       Reason for change (optional)
+                                      <InfoTip text="Pre-fills 'Why are you looking for a change?' on job application forms." />
                                     </label>
                                     <input
                                       id="ob-reason"
@@ -1714,7 +1761,10 @@ export function OnboardingFlow() {
 
                             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
                               <div className="flex items-center gap-2.5">
-                                <span className="font-semibold text-[var(--ink)]">Active backlogs? <span className="font-normal text-[var(--muted)]">(for freshers)</span></span>
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)]">
+                                  Active backlogs? <span className="font-normal text-[var(--muted)]">(for freshers)</span>
+                                  <InfoTip text="Select YES only if you currently have any pending/uncleared exam subjects." />
+                                </span>
                                 <YesNoToggle value={extras.active_backlogs} onChange={(v) => setExtra("active_backlogs", v)} />
                               </div>
                               <div className="flex items-center gap-2">
