@@ -1005,7 +1005,6 @@ export function OnboardingFlow() {
                                       }`}
                                     >
                                       {c}
-                                      {on && <Check className="h-3 w-3 text-[var(--green)]" />}
                                     </button>
                                   );
                                 })}
