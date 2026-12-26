@@ -77,13 +77,18 @@ export function AuthForm({
 
   const tips = useFieldTips(); // our red bubble on a wrong field instead of Chrome's grey one
 
-  function finishAuth(userId: number, usedRecoveryCode = false) {
+  function finishAuth(userId: number, usedRecoveryCode = false, toOnboarding = false) {
     setAccount(userId); // other open tabs of a previous account switch at once
     const next = params.get("next");
     // Only allow same-site relative paths to prevent open redirects.
     resetUserCache();
     // A recovery code means the phone may be lost: go straight to the 2FA settings.
-    router.replace(usedRecoveryCode ? "/account#mfa" : (safeNextPath(next) ?? HOME_AFTER_LOGIN));
+    const target = usedRecoveryCode
+      ? "/account#mfa"
+      : toOnboarding
+        ? "/onboarding"
+        : (safeNextPath(next) ?? HOME_AFTER_LOGIN);
+    router.replace(target);
     router.refresh();
   }
 
@@ -111,7 +116,7 @@ export function AuthForm({
         }
         const user = await api.signup("", email, password, null);
         trackEvent("sign_up", { method: "email" });
-        finishAuth(user.id);
+        finishAuth(user.id, false, true);
         return;
       }
       const res = await api.login(email, password);

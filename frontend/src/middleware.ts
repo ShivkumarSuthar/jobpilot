@@ -65,6 +65,7 @@ const SEO_FILES = [
 ];
 
 const APP_PRIVATE_PREFIXES = [
+  "/onboarding",
   "/dashboard",
   "/jobs",
   "/tracker",
