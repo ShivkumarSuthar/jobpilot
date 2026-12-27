@@ -1,11 +1,10 @@
 "use client";
 
-import { ArrowRight, Check, Loader2 } from "lucide-react";
-import Link from "next/link";
+import { Check, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, COINS_EVENT, MSG } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
-import type { AppConfig, Job, RunLive, RunState } from "@/lib/types";
+import type { AppConfig, RunLive, RunState } from "@/lib/types";
 import { useToast } from "./Toast";
 
 const POLL_MS = 2000;
@@ -317,76 +316,4 @@ export function RunPanel({
   usePoll(refresh, !!runStartedAt, POLL_MS);
 
   return <SearchProgress state={state} config={config} />;
-}
-
-/** The end of the first search: every job in one list, best first, with the next thing to do. */
-export function SearchReady({
-  jobs,
-  total,
-  config,
-  onReview,
-  onOpen,
-  onTailor,
-  onClose,
-}: {
-  /** Best to weakest (backend dashboard "ranked"). */
-  jobs: Job[];
-  /** All jobs waiting to be reviewed, not only the ones shown here. */
-  total: number;
-  config?: AppConfig | null;
-  onReview: () => void;
-  onOpen: (id: number) => void;
-  onTailor: (e: React.MouseEvent, job: Job) => void;
-  onClose: () => void;
-}) {
-  return (
-    <section aria-label="Your jobs">
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0">
-          <h1 className="text-[26px] leading-[1.1] sm:text-[32px]">
-            {total} {total === 1 ? "job" : "jobs"} for you, best first
-          </h1>
-          <SearchLabels config={config} />
-        </div>
-        <button
-          type="button"
-          onClick={onReview}
-          className="focus-ring inline-flex h-[44px] w-full items-center justify-center gap-1.5 rounded-[12px] bg-[var(--green)] px-5 text-[14px] font-bold text-white hover:opacity-95 sm:w-auto"
-        >
-          Review one by one <ArrowRight className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
-
-      <ol className="mt-4 divide-y divide-[var(--line)] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-1.5 sm:px-7">
-        {jobs.map((j, i) => (
-          <JobRow
-            key={j.id}
-            n={i + 1}
-            job={{ ...j, score: j.score ?? null, skills: j.matching?.length ? j.matching : j.skill_matches }}
-            onOpen={() => onOpen(j.id)}
-          >
-            {i === 0 ? (
-              <Link href={`/jobs/${j.id}`} onClick={(e) => onTailor(e, j)} className={`${ROW_ACTION} bg-[var(--deep)] text-white hover:bg-[var(--deep-hover)]`}>
-                Tailor
-              </Link>
-            ) : (
-              <button type="button" onClick={() => onOpen(j.id)} className={`${ROW_ACTION} btn-press`}>
-                Review
-              </button>
-            )}
-          </JobRow>
-        ))}
-      </ol>
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[13.5px] font-bold">
-        {total > jobs.length && (
-          <Link href="/jobs" className="focus-ring rounded text-[var(--ink)] hover:underline">
-            See all {total} jobs
-          </Link>
-        )}
-        <button type="button" onClick={onClose} className="focus-ring rounded text-[var(--ink)] hover:underline">
-          Go to dashboard
-        </button>
-      </div>
-    </section>
-  );
 }

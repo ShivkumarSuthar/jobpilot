@@ -79,7 +79,8 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   lines. The dashboard shows any search already running. Its list = `dashboard.summary` `ranked`: good scores, not
   scored yet, weak scores.
   Look (user picked "B1"): `RunPanel` = 4 steps + bar; the first search has the whole dashboard page to itself, its list
-  filling up best first, then `SearchReady` (once, until "Go to dashboard"). Other searches show only the steps, above
+  filling up best first, then `SearchReady.tsx` (once, until "Go to dashboard"; one job per ROW, never cards, user 2026-12-27; search,
+  role/Remote filters and sort over all jobs). Other searches show only the steps, above
   the cards. The page is called "Dashboard" in the menu (not "Today", user 2026-12-27). Users see "% done" and
   jobs found so far, never the number of searches ("150 of 151" said nothing to them); part of the bar follows time
   (`live.elapsed`). DataForSEO only waits for its answer, so it has its own threads (`jobpool.WAITING_SOURCES`).
@@ -111,6 +112,9 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `/share` and `/guide` are redirects only.
   No "Add a job" button (user, 2026-12-27: almost nobody used it; the extension saves a job on its own page). Only the
   Tracker has "+ Add application" (`AddJob`, `applied: true` = straight to Applied).
+- User app navigation (user, 2026-12-27, from their picture): from 1024px a full-height left sidebar (`UserSide` in Nav.tsx, `.aa-side`)
+  replaces the top bar, icons only below 1280px; search + bell sit beside the logo, the account menu at the foot opens upwards.
+  Smaller screens keep the top bar / phone tab bar; admin mode keeps its top bar + own rail.
 - Bell (decided 2026-12-14, `notify.py`, table `notifications` + `notify_prefs`): only what is about this user, new
   and actionable, each with a link. One row per key (`push` replaces + marks unread; `once=True` keeps it),
   `resolve` removes it when done, pruned after 30 days. Hooks: scheduler (daily_ready, daily_skip for fixable

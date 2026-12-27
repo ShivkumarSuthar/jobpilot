@@ -1,7 +1,8 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { BrandLockup } from "./BrandMark";
+import { EXTENSION_ONLY } from "@/lib/siteMode";
+import { BrandLockup, BrandLogoIcon } from "./BrandMark";
 import { PublicHeader } from "./PublicHeader";
 import { JobCardSkeleton, Skeleton } from "./ui";
 
@@ -458,7 +459,7 @@ export function AppShellSkeleton({ pathname = "/dashboard" }: { pathname?: strin
     <div aria-busy="true" aria-label="Loading" className="aa-app-bg">
       <div className="aa-wrap">
         <div className="aa-frame">
-          <div className="hidden sm:block">
+          <div className="aa-topbar hidden sm:block">
             <div className="aa-top">
               <div className="flex shrink-0 items-center gap-2.5">
                 <BrandLockup variant="dark" iconSize={26} textClassName="text-[18px]" />
@@ -489,6 +490,24 @@ export function AppShellSkeleton({ pathname = "/dashboard" }: { pathname?: strin
           </div>
 
           <div className="aa-inner">
+            {!isAdmin && !EXTENSION_ONLY && (
+              <aside className="aa-side" aria-hidden="true">
+                <div className="aa-side-head">
+                  <span className="aa-side-label">
+                    <BrandLockup iconSize={26} textClassName="text-[18px]" />
+                  </span>
+                  <BrandLogoIcon size={28} className="aa-side-mark" />
+                </div>
+                <div className="aa-side-nav">
+                  {[0, 1, 2, 3, 4, 5].map((i) => (
+                    <Skeleton key={i} className="h-10 w-full shrink-0 !rounded-[11px]" />
+                  ))}
+                </div>
+                <div className="aa-side-foot">
+                  <Skeleton className="h-12 w-full !rounded-[12px]" />
+                </div>
+              </aside>
+            )}
             {isAdmin && (
               <aside className="aa-anav hidden lg:flex" aria-hidden="true">
                 <Skeleton className="mx-2.5 my-2 h-3 w-16" />

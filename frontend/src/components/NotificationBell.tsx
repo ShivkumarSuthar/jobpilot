@@ -54,7 +54,7 @@ function ago(iso: string): string {
 
 const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
 
-export function NotificationBell({ adminMode, small = false }: { adminMode: boolean; small?: boolean }) {
+export function NotificationBell({ adminMode, small = false, side = false }: { adminMode: boolean; small?: boolean; /** in the left sidebar: the list opens to the right */ side?: boolean }) {
   const router = useRouter();
   const [data, setData] = useState<NotificationList | null>(null);
   const [open, setOpen] = useState(false);
@@ -144,7 +144,7 @@ export function NotificationBell({ adminMode, small = false }: { adminMode: bool
           ref={panel}
           role="dialog"
           aria-label="Notifications"
-          className="fixed inset-x-3 top-16 z-50 flex max-h-[70vh] flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-[360px]"
+          className={`fixed inset-x-3 top-16 z-50 flex max-h-[70vh] flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)] shadow-xl sm:absolute sm:inset-x-auto sm:top-11 sm:w-[360px] ${side ? "sm:left-0" : "sm:right-0"}`}
         >
           <div className="flex items-center gap-2 border-b border-[var(--line)] px-4 py-3">
             <p className="flex-1 text-sm font-semibold">{prefs ? "What to show here" : "Notifications"}</p>
