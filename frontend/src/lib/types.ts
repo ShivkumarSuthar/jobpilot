@@ -453,7 +453,7 @@ export interface RunLive {
   /** The job being scored. */
   now?: { title: string; company: string } | null;
   /** Scored so far, best first. */
-  ranked?: { id: number; title: string; company: string; location: string; score: number }[];
+  ranked?: { id: number; title: string; company: string; location: string; score: number; skills?: string[] }[];
 }
 
 export interface Stats {

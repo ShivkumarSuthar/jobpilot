@@ -144,6 +144,7 @@ def test_first_search_scores_the_best_jobs_and_ranks_them(client, monkeypatch):
     s, seen = _first_run(client, monkeypatch, [55, 91, 72])
     assert s["trigger"] == "first" and s["running"] is False and s["error"] is None
     assert [j["score"] for j in s["live"]["ranked"]] == [91, 72, 55]
+    assert all(j["skills"][0] == "react" for j in s["live"]["ranked"])
     live = s["live"]
     assert (live["phase"], live["scored"], live["to_score"], live["found"], live["now"]) == ("done", 3, 3, 40, None)
     assert s["result"]["scored"] == 3 and len(seen) == 3

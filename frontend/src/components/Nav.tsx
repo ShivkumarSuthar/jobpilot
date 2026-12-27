@@ -48,7 +48,7 @@ import { ThemeSwitch } from "./ThemeControl";
 import { busyToast, swalConfirm, useToast } from "./Toast";
 
 const TOP_USER_LINKS = [
-  { href: "/dashboard", label: "Today", icon: Home },
+  { href: "/dashboard", label: "Dashboard", icon: Home },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/tracker", label: "Tracker", icon: KanbanSquare },
   { href: "/score", label: "Resume", icon: FileText },
@@ -58,7 +58,7 @@ const TOP_USER_LINKS = [
 
 
 const PRIMARY_LINKS = [
-  { href: "/dashboard", label: "Today", icon: Home },
+  { href: "/dashboard", label: "Dashboard", icon: Home },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/tracker", label: "Tracker", icon: KanbanSquare },
   { href: "/score", label: "Resume", icon: FileText },

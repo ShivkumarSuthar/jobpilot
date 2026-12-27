@@ -22,7 +22,7 @@ import { useUser } from "@/components/Nav";
 import { DashboardBentoBody } from "@/components/PageSkeletons";
 import { FIRST_SEARCH_KEY, ONBOARDING_WELCOME_KEY } from "@/components/onboarding/OnboardingFlow";
 import { QuickSetup } from "@/components/QuickSetup";
-import { RunPanel } from "@/components/RunPanel";
+import { RunPanel, SearchReady } from "@/components/RunPanel";
 import { SafeSection } from "@/components/SafeSection";
 import { useToast } from "@/components/Toast";
 import { Button, EmptyState, ErrorBox } from "@/components/ui";
@@ -37,6 +37,7 @@ import type {
   Job,
   JobStatus,
   PortalFreshness,
+  RunState,
   Stats,
 } from "@/lib/types";
 
@@ -103,6 +104,11 @@ export default function DashboardPage() {
   const [showRunPanel, setShowRunPanel] = useState(false);
   // When "Find jobs now" started a run: RunPanel follows that run from then on (see its runStartedAt).
   const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
+  // The first search after setup has the page to itself while it runs, and ends on its list, best first.
+  const [firstRun, setFirstRun] = useState(false);
+  const [firstReady, setFirstReady] = useState<RunState | null>(null);
+  // Until we know whether a search is going, an account with no jobs isn't told "No jobs waiting yet".
+  const [runChecked, setRunChecked] = useState(false);
   const [justFound, setJustFound] = useState<number | null>(null);
   const [startingRun, setStartingRun] = useState(false);
   const [scoringTop, setScoringTop] = useState(false);
@@ -211,11 +217,14 @@ export default function DashboardPage() {
 
   async function startSearch(first = false) {
     setStartingRun(true);
+    setFirstReady(null);
+    setFirstRun(first);
     setShowRunPanel(true);
     try {
-      await api.startRun(false, first);
+      // The server decides whether it really is this account's first search.
+      const run = await api.startRun(false, first);
+      setFirstRun(run.trigger === "first");
       setRunStartedAt(Date.now());
-      toast("Searching job boards for your roles…");
     } catch (e) {
       // Nothing is running, so no progress card either; the popup says why.
       setShowRunPanel(false);
@@ -229,11 +238,14 @@ export default function DashboardPage() {
   useEffect(() => {
     api.runStatus().then(
       (s) => {
-        if (!s.running) return;
-        setShowRunPanel(true);
-        setRunStartedAt(Date.now());
+        if (s.running) {
+          setFirstRun(s.trigger === "first");
+          setShowRunPanel(true);
+          setRunStartedAt(Date.now());
+        }
+        setRunChecked(true);
       },
-      () => {},
+      () => setRunChecked(true),
     );
   }, []);
 
@@ -309,13 +321,19 @@ export default function DashboardPage() {
 
   // One function for RunPanel (an inline one changed every render).
   const onRunFinished = useCallback(
-    (result: { new_jobs: number } | null) => {
+    async (run: RunState | null) => {
+      // The first search's own list comes with /dashboard: its last step stays on screen until that is here.
+      if (run?.trigger === "first" && run.result?.new_jobs) {
+        await loadDash();
+        setFirstReady(run);
+      }
       void load();
       setShowRunPanel(false);
       setRunStartedAt(null);
-      if (result) setJustFound(result.new_jobs);
+      setFirstRun(false);
+      if (run?.result) setJustFound(run.result.new_jobs);
     },
-    [load],
+    [load, loadDash],
   );
 
   // Never greet with an email address. The account name (already on screen from useUser) greets at once;
@@ -583,6 +601,55 @@ export default function DashboardPage() {
     : 7;
   const appsLeft = coinsBalance !== null ? Math.floor(coinsBalance / perAppCost) : 0;
 
+  const drawer = (
+    <SafeSection name="Job details">
+      <JobDrawer
+        jobId={previewId}
+        position={previewIdx >= 0 ? previewIdx + 1 : undefined}
+        total={activeDrawerIds.length}
+        hasPrev={previewIdx > 0}
+        hasNext={previewIdx >= 0 && previewIdx < activeDrawerIds.length - 1}
+        queueMode={queueMode}
+        onPrev={() => previewIdx > 0 && setPreviewId(activeDrawerIds[previewIdx - 1])}
+        onNext={() => previewIdx >= 0 && previewIdx < activeDrawerIds.length - 1 && setPreviewId(activeDrawerIds[previewIdx + 1])}
+        onClose={() => {
+          setPreviewId(null);
+          setQueueMode(false);
+          setFrozenQueueIds(null);
+        }}
+        onChange={onJobChange}
+      />
+    </SafeSection>
+  );
+
+  if (firstRun && showRunPanel)
+    return (
+      <div className="mx-auto w-full max-w-[980px]">
+        <SafeSection name="Job search">
+          <RunPanel onFinished={onRunFinished} runStartedAt={runStartedAt} config={config} />
+        </SafeSection>
+      </div>
+    );
+  if (firstReady && bestList.length > 0)
+    return (
+      <div className="mx-auto w-full max-w-[980px]">
+        <SearchReady
+          run={firstReady}
+          jobs={bestList}
+          total={Math.max(dash?.counts.reviewable ?? 0, bestList.length)}
+          config={config}
+          onReview={startQueueReview}
+          onOpen={openSinglePreview}
+          onTailor={handleTailorClick}
+          onClose={() => {
+            setFirstReady(null);
+            window.scrollTo({ top: 0 });
+          }}
+        />
+        {drawer}
+      </div>
+    );
+
   return (
     <div className="aa-dash-grid">
       {/* Main Column */}
@@ -756,16 +823,14 @@ export default function DashboardPage() {
                 <RunPanel
                   onFinished={onRunFinished}
                   runStartedAt={runStartedAt}
-                  aiReady={!!stats?.ai_key_set}
                   config={config}
-                  onConfigSaved={load}
                 />
               </SafeSection>
             )}
 
             {/* The job cards need /dashboard: until it comes they keep their skeleton (an empty "No jobs
                 waiting yet" would be wrong), and only they show a retry if it failed. */}
-            {!dash ? (
+            {!dash || (!runChecked && totalJobs === 0) ? (
               dashFailed ? (
                 <EmptyState
                   title="Your jobs didn't load"
@@ -1349,24 +1414,7 @@ export default function DashboardPage() {
 
       {addingJob && <AddJob onClose={() => setAddingJob(false)} />}
 
-      <SafeSection name="Job details">
-        <JobDrawer
-          jobId={previewId}
-          position={previewIdx >= 0 ? previewIdx + 1 : undefined}
-          total={activeDrawerIds.length}
-          hasPrev={previewIdx > 0}
-          hasNext={previewIdx >= 0 && previewIdx < activeDrawerIds.length - 1}
-          queueMode={queueMode}
-          onPrev={() => previewIdx > 0 && setPreviewId(activeDrawerIds[previewIdx - 1])}
-          onNext={() => previewIdx >= 0 && previewIdx < activeDrawerIds.length - 1 && setPreviewId(activeDrawerIds[previewIdx + 1])}
-          onClose={() => {
-            setPreviewId(null);
-            setQueueMode(false);
-            setFrozenQueueIds(null);
-          }}
-          onChange={onJobChange}
-        />
-      </SafeSection>
+      {drawer}
     </div>
   );
 }

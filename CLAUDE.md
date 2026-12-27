@@ -78,6 +78,9 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   numbers are `RunState.live` (phase, searched/searches, found, fit, scored/to_score, `ranked`), never read from the log
   lines. The dashboard shows any search already running. Its list = `dashboard.summary` `ranked`: good scores, not
   scored yet, weak scores.
+  Look (user picked "B1"): `RunPanel` = 4 steps + bar; the first search has the whole dashboard page to itself, its list
+  filling up best first, then `SearchReady` (once, until "Go to dashboard"). Other searches show only the steps, above
+  the cards. The page is called "Dashboard" in the menu (not "Today", user 2026-12-27).
 - Server clock = India time: `agent/__init__.py` sets `TZ=Asia/Kolkata` (`APP_TZ` overrides), so naive
   `datetime.now()` strings, `db.today()` / `db.month_start()` and the browser's display all agree (decided
   2026-12-14; rows written before that are UTC). Code that needs UTC uses `timezone.utc` explicitly (cms_blog).

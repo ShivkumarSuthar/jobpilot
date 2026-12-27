@@ -167,7 +167,8 @@ def _score_best(uid: int, score: Callable, step: Callable[..., None], result: di
             failed_in_a_row = 0
             got = db.get(conn, uid, row["id"])
             ranked.append({"id": got["id"], "title": got["title"], "company": got["company"],
-                           "location": got["location"], "score": got["score"]})
+                           "location": got["location"], "score": got["score"],
+                           "skills": json.loads(got["skill_matches"] or "[]")[:3]})
             ranked.sort(key=lambda j: -(j["score"] or 0))
             result["scored"] = len(ranked)
             step(scored=len(ranked), ranked=list(ranked))
