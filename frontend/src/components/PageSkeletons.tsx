@@ -494,17 +494,17 @@ export function AppShellSkeleton({ pathname = "/dashboard" }: { pathname?: strin
               <aside className="aa-side" aria-hidden="true">
                 <div className="aa-side-head">
                   <span className="aa-side-label">
-                    <BrandLockup iconSize={26} textClassName="text-[18px]" />
+                    <BrandLockup variant="dark" iconSize={26} textClassName="text-[18px]" />
                   </span>
                   <BrandLogoIcon size={28} className="aa-side-mark" />
                 </div>
                 <div className="aa-side-nav">
                   {[0, 1, 2, 3, 4, 5].map((i) => (
-                    <Skeleton key={i} className="h-10 w-full shrink-0 !rounded-[11px]" />
+                    <Skeleton tone="dark" key={i} className="h-10 w-full shrink-0 !rounded-[11px]" />
                   ))}
                 </div>
                 <div className="aa-side-foot">
-                  <Skeleton className="h-12 w-full !rounded-[12px]" />
+                  <Skeleton tone="dark" className="h-12 w-full !rounded-[12px]" />
                 </div>
               </aside>
             )}

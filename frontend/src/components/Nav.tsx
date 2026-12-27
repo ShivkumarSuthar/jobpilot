@@ -315,36 +315,18 @@ function TopUserMenu({ coins, adminMode, side = false }: { coins: Stats["coins"]
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={side ? "Account menu" : undefined}
-        className={
-          side
-            ? "aa-side-user focus-ring"
-            : "focus-ring flex items-center gap-2.5 rounded-xl px-1.5 py-1 text-left text-white transition hover:bg-[var(--on-deep-line)]"
-        }
+        className={`focus-ring flex items-center gap-2.5 rounded-xl px-1.5 py-1 text-left text-white transition hover:bg-[var(--on-deep-line)] ${side ? "max-w-full" : ""}`}
       >
-        {side ? (
-          <>
-            <span className="aa-side-av">{initials}</span>
-            <span className="aa-side-label min-w-0 flex-1">
-              <span className="block truncate text-[14px] font-semibold text-[var(--ink)]">{name || "\u00a0"}</span>
-              <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[12px] font-semibold text-[var(--gdark)]">
-                <Zap className="h-3 w-3" aria-hidden="true" />
-                {coins && !coins.admin ? sparks(coins.balance) : "Account"}
-              </span>
-            </span>
-            <Settings className="aa-side-label h-[18px] w-[18px] shrink-0 text-[var(--muted)]" aria-hidden="true" />
-          </>
-        ) : (
-          <>
         <span className="aa-av">{initials}</span>
-        <span className="hidden min-w-0 leading-tight lg:block">
+        <span className={`min-w-0 leading-tight ${side ? "aa-side-label flex-1" : "hidden lg:block"}`}>
           <span className="block max-w-[140px] truncate text-[14px] font-bold">{user ? displayName(user.name, user.email) : "\u00a0"}</span>
           <span className="block text-[13px] text-[var(--on-deep-muted)]">
             {adminMode ? "Admin" : coins && !coins.admin ? sparks(coins.balance) : "Account"}
           </span>
         </span>
-        <ChevronDown className={`hidden h-3.5 w-3.5 text-[var(--on-deep-muted)] transition-transform lg:block ${open ? "rotate-180" : ""}`} />
-          </>
-        )}
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 text-[var(--on-deep-muted)] transition-transform ${side ? "aa-side-label" : "hidden lg:block"} ${open !== side ? "rotate-180" : ""}`}
+        />
       </button>
 
       {open && (
@@ -624,8 +606,8 @@ export function AppRail() {
   return <UserSide />;
 }
 
-/** The user app's navigation from 1024px up (user, 2026-12-27, from their picture): a full-height sidebar in place of the
-    top bar, icons only below 1280px. Smaller screens keep the top bar and the phone tab bar. */
+/** The user app's navigation from 1024px up (user, 2026-12-27, our own look, only moved): the top bar's menu on
+    the left, icons only below 1280px. Smaller screens keep the top bar and the phone tab bar. */
 function UserSide() {
   const isActive = useIsActive();
   const { coins } = useCoins();
@@ -635,7 +617,7 @@ function UserSide() {
       <div className="aa-side-head">
         <Link href={HOME_AFTER_LOGIN} aria-label="ApplyAlter home" className="focus-ring rounded-lg">
           <span className="aa-side-label">
-            <BrandLockup iconSize={26} textClassName="text-[18px]" />
+            <BrandLockup variant="dark" iconSize={26} textClassName="text-[18px]" />
           </span>
           <BrandLogoIcon size={28} className="aa-side-mark" />
         </Link>

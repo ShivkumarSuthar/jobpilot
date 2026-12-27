@@ -24,8 +24,7 @@ import { primeUserCache, useUser } from "@/components/Nav";
 import { DashboardBentoBody } from "@/components/PageSkeletons";
 import { FIRST_SEARCH_KEY, ONBOARDING_WELCOME_KEY } from "@/components/onboarding/OnboardingFlow";
 import { QuickSetup } from "@/components/QuickSetup";
-import { JobRow, ROW_ACTION, RunPanel, type Row } from "@/components/RunPanel";
-import { SearchReady } from "@/components/SearchReady";
+import { JobRow, ROW_ACTION, RunPanel, SearchReady, type Row } from "@/components/RunPanel";
 import { SafeSection } from "@/components/SafeSection";
 import { useToast } from "@/components/Toast";
 import { Button, EmptyState, ErrorBox } from "@/components/ui";
@@ -729,7 +728,7 @@ export default function DashboardPage() {
     );
   if (firstReady && bestList.length > 0)
     return (
-      <div>
+      <div className="mx-auto w-full max-w-[980px]">
         <SearchReady
           jobs={bestList}
           total={Math.max(dash?.counts.reviewable ?? 0, bestList.length)}

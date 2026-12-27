@@ -1467,25 +1467,27 @@ html {
   padding: 24px 24px 32px;
 }
 
-/* ---- the user app's sidebar (Nav.tsx UserSide) */
+/* ---- the user app's menu on the left (Nav.tsx UserSide): the top bar's own look, stood on its side. The page keeps
+   its rounded panel set into the dark frame. */
 .aa-side {
   display: none;
 }
 
 @media (min-width: 1024px) {
   .aa-frame:has(.aa-side) {
-    background: var(--off);
-    padding: 0;
+    padding: 12px 12px 12px 0;
   }
   .aa-frame:has(.aa-side) .aa-topbar {
     display: none;
   }
   .aa-inner:has(> .aa-side) {
+    background: transparent;
     border-radius: 0;
     grid-template-columns: 72px minmax(0, 1fr);
   }
-  .aa-inner:has(> .aa-side) .aa-page {
-    padding: 28px 28px 36px;
+  .aa-inner:has(> .aa-side) > main {
+    background: var(--off);
+    border-radius: 24px;
   }
 
   .aa-side {
@@ -1496,9 +1498,8 @@ html {
     align-items: center;
     block-size: 100%;
     min-block-size: 0;
-    padding: 18px 10px 12px;
-    background: var(--surface);
-    border-inline-end: 1px solid var(--line);
+    padding: 10px 10px 4px;
+    color: var(--on-deep-muted);
   }
   .aa-side-label {
     display: none;
@@ -1511,91 +1512,58 @@ html {
     align-items: center;
     gap: 10px;
   }
-  .aa-side .aa-ib {
-    inline-size: 34px;
-    block-size: 34px;
-    background: transparent;
-    color: var(--muted);
-  }
-  .aa-side .aa-ib:hover {
-    background: var(--surface-2);
-    color: var(--ink);
-  }
   .aa-side-nav {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
     inline-size: 100%;
     min-block-size: 0;
-    margin-block-start: 18px;
+    margin-block-start: 22px;
     padding: 2px;
     overflow-y: auto;
+    font-size: 15px;
   }
   .aa-side-link {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 12px;
     min-block-size: 40px;
     flex-shrink: 0;
-    border-radius: 11px;
-    color: var(--ink);
-    font-size: 14.5px;
+    border-radius: var(--radius-sm);
+    color: var(--on-deep-muted);
     font-weight: 500;
     text-decoration: none;
-    transition: background-color 0.12s ease;
+    transition: color 0.12s ease;
   }
   .aa-side-link:hover {
-    background: var(--surface-2);
+    color: var(--on-deep-chip);
   }
   .aa-side-link[aria-current="page"] {
-    background: var(--accent-soft);
-    color: var(--gdark);
-    font-weight: 600;
-  }
-  .aa-side-foot {
-    inline-size: 100%;
-    padding-block-start: 12px;
-    border-block-start: 1px solid var(--line);
-  }
-  .aa-side-user {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    inline-size: 100%;
-    padding: 6px;
-    border-radius: 12px;
-    text-align: start;
-    transition: background-color 0.12s ease;
-  }
-  .aa-side-user:hover {
-    background: var(--surface-2);
-  }
-  .aa-side-av {
-    display: grid;
-    place-items: center;
-    inline-size: 36px;
-    block-size: 36px;
-    flex-shrink: 0;
-    border-radius: 99px;
-    background: var(--surface-2);
-    color: var(--gdark);
-    font-size: 13px;
+    color: var(--on-deep-chip);
     font-weight: 700;
+  }
+  /* Active link: the top bar's line, beside the word instead of under it */
+  .aa-side-link[aria-current="page"]::after {
+    content: "";
+    position: absolute;
+    inset-block: 9px;
+    inset-inline-start: 0;
+    inline-size: 2px;
+    background: var(--green);
+    border-radius: 2px;
   }
 }
 
 @media (min-width: 1280px) {
   .aa-inner:has(> .aa-side) {
-    grid-template-columns: 236px minmax(0, 1fr);
-  }
-  .aa-inner:has(> .aa-side) .aa-page {
-    padding: 32px 40px 40px;
+    grid-template-columns: 224px minmax(0, 1fr);
   }
   .aa-side {
     align-items: stretch;
-    padding: 22px 14px 14px;
+    padding: 10px 14px 4px;
   }
   .aa-side-label {
     display: block;
@@ -1606,15 +1574,19 @@ html {
   .aa-side-head {
     flex-direction: row;
     justify-content: space-between;
-    padding-inline-start: 10px;
+    padding-inline-start: 8px;
   }
   .aa-side-tools {
     flex-direction: row;
-    gap: 2px;
+    gap: 6px;
+  }
+  .aa-side .aa-ib {
+    inline-size: 32px;
+    block-size: 32px;
   }
   .aa-side-link {
     justify-content: flex-start;
-    padding-inline: 12px;
+    padding-inline: 14px;
   }
   .aa-side-foot {
     align-items: stretch;
