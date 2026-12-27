@@ -23,6 +23,7 @@ RESEND_SECONDS = 30
 MAX_PER_HOUR = 6
 MAX_PER_DAY = 15
 MAX_TRIES = 5
+KEEP_MINUTES = 3  # a code with less time left than this is replaced when the popup opens
 
 OUTBOX: list[tuple[str, str, str]] = []  # (email, code, sent_at) in local dev mode only
 KEEP_IN_OUTBOX = 20
@@ -53,8 +54,22 @@ def _check_limit(conn, user_id: int) -> None:
         raise EmailOtpError("Too many codes requested. Please try again in an hour.", 429)
 
 
-def send(conn, user_id: int, *, bypass_cooldown: bool = False) -> dict:
-    """Create and send a fresh 6-digit verification code to the account's email address."""
+def _no_new_code(conn, user_id: int, email: str) -> bool:
+    """The popup needs no new email: the last code still works, or it bounced (a second one would come back too, and the
+    popup then asks for the right address)."""
+    state = status(conn, user_id)["state"]
+    if state in ("failed", "bounced"):
+        return state == "bounced"
+    otp = conn.execute("SELECT expires_at, attempts FROM email_otps WHERE user_id = ? AND email = ? AND used = 0 "
+                       "ORDER BY id DESC LIMIT 1", (user_id, email)).fetchone()
+    if not otp or otp["attempts"] >= MAX_TRIES:
+        return False
+    return datetime.fromisoformat(otp["expires_at"]) >= datetime.now() + timedelta(minutes=KEEP_MINUTES)
+
+
+def send(conn, user_id: int, *, bypass_cooldown: bool = False, keep: bool = False) -> dict:
+    """Create and send a fresh 6-digit verification code to the account's email address.
+    keep: the verify popup just opened. A code that still works stays, so opening it twice isn't two emails."""
     user = db.user_by_id(conn, user_id)
     if not user:
         raise EmailOtpError("Account not found.", 404)
@@ -62,6 +77,8 @@ def send(conn, user_id: int, *, bypass_cooldown: bool = False) -> dict:
         return {"ok": True, "already_verified": True, "email": user["email"], "resend_in": 0}
 
     email = (user["email"] or "").strip().lower()
+    if keep and _no_new_code(conn, user_id, email):
+        return {"ok": True, "email": email, "resend_in": 0, "kept": True}
     if not bypass_cooldown:
         last = conn.execute(
             "SELECT created_at FROM email_otps WHERE user_id = ? ORDER BY id DESC LIMIT 1",

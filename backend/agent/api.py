@@ -867,10 +867,14 @@ class EmailOtpVerifyBody(BaseModel):
     code: str = Field(min_length=4, max_length=12)
 
 
+class EmailOtpSendBody(BaseModel):
+    keep: bool = False  # the popup opened by itself: send only if no earlier code still works
+
+
 @app.post("/api/auth/email-otp/send")
-def send_email_otp(uid: int = Depends(soft_user), conn=Depends(get_conn)):
+def send_email_otp(body: EmailOtpSendBody | None = None, uid: int = Depends(soft_user), conn=Depends(get_conn)):
     try:
-        return email_otp.send(conn, uid)
+        return email_otp.send(conn, uid, keep=bool(body and body.keep))
     except email_otp.EmailOtpError as e:
         raise HTTPException(e.status, str(e)) from e
 

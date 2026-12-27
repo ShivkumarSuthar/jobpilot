@@ -148,6 +148,33 @@ def test_our_failure_shows_and_rings_the_admin_bell_until_mail_works(client, res
     assert _state(client) == "sent" and bell() == []
 
 
+def test_opening_the_popup_sends_a_code_only_when_none_works(client, resend):
+    conn = db.connect()
+
+    def opened():
+        before = resend["n"]
+        r = client.post("/api/auth/email-otp/send", json={"keep": True})
+        return r.status_code, resend["n"] - before
+
+    def age(minutes):
+        conn.execute("UPDATE email_otps SET created_at = ?, expires_at = ?",
+                     (email_otp._ago(minutes=minutes), email_otp._ago(minutes=minutes - email_otp.CODE_MINUTES)))
+        conn.commit()
+
+    _signup(client, "asha@x.in")
+    assert opened() == (200, 0)  # the sign-up code still works
+    assert client.post("/api/auth/email-otp/verify", json={"code": "000000"}).status_code == 400
+    age(9)
+    assert opened() == (200, 1)  # one minute left is too little
+    age(60)
+    assert opened() == (200, 1) and opened() == (200, 0)
+    _event(client, "email.bounced", f"id-{resend['n']}", bounce={"type": "Permanent"})
+    assert opened() == (200, 0) and _state(client) == "bounced"  # it would only come back again
+    age(1)
+    assert client.post("/api/auth/email-otp/send").status_code == 200  # pressing the button always sends
+    assert client.post("/api/auth/email-otp/verify", json={"code": resend["codes"][-1]}).status_code == 200
+
+
 def test_bounce_reaches_the_code_screen(client, resend):
     _signup(client, "asha@x.in")
     assert _state(client) == "sent"

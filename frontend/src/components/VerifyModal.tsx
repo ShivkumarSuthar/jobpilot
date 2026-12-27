@@ -1,7 +1,7 @@
 "use client";
 
 import { MailCheck, Smartphone, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, COINS_EVENT, VERIFY_EVENT, type VerifyPromptDetail } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { deadlineLabel, PhoneVerifyForm } from "./PhoneVerify";
@@ -23,8 +23,37 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
   const [sentKey, setSentKey] = useState(0);
   const [changing, setChanging] = useState(false);
   const toast = useToast();
-  // Only for a code asked for here: an old one from sign-up may have run out long ago.
+  // Opening the popup sends a code. The words follow what really happened: "sent" only once it was.
+  const [mail, setMail] = useState<"sending" | "sent" | "failed">("sending");
+  const busyRef = useRef(false); // two refused calls can open the popup twice in the same moment
   const codeState = useCodeState(!!detail && sentKey > 0 && !changing, sentKey);
+
+  /** keep = the popup just opened: a code from the last minutes that still works is not replaced. */
+  const sendCode = useCallback(
+    async (keep: boolean) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setSending(true);
+      setError(null);
+      if (keep) setMail("sending");
+      try {
+        await api.sendEmailOtp(keep);
+        setMail("sent");
+        setSentKey((n) => n + 1);
+        if (!keep) {
+          setOtpCode("");
+          toast("6-digit verification code sent to your email.");
+        }
+      } catch (e) {
+        if (keep) setMail("failed"); // asking again too soon leaves the earlier code as it was
+        setError(e instanceof Error ? e.message : "Could not send the code");
+      } finally {
+        busyRef.current = false;
+        setSending(false);
+      }
+    },
+    [toast],
+  );
 
   useEffect(() => {
     const onOpen = (e: Event) => {
@@ -36,10 +65,11 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
       }
       setError(null);
       setDetail(d);
+      if ((d.step ?? user.next_step) === "verify_email") void sendCode(true);
     };
     window.addEventListener(VERIFY_EVENT, onOpen);
     return () => window.removeEventListener(VERIFY_EVENT, onOpen);
-  }, [user.next_step]);
+  }, [user.next_step, sendCode]);
 
   const close = useCallback(() => {
     setDetail(null);
@@ -64,6 +94,12 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
   const step = detail.step ?? user.next_step ?? "verify_phone";
   const isPhone = step === "verify_phone";
   const pendingAction = detail.onVerified;
+  const notSent = mail === "failed" || codeState === "failed" || codeState === "bounced";
+  const address = (
+    <b className="text-[var(--foreground)]">
+      <Url text={user.email} />
+    </b>
+  );
 
   async function finish() {
     await onVerified();
@@ -74,21 +110,6 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
       await pendingAction();
     } else {
       toast("Verified! Your free welcome Sparks are now unlocked.");
-    }
-  }
-
-  async function resendEmail() {
-    setSending(true);
-    setError(null);
-    try {
-      await api.sendEmailOtp();
-      setOtpCode("");
-      setSentKey((n) => n + 1);
-      toast("6-digit verification code sent to your email.");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not send the code");
-    } finally {
-      setSending(false);
     }
   }
 
@@ -154,7 +175,11 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
                   ? `One-time check — right after OTP, your ${detail.actionLabel || "AI action"} starts automatically.`
                   : `One-time check — right after OTP, we’ll open ${detail.company} ready to tailor.`
                 : "One-time mobile check to unlock free Sparks, AI match scores, and tailored resumes."
-              : <>Enter the 6-digit code sent to <b className="text-[var(--foreground)]"><Url text={user.email} /></b> to unlock AI actions and free Sparks.</>}
+              : notSent
+              ? <>We couldn&rsquo;t send a code to {address}.</>
+              : mail === "sending"
+              ? <>Sending a 6-digit code to {address}…</>
+              : <>We sent a 6-digit code to {address}. Enter it to unlock AI actions and free Sparks.</>}
           </p>
 
           {(detail.title || detail.company) && (
@@ -186,6 +211,7 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
                   setError(null);
                   await onVerified(); // reads /me again: the popup shows the new address
                   setChanging(false);
+                  setMail("sent");
                   setSentKey((n) => n + 1);
                 }}
               />
@@ -206,8 +232,8 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
                 <Button variant="primary" className="w-full" onClick={() => void verifyEmailCode()} loading={checking}>
                   Verify &amp; unlock Sparks
                 </Button>
-                <Button variant="secondary" className="w-full" onClick={() => void resendEmail()} loading={sending}>
-                  Send a new 6-digit code
+                <Button variant="secondary" className="w-full" onClick={() => sendCode(false)} loading={sending}>
+                  {notSent ? "Send the code again" : "Send a new 6-digit code"}
                 </Button>
                 <button
                   type="button"
@@ -216,7 +242,7 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
                 >
                   Wrong email? Change it
                 </button>
-                <CodeHelp state={codeState} onChangeEmail={() => (setError(null), setChanging(true))} />
+                {mail !== "sending" && <CodeHelp state={codeState} onChangeEmail={() => (setError(null), setChanging(true))} />}
               </div>
             )}
           </div>

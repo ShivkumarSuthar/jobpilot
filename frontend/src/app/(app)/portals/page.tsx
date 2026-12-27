@@ -1,7 +1,6 @@
 "use client";
 
 import { Check, ChevronDown, Copy, ExternalLink, Inbox, Search, Sparkles } from "lucide-react";
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Accordion } from "@/components/Accordion";
 import { AlertImport } from "@/components/AlertImport";

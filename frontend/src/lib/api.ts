@@ -566,10 +566,11 @@ export const api = {
       (r) => r.ok && trackStep("email_verified"),
     ),
   resendVerification: () => request<{ ok: boolean; message: string }>("/auth/resend-verification", { method: "POST" }),
-  sendEmailOtp: () =>
+  /** keep: the popup opened by itself, so an earlier code that still works is not sent again. */
+  sendEmailOtp: (keep = false) =>
     request<{ ok: boolean; email: string; resend_in: number; expires_in?: number; already_verified?: boolean; channel?: string }>(
       "/auth/email-otp/send",
-      { method: "POST" },
+      json("POST", { keep }),
     ),
   /** What became of the newest code (backend email_otp.status). */
   emailCodeStatus: () =>
