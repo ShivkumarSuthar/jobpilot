@@ -22,6 +22,7 @@ const on = { message: [], activated: [], updated: [] };
 const tabs = new Map([[1, { id: 1, url: "https://example.com/", active: true, windowId: 1 }]]);
 let active = 1;
 const store = {};
+let pageNow = () => ({ heads: "React Developer", password: false, closed: false, link: null }); // what pageState sees
 let pageForm = null; // what applyForm reports on the open page
 Object.assign(globalThis, {
   document: dom.window.document, window: dom.window,
@@ -32,11 +33,12 @@ Object.assign(globalThis, {
   extractFromPage: "read", applyForm: "form", pageSaysApplied: "said",
   chrome: {
     runtime: { id: "ext", onMessage: { addListener: (f) => on.message.push(f) } },
-    storage: { local: { get: async (k) => ({ [k]: store[k] }), set: async (o) => Object.assign(store, o) } },
-    scripting: { executeScript: async ({ target, func, args }) => [{ frameId: 0, result: func === "form" ? pageForm(args[0], target) : func === "said" ? false : { title: "", description: "" } }] },
+    storage: { session: { get: async () => ({}), set: async () => {} }, local: { get: async (k) => ({ [k]: store[k] }), set: async (o) => Object.assign(store, o) } },
+    scripting: { executeScript: async ({ target, func, args }) => [{ frameId: 0, result: typeof func === "function" ? pageNow(tabs.get(target.tabId)) : func === "form" ? pageForm(args[0], target) : func === "said" ? false : { title: "", description: "" } }] },
     tabs: {
       query: async () => [tabs.get(active)], get: async (id) => tabs.get(id),
       create: async ({ url }) => { active = tabs.size + 1; tabs.set(active, { id: active, url, active: true, windowId: 1 }); return tabs.get(active); },
+      update: async (id, o) => { if (o.active) active = id; if (o.url) tabs.get(id).url = o.url; return tabs.get(id); }, remove: async (id) => { tabs.delete(id); },
       onActivated: { addListener: (f) => on.activated.push(f) }, onUpdated: { addListener: (f) => on.updated.push(f) },
     },
   },
@@ -53,6 +55,7 @@ globalThis.fetch = async (url, o) => {
 const { makeQueue } = await load("prepare.js");
 const { onlyThisCompany, proofAnswers } = await load("form.js");
 const { jobKey, prune } = await load("seen.js");
+const { formUrl, pageState, pickRound, sameJob } = await load("run.js");
 const Q = (st) => ({ session: { status: "running" }, items: [{ id: 1, auto: true, state: st }] });
 
 test("a failed step is given back with its reason and the queue goes on", async () => {
@@ -183,5 +186,94 @@ test("start, open the best job, prepare, fill, submit, next job", async () => {
   await window.ApplyReady.go();
   assert.equal(tabs.get(active).url, "https://boards.test/1");
   assert.ok(text().includes("Prepare this job"), text());
+  assert.deepEqual([said.modal, said.crash], [[], []]);
+});
+
+// ------------------------------------------------------------------ from job to job by itself
+test("one company's resume never goes into another company's form", () => {
+  const job = { title: "Front-end Engineer (CSS, Vanilla JS, React)", company: "PradeepIT Consulting Services Pvt Ltd" };
+  assert.ok(!sameJob(job, { heads: "Full Stack AI Engineer - eCommerce in Bengaluru | GE HealthCare" }, "https://gehealthcare.dejobs.org/bengaluru-ind/full-stack-ai-engineer-ecommerce/922/job/"));
+  assert.ok(sameJob(job, { heads: "Front-end Engineer (CSS, Vanilla JS, React) - Careers Page" }, "https://www.careers-page.com/pradeepit/job/LRVR5X86/apply"));
+  assert.ok(!sameJob({ title: "React Developer", company: "Acme" }, { heads: "Sales Manager | Acme" }, "https://acme.com/jobs/2"));
+});
+
+test("a round takes good jobs of the user's roles, never a weak match, LinkedIn last", () => {
+  const j = (n, more) => ({ url: `https://a.test/${n}`, group: "ready", roles: ["React"], low: false, ghost: false, ...more });
+  const all = [j(1, { url: "https://www.linkedin.com/jobs/view/1" }), j(2, { low: true }), j(3, { group: "gap" }), j(4, { roles: [] }), j(5), j(6, { ghost: true }), j(7)];
+  assert.deepEqual(pickRound(all, ["React"], (x) => x.url.endsWith("7")).map((x) => x.url), ["https://a.test/5", "https://www.linkedin.com/jobs/view/1"]);
+  const id = "0f1c2d3e-1111-2222-3333-444455556666";
+  assert.equal(formUrl(`https://jobs.lever.co/acme/${id}?utm=x`), `https://jobs.lever.co/acme/${id}/apply?utm=x`);
+  assert.equal(formUrl(`https://jobs.ashbyhq.com/acme/${id}/application`), `https://jobs.ashbyhq.com/acme/${id}/application`);
+});
+
+test("only one plain Apply link is followed, and a login or closed page is seen", () => {
+  const see = (html) => {
+    const d = new JSDOM(html, { url: "https://acme.test/job/1" });
+    d.window.Element.prototype.getClientRects = () => [1];
+    Object.defineProperty(d.window.HTMLElement.prototype, "innerText", { get() { return this.textContent; } });
+    const old = { document: globalThis.document, location: globalThis.location, getComputedStyle: globalThis.getComputedStyle };
+    Object.assign(globalThis, { document: d.window.document, location: d.window.location, getComputedStyle: d.window.getComputedStyle });
+    try { return pageState(); } finally { Object.assign(globalThis, old); }
+  };
+  assert.equal(see('<h1>React Dev</h1><a href="/apply/1">Apply now →</a><a href="/apply/1">Apply</a><a href="/how">How to apply</a>').link, "https://acme.test/apply/1");
+  assert.equal(see('<a href="/apply/1">Apply</a><a href="/apply/2">Apply</a>').link, null);
+  assert.equal(see('<button>Apply</button><a href="javascript:x()">Apply</a>').link, null);
+  assert.ok(see('<input type="password">').password && see("<h1>This job is no longer available</h1>").closed && !see("<h1>React Dev</h1>").closed);
+});
+
+test("Start once: weak match dropped before its resume, form opened and filled by itself, then the next job", async () => {
+  const setup = { mode: "auto", cover_letter: false, roles: [{ name: "React Developer", aliases: [] }], skills: [] };
+  const job = (n) => ({ title: `React Developer ${n}`, company: `Acme ${n}`, location: "Pune", url: `https://acme.test/job/${n}`, posted: "", group: "ready", age: 1, why: [], notes: [], roles: ["React Developer"], short: false, low: false, ghost: false });
+  let session = null;
+  const items = new Map();
+  const SCORE = { 1: 30, 2: 80, 3: 75 };
+  const view = (i) => ({ ...i, state: i.status ?? (i.job_id ? (i.left.length ? "waiting" : "ready") : "open") });
+  for (const k of Object.keys(store)) delete store[k];
+  calls.length = 0;
+  answer = (c, body) => {
+    const n = Number((/items\/(\d+)|jobs\/(\d+)/.exec(c) || []).slice(1).find(Boolean)) % 100;
+    const it = items.get(n);
+    if (c === "GET ar:/session") return [200, { session, setup, per_job: 4, max_sparks: 90, balance: 50, free: false, rates: { form_answer: 1 } }];
+    if (c === "GET ar:/setup") return [200, { setup, suggested: setup }];
+    if (c === "POST ar:/sessions") { session = { id: 9, status: "running", role: "React Developer", max_sparks: 90 }; return [200, { session, setup }]; }
+    if (c === "GET ar:/jobs") return [200, { jobs: [job(1), job(2), job(3)], removed: [], good: 60 }];
+    if (c === "POST ar:/items") { const k = Number(body.url.at(-1)); items.set(k, { id: k, session_id: 9, job_id: null, url: body.url, apply_url: "", title: body.title, company: body.company, location: "", group: "ready", why: [], notes: [], left: ["score", "resume"], auto: true, score: null, error: "" }); return [200, { item: view(items.get(k)) }]; }
+    if (c.endsWith("/work")) { it.job_id = 700 + n; return [200, { item: view(it) }]; }
+    if (c === "GET ar:/queue") return [200, { session, items: [...items.values()].filter((i) => i.job_id && i.status !== "skipped").map(view), spent: { prep: 0, all: 0 } }];
+    if (c.endsWith("/claim")) return [200, { step: it.left[0], job_id: it.job_id, from_job_id: null }];
+    if (c.endsWith("/score")) { it.score = SCORE[n]; it.left = ["resume"]; return [200, {}]; }
+    if (c.endsWith("/resume")) { it.left = []; return [200, {}]; }
+    if (c.startsWith("PATCH ar:/items")) { Object.assign(it, body); return [200, { item: view(it) }]; }
+    if (c.startsWith("GET ar:/items")) return [200, { item: view(it) }];
+    if (c.endsWith("/apply/fill")) return [200, { application_id: 900 + n, resume: { file_name: "Asha.pdf", pdf_base64: "" }, profile: {}, cover_letter: null, missing: [] }];
+    if (c.endsWith("/proof")) { it.status = "applied"; return [200, { item: view(it) }]; }
+    return [200, {}];
+  };
+  // the post has an Apply link; the form is behind it
+  pageNow = (t) => ({ heads: `React Developer ${/\d/.exec(t.url)[0]} | Acme`, password: false, closed: false, link: t.url.includes("/job/") ? t.url.replace("/job/", "/form/") : null });
+  pageForm = (mode, { tabId }) => (mode === "scan" ? { found: tabs.get(tabId).url.includes("/form/"), resumeUpload: true } : mode === "fill" ? { found: true, filled: ["Email"], attached: true, questions: [], sensitive: 0 } : { empty: [] });
+  const long = async (ok, what) => { for (let i = 0; i < 700; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 20)); } assert.fail(`${what}: ${text()} ${JSON.stringify(said)}`); };
+
+  window.ApplyReady.reset();
+  window.ApplyReady.mount();
+  await window.ApplyReady.go();
+  await long(() => text().includes("Check before I submit"), "filled without a click");
+  assert.equal(tabs.get(active).url, "https://acme.test/form/2"); // best score first, through its Apply link
+  assert.ok(text().includes("Job 1 of 2"), text());
+  assert.ok(!calls.includes("POST app:/jobs/701/resume"), "no resume for the 30% match");
+
+  const formTab = active;
+  active = 1; // the user looks at something else: no buttons for a page they can't see
+  on.activated.forEach((f) => f({ tabId: 1, windowId: 1 }));
+  await until(() => text().includes("form is in another tab") && !text().includes("Check before I submit"), "other tab");
+  press("Go to the form");
+  await until(() => active === formTab, "back on the form");
+  on.activated.forEach((f) => f({ tabId: formTab, windowId: 1 }));
+  await until(() => text().includes("Check before I submit"), "form again");
+
+  on.message.forEach((f) => f({ type: "applyalter-submit", state: "confirmed", appId: 902, jobId: 702 }, { id: "ext", tab: { id: formTab } }));
+  await until(() => text().includes("The next job opens in"), "count down");
+  await long(() => tabs.get(active).url === "https://acme.test/form/3" && text().includes("Check before I submit"), "next job by itself");
+  assert.ok(!calls.some((c) => c.includes("/jobs/702/") && c.endsWith("/apply/fill") && calls.filter((x) => x === c).length > 1), "a sent form is not filled again");
   assert.deepEqual([said.modal, said.crash], [[], []]);
 });

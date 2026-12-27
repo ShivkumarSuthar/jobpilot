@@ -12,7 +12,7 @@ import { sparks } from "@/lib/sparks";
 /* From the list to applying (user, 2026-12-27): we ask "Start auto apply?" by ourselves when the first list is ready
    (`ask`), and the button stays for later. The work is in the extension panel, so computers only. */
 
-const HOW = "We take them best first: tailor your resume, write the cover letter and fill the company's form. You read it and press Submit yourself.";
+const HOW = "We get your best 5 ready, open them one after another and fill the company's form. You read it and press Submit yourself.";
 
 export function StartAutoApply({ jobs, ask = false, className }: { jobs: number; ask?: boolean; className: string }) {
   const toast = useToast();
@@ -36,7 +36,7 @@ export function StartAutoApply({ jobs, ask = false, className }: { jobs: number;
       if (add && !local) window.open(CHROME_STORE_URL, "_blank", "noopener");
       return;
     }
-    const cost = !info || info.free ? "" : ` Each job uses up to ${sparks(info.per_job)}. We stop at ${sparks(info.session?.max_sparks ?? info.max_sparks)}.`;
+    const cost = !info || info.free ? "" : ` Each job uses up to ${sparks(info.per_job)}, plus ${sparks(info.rates.form_answer)} for each form question AI answers. Preparing stops at ${sparks(info.session?.max_sparks ?? info.max_sparks)}.`;
     if (!(await swalConfirm({ title, text: HOW + cost, confirmText: "Start", cancelText: "Not now", icon: "question" }))) return;
     if (await openAutoApply()) toast("Auto apply started in the panel on the right.");
     else toast("Click the ApplyAlter icon at the top right of Chrome. Your jobs start there.", "info");

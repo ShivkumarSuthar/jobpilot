@@ -159,7 +159,8 @@ def my_jobs(uid: int = Depends(soft_user), conn=Depends(conn_ready)) -> dict:
     out["jobs"].sort(key=lambda j: (1, 0) if j["ai_score"] is None else (0 if j["ai_score"] >= good else 2, -j["ai_score"]))
     for j in out["jobs"]:
         j["short"] = len(j["description"]) < SHORT_TEXT
-    return _out(out)
+        j["low"] = j["ai_score"] is not None and j["ai_score"] < good  # Auto apply never takes these by itself
+    return {**_out(out), "good": good}
 
 
 # ------------------------------------------------------------------ sessions

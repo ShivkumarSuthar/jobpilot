@@ -7,6 +7,7 @@
 import { answerWithAI, fillPage, forAI, onlyThisCompany, proofAnswers, showField, startForm, stillEmpty } from "./form.js";
 import { app, ar, CallError, cant, el, inTab, isLinkedIn, link, site, sparks } from "./lib.js";
 import { makeQueue, step, STEP_NAMES } from "./prepare.js";
+import { formUrl, MAX_TRIES, mayFollow, pageState, pickRound, ROUND, sameJob } from "./run.js";
 import { jobKey, markSeen, seenJobs } from "./seen.js";
 import { teamView } from "./team.js";
 
@@ -15,6 +16,11 @@ const SHORT = 600;     // same as the server's SHORT_TEXT: under this the post w
 
 const root = el("div", { className: "ar" });
 const fresh = () => ({
+  live: false,                       // going from job to job by itself: only after the user pressed Start or Continue
+  round: { busy: false, tried: 0, ids: new Set(), dropped: [] }, passed: new Set(), // this round, and jobs it can't do
+  next: null,                        // {left, timer}: seconds until the next job opens
+  path: null,                        // how far we are to the form: {id, tries, hops, visited, stage, sure, stuck}
+
   session: null, setup: null, info: null, suggested: null, view: "list", tab: null, error: "",
   list: { role: "", all: [], jobs: [], removed: [], loading: false, error: "" }, seen: {}, counted: "",
   queue: { items: [], spent: { prep: 0, all: 0 } }, halt: null,
@@ -56,6 +62,7 @@ async function act(fn, reload = false) {
     pressed?.classList.remove("is-busy");
     refreshCoins();
     draw();
+    advance();
   }
 }
 
@@ -67,19 +74,29 @@ async function lookAtTab() {
 const isOurs = (url) => { try { return new URL(url).origin === new URL(site()).origin; } catch { return false; } };
 const canRead = (url) => !isLinkedIn(url) && !isOurs(url);
 
+/* Kept until Chrome closes, so a panel that was closed still knows which tab is which job's. */
+const TABS_KEY = () => `applyalterReadyTabs:${state.me?.id ?? 0}`;
+function rememberTab(tabId, itemId) {
+  s.tabItems.set(tabId, itemId);
+  chrome.storage.session?.set({ [TABS_KEY()]: [...s.tabItems].slice(-60) }).catch(() => {});
+}
+const knownTabs = async () => (await chrome.storage.session?.get(TABS_KEY()).catch(() => null))?.[TABS_KEY()] || [];
+
 /* A tab belongs to the job it was opened for, and so does a tab that one opened (the company's form). */
 function itemOfTab(tab) {
   if (!tab) return null;
   const id = s.tabItems.get(tab.id) ?? s.tabItems.get(tab.opener);
-  if (id) s.tabItems.set(tab.id, id);
-  return id ?? null;
+  if (id) { if (!s.tabItems.has(tab.id)) rememberTab(tab.id, id); return id; }
+  const same = s.queue.items.find((i) => [i.url, i.apply_url].some((u) => u && jobKey(u) === jobKey(tab.url)));
+  return same?.id ?? null;
 }
 
 async function onTab() {
   if (!s.session) return;
   await lookAtTab();
   const id = itemOfTab(s.tab);
-  if (id && s.view === "job" && !busy && !s.checking && id !== s.item?.id) await openItem({ id }).catch(problem);
+  if (s.live && s.queue.items.find((i) => i.id === id)?.state === "applied") return draw(); // its "thank you" page: we have moved on
+  if (id && s.view === "job" && !busy && !s.checking && !s.next && id !== s.item?.id) await openItem({ id }).catch(problem);
   draw();
 }
 
@@ -94,6 +111,7 @@ async function loadJobs() {
     if (s !== mine) return;
     s.list.all = r.jobs;
     s.list.removed = r.removed;
+    s.good = r.good ?? 60;
     pickRole();
   } catch (e) {
     s.list.error = e.message;
@@ -138,6 +156,7 @@ async function openJob(j) {
 
 // ------------------------------------------------------------------ one job
 function beginCheck() {
+  stay();
   Object.assign(s, { view: "job", item: null, text: "", blocked: null, ask: null, empty: null, undo: null, checking: Date.now() });
   draw();
   return s.checking;
@@ -171,7 +190,7 @@ async function check(run, job, tabId, read) {
     if (r.removed) { s.blocked = r.removed; return; }
     s.item = r.item;
     s.text = job.description;
-    s.tabItems.set(tabId, r.item.id);
+    rememberTab(tabId, r.item.id);
     maybePrepare();
   } catch (e) {
     if (!moved()) s.view = "list";
@@ -211,7 +230,7 @@ function maybePrepare() {
   waits.set(i.id, w);
 }
 function stopWait(id) { clearInterval(waits.get(id)?.timer); waits.delete(id); }
-function stop() { for (const id of [...waits.keys()]) stopWait(id); queue.stop(); }
+function stop() { stay(); s.live = false; for (const id of [...waits.keys()]) stopWait(id); queue.stop(); }
 
 async function prepare(item, text, auto, okGap) {
   const r = await ar(`/items/${item.id}/work`, "POST", { description: text, auto, ok_gap: okGap });
@@ -230,6 +249,17 @@ const queue = makeQueue({
     if (mine) s.item = { ...s.item, ...mine, mailed: s.item.mailed };
     if (before && before !== mine?.state) refreshCoins();
     draw();
+    advance();
+  },
+  /* Scored now and it doesn't fit after all: no resume (and no sparks) for it, the next job takes its place. */
+  unfit: async (i) => {
+    if (!s.live || !s.round.ids.has(i.id) || i.score == null || i.score >= s.good || !i.left.includes("resume")) return false;
+    await ar(`/items/${i.id}`, "PATCH", { status: "skipped" });
+    s.round.ids.delete(i.id);
+    s.queue = { ...s.queue, items: s.queue.items.filter((x) => x.id !== i.id) };
+    s.round.dropped.push({ title: i.title, company: i.company, score: i.score });
+    topUp();
+    return true;
   },
   halted: (why) => {
     if (!s.session) return;
@@ -243,6 +273,198 @@ async function refreshQueue() { s.queue = await ar("/queue"); }
 async function openItem(i) {
   const it = (await ar(`/items/${i.id}`)).item;
   Object.assign(s, { item: it, view: "job", blocked: null, checking: 0, ask: null, empty: null, undo: null, text: "" });
+}
+
+// ------------------------------------------------------------------ from job to job by itself
+const auto = () => s.setup?.mode === "auto";
+const fits = (i) => i.score == null || i.score >= (s.good ?? 60); // one prepared by hand can be a weak match: it isn't opened by itself
+const pending = () => s.queue.items.filter((i) => ["waiting", "preparing", "ready"].includes(i.state) && fits(i));
+
+/* One press gets the best jobs ready ahead, so the user never waits for a resume between two jobs. */
+async function startRound() {
+  if (s.round.busy) return;
+  Object.assign(s, { live: true, view: "job", item: null, blocked: null, halt: null, round: { busy: false, tried: 0, ids: new Set(), dropped: [] } });
+  await topUp();
+}
+
+async function topUp() {
+  if (s.round.busy) { s.round.more = true; return; }
+  const mine = s;
+  s.round.busy = true;
+  draw();
+  try {
+    do {
+      s.round.more = false;
+      while (s === mine && s.live && s.session?.status === "running" && pending().length < ROUND && s.round.tried < MAX_TRIES) {
+        const j = pickRound(s.list.all, s.setup.roles.map((r) => r.name), (x) => isSeen(x) || s.passed.has(jobKey(x.url)))[0];
+        if (!j) break;
+        s.round.tried++;
+        s.passed.add(jobKey(j.url));
+        if (await takeJob(j)) { await refreshQueue(); draw(); queue.run(); }
+      }
+    } while (s === mine && s.round.more);
+  } catch (e) {
+    if (s === mine) await problem(e);
+  } finally {
+    mine.round.busy = false;
+    if (s === mine) { draw(); advance(); }
+  }
+}
+
+/* True when the job went into the queue. A job we can't do by ourselves stays in the list for the user. */
+async function takeJob(j) {
+  const body = { title: j.title, company: j.company, location: j.location, url: j.url, posted: j.posted, description: "", role: j.roles[0] };
+  const li = isLinkedIn(j.url);
+  if (j.short && li) return false;
+  if (j.short) {
+    body.description = await readAside(j.url);
+    if (body.description.length <= SHORT) return false; // a resume from three lines of a job post would be a guess
+  }
+  const { item } = await ar("/items", "POST", body);
+  if (!item || !["open", "waiting", "ready"].includes(item.state) || !["ready", "small"].includes(item.group) || item.ghost) return false;
+  if (li) {
+    const { url } = await ar(`/items/${item.id}/company-page`);
+    if (!url) return false;
+    await ar(`/items/${item.id}`, "PATCH", { apply_url: url });
+  }
+  try {
+    await ar(`/items/${item.id}/work`, "POST", { description: body.description, auto: true, ok_gap: false });
+  } catch (e) {
+    if (e.status === 409 && e.code !== "account") return false; // this job can't be prepared: take another
+    throw e;
+  }
+  s.round.ids.add(item.id);
+  s.seen = await markSeen(jobKey(j.url));
+  return true;
+}
+
+/* The full text of a post the job board cut short, read in a tab behind the user's own, which is closed again. */
+async function readAside(url) {
+  const tab = await chrome.tabs.create({ url, active: false });
+  try {
+    return (await readPage(tab.id))?.description || "";
+  } finally {
+    chrome.tabs.remove(tab.id).catch(() => {});
+  }
+}
+
+/* Opens the next ready job, unless one is still being worked on. */
+async function advance() {
+  if (!auto() || !s.live || s.session?.status !== "running" || !root.isConnected || s.view !== "job") return;
+  if (busy || s.next || s.checking || s.opening || s.item || s.blocked) return;
+  const i = pending().filter((x) => x.state === "ready").sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
+  if (!i) return;
+  const mine = s;
+  s.opening = true;
+  try {
+    await openItem(i);
+    if (s === mine) await goToJob(s.item);
+  } catch (e) {
+    if (s === mine) { s.live = false; await problem(e); }
+  } finally {
+    mine.opening = false;
+    draw();
+  }
+}
+
+/* The job's own tab if it is still open, else a new one, on the form itself where its address is known. */
+async function goToJob(i) {
+  for (const [tabId, id] of [...s.tabItems].reverse()) {
+    if (id !== i.id) continue;
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (t) { await chrome.tabs.update(tabId, { active: true }); return; }
+    s.tabItems.delete(tabId);
+  }
+  const tab = await chrome.tabs.create({ url: formUrl(i.apply_url || i.url) });
+  rememberTab(tab.id, i.id);
+}
+
+function countDown() {
+  stay();
+  const n = { left: AUTO_WAIT_S };
+  n.timer = setInterval(() => {
+    if (!s.next) return;
+    n.left--;
+    if (n.left <= 0) nextJob(); else draw();
+  }, 1000);
+  s.next = n;
+}
+function stay() { clearInterval(s.next?.timer); s.next = null; }
+function nextJob() {
+  stay();
+  Object.assign(s, { live: true, view: "job", item: null, blocked: null, undo: null, ask: null, empty: null });
+  draw();
+  advance();
+}
+const skipJob = (i) => act(async () => {
+  stopWait(i.id);
+  await ar(`/items/${i.id}`, "PATCH", { status: "skipped" });
+  s.forms.delete(i.id);
+  await refreshQueue();
+  nextJob();
+});
+
+/* Looks at the job's own tab until its form is there, then fills it. Never on another tab, never a page about another job. */
+let looking = false;
+async function look() {
+  if (looking || busy || !root.isConnected || !auto() || s.session?.status !== "running" || s.view !== "job" || s.item?.state !== "ready" || s.forms.has(s.item.id)) return;
+  const i = s.item;
+  if (s.path?.id !== i.id) s.path = { id: i.id, tries: 0, hops: 0, visited: new Set(), stage: "opening", sure: false, stuck: false };
+  const p = s.path;
+  if (p.stuck) return;
+  looking = true;
+  try {
+    await lookAtTab();
+    const t = s.tab;
+    if (!t || itemOfTab(t) !== i.id || !canRead(t.url)) return stage(p, "opening");
+    const [state0, scan] = await Promise.all([inTab(t.id, pageState, [], 0), inTab(t.id, applyForm, ["scan", null])]);
+    const page = state0?.[0]?.result;
+    if (!page || s.path !== p || s.item !== i && s.item?.id !== i.id || busy) return;
+    p.tries++;
+    const ours = p.sure || sameJob(i, page, t.url);
+    if (scan?.some((x) => x.result.found)) {
+      if (page.password && !scan.some((x) => x.result.resumeUpload)) return stage(p, "login");
+      if (!ours) return p.tries > 1 ? stage(p, "other") : undefined;
+      await act(() => fillAll(i));
+      if (!s.forms.has(i.id)) p.stuck = true; // said why in a popup; "Fill this form" tries again
+      return;
+    }
+    if (page.password) return stage(p, "login");
+    if (page.closed) return stage(p, "closed");
+    if (page.link && ours && p.tries > 1 && p.hops < 3 && !p.visited.has(page.link) && mayFollow(t.url) && mayFollow(page.link)) {
+      p.hops++;
+      p.tries = 0;
+      p.visited.add(page.link);
+      await chrome.tabs.update(t.id, { url: page.link });
+      return stage(p, "opening");
+    }
+    if (p.tries > 3) stage(p, "press");
+  } catch (e) {
+    p.stuck = true;
+    await problem(e);
+  } finally {
+    looking = false;
+  }
+}
+function stage(p, name) { if (p.stage !== name) { p.stage = name; draw(); } }
+const watcher = setInterval(() => look(), 1500);
+watcher.unref?.(); // only in the tests: don't keep Node running
+
+async function fillAll(i, sure = false) {
+  const text = await fill(i, sure);
+  await finishForm(s.forms.get(i.id));
+  return text;
+}
+
+/* Auto apply writes the open answers too (its price was said at the start), then lists what is left for the user. */
+async function finishForm(f) {
+  s.empty = null;
+  if (!auto() || !f) return;
+  try {
+    if (s.live && forAI(f).length) await answerWithAI(f);
+  } finally {
+    s.empty = await stillEmpty(f);
+  }
 }
 
 // ------------------------------------------------------------------ sent
@@ -259,12 +481,15 @@ async function markApplied(by) {
   if (keep.length) app(`/jobs/${jobId}/apply/remember`, "POST", { items: keep.slice(0, 80) }).catch(() => {}); // the user can turn this off in Settings
   s.forms.delete(item.id);
   Object.assign(s, { ask: null, empty: null, view: "job", undo: { itemId: item.id, jobId, appId: f?.appId } });
+  s.queue = { ...s.queue, items: s.queue.items.map((x) => (x.id === item.id ? { ...x, state: "applied" } : x)) }; // before the server is asked again: it must not open twice
+  if (auto() && s.live) countDown();
   refreshQueue().then(draw, () => {});
   return "Saved as applied";
 }
 
 async function undoApplied() {
   const u = s.undo;
+  stay();
   if (u.appId) await app(`/jobs/${u.jobId}/applications/${u.appId}/submitted`, "POST", { undo: true, previous: "shortlisted" });
   else await app(`/jobs/${u.jobId}`, "PATCH", { status: "shortlisted" });
   s.item = (await ar(`/items/${u.itemId}/proof`, "DELETE")).item;
@@ -278,7 +503,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   const f = msg?.appId ? formOf(msg.appId) : null;
   if (!f || sender.id !== chrome.runtime.id || sender.tab?.id !== f.tabId) return;
   if (Array.isArray(msg.answers) && msg.answers.length) f.userAnswers = msg.answers.filter((a) => a?.question && a?.answer);
-  if (msg.type === "applyalter-step") { if (!busy) act(async () => { await fillPage(f); s.empty = null; return "Filled the next step. Check it."; }); return; }
+  if (msg.type === "applyalter-step") { if (!busy) act(async () => { await fillPage(f); await finishForm(f); return "Filled the next step. Check it."; }); return; }
   if (msg.type !== "applyalter-submit") return;
   if (msg.state === "confirmed") sent(f, "page");
   else if (msg.state === "left") s.leaving = f; // sent and moved to another page: look there for a "thank you"
@@ -309,6 +534,8 @@ const setupLink = (text) => link(text, `${site()}/auto-apply?tab=setup`);
 const working = () => s.queue.items.filter((i) => i.state !== "applied");
 function tabs() {
   const n = working().length;
+  if (auto()) return el("div", { className: "seg", aria: { role: "tablist" } }, [["job", "Now"], ["list", "All jobs"]].map(([key, label]) => el("button", { className: `seg-btn${s.view === key ? " on" : ""}`, textContent: label,
+    aria: { role: "tab", selected: String(s.view === key) }, onclick: () => { s.view = key; draw(); advance(); } })));
   const all = [["list", "Jobs"], ["queue", n ? `In progress (${n})` : "In progress"], ...(s.item || s.blocked || s.checking ? [["job", "This job"]] : [])];
   return el("div", { className: "seg", aria: { role: "tablist" } }, all.map(([key, label]) => el("button", { className: `seg-btn${s.view === key ? " on" : ""}`, textContent: label, aria: { role: "tab", selected: String(s.view === key) }, onclick: () => { s.view = key; draw(); } })));
 }
@@ -342,10 +569,10 @@ function startView() {
   if (!canStart()) return [card(el("h2", { textContent: "Tell us what you're good at" }), el("p", { className: "muted", textContent: "We need your resume, or your roles and skills, to put jobs in the right order." }), row(link("Choose roles and skills", `${site()}/auto-apply?tab=setup`, "btn pri-btn")))];
   return [
     card(el("h2", { textContent: "Apply to your best jobs, one after another" }),
-      el("ol", { className: "steps" }, ["We put the jobs we found for you in order, best fit first.", "You open one. We check it, tailor your resume and write the cover letter.", "On the company's site we fill the form. You read it and press Submit.", "Press Next job and go on."].map((t) => el("li", { textContent: t })))),
+      el("ol", { className: "steps" }, [`We take your best ${ROUND} jobs, tailor your resume and write a cover letter for each.`, "We open them one after another and fill the company's form.", "On the company's site we fill the form. You read it and press Submit.", "Press Next job and go on."].map((t) => el("li", { textContent: t })))),
     card(el("p", {}, el("b", { textContent: "Roles: " }), roles.map((r) => r.name).join(", "), ". ", setupLink("Change")),
-      el("p", { className: "muted small", textContent: s.info.free ? "Free for admin accounts." : `Preparing a job uses up to ${sparks(s.info.per_job)}. We stop at ${sparks(s.info.max_sparks)}, and you have ${s.info.balance}.` }),
-      row(button("Start", () => act(async () => { await ar("/sessions", "POST", {}); await load(); }), "main"))),
+      el("p", { className: "muted small", textContent: s.info.free ? "Free for admin accounts." : `Preparing a job uses up to ${sparks(s.info.per_job)}, and each form question AI answers uses ${sparks(s.info.rates?.form_answer ?? 1)}. Preparing stops at ${sparks(s.info.max_sparks)}, and you have ${s.info.balance}.` }),
+      row(button("Start", () => act(async () => { await ar("/sessions", "POST", {}); await load(); if (auto()) startRound(); }), "main"))),
   ];
 }
 
@@ -354,6 +581,7 @@ const change = (patch) => act(async () => {
   if (patch.status && patch.status !== "running") stop();
   if (patch.status === "done") { chrome.tabs.create({ url: `${site()}/auto-apply` }); s = fresh(); await load(); return; }
   if (patch.role) { s.view = "list"; pickRole(); }
+  if (patch.status === "running" && auto()) Object.assign(s, { live: true, view: "job" });
   if (patch.status === "running" || patch.max_sparks) { s.halt = null; queue.run(); }
 });
 
@@ -404,16 +632,18 @@ const jobList = (jobs) => el("ol", { className: "list" }, jobs.map((j) => el("li
 
 const STATE = { waiting: ["Waiting", "muted"], preparing: ["Preparing…", "muted"], ready: ["Ready to apply", "good"], failed: ["Needs a look", "warn"], applied: ["Applied", "good"], open: ["Opened", "muted"], skipped: ["Skipped", "muted"] };
 const ORDER = ["failed", "ready", "preparing", "waiting", "applied"];
+const queueRow = (i) => el("li", { className: "press" }, el("button", { className: "pick", onclick: () => act(async () => { stay(); await openItem(i); }) },
+  el("span", { className: "line" }, el("strong", { textContent: i.title }), el("span", { className: `small ${STATE[i.state][1]}`, textContent: STATE[i.state][0] })),
+  el("span", { className: "muted small", textContent: i.company }), i.error && i.state === "failed" ? el("span", { className: "small", textContent: i.error }) : null));
 function queueView() {
   const items = [...s.queue.items].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
   if (!items.length) return [haltNote(), card(el("h2", { textContent: "Nothing in progress" }), el("p", { className: "muted", textContent: "Open a job from the list. Once it's being prepared, it shows up here." }))];
-  return [haltNote(), el("ul", { className: "list" }, items.map((i) => el("li", { className: "press" }, el("button", { className: "pick", onclick: () => act(() => openItem(i)) },
-    el("span", { className: "line" }, el("strong", { textContent: i.title }), el("span", { className: `small ${STATE[i.state][1]}`, textContent: STATE[i.state][0] })),
-    el("span", { className: "muted small", textContent: i.company }), i.error && i.state === "failed" ? el("span", { className: "small", textContent: i.error }) : null))))];
+  return [haltNote(), el("ul", { className: "list" }, items.map(queueRow))];
 }
 
 const GROUP = { ready: ["Fits you well", "good"], small: ["Good fit, small changes", "good"], unsure: ["Check it yourself", "warn"], gap: ["Big gap", "warn"] };
 function nextButton(cls = "main") {
+  if (auto()) return button(pending().length ? "Next job" : "Back to auto apply", nextJob, cls);
   const j = todo()[0];
   return j && s.session.status === "running" ? button("Next job", () => openJob(j), cls) : button("Back to the list", () => { Object.assign(s, { view: "list", undo: null }); draw(); }, cls);
 }
@@ -421,16 +651,90 @@ function nextButton(cls = "main") {
 function jobView() {
   if (s.blocked) return [card(s.blocked.title ? el("h2", { textContent: s.blocked.title }) : null, el("p", { textContent: s.blocked.reason }), row(nextButton()))];
   const i = s.item;
+  if (!i && !s.checking && auto()) return nowView();
   if (!i) return [card(el("p", { className: "muted", textContent: "Checking this job…" }))];
-  const head = card(el("h2", { textContent: i.title }), el("p", { className: "muted", textContent: [i.company, i.location].filter(Boolean).join(", ") }),
+  const at = auto() ? placeInRound(i) : "";
+  const head = card(at ? el("p", { className: "muted small", textContent: at }) : null, el("h2", { textContent: i.title }), el("p", { className: "muted", textContent: [i.company, i.location].filter(Boolean).join(", ") }),
     s.tab && itemOfTab(s.tab) === i.id || !i.url ? null : el("p", { className: "small" }, link("Open the job post", i.url)),
     i.state === "applied" ? null : el("p", {}, el("strong", { className: GROUP[i.group][1], textContent: GROUP[i.group][0] }), i.why.length ? `. ${i.why.join(". ")}` : ""),
     i.state !== "applied" && i.notes.length ? el("p", { className: "warn small", textContent: i.notes.join(". ") }) : null);
   if (i.state === "applied") return [head, ...appliedView(i)];
   const f = s.forms.get(i.id);
+  const here = s.tab && itemOfTab(s.tab) === i.id;
+  // The form is in another tab: its buttons would act on a page the user can't see.
+  if (f && s.tab?.id !== f.tabId) return [head, card(el("h2", { textContent: "This job's form is in another tab" }), el("p", { className: "muted", textContent: "The page you're looking at belongs to something else." }),
+    row(button("Go to the form", () => act(() => goToForm(f)), "main"), auto() ? button("Skip this job", () => skipJob(i)) : null)), byHand()];
   if (f) return [head, ...formView(i, f)];
+  if (auto() && i.state === "ready") return [head, onTheWay(i, here), byHand()];
   if (i.state === "open" || i.state === "skipped") return [head, openView(i), byHand()];
   return [head, haltNote(), stepsView(i), i.state === "ready" ? readyView(i) : null, byHand()];
+}
+
+/* Before a form is open: what is happening, and the one thing the user may have to do. */
+function onTheWay(i, here) {
+  const p = s.path?.id === i.id ? s.path : { stage: "opening" };
+  const skip = button("Skip this job", () => skipJob(i));
+  const find = button("Find it on the company's site", () => act(async () => {
+    const { url } = await ar(`/items/${i.id}/company-page`);
+    if (!url) return "Not on the company pages we know. Use the Apply button on the job post.";
+    await ar(`/items/${i.id}`, "PATCH", { apply_url: url });
+    rememberTab((await chrome.tabs.create({ url: formUrl(url) })).id, i.id);
+  }), "main");
+  const box = (title, text, ...buttons) => card(el("h2", { textContent: title }), el("p", { className: "muted", textContent: text }), row(...buttons, skip),
+    el("p", { className: "small" }, link("Read the resume for this job", `${site()}/jobs/${i.job_id}/tailor`)));
+  if (here && isLinkedIn(s.tab.url)) return box("Apply from LinkedIn", "We don't fill LinkedIn pages, because LinkedIn can close accounts for it. Press Apply there: if it opens the company's site, we fill that form.", find);
+  if (!here) return box("Ready to apply", "Resume and cover letter are done.", button("Open the form", () => act(() => goToJob(i)), "main"));
+  if (p.stuck) return box("The form isn't filled yet", "Open the application form on this page, then try again.", button("Fill this form", () => act(() => fillAll(i)), "main"));
+  if (p.stage === "press") return box("Press Apply on the page", "The form is filled as soon as it opens.");
+  if (p.stage === "login") return box("This site wants you to log in", "Log in or make an account there. We go on when the form opens.");
+  if (p.stage === "closed") return box("This job looks closed", "The page says it no longer takes applications.");
+  if (p.stage === "other") return box("Is this the right job?", `This page doesn't look like ${i.title} at ${i.company}, so we haven't filled it.`, button("Yes, fill it", () => act(() => fillAll(i, true)), "main"));
+  return box("Opening the form…", "We fill it as soon as it's there.");
+}
+
+async function goToForm(f) {
+  const t = await chrome.tabs.get(f.tabId).catch(() => null);
+  if (t) { await chrome.tabs.update(f.tabId, { active: true }); return; }
+  s.forms.delete(f.itemId); // that tab was closed
+  await goToJob(s.item);
+}
+
+/* "Job 2 of 5": the jobs of this session, sent ones included. */
+const roundItems = () => s.queue.items.filter((i) => i.state === "applied" || fits(i) || i.id === s.item?.id);
+function placeInRound(i) {
+  const all = [...roundItems()].sort((a, b) => (b.state === "applied") - (a.state === "applied"));
+  if (!all.some((x) => x.id === i.id)) return "";
+  const sent = all.filter((x) => x.state === "applied" && x.id !== i.id).length;
+  return `Job ${sent + 1} of ${all.length}`;
+}
+
+/* No job open: getting them ready, or this round is over. */
+function nowView() {
+  const items = roundItems();
+  const left = pending();
+  const sent = items.filter((i) => i.state === "applied");
+  const failed = items.filter((i) => i.state === "failed");
+  const paused = s.session.status === "paused";
+  const cost = s.info?.free ? "" : ` Up to ${sparks((s.info?.per_job || 6) * ROUND)}.`;
+  const finish = button("Finish for today", () => change({ status: "done" }), "text");
+  const out = [haltNote()];
+  if (paused) out.push(card(el("h2", { textContent: "Paused" }), row(button("Continue", () => change({ status: "running" }), "main"), finish)));
+  else if (s.live && (s.round.busy || left.length)) out.push(card(el("h2", { textContent: "Getting your best jobs ready" }),
+    el("p", { className: "muted", textContent: "The first form opens by itself as soon as its resume is done." }), row(button("Pause", () => change({ status: "paused" })), finish)));
+  else if (left.length) out.push(card(el("h2", { textContent: `${left.length === 1 ? "1 job is" : `${left.length} jobs are`} waiting for you` }), row(button("Continue", () => { nextJob(); queue.run(); }, "main"), finish)));
+  else {
+    const more = !!pickRound(s.list.all, s.setup.roles.map((r) => r.name), (x) => isSeen(x) || s.passed.has(jobKey(x.url))).length;
+    out.push(card(el("h2", { textContent: sent.length ? `Done. You applied to ${sent.length === 1 ? "1 job" : `${sent.length} jobs`}.` : s.list.loading ? "Loading your jobs…" : more ? "Ready when you are" : "No more jobs we can do by ourselves" }),
+      el("p", { className: "muted", textContent: more ? `We get the next ${ROUND} ready.${cost}` : "The rest are under All jobs: open one there to apply." }),
+      row(more ? button(sent.length ? `Next ${ROUND} jobs` : "Start", () => { startRound(); }, "main") : button("See all jobs", () => { s.view = "list"; draw(); }, "main"), finish)));
+  }
+  const weak = s.queue.items.filter((i) => i.state === "ready" && !fits(i)); // the user can still open these
+  const show = [...left, ...failed, ...weak, ...sent];
+  if (show.length) out.push(el("ul", { className: "list" }, show.map(queueRow)));
+  if (sent.length) out.push(el("p", { className: "muted small", textContent: "Open a sent job to write to its hiring team." }));
+  if (s.round.dropped.length) out.push(el("details", {}, el("summary", { textContent: `Left out, not a good fit (${s.round.dropped.length})` }),
+    el("ul", { className: "list" }, s.round.dropped.map((d) => el("li", {}, el("div", { className: "line" }, el("span", { textContent: `${d.title}, ${d.company}` }), el("span", { className: "muted small", textContent: `${d.score}%` })))))));
+  return out;
 }
 
 const byHand = () => row(button("I applied to this myself", async () => { if (await confirm("Mark as applied?", "It goes to your tracker as applied today.", "Yes, I applied")) act(() => markApplied("user")); }, "text"));
@@ -477,28 +781,30 @@ function readyView(i) {
     if (!url) return "Not on the company pages we know. Use the Apply button on the job post.";
     await ar(`/items/${i.id}`, "PATCH", { apply_url: url });
     const tab = await chrome.tabs.create({ url });
-    s.tabItems.set(tab.id, i.id);
+    rememberTab(tab.id, i.id);
   }), cls);
   return card(el("h2", { textContent: "Ready. Now apply." }),
     el("p", {}, link("Read the resume first", `${site()}/jobs/${i.job_id}/tailor`), s.setup.cover_letter ? " and the cover letter there too." : "."),
     el("p", { className: "muted small", textContent: li ? "We don't read or fill LinkedIn pages, because LinkedIn can close accounts for it. Press Apply there: when it opens the company's site, we can fill that form." : "Press Apply on the job page. When the form is open, press Fill this form." }),
     row(here && !li && canRead(t.url) ? button("Fill this form", () => act(() => fill(i)), "main")
       : li ? find("main")
-        : button("Open the job post", () => act(async () => { const tab = await chrome.tabs.create({ url: i.apply_url || i.url }); s.tabItems.set(tab.id, i.id); }), "main"),
+        : button("Open the job post", () => act(async () => { const tab = await chrome.tabs.create({ url: i.apply_url || i.url }); rememberTab(tab.id, i.id); }), "main"),
     // the form can be in a tab we didn't open (typed address, another window)
     !here && t && canRead(t.url) ? button("Fill the form on this page", () => act(() => fill(i))) : null,
     li ? null : find("text")));
 }
 
-async function fill(i) {
+async function fill(i, sure = false) {
   await lookAtTab();
   const tab = s.tab;
   if (!tab || !canRead(tab.url)) throw cant("Open the application form in this tab first.");
+  const page = (await inTab(tab.id, pageState, [], 0))?.[0]?.result;
+  if (!sure && page && !sameJob(i, page, tab.url) && !(await confirm("Is this the right job?", `This page doesn't look like ${i.title} at ${i.company}. Fill it with that job's resume anyway?`, "Yes, fill it"))) return "Not filled";
   const old = s.forms.get(i.id);
   const f = old?.tabId === tab.id ? old : await startForm(i, tab, s.setup.cover_letter);
   await fillPage(f);
   s.forms.set(i.id, f);
-  s.tabItems.set(tab.id, i.id);
+  rememberTab(tab.id, i.id);
   s.empty = null;
   if (jobKey(tab.url) !== jobKey(i.url)) ar(`/items/${i.id}`, "PATCH", { apply_url: tab.url.slice(0, 2000) }).catch(() => {});
   return "Filled. Read every answer before you submit.";
@@ -515,6 +821,7 @@ function formView(i, f) {
     el("ul", { className: "list" }, el("li", {}, el("div", { className: "line" }, el("span", { textContent: `Resume: ${f.resume}` }), el("span", { className: f.attached ? "good" : "warn", textContent: f.attached ? "Attached" : "Not attached" }))),
       f.payload.coverLetter ? el("li", {}, el("div", { className: "line" }, el("span", { textContent: "Cover letter" }), el("span", { className: "muted", textContent: f.coverAttached ? "Added" : "No place for it" }))) : null,
       rows.map(([q, src]) => el("li", {}, el("div", { className: "line" }, el("span", { textContent: q }), el("span", { className: "muted small", textContent: SOURCE[src] })))))));
+  if (f.attached && !rows.length) out.push(el("p", { className: "warn", textContent: "Only your resume went in. The other fields on this page need you." }));
   if (f.missingProfile.length) out.push(el("p", { className: "small" }, "Some details are missing from your apply profile. ", link("Fill them in once", `${site()}/settings`), " and every form gets them."));
   if (ai.length) out.push(card(el("h2", { textContent: ai.length === 1 ? "1 question AI can answer" : `${ai.length} questions AI can answer` }), el("ul", { className: "plain" }, ai.map((q) => el("li", { textContent: q.question }))),
     row(button("Write answers with AI", async () => {
@@ -526,7 +833,7 @@ function formView(i, f) {
     f.personal ? el("li", { className: "muted small", textContent: "Personal questions, like gender or date of birth. We never fill or save these." }) : null)));
   if (s.empty) out.push(s.empty.length ? el("section", { className: "stack" }, el("p", { className: "warn", textContent: s.empty.length === 1 ? "1 required field is still empty:" : `${s.empty.length} required fields are still empty:` }), el("ul", { className: "list" }, s.empty.slice(0, 20).map((x) => el("li", { className: "press" }, el("button", { className: "pick", textContent: x.label, onclick: () => showField(f, x.key) })))))
     : el("p", { className: "good", textContent: "Every required field on this page has an answer. Read them once, then press Submit on the page." }));
-  out.push(card(row(button("Check before I submit", () => act(async () => { s.empty = await stillEmpty(f); }), "main"), button("Fill again", () => act(() => fill(i)))),
+  out.push(card(row(button("Check before I submit", () => act(async () => { s.empty = await stillEmpty(f); }), "main"), button("Fill again", () => act(() => (auto() ? fillAll(i) : fill(i)))), auto() ? button("Skip this job", () => skipJob(i)) : null),
     el("p", { className: "muted small", textContent: "You press Next and Submit on the page. We notice when it's sent." }),
     row(button("It's sent", () => act(() => markApplied("user")), "text"), button("Close the form", () => { s.forms.delete(i.id); draw(); }, "text"))));
   return out;
@@ -535,6 +842,11 @@ function formView(i, f) {
 function appliedView(i) {
   const p = i.proof;
   const when = p?.at || i.applied_at;
+  if (s.next) {
+    const more = pending().length;
+    return [card(el("h2", { className: "good", textContent: "Applied" }), el("p", { textContent: more ? `The next job opens in ${s.next.left} seconds.` : "That was the last one of this round." }),
+      row(button(more ? "Next job now" : "Go on", nextJob, "main"), button("Stay here", () => { stay(); s.live = false; draw(); }), s.undo?.itemId === i.id ? button("Undo", () => act(undoApplied), "text") : null))];
+  }
   if (!s.teams.has(i.id)) s.teams.set(i.id, {});
   return [
     card(el("p", {}, el("strong", { className: "good", textContent: "Applied" }), when ? ` on ${new Date(when).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}. ` : ". ", p ? (p.confirmed_by === "page" ? "The page confirmed it." : "You told us it was sent.") : ""),
@@ -561,6 +873,7 @@ async function load() {
     const setupChanged = again && JSON.stringify(s.setup) !== JSON.stringify(info.setup); // edited on the website meanwhile
     if (!again) s = fresh();
     Object.assign(s, { session: info.session, info, setup: info.setup, seen: await seenJobs() });
+    if (!again) { for (const [t, id] of await knownTabs()) s.tabItems.set(t, id); if (auto()) s.view = "job"; }
     // the role this session stands on was removed from the setup: go on with the first one
     if (!info.setup.roles.some((r) => r.name === s.session.role)) s.session = (await ar(`/sessions/${s.session.id}`, "PATCH", { role: info.setup.roles[0].name })).session;
     await lookAtTab();
@@ -590,7 +903,7 @@ async function go() {
       await ar("/sessions", "POST", {});
       await load();
     } else if (s.session.status === "paused") s.session = (await ar(`/sessions/${s.session.id}`, "PATCH", { status: "running" })).session;
-    if (!s.session) return;
+    if (!s.session || auto()) return;
     await refreshQueue();
     if (working().length) { s.view = "queue"; return; } // finish what is already prepared before spending on another
     first = s.list.all.find((j) => isGood(j) && !isSeen(j) && j.url) || null; // the best of all roles, as on the website
@@ -602,6 +915,7 @@ async function go() {
     }
     s.view = "list";
   });
+  if (s.session && auto()) { await refreshQueue().catch(problem); return startRound(); }
   if (first) await openJob(first);
 }
 

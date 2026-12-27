@@ -34,7 +34,7 @@ export async function step(itemId) {
 }
 
 /* Works through the queue while the panel is open. `changed(queue)` after every step, `halted(why)` when it stops. */
-export function makeQueue({ changed, halted }) {
+export function makeQueue({ changed, halted, unfit }) {
   let running = false;
   let again = false;
   let timer = null;
@@ -53,6 +53,7 @@ export function makeQueue({ changed, halted }) {
         if (q.items.some((i) => i.state === "preparing")) { later(5000); break; } // here before a reload, or in another window
         const next = q.items.find((i) => i.state === "waiting" && i.auto);
         if (!next) break;
+        if (await unfit?.(next)) continue;
         changed({ ...q, items: q.items.map((i) => (i.id === next.id ? { ...i, state: "preparing" } : i)) });
         const stop = await step(next.id);
         if (stop && (stop.code === "busy" || stop.code === "lost")) { later(5000); changed(await ar("/queue")); break; }

@@ -458,14 +458,19 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 - Backend `agent/apply_ready/` (tables `ar_*`, schema in its `store.py`, run by `db.connect` after `_migrate`): `routes.py`
   setup / jobs / sessions, `routes_work.py` opened jobs, proof, follow-ups, report; `rank.py` groups jobs without AI.
   Jobs = the user's own new + saved jobs. Its AI work goes through the normal endpoints, so sparks work as always.
-- Extension `frontend/extension/ready/` (ES modules after panel.js, using its globals): 6th tab, Start -> list -> prepare
-  (score, tailored resume, letter, within the session's spark limit) -> fill the form -> the USER presses Submit -> next.
-  Never press Apply/Next/Submit, never read or fill LinkedIn pages here, never answer personal questions.
+- Extension `frontend/extension/ready/` (ES modules after panel.js, using its globals): 6th tab. Goes from job to job by itself
+  (user, 2026-12-27; setup `mode` auto, the default): one Start -> `startRound` gets 5 jobs ready ahead (`run.js` `pickRound`: own roles,
+  good fit, never `low`; scored under the admin's `good` = skipped before its resume, the next job takes its place) -> opens
+  the best ready one, follows its one plain "Apply" link (`pageState`), fills the form as soon as it opens (`look`, every
+  1.5 s, only on the job's own tab), AI answers open questions -> the USER presses Submit -> 5 s -> next job. `s.live` =
+  the user pressed Start/Continue; without it nothing opens by itself. `sameJob` checks the page is about this job before
+  any filling (a resume for one company was offered on another's page). Mode manual = the old step by step screens.
+  Only plain links are followed (`mayFollow`, not on LinkedIn/Naukri/Indeed...), never a button, Next or Submit; never read or fill LinkedIn pages here, never answer personal questions.
   A form this tab filled is recorded by it alone (`ApplyReady.owns`, checked by panel.js's submit listener).
 - From the list to applying (user, 2026-12-27): when the first list is ready the website ASKS by itself (SweetAlert, `StartAutoApply` with
   `ask`), the button stays beside "Review one by one" (also in the dashboard header). Computers only, only with `/me.apply_ready`. "Start" ->
   `lib/extensionBridge.ts` -> `extension/bridge.js` (content script on our site only) -> background opens the side panel (needs the
-  click) and leaves the note `applyalterStartAuto` -> panel.js `autoApplyAsked` -> `ApplyReady.go()` opens the best job.
+  click) and leaves the note `applyalterStartAuto` -> panel.js `autoApplyAsked` -> `ApplyReady.go()` starts the round.
   No answer from the bridge = no extension or an old one (before 3.13; the store version never answers on localhost): the popup says how to get the newest. `/api/ar/jobs` has the website list's order.
 - Website `/auto-apply`: tabs Today (sent, follow-ups `#followups`, last 30 days) | Roles & skills. Applying is in the panel only.
 - Follow-ups (`followups.tick`, every scheduler tick): max 2 per job, the first mail is always sent by the user, announced a day before.

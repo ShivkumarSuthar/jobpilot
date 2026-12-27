@@ -22,6 +22,7 @@ export interface AutoSessionAnswer {
   session: { max_sparks: number } | null;
   per_job: number;
   max_sparks: number;
+  rates: { form_answer: number };
   free: boolean;
 }
 export type AutoState = "open" | "skipped" | "waiting" | "preparing" | "failed" | "ready" | "applied";

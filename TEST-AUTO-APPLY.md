@@ -46,19 +46,22 @@ All must pass. Then the full `npm test` once, because `db.py`, `api.py` and `sch
 |---|---|
 | New account, "Finish & find my jobs", wait for the list | A popup asks "Start auto apply with your N jobs?" |
 | Not now | The list stays, with a "Start auto apply" button |
-| Start | The panel opens by itself on Auto apply and the best job opens in a new tab |
+| Start | The panel opens by itself on Auto apply and gets 5 jobs ready; the first form opens when its resume is done |
 | The same without the extension | The popup offers "Add to Chrome" |
 
 ## 5. Panel
 
 | Step | Expected |
 |---|---|
-| Auto apply -> Start | Jobs best first, in groups. No LinkedIn page is opened |
-| Open the first job | Countdown, then score, resume and letter; the job page opens |
-| Open a second job while the first is prepared | The first one goes on by itself |
+| Auto apply -> Start | "Getting your best jobs ready" with 5 jobs. A job AI scores low is listed under "Left out" and gets no resume |
+| Wait | The first ready job opens in a tab, its Apply link is followed, the form fills by itself |
+| The page has an Apply button (not a link), or wants a login | The panel says "Press Apply on the page" / "wants you to log in"; it fills once the form opens |
+| Look at another tab while a form is filled | "This job's form is in another tab" with "Go to the form"; no fill buttons |
+| Open another company's form in the job's tab | "Is this the right job?", nothing is filled |
+| Skip this job | The next ready job opens |
 | Fill the form on Greenhouse, Lever, Ashby and Zoho Recruit | Fields right, resume attached, personal questions empty, Submit NOT pressed |
 | Set a low spark limit | It stops at the limit and says so |
-| Submit one test application (your own test posting) | Proof under "Sent today", job is Applied in the Tracker once, "Next job" appears |
+| Submit one test application (your own test posting) | Proof under "Sent today", job is Applied in the Tracker once, the next job opens after 5 seconds ("Stay here" stops it) |
 | Mail the hiring team, plan a follow-up | It is listed under Follow-ups; "They answered" stops it |
 | Log out in the middle, log in as another account | Nothing of the first account is shown |
 
