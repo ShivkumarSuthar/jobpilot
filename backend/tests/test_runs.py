@@ -192,7 +192,13 @@ def test_found_jobs_show_by_name_while_the_search_goes_on():
     job = lambda i, title, text: Job(source="t", source_id=str(i), title=title, company=f"C{i % 3}",  # noqa: E731
                                      location="Remote, India", url="u", description=text)
     told = []
-    peek = pipeline._peek(cfg, lambda **k: told.append([j["title"] for j in k["waiting"]]))
+    counts = []
+
+    def step(**k):
+        told.append([j["title"] for j in k["waiting"]])
+        counts.append((k["seen"], k["fits"]))
+
+    peek = pipeline._peek(cfg, step)
 
     def broken():
         raise ValueError("down")
@@ -202,3 +208,21 @@ def test_found_jobs_show_by_name_while_the_search_goes_on():
                                                               job(4, "Web Developer", "React")]),
                                    Query("t:3", "t", broken)], on_search=lambda d, t: None, on_found=peek)
     assert len(told) == 2 and told[-1] == ["React Developer", "Web Developer"]
+    assert counts[-1] == (4, 2)
+
+
+def test_slow_waiting_searches_dont_queue_behind_each_other():
+    """Eight searches that only wait for their answer run at the same time, next to the normal ones."""
+    import threading
+
+    from agent import jobpool
+    from agent.sources import Query
+
+    together = threading.Barrier(8, timeout=10)
+
+    def wait():
+        together.wait()  # breaks (and the search fails) unless all eight are running at once
+        return []
+
+    res = jobpool.collect(db.connect(), [Query(f"dataforseo:{n}", "dataforseo", wait) for n in range(8)])
+    assert res.errors == [] and res.fetched_queries == 8

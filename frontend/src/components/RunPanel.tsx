@@ -20,6 +20,8 @@ function runFailedMessage(err: string): string {
 
 type Step = { label: string; detail: string; state: "done" | "now" | "next" };
 
+const n = (x: number) => x.toLocaleString("en-IN");
+
 /** What the search has done, is doing and will do, in its own numbers. Only the first search scores with AI. */
 function searchSteps(live: RunLive, first: boolean): Step[] {
   const order = ["search", "filter", ...(first ? ["score"] : []), "done"];
@@ -28,15 +30,11 @@ function searchSteps(live: RunLive, first: boolean): Step[] {
   const steps: Step[] = [
     {
       label: at > 0 ? "Searched" : "Searching",
-      detail:
-        live.found != null
-          ? `${live.found} recent jobs`
-          : live.searches
-            ? `${live.searched ?? 0} of ${live.searches} searches`
-            : "Starting",
+      // Jobs found, never "150 of 151 searches": nobody knows what a search is (role x city x job board).
+      detail: live.found != null ? `${n(live.found)} recent jobs` : live.seen ? `${n(live.seen)} jobs found so far` : "Asking job boards",
       state: as(0),
     },
-    { label: at > 1 ? "Filtered" : "Filtering", detail: live.fit != null ? `${live.fit} fit you` : "Role, city, experience", state: as(1) },
+    { label: at > 1 ? "Filtered" : "Filtering", detail: live.fit != null ? `${n(live.fit)} fit you` : live.fits ? `${n(live.fits)} fit you so far` : "Role, city, experience", state: as(1) },
   ];
   if (first)
     steps.push({
@@ -54,11 +52,15 @@ function searchPercent(live: RunLive, first: boolean): number {
   if (live.phase === "done") return 100;
   if (live.phase === "score") return 68 + Math.round((30 * (live.scored ?? 0)) / Math.max(1, live.to_score ?? 1));
   if (live.phase === "filter") return searchShare + 5;
-  return Math.max(3, Math.round((searchShare * (live.searched ?? 0)) / Math.max(1, live.searches ?? 1)));
+  // Most searches answer in seconds and the last few take a minute, so the count alone would stand still near its end:
+  // part of the bar moves with the time that has passed.
+  const answered = (live.searched ?? 0) / Math.max(1, live.searches ?? 1);
+  const waited = 1 - Math.exp(-(live.elapsed ?? 0) / 60);
+  return Math.max(2, Math.round(searchShare * (0.55 * answered + 0.45 * waited)));
 }
 
 function timeLeft(live: RunLive): string {
-  if (live.phase !== "score") return "Usually takes 2 to 3 minutes";
+  if (live.phase !== "score") return "Usually takes 2 to 4 minutes";
   const left = (live.to_score ?? 0) - (live.scored ?? 0);
   return left <= 2 ? "Almost done" : `${left} jobs left to score`;
 }
@@ -183,15 +185,18 @@ function SearchProgress({ state, config }: { state: RunState | null; config?: Ap
             </li>
           ))}
         </ol>
-        <div
-          className="mt-4 h-2 overflow-hidden rounded-full bg-[var(--surface-2)]"
-          role="progressbar"
-          aria-label="Search progress"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-        >
-          <div className="h-full rounded-full bg-[var(--green)] transition-[width] duration-700" style={{ width: `${percent}%` }} />
+        <div className="mt-4 flex items-center gap-3">
+          <div
+            className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--surface-2)]"
+            role="progressbar"
+            aria-label="Search progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+          >
+            <div className="h-full rounded-full bg-[var(--green)] transition-[width] duration-700" style={{ width: `${percent}%` }} />
+          </div>
+          <b className="shrink-0 text-[14px] text-[var(--ink)] tabular-nums">{percent}% done</b>
         </div>
       </div>
 

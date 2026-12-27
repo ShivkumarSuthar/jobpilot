@@ -445,6 +445,11 @@ export interface RunLive {
   phase?: "search" | "filter" | "score" | "done";
   searched?: number;
   searches?: number;
+  /** Found and fitting so far, while the search is still going. */
+  seen?: number;
+  fits?: number;
+  /** Seconds since the search started. */
+  elapsed?: number;
   found?: number;
   fit?: number;
   new?: number;

@@ -80,7 +80,9 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   scored yet, weak scores.
   Look (user picked "B1"): `RunPanel` = 4 steps + bar; the first search has the whole dashboard page to itself, its list
   filling up best first, then `SearchReady` (once, until "Go to dashboard"). Other searches show only the steps, above
-  the cards. The page is called "Dashboard" in the menu (not "Today", user 2026-12-27).
+  the cards. The page is called "Dashboard" in the menu (not "Today", user 2026-12-27). Users see "% done" and
+  jobs found so far, never the number of searches ("150 of 151" said nothing to them); part of the bar follows time
+  (`live.elapsed`). DataForSEO only waits for its answer, so it has its own threads (`jobpool.WAITING_SOURCES`).
 - Server clock = India time: `agent/__init__.py` sets `TZ=Asia/Kolkata` (`APP_TZ` overrides), so naive
   `datetime.now()` strings, `db.today()` / `db.month_start()` and the browser's display all agree (decided
   2026-12-14; rows written before that are UTC). Code that needs UTC uses `timezone.utc` explicitly (cms_blog).

@@ -80,8 +80,10 @@ def _peek(cfg: dict, step: Callable[..., None]) -> Callable[[list], None]:
     an empty list looks broken). Only a preview: the real filter runs on everything at the end."""
     max_days = int(cfg["search"].get("max_job_age_days") or 0)
     best: dict[tuple[str, str], tuple[int, dict]] = {}
+    seen: set[str] = set()
 
     def found(jobs: list) -> None:
+        seen.update(j.key for j in jobs)
         for job, matched in prefilter([j for j in jobs if not too_old(j.posted, max_days)], cfg):
             row = {"title": job.title, "company": job.company, "description": job.description}
             if is_scam_text(row):
@@ -89,7 +91,7 @@ def _peek(cfg: dict, step: Callable[..., None]) -> Callable[[list], None]:
             best.setdefault((job.title.lower(), job.company.lower()),
                             (len(matched), {"title": job.title, "company": job.company, "location": job.location}))
         top = sorted(best.values(), key=lambda x: -x[0])[:PEEK]
-        step(waiting=[r for _n, r in top])
+        step(seen=len(seen), fits=len(best), waiting=[r for _n, r in top])
 
     return found
 

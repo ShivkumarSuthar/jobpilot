@@ -43,14 +43,17 @@ class RunState:
         self.finished_at: str | None = None
         self.trigger: str = "manual"   # 'manual' | 'auto' | 'first' (right after setup: also scores the best jobs)
         # Numbers for the live progress screen: phase (search / filter / score / done), searched, searches, found,
-        # fit, new, scored, to_score, `waiting`: names of jobs found but not scored yet, and `ranked`: the scored
+        # fit, new, scored, to_score, `seen` / `fits`: found and fitting so far while searching, `waiting`: names of jobs found but not scored yet, and `ranked`: the scored
         # jobs so far, best first.
         self.live: dict = {}
 
     def snapshot(self) -> dict:
+        live = dict(self.live)
+        if self.running and self.started_at:  # seconds so far, by the server's clock (the browser's may be off)
+            live["elapsed"] = int((datetime.now() - datetime.fromisoformat(self.started_at)).total_seconds())
         return {"running": self.running, "log": self.log[-50:], "result": self.result, "error": self.error,
                 "started_at": self.started_at, "finished_at": self.finished_at, "trigger": self.trigger,
-                "live": dict(self.live)}
+                "live": live}
 
 
 RUNS: dict[int, RunState] = defaultdict(RunState)

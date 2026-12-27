@@ -21,6 +21,10 @@ from .sources import ADZUNA_MAX_PAGES, Job, Query, calls_made, reset_calls
 log = logging.getLogger(__name__)
 
 MAX_WORKERS = 4  # parallel source fetches per run; each holds a response in memory (free server: 512 MB)
+# Sources that post a search and then only wait for its answer (DataForSEO: a minute or more each). They get their own
+# threads: behind the other searches, 12 of them waiting 4 at a time made a search take 4 minutes instead of 1 or 2.
+WAITING_SOURCES = {"dataforseo"}
+WAITING_WORKERS = 12
 POOL_KEEP_DAYS = 45  # jobs not seen by any query for this long are deleted
 
 
@@ -173,8 +177,9 @@ def collect(conn, queries: list[Query], quotas: dict[str, Quota] | None = None, 
     fetched: list[tuple[str, str, list[Job], int]] = []
     if stale:
         usage: dict[str, list[int]] = {}  # source -> [calls, jobs, errors]
-        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
-            futures = [(q, ex.submit(_run_counted, q)) for q in stale]
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex, \
+                ThreadPoolExecutor(max_workers=WAITING_WORKERS) as waiting:  # (threads start only when used)
+            futures = [(q, (waiting if q.source in WAITING_SOURCES else ex).submit(_run_counted, q)) for q in stale]
             if on_search:
                 on_search(len(queries) - len(stale), len(queries))  # the ones answered from the cache
                 lock, answered = threading.Lock(), [len(queries) - len(stale)]
