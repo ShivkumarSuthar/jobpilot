@@ -101,7 +101,7 @@ DEFAULTS: dict = {
     "auth_daily_limit": 100,           # Resend emails per day (free plan: 100); counted and warned, never held back
     "general_daily_limit": 300,        # Brevo emails per day (free plan: 300); the rest wait in the queue. 0 = none
     # The question beside the sign-up checkbox and in the app (agent/auto_emails.py); each answer keeps these words.
-    "tips_consent_text": "Email me reminders to finish my setup and tips for my job search. I can stop any time.",
+    "tips_consent_text": "Can we email you job search tips and reminders? You can stop any time.",
     "app_url": "",                     # public address of the web app, used in email links
     "inbound_email_domain": "",        # job-alert forwarding: alerts+<token>@this domain
     # Auto-fix (agent/autofix.py, Admin -> Ops): a NEW error opens a GitHub issue; the repo's

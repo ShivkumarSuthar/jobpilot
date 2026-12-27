@@ -506,6 +506,8 @@ export interface User {
   /** May we email reminders and tips? null = not asked yet. `tips_text` = the question, in the admin's words. */
   tips_emails?: boolean | null;
   tips_text?: string;
+  /** Time to ask on the dashboard: not on the day they signed up. */
+  tips_ask?: boolean;
   /** The admin's brand palette ("" = the .env default): applied by AccessGate without a reload. */
   brand_palette?: string;
   /** Profile completion (backend account.completion): 100% needs a confirmed email and a verified number. */

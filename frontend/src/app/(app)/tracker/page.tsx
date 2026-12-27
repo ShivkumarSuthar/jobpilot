@@ -315,6 +315,7 @@ export default function TrackerPage() {
 
       {adding && (
         <AddJob
+          onAdded={() => setStage("applied")}
           onClose={() => {
             setAdding(false);
             setRefresh((n) => n + 1);

@@ -96,6 +96,20 @@ def test_manual_job_matches_agent_found_job(client):
     assert r["duplicate"] and r["job"]["id"] == jid
 
 
+def test_application_added_in_the_tracker_goes_to_applied(client):
+    body = {"title": "React Developer", "company": "Acme", "location": "Pune", "description": DESC}
+    r = client.post("/api/jobs/manual", json={**body, "applied": True}).json()
+    assert r["job"]["status"] == "applied" and r["job"]["applied_at"]
+    # one we already had moves to Applied, but a later stage is never pulled back
+    saved = client.post("/api/jobs/manual", json={**body, "company": "Zeta"}).json()["job"]
+    again = client.post("/api/jobs/manual", json={**body, "company": "Zeta", "applied": True}).json()
+    assert again["duplicate"] and again["job"]["id"] == saved["id"] and again["job"]["status"] == "applied"
+    conn = db.connect()
+    db.set_status(conn, db.user_by_email(conn, "m@x.com")["id"], saved["id"], "interview")
+    r = client.post("/api/jobs/manual", json={**body, "company": "Zeta", "applied": True}).json()
+    assert r["job"]["status"] == "interview"
+
+
 def test_manual_job_validation(client):
     assert client.post("/api/jobs/manual", json={"title": "x", "company": "A", "description": DESC}).status_code == 422
     assert client.post("/api/jobs/manual", json={"title": "Dev", "company": "A", "description": "short"}).status_code == 422

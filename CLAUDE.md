@@ -109,6 +109,8 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   Resume file (upload/paste/preview, `ResumeFileCard`) and Get found (`GetFound`, tab `/score?tab=found`) are on
   the Resume page only; Job sources (`/portals`: `SourcesCard` + search links + alert import) holds all sources.
   `/share` and `/guide` are redirects only.
+  No "Add a job" button (user, 2026-12-27: almost nobody used it; the extension saves a job on its own page). Only the
+  Tracker has "+ Add application" (`AddJob`, `applied: true` = straight to Applied).
 - Bell (decided 2026-12-14, `notify.py`, table `notifications` + `notify_prefs`): only what is about this user, new
   and actionable, each with a link. One row per key (`push` replaces + marks unread; `once=True` keeps it),
   `resolve` removes it when done, pruned after 30 days. Hooks: scheduler (daily_ready, daily_skip for fixable
@@ -275,8 +277,8 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 - Auto emails (user, 2026-12-23, `agent/auto_emails.py`, Comms -> Auto emails): the admin makes the emails (who =
   `CONDITIONS`, days after sign-up, text, button, answers to click), no code change per email. A new kind of
   condition = one line in `CONDITIONS` + its fact in `facts()`. Fixed in code: only people who said yes
-  (`email_consents`, newest row counts; asked by the sign-up checkbox, never pre-ticked, and `TipsPrompt` on the
-  dashboard), one per rule per person, 2 a week, 9-20 h, unsubscribe `k=tips`. Starters are seeded switched off.
+  (`email_consents`, newest row counts; asked by the dashboard's EMAILS strip, from the day after sign-up:
+  `/me.tips_ask`), one per rule per person, 2 a week, 9-20 h, unsubscribe `k=tips`. Starters are seeded switched off.
   The page shows 4 campaign KPIs, Brevo status, a Stage coverage bar linking to `/admin/users?stage=<key>`, and a
   rules table; the permission question wording (`EmailConsentCard`) lives in **Settings -> Email**. Answers land on
   `/email-reply` (saved only on Send).

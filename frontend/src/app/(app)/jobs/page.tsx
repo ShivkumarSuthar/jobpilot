@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AddJob } from "@/components/AddJob";
 import { JobCard, JobList } from "@/components/JobCard";
 import { JobDrawer } from "@/components/JobDrawer";
 import { SafeSection } from "@/components/SafeSection";
@@ -127,7 +126,6 @@ export default function JobsPage() {
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
-  const [adding, setAdding] = useState(false);
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [shown, setShown] = useState(PAGE);
   const [error, setError] = useState<string | null>(null);
@@ -180,7 +178,6 @@ export default function JobsPage() {
     }
     // The address wins over what was remembered: a shared or refreshed /jobs?status=applied&sort=newest opens that
     const q = new URLSearchParams(window.location.search);
-    if (q.get("add")) setAdding(true);
     if (q.get("today")) setOnlyToday(true);
     const st = q.get("status");
     if (st && TRACKED.has(st as JobStatus)) {
@@ -397,17 +394,9 @@ export default function JobsPage() {
             {findJobs.running ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
             {findJobs.running ? "Searching…" : "Find jobs now"}
           </button>
-          <button
-            type="button"
-            onClick={() => setAdding(true)}
-            className="btn-press btn-press-fill focus-ring flex-1 rounded-[12px] px-4 py-[11px] text-center text-[14px] font-bold whitespace-nowrap sm:flex-initial sm:shrink-0"
-          >
-            + Add a job
-          </button>
         </div>
       </div>
 
-      {adding && <AddJob onClose={() => setAdding(false)} />}
 
       {/* 4 Bento KPI Tiles */}
       <div className="grid grid-cols-4 gap-2 sm:grid-cols-12 sm:gap-[14px]">
@@ -673,7 +662,7 @@ export default function JobsPage() {
               {all.length === 0
                 ? findJobs.running
                   ? "New jobs for your roles will show here in a minute or two."
-                  : "Search job boards for your roles (free), or add a job link directly."
+                  : "Search job boards for your roles (free)."
                 : "Try Clear all, or lower the minimum score."}
             </EmptyState>
           </div>

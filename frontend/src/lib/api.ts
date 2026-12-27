@@ -721,7 +721,7 @@ export const api = {
       "/jobs/lookup",
       json("POST", { url }),
     ),
-  addJob: (body: { url: string; title: string; company: string; location: string; description: string; posted: string }) =>
+  addJob: (body: { url: string; title: string; company: string; location: string; description: string; posted: string; applied?: boolean }) =>
     request<{ job: Job; duplicate: boolean; scored: boolean; note: string }>("/jobs/manual", json("POST", body)),
   followupSent: (id: number) => request<Job>(`/jobs/${id}/followup`, { method: "POST" }),
   people: (id: number) => request<PeopleResponse>(`/jobs/${id}/people`),

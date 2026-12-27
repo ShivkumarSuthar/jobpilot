@@ -341,7 +341,8 @@ export function SearchReady({
 }) {
   return (
     <section aria-label="Your jobs">
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      {/* The button sits on the left: the "Search done" toast opens top right and would cover it. */}
+      <div className="flex flex-col items-start gap-4">
         <div className="min-w-0">
           <h1 className="text-[26px] leading-[1.1] sm:text-[32px]">
             {total} {total === 1 ? "job" : "jobs"} for you, best first

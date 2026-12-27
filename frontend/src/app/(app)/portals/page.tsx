@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Copy, ExternalLink, Inbox, Plus, Search, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Copy, ExternalLink, Inbox, Search, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Accordion } from "@/components/Accordion";
@@ -398,11 +398,6 @@ export default function PortalsPage() {
       <PageHeader
         title="Job sources"
         subtitle="Where your jobs come from: the sites we search for you every day, the ones you can search yourself with ready links, and your job-alert emails."
-        actions={
-          <Link href="/jobs?add=1" className={buttonClass("primary", "sm")}>
-            <Plus className="h-4 w-4" /> Add a job
-          </Link>
-        }
       />
 
       <SourcesCard />

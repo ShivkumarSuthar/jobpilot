@@ -262,8 +262,8 @@ export function SourcesPanel({
         onToggle={() => toggle("not")}
       >
         <p className="mb-2 text-xs text-muted">
-          These have no public feed ApplyAlter may use. Found a job there? Add it with <b>Add a job</b> or the Chrome
-          extension to score it, tailor your resume and track it.
+          These have no public feed ApplyAlter may use. Found a job there? Open it with the Chrome extension
+          to score it, tailor your resume and track it.
         </p>
         <div className="flex flex-wrap gap-1.5">
           {notFetched.map((p) => (

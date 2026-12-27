@@ -2,20 +2,29 @@
 
 import { Link2, Plus, X } from "lucide-react";
 import { Portal } from "./Portal";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useBackCloses } from "@/lib/useBackCloses";
 import { api } from "@/lib/api";
-import { startNavTransition } from "@/lib/navTransition";
 import { useTask } from "@/lib/tasks";
 import type { Job } from "@/lib/types";
 import { inputCls } from "./AuthForm";
 import { useToast } from "./Toast";
 import { Button, Card, ErrorBox, SectionTitle } from "./ui";
 
-/* Add a job found anywhere (Naukri, Instahyre, a company site...). Opens as a centered modal for users
-   so adding a job never pushes the job list or tracker board down; stays inline for admin posting. */
-export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => void; admin?: boolean; onPosted?: () => void }) {
+/* Two uses. User (Tracker "+ Add application"): note a job applied to somewhere else; it goes straight to Applied. Jobs
+   still to apply to are saved with the extension, on the job's own page. Opens as a centered modal so the board isn't
+   pushed down. Admin: post a job for users, inline. */
+export function AddJob({
+  onClose,
+  admin = false,
+  onPosted,
+  onAdded,
+}: {
+  onClose: () => void;
+  admin?: boolean;
+  onPosted?: () => void;
+  onAdded?: () => void;
+}) {
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
   const [company, setCompany] = useState("");
@@ -27,7 +36,6 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [everyone, setEveryone] = useState(false);
-  const router = useRouter();
   useBackCloses(!admin, onClose); // admin: part of the page, not a window
   const toast = useToast();
 
@@ -37,8 +45,8 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
     onDone: (r, late) => {
       if (late) return; // the "job added" toast with its Open link already told the user
       toast(r.note);
-      startNavTransition(`/jobs/${r.job.id}`);
-      router.replace(`/jobs/${r.job.id}`); // takes this window's place in the history (useBackCloses)
+      onAdded?.();
+      onClose();
     },
     onError: (message, status) => {
       if (status !== 402) setError(message);
@@ -78,10 +86,10 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
     setError(null);
     const body = { url: url.trim(), title, company, location, description, posted };
     if (!admin) {
-      addTask.run(() => api.addJob(body), {
-        label: "new job",
-        doneMessage: `${title.trim() || "Your job"} is added`,
-        href: "/jobs",
+      addTask.run(() => api.addJob({ ...body, applied: true }), {
+        label: "new application",
+        doneMessage: `${title.trim() || "Your application"} is added`,
+        href: "/tracker",
         hrefFrom: (r) => `/jobs/${(r as { job: Job }).job.id}`,
       });
       return;
@@ -121,12 +129,12 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
           </button>
         }
       >
-        {admin ? "Post a job for users" : "Add a job you found"}
+        {admin ? "Post a job for users" : "Add an application"}
       </SectionTitle>
       <p className="-mt-2 mb-4 text-sm text-muted">
         {admin
           ? "A job from LinkedIn, Naukri, a group or anywhere ApplyAlter doesn't fetch. It goes into the job list of every user whose search matches (role, stack, city), now and on their next search."
-          : "Paste a link from LinkedIn, Naukri, Instahyre, or a company page to score it, tailor your resume, and track it."}
+          : "Applied somewhere else? Paste the job link or its details, and we track it under Applied."}
       </p>
 
       <div className="flex flex-col gap-2 sm:flex-row">
@@ -174,12 +182,13 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
         </label>
       )}
       <ErrorBox message={error} />
-      <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-border pt-4">
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
+        {!admin && <span className="mr-auto text-xs text-muted">Uses Sparks to check your match.</span>}
         <Button variant="ghost" onClick={onClose}>
           Cancel
         </Button>
         <Button variant="primary" loading={saving} disabled={!ready} onClick={save}>
-          <Plus className="h-4 w-4" /> {admin ? "Post to users" : "Save job"}
+          <Plus className="h-4 w-4" /> {admin ? "Post to users" : "Add application"}
         </Button>
       </div>
     </Card>
@@ -196,7 +205,7 @@ export function AddJob({ onClose, admin = false, onPosted }: { onClose: () => vo
       }}
       role="dialog"
       aria-modal="true"
-      aria-label="Add a job"
+      aria-label="Add an application"
     >
       {content}
     </div>

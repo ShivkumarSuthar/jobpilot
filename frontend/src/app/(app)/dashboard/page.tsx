@@ -6,7 +6,6 @@ import { ArrowRight, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AddJob } from "@/components/AddJob";
 import { DailyPrompt } from "@/components/DailyPrompt";
 import {
   ApplicationsCard,
@@ -21,7 +20,7 @@ import {
   type TodayTask,
 } from "@/components/DashboardParts";
 import { JobDrawer } from "@/components/JobDrawer";
-import { useUser } from "@/components/Nav";
+import { primeUserCache, useUser } from "@/components/Nav";
 import { DashboardBentoBody } from "@/components/PageSkeletons";
 import { FIRST_SEARCH_KEY, ONBOARDING_WELCOME_KEY } from "@/components/onboarding/OnboardingFlow";
 import { QuickSetup } from "@/components/QuickSetup";
@@ -87,7 +86,6 @@ export default function DashboardPage() {
   const [queueMode, setQueueMode] = useState(false);
   const [frozenQueueIds, setFrozenQueueIds] = useState<number[] | null>(null);
   const [seeding, setSeeding] = useState(false);
-  const [addingJob, setAddingJob] = useState(false);
   const [showRunPanel, setShowRunPanel] = useState(false);
   // When "Find jobs now" started a run: RunPanel follows that run from then on (see its runStartedAt).
   const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
@@ -286,7 +284,7 @@ export default function DashboardPage() {
     setSavingTips(true);
     try {
       await api.emailConsent(yes, "prompt");
-      setNudgeDismissed(true);
+      primeUserCache({ ...me, tips_emails: yes }, true); // answered: never asked again, on any page
       toast(yes ? "Saved. You can stop these emails anytime." : "Saved. We won't send these emails.");
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not save", "error");
@@ -499,10 +497,10 @@ export default function DashboardPage() {
         progress: me.profile.percent,
       };
     }
-    if (me.role !== "admin" && me.tips_emails === null && !isUnverified) {
+    if (me.role !== "admin" && me.tips_emails === null && me.tips_ask && !isUnverified) {
       return {
         tag: "EMAILS",
-        text: me.tips_text || "May we email occasional job-search tips and reminders?",
+        text: me.tips_text || "Can we email you job search tips and reminders? You can stop any time.",
         action: (
           <div className="flex items-center gap-2">
             <button
@@ -757,9 +755,6 @@ export default function DashboardPage() {
           {subtitle && <p className="mt-1.5 text-[14px] text-[var(--muted)]">{subtitle}</p>}
         </div>
         <div className="flex w-full gap-2.5 sm:w-auto">
-          <button type="button" onClick={() => setAddingJob(true)} className="btn-press focus-ring h-[42px] rounded-[12px] px-4 text-[13.5px] font-bold">
-            + Add a job
-          </button>
           {triageListIds.length > 0 ? (
             <button
               type="button"
@@ -891,7 +886,7 @@ export default function DashboardPage() {
               ) : (
                 !showRunPanel && (
                   <EmptyState title="No jobs to review yet" action={findButton}>
-                    We search job boards and company pages for your role, or you can add a job link yourself.
+                    We search job boards and company pages for your role.
                   </EmptyState>
                 )
               )}
@@ -940,7 +935,6 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {addingJob && <AddJob onClose={() => setAddingJob(false)} />}
       {drawer}
     </div>
   );

@@ -167,6 +167,15 @@ def test_signup_checkbox_prompt_and_unsubscribe(conn):
     assert other.json()["tips_emails"] is None  # the extension's form has no checkbox: asked later
 
 
+def test_email_question_waits_for_the_next_day(conn):
+    c = TestClient(api.app)
+    me = c.post("/api/auth/signup", json={"name": "N", "email": "n@x.com", "password": "password123"}).json()
+    assert me["tips_ask"] is False
+    conn.execute("UPDATE users SET created_at = ? WHERE id = ?", ("2026-01-01T23:50:00", me["id"]))
+    conn.commit()
+    assert c.get("/api/auth/me").json()["tips_ask"] is True
+
+
 def test_stuck_list_and_starters(conn, admin):
     person(conn, "a1@x.com")
     done = person(conn, "b1@x.com")

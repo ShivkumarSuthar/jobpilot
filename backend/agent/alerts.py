@@ -169,7 +169,7 @@ def ingest(conn, uid: int, items: list[dict], enrich: bool = True) -> dict:
                 pass
         if not desc:
             desc = (f"From your {it['site']} job alert. {it['site']} doesn't let other apps read the full description: "
-                    f"open the link to read it, or paste it with Add a job for a better match score.")
+                    f"open the link with the ApplyAlter Chrome extension to read it and get a better match score.")
         sid = hashlib.sha1(it["url"].encode()).hexdigest()[:16]
         job = Job(source=SOURCE, source_id=sid, title=it["title"], company=it["company"] or it["site"],
                   location=it["location"], url=it["url"], description=desc, posted=posted,

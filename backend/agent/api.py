@@ -537,6 +537,8 @@ def _me(conn, uid: int) -> dict:
             "profile": account.completion(conn, u, setup),
             # may we email reminders and tips? null = not asked yet (the dashboard asks once)
             "tips_emails": auto_emails.consent(conn, uid), "tips_text": plat["tips_consent_text"],
+            # not on the first day: then the new jobs matter more than a question about emails
+            "tips_ask": str(u["created_at"] or "")[:10] < db.today(),
             "mfa_enabled": bool(u["totp_enabled"]),
             "setup": setup,
             "recovery_codes_left": account.recovery_codes_left(conn, uid) if u["totp_enabled"] else 0,
@@ -1457,6 +1459,7 @@ class ManualJob(BaseModel):
     description: str = Field(min_length=80, max_length=20000)
     posted: str = Field(default="", max_length=40)
     score: bool = True  # False = "save for later": keep it now, score when the user opens it (no AI use yet)
+    applied: bool = False  # Tracker "+ Add application": already applied somewhere else, so it goes to Applied
 
 
 @app.post("/api/jobs/manual")
@@ -1476,6 +1479,10 @@ def add_manual_job(body: ManualJob, uid: int = Depends(current_user), conn=Depen
             db.update_job_details(conn, uid, existing["id"], description=new_desc)
             cur_row = db.get(conn, uid, existing["id"])
             note = "Already saved — updated with the fuller description."
+        if body.applied and cur_row["status"] not in db.TRACKED_STATUSES:  # never pull an interview back to applied
+            db.set_status(conn, uid, existing["id"], "applied")
+            cur_row = db.get(conn, uid, existing["id"])
+            note = "You already had this job. It is now under Applied."
         return {"job": _jobs_out(conn, uid, [cur_row])[0], "duplicate": True,
                 "scored": False, "note": note}
     sid = hashlib.sha1((url or f"{body.title}|{body.company}|{body.description[:500]}").encode()).hexdigest()[:16]
@@ -1487,7 +1494,7 @@ def add_manual_job(body: ManualJob, uid: int = Depends(current_user), conn=Depen
         row = conn.execute("SELECT id FROM jobs WHERE user_id = ? AND job_key = ?", (uid, job.key)).fetchone()
         return {"job": _jobs_out(conn, uid, [db.get(conn, uid, row["id"])])[0], "duplicate": True,
                 "scored": False, "note": "You already have this job saved."}
-    db.set_status(conn, uid, job_id, "shortlisted")
+    db.set_status(conn, uid, job_id, "applied" if body.applied else "shortlisted")
     # Only this user sees it for now; an admin checks it, and once approved it reaches others searching for it.
     db.submit_job(conn, uid, job_id, job)
     if not body.score:
