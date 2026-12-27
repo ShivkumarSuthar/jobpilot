@@ -884,7 +884,7 @@ export default function PortalsPage() {
       </Accordion>
 
       <p className="text-xs text-muted">
-        Tip: When you open any listing from these links, open the ApplyAlter Chrome extension side panel to score your
+        Tip: When you open any listing from these links, open the ApplyAlter Chrome extension to score your
         resume match, highlight jobs you already applied to or skipped, tailor your resume PDF, and autofill forms.
       </p>
     </div>

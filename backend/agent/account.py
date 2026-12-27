@@ -24,7 +24,7 @@ MIN_PASSWORD = 8
 # The "Last updated" dates on the website's /terms and /privacy pages: what a new account agrees to. Change them
 # together with the pages (test_terms_consent checks).
 TERMS_VERSION = "30 November 2026"
-PRIVACY_VERSION = "26 December 2026"
+PRIVACY_VERSION = "27 December 2026"
 RESET_HOURS = 1
 VERIFY_HOURS = 48
 

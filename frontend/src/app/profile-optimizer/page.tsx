@@ -42,7 +42,7 @@ export default function ProfileOptimizerPage() {
       steps={[
         {
           title: "Open your own profile with the extension",
-          detail: "On your LinkedIn, Naukri, Instahyre, or Foundit profile, press Audit & optimize in the ApplyAlter side panel. It reads only that tab, only when you ask.",
+          detail: "On your LinkedIn, Naukri, Instahyre, or Foundit profile, press Audit & optimize in the ApplyAlter box. It reads only that tab, only when you ask.",
         },
         {
           title: "Check what it read and get your score",

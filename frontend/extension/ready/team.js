@@ -82,7 +82,7 @@ function mailForm(item, t, { act }) {
       ready ? el("button", { className: "main", textContent: "Send", onclick: send })
         : d.account?.available ? el("a", { className: "btn pri-btn", href: `${site()}/api/mail/google/start?next=/settings`, target: "_blank", textContent: "Connect Gmail" }) : null,
       !ready && d.account?.available ? el("button", { textContent: "I've connected it", onclick: () => act(async () => { d.account = await app("/mail/account"); }) }) : null,
-      el("button", { textContent: "Copy", onclick: () => act(async () => { await navigator.clipboard.writeText(`${d.subject}\n\n${d.body}`); return "Copied"; }) }),
+      el("button", { textContent: "Copy", onclick: () => act(async () => { await writeClipboard(`${d.subject}\n\n${d.body}`); return "Copied"; }) }),
       el("button", { className: "text", textContent: "Close", onclick: () => act(async () => { t.draft = null; }) })));
 }
 
@@ -90,7 +90,7 @@ function noteForm(t) {
   const area = el("textarea", { value: t.note.text, maxLength: 300, oninput: (e) => { t.note.text = e.target.value; } });
   return el("div", { className: "stack" }, el("label", {}, `Note to ${t.note.name}`, area), el("p", { className: "muted small", textContent: "Copy it, open their profile, press Connect and paste it there." }),
     el("div", { className: "row" }, el("button", { className: "main", textContent: "Copy and open profile", onclick: async () => {
-      await navigator.clipboard.writeText(t.note.text);
+      await writeClipboard(t.note.text);
       chrome.tabs.create({ url: t.note.url });
     } })));
 }

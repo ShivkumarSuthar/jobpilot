@@ -16,7 +16,7 @@ export default function PrivacyPage() {
   return (
     <>
       <BreadcrumbJsonLd items={[{ name: "Privacy Policy", path: "/privacy" }]} />
-      <LegalPage title="Privacy Policy" updated="26 December 2026">
+      <LegalPage title="Privacy Policy" updated="27 December 2026">
       <p>
         ApplyAlter is run by <Operator />. This page explains what we store about you, what the ApplyAlter Chrome
         extension reads and does, who else receives your data, how long we keep it, and how you can see, correct or
@@ -151,10 +151,15 @@ export default function PrivacyPage() {
 
       <H>Chrome extension</H>
       <p>
-        The ApplyAlter Chrome extension acts only on the tab you are using, and only while its side panel is open or
-        right after you asked it to fill a form there.
+        The ApplyAlter Chrome extension opens as a box on the page when you click it, and works only on the pages where
+        you opened it, the pages you go on to from there, and the job forms it opens for you.
       </p>
       <List>
+        <li>
+          <b>The small &quot;Open ApplyAlter&quot; button:</b> on job boards&apos; and companies&apos; job pages the
+          extension shows this button. To choose its words it checks, inside your browser, whether the page has an
+          application form. Nothing is sent to us until you click it, and × hides it on that site.
+        </li>
         <li>
           <b>Reading job posts:</b> it reads the job on the open tab (title, company, location, description and link)
           to show whether it is already saved. To read a LinkedIn job it may load that job&apos;s public LinkedIn page,
@@ -189,8 +194,10 @@ export default function PrivacyPage() {
           receives what is in the form, under that site&apos;s own privacy policy.
         </li>
         <li>
-          <b>What it keeps in your browser:</b> only the ApplyAlter site address and your light/dark theme. You stay
-          logged in through the website&apos;s session cookie.
+          <b>What it keeps in your browser:</b> your choices (site address, theme, sites where you hid the button, the
+          email you last logged in with, messages you already saw). Until you close the browser it also keeps the job
+          and form each tab is working on, so moving to the next page doesn&apos;t lose them. You stay logged in through
+          the website&apos;s session cookie.
         </li>
       </List>
       <p>

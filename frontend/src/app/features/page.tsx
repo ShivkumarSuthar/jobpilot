@@ -83,7 +83,7 @@ const CORE_FEATURES = [
   },
   {
     icon: <Puzzle className="h-5 w-5" aria-hidden />,
-    title: "Chrome extension side panel",
+    title: "Chrome extension on the job page",
     summary: "Save jobs and fill multi-step application forms while you browse.",
     points: [
       "Works beside job posts on LinkedIn, Naukri, Indeed, Greenhouse, Lever, Ashby, Workday, and career pages.",

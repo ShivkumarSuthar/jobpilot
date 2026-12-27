@@ -73,7 +73,7 @@ export default function AiResumeTailoringPage() {
         },
         {
           q: "Can the Chrome extension attach my tailored PDF?",
-          a: "Yes. When filling an application form via the Chrome extension side panel, you can choose between your tailored resume PDF for that job and your main resume.",
+          a: "Yes. When filling an application form with the Chrome extension, you can choose between your tailored resume PDF for that job and your main resume.",
         },
         {
           q: "How many sparks does tailoring cost?",

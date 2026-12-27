@@ -60,7 +60,7 @@ function buildFaq(b: ApiPricing, billingEnabled: boolean): Faq[] {
   return [
     {
       q: "What does the Chrome extension do?",
-      a: "It opens as a side panel beside any job post. With AI help it scores your fit, flags scam or ghost-job signals, tailors your resume from your own facts, writes a cover letter or recruiter email, finds the recruiter and fills the application form with your PDF. You review it and press Submit.",
+      a: "It opens in a box on any job post. With AI help it scores your fit, flags scam or ghost-job signals, tailors your resume from your own facts, writes a cover letter or recruiter email, finds the recruiter and fills the application form with your PDF. You review it and press Submit.",
     },
     {
       q: "Which sites and forms does it work on?",
@@ -96,7 +96,7 @@ function buildFaq(b: ApiPricing, billingEnabled: boolean): Faq[] {
     },
     {
       q: "What browsers are supported?",
-      a: "Google Chrome 120+, Microsoft Edge and Brave on desktop. Once installed, sign in once with Google, LinkedIn, GitHub or email and the side panel stays synced.",
+      a: "Google Chrome 120+, Microsoft Edge and Brave on desktop. Once installed, sign in once with Google, LinkedIn, GitHub or email and it stays synced.",
     },
   ];
 }
@@ -323,7 +323,7 @@ export default async function ChromeExtensionPage() {
               href="#demo"
               className="focus-ring inline-flex min-h-[52px] items-center justify-center rounded-[14px] border border-[var(--line)] bg-[var(--surface)] px-5 py-3 text-[15.5px] font-semibold text-[var(--foreground)] transition hover:border-[var(--border-strong)]"
             >
-              See the side panel ↓
+              See it in action ↓
             </a>
           </div>
           <div className="anim-enter anim-enter-delay-2 mt-8 flex flex-wrap items-center justify-center gap-2 text-[13px] text-[var(--muted)]">

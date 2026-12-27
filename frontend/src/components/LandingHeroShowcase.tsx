@@ -22,7 +22,7 @@ export function LandingHeroShowcase({ runClock }: { runClock: string }) {
           </div>
 
           <span className="hidden text-[11.5px] font-semibold text-[var(--muted)] sm:inline">
-            Web App + Side Panel
+            Web App + Extension
           </span>
         </div>
 

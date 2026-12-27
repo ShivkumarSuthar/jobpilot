@@ -96,7 +96,7 @@ const SECTIONS: GuideSection[] = [
       <>
         <ol>
           <li>
-            <strong>Open a job on LinkedIn.</strong> The ApplyAlter side panel reads the job and shows how well it fits
+            <strong>Open a job on LinkedIn.</strong> Click the ApplyAlter icon: its box reads the job and shows how well it fits
             your resume: must-have skills, experience range, what you’re missing.
           </li>
           <li>

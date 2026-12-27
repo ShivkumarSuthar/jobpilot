@@ -26,7 +26,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   build: `npm run build:extension` in frontend/ = root `scripts/build-extension.mjs`, not part of `npm run build`; form-fill test `node extension/test/autofill.test.cjs`, needs jsdom).
   The root `applyalter-extension/` + `.zip` are an OLD build: never edit or upload them.
   Store name (≤75) + summary (≤132) come from manifest `name`/`description`; dashboard cannot edit them. Current
-  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21; v3.13.0 now).
+  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21; v3.14.0 now).
   "Is this page saved?" = `POST /api/jobs/find` (body, never a query string), only for pages that look like a job
   (`worthLookingUp`), with the address stripped to job-id params (`lookupUrl`); GET kept for old versions.
   Account check (3.12.4): `sameAccount()` trusts the `X-Account` header of any answer for 60 s (`noteAccount`,
@@ -343,14 +343,19 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   (`startTabTour`, `TOUR_STEPS`; "End tour" skips, Guide -> "Replay tour"). The setup checklist / rate card wait
   until the tour ends (`mount`), and the daily gift after it. Tour text = what the code does (daily search reads job
   boards + company career pages, not LinkedIn/Naukri; follow-ups are shown, the user sends them).
-- Panel (background.js, user 2026-12-19): ONE panel for the whole window (`openPanelOnActionClick`), open on every
-  tab until the user closes it, so its state survives new tabs/redirects. Re-reading (panel.js `onPageChange`,
-  `trackNavigation` via `webNavigation`): the page moving by itself (server/client redirect, form submit, a tab the
-  page opened) ASKS first (`askSwitch`) when something is on screen; what the user did (other job, link, typed URL,
-  tab switch) re-reads as before unless work is open. A form moving to its next page on the same site while on the
-  job's Apply tab / fill session asks "Fill this page too?" (`askFormStep`) and keeps job + session. Each tab's job
-  is kept in `chrome.storage.session` (`applyalterTabJobs`); `detect` opens the opener tab's job on the Apply tab
-  ("Applying for … (from your <site> tab)", `jobFromOpener`).
+- The box on the page (user, 2026-12-27: "remove the side panel, put all of ApplyAlter on the page"; no `sidePanel`
+  permission any more): `box.js` = closed shadow root + iframe of `panel.html` (400px, top right; – folds it to a small
+  button, × closes). Opened by the icon, Alt+A or the small "Open ApplyAlter" button (`JOB_PAGE` addresses only, never
+  LinkedIn or our own site; × there = `applyalterPillOff`). It reads nothing but "is there a form", for its words.
+  ONE panel per tab, and a page load destroys it: background.js keeps the open tabs (`applyalterOpenTabs`) and draws the
+  box again on the next page and in a tab opened from it. So nothing may live only in the panel's memory across a
+  page change: job per tab = `applyalterTabJobs`, form fill = `keepFill`/`restorePage`, a form submitted as its page left =
+  `applyalterSentForms` (`takeSentForm`), all in `chrome.storage.session`. "The active tab" = `ownTab()`, never
+  `tabs.query({active})`. Copy with `writeClipboard` (a page can forbid the clipboard to frames). The login cookie works
+  in the frame (tested in Edge, also with third-party cookies blocked).
+  Inside one page (single-page sites) `onPageChange`/`trackNavigation` as before: the page moving by itself ASKS first
+  (`askSwitch`), what the user did re-reads unless work is open; a form's next page asks "Fill this page too?"
+  (`askFormStep`). `detect` opens the opener tab's job on the Apply tab (`jobFromOpener`).
 - Panel layout (2026-12-22): only `.panel-body` scrolls (fixed between the header and the tab bar; `html, body`
   overflow clip). Reset scroll with `scrollMainTop()`, never `window.scrollTo`. Sticky bars inside: `bottom: 0`,
   never a tab-bar offset. On a job site with no job open: `portalHome()` only ("Open any job on <site>" + 3 steps).
@@ -469,10 +474,12 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   A form this tab filled is recorded by it alone (`ApplyReady.owns`, checked by panel.js's submit listener).
 - From the list to applying (user, 2026-12-27): when the first list is ready the website ASKS by itself (SweetAlert, `StartAutoApply` with
   `ask`), the button stays beside "Review one by one" (also in the dashboard header). Computers only, only with `/me.apply_ready`. "Start" ->
-  `lib/extensionBridge.ts` -> `extension/bridge.js` (content script on our site only) -> background opens the side panel (needs the
-  click) and leaves the note `applyalterStartAuto` -> panel.js `autoApplyAsked` -> `ApplyReady.go()` starts the round.
+  `lib/extensionBridge.ts` -> `extension/bridge.js` (content script on our site only) -> background opens the box in that
+  tab and leaves the note `applyalterStartAuto` (with the `tabId`) -> panel.js `autoApplyAsked` -> `ApplyReady.go()` starts the round.
   No answer from the bridge = no extension or an old one (before 3.13; the store version never answers on localhost): the popup says how to get the newest. `/api/ar/jobs` has the website list's order.
-- Website `/auto-apply`: tabs Today (sent, follow-ups `#followups`, last 30 days) | Roles & skills. Applying is in the panel only.
+- Website `/auto-apply`: tabs Today (sent, follow-ups `#followups`, last 30 days) | Roles & skills. Applying is in the extension only.
+- Across tabs (2026-12-27): the round lives in session storage (`saveRun`/`saveForms`, `resume` after each page load); opening the next job
+  hands it to that tab's box (`handTo`, `goLive`); only the tab that holds the round goes on, the old one says so (`s.handed`).
 - Follow-ups (`followups.tick`, every scheduler tick): max 2 per job, the first mail is always sent by the user, announced a day before.
 - The old separate prototype (`apply-ready/`) was removed 2026-12-26; its plans stay in APPLY-READY-PLAN.md and APPLY-READY-DEV-PLAN.md.
 - Tests: `backend/tests/auto_apply/`, `frontend/extension/test/ready.test.mjs`. Manual: TEST-AUTO-APPLY.md.

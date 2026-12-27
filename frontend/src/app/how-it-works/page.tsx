@@ -71,7 +71,7 @@ export default async function HowItWorksPage() {
     },
     {
       title: "The Chrome extension fills the form. You press Submit.",
-      body: "On the job post (LinkedIn, Naukri, Indeed, Workday, Greenhouse and company career pages) a side panel fills the application form from your profile and attaches the right resume.",
+      body: "On the job post (LinkedIn, Naukri, Indeed, Workday, Greenhouse and company career pages) a box on the page fills the application form from your profile and attaches the right resume.",
       detail: [
         "Filling forms from your profile is free; AI-written answers to open questions cost sparks.",
         "ApplyAlter never submits an application or sends a message for you.",

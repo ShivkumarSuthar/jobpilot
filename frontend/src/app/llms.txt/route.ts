@@ -114,7 +114,7 @@ ${aboutForLlms(boot, baseUrl)}
 - Writes the cover letter, an email to the recruiter and LinkedIn connection notes.
 - Finds recruiters, hiring managers, alumni and ex-colleagues at the company.
 ${interviewLine}- Tracks every application (Saved, Applied, Interview, Offer) with follow-up reminders.
-- Chrome extension: on a job post (LinkedIn, Naukri, Indeed, Workday, Greenhouse, company career pages) a side panel saves, scores, and helps fill application forms for the user to review and submit.
+- Chrome extension: on a job post (LinkedIn, Naukri, Indeed, Workday, Greenhouse, company career pages) a box on the page saves, scores, and helps fill application forms for the user to review and submit.
 - It never applies or sends messages on the user's behalf.
 
 ## Pricing
@@ -145,7 +145,7 @@ ${billingOpen
 - [Recruiter outreach](${baseUrl}/recruiter-outreach): verified recruiter emails (never guessed), short cold emails and same-thread Gmail follow-ups
 - [Naukri & LinkedIn profile optimizer](${baseUrl}/profile-optimizer): free recruiter-search score for your own profile, resume-only suggestions, freshness reminders and an opt-in talent page
 - [Pricing](${baseUrl}/pricing): Spark packs, per-action rates and the no-refund policy
-- [Chrome extension](${baseUrl}/chrome-extension): side panel job saver & form autofill${CHROME_STORE_URL ? ` ([Chrome Web Store](${CHROME_STORE_URL}))` : ""}
+- [Chrome extension](${baseUrl}/chrome-extension): job saver & form autofill${CHROME_STORE_URL ? ` ([Chrome Web Store](${CHROME_STORE_URL}))` : ""}
 - [Free ATS resume builder](${baseUrl}/resume-builder): build an ATS-friendly resume with live A4 preview; PDF download with a free account
 - [Free resume score](${baseUrl}/resume-score): check a resume against real job posts (score free; full breakdown with a free account)
 - [Free ATS resume checker](${baseUrl}/ats-resume-checker): can applicant tracking software read your resume, score out of 100 and fixes

@@ -38,7 +38,7 @@ export function StartAutoApply({ jobs, ask = false, className }: { jobs: number;
     }
     const cost = !info || info.free ? "" : ` Each job uses up to ${sparks(info.per_job)}, plus ${sparks(info.rates.form_answer)} for each form question AI answers. Preparing stops at ${sparks(info.session?.max_sparks ?? info.max_sparks)}.`;
     if (!(await swalConfirm({ title, text: HOW + cost, confirmText: "Start", cancelText: "Not now", icon: "question" }))) return;
-    if (await openAutoApply()) toast("Auto apply started in the panel on the right.");
+    if (await openAutoApply()) toast("Auto apply started in the box on the right.");
     else toast("Click the ApplyAlter icon at the top right of Chrome. Your jobs start there.", "info");
   }, [jobs, toast]);
 

@@ -76,7 +76,7 @@ export default function SecurityPage() {
         <H>Chrome extension boundaries</H>
         <List>
           <li>
-            Acts only on the active tab when you open the side panel or click <b>Fill this form</b>.
+            Acts only on the active tab when you open ApplyAlter or click <b>Fill this form</b>.
           </li>
           <li>
             Never auto-submits applications, never clicks Next, never reads passwords, and never collects browsing

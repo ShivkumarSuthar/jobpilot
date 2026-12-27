@@ -1,8 +1,8 @@
 # ApplyAlter Chrome extension
 
-A Manifest V3 **side panel** (Chrome 120+, also Edge and Brave). Click the ApplyAlter icon on a job post and the
-panel opens next to the page. It stays open while the user browses, follows them to the next job on LinkedIn,
-Indeed or Naukri, and fills the job's application form when they ask. It uses the same account and API as the
+A Manifest V3 extension (Chrome 120+, also Edge and Brave) that opens as **a box on the page**, not in Chrome's side
+panel. Click the ApplyAlter icon (or Alt+A, or the small button on job pages) and the panel opens on the right of the
+page. It comes back on the next page of that tab, and fills the job's application form when they ask. It uses the same account and API as the
 website (the site's login cookie), so there is nothing to sign in to separately.
 
 ## What the panel does
@@ -71,8 +71,10 @@ fonts/                   Golos Text (body) and Cal Sans (titles), latin subsets,
 panel.js                 everything the panel does (no build step, no dependencies besides SweetAlert2)
 ready/                   Auto apply (the "Auto apply" tab): ES modules loaded after panel.js, which they use by its
                          global names. Mounted by renderReady(); shown only when /me says apply_ready
-background.js            opens the side panel when the icon is clicked
-manifest.json            permissions, side panel, version
+box.js                   the box on the page (closed shadow root + an iframe of panel.html), fold/close, the small button
+background.js            puts box.js into the page, remembers which tabs have it open
+bridge.js                runs on the ApplyAlter site only: lets the website start Auto apply
+manifest.json            permissions, version
 sweetalert2.all.min.js   error and confirm popups
 icons/                   16, 48, 128 px
 ```
@@ -110,15 +112,18 @@ The watcher stops after 30 minutes or once the application is confirmed.
 
 | Permission | Why |
 |---|---|
-| `sidePanel` | The panel itself |
 | `activeTab`, `tabs` | The job on the open tab, and following the user to the next job |
-| `scripting` | Reading the job post, and filling the application form when the user presses Fill |
-| `storage` | The site address and the light/dark theme, nothing else |
+| `scripting` | Drawing the box on the page, reading the job post, and filling the application form when the user presses Fill |
+| `storage` | The user's choices, and until the browser closes the job and form each tab is working on |
 | Host access to `https://*/*` | Job posts and application forms are on any company's careers site (and Workday, Greenhouse, LinkedIn, Indeed...); also the API calls to the ApplyAlter site |
 | `http://localhost/*`, `http://127.0.0.1/*` | Local development only; removed from the Web Store build |
 
+`panel.html` and the logo are `web_accessible_resources` (the box needs them in the page) with `use_dynamic_url`, so a
+site can't find out from a fixed address that the extension is installed.
+
 **What it keeps in the browser:** `applyalterBaseUrl` (the site address; the older `jobpilotBaseUrl` is still
-read) and `applyalterTheme`. Everything else lives in the user's ApplyAlter account. **What it sends:** only to the
+read), `applyalterTheme`, small "already seen" notes, `applyalterPillOff`; in session storage the open tabs and each
+tab's job and form. Everything else lives in the user's ApplyAlter account. **What it sends:** only to the
 ApplyAlter site, and only on the user's actions (saving a job, filling a form, AI answers). The "Chrome extension"
 section of the site's privacy page (`src/app/privacy/page.tsx`) describes this; **update it before shipping
 anything that reads or sends something new**, and the Web Store listing too.

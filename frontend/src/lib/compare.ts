@@ -129,7 +129,7 @@ export const COMPARE_PAGES: ComparePage[] = [
     source: "https://jobhuntassist.in",
     rows: [
       { label: "Built for", us: "Job seekers in India", them: "Job seekers in India" },
-      { label: "Chrome extension", us: "Side panel on LinkedIn, Naukri, Indeed & career sites; autofills forms", them: "No Chrome extension listed (web app only)" },
+      { label: "Chrome extension", us: "On the page: LinkedIn, Naukri, Indeed & career sites; autofills forms", them: "No Chrome extension listed (web app only)" },
       { label: "Portal logins", us: "Never asks for your LinkedIn or Naukri password", them: "Stores LinkedIn and Naukri logins encrypted (stated in its FAQ)" },
       { label: "HR outreach", us: "Recruiter & alumni search, verified email finder, send via Gmail", them: "AI cold HR emails sent via your SMTP account (20–100/day on paid plans)" },
       { label: "Tailored resume", us: "Only from facts in your resume; edit every line; ATS PDF", them: "AI resume builder & per-job tailoring with keyword injection" },

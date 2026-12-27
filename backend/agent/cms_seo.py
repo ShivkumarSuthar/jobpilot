@@ -904,7 +904,7 @@ def _run_seed(conn) -> None:
             ("main", None, "Blog", "", page_by_key.get("blog"), "", 4),
             ("main", None, "Careers", "", page_by_key.get("careers"), "", 5),
             *[("tools", None, label, sub, page_by_key.get(key), "", i + 1) for i, (key, label, sub) in enumerate(TOOL_NAV)],
-            ("tools", None, "Chrome extension", "Autofill forms & side panel", None, "/#extension", len(TOOL_NAV) + 1),
+            ("tools", None, "Chrome extension", "Autofill job forms", None, "/#extension", len(TOOL_NAV) + 1),
             ("pages_guide", None, "How it works", "Setup to morning shortlist", None, "/#how", 1),
             ("pages_guide", None, "FAQ", "Common questions answered", None, "/#faq", 2),
             ("pages_legal", None, "Contact us", "Support & business details", page_by_key.get("contact"), "", 1),

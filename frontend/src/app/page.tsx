@@ -425,7 +425,7 @@ export default async function WelcomePage() {
                     </span>
                     <h3 className="mt-3 text-[22px] font-bold tracking-[-0.02em]">Apply faster on the job page</h3>
                     <p className="mt-1 text-[14.5px] text-[var(--muted)]">
-                      Side panel on LinkedIn, Naukri, Indeed, Workday &amp; ATS forms
+                      On the page: LinkedIn, Naukri, Indeed, Workday &amp; ATS forms
                     </p>
                   </div>
                 </header>

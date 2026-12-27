@@ -110,7 +110,7 @@ ${aboutForLlms(boot, baseUrl)}
 3. **Honest Resume Tailoring & Free ATS Resume Builder:** Reorders and strengthens summaries and bullets using strictly facts already in the user's resume (never invents experience or employers). Exports A4 PDFs. The free ATS Resume Builder (3 templates) works without login; the PDF download needs a free account.
 4. **Free checkers:** Resume score (benchmark against recent Indian job posts), ATS resume checker, resume keyword checker, fake job checker and LinkedIn & Naukri profile checker. Without an account they show the headline result; the full report needs a free account. They use no Sparks.
 5. **Recruiter, Hiring Manager & Alumni Finder:** Surfaces likely recruiters, hiring managers, alumni, and ex-colleagues at target companies with ready-to-copy emails and LinkedIn connection notes.
-6. **Manifest V3 Chrome Extension Side Panel:** Works beside job posts on LinkedIn, Naukri, Indeed, Greenhouse, Lever, Ashby, Recruitee, Workday, SuccessFactors, iCIMS, and Taleo. Fills empty form fields from the user's Apply profile, attaches tailored/base PDFs, reuses saved answers, and never auto-submits or clicks Next.
+6. **Manifest V3 Chrome Extension:** Works on job posts on LinkedIn, Naukri, Indeed, Greenhouse, Lever, Ashby, Recruitee, Workday, SuccessFactors, iCIMS, and Taleo. Fills empty form fields from the user's Apply profile, attaches tailored/base PDFs, reuses saved answers, and never auto-submits or clicks Next.
 7. **Application Tracker & Reply Analytics:** Tracks Saved, Applied, Interview, Offer, and Rejected stages with 7-day follow-up reminders and personal reply/interview rate breakdowns.
 
 ## Pricing & Spark System (No Subscriptions)

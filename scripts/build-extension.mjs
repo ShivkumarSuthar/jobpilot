@@ -133,6 +133,9 @@ const files = await Promise.all(
       replaced = text.includes(target);
       data = Buffer.from(next, "utf8");
     }
+    if (rel === "background.js") {
+      data = Buffer.from(data.toString("utf8").replace(`const DEFAULT_SITE = "${DEV_BASE}";`, `const DEFAULT_SITE = ${JSON.stringify(site)};`), "utf8");
+    }
     return { name: rel, data }; // manifest.json at the zip root, as the Web Store expects
   }),
 );

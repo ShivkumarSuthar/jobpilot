@@ -1,7 +1,7 @@
 const DEFAULT_BASE_URL = "http://localhost:3000";
 const EXTENSION_ONLY = false; // matches frontend/src/lib/siteMode.ts (off since 2026-12-19): web-app links are shown
 
-/* ApplyAlter side panel: read the job on the current tab, save and score it, and use ApplyAlter's tools on it
+/* ApplyAlter panel (in a box on the page, box.js): read the job on the current tab, save and score it, and use ApplyAlter's tools on it
    (tailored resume, recruiters and referrals, messages, interview prep, status and follow-ups) without leaving
    the job page. Talks to the ApplyAlter site's own API with the user's login cookie. */
 
@@ -60,6 +60,55 @@ const state = {
   verifyingPhone: false, // active mobile OTP screen (overrides header & hides refresh)
   dailyGiftChecked: false, // checked today's daily sparks gift in this session
 };
+
+/* ------------------------------------------------------------------ this tab */
+/* The panel lives in a box on one page (box.js), so "the current tab" is always the tab it sits in, never the one the
+   user happens to look at: several tabs can each have their own. */
+let OWN_TAB = null;
+const ownTabReady = chrome.tabs.getCurrent().then((t) => { OWN_TAB = t?.id ?? null; }, () => {});
+async function ownTab() {
+  await ownTabReady;
+  if (OWN_TAB === null) return chrome.tabs.query({ active: true, currentWindow: true });
+  const t = await chrome.tabs.get(OWN_TAB).catch(() => null);
+  return t ? [t] : [];
+}
+
+/* The page takes the panel with it when it goes to its next page. What must not be lost is kept until Chrome closes:
+   the last job, the form being filled, and what the form said while it was leaving (background.js keeps that part). */
+const LAST_JOB_KEY = "applyalterLastJob";
+const FILL_KEY = "applyalterFillSession"; // {tabId, uid, session}
+const SENT_KEY = "applyalterSentForms";
+const keep = (key, value) => chrome.storage.session.set({ [key]: value }).catch(() => {});
+const kept = async (key) => (await chrome.storage.session.get(key).catch(() => ({})))[key];
+function keepFill() {
+  const f = state.applySession;
+  if (!f || OWN_TAB === null) return;
+  keep(FILL_KEY, f.submitted ? null : { tabId: OWN_TAB, uid: state.me?.id, session: { ...f, forYou: [...f.forYou] } });
+}
+/* What the last page's form said before it went, once. */
+async function takeSentForm() {
+  await ownTabReady;
+  if (OWN_TAB === null) return null;
+  const all = (await kept(SENT_KEY)) || {};
+  const mine = all[OWN_TAB];
+  if (!mine) return null;
+  delete all[OWN_TAB];
+  await keep(SENT_KEY, all);
+  return mine;
+}
+async function restorePage() {
+  const last = await kept(LAST_JOB_KEY);
+  if (last?.uid === state.me.id) state.lastJob = { id: last.id, at: last.at };
+  const sent = await takeSentForm();
+  if (sent && window.ApplyReady && (await window.ApplyReady.takeSent(sent))) return;
+  if (sent) {
+    state.pendingAnswers = { ...sent.answers };
+    if (sent.left) state.pendingSubmit = sent.left;
+  }
+  const f = await kept(FILL_KEY);
+  if (f && f.uid === state.me.id && f.tabId === OWN_TAB && !state.applySession) state.applySession = { ...f.session, forYou: new Set(f.session.forYou) };
+}
+const boxStatus = (text) => { if (OWN_TAB !== null) chrome.tabs.sendMessage(OWN_TAB, { type: "applyalter-box-status", text }, { frameId: 0 }).catch(() => {}); };
 
 /* ------------------------------------------------------------------ helpers */
 const $ = (id) => document.getElementById(id);
@@ -203,7 +252,7 @@ function mailButton(cls, label, subjectArg, bodyArg, toArg = "") {
     closeExtSheet();
     if (id === "app") {
       try {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const [tab] = await ownTab();
         if (tab?.id != null) { await chrome.tabs.update(tab.id, { url }); return; }
       } catch { /* fall through */ }
     } else if (chrome?.tabs?.create) {
@@ -365,9 +414,23 @@ function showErrorModal(msg, title = errorTitle(String(msg)), ours = false, kind
   });
 }
 
-async function copy(text, what = "Copied") {
+/* Some sites forbid the clipboard to everything on their page, our box too: the old way still works there. */
+async function writeClipboard(text) {
   try {
     await navigator.clipboard.writeText(text);
+  } catch {
+    const t = Object.assign(document.createElement("textarea"), { value: text });
+    document.body.append(t);
+    t.select();
+    const ok = document.execCommand("copy");
+    t.remove();
+    if (!ok) throw new Error("copy");
+  }
+}
+
+async function copy(text, what = "Copied") {
+  try {
+    await writeClipboard(text);
     toast(`${what} to clipboard`);
   } catch {
     showErrorModal("Couldn't copy. Select the text and press Ctrl+C.");
@@ -2293,7 +2356,7 @@ function pageSaysApplied() {
 }
 
 async function readTab() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [tab] = await ownTab();
   const tabId = tab?.id || null;
   const tabUrl = tab?.url || "";
   if (!tabId || !/^https?:/.test(tabUrl)) return { url: "", title: "", company: "", location: "", description: "", source: "", site: "", tabId, tabUrl, readable: false };
@@ -2887,7 +2950,7 @@ async function openPortalSearch(portal) {
   const plan = state.searchPlan;
   if (!plan) return;
   const url = portal.url(plan.role, plan.city, plan.remote);
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [tab] = await ownTab();
   state.autoHighlight = { host: new URL(url).hostname, at: Date.now() };
   if (tab?.id) await chrome.tabs.update(tab.id, { url });
   else await chrome.tabs.create({ url });
@@ -3086,7 +3149,7 @@ function autoScoreSearch(delay = 1500) {
 }
 
 async function runSearchHighlight(clear = false, { quiet = false } = {}) {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [tab] = await ownTab();
   if (!tab?.id || !isSearchResultsUrl(tab.url)) return;
   if (!quiet) chrome.storage.local.set({ [SCORE_SEARCH_KEY]: !clear }).catch(() => {});
   if (!clear && (!state.savedJobs || !state.savedJobs.length)) {
@@ -3286,6 +3349,7 @@ async function loadJob(id, stale = null) {
   state.openAcc = {};
   state.apply = freshApply();
   state.lastJob = { id: state.job.id, at: Date.now() };
+  keep(LAST_JOB_KEY, { ...state.lastJob, uid: state.me?.id });
   rememberTabJob(state.page && state.page.tabId, { id: state.job.id });
   return true;
 }
@@ -3894,7 +3958,7 @@ async function reloadFromPage() {
       icon: "warning",
       titleText: "Reload for this page?",
       text: running
-        ? "Your current work is still running. Reloading switches the side panel to the active page."
+        ? "Your current work is still running. Reloading switches ApplyAlter to this page."
         : "Unsaved answers or edits on this job will be cleared.",
       showCancelButton: true,
       confirmButtonText: "Reload page",
@@ -4154,12 +4218,13 @@ async function checkLogin(waits = [0, 2000, 5000]) {
 }
 
 /* quiet: a re-check from the "can't reach" page; it stays on screen (button spins) instead of the skeleton. */
-/* The user said yes to "Start auto apply" on the website: background.js left a note for this window. Two minutes, so a
+/* The user said yes to "Start auto apply" on the website: background.js left a note for this tab. Two minutes, so a
    panel opened by hand after it still starts, and one opened tomorrow doesn't. */
 const START_AUTO_KEY = "applyalterStartAuto";
 async function autoApplyAsked() {
   const note = (await chrome.storage.session.get(START_AUTO_KEY).catch(() => ({})))[START_AUTO_KEY];
-  if (!note || (state.windowId !== null && note.windowId !== state.windowId)) return false;
+  await ownTabReady;
+  if (!note || note.tabId !== OWN_TAB) return false;
   if (Date.now() - note.at > 120_000 || note.site !== new URL(state.baseUrl).origin) return false;
   if (!state.me?.apply_ready || GATE_STEPS.includes(state.me.next_step) || !window.ApplyReady) return false;
   await chrome.storage.session.remove(START_AUTO_KEY);
@@ -4185,10 +4250,18 @@ async function start(opts = {}) {
   loadTodayDue(); // quietly: the badge on Today in the sidebar
   loadJobCounts().then(renderTabbar, () => {}); // and the counts (only the numbers: a list loads its own rows)
   checkRun(); // a search started on the website shows "Searching…" here too
+  await restorePage();
   if (await autoApplyAsked()) return; // the tour and the daily gift wait for the next time the panel opens
+  if (state.me.apply_ready && (await window.ApplyReady?.runsHere())) return setView("ready"); // it goes on on this page
   maybeOpenOnboarding().then(() => maybeOpenDailyGift()); // the gift waits while the first tour runs
   if (state.view !== "tab") return render();
   await detect();
+  // The form being filled went to its next page: ask to fill that one too.
+  const f = openFillSession();
+  if (f && state.apply?.scan?.found && !state.askSubmit) {
+    const [tab] = await ownTab();
+    if (tab) askFormStep(tab);
+  }
 }
 
 /* ------------------------------------------------------------------ views */
@@ -4687,7 +4760,7 @@ const SIGNED_IN_PATH = "/extension/signed-in";
 
 async function signInInTab(url) {
   if (!url) return;
-  const [origin] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+  const [origin] = await ownTab().catch(() => []);
   let loginTab = null;
   try {
     loginTab = await chrome.tabs.create({ url, active: true, ...(origin ? { index: origin.index + 1, windowId: origin.windowId } : {}) });
@@ -5881,7 +5954,7 @@ async function skipUnsavedJob(btn, errorSpot) {
   const desc =
     rawDesc.length >= MIN_DESC
       ? rawDesc
-      : `${title} at ${company}. Skipped directly from browser search results via the ApplyAlter side panel.`;
+      : `${title} at ${company}. Skipped directly from browser search results via the ApplyAlter extension.`;
   await act(btn, "Skipping…", async () => {
     const res = await api("/api/jobs/manual", {
       method: "POST",
@@ -7170,7 +7243,7 @@ function openUploadSheet() {
         }
         if (!found.host) {
           if (onNaukri) {
-            const [cur] = await chrome.tabs.query({ active: true, currentWindow: true });
+            const [cur] = await ownTab();
             await chrome.tabs.create({ url: "https://www.naukri.com/mnjuser/profile", active: true, ...(cur ? { index: cur.index + 1, windowId: cur.windowId } : {}) });
           } else {
             const btn = await findApplyButton(found.tabId);
@@ -9007,7 +9080,7 @@ const freshApply = () => ({ profile: undefined, scan: undefined, resume: null, c
 const AI_BATCH = 8; // questions per AI call (backend AI_MAX_QUESTIONS)
 
 async function activeTabId() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [tab] = await ownTab();
   return tab && /^https?:/.test(tab.url || "") ? tab.id : null;
 }
 
@@ -9064,6 +9137,9 @@ async function injectAnswers(tabId, answers, source) {
 /* One fill pass over the current page (the first one, or a new step of a multi-step form): profile fields, resume,
    cover letter, then the other questions from saved answers. Updates the session's totals. */
 async function fillPass(s) {
+  try { await fillPassNow(s); } finally { keepFill(); }
+}
+async function fillPassNow(s) {
   const tabId = await activeTabId();
   if (!tabId) throw new Error("Open the application form in this tab first.");
   let results;
@@ -9166,7 +9242,7 @@ async function markSubmitted(jobId, appId) {
   const r = await api(`/api/jobs/${jobId}/applications/${appId}/submitted`, { method: "POST", body: {} });
   state.askSubmit = null;
   state.marked = r.changed ? { jobId, appId, previous: r.previous_status } : null;
-  if (state.applySession && state.applySession.appId === appId) state.applySession.submitted = true;
+  if (state.applySession && state.applySession.appId === appId) { state.applySession.submitted = true; keepFill(); }
   if (state.job && state.job.id === jobId) {
     state.job = { ...state.job, status: r.status };
     upsertSavedJobCache(state.job);
@@ -11498,7 +11574,7 @@ function clearJobWork() {
   // Each tab's job (for "Applying for … from your <site> tab") belongs to the account that opened it: the next
   // person signing in on this Chrome must not be offered it.
   try {
-    chrome.storage.session?.remove(TAB_JOBS_KEY).catch(() => {});
+    chrome.storage.session?.remove([TAB_JOBS_KEY, LAST_JOB_KEY, FILL_KEY, SENT_KEY]).catch(() => {});
   } catch {
     /* session storage is a nice-to-have */
   }
@@ -11564,7 +11640,7 @@ async function logOut() {
 /* Open a profile on the browser tab: the panel's profile check takes over there. */
 async function openOnTab(url) {
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const [tab] = await ownTab();
     if (tab) await chrome.tabs.update(tab.id, { url });
     else await chrome.tabs.create({ url });
   } catch {
@@ -12506,6 +12582,9 @@ async function maybeOpenDailyGift() {
   if (GATE_STEPS.includes(me.next_step) || (me.phone_prompt && !state.phoneSkipped)) return;
   if (state.tourStep != null) return;
   state.dailyGiftChecked = true;
+  const asked = `${me.id}:${new Date().toDateString()}`; // the panel starts again on every page: ask once a day
+  if ((await kept("applyalterGiftAsked")) === asked) return;
+  keep("applyalterGiftAsked", asked);
   let d = me.daily_coins;
   if (!d) {
     try {
@@ -12967,7 +13046,7 @@ function endTabTour(opts = {}) {
   else if (state.me) render(); // the setup checklist was held back during the tour
   if (state.me?.daily_coins?.available) {
     state.dailyGiftChecked = false;
-    maybeOpenDailyGift();
+    keep("applyalterGiftAsked", "").then(maybeOpenDailyGift);
   }
 }
 
@@ -13024,7 +13103,7 @@ function openGuideSheet() {
             ),
           ),
         ),
-        h("div", { class: "qg-shortcut" }, h("span", { text: "Open side panel anywhere" }), h("span", { class: "qg-kbd", text: "Alt + A" })),
+        h("div", { class: "qg-shortcut" }, h("span", { text: "Open ApplyAlter on any page" }), h("span", { class: "qg-kbd", text: "Alt + A" })),
       ),
     );
   });
@@ -13050,7 +13129,7 @@ function dailyRow(el) {
 async function payInWindow(item, sparks) {
   const url = `${state.baseUrl}/extension/pay?item=${encodeURIComponent(item)}${sparks ? `&sparks=${sparks}` : ""}`;
   const before = typeof state.me?.coins === "number" ? state.me.coins : null;
-  const [origin] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+  const [origin] = await ownTab().catch(() => []);
   let payTab = null;
   try {
     payTab = await chrome.tabs.create({ url, active: true, ...(origin ? { index: origin.index + 1, windowId: origin.windowId } : {}) });
@@ -13284,7 +13363,7 @@ async function askSwitch(activeTab, reason) {
     : h("div", { class: "sw-job" }, h("b", { text: activeTab.title || host || "New page" }), host ? h("span", { text: host }) : null);
   const note = lose
     ? h("p", { class: "sw-note", text: running ? "Your current work is still running. It finishes and is saved to that job in Jobs." : "What you typed on this job will be lost." })
-    : h("p", { class: "sw-note", text: hasJob ? "Read it and check your fit here?" : "Reload the side panel for this page?" });
+    : h("p", { class: "sw-note", text: hasJob ? "Read it and check your fit here?" : "Read this page again?" });
   state.switchOpen = true;
   const r = await Swal.fire({
     icon: lose ? "warning" : "question",
@@ -13429,7 +13508,7 @@ function onPageChange(reason = "updated") {
     }
     let activeTab = null;
     try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const [tab] = await ownTab();
       activeTab = tab || null;
     } catch {
       activeTab = null;
@@ -13588,6 +13667,7 @@ async function init() {
   const stored = saved.applyalterBaseUrl || saved.jobpilotBaseUrl;
   state.baseUrl = (stored || DEFAULT_BASE_URL).trim().replace(/\/+$/, "");
   applyExtensionTheme(saved.applyalterTheme || "light");
+  await ownTabReady;
   try {
     state.windowId = (await chrome.windows.getCurrent()).id;
   } catch {
@@ -13610,18 +13690,18 @@ async function init() {
     if (area === "session" && ch[START_AUTO_KEY]?.newValue && state.me) autoApplyAsked();
   });
   chrome.tabs.onActivated.addListener((info) => {
-    if (state.windowId !== null && info.windowId !== state.windowId) return;
+    if (OWN_TAB === null ? state.windowId !== null && info.windowId !== state.windowId : info.tabId !== OWN_TAB) return;
     onPageChange("activated");
     chrome.tabs.get(info.tabId).then((t) => isSearchResultsUrl(t?.url || "") && autoScoreSearch(800)).catch(() => {});
   });
   // A scored search page loaded more cards (infinite scroll, next page drawn in place)
   chrome.runtime.onMessage.addListener((msg, sender) => {
     if (msg?.type !== "applyalter-cards" || !sender.tab?.active) return;
-    if (state.windowId !== null && sender.tab.windowId !== state.windowId) return;
+    if (OWN_TAB !== null && sender.tab.id !== OWN_TAB) return;
     autoScoreSearch(300);
   });
   chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
-    if (!tab.active || (state.windowId !== null && tab.windowId !== state.windowId)) return;
+    if (OWN_TAB === null ? !tab.active || (state.windowId !== null && tab.windowId !== state.windowId) : tabId !== OWN_TAB) return;
     if (info.url) onPageChange("updated"); // includes LinkedIn/Indeed switching jobs inside the page
     else if (info.status === "complete" && (state.pageChanged || (!state.job && !looksLikeJob(state.page)))) onPageChange("complete");
     if (info.status === "complete" && !state.autoHighlight && isSearchResultsUrl(tab.url || "")) autoScoreSearch();
@@ -13641,7 +13721,7 @@ async function init() {
   chrome.runtime.onMessage.addListener((msg, sender) => {
     if (!msg || !/^applyalter-(submit|answers|step)$/.test(msg.type || "") || !msg.jobId || !msg.appId) return;
     if (window.ApplyReady?.owns(msg.appId)) return; // a form filled in Auto apply: handled there (ready/ready.js)
-    if (state.windowId !== null && sender.tab && sender.tab.windowId !== state.windowId) return;
+    if (OWN_TAB !== null && sender.tab?.id !== OWN_TAB) return;
     if (msg.type === "applyalter-answers" || (msg.type === "applyalter-submit" && msg.answers)) {
       const answers = Array.isArray(msg.answers) ? msg.answers : [];
       const changes = Array.isArray(msg.changes) ? msg.changes.slice(0, 15) : [];

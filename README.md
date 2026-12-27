@@ -12,7 +12,7 @@ application form, attach the resume and answer questions, but the user checks it
 
 ```
 frontend/            Next.js 15 + React 19 + Tailwind 4 web app   (http://localhost:3000)
-frontend/extension/  Chrome extension (Manifest V3 side panel)
+frontend/extension/  Chrome extension (Manifest V3, a box on the page)
 backend/             Python FastAPI + Claude / Gemini              (http://localhost:8000/docs)
 ```
 
@@ -41,7 +41,7 @@ only when the user clicks its button.
 | **Resume** | Free resume checks, AI deep review with one-click fixes, a market score against real recent job posts (`/score`, and a public `/resume-score` page) |
 | **Get found** | "Open to work" posts for LinkedIn, X, WhatsApp groups or a recruiter DM, written for the place, audience and reason the user picks (`/share`) |
 | **Tracker** | Statuses Shortlisted, Applied, Interview, Offer; notes; follow-up reminders; a results funnel that also compares what was sent through the extension (resume version, cover letter, application system, AI answers) by reply rate |
-| **Extension** | A Chrome side panel on any job post (LinkedIn, Indeed, Naukri, career pages): save and score the job, tailor the resume, find recruiters, prep for the interview, with the same account |
+| **Extension** | A box that opens on any job post (LinkedIn, Indeed, Naukri, career pages): save and score the job, tailor the resume, find recruiters, prep for the interview, with the same account |
 | **Apply faster** | The extension fills the job's application form: details from the **Apply profile**, the tailored resume and cover letter as real PDFs, **saved answers** to questions answered before, and **AI answers** to open questions. The job becomes Applied when the page confirms it. See [Filling job applications](#filling-job-applications-extension) |
 | **Account** | Coins and history, buy packs, download all data, delete the account, login with Google |
 
@@ -112,7 +112,7 @@ API (all under the user's login): `GET/PUT /api/apply/profile`, `POST /api/jobs/
 
 ## Chrome extension
 
-The extension lives in `frontend/extension` (Manifest V3 side panel, version in `manifest.json`). Details:
+The extension lives in `frontend/extension` (Manifest V3, a box on the page, version in `manifest.json`). Details:
 `frontend/extension/README.md`.
 
 - **Users** download it from the site (`/extension/download` zips the folder with the site's address), unzip it,
@@ -486,7 +486,7 @@ frontend/
   src/lib/api.ts         typed API client (friendly errors, coins events, one account per browser)
   src/lib/tasks.ts       background AI tasks (see "AI work keeps running in the background")
   src/middleware.ts      sends logged-out visitors to /login
-  extension/             Chrome extension (panel.js: the side panel, extractFromPage and applyForm run in the job tab)
+  extension/             Chrome extension (box.js: the box on the page, panel.js: what is in it, extractFromPage and applyForm run in the job tab)
 scripts/                 setup, port check, Python launcher, extension build
 deploy/, docker-compose.yml   hosting (render.yaml: legacy, unused)
 .github/workflows/       ci.yml (tests on every PR / push), deploy-oracle.yml (deploys after CI passes), autofix.yml

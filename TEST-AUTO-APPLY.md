@@ -21,14 +21,14 @@ All must pass. Then the full `npm test` once, because `db.py`, `api.py` and `sch
 ## 2. Set up
 
 1. `npm run dev`.
-2. Chrome -> `chrome://extensions` -> Developer mode -> Load unpacked -> `frontend/extension` (or reload it). Version must be 3.13.0.
+2. Chrome -> `chrome://extensions` -> Developer mode -> Load unpacked -> `frontend/extension` (or reload it). Version must be 3.14.0.
 3. Log in as an admin with a resume and at least 10 new jobs. Turn "user mode" on and off once: the tab must stay visible or hide without an error.
 
 ## 3. Switch
 
 | Step | Expected |
 |---|---|
-| Normal user, switch off | No "Auto apply" in the website menu or the panel; `/auto-apply` says it isn't open yet |
+| Normal user, switch off | No "Auto apply" in the website menu or the extension; `/auto-apply` says it isn't open yet |
 | Admin, switch off | Both are visible |
 | Admin -> Settings -> AI -> Auto apply -> On, save; the normal user reloads | Both are visible for the user |
 
@@ -46,19 +46,23 @@ All must pass. Then the full `npm test` once, because `db.py`, `api.py` and `sch
 |---|---|
 | New account, "Finish & find my jobs", wait for the list | A popup asks "Start auto apply with your N jobs?" |
 | Not now | The list stays, with a "Start auto apply" button |
-| Start | The panel opens by itself on Auto apply and gets 5 jobs ready; the first form opens when its resume is done |
+| Start | The ApplyAlter box opens on the page by itself on Auto apply and gets 5 jobs ready; the first form opens when its resume is done |
 | The same without the extension | The popup offers "Add to Chrome" |
 
-## 5. Panel
+## 5. The box on the page
 
 | Step | Expected |
 |---|---|
+| Click the ApplyAlter icon on any job page, click again | The box opens at the top right, the second click closes it |
+| Open a Lever or Greenhouse job without clicking anything | A small "Open ApplyAlter" button at the bottom right; × hides it on that site. Never on LinkedIn |
+| – in the box, then go to the next page | It stays folded as a small button; a click opens it, the job is still there |
+| Follow the job's Apply link (same tab or a new one) | The box is on that page too, with the same job |
 | Auto apply -> Start | "Getting your best jobs ready" with 5 jobs. A job AI scores low is listed under "Left out" and gets no resume |
 | Wait | The first ready job opens in a tab, its Apply link is followed, the form fills by itself |
-| The page has an Apply button (not a link), or wants a login | The panel says "Press Apply on the page" / "wants you to log in"; it fills once the form opens |
+| The page has an Apply button (not a link), or wants a login | The box says "Press Apply on the page" / "wants you to log in"; it fills once the form opens |
 | Look at another tab while a form is filled | "This job's form is in another tab" with "Go to the form"; no fill buttons |
 | Open another company's form in the job's tab | "Is this the right job?", nothing is filled |
-| Skip this job | The next ready job opens |
+| Skip this job | The next ready job opens, the box moves to its tab |
 | Fill the form on Greenhouse, Lever, Ashby and Zoho Recruit | Fields right, resume attached, personal questions empty, Submit NOT pressed |
 | Set a low spark limit | It stops at the limit and says so |
 | Submit one test application (your own test posting) | Proof under "Sent today", job is Applied in the Tracker once, the next job opens after 5 seconds ("Stay here" stops it) |
