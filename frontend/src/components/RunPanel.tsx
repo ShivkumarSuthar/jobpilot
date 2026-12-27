@@ -3,7 +3,7 @@
 import { ArrowRight, Check, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, MSG } from "@/lib/api";
+import { api, COINS_EVENT, MSG } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
 import type { AppConfig, Job, RunLive, RunState } from "@/lib/types";
 import { useToast } from "./Toast";
@@ -44,6 +44,16 @@ function searchSteps(live: RunLive, first: boolean): Step[] {
     });
   steps.push({ label: "Ready", detail: first ? "Best first" : "New jobs added", state: "next" });
   return steps;
+}
+
+/** "Search done: 1,672 jobs checked, 196 fit you, 10 scored by AI." */
+function firstDoneText(live: RunLive): string {
+  const facts = [
+    live.found != null && `${n(live.found)} jobs checked`,
+    live.fit != null && `${n(live.fit)} fit you`,
+    !!live.scored && `${live.scored} scored by AI`,
+  ].filter(Boolean);
+  return facts.length ? `Search done: ${facts.join(", ")}.` : "Search done.";
 }
 
 /** How full the bar is: the search is most of the wait, then the scores. */
@@ -282,10 +292,11 @@ export function RunPanel({
       const s = await api.runStatus();
       if (wasRunning.current && !s.running) {
         wasRunning.current = false;
-        // The first search ends on its own "ready" list, so it needs no message unless it found nothing.
         if (s.error) toast(runFailedMessage(s.error), "error");
-        else if (s.result && (s.trigger !== "first" || !s.result.new_jobs))
-          toast(`Done: ${s.result.new_jobs} new ${s.result.new_jobs === 1 ? "job" : "jobs"} this run`);
+        else if (s.trigger === "first" && s.result?.new_jobs) toast(firstDoneText(s.live ?? {}));
+        else if (s.result) toast(`Done: ${s.result.new_jobs} new ${s.result.new_jobs === 1 ? "job" : "jobs"} this run`);
+        // Scoring the first jobs was paid for: every balance on screen asks again.
+        if (s.trigger === "first") window.dispatchEvent(new Event(COINS_EVENT));
         onFinishedRef.current?.(s.error ? null : s);
       } else {
         wasRunning.current = s.running;
@@ -310,7 +321,6 @@ export function RunPanel({
 
 /** The end of the first search: every job in one list, best first, with the next thing to do. */
 export function SearchReady({
-  run,
   jobs,
   total,
   config,
@@ -319,7 +329,6 @@ export function SearchReady({
   onTailor,
   onClose,
 }: {
-  run: RunState;
   /** Best to weakest (backend dashboard "ranked"). */
   jobs: Job[];
   /** All jobs waiting to be reviewed, not only the ones shown here. */
@@ -330,12 +339,6 @@ export function SearchReady({
   onTailor: (e: React.MouseEvent, job: Job) => void;
   onClose: () => void;
 }) {
-  const live = run.live ?? {};
-  const facts = [
-    live.found != null && `${live.found} jobs searched`,
-    live.fit != null && `${live.fit} fit you`,
-    !!live.scored && `${live.scored} scored by AI`,
-  ].filter(Boolean);
   return (
     <section aria-label="Your jobs">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
@@ -353,17 +356,6 @@ export function SearchReady({
           Review one by one <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
-
-      <p
-        role="status"
-        className="mt-4 rounded-[16px] border border-[color-mix(in_srgb,var(--success)_30%,transparent)] bg-[var(--success-soft)] px-4 py-3 text-[13px] text-[var(--ink)] sm:px-7"
-      >
-        <b className="text-[var(--success)]">
-          <Check className="mr-1 inline h-4 w-4" strokeWidth={3} aria-hidden="true" />
-          Search done
-        </b>
-        {facts.length > 0 && <span className="ml-2">{facts.join(" · ")}</span>}
-      </p>
 
       <ol className="mt-4 divide-y divide-[var(--line)] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-1.5 sm:px-7">
         {jobs.map((j, i) => (

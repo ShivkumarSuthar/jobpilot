@@ -93,7 +93,7 @@ export default function DashboardPage() {
   const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
   // The first search after setup has the page to itself while it runs, and ends on its list, best first.
   const [firstRun, setFirstRun] = useState(false);
-  const [firstReady, setFirstReady] = useState<RunState | null>(null);
+  const [firstReady, setFirstReady] = useState(false);
   // Until we know whether a search is going, an account with no jobs isn't told "No jobs waiting yet".
   const [runChecked, setRunChecked] = useState(false);
   const [justFound, setJustFound] = useState<number | null>(null);
@@ -203,7 +203,7 @@ export default function DashboardPage() {
 
   async function startSearch(first = false) {
     setStartingRun(true);
-    setFirstReady(null);
+    setFirstReady(false);
     setFirstRun(first);
     setShowRunPanel(true);
     toTop(); // the progress is at the top; the button may be at the bottom
@@ -312,7 +312,7 @@ export default function DashboardPage() {
       // The first search's own list comes with /dashboard: its last step stays on screen until that is here.
       if (run?.trigger === "first" && run.result?.new_jobs) {
         await loadDash();
-        setFirstReady(run);
+        setFirstReady(true);
       }
       void load();
       setShowRunPanel(false);
@@ -732,7 +732,6 @@ export default function DashboardPage() {
     return (
       <div className="mx-auto w-full max-w-[980px]">
         <SearchReady
-          run={firstReady}
           jobs={bestList}
           total={Math.max(dash?.counts.reviewable ?? 0, bestList.length)}
           config={config}
@@ -740,7 +739,7 @@ export default function DashboardPage() {
           onOpen={openSinglePreview}
           onTailor={handleTailorClick}
           onClose={() => {
-            setFirstReady(null);
+            setFirstReady(false);
             toTop();
           }}
         />
