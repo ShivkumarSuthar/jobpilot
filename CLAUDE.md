@@ -70,7 +70,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   go through one worker pool of `auto_run_parallel`. `started_at` marks the jobs that run found: `/api/daily/jobs`
   is the in-app daily list (dashboard `DailySearchCard`), `/api/daily` GET/PUT = status + settings (also the
   Settings "Daily search" card and the extension Me row). Away 14 days: paused + one email (`send_pause_notices`).
-  After a search the user runs on the dashboard, `DailyPrompt` asks once (localStorage `aa_daily_prompt`) "want this
+  After a search the user runs on the dashboard, `DailyPrompt` asks once in a popup (`swalChoose`, never a card on the page, user 2026-12-27; localStorage `aa_daily_prompt`) "want this
   every day, ready by …?". Admin "Run now" (`run_pass`) still runs everyone at once.
 - First search (user, 2026-12-27): "Finish & find my jobs" in onboarding starts it by itself (`POST /api/run {first: true}`;
   not verified yet = `FIRST_SEARCH_KEY`, the dashboard starts it after the check). After the search `runs._score_best`
@@ -111,6 +111,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `/share` and `/guide` are redirects only.
   No "Add a job" button (user, 2026-12-27: almost nobody used it; the extension saves a job on its own page). Only the
   Tracker has "+ Add application" (`AddJob`, `applied: true` = straight to Applied).
+- Long lists have page numbers (`components/Pager.tsx`: Jobs 25 a page with `?page=`, Admin Users 50), never infinite scroll (user, 2026-12-27).
 - User app navigation = the top bar (user, 2026-12-27: a left sidebar was tried and removed the same day; do not bring it back unasked).
 - Bell (decided 2026-12-14, `notify.py`, table `notifications` + `notify_prefs`): only what is about this user, new
   and actionable, each with a link. One row per key (`push` replaces + marks unread; `once=True` keeps it),

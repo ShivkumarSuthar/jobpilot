@@ -170,6 +170,64 @@ export async function swalConfirm({
   return res.isConfirmed;
 }
 
+/** A question with one list to choose from. `save` runs while the button shows it's working; what it throws is shown in
+ *  the same popup, so the choice isn't lost. True = saved. */
+export async function swalChoose({
+  title,
+  text,
+  label,
+  options,
+  value,
+  confirmText,
+  cancelText = "Not now",
+  save,
+}: {
+  title: string;
+  text: string;
+  label: string;
+  options: { value: string; label: string }[];
+  value: string;
+  confirmText: string;
+  cancelText?: string;
+  save: (value: string) => Promise<void>;
+}): Promise<boolean> {
+  const Swal = await loadSwal().catch(() => null);
+  if (!Swal) return false;
+  const res = await Swal.fire({
+    icon: "question",
+    titleText: title,
+    text,
+    input: "select",
+    inputLabel: label,
+    inputOptions: new Map(options.map((o) => [o.value, o.label])), // a Map keeps the order
+    inputValue: value,
+    showCancelButton: true,
+    confirmButtonText: confirmText,
+    cancelButtonText: cancelText,
+    buttonsStyling: false,
+    heightAuto: false,
+    reverseButtons: true,
+    showLoaderOnConfirm: true,
+    allowOutsideClick: () => !Swal.isLoading(),
+    preConfirm: async (v: string) => {
+      try {
+        await save(v);
+        return true;
+      } catch (e) {
+        Swal.showValidationMessage(escapeHtml(e instanceof Error ? e.message : "Could not save"));
+        return false;
+      }
+    },
+    customClass: {
+      popup: "applyalter-swal-popup",
+      input: "applyalter-swal-input applyalter-swal-select",
+      confirmButton: SWAL_BTN_PRIMARY,
+      cancelButton: SWAL_BTN_SECONDARY,
+    },
+  });
+  return res.isConfirmed;
+}
+
 /** "Logging you out…" in a message card, with a spinner. It stays until the next message takes its place
  *  ("You're logged out.") or the returned function is called. */
 export function busyToast(message: string): () => void {

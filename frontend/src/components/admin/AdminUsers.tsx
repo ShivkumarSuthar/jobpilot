@@ -43,7 +43,7 @@ import type {
   DirectEmailTemplate,
 } from "@/lib/types";
 import { mins } from "@/components/admin/ActivityCard";
-import { InfiniteSentinel } from "@/components/InfiniteSentinel";
+import { Pager } from "@/components/Pager";
 import { Select } from "@/components/Select";
 import { sparks } from "@/lib/sparks";
 import { BulkPill, SortTh } from "@/components/admin/TableKit";
@@ -113,8 +113,7 @@ const SORTS = [
   { id: "active", label: "Recently active" },
 ];
 
-const PAGE = 25;
-const USERS_PER_REQUEST = 200; // the server's cap per call (admin/users.py)
+const PAGE = 50;
 const day = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—";
 const stamp = (iso: string) =>
@@ -162,7 +161,9 @@ export function UsersTable() {
   const [status, setStatus] = useUrlText("status");
   const [stage, setStage] = useUrlText("stage");
   const [sort, setSort] = useUrlText("sort");
-  const [limit, setLimit] = useState(PAGE);
+  const [page, setPage] = useState(1);
+  const asked = useRef(0);
+  const listTop = useRef<HTMLDivElement>(null);
   const [openRaw, setOpenRaw] = useUrlText("user");
   const open = /^\d+$/.test(openRaw) ? Number(openRaw) : null;
   const setOpen = useCallback((id: number | null) => setOpenRaw(id ? String(id) : ""), [setOpenRaw]);
@@ -172,27 +173,29 @@ export function UsersTable() {
   const [emailTargets, setEmailTargets] = useState<AdminUser[] | null>(null);
   const toast = useToast();
 
-  // The server sends at most USERS_PER_REQUEST rows a call; longer lists are read in pages (offset) and joined.
   const load = useCallback(() => {
-    return (async () => {
-      const pages: AdminUsersPage[] = [];
-      for (let offset = 0; offset < limit; offset += USERS_PER_REQUEST) {
-        const want = Math.min(USERS_PER_REQUEST, limit - offset);
-        const p = await api.admin.users({ q: query, status, stage, sort, limit: want, offset });
-        pages.push(p);
-        if (p.users.length < want) break;
-      }
-      setData({ ...pages[0], users: pages.flatMap((p) => p.users) });
-      setError(null);
-    })().catch((e) => setError(e instanceof Error ? e.message : "Couldn't load users"));
-  }, [query, status, stage, sort, limit]);
+    const mine = ++asked.current; // pages turned quickly: only the last answer counts
+    return api.admin
+      .users({ q: query, status, stage, sort, limit: PAGE, offset: (page - 1) * PAGE })
+      .then((p) => {
+        if (mine !== asked.current) return;
+        const last = Math.max(1, Math.ceil(p.total / PAGE));
+        if (page > last) return setPage(last); // the last page emptied (accounts deleted)
+        setData(p);
+        setError(null);
+      })
+      .catch((e) => {
+        if (mine === asked.current) setError(e instanceof Error ? e.message : "Couldn't load users");
+      });
+  }, [query, status, stage, sort, page]);
   useEffect(() => {
     void load();
   }, [load]);
   useAdminRefresh(load);
-  useEffect(() => setSelected(new Set()), [query, status, stage, sort]);
+  // Bulk actions work on the rows on screen, so nothing stays ticked out of sight on another page.
+  useEffect(() => setSelected(new Set()), [query, status, stage, sort, page]);
   useEffect(() => {
-    const t = setTimeout(() => (setQuery(q), setLimit(PAGE)), 300);
+    const t = setTimeout(() => (setQuery(q), setPage(1)), 300);
     return () => clearTimeout(t);
   }, [q]);
 
@@ -209,7 +212,7 @@ export function UsersTable() {
     });
   const toggleAll = () => setSelected(allOn ? new Set() : new Set(selectable.map((u) => u.id)));
 
-  const sortBy = (s: string) => (setSort(s), setLimit(PAGE));
+  const sortBy = (s: string) => (setSort(s), setPage(1));
   const picked = () => (data?.users ?? []).filter((u) => selected.has(u.id));
 
   /** One request for the whole batch; the server skips rows that don't fit and says why. */
@@ -318,7 +321,7 @@ export function UsersTable() {
 
   return (
     <Card padded={false} className="min-w-0">
-      <div className="space-y-3 p-5 pb-3 sm:p-6 sm:pb-3">
+      <div ref={listTop} className="scroll-mt-4 space-y-3 p-5 pb-3 sm:p-6 sm:pb-3">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="mr-2 flex items-center gap-2 text-[15px] font-semibold">
             <Users className="h-4 w-4 text-[var(--accent)]" /> Users
@@ -350,7 +353,7 @@ export function UsersTable() {
           </div>
           <Select
             value={stage}
-            onChange={(e) => (setStage(e.target.value), setLimit(PAGE))}
+            onChange={(e) => (setStage(e.target.value), setPage(1))}
             aria-label="Filter by stage"
             className={`focus-ring h-9 rounded-xl border px-3 text-xs font-medium ${
               stage ? "border-[var(--deep)] bg-[var(--mint)]" : "border-border bg-background"
@@ -368,7 +371,7 @@ export function UsersTable() {
           </Select>
           <Select
             value={status}
-            onChange={(e) => (setStatus(e.target.value), setLimit(PAGE))}
+            onChange={(e) => (setStatus(e.target.value), setPage(1))}
             aria-label="Filter users"
             className={`focus-ring h-9 rounded-xl border px-3 text-xs font-medium ${
               status ? "border-[var(--deep)] bg-[var(--mint)]" : "border-border bg-background"
@@ -382,7 +385,7 @@ export function UsersTable() {
           </Select>
           <Select
             value={sort}
-            onChange={(e) => (setSort(e.target.value), setLimit(PAGE))}
+            onChange={(e) => (setSort(e.target.value), setPage(1))}
             aria-label="Sort users"
             className="focus-ring h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
           >
@@ -451,7 +454,7 @@ export function UsersTable() {
             {stage && (
               <button
                 type="button"
-                onClick={() => (setStage(""), setLimit(PAGE))}
+                onClick={() => (setStage(""), setPage(1))}
                 className="inline-flex items-center gap-1 rounded-full bg-[var(--mint)] px-2.5 py-0.5 font-medium text-[var(--ink)] hover:opacity-80"
               >
                 Stage: {STAGE_OPTIONS.find((s) => s.id === stage)?.label ?? stage} <X className="h-3 w-3" />
@@ -460,7 +463,7 @@ export function UsersTable() {
             {status && (
               <button
                 type="button"
-                onClick={() => (setStatus(""), setLimit(PAGE))}
+                onClick={() => (setStatus(""), setPage(1))}
                 className="inline-flex items-center gap-1 rounded-full bg-[var(--mint)] px-2.5 py-0.5 font-medium text-[var(--ink)] hover:opacity-80"
               >
                 {FILTERS.find((f) => f.id === status)?.label ?? status} <X className="h-3 w-3" />
@@ -469,7 +472,7 @@ export function UsersTable() {
             {q && (
               <button
                 type="button"
-                onClick={() => (setQ(""), setLimit(PAGE))}
+                onClick={() => (setQ(""), setPage(1))}
                 className="inline-flex items-center gap-1 rounded-full bg-[var(--mint)] px-2.5 py-0.5 font-medium text-[var(--ink)] hover:opacity-80"
               >
                 Search: &ldquo;{q}&rdquo; <X className="h-3 w-3" />
@@ -477,7 +480,7 @@ export function UsersTable() {
             )}
             <button
               type="button"
-              onClick={() => (setStage(""), setStatus(""), setQ(""), setLimit(PAGE))}
+              onClick={() => (setStage(""), setStatus(""), setQ(""), setPage(1))}
               className="font-semibold text-[var(--accent)] hover:underline"
             >
               Clear all
@@ -665,15 +668,19 @@ export function UsersTable() {
         </div>
       )}
       {data && data.total > 0 && (
-        <div className="border-t border-border px-6 py-3 text-xs text-muted">
-          Showing {data.users.length} of {data.total}
-          {data.users.length < data.total && (
-            <InfiniteSentinel
-              count={data.users.length}
-              disabled={data.users.length < limit}
-              onMore={() => setLimit((n) => n + PAGE)}
-            />
-          )}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-6 py-3 text-xs text-muted">
+          <span>
+            {data.offset + 1}–{data.offset + data.users.length} of {data.total} users
+          </span>
+          <Pager
+            page={page}
+            pages={Math.ceil(data.total / PAGE)}
+            onPage={(n) => {
+              setPage(n);
+              listTop.current?.scrollIntoView({ block: "start" });
+            }}
+            label="Pages of users"
+          />
         </div>
       )}
 

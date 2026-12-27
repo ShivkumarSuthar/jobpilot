@@ -27,7 +27,7 @@ import { api } from "@/lib/api";
 import { useFindJobs } from "@/lib/useFindJobs";
 import { isFresh, isNewToday, postedHoursAgo, postedShort } from "@/lib/freshness";
 import type { Job, JobStatus } from "@/lib/types";
-import { InfiniteSentinel } from "@/components/InfiniteSentinel";
+import { Pager } from "@/components/Pager";
 import { Select } from "@/components/Select";
 import { BulkPill } from "@/components/admin/TableKit";
 
@@ -127,7 +127,9 @@ export default function JobsPage() {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [previewId, setPreviewId] = useState<number | null>(null);
-  const [shown, setShown] = useState(PAGE);
+  const [page, setPage] = useState(1);
+  const [filtersReady, setFiltersReady] = useState(false);
+  const listTop = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   // Every job the user has, asked for only when the list came back full (see JOBS_CAP).
   const [totalJobs, setTotalJobs] = useState<number | null>(null);
@@ -150,7 +152,13 @@ export default function JobsPage() {
     }
   }
 
-  useEffect(() => setShown(PAGE), [filter, minScore, query, hideScam, onlyDirect, onlyRemote, onlyFresh, onlyToday, sortBy]);
+  // Another filter = page 1 again, but not when the filters of the last visit are put back: ?page=3 stays on 3.
+  const settled = useRef(false);
+  useEffect(() => {
+    if (!filtersReady) return;
+    if (settled.current) setPage(1);
+    settled.current = true;
+  }, [filtersReady, filter, minScore, query, hideScam, onlyDirect, onlyRemote, onlyFresh, onlyToday, sortBy]);
 
   // Remember filters between visits. Saving is declared first and waits for the restore, so the
   // defaults of the first render never overwrite what was stored.
@@ -193,7 +201,10 @@ export default function JobsPage() {
     if (q.get("direct") === "1") setOnlyDirect(true);
     const min = Number(q.get("min"));
     if (Number.isFinite(min) && min > 0 && min <= 100) setMinScore(min);
+    const pg = Number(q.get("page"));
+    if (Number.isInteger(pg) && pg > 1) setPage(pg);
     restored.current = true;
+    setFiltersReady(true);
   }, []);
 
   // ...and the filters in use stay in the address, so the list can be refreshed, bookmarked or shared as it is
@@ -209,11 +220,12 @@ export default function JobsPage() {
     put("fresh", onlyFresh ? "1" : null);
     put("direct", onlyDirect ? "1" : null);
     put("min", minScore > 0 ? String(minScore) : null);
+    put("page", page > 1 ? String(page) : null);
     const next = `${window.location.pathname}${q.toString() ? `?${q}` : ""}${window.location.hash}`;
     if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
       window.history.replaceState(window.history.state, "", next);
     }
-  }, [filter, sortBy, query, onlyToday, onlyRemote, onlyFresh, onlyDirect, minScore]);
+  }, [filter, sortBy, query, onlyToday, onlyRemote, onlyFresh, onlyDirect, minScore, page]);
 
   const activeFilters =
     Number(filter !== "all") + Number(minScore > 0) + Number(!hideScam) + Number(onlyDirect) +
@@ -301,7 +313,22 @@ export default function JobsPage() {
     });
   }, [here, filter, minScore, query, hideScam, onlyDirect, onlyRemote, onlyFresh, onlyToday, sortBy]);
 
+  const pages = Math.max(1, Math.ceil(visible.length / PAGE));
+  const pageNow = Math.min(page, pages); // jobs can leave the list (skipped, applied) while its last page is open
+  const pageJobs = visible.slice((pageNow - 1) * PAGE, pageNow * PAGE);
+  function goToPage(n: number) {
+    setPage(n);
+    listTop.current?.scrollIntoView({ block: "start" });
+  }
+
   const previewIdx = useMemo(() => (previewId === null ? -1 : visible.findIndex((j) => j.id === previewId)), [previewId, visible]);
+
+  // The list behind the open job turns its page along, so closing it lands beside that job.
+  function previewTo(i: number) {
+    if (previewIdx < 0 || !visible[i]) return;
+    setPreviewId(visible[i].id);
+    setPage(Math.floor(i / PAGE) + 1);
+  }
 
   function toggleOne(id: number, checked: boolean) {
     setSelectedIds((prev) => {
@@ -457,7 +484,7 @@ export default function JobsPage() {
       </div>
 
       {/* Main Jobs Card (.c.s12) */}
-      <div className="rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:rounded-[22px] sm:p-5">
+      <div ref={listTop} className="scroll-mt-4 rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-4 sm:rounded-[22px] sm:p-5">
         {/* Filter chips + Sort + View switcher */}
         <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
           <FilterChip active={filter === "all" && minScore === 0 && !onlyRemote && !onlyFresh && !onlyToday} onClick={() => { setFilter("all"); setMinScore(0); setOnlyRemote(false); setOnlyFresh(false); setOnlyToday(false); }}>
@@ -669,7 +696,7 @@ export default function JobsPage() {
         ) : viewMode === "cards" ? (
           <div className="mt-4 space-y-3">
             <JobList>
-              {visible.slice(0, shown).map((j) => (
+              {pageJobs.map((j) => (
                 <JobCard
                   key={j.id}
                   job={j}
@@ -691,10 +718,17 @@ export default function JobsPage() {
                     <th scope="col" className="w-8 px-2 py-2.5">
                       <input
                         type="checkbox"
-                        aria-label="Select all shown jobs"
-                        checked={shown > 0 && visible.slice(0, shown).every((j) => selectedIds.has(j.id))}
+                        aria-label="Select all jobs on this page"
+                        checked={pageJobs.length > 0 && pageJobs.every((j) => selectedIds.has(j.id))}
                         onChange={(e) =>
-                          setSelectedIds(e.target.checked ? new Set(visible.slice(0, shown).map((j) => j.id)) : new Set())
+                          setSelectedIds((prev) => {
+                            const next = new Set(prev); // jobs ticked on other pages stay ticked
+                            for (const j of pageJobs) {
+                              if (e.target.checked) next.add(j.id);
+                              else next.delete(j.id);
+                            }
+                            return next;
+                          })
                         }
                         className="h-4 w-4 accent-[var(--deep)]"
                       />
@@ -724,7 +758,7 @@ export default function JobsPage() {
                 </tr>
               </thead>
               <tbody>
-                {visible.slice(0, shown).map((j) => {
+                {pageJobs.map((j) => {
                   const pill = statusPillStyle(j.status);
                   const mono = (j.company || "?").trim().charAt(0).toUpperCase();
                   return (
@@ -812,12 +846,12 @@ export default function JobsPage() {
         )}
 
         {all !== null && visible.length > 0 && (
-          <p className="mt-3.5 text-[13px] text-[var(--muted)]">
-            Showing {Math.min(shown, visible.length)} of {visible.length.toLocaleString("en-IN")}
-          </p>
-        )}
-        {all !== null && visible.length > shown && (
-          <InfiniteSentinel count={shown} onMore={() => setShown((n) => n + PAGE)} />
+          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[13px] text-[var(--muted)]">
+              {(pageNow - 1) * PAGE + 1}–{Math.min(pageNow * PAGE, visible.length)} of {visible.length.toLocaleString("en-IN")} jobs
+            </p>
+            <Pager page={pageNow} pages={pages} onPage={goToPage} label="Pages of jobs" />
+          </div>
         )}
       </div>
 
@@ -851,8 +885,8 @@ export default function JobsPage() {
           total={visible.length}
           hasPrev={previewIdx > 0}
           hasNext={previewIdx >= 0 && previewIdx < visible.length - 1}
-          onPrev={() => previewIdx > 0 && setPreviewId(visible[previewIdx - 1].id)}
-          onNext={() => previewIdx >= 0 && previewIdx < visible.length - 1 && setPreviewId(visible[previewIdx + 1].id)}
+          onPrev={() => previewTo(previewIdx - 1)}
+          onNext={() => previewTo(previewIdx + 1)}
           onClose={() => setPreviewId(null)}
           onChange={(u) => setAll((prev) => (prev ?? []).map((x) => (x.id === u.id ? { ...x, ...u } : x)))}
         />
