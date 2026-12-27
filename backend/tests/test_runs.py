@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import api, db, paths, pipeline, runs, security
+from agent import api, config, db, paths, pipeline, runs, security
 
 
 @pytest.fixture()
@@ -179,3 +179,26 @@ def test_live_count_of_searches():
     told.clear()
     jobpool.collect(conn, [make("a"), make("c")], on_search=lambda d, t: told.append((d, t)))
     assert told == [(1, 2), (2, 2)]  # one came from the cache
+
+
+def test_found_jobs_show_by_name_while_the_search_goes_on():
+    """Only the ones that fit, best skill match first, each posting once; a broken search shows nothing."""
+    from agent import jobpool, pipeline
+    from agent.sources import Job, Query
+
+    cfg = config.default_config()
+    cfg["search"].update(title_must_include=["developer"], skills=["React", "Node.js"], locations=[], remote_ok=True)
+    cfg["ai"]["min_skill_matches"] = 1
+    job = lambda i, title, text: Job(source="t", source_id=str(i), title=title, company=f"C{i % 3}",  # noqa: E731
+                                     location="Remote, India", url="u", description=text)
+    told = []
+    peek = pipeline._peek(cfg, lambda **k: told.append([j["title"] for j in k["waiting"]]))
+
+    def broken():
+        raise ValueError("down")
+
+    jobpool.collect(db.connect(), [Query("t:1", "t", lambda: [job(1, "Web Developer", "React"), job(2, "Chef", "React")]),
+                                   Query("t:2", "t", lambda: [job(5, "React Developer", "React and Node.js"),
+                                                              job(4, "Web Developer", "React")]),
+                                   Query("t:3", "t", broken)], on_search=lambda d, t: None, on_found=peek)
+    assert len(told) == 2 and told[-1] == ["React Developer", "Web Developer"]

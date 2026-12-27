@@ -10,98 +10,53 @@ import { JobCardSkeleton, Skeleton } from "./ui";
 
 /** Dashboard Bento grid body (used inside DashboardShellSkeleton AND while dashboard data is fetching). */
 export function DashboardBentoBody() {
+  const card = "rounded-[20px] border border-[var(--line)] bg-[var(--surface)] p-5";
   return (
-    <div aria-busy="true" aria-label="Loading dashboard" className="mt-5 grid grid-cols-12 gap-[14px]">
-      {/* Best match hero (5 of 12) */}
-      <div
-        className="col-span-12 rounded-[22px] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-5"
-        style={{ background: "linear-gradient(140deg, var(--mint) 0%, var(--surface) 65%)" }}
-      >
-        <div className="flex justify-between">
-          <Skeleton tone="mint" className="h-3.5 w-28" />
-          <Skeleton tone="mint" className="h-3.5 w-12" />
+    <div aria-busy="true" aria-label="Loading dashboard" className="mt-5 space-y-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className={card}>
+            <Skeleton className="h-3.5 w-20" />
+            <Skeleton className="mt-3 h-8 w-14" />
+            <Skeleton className="mt-3 h-3 w-24" />
+          </div>
+        ))}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className={card}>
+          <Skeleton className="h-4 w-36" />
+          <div className="mt-3">
+            <JobCardSkeleton />
+            <JobCardSkeleton />
+            <JobCardSkeleton />
+          </div>
         </div>
-        <Skeleton tone="mint" className="mt-3 h-12 w-20 !rounded-[12px]" />
-        <Skeleton className="mt-3.5 h-5 w-48" />
-        <Skeleton className="mt-2 h-3.5 w-40" />
-        <div className="mt-3 flex gap-1.5">
-          <Skeleton tone="mint" className="h-6 w-14 !rounded-[6px]" />
-          <Skeleton tone="mint" className="h-6 w-16 !rounded-[6px]" />
-          <Skeleton tone="mint" className="h-6 w-14 !rounded-[6px]" />
-        </div>
-        <div className="mt-5 flex gap-2">
-          <Skeleton tone="mint" className="h-10 w-28 !rounded-[12px]" />
-          <Skeleton className="h-10 w-24 !rounded-[12px]" />
+        <div className={`${card} space-y-4`}>
+          <Skeleton className="h-4 w-36" />
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="h-3 w-full" />
         </div>
       </div>
-
-      {/* Best / new / saved matches (7 of 12) */}
-      <div className="col-span-12 rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] lg:col-span-7">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <Skeleton className="h-8 w-52 !rounded-[11px]" />
-          <Skeleton className="h-3.5 w-14" />
-        </div>
-        <JobCardSkeleton />
-        <JobCardSkeleton />
-        <JobCardSkeleton />
-      </div>
-
-      {/* 3 number tiles: new today, reply rate, interviews / follow-ups */}
-      {[0, 1, 2].map((i) => (
-        <div
-          key={i}
-          className={`rounded-[22px] bg-[var(--surface)] p-5 shadow-[0_0_0_1px_var(--line)] sm:col-span-4 ${i === 2 ? "col-span-12" : "col-span-6"}`}
-        >
-          <Skeleton className="h-3.5 w-20" />
-          <Skeleton className="mt-3 h-9 w-16" />
-          <Skeleton className="mt-3.5 h-3 w-32" />
-        </div>
-      ))}
     </div>
   );
 }
 
-/** Full Dashboard page skeleton with header + right .aa-side column (your search, sparks). */
+/** Full Dashboard page skeleton: header + cards. */
 export function DashboardShellSkeleton() {
   return (
-    <div aria-busy="true" aria-label="Loading dashboard" className="aa-dash-grid">
-      <div className="aa-dash-main">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-2">
-            <Skeleton className="h-4 w-56 max-w-[70vw]" />
-            <Skeleton className="h-9 w-64 max-w-[80vw]" />
-          </div>
-          <div className="flex gap-2.5">
-            <Skeleton className="h-11 w-44 !rounded-[12px]" />
-            <Skeleton tone="mint" className="h-11 w-28 !rounded-[12px]" />
-          </div>
+    <div aria-busy="true" aria-label="Loading dashboard">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-2">
+          <Skeleton className="h-9 w-64 max-w-[80vw]" />
+          <Skeleton className="h-4 w-56 max-w-[70vw]" />
         </div>
-        <DashboardBentoBody />
+        <div className="flex gap-2.5">
+          <Skeleton className="h-[42px] w-28 !rounded-[12px]" />
+          <Skeleton tone="mint" className="h-[42px] w-40 !rounded-[12px]" />
+        </div>
       </div>
-
-      {/* Right panel .aa-side */}
-      <aside className="aa-side">
-        {/* "Searching for" card: role, experience, location, schedule */}
-        <div className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[0_0_0_1px_var(--line)]">
-          <div className="flex items-start justify-between gap-2.5">
-            <div className="space-y-2">
-              <Skeleton className="h-3 w-20" />
-              <Skeleton className="h-4 w-28" />
-              <Skeleton className="h-3 w-24" />
-            </div>
-            <Skeleton className="h-[34px] w-[34px] !rounded-[10px]" />
-          </div>
-          <div className="mt-3 space-y-3 border-t border-[var(--line)] pt-3">
-            <Skeleton className="h-3.5 w-36" />
-            <Skeleton className="h-3.5 w-44" />
-          </div>
-        </div>
-        <div className="rounded-[22px] bg-[var(--mint)] p-5">
-          <Skeleton tone="mint" className="h-3.5 w-20" />
-          <Skeleton tone="mint" className="mt-2.5 h-10 w-16" />
-          <Skeleton tone="mint" className="mt-3 h-3 w-40" />
-        </div>
-      </aside>
+      <DashboardBentoBody />
     </div>
   );
 }

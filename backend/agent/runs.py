@@ -43,7 +43,8 @@ class RunState:
         self.finished_at: str | None = None
         self.trigger: str = "manual"   # 'manual' | 'auto' | 'first' (right after setup: also scores the best jobs)
         # Numbers for the live progress screen: phase (search / filter / score / done), searched, searches, found,
-        # fit, new, scored, to_score, and `ranked`: the scored jobs so far, best first.
+        # fit, new, scored, to_score, `waiting`: names of jobs found but not scored yet, and `ranked`: the scored
+        # jobs so far, best first.
         self.live: dict = {}
 
     def snapshot(self) -> dict:
@@ -150,8 +151,10 @@ def _score_best(uid: int, score: Callable, step: Callable[..., None], result: di
         step(phase="score", scored=0, to_score=len(todo), ranked=[])
         ranked: list[dict] = []
         failed_in_a_row = 0
-        for row in todo:
-            step(now={"title": row["title"], "company": row["company"]})
+        for i, row in enumerate(todo):
+            step(now={"title": row["title"], "company": row["company"]},
+                 waiting=[{"title": r["title"], "company": r["company"], "location": r["location"]}
+                          for r in todo[i + 1:]])
             try:
                 ok, why = score(conn, row["id"])
             except NotEnoughCoins:
@@ -172,7 +175,7 @@ def _score_best(uid: int, score: Callable, step: Callable[..., None], result: di
             ranked.sort(key=lambda j: -(j["score"] or 0))
             result["scored"] = len(ranked)
             step(scored=len(ranked), ranked=list(ranked))
-        step(now=None)
+        step(now=None, waiting=[])
     except Exception as e:  # noqa: BLE001 - the search itself worked: its jobs must not look like a failed run
         log.exception("First scores failed for user %s", uid)
         errors.record("run", "first scores", e, user_id=uid)

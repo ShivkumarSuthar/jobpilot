@@ -452,6 +452,8 @@ export interface RunLive {
   to_score?: number;
   /** The job being scored. */
   now?: { title: string; company: string } | null;
+  /** Found but not scored yet: names while searching, then the queue for the AI. */
+  waiting?: { title: string; company: string; location: string }[];
   /** Scored so far, best first. */
   ranked?: { id: number; title: string; company: string; location: string; score: number; skills?: string[] }[];
 }
@@ -2400,6 +2402,15 @@ export interface PublicJobsPreview {
   updated_at: string | null;
 }
 
+/** Jobs that reached each stage (all time), and how many were sent in each of the last weeks (from Monday). */
+export interface DashboardApplications {
+  applied: number;
+  replied: number;
+  interview: number;
+  offer: number;
+  weeks: { start: string; count: number }[];
+}
+
 export interface DashboardCards {
   threshold: number;
   counts: {
@@ -2414,6 +2425,8 @@ export interface DashboardCards {
     since_new: number;
   };
   today: { count: number; new: number; scams: number };
+  /** Missing from an older server. */
+  applications?: DashboardApplications;
   best: Job[];
   keyword: Job[];
   /** One list, best to weakest: good scores, not scored yet, weak scores. Missing from an older server. */

@@ -75,7 +75,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
 - First search (user, 2026-12-27): "Finish & find my jobs" in onboarding starts it by itself (`POST /api/run {first: true}`;
   not verified yet = `FIRST_SEARCH_KEY`, the dashboard starts it after the check). After the search `runs._score_best`
   AI-scores the 10 best (`FIRST_SCORES`, normal sparks, once per account); every other search stays free of AI. The live
-  numbers are `RunState.live` (phase, searched/searches, found, fit, scored/to_score, `ranked`), never read from the log
+  numbers are `RunState.live` (phase, searched/searches, found, fit, scored/to_score, `waiting` = names of found jobs, `ranked`), never read from the log
   lines. The dashboard shows any search already running. Its list = `dashboard.summary` `ranked`: good scores, not
   scored yet, weak scores.
   Look (user picked "B1"): `RunPanel` = 4 steps + bar; the first search has the whole dashboard page to itself, its list
@@ -90,19 +90,20 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   (`admin_api._PAID`), the same everywhere. Admin counts leave out `role = 'admin'`; "active" = `last_seen_at`.
 - Website pages (simplify plan, decided 2026-12-14): one job, one place. Jobs = finding/choosing (new, saved,
   skipped); applied/interview/offer/rejected live only in the Tracker (`TRACKED` in jobs/page.tsx; old
-  `/jobs?status=applied` links go to /tracker). Dashboard = daily list, "Do these today", best match + matches,
-  3 numbers (new today, reply rate, interviews/follow-ups); no pipeline/skills/resume-health/weekly-goal cards
-  (Tracker and Resume show those). Don't add them back to the dashboard.
-  Dashboard cards (2026-12-24 restructure) come from `GET /api/dashboard` (`agent/dashboard.py`: exact counts in one
-  SQL, top cards + `daily_jobs` + `daily_status` + `continue_items` [incl. `tailored_score_stale`] + `recent_activity`
-  from `user_events` + `expiring_sparks` [never daily sparks]). `daily_jobs` = `dashboard.daily_for_triage`: only
-  new/saved, no scams, `today` flag for the "Today" label. The review queue walks the whole active tab. Single priority nudge slot above the fold (`Verify` > `Resume` > `Profile%`
-  > `Tips`); Hero Split (Best match + unified Action Queue tabs `Daily list` | `Best matches` | `Saved`, all opening
-  `JobDrawer` with `S`/`X`/`→` queue triage); `Continue where you left off`; 3 KPIs (checking `interview_prep_enabled`);
-  right habit rail (Sparks + weekday streak + expiring lots OR soft unlock card, interactive `Do these today`, real
-  `Recent activity`, 1-line search summary). `DailySearchCard` toggles/hour live ONLY in `/settings#daily`; `RunPanel`
-  expands only while running; `DailyGift` waits until verified, after setup & 4.5s calm; `FeedbackPrompt` fires only
-  on milestone events (`FEEDBACK_EVENT`).
+  `/jobs?status=applied` links go to /tracker). No skills/resume-health/
+  weekly-goal cards on the dashboard.
+  Dashboard (user picked the design 2026-12-27, `components/DashboardParts.tsx`): two layouts by `applications.applied`.
+  Nobody applied yet = 4 first steps + dark best-match card ("Why it fits") + "More jobs, best first" + daily search line.
+  After the first application = 4 numbers (to review, applied, replies, interviews), `TodayList` (interview, follow-up,
+  `continue_items`, stale portal profile), best jobs (tabs only when there is a daily or saved list), and on the right a
+  small applications summary, "Applied each week" and `DailySearchInfo`. The summary is only a glance; the Tracker
+  stays the place to work on applications. No right rail, sparks card, streak or recent activity here. There is no
+  interview date in the data (`interview_at` = when it was marked), so never show one.
+  Data = `GET /api/dashboard` (`agent/dashboard.py`: exact counts in SQL, `applications` [stages + 4 weeks], `ranked`,
+  `daily_jobs` = `daily_for_triage` [new/saved, no scams, `today` flag], `daily_status`, `continue_items`,
+  `expiring_sparks`). One nudge strip (`Verify` > expiring Sparks > `Email` > `Resume` > `Profile%` > `Tips`); all lists open `JobDrawer`
+  with `S`/`X`/`→`. `DailySearchCard` toggles/hour live ONLY in `/settings#daily`; `DailyGift` waits until verified,
+  after setup & 4.5s calm; `FeedbackPrompt` fires only on milestone events (`FEEDBACK_EVENT`).
   Resume file (upload/paste/preview, `ResumeFileCard`) and Get found (`GetFound`, tab `/score?tab=found`) are on
   the Resume page only; Job sources (`/portals`: `SourcesCard` + search links + alert import) holds all sources.
   `/share` and `/guide` are redirects only.

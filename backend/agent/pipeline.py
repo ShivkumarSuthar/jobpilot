@@ -72,6 +72,28 @@ def not_worth_scoring(row) -> bool:
     return is_scam_text(row) or too_little_to_score(row)
 
 
+PEEK = 7  # rows of the progress screen's list
+
+
+def _peek(cfg: dict, step: Callable[..., None]) -> Callable[[list], None]:
+    """The jobs that fit, shown by name while the other searches are still going (the search takes a minute or two and
+    an empty list looks broken). Only a preview: the real filter runs on everything at the end."""
+    max_days = int(cfg["search"].get("max_job_age_days") or 0)
+    best: dict[tuple[str, str], tuple[int, dict]] = {}
+
+    def found(jobs: list) -> None:
+        for job, matched in prefilter([j for j in jobs if not too_old(j.posted, max_days)], cfg):
+            row = {"title": job.title, "company": job.company, "description": job.description}
+            if is_scam_text(row):
+                continue
+            best.setdefault((job.title.lower(), job.company.lower()),
+                            (len(matched), {"title": job.title, "company": job.company, "location": job.location}))
+        top = sorted(best.values(), key=lambda x: -x[0])[:PEEK]
+        step(waiting=[r for _n, r in top])
+
+    return found
+
+
 def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] = log.info,
         step: Callable[..., None] = lambda **k: None) -> RunResult:
     """`step(phase=..., searched=..., ...)` gets the numbers the live progress screen shows (runs.RunState.live);
@@ -84,7 +106,8 @@ def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] =
         progress(n)
     step(phase="search", searched=0, searches=len(queries))
     pooled = jobpool.collect(None, queries, quotas(ctx), open_conn=db.connect,
-                             on_search=lambda done, total: step(searched=done, searches=total))
+                             on_search=lambda done, total: step(searched=done, searches=total),
+                             on_found=_peek(cfg, step))
     conn = db.connect()
     llm = None
     ai = None

@@ -112,5 +112,24 @@ def test_saved_interview_and_latest_tailored(client):
     assert "description" not in d["saved"][0]  # list form: long fields stay on the server
 
 
+def test_applications_by_stage_and_week(client):
+    conn = db.connect()
+    now = datetime.now()
+    try:
+        for days, replied, interview in ((0, None, None), (0, 1, 1), (7, 1, None), (60, None, None)):
+            j = add(client.uid, status="applied")
+            conn.execute("UPDATE jobs SET applied_at = ?, replied_at = ?, interview_at = ? WHERE id = ?",
+                         ((now - timedelta(days=days)).isoformat(timespec="seconds"),
+                          replied and now.isoformat(), interview and now.isoformat(), j))
+        conn.commit()
+    finally:
+        conn.close()
+    add(client.uid)  # not applied: in no stage
+    a = client.get("/api/dashboard").json()["applications"]
+    assert (a["applied"], a["replied"], a["interview"], a["offer"]) == (4, 2, 1, 0)
+    assert [w["count"] for w in a["weeks"]] == [0, 0, 1, 2]
+    assert a["weeks"][-1]["start"] == (now - timedelta(days=now.weekday())).date().isoformat()
+
+
 def test_needs_login(tmp_path):
     assert TestClient(api.app).get("/api/dashboard").status_code == 401

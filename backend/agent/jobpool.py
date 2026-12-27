@@ -132,12 +132,13 @@ def _within_quota(conn, stale: list[Query], quotas: dict[str, Quota], res: Colle
 
 
 def collect(conn, queries: list[Query], quotas: dict[str, Quota] | None = None, *, open_conn=None,
-            on_search=None) -> CollectResult:
+            on_search=None, on_found=None) -> CollectResult:
     """Fetch stale queries and return combined jobs.
 
     When `open_conn` is provided (and `conn` is None), connections are opened only for the quick
     cache/quota check and final persistence step, releasing the pool connection during network I/O.
-    `on_search(done, total)` is told how many searches have an answer (from worker threads), for a live progress."""
+    `on_search(done, total)` is told how many searches have an answer (from worker threads), for a live progress;
+    `on_found(jobs)` gets the jobs of each search the moment it answers, one call at a time."""
     res = CollectResult()
     cached: dict[str, list[str]] = {}
     stale: list[Query] = []
@@ -178,10 +179,12 @@ def collect(conn, queries: list[Query], quotas: dict[str, Quota] | None = None, 
                 on_search(len(queries) - len(stale), len(queries))  # the ones answered from the cache
                 lock, answered = threading.Lock(), [len(queries) - len(stale)]
 
-                def one_more(_fut) -> None:
+                def one_more(fut) -> None:
                     with lock:
                         answered[0] += 1
                         on_search(answered[0], len(queries))
+                        if on_found and not fut.exception():
+                            on_found(fut.result()[0])
 
                 for _q, fut in futures:
                     fut.add_done_callback(one_more)

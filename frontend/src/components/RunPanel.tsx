@@ -83,13 +83,18 @@ function SearchLabels({ config }: { config?: AppConfig | null }) {
   );
 }
 
-type Row = { id: number; title: string; company: string; location: string; score: number | null; skills?: string[] };
+export type Row = { id: number; title: string; company: string; location: string | null; score: number | null; skills?: string[]; fresh?: string };
 
-function JobRow({ n, job, children, onOpen }: { n: number; job: Row; children?: React.ReactNode; onOpen?: () => void }) {
+/** The button at the end of a row; phones open the job by its title. */
+export const ROW_ACTION =
+  "focus-ring hidden h-[38px] w-[88px] shrink-0 items-center justify-center rounded-[11px] text-[13px] font-bold sm:inline-flex";
+
+/** One job in a list. `n`: its place, in a ranked list. */
+export function JobRow({ n, job, children, onOpen }: { n?: number; job: Row; children?: React.ReactNode; onOpen?: () => void }) {
   const title = <span className="block truncate text-[14.5px] font-bold text-[var(--ink)]">{job.title}</span>;
   return (
     <li className="flex items-center gap-3 py-3 sm:gap-3.5">
-      <span className="w-5 shrink-0 text-[13px] font-bold text-[var(--muted)] tabular-nums">{n}</span>
+      {n != null && <span className="w-5 shrink-0 text-[13px] font-bold text-[var(--muted)] tabular-nums">{n}</span>}
       <span
         aria-hidden="true"
         className="hidden h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-[var(--accent-soft)] text-[14px] font-bold text-[var(--green)] sm:grid"
@@ -105,6 +110,7 @@ function JobRow({ n, job, children, onOpen }: { n: number; job: Row; children?: 
           title
         )}
         <span className="block truncate text-[12.5px] text-[var(--muted)]">
+          {job.fresh && <span className="mr-1.5 font-semibold text-[var(--success)]">{job.fresh}</span>}
           {[job.company, job.location, (job.skills ?? []).slice(0, 3).join(", ")].filter(Boolean).join(" · ")}
         </span>
       </span>
@@ -129,7 +135,10 @@ function SearchProgress({ state, config }: { state: RunState | null; config?: Ap
   const percent = searchPercent(live, first);
   const ranked = live.ranked ?? [];
   const now = live.phase === "score" ? live.now : null;
-  const waiting = Math.max(0, Math.min(EMPTY_ROWS, live.to_score ?? EMPTY_ROWS) - ranked.length - (now ? 1 : 0));
+  const shown = ranked.length + (now ? 1 : 0);
+  // Jobs already found show by name while the rest of the search goes on; empty rows only for what isn't known yet.
+  const named = (live.waiting ?? []).slice(0, Math.max(0, EMPTY_ROWS - shown));
+  const waiting = Math.max(0, Math.min(EMPTY_ROWS, live.to_score ?? EMPTY_ROWS) - shown - named.length);
 
   return (
     <section aria-label="Finding your jobs">
@@ -189,7 +198,7 @@ function SearchProgress({ state, config }: { state: RunState | null; config?: Ap
       {first && (
         <>
           <ol
-            aria-label="Scored so far, best first"
+            aria-label="Jobs so far"
             className="mt-4 divide-y divide-[var(--line)] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-1.5 sm:px-7"
           >
             {ranked.map((j, i) => (
@@ -205,10 +214,26 @@ function SearchProgress({ state, config }: { state: RunState | null; config?: Ap
                 </span>
               </li>
             )}
+            {named.map((j, i) => (
+              <li key={`${j.title}-${j.company}`} className="flex items-center gap-3 py-3 sm:gap-3.5">
+                <span className="w-5 shrink-0 text-[13px] font-bold text-[var(--muted)] tabular-nums">{shown + i + 1}</span>
+                <span
+                  aria-hidden="true"
+                  className="hidden h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-[var(--surface-2)] text-[14px] font-bold text-[var(--muted)] sm:grid"
+                >
+                  {(j.company || j.title).trim().charAt(0).toUpperCase() || "?"}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14.5px] font-bold text-[var(--ink)]">{j.title}</span>
+                  <span className="block truncate text-[12.5px] text-[var(--muted)]">{[j.company, j.location].filter(Boolean).join(" · ")}</span>
+                </span>
+                <span className="shrink-0 text-[12px] text-[var(--muted)]">{live.phase === "score" ? "Next" : "Found"}</span>
+              </li>
+            ))}
             {Array.from({ length: waiting }, (_, i) => (
               <li key={`wait-${i}`} aria-hidden="true" className="flex items-center gap-3 py-3 sm:gap-3.5">
                 <span className="w-5 shrink-0 text-[13px] font-bold text-[var(--muted)] tabular-nums">
-                  {ranked.length + (now ? 1 : 0) + i + 1}
+                  {shown + named.length + i + 1}
                 </span>
                 <span className="hidden h-10 w-10 shrink-0 rounded-[11px] bg-[var(--surface-2)] sm:block" />
                 <span className="flex h-10 min-w-0 flex-1 flex-col justify-center gap-2">
@@ -306,7 +331,6 @@ export function SearchReady({
     live.fit != null && `${live.fit} fit you`,
     !!live.scored && `${live.scored} scored by AI`,
   ].filter(Boolean);
-  const action = "focus-ring hidden h-[38px] w-[88px] shrink-0 items-center justify-center rounded-[11px] text-[13px] font-bold sm:inline-flex";
   return (
     <section aria-label="Your jobs">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
@@ -345,11 +369,11 @@ export function SearchReady({
             onOpen={() => onOpen(j.id)}
           >
             {i === 0 ? (
-              <Link href={`/jobs/${j.id}`} onClick={(e) => onTailor(e, j)} className={`${action} bg-[var(--deep)] text-white hover:bg-[var(--deep-hover)]`}>
+              <Link href={`/jobs/${j.id}`} onClick={(e) => onTailor(e, j)} className={`${ROW_ACTION} bg-[var(--deep)] text-white hover:bg-[var(--deep-hover)]`}>
                 Tailor
               </Link>
             ) : (
-              <button type="button" onClick={() => onOpen(j.id)} className={`${action} btn-press`}>
+              <button type="button" onClick={() => onOpen(j.id)} className={`${ROW_ACTION} btn-press`}>
                 Review
               </button>
             )}

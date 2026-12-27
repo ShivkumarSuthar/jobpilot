@@ -204,6 +204,24 @@ def daily_for_triage(conn, uid: int, latest: dict, jobs_out: Callable[[object, i
     return {**latest, "jobs": jobs, "today": latest.get("date") == db.today()}
 
 
+WEEKS = 4  # bars in "Applied each week"
+
+
+def applications(conn, uid: int) -> dict:
+    """What became of everything the user applied to, and how many they sent in each of the last weeks (from Monday).
+    A job counts in every stage it reached (db._STAGES), so a rejected one still counts as applied."""
+    monday = datetime.now().date() - timedelta(days=datetime.now().weekday())
+    starts = [monday - timedelta(weeks=n) for n in range(WEEKS - 1, -1, -1)]
+    c = conn.execute(
+        f"""SELECT COUNT(*) AS applied, COUNT(replied_at) AS replied, COUNT(interview_at) AS interview,
+                   COUNT(offer_at) AS offer,
+                   {", ".join(f"COUNT(*) FILTER (WHERE applied_at >= ? AND applied_at < ?) AS w{i}" for i in range(WEEKS))}
+            FROM jobs WHERE user_id = ? AND applied_at IS NOT NULL""",
+        (*[d.isoformat() for s in starts for d in (s, s + timedelta(weeks=1))], uid)).fetchone()
+    return {**{k: int(c[k] or 0) for k in ("applied", "replied", "interview", "offer")},
+            "weeks": [{"start": s.isoformat(), "count": int(c[f"w{i}"] or 0)} for i, s in enumerate(starts)]}
+
+
 def summary(conn, uid: int, threshold: int, since: str | None,
             jobs_out: Callable[[object, int, list], list[dict]]) -> dict:
     """Everything the dashboard's job cards show. `jobs_out` is api._jobs_out (job dicts + trust, long fields off)."""
@@ -252,6 +270,7 @@ def summary(conn, uid: int, threshold: int, since: str | None,
                                                 "interviews", "acted", "since_new")},
         "today": {"count": len(today_ok), "new": sum(1 for j in today_ok if j.get("status") == "new"),
                   "scams": len(scams_today)},
+        "applications": applications(conn, uid),
         "best": best[:SHOW],
         "keyword": keyword[:SHOW],
         # One order for everything: good AI scores, then jobs not scored yet by skills, then the ones AI found weak
