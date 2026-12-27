@@ -23,7 +23,6 @@ RESERVED_PREFIXES = (
     "/account",
     "/score",
     "/portals",
-    "/auto-apply",
     "/share",
     "/guide",
     "/print",
@@ -102,7 +101,6 @@ PROTECTED_ROBOTS_DISALLOW = (
     "/settings",
     "/account",
     "/portals",
-    "/auto-apply",
     "/guide$",   # the in-app guide only: a bare "/guide" would also block the public /guides pages
     "/guide/",
     "/score$",   # the in-app score page only (not /resume-score)

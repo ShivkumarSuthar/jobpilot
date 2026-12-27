@@ -518,8 +518,6 @@ export interface User {
   coin_rates?: Partial<Record<CoinKind, number>>;
   /** Admin only: using the user app like a normal user (coins charged). False = admin mode. */
   act_as_user?: boolean;
-  /** Auto apply is open for this person (Admin -> Settings switch; admins always). */
-  apply_ready?: boolean;
   interview_prep_enabled?: boolean;
   mfa_enabled?: boolean;
   /** What the user has set up (backend api._setup): drives the "finish setting up" checklist. */
@@ -693,7 +691,6 @@ export interface PlatformSettings {
   auto_run_enabled: boolean;
   auto_run_hour: number;
   auto_run_parallel: number;
-  apply_ready_enabled: boolean;
   autofix_enabled: boolean;
   autofix_repo: string;
   autofix_agent: "claude" | "gemini" | "codex";

@@ -19,7 +19,6 @@ import {
   SunMoon,
   UserRound,
   X,
-  Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -66,11 +65,6 @@ const PRIMARY_LINKS = [
 ];
 
 // Get found is a tab on the Resume page and the Daily guide is gone (dashboard "Do these today"): one job, one place.
-/** Only for people it is open for (User.apply_ready). */
-const AUTO_APPLY_LINK = { href: "/auto-apply", label: "Auto apply", icon: Zap };
-const withAutoApply = <T extends { href: string }>(links: T[], user: User | null) =>
-  user?.apply_ready ? links.flatMap((l) => (l.href === "/jobs" ? [l, AUTO_APPLY_LINK as unknown as T] : [l])) : links;
-
 const TOOL_LINKS = [{ href: "/portals", label: "Job sources", icon: Globe }];
 
 /** Admin mode: the admin's navigation is the Admin page's sections, plus their own Account. */
@@ -99,8 +93,7 @@ export function useAdminMode() {
 }
 
 function usePrimaryLinks() {
-  const user = useUser();
-  return useAdminMode() ? ADMIN_LINKS : withAutoApply(PRIMARY_LINKS, user);
+  return useAdminMode() ? ADMIN_LINKS : PRIMARY_LINKS;
 }
 
 function useIsActive() {
@@ -399,7 +392,7 @@ export function Sidebar() {
   const isActive = useIsActive();
   const adminMode = useAdminMode();
   const { coins } = useCoins();
-  const topLinks = withAutoApply(TOP_USER_LINKS, useUser());
+  const topLinks = TOP_USER_LINKS;
 
   return (
     <header className="hidden sm:block">

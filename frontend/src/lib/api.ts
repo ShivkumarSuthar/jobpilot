@@ -1,4 +1,3 @@
-import type { AutoFollowup, AutoReport, AutoSetup, AutoSetupAnswer } from "./autoApplyTypes";
 import { trackStep, tracked } from "./analytics";
 import { HOME_AFTER_LOGIN } from "./siteMode";
 import type {
@@ -468,16 +467,6 @@ const feedbackCheck = () => {
 };
 
 export const api = {
-  // Auto apply (backend agent/apply_ready)
-  autoApply: {
-    setup: () => request<AutoSetupAnswer>("/ar/setup"),
-    saveSetup: (s: AutoSetup) => request<{ setup: AutoSetup }>("/ar/setup", json("PUT", s)),
-    report: () => request<AutoReport>("/ar/report"),
-    acceptOrder: () => request<{ setup: AutoSetup }>("/ar/report/order", { method: "POST" }),
-    followups: () => request<{ followups: AutoFollowup[] }>("/ar/followups"),
-    followup: (id: number, action: string, body = "") =>
-      request<{ followups: AutoFollowup[] }>(`/ar/followups/${id}`, json("POST", { action, body })),
-  },
   // auth
   /** tips = the "email me reminders" checkbox; null when it wasn't shown. */
   /** emailSure: true = the person was asked "did you mean gmail.com?" and says the address is right. */

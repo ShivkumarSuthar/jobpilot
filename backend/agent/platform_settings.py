@@ -63,7 +63,6 @@ DEFAULTS: dict = {
     "email_finder_monthly_limit": 50,  # verified emails from Hunter per calendar month (free plan: 50); 0 = no limit
     "billing_enabled": False,         # sell the Pro pass (needs Razorpay keys)
     "interview_prep_enabled": False,  # coming soon by default; admin can flip it live anytime
-    "apply_ready_enabled": False,     # Auto apply (agent/apply_ready) for users; admins can always use it
     "pro_price_inr": 199,             # price of one Pro pass, in rupees
     "pro_days": 30,                   # how long one pass lasts
     "pro_run_limit": 10,              # Pro daily limits (instead of the default_* ones)
@@ -137,7 +136,7 @@ def apply_ai_settings(cfg: dict, plat: dict) -> dict:
 BRAND_PALETTES = ("", "riso", "slate", "forest")  # same names as frontend/src/lib/palette.ts
 
 BOOLS = ("signup_open", "require_email_verification", "require_phone_verification", "msg91_wa_copy_button",
-         "auto_run_enabled", "billing_enabled", "interview_prep_enabled", "apply_ready_enabled",
+         "auto_run_enabled", "billing_enabled", "interview_prep_enabled",
          "admin_mfa_required", "contact_form_enabled", "sms_otp_dev", "autofix_enabled")
 AUTOFIX_AGENTS = ("claude", "gemini", "codex")  # same names as the agent:<name> labels in autofix.yml
 SMS_TEST_MAX = 10  # test numbers skip the SMS, so keep the list short: each one is a way in without a real phone

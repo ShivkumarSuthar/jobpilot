@@ -386,7 +386,6 @@ account; the shared caches and platform settings belong to no user.
 | `jobs` | Each user's jobs, scores, status dates and AI documents (tailored resume, cover letter, mail, prep, mock interviews) |
 | `coin_lots`, `coin_ledger`, `payments` | Coins by expiry, every spend and refund, Razorpay orders |
 | `apply_profiles`, `saved_answers`, `applications` | Apply profile, saved answers, forms filled by the extension |
-| `ar_*` | Auto apply: setup, sessions, opened jobs, proof of what was sent, planned follow-ups (`apply_ready/store.py`) |
 | `run_state` | Each user's last search run, so it survives a restart |
 | `daily_runs` | Each user's daily search today: booked/ran/skipped (and why), new jobs, emailed; marks the in-app daily list |
 | `phone_otps` | SMS codes for the mobile number check (only an HMAC of each code) |
@@ -432,7 +431,6 @@ backend/
     social.py            open-to-work posts
     apply.py             Apply profile, saved answers (matching), the record of filled forms, application systems
     routes_apply.py      routes for the extension's form filling, incl. AI answers
-    apply_ready/         Auto apply (/api/ar): roles and skill levels, jobs ranked in groups, what was sent, follow-up mails
     dashboard.py         the dashboard's job cards in one small answer (GET /api/dashboard)
     routes_tools.py      free tool pages (keyword, fake job, ATS, profile checker): teaser for visitors, full when logged in
     bullet_check.py, length_check.py   free resume bullet checker and resume length checker, plain Python

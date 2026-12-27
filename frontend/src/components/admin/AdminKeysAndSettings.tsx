@@ -452,16 +452,6 @@ export function PlatformSettingsCard({ section, onSaved }: { section: SettingsSe
                   <option value="on">On — Live for all users</option>
                 </Select>
               </Labeled>
-              <Labeled label="Auto apply" hint="Admins can always use it, so you can try it first">
-                <Select
-                  className={INPUT}
-                  value={s.apply_ready_enabled ? "on" : "off"}
-                  onChange={(e) => set("apply_ready_enabled", e.target.value === "on")}
-                >
-                  <option value="off">Off: only admins see it</option>
-                  <option value="on">On: live for all users</option>
-                </Select>
-              </Labeled>
               <Labeled label="Min skill matches for a job to be listed" hint="0-20">
                 <input type="number" min={0} max={20} className={INPUT} value={s.min_skill_matches} onChange={(e) => set("min_skill_matches", Number(e.target.value))} />
               </Labeled>

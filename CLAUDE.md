@@ -26,7 +26,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   build: `npm run build:extension` in frontend/ = root `scripts/build-extension.mjs`, not part of `npm run build`; form-fill test `node extension/test/autofill.test.cjs`, needs jsdom).
   The root `applyalter-extension/` + `.zip` are an OLD build: never edit or upload them.
   Store name (≤75) + summary (≤132) come from manifest `name`/`description`; dashboard cannot edit them. Current
-  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21; v3.13.0 now).
+  name "ApplyAlter AI-Powered Job Assistant: Resume Tailor, Cover Letter & Autofill" (2026-12-21; v3.12.4 now).
   "Is this page saved?" = `POST /api/jobs/find` (body, never a query string), only for pages that look like a job
   (`worthLookingUp`), with the address stripped to job-id params (`lookupUrl`); GET kept for old versions.
   Account check (3.12.4): `sameAccount()` trusts the `X-Account` header of any answer for 60 s (`noteAccount`,
@@ -414,7 +414,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `.applyalter-swal-popup` in globals.css = `.applyalter-ext-popup` in ui.css, keep in step.
   Every action shows it's working (user, 2026-12-26). Website: `Button`, or `AsyncButton` for a plain-looking one (`swap`
   for icon-only); the handler must RETURN its promise (`() => save()`, never `() => void save()`). Extension: `act()`,
-  or any `h("button", { onclick })` whose handler returns a promise (`showBusy`, `.is-busy`); Auto apply = its own `act`.
+  or any `h("button", { onclick })` whose handler returns a promise (`showBusy`, `.is-busy`).
   Exception, a field breaking its own rule (empty, email without @, too short; user 2026-12-22): a red bubble
   under that field instead of Chrome's grey one (`noValidate` + website `lib/fieldTips.ts` `useFieldTips`,
   extension `withFieldTips`; same words in both, `.ft-tip` CSS in globals.css + ui.css). Login/signup/2FA use it.
@@ -448,21 +448,6 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `referral_coins` once the friend is really verified (phone in phone mode, else email), at most
   `referral_max_month` for the inviter (friend still paid). Settings in `coins.REFERRAL_DEFAULTS` (Admin -> Sparks).
   UI: Account `InviteCard`, extension Me "Invite friends". Bell kind `referral`. Manual test: TEST-REFERRAL.md.
-
-## Auto apply (2026-12-26, not deployed, never run on a real company form yet)
-- Name for users: "Auto apply". Off for everyone but admins until Admin -> Settings -> AI "Auto apply"
-  (`apply_ready_enabled`, default off); `/me.apply_ready` says who sees it, `/api/ar/*` answers 404 otherwise.
-- Backend `agent/apply_ready/` (tables `ar_*`, schema in its `store.py`, run by `db.connect` after `_migrate`): `routes.py`
-  setup / jobs / sessions, `routes_work.py` opened jobs, proof, follow-ups, report; `rank.py` groups jobs without AI.
-  Jobs = the user's own new + saved jobs. Its AI work goes through the normal endpoints, so sparks work as always.
-- Extension `frontend/extension/ready/` (ES modules after panel.js, using its globals): 6th tab, Start -> list -> prepare
-  (score, tailored resume, letter, within the session's spark limit) -> fill the form -> the USER presses Submit -> next.
-  Never press Apply/Next/Submit, never read or fill LinkedIn pages here, never answer personal questions.
-  A form this tab filled is recorded by it alone (`ApplyReady.owns`, checked by panel.js's submit listener).
-- Website `/auto-apply`: tabs Today (sent, follow-ups `#followups`, last 30 days) | Roles & skills. Applying is in the panel only.
-- Follow-ups (`followups.tick`, every scheduler tick): max 2 per job, the first mail is always sent by the user, announced a day before.
-- The old separate prototype (`apply-ready/`) was removed 2026-12-26; its plans stay in APPLY-READY-PLAN.md and APPLY-READY-DEV-PLAN.md.
-- Tests: `backend/tests/auto_apply/`, `frontend/extension/test/ready.test.mjs`. Manual: TEST-AUTO-APPLY.md.
 
 ## Phones and the Terms record (2026-12-26, INDUSTRY-MOBILE-AUDIT-2026-12.md)
 - A window over a page (`JobDrawer`, `AddJob`) uses `lib/useBackCloses.ts`: the phone's Back closes it; links inside call

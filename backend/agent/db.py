@@ -975,10 +975,6 @@ def connect():
                 conn = pg.connect(DATABASE_URL)
                 conn.executescript(pg.schema_sql(SCHEMA))
                 _migrate(conn)
-                from .apply_ready.store import SCHEMA as AUTO_APPLY_SCHEMA  # here: that package imports db
-
-                conn.executescript(AUTO_APPLY_SCHEMA)
-                conn.commit()
                 _READY.add(key)
                 if fresh:
                     # only a schema built from nothing is reused: one upgraded from a test's old-style tables
