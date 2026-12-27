@@ -900,7 +900,8 @@ export const api = {
   builtinCompanies: () => request<{ count: number; companies: string[] }>("/sources/companies"),
 
   // agent runs
-  startRun: (useAi: boolean) => request<RunState>("/run", json("POST", { use_ai: useAi })),
+  /** `first` = right after setup: the server also AI-scores the 10 best jobs it finds (once per account). */
+  startRun: (useAi: boolean, first = false) => request<RunState>("/run", json("POST", { use_ai: useAi, first })),
   runStatus: () => request<RunState>("/run"),
   scoreTopJobs: (limit = 10) =>
     request<{ scored: number; failed: number; no_sparks: boolean; remaining: number; error: string }>(

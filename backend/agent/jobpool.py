@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -130,11 +131,13 @@ def _within_quota(conn, stale: list[Query], quotas: dict[str, Quota], res: Colle
     return keep
 
 
-def collect(conn, queries: list[Query], quotas: dict[str, Quota] | None = None, *, open_conn=None) -> CollectResult:
+def collect(conn, queries: list[Query], quotas: dict[str, Quota] | None = None, *, open_conn=None,
+            on_search=None) -> CollectResult:
     """Fetch stale queries and return combined jobs.
 
     When `open_conn` is provided (and `conn` is None), connections are opened only for the quick
-    cache/quota check and final persistence step, releasing the pool connection during network I/O."""
+    cache/quota check and final persistence step, releasing the pool connection during network I/O.
+    `on_search(done, total)` is told how many searches have an answer (from worker threads), for a live progress."""
     res = CollectResult()
     cached: dict[str, list[str]] = {}
     stale: list[Query] = []
@@ -171,6 +174,17 @@ def collect(conn, queries: list[Query], quotas: dict[str, Quota] | None = None, 
         usage: dict[str, list[int]] = {}  # source -> [calls, jobs, errors]
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
             futures = [(q, ex.submit(_run_counted, q)) for q in stale]
+            if on_search:
+                on_search(len(queries) - len(stale), len(queries))  # the ones answered from the cache
+                lock, answered = threading.Lock(), [len(queries) - len(stale)]
+
+                def one_more(_fut) -> None:
+                    with lock:
+                        answered[0] += 1
+                        on_search(answered[0], len(queries))
+
+                for _q, fut in futures:
+                    fut.add_done_callback(one_more)
             for q, fut in futures:
                 u = usage.setdefault(q.source, [0, 0, 0])
                 try:

@@ -72,6 +72,12 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   Settings "Daily search" card and the extension Me row). Away 14 days: paused + one email (`send_pause_notices`).
   After a search the user runs on the dashboard, `DailyPrompt` asks once (localStorage `aa_daily_prompt`) "want this
   every day, ready by …?". Admin "Run now" (`run_pass`) still runs everyone at once.
+- First search (user, 2026-12-27): "Finish & find my jobs" in onboarding starts it by itself (`POST /api/run {first: true}`;
+  not verified yet = `FIRST_SEARCH_KEY`, the dashboard starts it after the check). After the search `runs._score_best`
+  AI-scores the 10 best (`FIRST_SCORES`, normal sparks, once per account); every other search stays free of AI. The live
+  numbers are `RunState.live` (phase, searched/searches, found, fit, scored/to_score, `ranked`), never read from the log
+  lines. The dashboard shows any search already running. Its list = `dashboard.summary` `ranked`: good scores, not
+  scored yet, weak scores.
 - Server clock = India time: `agent/__init__.py` sets `TZ=Asia/Kolkata` (`APP_TZ` overrides), so naive
   `datetime.now()` strings, `db.today()` / `db.month_start()` and the browser's display all agree (decided
   2026-12-14; rows written before that are UTC). Code that needs UTC uses `timezone.utc` explicitly (cms_blog).

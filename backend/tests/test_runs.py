@@ -42,7 +42,7 @@ class FakeResult:
 
 
 def test_finished_run_still_shows_after_restart(client, monkeypatch):
-    monkeypatch.setattr(pipeline, "run", lambda ctx, use_ai, progress: (progress("Fetching jobs"), FakeResult())[1])
+    monkeypatch.setattr(pipeline, "run", lambda ctx, use_ai, progress, step: (progress("Fetching jobs"), FakeResult())[1])
     from agent import account
 
     u = uid()
@@ -93,3 +93,88 @@ def test_storage_needs_postgres_and_a_kept_secret(monkeypatch, tmp_path):
     monkeypatch.setattr(paths, "DATA_DIR", Path("/srv/applyalter-data"))
     assert paths.storage_problems("postgresql://x", "") == []  # a kept disk (Docker volume): secret.key is fine
     assert ["DATABASE_URL" in p for p in paths.storage_problems("", "")] == [True]  # Postgres is always needed
+
+
+def _job(conn, u, n, skills):
+    from agent.sources import Job
+
+    text = "We build web apps with React and Node for customers across India. " * 12
+    return db.insert_job(conn, u, Job(source="t", source_id=str(n), title=f"Developer {n}", company=f"Co{n}",
+                                      location="Pune", url=f"https://ex.com/{n}", description=text), skills)
+
+
+def _first_run(client, monkeypatch, scores, before=()):
+    """POST /api/run {first} with a fake search that finds one job per score, run to its end in this thread."""
+    from agent import account
+
+    u = uid()
+    seen = []
+
+    def search(ctx, use_ai, progress, step):
+        assert use_ai is False
+        conn = db.connect()
+        step(phase="search", searched=1, searches=2)
+        for n in range(len(scores)):
+            _job(conn, u, n, ["react"] * (len(scores) - n))
+        step(phase="filter", found=40, fit=len(scores), new=len(scores))
+        conn.close()
+        return FakeResult()
+
+    def score_one(conn, user_id, job_id):
+        s = scores[len(seen)]
+        seen.append(job_id)
+        if isinstance(s, Exception):
+            raise s
+        if s is None:
+            return False, "AI is busy"
+        conn.execute("UPDATE jobs SET score = ? WHERE id = ?", (s, job_id))
+        conn.commit()
+        return True, ""
+
+    monkeypatch.setattr(pipeline, "run", search)
+    monkeypatch.setattr(api, "_score_one", score_one)
+    monkeypatch.setattr(api, "search_ready", lambda cfg: True)
+    monkeypatch.setattr(runs, "start_background", lambda ctx, use_ai, client, score: runs.execute(
+        account.context(db.connect(), u), use_ai, client=client, score=score))
+    assert client.post("/api/run", json={"use_ai": False, "first": True}).status_code == 200
+    return client.get("/api/run").json(), seen
+
+
+def test_first_search_scores_the_best_jobs_and_ranks_them(client, monkeypatch):
+    s, seen = _first_run(client, monkeypatch, [55, 91, 72])
+    assert s["trigger"] == "first" and s["running"] is False and s["error"] is None
+    assert [j["score"] for j in s["live"]["ranked"]] == [91, 72, 55]
+    live = s["live"]
+    assert (live["phase"], live["scored"], live["to_score"], live["found"], live["now"]) == ("done", 3, 3, 40, None)
+    assert s["result"]["scored"] == 3 and len(seen) == 3
+    restart()
+    assert client.get("/api/run").json()["live"]["ranked"][0]["score"] == 91  # kept through a restart
+    # Setup finished a second time: a normal, free search.
+    s = client.post("/api/run", json={"use_ai": False, "first": True}).json()
+    assert s["trigger"] == "manual"
+
+
+def test_first_search_stops_scoring_without_sparks_but_keeps_the_jobs(client, monkeypatch):
+    from agent.coins import NotEnoughCoins
+
+    s, seen = _first_run(client, monkeypatch, [80, NotEnoughCoins("score", 1, 0), 70])
+    assert s["error"] is None and s["result"]["no_sparks"] is True and s["live"]["scored"] == 1 and len(seen) == 2
+
+
+def test_first_search_gives_up_when_the_ai_keeps_failing(client, monkeypatch):
+    s, seen = _first_run(client, monkeypatch, [None, None, 90])
+    assert s["error"] is None and s["live"]["phase"] == "done" and s["result"]["failed"] == 2 and len(seen) == 2
+
+
+def test_live_count_of_searches():
+    from agent import jobpool
+    from agent.sources import Job, Query
+
+    conn, told = db.connect(), []
+    make = lambda n: Query(f"t:{n}", "t", lambda: [Job(source="t", source_id=n, title="Dev", company="A",  # noqa: E731
+                                                       location="Pune", url="u", description="d")])
+    jobpool.collect(conn, [make("a"), make("b")], on_search=lambda d, t: told.append((d, t)))
+    assert told[0] == (0, 2) and told[-1] == (2, 2)
+    told.clear()
+    jobpool.collect(conn, [make("a"), make("c")], on_search=lambda d, t: told.append((d, t)))
+    assert told == [(1, 2), (2, 2)]  # one came from the cache

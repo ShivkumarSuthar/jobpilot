@@ -27,6 +27,7 @@ from .trust import _parse
 CANDIDATES = 24     # rows each list asks for: enough that a few scams among them still leave a full list
 SHOW = 4            # best match + 3 rows
 SAVED_SHOW = 3
+RANKED_SHOW = 10    # the one list from top to bottom
 TODAY_MAX = 300     # jobs found today that are checked one by one (a normal day is far below this)
 FRESH_HOURS = 48    # keep in step with frontend lib/freshness.ts
 UNRELIABLE_DATE = {"greenhouse"}  # its date is the last edit, not the posting (same as freshness.ts / trust.py)
@@ -225,6 +226,7 @@ def summary(conn, uid: int, threshold: int, since: str | None,
         "best": _rows(conn, uid, f"{REVIEWABLE} AND score >= ?", "score DESC, id DESC", (threshold,)),
         "keyword": _rows(conn, uid, f"{REVIEWABLE} AND score IS NULL",
                          "COALESCE(json_array_length(skill_matches), 0) DESC, id DESC"),
+        "weak": _rows(conn, uid, f"{REVIEWABLE} AND score < ?", "score DESC, id DESC", (threshold,), limit=RANKED_SHOW),
         "saved": _rows(conn, uid, "status = 'shortlisted'", "score IS NULL, score DESC, id DESC"),
         "interview": _rows(conn, uid, "status = 'interview'", "status_at DESC NULLS LAST, id DESC", limit=3),
         "tailored": _rows(conn, uid, "tailored_resume IS NOT NULL",
@@ -252,6 +254,9 @@ def summary(conn, uid: int, threshold: int, since: str | None,
                   "scams": len(scams_today)},
         "best": best[:SHOW],
         "keyword": keyword[:SHOW],
+        # One order for everything: good AI scores, then jobs not scored yet by skills, then the ones AI found weak
+        # (a known weak match must not stand above a job nobody has checked).
+        "ranked": (best + keyword + ok(asks["weak"]))[:RANKED_SHOW],
         "saved": ok(asks["saved"])[:SAVED_SHOW],
         "interview": (ok(asks["interview"]) or [None])[0],
         "last_tailored": (ok(asks["tailored"]) or [None])[0],

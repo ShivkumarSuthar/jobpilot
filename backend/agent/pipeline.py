@@ -66,14 +66,25 @@ def quotas(ctx: UserContext) -> dict[str, jobpool.Quota]:
     }
 
 
-def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] = log.info) -> RunResult:
+def not_worth_scoring(row) -> bool:
+    """Obvious scams (fee requests, WhatsApp-only contact) aren't worth AI money, and a listing without a real
+    description would get a guess, not a score."""
+    return is_scam_text(row) or too_little_to_score(row)
+
+
+def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] = log.info,
+        step: Callable[..., None] = lambda **k: None) -> RunResult:
+    """`step(phase=..., searched=..., ...)` gets the numbers the live progress screen shows (runs.RunState.live);
+    `progress` gets the same story as log lines."""
     res = RunResult()
     cfg, uid = ctx.cfg, ctx.user_id
     queries, notes = plan(cfg, source_keys(ctx))
     progress(f"Fetching jobs from {len({q.source for q in queries})} sources ({len(queries)} searches)...")
     for n in notes:
         progress(n)
-    pooled = jobpool.collect(None, queries, quotas(ctx), open_conn=db.connect)
+    step(phase="search", searched=0, searches=len(queries))
+    pooled = jobpool.collect(None, queries, quotas(ctx), open_conn=db.connect,
+                             on_search=lambda done, total: step(searched=done, searches=total))
     conn = db.connect()
     llm = None
     ai = None
@@ -98,6 +109,7 @@ def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] =
         progress(f"{len(jobs)} recent jobs ({pooled.cached_queries} searches reused from today's shared cache).")
 
         progress(f"Filtering {len(jobs)} jobs (free, no AI)...")
+        step(phase="filter", searched=len(queries), found=len(jobs))
         kept = prefilter(jobs, cfg)
         res.passed_filter = len(kept)
 
@@ -115,6 +127,7 @@ def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] =
             res.new_jobs += 1
         # Jobs the admin posted for users (from sites ApplyAlter doesn't fetch) that fit this user's search.
         res.new_jobs += curated.deliver_to(conn, uid, cfg, curated.active(conn))
+        step(fit=res.passed_filter, new=res.new_jobs)
         dup_note = f" ({res.duplicates} duplicates skipped)" if res.duplicates else ""
         progress(f"{res.passed_filter} passed the filter, {res.new_jobs} are new{dup_note}.")
 
@@ -132,10 +145,8 @@ def run(ctx: UserContext, use_ai: bool = True, progress: Callable[[str], None] =
         if use_ai:
             res.billing = choice.billing
             cap = int(cfg["ai"]["max_jobs_to_score_per_run"])  # admin's setting (account.context applies it)
-            # Obvious scams (fee requests, WhatsApp-only contact, ...) are not worth AI money.
-            # Listings without a real description (Google Jobs via DataForSEO) aren't scored: a score from a
-            # title alone would be a guess. The extension scores them on the job's own page instead.
-            todo = db.unscored(conn, uid, cap, skip=lambda r: is_scam_text(r) or too_little_to_score(r))
+            # The extension scores listings without a description on the job's own page instead.
+            todo = db.unscored(conn, uid, cap, skip=not_worth_scoring)
             if todo:
                 try:
                     ai = make_ai(ctx)

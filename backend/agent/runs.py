@@ -17,6 +17,7 @@ import threading
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta
+from typing import Callable
 
 from . import activity, db, errors, pipeline
 from .account import UserContext
@@ -27,6 +28,7 @@ log = logging.getLogger(__name__)
 HEARTBEAT_SECONDS = 20
 STALE_SECONDS = 120
 SAVE_EVERY_SECONDS = 3  # progress lines are saved at most this often (the final state is always saved)
+FIRST_SCORES = 10  # how many of the best jobs the first search scores (1 score each, charged as usual)
 INTERRUPTED_MSG = ("The search stopped because our server restarted. Jobs it already found are saved. "
                    "Press \"Find jobs now\" to run it again.")
 
@@ -39,11 +41,15 @@ class RunState:
         self.error: str | None = None
         self.started_at: str | None = None
         self.finished_at: str | None = None
-        self.trigger: str = "manual"   # 'manual' | 'auto'
+        self.trigger: str = "manual"   # 'manual' | 'auto' | 'first' (right after setup: also scores the best jobs)
+        # Numbers for the live progress screen: phase (search / filter / score / done), searched, searches, found,
+        # fit, new, scored, to_score, and `ranked`: the scored jobs so far, best first.
+        self.live: dict = {}
 
     def snapshot(self) -> dict:
         return {"running": self.running, "log": self.log[-50:], "result": self.result, "error": self.error,
-                "started_at": self.started_at, "finished_at": self.finished_at, "trigger": self.trigger}
+                "started_at": self.started_at, "finished_at": self.finished_at, "trigger": self.trigger,
+                "live": dict(self.live)}
 
 
 RUNS: dict[int, RunState] = defaultdict(RunState)
@@ -132,8 +138,50 @@ def begin(user_id: int, trigger: str = "manual") -> dict | None:
     return snap
 
 
-def execute(ctx: UserContext, use_ai: bool, *, client: str = "server") -> RunResult | None:
-    """Run the pipeline for a user whose run was `begin()`-ed. Blocks until done."""
+def _score_best(uid: int, score: Callable, step: Callable[..., None], result: dict) -> None:
+    """After the first search: AI-score the best skill matches one by one, showing each as it comes, so the list is
+    in a real order before the person starts reading. `score(conn, job_id)` -> (done, why not), and charges as usual.
+    Stops at the first sign it can't go on (no sparks, AI down): the found jobs are there either way."""
+    from .coins import NotEnoughCoins
+
+    conn = db.connect()
+    try:
+        todo = db.unscored(conn, uid, FIRST_SCORES, skip=pipeline.not_worth_scoring)
+        step(phase="score", scored=0, to_score=len(todo), ranked=[])
+        ranked: list[dict] = []
+        failed_in_a_row = 0
+        for row in todo:
+            step(now={"title": row["title"], "company": row["company"]})
+            try:
+                ok, why = score(conn, row["id"])
+            except NotEnoughCoins:
+                result["no_sparks"] = True
+                break
+            if not ok:
+                log.warning("First scores: job %s for user %s: %s", row["id"], uid, why)
+                result["failed"] = result.get("failed", 0) + 1
+                failed_in_a_row += 1
+                if failed_in_a_row == 2:
+                    break
+                continue
+            failed_in_a_row = 0
+            got = db.get(conn, uid, row["id"])
+            ranked.append({"id": got["id"], "title": got["title"], "company": got["company"],
+                           "location": got["location"], "score": got["score"]})
+            ranked.sort(key=lambda j: -(j["score"] or 0))
+            result["scored"] = len(ranked)
+            step(scored=len(ranked), ranked=list(ranked))
+        step(now=None)
+    except Exception as e:  # noqa: BLE001 - the search itself worked: its jobs must not look like a failed run
+        log.exception("First scores failed for user %s", uid)
+        errors.record("run", "first scores", e, user_id=uid)
+    finally:
+        conn.close()
+
+
+def execute(ctx: UserContext, use_ai: bool, *, client: str = "server", score: Callable | None = None) -> RunResult | None:
+    """Run the pipeline for a user whose run was `begin()`-ed. Blocks until done. `score`: also score the best jobs
+    found (the first search, _score_best)."""
     uid = ctx.user_id
     state = RUNS[uid]
     last_save = [0.0]
@@ -157,12 +205,21 @@ def execute(ctx: UserContext, use_ai: bool, *, client: str = "server") -> RunRes
             state.log.append(f"{datetime.now():%H:%M:%S}  {msg}")
         save()
 
+    def step(**numbers) -> None:
+        with RUNS_LOCK:
+            state.live = {**state.live, **numbers}
+        save()
+
     threading.Thread(target=heartbeat, daemon=True).start()
     result = None
     try:
-        result = pipeline.run(ctx, use_ai=use_ai, progress=progress)
+        result = pipeline.run(ctx, use_ai=use_ai, progress=progress, step=step)
+        out = result.to_dict()
+        if score:
+            _score_best(uid, score, step, out)
         with RUNS_LOCK:
-            state.result = result.to_dict()
+            state.result = out
+            state.live = {**state.live, "phase": "done"}
     except Exception as e:  # surface any failure in the UI instead of dying silently
         log.exception("Run failed for user %s", uid)
         errors.record("run", "agent run", e, user_id=uid)
@@ -187,8 +244,8 @@ def execute(ctx: UserContext, use_ai: bool, *, client: str = "server") -> RunRes
     return result
 
 
-def start_background(ctx: UserContext, use_ai: bool, client: str = "web") -> None:
-    threading.Thread(target=execute, args=(ctx, use_ai), kwargs={"client": client}, name="user-run",
+def start_background(ctx: UserContext, use_ai: bool, client: str = "web", score: Callable | None = None) -> None:
+    threading.Thread(target=execute, args=(ctx, use_ai), kwargs={"client": client, "score": score}, name="user-run",
                      daemon=True).start()
 
 

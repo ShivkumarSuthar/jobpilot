@@ -20,7 +20,7 @@ import { DailyPrompt } from "@/components/DailyPrompt";
 import { JobDrawer } from "@/components/JobDrawer";
 import { useUser } from "@/components/Nav";
 import { DashboardBentoBody } from "@/components/PageSkeletons";
-import { ONBOARDING_WELCOME_KEY } from "@/components/onboarding/OnboardingFlow";
+import { FIRST_SEARCH_KEY, ONBOARDING_WELCOME_KEY } from "@/components/onboarding/OnboardingFlow";
 import { QuickSetup } from "@/components/QuickSetup";
 import { RunPanel } from "@/components/RunPanel";
 import { SafeSection } from "@/components/SafeSection";
@@ -209,11 +209,11 @@ export default function DashboardPage() {
     await startSearch();
   }
 
-  async function startSearch() {
+  async function startSearch(first = false) {
     setStartingRun(true);
     setShowRunPanel(true);
     try {
-      await api.startRun(false);
+      await api.startRun(false, first);
       setRunStartedAt(Date.now());
       toast("Searching job boards for your roles…");
     } catch (e) {
@@ -224,6 +224,32 @@ export default function DashboardPage() {
       setStartingRun(false);
     }
   }
+
+  // A search that is already going (started when setup ended, or in another tab) is shown, never left silent.
+  useEffect(() => {
+    api.runStatus().then(
+      (s) => {
+        if (!s.running) return;
+        setShowRunPanel(true);
+        setRunStartedAt(Date.now());
+      },
+      () => {},
+    );
+  }, []);
+
+  // Setup was finished before the email/mobile check: the first search starts as soon as that's done.
+  const waitsForCheck = !me || !!me.next_step;
+  useEffect(() => {
+    if (waitsForCheck) return;
+    try {
+      if (!sessionStorage.getItem(FIRST_SEARCH_KEY)) return;
+      sessionStorage.removeItem(FIRST_SEARCH_KEY);
+    } catch {
+      return;
+    }
+    void startSearch(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the check is done
+  }, [waitsForCheck]);
 
   async function handleScoreTop10() {
     if (!me || scoringTop) return;
@@ -301,10 +327,11 @@ export default function DashboardPage() {
   const dailyList = useMemo(() => dash?.daily_jobs?.jobs ?? [], [dash]);
   const dailyStatus = dash?.daily_status;
   const dailyIsToday = !!dash?.daily_jobs?.today;
-  const bestList = useMemo(() => {
-    const scored = dash?.best ?? [];
-    return scored.length > 0 ? scored : (dash?.keyword ?? []);
-  }, [dash]);
+  // From the best AI score down, then jobs not scored yet, then weak ones (backend dashboard.summary "ranked").
+  const bestList = useMemo(
+    () => dash?.ranked ?? (dash?.best.length ? dash.best : (dash?.keyword ?? [])),
+    [dash],
+  );
   const savedList = useMemo(() => dash?.saved ?? [], [dash]);
   const hasRealScores = (dash?.best?.length ?? 0) > 0;
   const bestMatch = bestList[0] ?? null;

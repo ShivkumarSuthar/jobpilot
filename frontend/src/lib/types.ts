@@ -334,6 +334,8 @@ export interface RunResult {
   sources_fetched: number;
   sources_cached: number;
   errors: string[];
+  /** The first search ran out of sparks before scoring all its best jobs. */
+  no_sparks?: boolean;
 }
 
 export type Billing = "platform" | "none";
@@ -434,7 +436,24 @@ export interface RunState {
   error: string | null;
   started_at: string | null;
   finished_at: string | null;
-  trigger?: "manual" | "auto";
+  trigger?: "manual" | "auto" | "first";
+  live?: RunLive;
+}
+
+/** What a running search is doing right now, in numbers (backend runs.RunState.live). */
+export interface RunLive {
+  phase?: "search" | "filter" | "score" | "done";
+  searched?: number;
+  searches?: number;
+  found?: number;
+  fit?: number;
+  new?: number;
+  scored?: number;
+  to_score?: number;
+  /** The job being scored. */
+  now?: { title: string; company: string } | null;
+  /** Scored so far, best first. */
+  ranked?: { id: number; title: string; company: string; location: string; score: number }[];
 }
 
 export interface Stats {
@@ -2397,6 +2416,8 @@ export interface DashboardCards {
   today: { count: number; new: number; scams: number };
   best: Job[];
   keyword: Job[];
+  /** One list, best to weakest: good scores, not scored yet, weak scores. Missing from an older server. */
+  ranked?: Job[];
   saved: Job[];
   interview: Job | null;
   last_tailored: Job | null;

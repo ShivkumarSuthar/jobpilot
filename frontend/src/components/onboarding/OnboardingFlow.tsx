@@ -71,6 +71,8 @@ const SECTIONS: { id: SectionId; num: number; label: string }[] = [
 ];
 
 export const ONBOARDING_WELCOME_KEY = "aa_onboarding_welcome";
+/** Setup was finished before the email/mobile check: the first search still has to start. */
+export const FIRST_SEARCH_KEY = "aa_first_search";
 
 function extrasKey(userId: number) {
   return `aa_onboarding_extras:${userId}`;
@@ -577,11 +579,18 @@ export function OnboardingFlow() {
       setVerifiedSections((prev) => new Set(prev).add("review"));
       let welcomeMsg = "Profile saved — welcome to ApplyAlter!";
       if (user && !user.next_step) {
-        api.startRun(false).catch(() => {});
-        welcomeMsg = "Profile verified — finding your matching jobs!";
+        // Waited for, so the dashboard finds it running and shows it from the first second.
+        await api.startRun(false, true).catch(() => {});
+        welcomeMsg = "";
+      } else {
+        try {
+          sessionStorage.setItem(FIRST_SEARCH_KEY, "1"); // the dashboard starts it once they're verified
+        } catch {
+          /* storage blocked: "Find jobs now" is there */
+        }
       }
       try {
-        sessionStorage.setItem(ONBOARDING_WELCOME_KEY, welcomeMsg);
+        if (welcomeMsg) sessionStorage.setItem(ONBOARDING_WELCOME_KEY, welcomeMsg);
       } catch {
         /* ignore */
       }
@@ -1940,6 +1949,10 @@ export function OnboardingFlow() {
                             )}
                           </div>
 
+                          <p className="text-[13px] leading-[1.5] text-[var(--muted)]">
+                            Next, we search job boards and company pages for you, then AI scores your 10 best matches
+                            (10 of your free Sparks). It takes about 2 to 3 minutes and you can watch it.
+                          </p>
                           <div className="flex items-center justify-between gap-3 border-t border-[var(--line)] pt-5">
                             <Button variant="secondary" size="md" onClick={() => setActive("education")}>
                               <ArrowLeft className="h-4 w-4" /> Back
@@ -1957,7 +1970,7 @@ export function OnboardingFlow() {
                                 </>
                               ) : (
                                 <>
-                                  <span>Finish &amp; see jobs</span>
+                                  <span>Finish &amp; find my jobs</span>
                                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                                 </>
                               )}

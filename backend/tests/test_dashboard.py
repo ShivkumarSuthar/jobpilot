@@ -68,6 +68,15 @@ def test_best_is_by_score_and_scams_are_left_out(client):
     assert d["counts"]["matched"] == 3  # the counts are SQL: a scam is still counted there
 
 
+def test_ranked_is_one_list_from_best_to_weakest(client):
+    weak = add(client.uid, score=35, skills=["Python", "SQL", "Django"])
+    few, most = add(client.uid, skills=["Python"]), add(client.uid, skills=["Python", "SQL"])
+    good, top = add(client.uid, score=71), add(client.uid, score=93)
+    add(client.uid, score=99, status="applied")
+    d = client.get("/api/dashboard").json()
+    assert [j["id"] for j in d["ranked"]] == [top, good, most, few, weak]
+
+
 def test_counts_have_no_300_cap_and_today_is_right(client):
     conn = db.connect()
     try:

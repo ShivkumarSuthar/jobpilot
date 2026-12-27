@@ -1103,6 +1103,7 @@ RUNS = runs.RUNS  # kept here for tests and tools that inspect run state
 
 class RunRequest(BaseModel):
     use_ai: bool = True
+    first: bool = False  # right after setup: also AI-score the best jobs found, so the list opens in a real order
 
 
 def _counted(kind: str, ok: bool) -> str:
@@ -1149,11 +1150,16 @@ def start_run(body: RunRequest, request: Request, uid: int = Depends(current_use
     if not search_ready(ctx.cfg):
         raise HTTPException(400, "Tell the agent what to search for first: add your target role in Settings "
                                  "(or upload your resume and we'll fill it in).")
-    # Searches never run AI: a job gets its AI score when the user asks for it on the job (coins.py).
-    snap = runs.begin(uid)
+    # Searches don't run AI: a job gets its AI score when the user asks for it (coins.py). The one exception is the
+    # first search after setup, whose screen says so before it starts. Once per account: going through setup again
+    # must not spend sparks again.
+    first = body.first and not conn.execute(
+        "SELECT 1 FROM jobs WHERE user_id = ? AND score IS NOT NULL LIMIT 1", (uid,)).fetchone()
+    snap = runs.begin(uid, trigger="first" if first else "manual")
     if snap is None:
         raise HTTPException(409, "A run is already in progress.")
-    runs.start_background(ctx, False, client=activity.client_of(request))
+    runs.start_background(ctx, False, client=activity.client_of(request),
+                          score=(lambda c, job_id: _score_one(c, uid, job_id)) if first else None)
     return snap
 
 

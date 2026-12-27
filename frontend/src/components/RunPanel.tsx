@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, Filter, Flag, Globe, ListOrdered, MapPin, Pencil, Plus, RefreshCw } from "lucide-react";
+import { CheckCircle2, Circle, Globe, Loader2, MapPin, Pencil, Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, MSG } from "@/lib/api";
 import { todayKey } from "@/lib/freshness";
@@ -18,22 +18,38 @@ function runFailedMessage(err: string): string {
   return err.startsWith(RESTART_MSG_START) ? err : MSG.busy;
 }
 
-const STEPS = [
-  { key: "Fetching", label: "Search boards", hint: "Scanning job boards", icon: Download },
-  { key: "Filtering", label: "Smart filter", hint: "Matching your filters", icon: Filter },
-  { key: "passed the filter", label: "Rank by skills", hint: "Best matches first", icon: ListOrdered },
-  { key: "Done", label: "Ready", hint: "Review results", icon: Flag },
-];
+type Step = { label: string; detail: string; state: "done" | "now" | "next" };
 
-function currentStep(state: RunState | null): number {
-  if (!state || state.log.length === 0) return -1;
-  let step = 0;
-  for (const line of state.log) {
-    STEPS.forEach((s, i) => {
-      if (line.includes(s.key) && i > step) step = i;
+/** What the search has done, is doing and will do, in its own numbers. Only the first search scores with AI. */
+function searchSteps(state: RunState): Step[] {
+  const l = state.live ?? {};
+  const order = ["search", "filter", "score", "done"];
+  const at = Math.max(0, order.indexOf(l.phase ?? "search"));
+  const as = (i: number): Step["state"] => (at > i ? "done" : at === i ? "now" : "next");
+  const steps: Step[] = [
+    {
+      label: "Search job boards and company pages",
+      detail: l.found != null ? `${l.found} recent jobs found` : l.searches ? `${l.searched ?? 0} of ${l.searches} searches done` : "Starting",
+      state: as(0),
+    },
+    {
+      label: "Keep the ones that fit you",
+      detail: l.fit != null ? `${l.fit} fit your role, city and experience` : "Role, city and experience",
+      state: as(1),
+    },
+  ];
+  if (state.trigger === "first")
+    steps.push({
+      label: "AI scores your best matches",
+      detail:
+        at === 2 && l.now
+          ? `${(l.scored ?? 0) + 1} of ${l.to_score}: ${l.now.title}, ${l.now.company}`
+          : at > 2
+            ? `${l.scored ?? 0} jobs scored`
+            : "Your resume against each job",
+      state: as(2),
     });
-  }
-  return step;
+  return steps;
 }
 
 export function RunPanel({
@@ -51,7 +67,7 @@ export function RunPanel({
   /** Set (to Date.now()) when the parent started a search itself: the panel then follows that run until it ends. */
   runStartedAt?: number | null;
 }) {
-  // Searches are free and never run AI: a job gets its AI match score when the user asks for it on the job.
+  // Searches are free and run no AI, except the first one after setup, which scores the 10 best jobs.
   void aiReady;
   const [state, setState] = useState<RunState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -114,7 +130,9 @@ export function RunPanel({
         if (s.error) toast(runFailedMessage(s.error), "error");
         else if (s.result)
           toast(
-            `Done: ${s.result.new_jobs} new jobs this run, ${s.result.top_matches} good matches waiting for review`,
+            s.trigger === "first" && s.result.scored
+              ? `Your list is ready: ${s.result.new_jobs} jobs, the best ${s.result.scored} scored and sorted`
+              : `Done: ${s.result.new_jobs} new ${s.result.new_jobs === 1 ? "job" : "jobs"} this run`,
           );
       }
       wasRunning.current = s.running;
@@ -150,7 +168,7 @@ export function RunPanel({
   }
 
   const running = !!state?.running;
-  const step = running ? Math.max(0, currentStep(state)) : -1;
+  const ranked = state?.live?.ranked ?? [];
   const r = state?.result;
   /* Board errors are raw exception text (the admin has them in Admin -> Errors). Users only hear that some boards
      didn't answer, and only when the run still found jobs; a failed run was already a popup when it ended. */
@@ -172,8 +190,10 @@ export function RunPanel({
     <section className="card p-4 sm:p-5">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold tracking-tight">Daily search</h2>
-          <p className="text-xs text-muted">Runs every morning · free</p>
+          <h2 className="text-[15px] font-semibold tracking-tight">{running ? "Finding your jobs" : "Daily search"}</h2>
+          <p className="text-xs text-muted">
+            {running ? "This usually takes 2 to 3 minutes. You can keep using the page." : "Runs every morning · free"}
+          </p>
         </div>
         {!editingSearch &&
           (kw.length ? (
@@ -275,17 +295,40 @@ export function RunPanel({
         </div>
       ) : null}
 
-      {running && (
-        <div className="mt-3" aria-live="polite">
-          <div className="mb-1.5 flex justify-between text-xs">
-            <span className="font-medium">
-              Step {step + 1} of {STEPS.length}: {STEPS[step].label}
-            </span>
-            <span className="text-muted">{STEPS[step].hint}</span>
-          </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
-            <div className="h-full rounded-full bg-foreground transition-all" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
-          </div>
+      {running && state && (
+        <div className="mt-4">
+          <ol className="grid gap-3" aria-live="polite">
+            {searchSteps(state).map((st) => (
+              <li key={st.label} className="flex items-start gap-2.5">
+                <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center" aria-hidden="true">
+                  {st.state === "done" ? (
+                    <CheckCircle2 className="h-5 w-5 text-[var(--success)]" />
+                  ) : st.state === "now" ? (
+                    <Loader2 className="h-5 w-5 animate-spin text-[var(--accent)]" />
+                  ) : (
+                    <Circle className="h-5 w-5 text-[var(--border-strong)]" />
+                  )}
+                </span>
+                <span className="min-w-0">
+                  <span className={`block text-sm font-semibold ${st.state === "next" ? "text-muted" : ""}`}>{st.label}</span>
+                  <span className="block break-words text-xs text-muted">{st.detail}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          {ranked.length > 0 && (
+            <ol className="mt-4 divide-y divide-border border-t border-border" aria-label="Scored so far, best first">
+              {ranked.map((j) => (
+                <li key={j.id} className="flex items-center justify-between gap-3 py-2">
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium">{j.title}</span>
+                    <span className="block truncate text-xs text-muted">{[j.company, j.location].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <span className="shrink-0 text-sm font-bold tabular-nums">{j.score}%</span>
+                </li>
+              ))}
+            </ol>
+          )}
         </div>
       )}
 
