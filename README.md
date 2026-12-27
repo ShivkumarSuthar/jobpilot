@@ -410,6 +410,7 @@ backend/
     account.py           signup/login, roles, per-user settings
     activity.py          what signed-in people do (actions, screens, visits, active minutes) for Admin -> Users
     oauth.py             login with Google (GitHub/LinkedIn removed 2026-12-24)
+    email_check.py       is a sign-up email reachable: domain exists (DNS), "did you mean gmail.com?"
     sms_otp.py           mobile number check: 6-digit SMS code via MSG91 (the sign-up gate once set up)
     geo.py               country / state / city from the IP, offline (DB-IP Lite); the IP is never stored
     security.py          password hashing, JWT sessions, key encryption

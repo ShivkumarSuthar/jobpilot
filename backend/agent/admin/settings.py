@@ -67,6 +67,7 @@ class PlatformKeys(BaseModel):
     razorpay_webhook_secret: str | None = Field(default=None, max_length=200)
     smtp_password: str | None = Field(default=None, max_length=300)
     resend_api_key: str | None = Field(default=None, max_length=300)
+    resend_webhook_secret: str | None = Field(default=None, max_length=200)
     brevo_api_key: str | None = Field(default=None, max_length=300)
     inbound_email_secret: str | None = Field(default=None, max_length=200)
     google_client_id: str | None = Field(default=None, max_length=300)
@@ -104,6 +105,8 @@ def put_platform_keys(body: PlatformKeys, admin_id: int = Depends(require_admin)
         raise HTTPException(400, "An Admin API key starts with sk-ant-admin. Make one in the Claude Console under Admin keys.")
     if sent.get("resend_api_key", "").strip() and not sent["resend_api_key"].strip().startswith("re_"):
         raise HTTPException(400, "A Resend API key starts with re_.")
+    if sent.get("resend_webhook_secret", "").strip() and not sent["resend_webhook_secret"].strip().startswith("whsec_"):
+        raise HTTPException(400, "A Resend signing secret starts with whsec_.")
     if sent.get("brevo_api_key", "").strip() and not sent["brevo_api_key"].strip().startswith("xkeysib-"):
         raise HTTPException(400, "A Brevo API key starts with xkeysib- (an SMTP key, xsmtpsib-, goes under SMTP).")
     if "google_service_account_json" in sent and sent["google_service_account_json"].strip():

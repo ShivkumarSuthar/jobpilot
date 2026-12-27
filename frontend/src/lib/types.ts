@@ -735,6 +735,7 @@ export type PlatformKeyName =
   | "razorpay_webhook_secret"
   | "smtp_password"
   | "resend_api_key"
+  | "resend_webhook_secret"
   | "brevo_api_key"
   | "inbound_email_secret"
   | "google_client_id"

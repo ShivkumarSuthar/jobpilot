@@ -17,7 +17,7 @@ os.environ.pop("GEOIP_DB", None)
 DEFAULT_TEST_DATABASE_URL = "postgresql://applyalter:applyalter@localhost:5433/applyalter_test"
 os.environ["DATABASE_URL"] = os.environ.get("APPLYALTER_TEST_DATABASE_URL") or DEFAULT_TEST_DATABASE_URL
 for _var in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "APP_URL", "ADMIN_EMAIL", "RESEND_API_KEY",
-             "RESEND_FROM_EMAIL", "RESEND_FROM_NAME", "BREVO_API_KEY", "BREVO_FROM_EMAIL", "BREVO_FROM_NAME",
+             "RESEND_FROM_EMAIL", "RESEND_FROM_NAME", "RESEND_WEBHOOK_SECRET", "BREVO_API_KEY", "BREVO_FROM_EMAIL", "BREVO_FROM_NAME",
              "SUPPORT_REPLY_TO", "MSG91_AUTH_KEY", "MSG91_TEMPLATE_ID", "MSG91_FLOW_URL", "MSG91_OTP_CHANNEL",
              "MSG91_WA_INTEGRATED_NUMBER", "MSG91_WA_TEMPLATE_NAME", "MSG91_WA_NAMESPACE", "MSG91_WA_LANG",
              "MSG91_WA_URL", "SMS_OTP_DEV",
@@ -98,7 +98,8 @@ def _clear_rate_limits():
 
     for lim in (api.LIMITER, api.IP_LIMITER, api.EMAIL_LIMITER, api.SIGNUP_LIMITER, api.REPORT_LIMITER,
                 api.MFA_USER_LIMITER, api.MFA_DAY_LIMITER, api.RESUME_UPLOAD_LIMITER,
-                api.RESUME_SAVE_LIMITER, api.SEED_LIMITER, api.PHONE_IP_LIMITER, api.PHONE_CODE_LIMITER):
+                api.RESUME_SAVE_LIMITER, api.SEED_LIMITER, api.PHONE_IP_LIMITER, api.PHONE_CODE_LIMITER,
+                api.EMAIL_CHANGE_LIMITER):
         lim.fails.clear()
     from agent import market
 
@@ -125,6 +126,15 @@ def _example_search(request, monkeypatch):
     from agent import account
 
     monkeypatch.setattr(account, "blank_template_search", lambda cfg: cfg)
+
+
+@pytest.fixture(autouse=True)
+def _no_dns(monkeypatch):
+    """Sign-up asks DNS whether the email's domain exists; tests never touch the network."""
+    from agent import email_check
+
+    email_check._cache.clear()
+    monkeypatch.setattr(email_check, "_lookup", lambda domain: False)
 
 
 @pytest.fixture(autouse=True)

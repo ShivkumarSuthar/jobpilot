@@ -480,8 +480,18 @@ export const api = {
   },
   // auth
   /** tips = the "email me reminders" checkbox; null when it wasn't shown. */
-  signup: (name: string, email: string, password: string, tips: boolean | null = null, terms: boolean | null = null) =>
-    request<User>("/auth/signup", json("POST", { name, email, password, tips, terms }), { redirectOn401: false }),
+  /** emailSure: true = the person was asked "did you mean gmail.com?" and says the address is right. */
+  signup: (
+    name: string,
+    email: string,
+    password: string,
+    tips: boolean | null = null,
+    terms: boolean | null = null,
+    emailSure = false,
+  ) =>
+    request<User>("/auth/signup", json("POST", { name, email, password, tips, terms, email_sure: emailSure }), {
+      redirectOn401: false,
+    }),
   emailConsentText: () => request<{ text: string }>("/public/email-consent", undefined, { redirectOn401: false }),
   emailConsent: (yes: boolean, source: "prompt" | "settings") =>
     request<{ yes: boolean }>("/auth/email-consent", json("POST", { yes, source })),
@@ -560,6 +570,15 @@ export const api = {
     request<{ ok: boolean; email: string; resend_in: number; expires_in?: number; already_verified?: boolean; channel?: string }>(
       "/auth/email-otp/send",
       { method: "POST" },
+    ),
+  /** What became of the newest code (backend email_otp.status). */
+  emailCodeStatus: () =>
+    request<{ state: "waiting" | "sent" | "delivered" | "failed" | "bounced" | "verified" }>("/auth/email-otp/status"),
+  /** A wrong address typed at sign-up: corrected in the same account, and the code goes to the new one. */
+  changeUnverifiedEmail: (email: string, emailSure = false) =>
+    request<{ ok: boolean; email: string; resend_in: number }>(
+      "/auth/email-otp/change",
+      json("POST", { email, email_sure: emailSure }),
     ),
   verifyEmailOtp: (code: string) =>
     request<{ ok: boolean; user: User }>("/auth/email-otp/verify", json("POST", { code })),

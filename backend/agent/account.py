@@ -11,7 +11,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from . import APP_ENV, db, mailer, platform_settings, security
+from . import APP_ENV, db, email_check, mailer, platform_settings, security
 from .config import ConfigError, blank_template_search, default_config, fill_defaults, validate_config
 from .paths import BASE_DIR
 from .resume import ResumeError, extract_text
@@ -81,7 +81,7 @@ def record_terms(conn, uid: int, source: str) -> None:
     conn.commit()
 
 
-def signup(conn, email: str, name: str, password: str) -> int:
+def signup(conn, email: str, name: str, password: str, *, email_sure: bool | None = None) -> int:
     email = email.strip().lower()
     if not EMAIL_RE.match(email):
         raise AccountError("Enter a valid email address.")
@@ -90,6 +90,8 @@ def signup(conn, email: str, name: str, password: str) -> int:
         raise AccountError(f"Password must be at least {MIN_PASSWORD} characters.")
     if db.user_by_email(conn, email):
         raise AccountError("An account with this email already exists. Log in instead.")
+    if wrong := email_check.problem(email, sure=email_sure, will_send=mailer.auth_configured()):
+        raise AccountError(wrong)
 
     first_user = db.count_users(conn) == 0
     # Admin is never automatic (not even for the first account): only the owner's addresses in ADMIN_EMAILS,

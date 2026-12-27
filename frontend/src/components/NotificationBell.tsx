@@ -39,6 +39,7 @@ const ICONS: Record<string, typeof Bell> = {
   admin_feedback: MessageSquare,
   admin_report: Flag,
   admin_error: Bug,
+  admin_email: AlertTriangle,
   admin_budget: Gauge,
   admin_source: Unplug,
 };

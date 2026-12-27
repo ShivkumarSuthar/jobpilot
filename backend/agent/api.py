@@ -485,6 +485,7 @@ class SignupBody(BaseModel):
     password: str = Field(max_length=200)
     tips: bool | None = None  # the "email me reminders" checkbox; None = the form didn't show it (extension)
     terms: bool | None = None  # the required Terms box; None = an older extension that has no box: nothing is recorded
+    email_sure: bool | None = None  # False = may ask "did you mean gmail.com?", True = they said it's right, None = can't ask
 
 
 class LoginBody(BaseModel):
@@ -562,7 +563,7 @@ def signup(body: SignupBody, request: Request, response: Response, conn=Depends(
     ip = _client(request)
     SIGNUP_LIMITER.check(ip)
     try:
-        uid = account.signup(conn, body.email, body.name, body.password)
+        uid = account.signup(conn, body.email, body.name, body.password, email_sure=body.email_sure)
     except AccountError as e:
         raise HTTPException(400, str(e)) from e
     SIGNUP_LIMITER.fail(ip)  # counts successful signups
@@ -879,6 +880,45 @@ def verify_email_otp(body: EmailOtpVerifyBody, uid: int = Depends(soft_user), co
     except email_otp.EmailOtpError as e:
         raise HTTPException(e.status, str(e)) from e
     return {"ok": True, "user": _me(conn, uid)}
+
+
+class EmailChangeBody(BaseModel):
+    email: str = Field(max_length=254)
+    email_sure: bool | None = None
+
+
+EMAIL_CHANGE_LIMITER = LoginLimiter(window=3600, max_fails=15, message="Too many tries. Please try again in an hour.")
+
+
+@app.post("/api/auth/email-otp/change")
+def change_unverified_email(body: EmailChangeBody, uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    """A wrong address typed at sign-up: correct it in the same account and send the code there."""
+    EMAIL_CHANGE_LIMITER.check(str(uid))
+    EMAIL_CHANGE_LIMITER.fail(str(uid))
+    try:
+        return email_otp.change_email(conn, uid, body.email, sure=body.email_sure)
+    except email_otp.EmailOtpError as e:
+        raise HTTPException(e.status, str(e)) from e
+
+
+@app.get("/api/auth/email-otp/status")
+def email_otp_status(uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    try:
+        return email_otp.status(conn, uid)
+    except email_otp.EmailOtpError as e:
+        raise HTTPException(e.status, str(e)) from e
+
+
+@app.post("/api/email/resend-webhook")
+async def resend_webhook(request: Request, conn=Depends(get_conn)):
+    """Resend -> us: an account email was delivered, delayed or bounced. Signed with the admin's signing secret."""
+    body = await request.body()
+    try:
+        known = await run_in_threadpool(lambda: mailer.resend_event(
+            conn, body, request.headers, platform_settings.key(conn, "resend_webhook_secret") or ""))
+    except mailer.WebhookError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"ok": True, "known": known}
 
 
 @app.post("/api/auth/verify")

@@ -4745,7 +4745,7 @@ async function authPost(path, body) {
    the website's components/FormError.tsx: keep them in step. */
 function authBadField(msg) {
   if (/password/i.test(msg)) return 'input[autocomplete*="password"]';
-  if (/already exists|valid email/i.test(msg)) return 'input[type="email"]';
+  if (/already exists|valid email|receive mail/i.test(msg)) return 'input[type="email"]';
   if (/mobile number|this number/i.test(msg)) return 'input[type="tel"]';
   if (/^(incorrect|wrong)\b.*code|6-digit code|code has expired|no active code|too many wrong/i.test(msg)) return 'input[autocomplete="one-time-code"]';
   return null;

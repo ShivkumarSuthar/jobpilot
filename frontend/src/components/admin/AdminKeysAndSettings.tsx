@@ -30,6 +30,7 @@ const KEY_GROUP: Record<string, KeyGroup> = {
   razorpay_webhook_secret: "payments",
   smtp_password: "email",
   resend_api_key: "email",
+  resend_webhook_secret: "email",
   brevo_api_key: "email",
   inbound_email_secret: "email",
   github_autofix_token: "autofix",
@@ -153,6 +154,13 @@ const KEY_ROWS: {
     link: { href: "https://resend.com/api-keys", label: "Resend API keys" },
     fields: [{ name: "resend_api_key", placeholder: "re_...", secret: true }],
     tag: { label: "Email", tone: "good" },
+  },
+  {
+    title: "Resend signing secret (bounced emails)",
+    help: "Lets the sign-up screen say \"this email address didn't work\" when a code comes back. In Resend -> Webhooks -> Add Webhook, enter https://<your site>/api/email/resend-webhook, choose the events email.delivered, email.delivery_delayed, email.bounced, email.suppressed, email.complained and email.failed, save, then paste the signing secret from that webhook's page here.",
+    link: { href: "https://resend.com/webhooks", label: "Resend webhooks" },
+    fields: [{ name: "resend_webhook_secret", placeholder: "whsec_...", secret: true }],
+    tag: { label: "Optional", tone: "neutral" },
   },
   {
     title: "Brevo API key (job emails & news)",

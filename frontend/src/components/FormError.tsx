@@ -12,6 +12,7 @@ export type BadField = "email" | "password" | "confirm" | "phone" | "code" | nul
  *  seconds"). Same rules as `authBadField` in extension/panel.js: keep them in step. */
 export function badField(message: string | null | undefined): BadField {
   if (!message) return null;
+  if (/did you mean|receive mail/i.test(message)) return "email";
   if (/passwords don't match/i.test(message)) return "confirm";
   if (/password/i.test(message)) return "password";
   if (/already exists|valid email/i.test(message)) return "email";
@@ -20,6 +21,10 @@ export function badField(message: string | null | undefined): BadField {
   return null;
 }
 
+/** "Did you mean asha@gmail.com?" -> asha@gmail.com (backend email_check.problem). */
+export const meantEmail = (message: string | null | undefined) =>
+  message?.match(/did you mean (\S+@\S+?)\?/i)?.[1] ?? null;
+
 /** Red border for the box the message is about (`.ft-bad` in globals.css). */
 export const badCls = (bad: boolean) => (bad ? " ft-bad" : "");
 
@@ -27,10 +32,19 @@ export const badCls = (bad: boolean) => (bad ? " ft-bad" : "");
    (`.ft-tip`, lib/fieldTips.ts; user, 2026-12-26). The typed text stays and the cursor goes back to that box; typing or
    sending again closes it. A message about no box in particular (offline, "wait 30 seconds") is a red line in the form.
    Only a problem on our side gets the message card (it carries "Report"). */
-export function FormError({ message, className = "" }: { message: string | null; className?: string }) {
+export function FormError({
+  message,
+  className = "",
+  onUseEmail,
+}: {
+  message: string | null;
+  className?: string;
+  /** Puts the address we suggested in the box. */
+  onUseEmail?: (email: string) => void;
+}) {
   if (!message) return null;
   if (isOurProblem(message) || /heavy load/i.test(message) || adminDebugFor(message)) return <ErrorBox message={message} />;
-  if (badField(message)) return <Bubble key={message} message={message} />;
+  if (badField(message)) return <Bubble key={message} message={message} onUseEmail={onUseEmail} />;
   return (
     <p role="alert" className={`flex items-start gap-1.5 text-left text-[13.5px] leading-snug text-danger ${className}`}>
       <AlertCircle className="mt-[2px] h-4 w-4 shrink-0" aria-hidden="true" />
@@ -39,7 +53,8 @@ export function FormError({ message, className = "" }: { message: string | null;
   );
 }
 
-function Bubble({ message }: { message: string }) {
+function Bubble({ message, onUseEmail }: { message: string; onUseEmail?: (email: string) => void }) {
+  const meant = meantEmail(message);
   const ref = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(true);
 
@@ -99,6 +114,20 @@ function Bubble({ message }: { message: string }) {
               Log in
             </Link>{" "}
             with this email
+          </>
+        ) : meant && onUseEmail ? (
+          <>
+            <b>{/receive mail/i.test(message) ? "This email address doesn\u2019t work" : "Check your email"}</b>
+            Did you mean{" "}
+            <button type="button" onClick={() => onUseEmail(meant)} className={link}>
+              {meant}
+            </button>
+            ?{!/receive mail/i.test(message) && " If yours is right, press the button again."}
+          </>
+        ) : /receive mail/i.test(message) ? (
+          <>
+            <b>This email address doesn&rsquo;t work</b>
+            Check the part after the @
           </>
         ) : (
           <b>{message}</b>

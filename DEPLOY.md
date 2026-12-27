@@ -344,6 +344,11 @@ provider's dashboard; the names below show what to expect.
 5. Press **Verify** in both dashboards, then send both test emails from the admin panel and check the headers
    (Gmail → Show original): SPF, DKIM and DMARC should say PASS.
 
+**Bounced codes (optional, once).** So that a wrong address shows "This email address didn't work" on the sign-up
+screen: Resend → Webhooks → Add Webhook → `https://<your site>/api/email/resend-webhook`, with the events
+`email.delivered`, `email.delivery_delayed`, `email.bounced`, `email.suppressed`, `email.complained`, `email.failed`.
+Save, open the webhook, copy its signing secret (`whsec_…`) into Admin → Settings → Email → Email secrets.
+
 **Daily limits.** Set each provider's daily limit under **Email & site** to match your plan (free plans: Resend
 100, Brevo 300 a day; check their current pricing). Brevo emails over the limit wait in the queue for the next day
 (the providers' day starts at midnight UTC, 5:30 AM India time); account emails are never held back, only counted,

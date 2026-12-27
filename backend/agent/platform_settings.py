@@ -191,6 +191,7 @@ KEY_ENV = {
     "razorpay_webhook_secret": "RAZORPAY_WEBHOOK_SECRET",   # the secret typed when adding the Razorpay webhook
     "smtp_password": "SMTP_PASSWORD",                       # outgoing email
     "resend_api_key": "RESEND_API_KEY",                     # auth emails (confirm, reset) via Resend HTTPS API
+    "resend_webhook_secret": "RESEND_WEBHOOK_SECRET",       # Resend tells us an email bounced (mailer.resend_event)
     "msg91_auth_key": "MSG91_AUTH_KEY",                     # SMS codes for the mobile number check (agent/sms_otp.py)
     "brevo_api_key": "BREVO_API_KEY",                       # general emails (digests, announcements) via Brevo
     "inbound_email_secret": "INBOUND_EMAIL_SECRET",         # job-alert forwarding webhook

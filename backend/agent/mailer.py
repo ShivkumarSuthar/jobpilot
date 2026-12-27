@@ -32,9 +32,13 @@ times don't reveal whether an email address has an account.
 """
 from __future__ import annotations
 
+import base64
 import copy
 import email.utils
+import hashlib
+import hmac
 import html
+import json
 import logging
 import os
 import re
@@ -458,7 +462,95 @@ def _record(msg: EmailMessage, status: str, err: str | None) -> None:
 def _send_now(msg: EmailMessage) -> str | None:
     err = _deliver(msg)
     _record(msg, "failed" if err else "sent", err)
+    if getattr(msg, "kind", "") != "test":  # the admin is looking at a test email's answer already
+        tell_admins(err)
     return err
+
+
+FAILING_KEY = "email:auth"
+
+
+def tell_admins(err: str | None) -> None:
+    """Account emails (codes, resets) aren't going out: one notice in the admins' bell, gone at the next email that
+    does go. The bell and not an email, which would leave through the same broken door."""
+    from . import db, notify
+    try:
+        conn = db.connect()
+        try:
+            if err:
+                notify.push_admins(conn, "admin_email", FAILING_KEY, "Account emails are not going out",
+                                   f"Sign-up codes and password resets fail right now. Last answer: {err}"[:400],
+                                   "/admin/emails")
+            else:
+                notify.drop_everywhere(conn, FAILING_KEY)
+        finally:
+            conn.close()
+    except Exception as e:  # noqa: BLE001 - telling the admin must never stop an email
+        log.warning("Couldn't update the email notice: %s", e)
+
+
+# ------------------------------------------------------------------ what happened after Resend took it
+class WebhookError(ValueError):
+    pass
+
+
+SIGNATURE_MINUTES = 5
+_DELIVERY = {"email.delivered": "delivered", "email.delivery_delayed": "delayed", "email.bounced": "bounced",
+             "email.suppressed": "bounced", "email.complained": "complained", "email.failed": "failed"}
+
+
+def _check_signature(body: bytes, headers, secret: str) -> None:
+    """Resend signs with Svix: HMAC-SHA256 of "id.timestamp.body", keyed with the base64 part of whsec_..."""
+    msg_id, stamp = headers.get("svix-id") or "", headers.get("svix-timestamp") or ""
+    try:
+        age = abs(time.time() - int(stamp))
+        key = base64.b64decode(secret.strip().removeprefix("whsec_"))
+    except ValueError as e:
+        raise WebhookError("Bad signature.") from e
+    if not key or age > SIGNATURE_MINUTES * 60:
+        raise WebhookError("Bad signature.")
+    want = base64.b64encode(hmac.new(key, f"{msg_id}.{stamp}.".encode() + body, hashlib.sha256).digest())
+    given = [p[3:].encode() for p in (headers.get("svix-signature") or "").split() if p.startswith("v1,")]
+    if not any(hmac.compare_digest(want, g) for g in given):
+        raise WebhookError("Bad signature.")
+
+
+def resend_event(conn, body: bytes, headers, secret: str) -> bool:
+    """A Resend webhook: keep what happened to one of our emails. True when it was one of ours."""
+    if not secret:
+        raise WebhookError("The Resend webhook isn't set up here.")
+    _check_signature(body, headers, secret)
+    try:
+        event = json.loads(body)
+        data = event.get("data") or {}
+        what, email_id = _DELIVERY.get(event.get("type")), str(data.get("email_id") or "")
+        bounce = str((data.get("bounce") or {}).get("type") or "").lower()
+        reason = str((data.get("failed") or {}).get("reason") or "")
+    except (ValueError, AttributeError) as e:
+        raise WebhookError("Unreadable event.") from e
+    if not what or not email_id:
+        return False
+    if what == "bounced" and bounce in ("transient", "temporary"):
+        what = "delayed"  # a full mailbox or a busy server: the address itself is fine
+    # Events come in any order: "delivered" or "delayed" never replaces a final bad answer.
+    weak = " AND COALESCE(delivery, '') NOT IN ('bounced', 'complained', 'failed')" if what in ("delivered", "delayed") else ""
+    if what == "delayed":
+        weak += " AND COALESCE(delivery, '') != 'delivered'"
+    done = False
+    for attempt in range(2):
+        if attempt:
+            time.sleep(1)  # the event can beat our own record of the email (_record) by a moment
+        found = conn.execute("SELECT id FROM email_queue WHERE transport = 'resend' AND provider_id = ?",
+                             (email_id,)).fetchone()
+        if found:
+            conn.execute(f"UPDATE email_queue SET delivery = ? WHERE id = ?{weak}", (what, found["id"]))
+            conn.commit()
+            done = True
+            break
+        conn.commit()
+    if done and what == "failed":  # our side: quota, domain, key
+        tell_admins(f"Resend: {reason or 'failed'}")
+    return done
 
 
 def _enqueue(msg: EmailMessage) -> int | None:

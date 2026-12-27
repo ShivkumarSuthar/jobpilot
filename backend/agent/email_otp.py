@@ -14,7 +14,7 @@ import re
 import secrets
 from datetime import datetime, timedelta
 
-from . import APP_ENV, db, mailer, security
+from . import APP_ENV, db, email_check, mailer, security
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +46,13 @@ def _ago(**kw) -> str:
     return (datetime.now() - timedelta(**kw)).isoformat(timespec="seconds")
 
 
+def _check_limit(conn, user_id: int) -> None:
+    count = lambda since: conn.execute(  # noqa: E731
+        "SELECT COUNT(*) FROM email_otps WHERE user_id = ? AND created_at >= ?", (user_id, since)).fetchone()[0]
+    if count(_ago(hours=1)) >= MAX_PER_HOUR or count(_ago(days=1)) >= MAX_PER_DAY:
+        raise EmailOtpError("Too many codes requested. Please try again in an hour.", 429)
+
+
 def send(conn, user_id: int, *, bypass_cooldown: bool = False) -> dict:
     """Create and send a fresh 6-digit verification code to the account's email address."""
     user = db.user_by_id(conn, user_id)
@@ -65,12 +72,7 @@ def send(conn, user_id: int, *, bypass_cooldown: bool = False) -> dict:
             if wait > 0:
                 raise EmailOtpError(f"Please wait {wait} seconds before asking for a new code.", 429)
 
-    count = lambda q, *a: conn.execute(q, a).fetchone()[0]  # noqa: E731
-    if (
-        count("SELECT COUNT(*) FROM email_otps WHERE user_id = ? AND created_at >= ?", user_id, _ago(hours=1)) >= MAX_PER_HOUR
-        or count("SELECT COUNT(*) FROM email_otps WHERE user_id = ? AND created_at >= ?", user_id, _ago(days=1)) >= MAX_PER_DAY
-    ):
-        raise EmailOtpError("Too many codes requested. Please try again in an hour.", 429)
+    _check_limit(conn, user_id)
 
     code = f"{secrets.randbelow(10**6):06d}"
     now = datetime.now()
@@ -103,6 +105,7 @@ def send(conn, user_id: int, *, bypass_cooldown: bool = False) -> dict:
             }
         conn.execute("UPDATE email_otps SET used = 1 WHERE id = ?", (otp_id,))
         conn.commit()
+        mailer.tell_admins("Email isn't set up on this server (key or sender missing).")
         raise EmailOtpError("Email isn't set up on this server yet. Please try again later.", 503)
 
     template = {
@@ -142,6 +145,66 @@ def send(conn, user_id: int, *, bypass_cooldown: bool = False) -> dict:
         "expires_in": CODE_MINUTES * 60,
         "channel": "email",
     }
+
+
+def change_email(conn, user_id: int, new_email: str, *, sure: bool | None = None) -> dict:
+    """Correct the address of an account that hasn't confirmed one yet, and send the code there. The same account
+    stays (no second one is left behind); links and codes sent to the wrong address stop working."""
+    from . import account
+
+    user = db.user_by_id(conn, user_id)
+    if not user:
+        raise EmailOtpError("Account not found.", 404)
+    if user["email_verified"]:
+        raise EmailOtpError("Your email is already confirmed.")
+    new, old = new_email.strip().lower(), (user["email"] or "").strip().lower()
+    if not account.EMAIL_RE.match(new):
+        raise EmailOtpError("Enter a valid email address.")
+    if new != old:
+        taken = db.user_by_email(conn, new)
+        if taken and taken["id"] != user_id:
+            raise EmailOtpError("An account with this email already exists. Log in instead.")
+        if wrong := email_check.problem(new, sure=sure, will_send=mailer.auth_configured()):
+            raise EmailOtpError(wrong)
+        _check_limit(conn, user_id)  # before the change: no new address without a code on its way
+        fields = {"email": new}
+        if user["name"] == account._name_from_email(old):  # we made the name from the wrong address
+            fields["name"] = account._name_from_email(new)
+        try:
+            db.update_user(conn, user_id, **fields)
+        except Exception as e:  # the same address was taken a moment ago (unique in the database)
+            conn.rollback()
+            if not db.user_by_email(conn, new):
+                raise
+            raise EmailOtpError("An account with this email already exists. Log in instead.") from e
+        conn.execute("DELETE FROM auth_tokens WHERE user_id = ?", (user_id,))
+        conn.execute("UPDATE email_otps SET used = 1 WHERE user_id = ? AND used = 0", (user_id,))
+        conn.commit()
+    return send(conn, user_id, bypass_cooldown=new != old)
+
+
+def status(conn, user_id: int) -> dict:
+    """What became of the newest code: waiting / sent / delivered / failed (our side) / bounced (their address) /
+    verified. The code screen asks this, because sending happens in the background and a bounce comes later."""
+    user = db.user_by_id(conn, user_id)
+    if not user:
+        raise EmailOtpError("Account not found.", 404)
+    if user["email_verified"]:
+        return {"state": "verified"}
+    email = (user["email"] or "").strip().lower()
+    otp = conn.execute("SELECT created_at, used FROM email_otps WHERE user_id = ? AND email = ? ORDER BY id DESC LIMIT 1",
+                       (user_id, email)).fetchone()
+    if not otp:
+        return {"state": "failed"}
+    mail = conn.execute("SELECT status, delivery FROM email_queue WHERE kind = 'verify_otp' AND to_email = ? "
+                        "AND created_at >= ? ORDER BY id DESC LIMIT 1", (email, otp["created_at"])).fetchone()
+    if not mail:  # still on its way out, or refused before sending (send() then marks the code used)
+        return {"state": "failed" if otp["used"] else "waiting"}
+    if mail["status"] == "failed" or mail["delivery"] == "failed":
+        return {"state": "failed"}
+    if mail["delivery"] == "bounced":
+        return {"state": "bounced"}
+    return {"state": "delivered" if mail["delivery"] in ("delivered", "complained") else "sent"}
 
 
 def verify(conn, user_id: int, raw_code: str) -> bool:

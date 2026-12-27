@@ -365,7 +365,8 @@ CREATE TABLE IF NOT EXISTS email_queue (
     send_after  TEXT NOT NULL,
     expires_at  TEXT,
     claimed_at  TEXT,
-    sent_at     TEXT
+    sent_at     TEXT,
+    delivery    TEXT                            -- what Resend said later: delivered / delayed / bounced / complained / failed
 );
 CREATE INDEX IF NOT EXISTS email_queue_due ON email_queue (status, priority, id);
 CREATE INDEX IF NOT EXISTS email_queue_created ON email_queue (created_at);
@@ -1026,6 +1027,9 @@ def _migrate(conn) -> None:
     for col in ("issue_at", "issue_url"):
         if ecols and col not in ecols:
             conn.execute(f"ALTER TABLE app_errors ADD COLUMN {col} TEXT")
+    qcols = columns(conn, "email_queue")
+    if qcols and "delivery" not in qcols:
+        conn.execute("ALTER TABLE email_queue ADD COLUMN delivery TEXT")
     acols = columns(conn, "applications")
     for col, decl in (("cover_letter", "TEXT"), ("cover_letter_attached", "INTEGER NOT NULL DEFAULT 0"),
                       ("from_memory", "INTEGER NOT NULL DEFAULT 0"), ("by_ai", "INTEGER NOT NULL DEFAULT 0")):
@@ -1227,7 +1231,7 @@ def update_user(conn, user_id: int, **fields) -> None:
     allowed = {"role", "disabled", "run_limit", "kit_limit", "email_verified", "session_epoch",
                "last_seen_at", "password_hash", "plan_chosen", "name", "act_as_user",
                "totp_secret", "totp_enabled", "totp_last_step", "mfa_recovery",
-               "phone", "phone_verified", "phone_legacy"}
+               "phone", "phone_verified", "phone_legacy", "email"}
     bad = set(fields) - allowed
     if bad:
         raise ValueError(f"Unknown user fields: {bad}")

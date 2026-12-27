@@ -12,7 +12,8 @@ import { useFieldTips } from "@/lib/fieldTips";
 import { clearPreviewChoice, savePreviewChoice } from "@/lib/signupPreview";
 import { HOME_AFTER_LOGIN } from "@/lib/siteMode";
 import type { PublicJobsPreview } from "@/lib/types";
-import { FormError, badCls, badField } from "./FormError";
+import { ChangeEmail, CodeHelp, useCodeState } from "./EmailCodeHelp";
+import { FormError, badCls, badField, meantEmail } from "./FormError";
 import { Button } from "./ui";
 import { PublicHeader } from "./PublicHeader";
 import { SiteFooter } from "./SiteFooter";
@@ -46,6 +47,10 @@ export function AuthForm({
   const [otpCooldown, setOtpCooldown] = useState(0);
   const [otpResending, setOtpResending] = useState(false);
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const [otpSent, setOtpSent] = useState(0); // goes up with every new code: what became of it is checked afresh
+  const [changingEmail, setChangingEmail] = useState(false);
+  const codeState = useCodeState(otpPendingUserId !== null && !changingEmail, otpSent);
+  const askedEmail = useRef(""); // the address we asked "did you mean" about: sent again, it counts as right
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bad = badField(error);
@@ -178,6 +183,7 @@ export function AuthForm({
       }
       setOtpDigits(["", "", "", "", "", ""]);
       setOtpCooldown(res.resend_in || 30);
+      setOtpSent((n) => n + 1);
       otpRefs.current[0]?.focus();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not resend code");
@@ -212,7 +218,8 @@ export function AuthForm({
             choseCity: !!pickCity,
           });
         }
-        const user = await api.signup("", email, password, null, true /* the Terms box is required */);
+        const sure = askedEmail.current === email;
+        const user = await api.signup("", email, password, null, true /* the Terms box is required */, sure);
         rememberTermsTick();
         trackEvent("sign_up", { method: "email" });
         if (!user.email_verified && user.next_step === "verify_email") {
@@ -240,7 +247,9 @@ export function AuthForm({
       trackEvent("login", { method: "email" });
       finishAuth(res.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      const message = err instanceof Error ? err.message : "Something went wrong";
+      if (meantEmail(message)) askedEmail.current = email;
+      setError(message);
       setLoading(false);
     }
   }
@@ -400,13 +409,17 @@ export function AuthForm({
             )}
             <h2 className="text-[28px] font-semibold tracking-[-0.03em] text-[var(--foreground)] sm:text-[32px]">
               {otpPendingUserId !== null
-                ? "Check your inbox"
+                ? changingEmail
+                  ? "Correct your email"
+                  : "Check your inbox"
                 : isSignup
                   ? "Save your shortlist"
                   : "Welcome back"}
             </h2>
             <p className="mt-1.5 text-[15px] text-[var(--muted)]">
-              {otpPendingUserId !== null ? (
+              {otpPendingUserId !== null && changingEmail ? (
+                "Your account stays the same. The code goes to the new address."
+              ) : otpPendingUserId !== null ? (
                 <>
                   Enter the 6-digit code we sent to{" "}
                   <b className="text-[var(--foreground)]">{email}</b>.
@@ -429,7 +442,21 @@ export function AuthForm({
 
             <div ref={tips.host} className="relative">
               <form ref={tips.form} noValidate onSubmit={submit} className="mt-4 space-y-3.5">
-                {otpPendingUserId !== null ? (
+                {otpPendingUserId !== null && changingEmail ? (
+                  <ChangeEmail
+                    current={email}
+                    onCancel={() => setChangingEmail(false)}
+                    onChanged={(changed, wait) => {
+                      setEmail(changed);
+                      setOtpDigits(["", "", "", "", "", ""]);
+                      setOtpCooldown(wait);
+                      setOtpSent((n) => n + 1);
+                      setError(null);
+                      setChangingEmail(false);
+                      setTimeout(() => otpRefs.current[0]?.focus(), 50);
+                    }}
+                  />
+                ) : otpPendingUserId !== null ? (
                   <>
                     <div className="flex flex-col items-center rounded-[18px] border border-[var(--line)] bg-[var(--surface)] px-5 py-6 shadow-[0_8px_24px_rgba(28,43,34,0.06)]">
                       <span className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-[var(--success-soft)] text-[var(--green)]">
@@ -498,14 +525,17 @@ export function AuthForm({
                         <button
                           type="button"
                           onClick={() => {
-                            setOtpPendingUserId(null);
-                            setOtpDigits(["", "", "", "", "", ""]);
                             setError(null);
+                            setChangingEmail(true);
                           }}
                           className="font-medium hover:text-[var(--foreground)] hover:underline"
                         >
-                          Use a different email
+                          Wrong email? Change it
                         </button>
+                      </div>
+
+                      <div className="mt-3 w-full">
+                        <CodeHelp state={codeState} onChangeEmail={() => (setError(null), setChangingEmail(true))} />
                       </div>
 
                       <span className="mt-4 inline-flex items-center rounded-full bg-[var(--success-soft)] px-3 py-1 text-[11.5px] font-semibold text-[var(--green)]">
@@ -605,7 +635,7 @@ export function AuthForm({
                       </div>
                     </Field>
 
-                    <FormError message={error} />
+                    <FormError message={error} onUseEmail={(better) => (setEmail(better), setError(null))} />
 
                     <label className="mt-3 flex cursor-pointer items-start gap-[7px] text-[13px] leading-[20px] text-[var(--foreground)] sm:text-[14px]">
                       <input

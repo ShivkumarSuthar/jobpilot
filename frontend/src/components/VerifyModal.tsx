@@ -8,6 +8,7 @@ import { deadlineLabel, PhoneVerifyForm } from "./PhoneVerify";
 import { Portal } from "./Portal";
 import { useToast } from "./Toast";
 import { Url } from "./Url";
+import { ChangeEmail, CodeHelp, useCodeState } from "./EmailCodeHelp";
 import { FormError, badCls, badField } from "./FormError";
 import { Button } from "./ui";
 
@@ -19,7 +20,11 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
   const [checking, setChecking] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [sentKey, setSentKey] = useState(0);
+  const [changing, setChanging] = useState(false);
   const toast = useToast();
+  // Only for a code asked for here: an old one from sign-up may have run out long ago.
+  const codeState = useCodeState(!!detail && sentKey > 0 && !changing, sentKey);
 
   useEffect(() => {
     const onOpen = (e: Event) => {
@@ -39,6 +44,8 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
   const close = useCallback(() => {
     setDetail(null);
     setError(null);
+    setChanging(false);
+    setSentKey(0);
   }, []);
 
   useEffect(() => {
@@ -76,6 +83,7 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
     try {
       await api.sendEmailOtp();
       setOtpCode("");
+      setSentKey((n) => n + 1);
       toast("6-digit verification code sent to your email.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not send the code");
@@ -169,6 +177,18 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
                   await finish();
                 }}
               />
+            ) : changing ? (
+              <ChangeEmail
+                current={user.email}
+                onCancel={() => setChanging(false)}
+                onChanged={async () => {
+                  setOtpCode("");
+                  setError(null);
+                  await onVerified(); // reads /me again: the popup shows the new address
+                  setChanging(false);
+                  setSentKey((n) => n + 1);
+                }}
+              />
             ) : (
               <div className="space-y-2.5">
                 <input
@@ -189,6 +209,14 @@ export function VerifyModal({ user, onVerified }: { user: User; onVerified: () =
                 <Button variant="secondary" className="w-full" onClick={() => void resendEmail()} loading={sending}>
                   Send a new 6-digit code
                 </Button>
+                <button
+                  type="button"
+                  onClick={() => (setError(null), setChanging(true))}
+                  className="focus-ring block w-full py-1 text-center text-[13px] font-medium text-[var(--muted)] hover:text-[var(--foreground)] hover:underline"
+                >
+                  Wrong email? Change it
+                </button>
+                <CodeHelp state={codeState} onChangeEmail={() => (setError(null), setChanging(true))} />
               </div>
             )}
           </div>

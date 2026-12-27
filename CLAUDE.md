@@ -250,6 +250,14 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `phone_prompt`; AccessGate opens VerifyModal for them once per browser session (`aa_phone_skip`, `legacyDeadline`).
 - Email is no longer the gate in phone mode: it's required for the daily search (`daily_needs_email`) and 100%
   profile (`account.completion`). Platform AI is withheld when `providers.needs_verification(ctx)`.
+- When the email code can't arrive (user, 2026-12-27; tests `test_email_reach.py`): `agent/email_check.py` asks DNS (dnspython,
+  max 2.5 s; only a definite "no" refuses, and only when email is set up) and "Did you mean gmail.com?" (`email_sure`:
+  False = the form can ask, True = they insist, missing = old extension, never asked). Wrong address = corrected in the
+  SAME account (`/api/auth/email-otp/change`, unconfirmed accounts only; kills old codes + reset links). The code screen
+  asks `/api/auth/email-otp/status` (`useCodeState`/`CodeHelp`/`ChangeEmail` in `EmailCodeHelp.tsx`: sign-up card and
+  VerifyModal). Resend's webhook `/api/email/resend-webhook` (key `resend_webhook_secret`, Settings -> Email) fills
+  `email_queue.delivery`; a failed account email rings the admin bell (`mailer.tell_admins`, kind `admin_email`, gone at
+  the next one that works), never an email about it.
 - Welcome email (`account.send_welcome`, general channel/Brevo): sent once, when the address is first proven
   (confirm link, reset link, password code, Google sign-in). Not when an admin marks it verified.
 - Auto emails (user, 2026-12-23, `agent/auto_emails.py`, Comms -> Auto emails): the admin makes the emails (who =
