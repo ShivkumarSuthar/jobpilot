@@ -11,6 +11,14 @@ panelEverywhere();
 chrome.runtime.onInstalled.addListener(panelEverywhere);
 chrome.runtime.onStartup.addListener(panelEverywhere);
 
+/* Just added or updated: the ApplyAlter tabs that are already open get bridge.js too, so nobody has to reload them. */
+chrome.runtime.onInstalled.addListener(async () => {
+  const { matches, js } = chrome.runtime.getManifest().content_scripts[0];
+  for (const tab of await chrome.tabs.query({ url: matches })) {
+    chrome.scripting.executeScript({ target: { tabId: tab.id }, files: js }).catch(() => {}); // an error page: nothing to do there
+  }
+});
+
 /* "Start auto apply" on the website (bridge.js): open the panel and leave it a note; panel.js reads the note
    (autoApplyAsked), also when Chrome didn't let us open it and the user clicks the icon. */
 chrome.runtime.onMessage.addListener((msg, sender, answer) => {

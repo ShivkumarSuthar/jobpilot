@@ -466,7 +466,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   `ask`), the button stays beside "Review one by one" (also in the dashboard header). Computers only, only with `/me.apply_ready`. "Start" ->
   `lib/extensionBridge.ts` -> `extension/bridge.js` (content script on our site only) -> background opens the side panel (needs the
   click) and leaves the note `applyalterStartAuto` -> panel.js `autoApplyAsked` -> `ApplyReady.go()` opens the best job.
-  No answer from the bridge = no extension or an old one: the question offers "Add to Chrome". `/api/ar/jobs` has the website list's order.
+  No answer from the bridge = no extension or an old one (before 3.13; the store version never answers on localhost): the popup says how to get the newest. `/api/ar/jobs` has the website list's order.
 - Website `/auto-apply`: tabs Today (sent, follow-ups `#followups`, last 30 days) | Roles & skills. Applying is in the panel only.
 - Follow-ups (`followups.tick`, every scheduler tick): max 2 per job, the first mail is always sent by the user, announced a day before.
 - The old separate prototype (`apply-ready/`) was removed 2026-12-26; its plans stay in APPLY-READY-PLAN.md and APPLY-READY-DEV-PLAN.md.

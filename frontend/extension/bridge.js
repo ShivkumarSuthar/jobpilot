@@ -2,6 +2,7 @@
    src/lib/extensionBridge.ts). It reads nothing from the page and passes on one thing: "open Auto apply". */
 window.addEventListener("message", async (e) => {
   const msg = e.data;
+  if (!chrome.runtime?.id) return; // left over from before an update: background.js put a new copy on this page
   if (e.source !== window || e.origin !== location.origin || msg?.to !== "applyalter-extension") return;
   const answer = (ok) => window.postMessage({ from: "applyalter-extension", id: msg.id, ok }, location.origin);
   if (msg.type === "hello") return answer(true);

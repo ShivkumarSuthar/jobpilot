@@ -22,14 +22,18 @@ export function StartAutoApply({ jobs, ask = false, className }: { jobs: number;
     const title = `Start auto apply with your ${jobs === 1 ? "job" : `${jobs} jobs`}?`;
     const [installed, info] = await Promise.all([hasExtension(), api.autoApply.session().catch(() => null)]);
     if (!installed) {
+      // The store's extension only knows the live site: on a developer's computer it can never answer.
+      const local = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
       const add = await swalConfirm({
-        title,
-        text: `${HOW} It runs in our Chrome extension: add it (or update it), then reload this page and press Start.`,
-        confirmText: "Add to Chrome",
+        title: "Auto apply needs the newest extension",
+        text: local
+          ? "The Chrome Web Store version doesn't work with localhost. Open chrome://extensions, turn on Developer mode, press Load unpacked and choose the folder frontend/extension. Then press Start auto apply again."
+          : "It runs in the ApplyAlter Chrome extension. Not added yet? Add it. Already added? Yours is an older version: open chrome://extensions, turn on Developer mode and press Update. Then press Start auto apply again.",
+        confirmText: local ? "OK" : "Open Chrome Web Store",
         cancelText: "Not now",
-        icon: "question",
+        icon: "info",
       });
-      if (add) window.open(CHROME_STORE_URL, "_blank", "noopener");
+      if (add && !local) window.open(CHROME_STORE_URL, "_blank", "noopener");
       return;
     }
     const cost = !info || info.free ? "" : ` Each job uses up to ${sparks(info.per_job)}. We stop at ${sparks(info.session?.max_sparks ?? info.max_sparks)}.`;
