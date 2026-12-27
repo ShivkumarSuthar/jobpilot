@@ -468,7 +468,7 @@ export function AppShellSkeleton({ pathname = "/dashboard" }: { pathname?: strin
                   </span>
                 )}
               </div>
-              <div className="flex flex-1 items-center justify-center gap-6">
+              <div className="flex flex-1 items-center gap-6">
                 {!isAdmin && [0, 1, 2, 3, 4].map((i) => (
                   <Skeleton key={i} tone="dark" className="h-4 w-14 !rounded-md" />
                 ))}
