@@ -17,6 +17,13 @@ export interface AutoSetupAnswer {
   suggested: Pick<AutoSetup, "roles" | "skills" | "years" | "cities" | "remote_ok"> & { has_resume: boolean };
   catalog: AutoRole[];
 }
+/** What starting costs, and the session that is still open. */
+export interface AutoSessionAnswer {
+  session: { max_sparks: number } | null;
+  per_job: number;
+  max_sparks: number;
+  free: boolean;
+}
 export type AutoState = "open" | "skipped" | "waiting" | "preparing" | "failed" | "ready" | "applied";
 export type AnswerSource = "profile" | "saved" | "ai" | "you";
 export interface AutoItem {

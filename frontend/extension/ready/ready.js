@@ -332,13 +332,14 @@ function draw() {
   if (scroller) scroller.scrollTop = place;
 }
 
+const canStart = () => (s.setup || s.suggested).roles.length > 0 && (!!s.setup || s.suggested.skills.length > 0);
+
 /* No session yet: one press starts it, with what the resume and the search settings already say. */
 function startView() {
   if (s.error) return [card(el("h2", { textContent: "This didn't load" }), el("p", { className: "muted", textContent: s.error }), row(button("Try again", load, "main")))];
   if (!s.info) return [card(el("p", { className: "muted", textContent: "Loading…" }))];
   const roles = (s.setup || s.suggested).roles;
-  const canStart = roles.length && (s.setup || s.suggested.skills.length);
-  if (!canStart) return [card(el("h2", { textContent: "Tell us what you're good at" }), el("p", { className: "muted", textContent: "We need your resume, or your roles and skills, to put jobs in the right order." }), row(link("Choose roles and skills", `${site()}/auto-apply?tab=setup`, "btn pri-btn")))];
+  if (!canStart()) return [card(el("h2", { textContent: "Tell us what you're good at" }), el("p", { className: "muted", textContent: "We need your resume, or your roles and skills, to put jobs in the right order." }), row(link("Choose roles and skills", `${site()}/auto-apply?tab=setup`, "btn pri-btn")))];
   return [
     card(el("h2", { textContent: "Apply to your best jobs, one after another" }),
       el("ol", { className: "steps" }, ["We put the jobs we found for you in order, best fit first.", "You open one. We check it, tailor your resume and write the cover letter.", "On the company's site we fill the form. You read it and press Submit.", "Press Next job and go on."].map((t) => el("li", { textContent: t })))),
@@ -576,12 +577,41 @@ async function load() {
   }
 }
 
+let loading = null; // the last load(), so go() can wait for it
+
+/* "Start auto apply" on the website: the start screen was already answered there, so go on to the first job. */
+async function go() {
+  await loading;
+  let first = null;
+  await act(async () => {
+    if (!s.info || s.error) return; // didn't load: the start screen says so, with "Try again"
+    if (!s.session) {
+      if (!canStart()) return; // the start screen asks for roles and skills
+      await ar("/sessions", "POST", {});
+      await load();
+    } else if (s.session.status === "paused") s.session = (await ar(`/sessions/${s.session.id}`, "PATCH", { status: "running" })).session;
+    if (!s.session) return;
+    await refreshQueue();
+    if (working().length) { s.view = "queue"; return; } // finish what is already prepared before spending on another
+    first = s.list.all.find((j) => isGood(j) && !isSeen(j) && j.url) || null; // the best of all roles, as on the website
+    const names = s.setup.roles.map((r) => r.name);
+    const its = first?.roles.filter((r) => names.includes(r)) || [];
+    if (its.length && !its.includes(s.session.role)) {
+      s.session = (await ar(`/sessions/${s.session.id}`, "PATCH", { role: its[0] })).session;
+      pickRole();
+    }
+    s.view = "list";
+  });
+  if (first) await openJob(first);
+}
+
 window.ApplyReady = {
   mount() {
     mountView(root);
     draw();
-    load();
+    loading = load();
   },
+  go,
   /* Log out or another account: nothing of the last person's work may stay. */
   reset() {
     stop();

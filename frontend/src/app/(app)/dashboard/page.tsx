@@ -24,7 +24,8 @@ import { primeUserCache, useUser } from "@/components/Nav";
 import { DashboardBentoBody } from "@/components/PageSkeletons";
 import { FIRST_SEARCH_KEY, ONBOARDING_WELCOME_KEY } from "@/components/onboarding/OnboardingFlow";
 import { QuickSetup } from "@/components/QuickSetup";
-import { JobRow, ROW_ACTION, RunPanel, SearchReady, type Row } from "@/components/RunPanel";
+import { StartAutoApply } from "@/components/auto-apply/StartAutoApply";
+import { JobRow, REVIEW_BESIDE, ROW_ACTION, RunPanel, SearchReady, START_AUTO, type Row } from "@/components/RunPanel";
 import { SafeSection } from "@/components/SafeSection";
 import { useToast } from "@/components/Toast";
 import { Button, EmptyState, ErrorBox } from "@/components/ui";
@@ -327,6 +328,7 @@ export default function DashboardPage() {
   const firstName = rawName && !rawName.includes("@") ? rawName.split(" ")[0] : "";
 
   const isUnverified = !!me && !!me.next_step && me.role !== "admin";
+  const canAutoApply = !!me?.apply_ready && !isUnverified;
   const dailyList = useMemo(() => dash?.daily_jobs?.jobs ?? [], [dash]);
   const dailyStatus = dash?.daily_status;
   const dailyIsToday = !!dash?.daily_jobs?.today;
@@ -736,6 +738,7 @@ export default function DashboardPage() {
           onReview={startQueueReview}
           onOpen={openSinglePreview}
           onTailor={handleTailorClick}
+          autoApply={canAutoApply}
           onClose={() => {
             setFirstReady(false);
             toTop();
@@ -759,7 +762,7 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={startQueueReview}
-              className="focus-ring inline-flex h-[42px] flex-1 items-center justify-center gap-1.5 rounded-[12px] bg-[var(--green)] px-4 text-[13.5px] font-bold whitespace-nowrap text-white hover:opacity-95 sm:flex-none"
+              className={`focus-ring inline-flex h-[42px] flex-1 items-center justify-center gap-1.5 rounded-[12px] bg-[var(--green)] px-4 text-[13.5px] font-bold whitespace-nowrap text-white hover:opacity-95 sm:flex-none ${canAutoApply ? REVIEW_BESIDE : ""}`}
             >
               Review {triageListIds.length === 1 ? "this job" : `the best ${triageListIds.length}`}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -767,6 +770,9 @@ export default function DashboardPage() {
           ) : (
             /* During setup QuickSetup has its own search step; a second button here opened a second role form. */
             !needsFullSetup && dash && findButton
+          )}
+          {canAutoApply && triageListIds.length > 0 && (
+            <StartAutoApply jobs={dash?.counts.reviewable || triageListIds.length} className={`${START_AUTO} h-[42px] px-4 text-[13.5px]`} />
           )}
         </div>
       </div>

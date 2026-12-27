@@ -40,6 +40,15 @@ All must pass. Then the full `npm test` once, because `db.py`, `api.py` and `sch
 | Remove all roles, Save | A popup asks for one role |
 | Correct it, Save | "Today" opens with "0 of 15 applications sent today" |
 
+## 4b. From the first list
+
+| Step | Expected |
+|---|---|
+| New account, "Finish & find my jobs", wait for the list | A popup asks "Start auto apply with your N jobs?" |
+| Not now | The list stays, with a "Start auto apply" button |
+| Start | The panel opens by itself on Auto apply and the best job opens in a new tab |
+| The same without the extension | The popup offers "Add to Chrome" |
+
 ## 5. Panel
 
 | Step | Expected |

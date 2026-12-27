@@ -11,6 +11,18 @@ panelEverywhere();
 chrome.runtime.onInstalled.addListener(panelEverywhere);
 chrome.runtime.onStartup.addListener(panelEverywhere);
 
+/* "Start auto apply" on the website (bridge.js): open the panel and leave it a note; panel.js reads the note
+   (autoApplyAsked), also when Chrome didn't let us open it and the user clicks the icon. */
+chrome.runtime.onMessage.addListener((msg, sender, answer) => {
+  if (msg?.type !== "applyalter-auto-apply" || sender.id !== chrome.runtime.id || !sender.tab) return;
+  const windowId = sender.tab.windowId;
+  const opened = chrome.sidePanel.open({ windowId }).then(() => true, () => false); // first: the click counts only for a moment
+  chrome.storage.session.set({ applyalterStartAuto: { windowId, site: new URL(sender.tab.url).origin, at: Date.now() } })
+    .then(() => opened)
+    .then((ok) => answer({ ok }), () => answer({ ok: false }));
+  return true;
+});
+
 /* Development only: the local build ships dev-stamp.txt. An unpacked extension reads its files straight from the
    folder, so when a new build lands there the stamp changes, and the extension reloads itself and the open tab.
    The store build has no stamp file: the first check fails and nothing more runs. */

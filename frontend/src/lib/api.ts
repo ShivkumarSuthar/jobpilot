@@ -1,4 +1,4 @@
-import type { AutoFollowup, AutoReport, AutoSetup, AutoSetupAnswer } from "./autoApplyTypes";
+import type { AutoFollowup, AutoReport, AutoSetup, AutoSessionAnswer, AutoSetupAnswer } from "./autoApplyTypes";
 import { trackStep, tracked } from "./analytics";
 import { HOME_AFTER_LOGIN } from "./siteMode";
 import type {
@@ -470,6 +470,7 @@ const feedbackCheck = () => {
 export const api = {
   // Auto apply (backend agent/apply_ready)
   autoApply: {
+    session: () => request<AutoSessionAnswer>("/ar/session"),
     setup: () => request<AutoSetupAnswer>("/ar/setup"),
     saveSetup: (s: AutoSetup) => request<{ setup: AutoSetup }>("/ar/setup", json("PUT", s)),
     report: () => request<AutoReport>("/ar/report"),

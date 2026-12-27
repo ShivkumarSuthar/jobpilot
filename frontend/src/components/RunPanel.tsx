@@ -1,5 +1,6 @@
 "use client";
 
+import { StartAutoApply } from "@/components/auto-apply/StartAutoApply";
 import { ArrowRight, Check, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -319,6 +320,10 @@ export function RunPanel({
   return <SearchProgress state={state} config={config} />;
 }
 
+/** Beside "Start auto apply" (computers) reviewing by hand is the second choice; phones have only that. */
+export const REVIEW_BESIDE = "lg:border-[1.5px] lg:border-[var(--line)] lg:bg-[var(--surface)] lg:text-[var(--foreground)] lg:hover:bg-[var(--surface-2)]";
+export const START_AUTO = "focus-ring items-center justify-center gap-1.5 rounded-[12px] bg-[var(--green)] font-bold whitespace-nowrap text-white hover:opacity-95";
+
 /** The end of the first search: every job in one list, best first, with the next thing to do. */
 export function SearchReady({
   jobs,
@@ -328,6 +333,7 @@ export function SearchReady({
   onOpen,
   onTailor,
   onClose,
+  autoApply = false,
 }: {
   /** Best to weakest (backend dashboard "ranked"). */
   jobs: Job[];
@@ -338,6 +344,8 @@ export function SearchReady({
   onOpen: (id: number) => void;
   onTailor: (e: React.MouseEvent, job: Job) => void;
   onClose: () => void;
+  /** Auto apply is open for this person: ask them to start it, and keep its button here. */
+  autoApply?: boolean;
 }) {
   return (
     <section aria-label="Your jobs">
@@ -348,13 +356,16 @@ export function SearchReady({
           </h1>
           <SearchLabels config={config} />
         </div>
-        <button
-          type="button"
-          onClick={onReview}
-          className="focus-ring inline-flex h-[44px] w-full items-center justify-center gap-1.5 rounded-[12px] bg-[var(--green)] px-5 text-[14px] font-bold text-white hover:opacity-95 sm:w-auto"
-        >
-          Review one by one <ArrowRight className="h-4 w-4" aria-hidden="true" />
-        </button>
+        <div className="flex w-full gap-2.5 sm:w-auto">
+          <button
+            type="button"
+            onClick={onReview}
+            className={`focus-ring inline-flex h-[44px] w-full items-center justify-center gap-1.5 rounded-[12px] bg-[var(--green)] px-5 text-[14px] font-bold text-white hover:opacity-95 sm:w-auto ${autoApply ? REVIEW_BESIDE : ""}`}
+          >
+            Review one by one <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+          {autoApply && <StartAutoApply jobs={total} ask className={`${START_AUTO} h-[44px] px-5 text-[14px]`} />}
+        </div>
       </div>
 
       <ol className="mt-4 divide-y divide-[var(--line)] rounded-[20px] border border-[var(--line)] bg-[var(--surface)] px-4 py-1.5 sm:px-7">

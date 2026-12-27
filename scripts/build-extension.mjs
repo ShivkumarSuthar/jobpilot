@@ -119,6 +119,11 @@ const files = await Promise.all(
       // localhost / 127.0.0.1 are for local development only; Web Store reviewers ask why a store build needs them.
       const m = JSON.parse(data.toString("utf8"));
       m.host_permissions = (m.host_permissions || []).filter((p) => !/^http:\/\/(localhost|127\.0\.0\.1)\//.test(p));
+      const own = `${site.replace(/:\d+$/, "")}/*`; // bridge.js runs on the website this build talks to
+      for (const c of m.content_scripts || []) {
+        c.matches = c.matches.filter((p) => !/^http:\/\/(localhost|127\.0\.0\.1)\//.test(p));
+        if (!/^https:\/\/([a-z0-9-]+\.)?applyalter\.in\//.test(own)) c.matches.push(own);
+      }
       data = Buffer.from(JSON.stringify(m, null, 2) + "\n", "utf8");
     }
     if (rel === "panel.js") {

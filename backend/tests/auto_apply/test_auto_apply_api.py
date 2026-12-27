@@ -75,6 +75,17 @@ def test_my_jobs_are_ordered_and_old_ones_stay(login, conn):
     assert jobs[0]["short"] is True and "description" not in jobs[0]
 
 
+def test_my_jobs_follow_the_ai_scores_of_the_website_list(login, conn):
+    from agent.sources import Job
+    c = login()
+    c.put("/api/ar/setup", json=SETUP)
+    for n, score in ((1, 30), (2, None), (3, 70), (4, 90)):
+        db.insert_job(conn, c.uid, Job("manual", str(n), "React Developer", f"Co{n}", "Pune", f"https://x.com/{n}", "React", posted=""), [])
+        conn.execute("UPDATE jobs SET score = ? WHERE user_id = ? AND url = ?", (score, c.uid, f"https://x.com/{n}"))
+    conn.commit()
+    assert [j["company"] for j in c.get("/api/ar/jobs").json()["jobs"]] == ["Co4", "Co3", "Co2", "Co1"]
+
+
 def test_closed_until_switched_on_but_open_for_admins(login, conn):
     c, boss = login(), login("boss@x.com")
     conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (boss.uid,))

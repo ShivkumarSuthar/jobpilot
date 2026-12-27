@@ -173,4 +173,15 @@ test("start, open the best job, prepare, fill, submit, next job", async () => {
   session = null; // the next person has none
   window.ApplyReady.reset();
   await until(() => !text().includes("Acme 1"), "forgotten on another account");
+
+  // "Start auto apply" on the website: no start screen, straight to the best job not opened yet
+  for (const k of Object.keys(store)) delete store[k];
+  item = null;
+  left = ["score", "resume", "cover_letter"];
+  active = 1;
+  window.ApplyReady.mount();
+  await window.ApplyReady.go();
+  assert.equal(tabs.get(active).url, "https://boards.test/1");
+  assert.ok(text().includes("Prepare this job"), text());
+  assert.deepEqual([said.modal, said.crash], [[], []]);
 });

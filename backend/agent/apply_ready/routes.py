@@ -153,6 +153,10 @@ def my_jobs(uid: int = Depends(soft_user), conn=Depends(conn_ready)) -> dict:
     me = _me(conn, uid)
     # no date limit: these can be older than a day's search, and a closed one is taken out anyway
     out = rank.rank(store.saved_jobs(conn, uid), me, store.applied_jobs(conn, uid))
+    # The same order as the user's list on the website, where they press Start: good AI scores, jobs without one in
+    # the order above, then the ones AI found weak.
+    good = int(((account.context(conn, uid).cfg.get("ai") or {}).get("show_min_score")) or 60)
+    out["jobs"].sort(key=lambda j: (1, 0) if j["ai_score"] is None else (0 if j["ai_score"] >= good else 2, -j["ai_score"]))
     for j in out["jobs"]:
         j["short"] = len(j["description"]) < SHORT_TEXT
     return _out(out)

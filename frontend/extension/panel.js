@@ -4154,6 +4154,20 @@ async function checkLogin(waits = [0, 2000, 5000]) {
 }
 
 /* quiet: a re-check from the "can't reach" page; it stays on screen (button spins) instead of the skeleton. */
+/* The user said yes to "Start auto apply" on the website: background.js left a note for this window. Two minutes, so a
+   panel opened by hand after it still starts, and one opened tomorrow doesn't. */
+const START_AUTO_KEY = "applyalterStartAuto";
+async function autoApplyAsked() {
+  const note = (await chrome.storage.session.get(START_AUTO_KEY).catch(() => ({})))[START_AUTO_KEY];
+  if (!note || (state.windowId !== null && note.windowId !== state.windowId)) return false;
+  if (Date.now() - note.at > 120_000 || note.site !== new URL(state.baseUrl).origin) return false;
+  if (!state.me?.apply_ready || GATE_STEPS.includes(state.me.next_step) || !window.ApplyReady) return false;
+  await chrome.storage.session.remove(START_AUTO_KEY);
+  setView("ready");
+  window.ApplyReady.go();
+  return true;
+}
+
 async function start(opts = {}) {
   clearVerifyPhone();
   const quiet = !!(opts.quiet && state.down);
@@ -4171,6 +4185,7 @@ async function start(opts = {}) {
   loadTodayDue(); // quietly: the badge on Today in the sidebar
   loadJobCounts().then(renderTabbar, () => {}); // and the counts (only the numbers: a list loads its own rows)
   checkRun(); // a search started on the website shows "Searching…" here too
+  if (await autoApplyAsked()) return; // the tour and the daily gift wait for the next time the panel opens
   maybeOpenOnboarding().then(() => maybeOpenDailyGift()); // the gift waits while the first tour runs
   if (state.view !== "tab") return render();
   await detect();
@@ -13591,6 +13606,9 @@ async function init() {
   initTabbar();
   trackNavigation();
 
+  chrome.storage.onChanged.addListener((ch, area) => { // the panel was already open
+    if (area === "session" && ch[START_AUTO_KEY]?.newValue && state.me) autoApplyAsked();
+  });
   chrome.tabs.onActivated.addListener((info) => {
     if (state.windowId !== null && info.windowId !== state.windowId) return;
     onPageChange("activated");

@@ -187,6 +187,6 @@ def applied_jobs(conn, uid: int) -> list[dict]:
 
 def saved_jobs(conn, uid: int, limit: int = 300) -> list[dict]:
     """New and saved jobs, not older than what the list can use: the order is worked out on every load."""
-    rows = conn.execute("SELECT id AS job_id, title, company, location, url, description, posted FROM jobs WHERE user_id = ? "
+    rows = conn.execute("SELECT id AS job_id, title, company, location, url, description, posted, score AS ai_score FROM jobs WHERE user_id = ? "
                         "AND status IN ('new', 'shortlisted') ORDER BY fetched_at DESC, id DESC LIMIT ?", (uid, limit))
-    return [{k: r[k] or "" for k in r.keys()} for r in rows]
+    return [{**{k: r[k] or "" for k in r.keys()}, "ai_score": r["ai_score"]} for r in rows]
