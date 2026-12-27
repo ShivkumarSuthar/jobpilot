@@ -1481,6 +1481,7 @@ html {
     display: none;
   }
   .aa-inner:has(> .aa-side) {
+    transition: grid-template-columns 0.16s ease;
     background: transparent;
     border-radius: 0;
     grid-template-columns: 72px minmax(0, 1fr);
@@ -1538,6 +1539,10 @@ html {
     text-decoration: none;
     transition: color 0.12s ease;
   }
+  .aa-side-toggle {
+    display: none;
+    inline-size: 100%;
+  }
   .aa-side-link:hover {
     color: var(--on-deep-chip);
   }
@@ -1558,41 +1563,45 @@ html {
 }
 
 @media (min-width: 1280px) {
-  .aa-inner:has(> .aa-side) {
+  .aa-inner:has(> .aa-side:not(.collapsed)) {
     grid-template-columns: 224px minmax(0, 1fr);
   }
-  .aa-side {
+  .aa-side:not(.collapsed) {
     align-items: stretch;
     padding: 10px 14px 4px;
   }
-  .aa-side-label {
+  .aa-side:not(.collapsed) .aa-side-label {
     display: block;
   }
-  .aa-side-mark {
+  .aa-side:not(.collapsed) .aa-side-mark {
     display: none;
   }
-  .aa-side-head {
+  .aa-side:not(.collapsed) .aa-side-head {
     flex-direction: row;
     justify-content: space-between;
     padding-inline-start: 8px;
   }
-  .aa-side-tools {
+  .aa-side:not(.collapsed) .aa-side-tools {
     flex-direction: row;
     gap: 6px;
   }
-  .aa-side .aa-ib {
+  .aa-side:not(.collapsed) .aa-ib {
     inline-size: 32px;
     block-size: 32px;
   }
-  .aa-side-link {
+  .aa-side:not(.collapsed) .aa-side-link {
     justify-content: flex-start;
     padding-inline: 14px;
   }
-  .aa-side-foot {
+  .aa-side:not(.collapsed) .aa-side-foot {
     align-items: stretch;
   }
-  .aa-side-foot .gift-pulse {
+  .aa-side:not(.collapsed) .aa-side-foot .gift-pulse {
     justify-content: center;
+  }
+  /* Folding is a choice only where the full menu fits */
+  .aa-side .aa-side-toggle {
+    display: flex;
   }
 }
 

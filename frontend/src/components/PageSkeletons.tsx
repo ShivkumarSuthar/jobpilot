@@ -1,6 +1,8 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { sideCollapsed } from "@/lib/sideMenu";
 import { EXTENSION_ONLY } from "@/lib/siteMode";
 import { BrandLockup, BrandLogoIcon } from "./BrandMark";
 import { PublicHeader } from "./PublicHeader";
@@ -454,6 +456,8 @@ export function RouteAwareAppSkeleton() {
 /** Full app shell skeleton (top bar + rail/admin sidebar + route-matched page skeleton) while AccessGate loads `/api/auth/me`. */
 export function AppShellSkeleton({ pathname = "/dashboard" }: { pathname?: string }) {
   const isAdmin = pathname.startsWith("/admin");
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => setCollapsed(sideCollapsed()), []);
 
   return (
     <div aria-busy="true" aria-label="Loading" className="aa-app-bg">
@@ -491,7 +495,7 @@ export function AppShellSkeleton({ pathname = "/dashboard" }: { pathname?: strin
 
           <div className="aa-inner">
             {!isAdmin && !EXTENSION_ONLY && (
-              <aside className="aa-side" aria-hidden="true">
+              <aside className={`aa-side ${collapsed ? "collapsed" : ""}`} aria-hidden="true">
                 <div className="aa-side-head">
                   <span className="aa-side-label">
                     <BrandLockup variant="dark" iconSize={26} textClassName="text-[18px]" />

@@ -113,7 +113,7 @@ line here wrong or adds a new rule/flow worth knowing, update it in the same cha
   Tracker has "+ Add application" (`AddJob`, `applied: true` = straight to Applied).
 - User app navigation (user, 2026-12-27): from 1024px the menu is on the left (`UserSide` in Nav.tsx, `.aa-side`) instead of the top
   bar, in OUR look (dark frame, rounded page panel, top bar colours; a reference picture shows the idea, never copy its style),
-  icons only below 1280px; search + bell sit beside the logo, the account menu at the foot opens upwards.
+  icons only below 1280px or when folded with "Collapse" (`lib/sideMenu.ts`); search + bell sit beside the logo, the account menu at the foot opens upwards.
   Smaller screens keep the top bar / phone tab bar; admin mode keeps its top bar + own rail.
 - Bell (decided 2026-12-14, `notify.py`, table `notifications` + `notify_prefs`): only what is about this user, new
   and actionable, each with a link. One row per key (`push` replaces + marks unread; `once=True` keeps it),

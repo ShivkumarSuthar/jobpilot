@@ -41,6 +41,7 @@ import { statsNow } from "@/lib/statsCache";
 import { CHROME_STORE_URL } from "@/lib/site";
 import { EXTENSION_ONLY, HOME_AFTER_LOGIN } from "@/lib/siteMode";
 import type { Stats, User } from "@/lib/types";
+import { keepSideCollapsed, sideCollapsed } from "@/lib/sideMenu";
 import { sparks } from "@/lib/sparks";
 import { DailyCoinsPill } from "./DailyCoins";
 import { NotificationBell } from "./NotificationBell";
@@ -612,8 +613,13 @@ function UserSide() {
   const isActive = useIsActive();
   const { coins } = useCoins();
   const links = withAutoApply(TOP_USER_LINKS, useUser());
+  const [collapsed, setCollapsed] = useState(sideCollapsed); // drawn only in the browser, once the user is known
+  const toggle = () => {
+    keepSideCollapsed(!collapsed);
+    setCollapsed(!collapsed);
+  };
   return (
-    <aside className="aa-side" aria-label="Sidebar">
+    <aside className={`aa-side ${collapsed ? "collapsed" : ""}`} aria-label="Sidebar">
       <div className="aa-side-head">
         <Link href={HOME_AFTER_LOGIN} aria-label="ApplyAlter home" className="focus-ring rounded-lg">
           <span className="aa-side-label">
@@ -652,6 +658,17 @@ function UserSide() {
       </nav>
 
       <div className="aa-side-foot">
+        <button
+          type="button"
+          onClick={toggle}
+          title={collapsed ? "Expand menu" : "Collapse menu"}
+          aria-label={collapsed ? "Expand menu" : "Collapse menu"}
+          aria-expanded={!collapsed}
+          className="aa-side-link aa-side-toggle focus-ring"
+        >
+          {collapsed ? <PanelLeftOpen className="h-[18px] w-[18px] shrink-0" aria-hidden="true" /> : <PanelLeftClose className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />}
+          <span className="aa-side-label">Collapse</span>
+        </button>
         <DailyCoinsPill daily={coins?.daily} />
         <TopUserMenu coins={coins} adminMode={false} side />
       </div>
