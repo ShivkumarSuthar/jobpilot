@@ -1,10 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { sideCollapsed } from "@/lib/sideMenu";
-import { EXTENSION_ONLY } from "@/lib/siteMode";
-import { BrandLockup, BrandLogoIcon } from "./BrandMark";
+import { BrandLockup } from "./BrandMark";
 import { PublicHeader } from "./PublicHeader";
 import { JobCardSkeleton, Skeleton } from "./ui";
 
@@ -456,14 +453,12 @@ export function RouteAwareAppSkeleton() {
 /** Full app shell skeleton (top bar + rail/admin sidebar + route-matched page skeleton) while AccessGate loads `/api/auth/me`. */
 export function AppShellSkeleton({ pathname = "/dashboard" }: { pathname?: string }) {
   const isAdmin = pathname.startsWith("/admin");
-  const [collapsed, setCollapsed] = useState(false);
-  useEffect(() => setCollapsed(sideCollapsed()), []);
 
   return (
     <div aria-busy="true" aria-label="Loading" className="aa-app-bg">
       <div className="aa-wrap">
         <div className="aa-frame">
-          <div className="aa-topbar hidden sm:block">
+          <div className="hidden sm:block">
             <div className="aa-top">
               <div className="flex shrink-0 items-center gap-2.5">
                 <BrandLockup variant="dark" iconSize={26} textClassName="text-[18px]" />
@@ -494,24 +489,6 @@ export function AppShellSkeleton({ pathname = "/dashboard" }: { pathname?: strin
           </div>
 
           <div className="aa-inner">
-            {!isAdmin && !EXTENSION_ONLY && (
-              <aside className={`aa-side ${collapsed ? "collapsed" : ""}`} aria-hidden="true">
-                <div className="aa-side-head">
-                  <span className="aa-side-label">
-                    <BrandLockup variant="dark" iconSize={26} textClassName="text-[18px]" />
-                  </span>
-                  <BrandLogoIcon size={28} className="aa-side-mark" />
-                </div>
-                <div className="aa-side-nav">
-                  {[0, 1, 2, 3, 4, 5].map((i) => (
-                    <Skeleton tone="dark" key={i} className="h-10 w-full shrink-0 !rounded-[11px]" />
-                  ))}
-                </div>
-                <div className="aa-side-foot">
-                  <Skeleton tone="dark" className="h-12 w-full !rounded-[12px]" />
-                </div>
-              </aside>
-            )}
             {isAdmin && (
               <aside className="aa-anav hidden lg:flex" aria-hidden="true">
                 <Skeleton className="mx-2.5 my-2 h-3 w-16" />

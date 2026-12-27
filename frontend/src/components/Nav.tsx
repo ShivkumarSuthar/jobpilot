@@ -24,7 +24,7 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { BrandLockup, BrandLogoIcon } from "@/components/BrandMark";
+import { BrandLockup } from "@/components/BrandMark";
 import { useAdminBadges } from "@/lib/adminBadges";
 import {
   ADMIN_GROUPS,
@@ -41,7 +41,6 @@ import { statsNow } from "@/lib/statsCache";
 import { CHROME_STORE_URL } from "@/lib/site";
 import { EXTENSION_ONLY, HOME_AFTER_LOGIN } from "@/lib/siteMode";
 import type { Stats, User } from "@/lib/types";
-import { keepSideCollapsed, sideCollapsed } from "@/lib/sideMenu";
 import { sparks } from "@/lib/sparks";
 import { DailyCoinsPill } from "./DailyCoins";
 import { NotificationBell } from "./NotificationBell";
@@ -283,8 +282,8 @@ function getInitials(name?: string | null) {
     .join("");
 }
 
-/** User profile menu: in the top bar, or at the foot of the left sidebar (`side`), where it opens upwards. */
-function TopUserMenu({ coins, adminMode, side = false }: { coins: Stats["coins"] | null; adminMode: boolean; side?: boolean }) {
+/** User profile menu in the top deep-green bar. */
+function TopUserMenu({ coins, adminMode }: { coins: Stats["coins"] | null; adminMode: boolean }) {
   const user = useUser();
   const logout = useLogout();
   const pathname = usePathname();
@@ -315,25 +314,22 @@ function TopUserMenu({ coins, adminMode, side = false }: { coins: Stats["coins"]
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={side ? "Account menu" : undefined}
-        className={`focus-ring flex items-center gap-2.5 rounded-xl px-1.5 py-1 text-left text-white transition hover:bg-[var(--on-deep-line)] ${side ? "max-w-full" : ""}`}
+        className="focus-ring flex items-center gap-2.5 rounded-xl px-1.5 py-1 text-left text-white transition hover:bg-[var(--on-deep-line)]"
       >
         <span className="aa-av">{initials}</span>
-        <span className={`min-w-0 leading-tight ${side ? "aa-side-label flex-1" : "hidden lg:block"}`}>
+        <span className="hidden min-w-0 leading-tight lg:block">
           <span className="block max-w-[140px] truncate text-[14px] font-bold">{user ? displayName(user.name, user.email) : "\u00a0"}</span>
           <span className="block text-[13px] text-[var(--on-deep-muted)]">
             {adminMode ? "Admin" : coins && !coins.admin ? sparks(coins.balance) : "Account"}
           </span>
         </span>
-        <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-[var(--on-deep-muted)] transition-transform ${side ? "aa-side-label" : "hidden lg:block"} ${open !== side ? "rotate-180" : ""}`}
-        />
+        <ChevronDown className={`hidden h-3.5 w-3.5 text-[var(--on-deep-muted)] transition-transform lg:block ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open && (
         <div
           role="menu"
-          className={`menu-pop absolute z-[100] w-[280px] ${side ? "bottom-full left-0 mb-2 origin-bottom-left" : "top-full right-0 mt-2 origin-top-right"} rounded-[18px] border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[var(--foreground)]`}
+          className="menu-pop absolute top-full right-0 z-[100] mt-2 w-[280px] origin-top-right rounded-[18px] border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[var(--foreground)]"
           style={{ boxShadow: "var(--shadow-lg)" }}
         >
           {/* who is signed in, and the spark balance in one place */}
@@ -406,7 +402,7 @@ export function Sidebar() {
   const topLinks = withAutoApply(TOP_USER_LINKS, useUser());
 
   return (
-    <header className="aa-topbar hidden sm:block">
+    <header className="hidden sm:block">
       <div className="aa-top">
         <Link
           href={adminMode ? "/admin" : HOME_AFTER_LOGIN}
@@ -602,78 +598,8 @@ export function AppRail() {
     );
   }
 
-  // The top bar stays the navigation where the sidebar has no links to show, and until we know who this is.
-  if (EXTENSION_ONLY || !user) return null;
-  return <UserSide />;
-}
-
-/** The user app's navigation from 1024px up (user, 2026-12-27, our own look, only moved): the top bar's menu on
-    the left, icons only below 1280px. Smaller screens keep the top bar and the phone tab bar. */
-function UserSide() {
-  const isActive = useIsActive();
-  const { coins } = useCoins();
-  const links = withAutoApply(TOP_USER_LINKS, useUser());
-  const [collapsed, setCollapsed] = useState(sideCollapsed); // drawn only in the browser, once the user is known
-  const toggle = () => {
-    keepSideCollapsed(!collapsed);
-    setCollapsed(!collapsed);
-  };
-  return (
-    <aside className={`aa-side ${collapsed ? "collapsed" : ""}`} aria-label="Sidebar">
-      <div className="aa-side-head">
-        <Link href={HOME_AFTER_LOGIN} aria-label="ApplyAlter home" className="focus-ring rounded-lg">
-          <span className="aa-side-label">
-            <BrandLockup variant="dark" iconSize={26} textClassName="text-[18px]" />
-          </span>
-          <BrandLogoIcon size={28} className="aa-side-mark" />
-        </Link>
-        <div className="aa-side-tools">
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new Event("applyalter:command"))}
-            aria-label="Search (Ctrl+K)"
-            title="Quick search (Ctrl+K)"
-            className="aa-ib focus-ring"
-          >
-            <Search className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <NotificationBell adminMode={false} side />
-        </div>
-      </div>
-
-      <nav aria-label="Primary navigation" className="aa-side-nav">
-        {links.map(({ href, label, icon: Icon }) => (
-          <Link
-            key={href}
-            href={href}
-            onClick={onNavClick(href)}
-            title={label}
-            aria-current={isActive(href) ? "page" : undefined}
-            className="aa-side-link focus-ring"
-          >
-            <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-            <span className="aa-side-label truncate">{label}</span>
-          </Link>
-        ))}
-      </nav>
-
-      <div className="aa-side-foot">
-        <button
-          type="button"
-          onClick={toggle}
-          title={collapsed ? "Expand menu" : "Collapse menu"}
-          aria-label={collapsed ? "Expand menu" : "Collapse menu"}
-          aria-expanded={!collapsed}
-          className="aa-side-link aa-side-toggle focus-ring"
-        >
-          {collapsed ? <PanelLeftOpen className="h-[18px] w-[18px] shrink-0" aria-hidden="true" /> : <PanelLeftClose className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />}
-          <span className="aa-side-label">Collapse</span>
-        </button>
-        <DailyCoinsPill daily={coins?.daily} />
-        <TopUserMenu coins={coins} adminMode={false} side />
-      </div>
-    </aside>
-  );
+  // User mode: the top bar is the only navigation; a second rail with the same links confused people.
+  return null;
 }
 
 export function MobileNav() {
