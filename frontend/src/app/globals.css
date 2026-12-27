@@ -1184,6 +1184,18 @@ html {
   overflow: visible;
 }
 
+/* Menu in the true centre: equal room left and right of it. Where that doesn't fit, it moves only as far as it must. */
+.aa-top:has(> .aa-top-nav) {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+}
+.aa-top:has(> .aa-top-nav) > :first-child {
+  justify-self: start;
+}
+.aa-top:has(> .aa-top-nav) > :last-child {
+  justify-self: end;
+}
+
 .aa-top-nav {
   display: flex;
   align-items: center;
