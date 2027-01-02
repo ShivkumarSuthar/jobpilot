@@ -91,7 +91,7 @@ def _has(k: dict, text: str, found: set[str] | None = None) -> bool:
     return k["skill"] in (S.extract(text) if found is None else found) or _as_written(k["as_written"], text) is not None
 
 
-def key_skills(cfg: dict, resume: str, demand: list[dict]) -> list[dict]:
+def key_skills(cfg: dict, resume: str, demand: list[dict], limit: int = KEY_SKILLS) -> list[dict]:
     """The resume's skills, most asked-for first, spelled as the resume spells them. Only skills the resume shows."""
     have = S.extract(resume)
     pct = {d["skill"]: d["pct"] for d in demand}
@@ -102,7 +102,7 @@ def key_skills(cfg: dict, resume: str, demand: list[dict]) -> list[dict]:
     known = [{"skill": k, "as_written": _as_written(k, resume) or k, "pct": pct.get(k)} for k in ranked]
     own = _own_skills(cfg, resume)
     software = bool(role) or len(have) >= 3  # else Excel would stand before "ICU care"
-    return (known + own if software else own + known)[:KEY_SKILLS]
+    return (known + own if software else own + known)[:limit]
 
 
 def variants(skill: str, profile_text: str) -> list[str]:
@@ -159,7 +159,7 @@ def _says_work(text: str, cfg: dict, ks: list[dict]) -> bool:
 
 
 # ------------------------------------------------------------------ what the extension puts on the profile
-LINKEDIN_SKILLS = 5  # LinkedIn takes them one at a time: only the ones asked for most
+PLAN_SKILLS = 15  # in the order they are asked for; on LinkedIn the extension adds a few at a time, each is a Save of its own
 NOTICE = ((15, "15 Days or less"), (30, "1 Month"), (60, "2 Months"), (90, "3 Months"), (10_000, "More than 3 Months"))
 
 
@@ -169,7 +169,8 @@ def plan(conn, cfg: dict, resume: str, profile: dict, notice_days: float | None 
     portal = profile["portal"]
     years = _years(cfg, resume)
     demand, _ = _demand(conn, cfg, resume, years)
-    ks = key_skills(cfg, resume, demand)
+    want = key_skills(cfg, resume, demand, PLAN_SKILLS)
+    ks = want[:KEY_SKILLS]
     role = _role(cfg, resume) if _keywords(cfg) else ""
     if role == role.lower() or role[1:] == role[1:].lower():  # "Staff nurse" -> "Staff Nurse"
         role = " ".join(w[:1].upper() + w[1:] for w in role.split())
@@ -177,7 +178,6 @@ def plan(conn, cfg: dict, resume: str, profile: dict, notice_days: float | None 
     y = _years_label(years).replace(" Yrs", " year" if years == 1 else " years")
     text = " | ".join(x for x in (role, ", ".join(k["as_written"] for k in rest[:HEADLINE_SKILLS]), y) if x)[: HEADLINE_LIMIT[portal]]
     head, about, listed = profile.get("headline"), profile.get("summary"), profile.get("skills")
-    want = ks[:LINKEDIN_SKILLS if portal == "linkedin" else KEY_SKILLS]
     have = "\n".join(listed or [])
     notice = next((w for d, w in NOTICE if notice_days <= d), None) if isinstance(notice_days, (int, float)) else None
     said = re.sub(r"\s+", " ", profile.get("notice_period") or "").lower()
@@ -379,7 +379,7 @@ def rewrite(llm, model: str, conn, cfg: dict, resume: str, profile: dict) -> dic
             f"(only if the resume has them), and the roles I'm open to. Short paragraphs.\n\n"
             f"Current headline (for reference): {(profile.get('headline') or '')[:300]}\n\n"
             f"<resume>\n{_clip(resume, MAX_RESUME_CHARS)}\n</resume>")
-    raw = llm.ask(model=model, system=system, user=user, effort="low", max_tokens=1500, schema=REWRITE_SCHEMA)
+    raw = llm.ask(model=model, system=system, user=user, effort="low", max_tokens=3000, schema=REWRITE_SCHEMA)
     if not isinstance(raw, dict):
         raise ValueError("Expected an object from the profile writer")
     return {**check_rewrite(raw, resume, result["suggested"]["headline"], portal, years), "portal": portal}

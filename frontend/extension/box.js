@@ -50,6 +50,9 @@
 
   function mount() {
     if (host?.isConnected) return;
+    for (const x of [...document.documentElement.children]) { // a dead box of before the extension was updated
+      if (x.tagName === "DIV" && x.attributes.length === 0 && chrome.dom?.openOrClosedShadowRoot?.(x)?.querySelector(".box, .pill")) x.remove();
+    }
     host = el("div");
     root = host.attachShadow({ mode: "closed" });
     const sheet = new CSSStyleSheet(); // not a <style>: a strict site's rules would block that

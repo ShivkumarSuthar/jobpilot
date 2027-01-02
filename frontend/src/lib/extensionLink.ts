@@ -1,14 +1,16 @@
 /* How our pages talk to our extension: window messages (extension/site.js puts itself on our pages and answers). */
 
 export type Due = { linkedin: boolean; naukri: boolean };
+/** `text` = the result in a word or two ("12 added"); `off` = taken out of the list by the person. */
+export type SetupRunStep = { id: string; title: string; status: string; site?: string; text?: string; off?: boolean; n?: number };
 /** The setup going on in another tab. `over` = gone through to the end; not `on` and not `over` = its tab was closed before. */
-export type SetupRun = { on: boolean; over: boolean; steps: { site: string; status: string }[] };
+export type SetupRun = { on: boolean; over: boolean; undo?: boolean; part?: string; phase?: "read" | "list" | "do" | "check"; steps: SetupRunStep[] };
 type Answer = { ok: boolean; what?: Due | null; none?: boolean; run?: SetupRun };
 export const FROM = "applyalter-extension";
 
 let count = 0;
 /** Null = nobody answered in time: no extension, or one from before "Start". */
-export function ask(what: "hello" | "due" | "start" | "front" | "setup" | "run" | "show", more: Record<string, unknown> = {}, wait = 15_000): Promise<Answer | null> {
+export function ask(what: "hello" | "due" | "start" | "front" | "setup" | "run" | "show" | "old", more: Record<string, unknown> = {}, wait = 15_000): Promise<Answer | null> {
   const re = `${Date.now()}-${++count}`;
   return new Promise((resolve) => {
     const done = (r: Answer | null) => {

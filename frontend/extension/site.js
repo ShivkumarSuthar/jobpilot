@@ -6,7 +6,7 @@
   window.__applyalterSite?.();
   const listen = (e) => {
     const m = e.data;
-    if (e.source !== window || e.origin !== location.origin || m?.to !== "applyalter-extension" || !["hello", "due", "start", "front", "setup", "run", "show"].includes(m.do)) return;
+    if (e.source !== window || e.origin !== location.origin || m?.to !== "applyalter-extension" || !["hello", "due", "start", "front", "setup", "run", "show", "old"].includes(m.do)) return;
     const answer = (r) => say({ re: m.re, ...(r || { ok: false }) });
     try {
       chrome.runtime.sendMessage({ type: "applyalter-site", do: m.do, jobs: m.jobs, what: m.what, answer: m.answer }).then(answer, () => answer(null));

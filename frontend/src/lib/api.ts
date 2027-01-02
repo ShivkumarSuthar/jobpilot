@@ -47,6 +47,8 @@ import type {
   AlertImportResult,
   AlertSettings,
   AlertSite,
+  SetupAnswers,
+  SetupState,
   BillingStatus,
   AdminUser,
   AppConfig,
@@ -711,6 +713,8 @@ export const api = {
   billingVerify: (r: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
     request<BillingStatus>("/billing/verify", json("POST", r)),
   alertSettings: () => request<AlertSettings>("/alerts"),
+  setup: () => request<SetupState>("/setup"),
+  saveSetup: (a: SetupAnswers) => request<SetupState>("/setup", json("PUT", a)),
   noteAlertSetup: (part: AlertSite | "gmail", state: "on" | "skip" | "later" | "off") =>
     request<Pick<AlertSettings, "sites" | "gmail">>("/alerts/setup", json("POST", { part, state })),
   importAlert: (html: string, text: string) => request<AlertImportResult>("/alerts/import", json("POST", { html, text })),

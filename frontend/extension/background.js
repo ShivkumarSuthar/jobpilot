@@ -39,6 +39,32 @@ const forget = (tabId) => change(OPEN, (all) => { delete all[tabId]; });
 /* The box (or its tab) closed by the user ends "Update your profile" there (profile.js); it asks again the next day. */
 const stopUpdate = (tabId) => change("applyalterProfileRun", (run) => { if (run.tabId === tabId) run.on = false; });
 
+/* Chrome updates an extension by itself, also in the middle of something (and ↻ does the same): the box on the page dies and session storage is emptied, the setup was
+   simply gone (user, 2027-01-02). So what is going on is kept a second time in local storage and put back right after. Not what was typed into forms; a new start of
+   the browser throws it away. */
+const SPARE = "applyalterSpare", GOING = [OPEN, "applyalterProfileRun", "applyalterList", "applyalterTabJobs", "applyalterConnect", "applyalterMailing"];
+let spareTimer = null;
+async function keepSpare() {
+  const all = await chrome.storage.session.get(GOING);
+  if (Object.keys(all[OPEN] || {}).length) await chrome.storage.local.set({ [SPARE]: { at: Date.now(), all } }).catch(() => {});
+  else await chrome.storage.local.remove(SPARE).catch(() => {});
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "session" || !GOING.some((k) => k in changes)) return;
+  clearTimeout(spareTimer);
+  spareTimer = setTimeout(keepSpare, 400);
+});
+chrome.runtime.onStartup.addListener(() => chrome.storage.local.remove(SPARE)); // the tabs have other numbers now
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  const spare = reason === "update" && (await chrome.storage.local.get(SPARE))[SPARE];
+  if (!spare || Date.now() - spare.at > 3 * 3600_000 || Object.keys(await openTabs()).length) return;
+  const open = {};
+  for (const [id, x] of Object.entries(spare.all[OPEN] || {})) if (await chrome.tabs.get(+id).catch(() => null)) open[id] = x;
+  if (!Object.keys(open).length) return;
+  await chrome.storage.session.set({ ...spare.all, [OPEN]: open });
+  for (const [id, x] of Object.entries(open)) draw(+id, boxFor(x.folded));
+});
+
 chrome.action.onClicked.addListener(async (tab) => {
   const said = await chrome.tabs.sendMessage(tab.id, { type: "applyalter-box-click" }, { frameId: 0 }).catch(() => "none");
   if (said === "closed") { stopUpdate(tab.id); return forget(tab.id); }
@@ -64,6 +90,8 @@ function isOurs(url) {
 const meetSite = (tabId) => chrome.scripting.executeScript({ target: { tabId }, files: ["site.js"] }).catch(() => {});
 /* Added (or updated) while the website is open: it hears it at once, so "Start" goes on by itself after "Add to Chrome". */
 chrome.runtime.onInstalled.addListener(async () => { for (const t of await chrome.tabs.query({})) if (isOurs(t.url)) meetSite(t.id); });
+/* What the setup is at: a site, its job alerts alone, or Gmail. The website asks for it after a refresh. */
+const partOfRun = (u) => u.queue?.[0] || (u.steps[0]?.alerts && u.steps[0].site !== "gmail" ? `${u.steps[0].site}-alerts` : u.steps[0]?.site || "linkedin");
 async function fromSite(msg, tab) {
   if (msg.do === "hello") return { ok: true };
   if (msg.do === "front") { // back to the list from the store's page
@@ -74,7 +102,7 @@ async function fromSite(msg, tab) {
   if (msg.do === "run" || msg.do === "show") { // the setup this tab started: how far it is, or its tab to the front
     const u = await AA.updateKept();
     if (!u || u.then?.back !== tab.id) return { ok: false };
-    if (msg.do === "run") return { ok: true, run: { on: !!u.on, over: !!u.over, steps: u.steps.map((s) => ({ site: s.site, status: s.status || "" })) } };
+    if (msg.do === "run") return { ok: true, run: { on: !!u.on, over: !!u.over, undo: !!u.undo, part: partOfRun(u), phase: u.phase, steps: u.steps.map((s) => ({ id: s.id, site: s.site, title: s.title, status: s.status || "", text: AA.resultOf(s), off: !!s.off })) } };
     const t = u.on && u.tabId ? await chrome.tabs.update(u.tabId, { active: true }).catch(() => null) : null;
     if (t) await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
     return { ok: !!t };
@@ -86,10 +114,12 @@ async function fromSite(msg, tab) {
     return r.json();
   };
   const me = await call("/api/auth/me");
+  if (msg.do === "old") { const rec = (await AA.updatedAll())[me.id]; return { ok: !!rec?.slug && !!Object.keys(rec.old || {}).length }; } // is there old text to bring back?
   if (msg.do === "due") return { ok: true, what: await AA.updateDue(me, call) };
   if (msg.do === "setup") {
     const only = ["linkedin", "naukri", "indeed", "gmail"].includes(msg.what?.only) ? msg.what.only : "";
-    const ok = await AA.startSetup(me, call, { only, profiles: msg.what?.profiles === true, here: tab });
+    const site = ["linkedin", "naukri", "indeed"].includes(msg.what?.site) ? msg.what.site : "";
+    const ok = await AA.startSetup(me, call, { site, only, undo: msg.what?.undo === true, here: tab });
     return { ok, none: !ok }; // none = nothing left to do, which isn't the same as "it broke"
   }
   const ids = (Array.isArray(msg.jobs) ? msg.jobs : []).filter((x) => Number.isInteger(x) && x > 0);

@@ -353,7 +353,7 @@ function renderFollow() {
   if (r.at === "done") return renderFuDone(r);
   const p = r.at === "chat" ? runPerson(r) : null;
   const say = !p ? "" : ({ message: "Press Message", chat: "Your answer is in. Press Send", sent: "Sent", login: "Log in to LinkedIn first", elsewhere: `This isn't ${firstName(p)}'s profile` })[r.step] || "Opening the chat…";
-  const hint = r.step === "chat" ? ({ in: "Your resume is attached", saved: "Add your resume: it's in your Downloads", making: "Adding your resume…", none: "Your resume couldn't be added" })[r.file] || "Read it once before it goes" : r.step === "message" ? "It has a green line on the page" : "";
+  const hint = r.step === "chat" ? ({ in: "Your resume is attached", saved: "Add your resume: it's in your Downloads", making: "Adding your resume…", none: "Your resume couldn't be added" })[r.file] || "Read it once before it goes" : r.step === "message" ? "It has a red line on the page" : "";
   const looking = r.wait === "login" ? "Log in to LinkedIn first" : r.at === "people" ? "Looking who accepted…" : "Looking who wrote back…";
   const share = p ? (r.i + (r.step === "sent" ? 1 : 0)) / Math.max(1, r.queue.length) : r.at === "people" ? 0.2 : 0.6;
   const bar = h("div", { class: "fx-head" }, h("div", { class: "fx-head-row" }, h("strong", { text: p ? `Answer ${r.i + 1} of ${r.queue.length}` : looking }), h("span", { text: p ? `${r.sent.length} sent` : "" })), h("span", { class: "rt-meter", "aria-hidden": "true" }, h("i", { style: `width:${Math.round(100 * share)}%` })));

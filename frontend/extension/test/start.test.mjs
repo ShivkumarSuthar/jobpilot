@@ -12,12 +12,12 @@ const job = (id, more) => ({ id, title: `Job ${id}`, status: "new", url: `https:
 function browser({ jobs = [], me = { id: 1 }, freshness = null, tabs = { 1: { id: 1, index: 0, url: "http://localhost:3000/dashboard", windowId: 3 } } } = {}) {
   const session = {}, local = {}, did = [], boxes = [], hears = {};
   let nextTab = 50;
-  const on = (name) => ({ addListener: (f) => (hears[name] = f) });
-  const area = (o) => ({ get: async (k) => (o[k] === undefined ? {} : { [k]: structuredClone(o[k]) }), set: async (x) => void Object.assign(o, structuredClone(plain(x))) });
+  const on = (name) => ({ addListener: (f) => { const was = hears[name]; hears[name] = was ? async (...a) => { await was(...a); return f(...a); } : f; } }); // one after the other, as Chrome does
+  const area = (o) => ({ get: async (k) => Object.fromEntries([k].flat().filter((x) => o[x] !== undefined).map((x) => [x, structuredClone(o[x])])), set: async (x) => void Object.assign(o, structuredClone(plain(x))), remove: async (k) => void delete o[k] });
   const w = {
-    console, setTimeout, setInterval: () => 0, Date, Promise, Set, Object, Math, URL, structuredClone,
+    console, setTimeout, clearTimeout, setInterval: () => 0, Date, Promise, Set, Object, Math, URL, structuredClone,
     chrome: {
-      storage: { session: area(session), local: area(local) },
+      storage: { session: area(session), local: area(local), onChanged: on("stored") },
       tabs: {
         get: async (id) => { if (!tabs[id]) throw new Error("no tab"); return tabs[id]; }, query: async () => Object.values(tabs), sendMessage: async () => "none",
         update: async (id, x) => { did.push(["go", id, x.url || (x.active ? "front" : "")]); return Object.assign(tabs[id], x); },
@@ -25,7 +25,7 @@ function browser({ jobs = [], me = { id: 1 }, freshness = null, tabs = { 1: { id
       },
       windows: { update: async () => {} }, action: { onClicked: on("clicked") }, webNavigation: { onDOMContentLoaded: on("loaded") },
       scripting: { executeScript: async (x) => { if (x.files?.[0] === "box.js") boxes.push(x.target.tabId); else if (x.files) did.push([x.files[0], x.target.tabId]); return []; } },
-      runtime: { id: "me", getURL: (u) => u, onInstalled: on("installed"), onMessage: on("message"), sendMessage: async () => {} },
+      runtime: { id: "me", getURL: (u) => u, onInstalled: on("installed"), onStartup: on("startup"), onMessage: on("message"), sendMessage: async () => {} },
     },
     fetch: async (url) => {
       const path = url.replace(/^https?:\/\/[^/]+/, "");
@@ -69,7 +69,7 @@ test("the setup's popup on the website hears how far its own run is, and can bri
   assert.deepEqual(await b.ask({ do: "run" }), { ok: false }, "nothing going on");
   const run = { on: true, tabId: 1, then: { back: 1 }, user: { email: "x@y.in" }, steps: [{ id: "about", site: "linkedin", status: "saved", text: "private" }, { id: "naukri", site: "naukri" }] };
   b.session.applyalterProfileRun = run;
-  assert.deepEqual(await b.ask({ do: "run" }), { ok: true, run: { on: true, over: false, steps: [{ site: "linkedin", status: "saved" }, { site: "naukri", status: "" }] } }, "the sites only, no words of the profile");
+  assert.deepEqual(await b.ask({ do: "run" }), { ok: true, run: { on: true, over: false, undo: false, part: "linkedin", steps: [{ id: "about", site: "linkedin", status: "saved", text: "Changed", off: false }, { id: "naukri", site: "naukri", status: "", text: "", off: false }] } }, "the sites only, no words of the profile");
   assert.deepEqual([await b.ask({ do: "show" }), b.did], [{ ok: true }, [["go", 1, "front"]]]);
   b.session.applyalterProfileRun = { ...run, on: false, over: { good: true } };
   assert.equal((await b.ask({ do: "run" })).run.over, true);
@@ -85,7 +85,7 @@ test("only our own website is listened to, and only numbers are taken", async ()
   assert.deepEqual(await b.ask({ do: "start", jobs: ["../auth/logout", -1, 1.5, null] }), { ok: false });
   assert.deepEqual(await b.ask({ do: "start", jobs: "7" }), { ok: false });
   assert.deepEqual(b.did, []);
-  await b.hears.installed();
+  await b.hears.installed({ reason: "install" });
   assert.deepEqual(b.did, [["site.js", 1]], "just added: the open website hears it");
 });
 
@@ -131,4 +131,19 @@ test("site.js passes on only what the website says to us, and says at once that 
   hears[0](good);
   await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual([sent[0].type, sent[0].do, said.at(-1)], ["applyalter-site", "start", { from: "applyalter-extension", re: 4, ok: true }]);
+});
+
+test("an update of the extension in the middle of the setup: the box and the run are put back (user, 2027-01-02)", async () => {
+  const a = browser();
+  a.session.applyalterOpenTabs = { 1: { folded: false }, 77: { folded: false } }; // 77 was closed meanwhile
+  a.session.applyalterProfileRun = { on: true, tabId: 1, phase: "do" };
+  a.session.applyalterSentForms = { 1: { answers: ["private"] } };
+  a.hears.stored({ applyalterProfileRun: {} }, "session");
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(Object.keys(a.local.applyalterSpare.all).sort(), ["applyalterOpenTabs", "applyalterProfileRun"], "never what was typed into a form");
+  for (const k of Object.keys(a.session)) delete a.session[k]; // what Chrome does
+  await a.hears.installed({ reason: "update" });
+  assert.deepEqual([plain(a.session.applyalterOpenTabs), a.session.applyalterProfileRun.phase, a.boxes], [{ 1: { folded: false } }, "do", [1]]);
+  await a.hears.startup();
+  assert.equal(a.local.applyalterSpare, undefined, "a new start of the browser throws it away");
 });

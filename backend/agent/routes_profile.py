@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import account, apply, coins, db, freshness, profile_audit, social
+from . import account, alerts, apply, coins, db, freshness, profile_audit, profile_setup, social
 from .deps import admin_cost_fields, current_user, get_conn, soft_user
 from .llm import LLMError
 from .providers import make_ai
@@ -141,6 +141,99 @@ def profile_plan(body: PlanIn, uid: int = Depends(current_user), conn=Depends(ge
     out = profile_audit.plan(conn, _cfg(conn, uid, ctx), ctx.resume, body.fields(), apply.get(conn, uid)["notice_period_days"])
     out["about"]["free"] = ctx.coin_free or _first_rewrite(conn, uid)
     return out
+
+
+class SetupAnswers(BaseModel):
+    """What only the person can say (profile_setup.py). "Open to work" is never switched on without this answer."""
+    accounts: list[Literal["linkedin", "naukri", "indeed"]] = Field(max_length=3)
+    open_to_work: Literal["no", "recruiters", "everyone"] = "no"
+    hide_from: Literal["yes", "no", "left"] = "no"
+    salary: bool = False
+    indeed_visible: bool = False
+    notice_days: int | None = Field(default=None, ge=0, le=365)
+
+
+class SetupSeen(BaseModel):
+    """What the extension read on the person's own profile. None = that part wasn't seen."""
+    site: Literal["linkedin", "naukri", "indeed"]
+    headline: str | None = Field(default=None, max_length=600)
+    about: str | None = Field(default=None, max_length=6000)
+    location: str | None = Field(default=None, max_length=200)
+    open_to_work: Literal["recruiters", "everyone"] | None = None
+    experience: str | None = Field(default=None, max_length=20000)
+    education: str | None = Field(default=None, max_length=8000)
+    skills: list[str] | None = Field(default=None, max_length=200)
+    notice_period: str | None = Field(default=None, max_length=80)
+    career: str | None = Field(default=None, max_length=4000)
+
+
+class SetupStep(BaseModel):
+    id: str = Field(max_length=40)
+    title: str = Field(max_length=120)
+    status: Literal["saved", "right", "skip", "unseen"]
+
+
+class SetupSite(BaseModel):
+    site: Literal["linkedin", "naukri", "indeed"]
+    steps: list[SetupStep] = Field(max_length=40)
+
+
+def _alerts_left(conn, uid: int) -> dict:
+    """What nobody said yes or no to yet: each site's job alerts, and Gmail. Nothing while alert emails aren't taken in here."""
+    if not alerts.inbound_domain(conn):
+        return {"gmail_left": False, "alerts_left": []}
+    now = alerts.setup_status(conn, uid)
+    return {"gmail_left": now["gmail"]["state"] in ("", "later"), "alerts_left": [s for s, x in now["sites"].items() if x["state"] in ("", "later")]}
+
+
+def _setup(conn, uid: int) -> dict:
+    """The questions with what is known already, and how far each site is."""
+    profile = apply.get(conn, uid)
+    jobs = apply.work_history(_suggested(conn, uid)[1])["experience"]
+    return {"answers": profile_setup.answers(conn, uid), "sites": profile_setup.status(conn, uid),
+            **_alerts_left(conn, uid),
+            "company": next((e["company"] for e in jobs if e["current"]), "") or profile["current_company"] or "",
+            "notice_days": profile["notice_period_days"], "expected_ctc_lpa": profile["expected_ctc_lpa"]}
+
+
+@router.get("/api/setup")
+def setup_state(uid: int = Depends(soft_user), conn=Depends(get_conn)):
+    return _setup(conn, uid)
+
+
+@router.put("/api/setup")
+def setup_answers(body: SetupAnswers, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    profile_setup.save_answers(conn, uid, body.model_dump(exclude={"notice_days"}))
+    if body.notice_days is not None:
+        apply.save(conn, uid, {**apply.get(conn, uid), "notice_period_days": body.notice_days})
+    return _setup(conn, uid)
+
+
+@router.post("/api/setup/plan")
+def setup_plan(body: SetupSeen, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """What one site's profile still lacks, with the words for it. No AI, no Sparks."""
+    ctx = account.context(conn, uid)
+    if not ctx.resume:
+        raise HTTPException(400, "Upload your resume in ApplyAlter first: suggestions are built only from it.")
+    profile, structured = apply.get(conn, uid), _suggested(conn, uid)[1]
+    seen = body.model_dump()
+    plan = None
+    if body.site != "indeed":
+        plan = profile_audit.plan(conn, profile_audit.with_resume_skills(ctx.cfg, structured), ctx.resume,
+                                  {"portal": body.site, "headline": body.headline, "summary": body.about,
+                                   "skills": [s.strip()[:60] for s in body.skills or []], "notice_period": body.notice_period}, profile["notice_period_days"])
+        plan["about"]["free"] = ctx.coin_free or _first_rewrite(conn, uid)
+    user = db.user_by_id(conn, uid)
+    return {**profile_setup.parts(body.site, seen, plan, apply.work_history(structured), profile, profile_setup.answers(conn, uid) or {}, ctx.cfg),
+            "name": " ".join(x for x in (profile["first_name"], profile["last_name"]) if x) or user["name"] or "",
+            "want": plan and {"role": plan["headline"]["text"].split(" | ")[0], "skills": plan["skills"]["want"]}}
+
+
+@router.post("/api/setup/site")
+def setup_site(body: SetupSite, uid: int = Depends(current_user), conn=Depends(get_conn)):
+    """How a site ended (titles only, no texts): the final account on the website and the line on the dashboard."""
+    profile_setup.note_site(conn, uid, body.site, [s.model_dump() for s in body.steps])
+    return {"sites": profile_setup.status(conn, uid)}
 
 
 @router.post("/api/profile/rewrite")

@@ -315,6 +315,7 @@ ACTION_LABELS = {  # the API paths people use most, in words; anything else show
     "/api/outreach/status": "Checked LinkedIn answers", "/api/outreach/remove": "Removed a LinkedIn person",
     "/api/jobs/{id}/followup": "Wrote a follow-up", "/api/jobs/lookup": "Opened a job (extension)",
     "/api/jobs/manual": "Added a job by hand", "/api/jobs/seed-from-preview": "Loaded starter jobs", "/api/profile/audit": "Profile check", "/api/profile/rewrite": "Profile rewrite", "/api/profile/plan": "Profile update started",
+    "/api/setup": "Answered the setup questions", "/api/setup/plan": "Setup read a profile", "/api/setup/site": "Setup of a site finished",
     "/api/billing/order": "Opened checkout", "/api/billing/verify": "Paid", "/api/coins/daily": "Claimed daily sparks",
     "/api/auth/logout": "Logged out", "/api/auth/phone/send": "Asked for an SMS code",
     "/api/auth/phone/verify": "Verified mobile", "/api/auth/verify": "Confirmed email",

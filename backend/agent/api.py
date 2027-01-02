@@ -1773,11 +1773,10 @@ def _inbound_domain(conn=None) -> str:
     """Admin panel (Email & site), else INBOUND_EMAIL_DOMAIN in backend/.env."""
     own = conn or db.connect()
     try:
-        domain = platform_settings.settings(own).get("inbound_email_domain") or ""
+        return alerts.inbound_domain(own)
     finally:
         if conn is None:
             own.close()
-    return (domain or os.getenv("INBOUND_EMAIL_DOMAIN") or "").strip().lower()
 
 
 @app.get("/api/alerts")

@@ -77,6 +77,7 @@ const APP_PRIVATE_PREFIXES = [
   "/guide",
   "/admin",
   "/print",
+  "/extension/continue", // after the login back here, then back to the extension (lib/fromExtension.ts)
 ];
 
 type RedirectRule = { source_path: string; destination_url: string; status_code: 301 | 302 };

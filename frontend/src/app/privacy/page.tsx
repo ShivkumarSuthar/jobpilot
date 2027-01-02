@@ -16,7 +16,7 @@ export default function PrivacyPage() {
   return (
     <>
       <BreadcrumbJsonLd items={[{ name: "Privacy Policy", path: "/privacy" }]} />
-      <LegalPage title="Privacy Policy" updated="1 January 2027">
+      <LegalPage title="Privacy Policy" updated="2 January 2027">
       <p>
         ApplyAlter is run by <Operator />. This page explains what we store about you, what the ApplyAlter Chrome
         extension reads and does, who else receives your data, how long we keep it, and how you can see, correct or
@@ -181,10 +181,16 @@ export default function PrivacyPage() {
           and never answers personal questions.
         </li>
         <li>
-          <b>Setting up your job sites:</b> only after you press Start, it opens your LinkedIn and Naukri profile, the
-          job-alert pages of LinkedIn, Naukri and Indeed, and Gmail&apos;s forwarding and filter settings, reads what
-          stands in those boxes and fills in the new text. You press every Save, Delete, Create and Confirm yourself. In
-          Gmail it looks at these settings only, never at your inbox.
+          <b>Setting up your job sites:</b> only after you press Start, it opens your own LinkedIn, Naukri and Indeed
+          profile, their job-alert and visibility settings, and Gmail&apos;s forwarding and filter settings. It reads your
+          name, headline, About, jobs, education and skills there and sends them to our server once to see what is
+          missing; we don&apos;t keep them. You see the list of changes first, then it fills in the new text. You press
+          every button that saves, creates or confirms something yourself, except on Indeed: there it counts down five seconds, which you can stop, then saves
+          your job titles, remote work and pay, and turns on the job alerts of that list. We never delete a job, a school or an alert of yours. Your resume file goes to Naukri or Indeed only if you
+          left it ticked in that list: it counts down first and you can stop it. Where a
+          resume of yours is already on Indeed, the new one replaces it, and Indeed keeps no copy of the old one. Your old headline and About stay on your computer, so you can bring them
+          back. We keep your answers (such as &quot;open to work&quot;) and which steps are done. In Gmail it looks at these
+          settings only, never at your inbox.
         </li>
         <li>
           <b>After filling:</b> on that page, until you leave it (at most 30 minutes), it notices when a new step of

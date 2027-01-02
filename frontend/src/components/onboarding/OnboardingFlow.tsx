@@ -23,6 +23,7 @@ import { FilePreview } from "@/components/FilePreview";
 import { swalError, useToast } from "@/components/Toast";
 import { Button } from "@/components/ui";
 import { SetupSites } from "@/components/onboarding/SetupSites";
+import { cameFromExtension, EXT_CONTINUE } from "@/lib/fromExtension";
 import { api } from "@/lib/api";
 import type { AppConfig, ApplyProfile, Stats, User, YesNo } from "@/lib/types";
 
@@ -647,6 +648,8 @@ export function OnboardingFlow() {
       }
       navigating = true;
       setRedirecting(true);
+      // Opened from the extension: straight back to the job they were on, the code (if any) is asked on the way.
+      if (cameFromExtension()) return router.replace(EXT_CONTINUE);
       // Their job sites next (user, 2026-12-31). It needs the extension, so a computer, and a verified account.
       if (user && !user.next_step && window.matchMedia("(min-width: 1024px)").matches) setSitesNext(true);
       else router.replace("/dashboard");
@@ -697,15 +700,7 @@ export function OnboardingFlow() {
   return (
     <div className="aa-app-bg">
       {sitesNext && (
-        <SetupSites
-          onEdit={() => {
-            setSitesNext(false);
-            setRedirecting(false);
-            setSaving(false);
-            setActive("roles");
-          }}
-          onDone={() => router.replace("/dashboard")}
-        />
+        <SetupSites onDone={() => router.replace("/dashboard")} />
       )}
       <div className="aa-wrap">
         <div className="aa-frame">

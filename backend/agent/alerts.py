@@ -14,6 +14,7 @@ import hashlib
 import html as htmllib
 import json
 import logging
+import os
 import re
 from datetime import datetime, timedelta
 from email.utils import parseaddr
@@ -344,6 +345,12 @@ def setup_note(conn, uid: int, part: str, state: str) -> None:
     kept[part] = {"state": state, "at": datetime.now().isoformat(timespec="seconds")}
     conn.execute("UPDATE users SET alert_setup = ? WHERE id = ?", (json.dumps(kept), uid))
     conn.commit()
+
+
+def inbound_domain(conn) -> str:
+    """Where alert emails come in: Admin panel (Email & site), else INBOUND_EMAIL_DOMAIN in backend/.env. Empty = not taken in."""
+    from . import platform_settings  # here: it reads the database
+    return (platform_settings.settings(conn).get("inbound_email_domain") or os.getenv("INBOUND_EMAIL_DOMAIN") or "").strip().lower()
 
 
 def setup_status(conn, uid: int, now: datetime | None = None) -> dict:

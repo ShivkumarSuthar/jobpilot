@@ -1,7 +1,7 @@
 "use client";
 
 import { AsyncButton } from "@/components/AsyncButton";
-import { useUrlParam } from "@/lib/useUrlParam";
+import { getUrlParam, setUrlParam, useUrlParam } from "@/lib/useUrlParam";
 import { ArrowRight, Search, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -23,6 +23,7 @@ import { JobDrawer } from "@/components/JobDrawer";
 import { primeUserCache, useUser } from "@/components/Nav";
 import { DashboardBentoBody } from "@/components/PageSkeletons";
 import { FIRST_SEARCH_KEY, ONBOARDING_WELCOME_KEY } from "@/components/onboarding/OnboardingFlow";
+import { nextPart, SetupSites } from "@/components/onboarding/SetupSites";
 import { QuickSetup } from "@/components/QuickSetup";
 import { JobRow, ROW_ACTION, RunPanel, SearchReady, type Row } from "@/components/RunPanel";
 import { SafeSection } from "@/components/SafeSection";
@@ -41,6 +42,7 @@ import type {
   JobStatus,
   PortalFreshness,
   RunState,
+  SetupState,
   StartList,
   Stats,
 } from "@/lib/types";
@@ -68,6 +70,7 @@ function toTop() {
   requestAnimationFrame(() => document.getElementById("dashboard-top")?.scrollIntoView({ block: "start" }));
 }
 
+const SETUP_LATER = "aa_setup_later"; // localStorage: when the setup's line was put away
 const MATCH_TABS = ["daily", "best", "saved"] as const;
 const NO_FOLLOWUPS: FollowUp[] = [];
 const FOLLOWUP_STATUSES = new Set<JobStatus>(["applied", "interview", "offer", "rejected"]);
@@ -103,6 +106,8 @@ export default function DashboardPage() {
   const [scoringTop, setScoringTop] = useState(false);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
   const [savingTips, setSavingTips] = useState(false);
+  const [setup, setSetup] = useState<SetupState | null>(null); // how far the job sites are (SetupSites)
+  const [setupOpen, setSetupOpen] = useState<"" | "open" | "begin">("");
   const [sendingVerify, setSendingVerify] = useState(false);
   const [matchTab, setMatchTab] = useUrlParam<"daily" | "best" | "saved">("matches", "best", MATCH_TABS);
 
@@ -491,6 +496,22 @@ export default function DashboardPage() {
         dismissable: true,
       };
     }
+    // The job sites that wait ("Today or later. It waits on your dashboard."). Where the extension can be, so on computers only.
+    const part = setup && me.linkedin_tools !== false && stats.resume_found ? nextPart(setup) : null;
+    if (part) {
+      const { name, minutes } = part;
+      return {
+        tag: "SETUP",
+        text: setup?.answers ? `${name} is left, ${minutes} minutes.` : "Get your LinkedIn and Naukri profiles ready for recruiters. 5 minutes.",
+        action: (
+          <button type="button" onClick={() => setSetupOpen(setup?.answers ? "begin" : "open")} className="text-[13px] font-bold text-[var(--green)] hover:underline">
+            {setup?.answers ? `Go on with ${name} →` : "Start →"}
+          </button>
+        ),
+        dismissable: true,
+        later: SETUP_LATER,
+      };
+    }
     if (me.profile && me.profile.percent < 100 && !isUnverified) {
       const firstLeft = me.profile.items.find((i) => !i.done);
       return {
@@ -533,7 +554,25 @@ export default function DashboardPage() {
       };
     }
     return null;
-  }, [nudgeDismissed, stats, dash, me, isUnverified, totalJobs, sendingVerify, savingTips]);
+  }, [nudgeDismissed, stats, dash, me, isUnverified, totalJobs, sendingVerify, savingTips, setup]);
+
+  // How far the job sites are; the extension that sets them up needs a computer. `?setup=1` = its "Go on with the setup".
+  const setupFor = me && !isUnverified && me.linkedin_tools !== false ? me.id : 0;
+  useEffect(() => {
+    if (!setupFor || setupOpen || !window.matchMedia("(min-width: 1024px)").matches) return;
+    if (getUrlParam("setup")) {
+      setUrlParam("setup", null);
+      setSetupOpen("open");
+      return;
+    }
+    let quiet = false;
+    try {
+      quiet = Date.now() - Number(localStorage.getItem(SETUP_LATER) ?? 0) < 7 * 86_400_000;
+    } catch {
+      /* private window */
+    }
+    if (!quiet) api.setup().then(setSetup, () => {});
+  }, [setupFor, setupOpen]);
 
   const nextInterview = dash?.interview ?? null;
   const todayTasks = useMemo(() => {
@@ -836,7 +875,16 @@ export default function DashboardPage() {
                 {nudge.dismissable && (
                   <button
                     type="button"
-                    onClick={() => setNudgeDismissed(true)}
+                    onClick={() => {
+                      const key = "later" in nudge && nudge.later;
+                      if (!key) return setNudgeDismissed(true);
+                      setSetup(null); // not now: a week of quiet, and the next thing may show
+                      try {
+                        localStorage.setItem(key, String(Date.now()));
+                      } catch {
+                        /* private window */
+                      }
+                    }}
                     aria-label="Dismiss"
                     className="px-1 text-[16px] leading-none text-[var(--muted)] hover:text-[var(--foreground)]"
                   >
@@ -965,6 +1013,7 @@ export default function DashboardPage() {
       )}
 
       {drawer}
+      {setupOpen && <SetupSites begin={setupOpen === "begin"} onDone={() => setSetupOpen("")} />}
     </div>
   );
 }

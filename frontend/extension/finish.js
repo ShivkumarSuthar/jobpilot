@@ -1,6 +1,6 @@
 /* The end of a job (user, 2026-12-29: "everything is done, only applying is left: say so, and when that is done too, send them to
    the next job"). Once the resume, the recruiter and the mail are done or skipped: one popup, "Only Apply is left", and the same
-   words on the job's page from then on. "Show me Apply" puts a green line around the page's own button; the user presses it.
+   words on the job's page from then on. "Show me Apply" puts a red line around the page's own button; the user presses it.
    After the form went: "Applied. This job is done", with the best job they haven't applied to yet.
    Plain script after gmail.js. */
 
@@ -33,11 +33,11 @@ async function openJobTab(url) {
   const t = await chrome.tabs.create({ url, active: true, ...(here ? { openerTabId: here.id, index: here.index + 1 } : {}) });
   chrome.runtime.sendMessage({ type: "applyalter-box", do: "open", tabId: t.id }).catch(() => {});
 }
-/* The green line around the page's own button; it goes away with the press. We never press it. */
+/* The red line around the page's own button; it goes away with the press. We never press it. */
 async function showApply() {
   const tabId = await activeTabId();
   const r = await chrome.scripting.executeScript({ target: { tabId }, func: linkedInApply, args: [true] }).then((x) => x?.[0]?.result, () => null);
-  toast(!r?.word ? "We can't see the Apply button. Look for it on the page" : r.covered ? "It's behind this box. Drag the box aside" : `${r.word} has a green line now. Press it`);
+  toast(!r?.word ? "We can't see the Apply button. Look for it on the page" : r.covered ? "It's behind this box. Drag the box aside" : `${r.word} has a red line now. Press it`);
 }
 /* Above the job's lines. */
 function applyLeft(j, run) {

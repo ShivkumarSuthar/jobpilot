@@ -6,6 +6,7 @@ import { useUser } from "@/components/Nav";
 import { loadSwal, SWAL_BTN_PRIMARY, SWAL_BTN_SECONDARY, useToast } from "@/components/Toast";
 import { openVerifyModal } from "@/lib/api";
 import { ask, extensionHere, type Due } from "@/lib/extensionLink";
+import type { AlertSite } from "@/lib/types";
 
 /* "Start" on a list of jobs (user, 2026-12-30, picture dist/redesign/flow-1): our extension opens the first job in a new tab with its
    box beside it and goes on from job to job. Not there yet = "Add ApplyAlter to Chrome" first, and Start goes on by itself once it is.
@@ -64,15 +65,15 @@ export function useStartJobs(onNone?: () => void) {
   );
 }
 
-/** The guided setup of LinkedIn, Naukri, Indeed and Gmail (extension/alerts.js): each site's profile, then its job alerts.
-    `only` = one site's alerts again; `profiles` = both profiles, also when they were done this week (the button says so).
+/** The guided setup of a job site (extension/setup.js): `site` = everything on it, its profile and its job alerts; `only` = one site's
+    alerts again, or Gmail; `undo` = the old words back on LinkedIn.
     "open" = it opened in a new tab and comes back to this one when it is done; "none" = nothing was left to do. */
 export function useSetupSites() {
   const toast = useToast();
   return useCallback(
-    async (only?: "linkedin" | "naukri" | "indeed" | "gmail", profiles = false): Promise<"open" | "none" | false> => {
-      if (!(await extensionHere()) && !(await addExtension(only ? "alerts" : "profiles"))) return false;
-      const r = await ask("setup", { what: { only, profiles } }, 30_000);
+    async (what: { site?: AlertSite; only?: AlertSite | "gmail"; undo?: boolean }): Promise<"open" | "none" | false> => {
+      if (!(await extensionHere()) && !(await addExtension(what.only ? "alerts" : "profiles"))) return false;
+      const r = await ask("setup", { what }, 30_000);
       if (r?.none) toast("Everything is set up already");
       else if (!r?.ok) toast("It didn't open. Update the ApplyAlter extension and try again", "error");
       return r?.ok ? "open" : r?.none ? "none" : false;

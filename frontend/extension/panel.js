@@ -391,12 +391,12 @@ window.addEventListener("unhandledrejection", (e) => {
 /* Every yes/no question is a SweetAlert popup with its own ring icon (user, 2026-12-26) and brand buttons, Cancel on the
    left. kind = warning | info | question; danger = a red confirm button for what can't be undone.
    Resolves true when the user confirms. */
-function confirmModal({ kind = "question", title, text, body = null, confirmText = "OK", cancelText = "Cancel", danger = false, focusCancel = false, check = null, done = false, cls = "" }) {
+function confirmModal({ kind = "question", title, text, body = null, confirmText = "OK", cancelText = "Cancel", danger = false, focusCancel = false, check = null, done = false, cls = "", raw = false }) {
   if (typeof Swal === "undefined") return Promise.resolve(false);
   return Swal.fire({
     ...(body ? { html: body, ...(done ? { icon: "success", iconHtml: icon("check").outerHTML } : {}) } : { icon: kind, text }), // a node of our own (the numbered steps) stands without the ring
     titleText: title, // plain text: SweetAlert2 renders `title` as HTML
-    showCancelButton: true,
+    showCancelButton: !!cancelText,
     confirmButtonText: confirmText,
     cancelButtonText: cancelText,
     reverseButtons: true,
@@ -413,7 +413,7 @@ function confirmModal({ kind = "question", title, text, body = null, confirmText
       cancelButton: "sec-btn",
       actions: "sw-actions",
     },
-  }).then((r) => r.isConfirmed);
+  }).then((r) => (raw ? r : r.isConfirmed)); // raw: "Cancel" pressed and just closed are not the same
 }
 
 /* "Working on it" popup for a short step the user waits for (log out). Can't be dismissed; Swal.close() ends it. */
@@ -4045,7 +4045,7 @@ function extractProfile(portal) {
   // The text that belongs to a heading: climb from the heading until the block holds more than the heading.
   function section(rx) {
     const heads = [...document.querySelectorAll("h1,h2,h3,h4,h5,span,div,label,p")].filter(
-      (el) => el.children.length <= 3 && short(el).length < 40 && rx.test(short(el)),
+      (el) => el.children.length <= 3 && short(el).length < 40 && rx.test(short(el)) && !el.closest('a, li, nav, [class*="quick" i]'), // Naukri lists its sections under "Quick links" first
     );
     for (const hd of heads) {
       let box = hd.parentElement;

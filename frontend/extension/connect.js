@@ -168,20 +168,22 @@ function connectPage() {
   next < 0 ? jpDock(jpBtn("Back to the job", goJob("match"))) : state.connecting === j.id ? jpDock(jpBtn("Opening LinkedIn…", null, { off: true }), "You press Connect and Send on LinkedIn")
     : now !== null ? jpDock(jpBtn("Go to LinkedIn", () => startConnect(j)), "You press Connect and Send there") : jpDock(jpBtn(`${done ? "Go on" : "Start"} with ${firstName(list[next])}`, (b) => act(b, "Opening LinkedIn…", () => startConnect(j))), "You press Connect and Send on LinkedIn")];
 }
-async function startConnect(j) {
+/* `url` = the person the user picked from the list, else the next one. */
+async function startConnect(j, url = "") {
   if (state.connecting === j.id) return;
   if (state.view === "tab" && state.tab !== "connect") scrollMainTop();
   if (!state.connects?.[connectKey(j.id)]?.on) state.connecting = j.id;
   state.tab = "connect";
   const draw = () => isOpenJob(j.id) && state.view === "tab" && ["match", "connect"].includes(state.tab || "match") && renderJob();
   draw();
-  try { await openConnect(j); } finally { state.connecting = null; draw(); }
+  try { await openConnect(j, url); } finally { state.connecting = null; draw(); }
 }
-async function openConnect(j) {
+async function openConnect(j, url = "") {
   const key = connectKey(j.id);
   const people = connectList(j);
-  const i = people.findIndex(isOpen);
+  const i = people.findIndex((p) => (url ? p.url === url && !p.status : isOpen(p)));
   if (i < 0) return;
+  if (people[i].no) Object.assign(people[i], { no: "", anyway: true }); // not suggested, but asked for
   const [here] = await ownTab();
   let tabId = (await connectAll())[key]?.tabId || null;
   if (tabId && !(await chrome.tabs.get(tabId).catch(() => null))) tabId = null;
@@ -314,9 +316,9 @@ const GUIDE_WORDS = {
   loading: () => ["Opening the profile…", ""],
   login: () => ["Log in to LinkedIn first", "Then we go on from here"],
   elsewhere: (n) => [`This isn't ${n}'s profile`, ""],
-  connect: (n, f, file, plain) => ["Press Connect", plain ? "Then press Send without a note" : "It has a green line on the page. The note goes in by itself"],
-  plain: () => ["Press Send without a note", "It has a green line on the page"],
-  more: () => ["Press More, then Connect", "More has a green line on the page"],
+  connect: (n, f, file, plain) => ["Press Connect", plain ? "Then press Send without a note" : "It has a red line on the page. The note goes in by itself"],
+  plain: () => ["Press Send without a note", "It has a red line on the page"],
+  more: () => ["Press More, then Connect", "More has a red line on the page"],
   none: () => ["Press More, then Connect", "No Connect there? Skip this person"],
   addnote: () => ["Press Add a note", "The note goes in by itself. If not, press Ctrl+V"],
   send: (n, f, file, plain) => (plain ? ["Press Send", ""] : ["Your note is in. Press Send", "Read it once before it goes"]),
@@ -433,7 +435,7 @@ chrome.storage.onChanged?.addListener((c, area) => {
   mailAfterConnect();
 });
 
-/* Runs in the LinkedIn page, about once a second while the guide is open. Reads which step the user is at, puts a green line
+/* Runs in the LinkedIn page, about once a second while the guide is open. Reads which step the user is at, puts a red line
    around the button to press, and our words into the box they opened. It never presses anything. Found by what buttons say,
    as LinkedIn's class names change; "People also viewed" has Connect buttons too, so only this person's count. */
 function linkedInStep({ name, plain, note, message, after, file, fileName }) {
@@ -448,7 +450,7 @@ function linkedInStep({ name, plain, note, message, after, file, fileName }) {
     kept.el = el || null;
     if (!el) return;
     kept.was = el.style.outline;
-    el.style.outline = "3px solid #16803c";
+    el.style.outline = "3px solid #ff3b30";
     el.style.outlineOffset = "2px";
   };
   // The user's own press on Connect, More, Add a note or Message also copies our words: with them on the clipboard nobody has to

@@ -46,7 +46,7 @@ export function AlertSites() {
     off: "Stopped",
   }[mail as "working" | "on" | "off"] ?? "Sends only job-alert emails to your list";
   const action = (label: string, only: AlertSite | "gmail") => (
-    <AsyncButton type="button" onClick={() => setup(only)} className={buttonClass("secondary", "sm", "max-lg:hidden")}>
+    <AsyncButton type="button" onClick={() => setup({ only })} className={buttonClass("secondary", "sm", "max-lg:hidden")}>
       {label}
     </AsyncButton>
   );

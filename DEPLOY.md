@@ -448,37 +448,19 @@ Hostinger). Turning Email Routing on for the root wants that provider's MX recor
 asks to delete or replace existing MX records: stop. Write down the root's MX records first and compare them afterwards
 (`nslookup -type=MX your-domain`). When in doubt use a separate cheap domain only for this.
 
+**Done for us (2027-01-02): `applyalter.com` (bought at Hostinger, DNS at Cloudflare) is only for this mail.** Email Routing, Subaddressing, the Worker
+`job-alerts` and the rule `alerts@applyalter.com` are on. Left: steps 4 and 5 once the new backend is live; the secret is `INBOUND_EMAIL_SECRET` in
+`backend/.env.development` (not in git). Why not applyalter.in:  Cloudflare doesn't take `in.applyalter.in` alone ("No results found"); with the
+root chosen it lists its own MX records for `applyalter.in`, and its docs say the others must be deleted: never press Activate on that list.
+Resend could receive on a subdomain, but each received mail counts in the same 100 a day as the sign-up codes: a few users' alerts would stop them.
+On a separate domain use the root: `alerts@new-domain` in step 3, `new-domain` in step 4, and skip the subdomain in step 1.
+
 1. Cloudflare → Compute → Email Service → **Email Routing** → your domain → **Settings** → **Subdomains**: add `in.your-domain`.
    In the same Settings switch on **Subaddressing** (the `+token` part).
-2. Create an **Email Worker** with this code, and set its variables `URL` = `https://your-domain/api/alerts/inbound`,
-   `SECRET` = a long random string (type: Secret), and `FALLBACK` = an inbox of yours (e.g. your Gmail; add it under
-   Email Routing → Destination addresses and confirm it first):
-
-   ```js
-   // Sends each alert email to ApplyAlter. The server may be waking up (free hosting sleeps), so it tries 3 times
-   // over about 40 seconds; if it still fails, the email goes to your FALLBACK inbox instead of being lost.
-   export default {
-     async email(message, env) {
-       const body = await new Response(message.raw).arrayBuffer();
-       for (const wait of [0, 10000, 30000]) {
-         if (wait) await new Promise((r) => setTimeout(r, wait));
-         try {
-           const res = await fetch(env.URL, {
-             method: "POST",
-             // x-recipient: mail that Gmail forwards keeps its old "To", only message.to says whose address it is
-             headers: { "content-type": "message/rfc822", "x-inbound-secret": env.SECRET, "x-recipient": message.to },
-             body,
-           });
-           if (res.ok) return;                         // delivered (an unknown address also answers 200)
-           if (res.status === 403 || res.status === 413) break; // wrong secret / too large: retrying won't help
-         } catch (e) {
-           // network error or server asleep: try again
-         }
-       }
-       if (env.FALLBACK) await message.forward(env.FALLBACK);
-     },
-   };
-   ```
+2. The **Email Worker** is ready in `deploy/mail-worker/`: put the mail domain in `wrangler.jsonc`, then in that folder `npx wrangler login`,
+   `npx wrangler deploy` and `npx wrangler secret put SECRET` (a long random string). `addresses` makes the routing rule of step 3 by itself.
+   `FALLBACK` (an extra variable) = your support inbox, never a personal one, and only while testing: it gets users' mails when the server
+   is down. Add it under Email Routing → Destination addresses and confirm it first.
    Don't reject (bounce) failed emails: Gmail switches forwarding off for an address that bounces repeatedly.
 3. Routing rules: `alerts@in.your-domain` → **Send to a Worker** → that worker. (A subdomain has no catch-all; with subaddressing
    on, `alerts+token@` goes by this rule.)

@@ -84,6 +84,21 @@ def test_resume_to_text_and_parse_roundtrip():
     assert parsed["certifications"] == ["AWS Certified Developer – Associate"]
 
 
+@pytest.mark.parametrize("line,want", [
+    ("Frontend Engineer, FinPay Labs, Jaipur (Jan 2023 - Present)", ("Frontend Engineer", "FinPay Labs", "Jaipur")),
+    ("Developer, Kiran Soft Pvt Ltd, Pune (Jan 2020 - Mar 2021)", ("Developer", "Kiran Soft Pvt Ltd", "Pune")),
+    ("Senior Developer | Zoho | Chennai | Jan 2020 - Present", ("Senior Developer", "Zoho", "Chennai")),
+    ("Software Engineer - TCS, Mumbai, India Jan 2020 - Mar 2021", ("Software Engineer", "TCS", "Mumbai, India")),
+    ("Infosys, Pune\nDeveloper\nJan 2020 - Mar 2021", ("Developer", "Infosys", "Pune")),
+    ("Infosys - Software Engineer (Jan 2020 - Mar 2021)", ("Software Engineer", "Infosys", "")),
+    ("Developer — Dev Technosys Pvt Ltd Jaipur, India (Jan 2020 - Mar 2021)", ("Developer", "Dev Technosys Pvt Ltd", "Jaipur, India")),
+])
+def test_company_and_place_are_told_apart(line, want):
+    """The name goes into forms and onto LinkedIn: "FinPay" in "Labs, Jaipur" is a wrong company."""
+    parsed = resume_builder.parse_resume_text(f"A B\na@b.in\n\nEXPERIENCE\n{line}\n- Built things for shops.\n")
+    assert [(e["title"], e["company"], e["location"]) for e in parsed["experience"]] == [want]
+
+
 @pytest.mark.parametrize("template", ["classic", "modern", "compact", "skills"])
 def test_pdf_renders_all_templates_with_selectable_text(template):
     data = pdf.resume_pdf(SAMPLE_RESUME, template)

@@ -437,6 +437,7 @@ backend/
     bullet_check.py, length_check.py   free resume bullet checker and resume length checker, plain Python
     profile_check.py     free LinkedIn / Naukri profile checker (4 gates), plain Python
     profile_audit.py, routes_profile.py   Get found: how findable a portal profile is, plus the AI headline/summary rewrite
+    profile_setup.py                      the complete setup of LinkedIn, Naukri and Indeed: the answers only the person has, and what each profile still lacks
     freshness.py         when the user last updated each job-portal profile (Naukri ranks fresh profiles higher)
     talent.py, routes_talent.py   opt-in public talent page (/talent/<slug>) and its contact relay
     seo_jobs.py          public job-market pages (/jobs-in/<city>/<role>, /resume-keywords) from the shared job pool

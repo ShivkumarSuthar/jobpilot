@@ -4,7 +4,7 @@
    it uses no globals of theirs. `call` = how to ask our server: call(path, {method, body}) -> the answer, errors with .status. */
 globalThis.AA = (() => {
   const UPDATE_KEY = "applyalterProfileRun"; // session storage, one at a time (profile.js)
-  const UPDATED_KEY = "applyalterProfile"; // local storage, by user: {done, day, later, want, left, naukri, looked}
+  const UPDATED_KEY = "applyalterProfile"; // local storage, by user: {done, day, later, want, left, naukri, looked, old}
   const LIST_KEY = "applyalterList"; // session storage: {uid, ids, i, title, tabId, opening}
   const NAUKRI_PROFILE = "https://www.naukri.com/mnjuser/profile";
   const LIST_MAX = 100;
@@ -45,62 +45,87 @@ globalThis.AA = (() => {
     return null;
   }
   const updateAnswered = (uid, yes) => updatedChange(uid, { day: today(), later: yes ? 0 : 1 });
-  const alertStep = (site, title, list) => (list?.length ? [{ id: `${site}alerts`, site, alerts: true, title, list, n: 0, phase: "", sub: [...new Set(list.map((a) => a.role))].join(", ") }] : []);
-  /* Site by site (user, 2026-12-31): its profile, then its job alerts, then the next site; Gmail once at the end. */
-  const updateSteps = (what) => [
-    ...(what.linkedin ? [{ id: "headline", title: "Headline" }, { id: "about", title: "About" }, { id: "skills", title: "Skills", n: 0 }].map((s) => ({ ...s, site: "linkedin" })) : []),
-    ...alertStep("linkedin", "LinkedIn job alerts", what.alerts?.linkedin),
-    ...(what.naukri ? [{ id: "naukri", site: "naukri", title: what.alerts ? "Naukri profile" : "Naukri", sub: "Key skills, notice period", n: 0 }] : []),
-    ...alertStep("naukri", "Naukri job alerts", what.alerts?.naukri),
-    ...alertStep("indeed", "Indeed job alerts", what.alerts?.indeed),
-    ...(what.alerts?.gmail ? [{ id: "gmail", site: "gmail", alerts: true, title: "Connect Gmail", sub: "Alert emails come to your job list", phase: "", ...what.alerts.gmail }] : []),
+  const alertStep = (site, title, list, all, clean) => (list?.length ? [{ id: `${site}alerts`, site, alerts: true, title, list, ...(all?.length > list.length ? { all } : {}), ...(clean ? { clean } : {}), n: 0, phase: "", sub: [...new Set(list.map((a) => a.role))].join(", ") }] : []);
+  /* Without reading anything first: one site's job alerts put right, or Gmail. */
+  const alertSteps = (al) => [
+    ...alertStep("linkedin", "LinkedIn job alerts", al.linkedin, al.all, al.clean),
+    ...alertStep("naukri", "Naukri job alerts", al.naukri),
+    ...alertStep("indeed", "Indeed job alerts", al.indeed),
+    ...(al.gmail ? [{ id: "gmail", site: "gmail", alerts: true, title: "Connect Gmail", sub: "Alert emails come to your job list", phase: "", ...al.gmail }] : []),
   ].map((s) => ({ status: "", ...s }));
 
   /* ---- job alerts (alerts.js): where each site keeps them. Written from memory and the sites' help pages, NOT checked on the real sites. */
   const q = encodeURIComponent;
   const LI_LEVEL = (y) => (typeof y !== "number" ? "" : y < 1 ? "1,2" : y < 3 ? "2,3" : y < 10 ? "3,4" : "4,5"); // LinkedIn's own steps: internship, entry, associate, mid-senior, director
+  /* LinkedIn's own number of a place: its new search page doesn't read the name and shows the jobs of the city on the user's profile
+     (the user's LinkedIn, 2027-01-02: asked for Bengaluru, got "Greater Jaipur Area"). City numbers from SerpApi's public list. */
+  const LI_PLACE = { india: 102713980, bengaluru: 105214831, bangalore: 105214831, mumbai: 106164952, "navi mumbai": 102956297, thane: 108393811, pune: 114806696, hyderabad: 105556991, chennai: 106888327,
+    delhi: 106187582, "new delhi": 115918471, "delhi ncr": 90009626, "delhi/ncr": 90009626, ncr: 90009626, gurugram: 115884833, gurgaon: 115884833, noida: 104869687, faridabad: 100839447, ghaziabad: 100497616,
+    kolkata: 111795395, jaipur: 101716408, jodhpur: 106030764, udaipur: 104261992, ahmedabad: 104990346, surat: 101866859, vadodara: 106728703, indore: 101389470, bhopal: 101174013, nagpur: 108804006,
+    kochi: 100100512, cochin: 100100512, coimbatore: 101031506, trivandrum: 103742390, thiruvananthapuram: 103742390, mysuru: 101207163, mysore: 101207163, chandigarh: 104458930, lucknow: 102335936,
+    bhubaneswar: 112154036, visakhapatnam: 111421590 };
+  const liPlace = (a) => LI_PLACE[a.remote ? "india" : a.place.split(",")[0].trim().toLowerCase()];
   const alertUrl = {
-    list: () => "https://www.linkedin.com/jobs/jam/",
-    linkedin: (a, years) => `https://www.linkedin.com/jobs/search/?keywords=${q(a.role)}&location=${q(a.remote || /india/i.test(a.place) ? "India" : `${a.place}, India`)}${a.remote ? "&f_WT=2" : ""}${LI_LEVEL(years) ? `&f_E=${q(LI_LEVEL(years))}` : ""}`,
-    naukri: () => "https://www.naukri.com/alert/custom",
+    list: () => "https://www.linkedin.com/jobs/alerts",
+    linkedin: (a, years) => `https://www.linkedin.com/jobs/search/?keywords=${q(a.role)}&location=${q(a.remote || /india/i.test(a.place) ? "India" : `${a.place}, India`)}${liPlace(a) ? `&geoId=${liPlace(a)}` : ""}${a.remote ? "&f_WT=2" : ""}${LI_LEVEL(years) ? `&f_E=${q(LI_LEVEL(years))}` : ""}`,
+    naukri: () => "https://www.naukri.com/free-job-alerts",
     indeed: (a) => `https://in.indeed.com/jobs?q=${q(a.role)}&l=${q(a.remote ? "Remote" : a.place)}&sort=date`,
     gmail: (email) => `https://mail.google.com/mail/${email ? `?authuser=${q(email)}` : ""}#settings/fwdandpop`,
     filter: (email, from) => `https://mail.google.com/mail/${email ? `?authuser=${q(email)}` : ""}#create-filter/from=${q(from)}`,
   };
+  const READ_FIRST = { linkedin: "https://www.linkedin.com/in/me/", naukri: NAUKRI_PROFILE, indeed: "https://profile.indeed.com/" };
   /* {key, url} of the run's first page; the keys are the ones updateGo works with. */
   const firstPage = (u) => {
+    if (u.phase === "read") return { key: `read-${u.queue[0]}-0`, url: READ_FIRST[u.queue[0]] };
     const s = u.steps[0];
-    if (!s?.alerts) return s?.site === "naukri" ? { key: "naukri", url: NAUKRI_PROFILE } : { key: "read", url: "https://www.linkedin.com/in/me/" };
+    if (!s.alerts) return { key: s.id, url: `https://www.linkedin.com/in/${u.slug}/${s.id === "headline" ? "edit/intro/" : "edit/forms/summary/new/"}` }; // the old words
     if (s.site === "linkedin") return { key: "li-old", url: alertUrl.list() };
     if (s.site === "gmail") return { key: "gm-add", url: alertUrl.gmail(s.email) };
     return s.site === "naukri" ? { key: "na-0", url: alertUrl.naukri() } : { key: "in-0", url: alertUrl.indeed(s.list[0]) };
   };
-  /* The guided setup: every site's profile and alerts, or only one site's alerts (`only`: put right again). The alerts are the
-     server's (agent/alerts.py plan: the details the user typed). Without an address for them there are only the profiles.
-     `profiles` = the user pressed a button that promises both profiles, so "once a week" (a rule for what we ask unasked) doesn't count. */
-  async function setupWhat(me, call, only = "", profiles = false) {
+  /* The job alerts of the setup, from the server's plan (agent/alerts.py: the details the user typed). Null = this website takes in no
+     alert emails yet. `only` = one site again, with all its alerts; else two a site: few presses (user, 2027-01-02). */
+  async function alertsWhat(me, call, only = "") {
     const a = await call("/api/alerts");
-    const state = (site) => a.sites?.[site]?.state;
-    const list = (site) => (only ? only === site : state(site) !== "on") ? (a.plan?.alerts?.[site] || []).map((x) => ({ ...x, years: a.plan.years })) : [];
-    const gmail = a.address && !["on", "working"].includes(a.gmail?.state) && (!only || only === "gmail") ? { address: a.address, from: a.from, email: /@(gmail|googlemail)\.com$/i.test(me.email || "") ? me.email : "" } : null;
-    const alerts = a.address && me.linkedin_tools !== false ? { linkedin: list("linkedin"), naukri: list("naukri"), indeed: list("indeed"), gmail } : null;
-    const due = only || me.linkedin_tools === false ? {} : profiles ? { linkedin: true, naukri: true } : (await updateDue(me, call).catch(() => null)) || {};
-    return { linkedin: !!due.linkedin, naukri: !!due.naukri, alerts };
+    if (!a.address || me.linkedin_tools === false) return null;
+    const full = (site) => (only ? only === site : a.sites?.[site]?.state !== "on") ? (a.plan?.alerts?.[site] || []).map((x) => ({ ...x, years: a.plan.years })) : [];
+    const list = (site) => (only ? full(site) : full(site).slice(0, 2));
+    const gmail = !["on", "working"].includes(a.gmail?.state) && (!only || only === "gmail") ? { address: a.address, from: a.from, email: /@(gmail|googlemail)\.com$/i.test(me.email || "") ? me.email : "" } : null;
+    return { linkedin: list("linkedin"), naukri: list("naukri"), indeed: list("indeed"), all: full("linkedin"), on: only ? [] : ["linkedin", "naukri", "indeed"].filter((x) => a.sites?.[x]?.state === "on"), clean: only === "linkedin" && !!a.sites?.linkedin?.wrong, gmail };
   }
-  const setupAny = (w) => !!(w && (w.linkedin || w.naukri || w.alerts?.gmail || ["linkedin", "naukri", "indeed"].some((s) => w.alerts?.[s]?.length)));
-  async function startSetup(me, call, { only = "", profiles = false, here = null } = {}) {
-    const what = await setupWhat(me, call, only, profiles);
-    if (!setupAny(what)) return false;
-    if (what.linkedin || what.naukri) await updateAnswered(me.id, true);
-    await startUpdate(me, what, { here, then: here ? { back: here.id } : null });
+  /* The old words back on LinkedIn: what stood there before we changed it is kept on this computer only. */
+  async function oldWords(uid) {
+    const old = (await updatedAll())[uid]?.old || {};
+    return [
+      ...(old.headline ? [{ id: "headline", title: "Headline", text: old.headline, fields: [{ k: "headline", kind: "text", v: old.headline, must: true }] }] : []),
+      ...(old.about ? [{ id: "about", title: "About", text: old.about, known: true }] : []),
+    ].map((s) => ({ ...s, site: "linkedin", status: "", sub: s.text, undo: true }));
+  }
+  /* The setup, always on the user's press: `site` = everything on that site (read, listed, changed, looked at again), `only` = its job alerts
+     (or Gmail) again, `undo` = the old words back. False = nothing to do. */
+  async function startSetup(me, call, { site = "", only = "", undo = false, here = null } = {}) {
+    const then = here ? { back: here.id } : null;
+    if (site) {
+      if (me.linkedin_tools === false) return false;
+      await updateAnswered(me.id, true);
+      await start({ me: me.id, user: me, setup: true, phase: "read", queue: [site], steps: [], then }, here);
+      return true;
+    }
+    const al = undo ? null : await alertsWhat(me, call, only);
+    const slug = undo ? (await updatedAll())[me.id]?.slug || "" : ""; // the profile they were on, whoever is logged in now
+    if (undo && !slug) return false;
+    const steps = undo ? await oldWords(me.id) : al ? alertSteps(al) : [];
+    if (!steps.length) return false;
+    await start({ me: me.id, user: me, setup: !undo, undo, slug, phase: "do", queue: [], steps, then }, here);
     return true;
   }
+  /* What came of a thing, in a word or two for the account on the website: never the words of the profile. */
+  const resultOf = (s) => s.end || (s.status !== "saved" ? "" : s.alerts ? (s.site === "gmail" ? "Connected" : "On") : { liopen: s.sub, libroadcast: "Off", invisible: "On", nahide: "Hidden" }[s.id] || (s.undo ? "Your old text" : s.id === "skills" ? `${s.saved || 1} added` : s.id === "nskills" ? `${s.list?.length || 0} added` : s.how === "add" ? "Added" : "Changed"));
   /* Our box in a tab; background.js puts its own way here, the box asks it. */
   const io = { box: (tabId) => chrome.runtime.sendMessage({ type: "applyalter-box", do: "open", tabId }).catch(() => {}) };
   const beside = (here) => (here ? { openerTabId: here.id, index: here.index + 1 } : {});
-  /* `then` = what comes after it: {list: true} the first job of the list, {back: tabId} the job that was open already. */
-  async function startUpdate(me, what, { here = null, then = null } = {}) {
-    const u = { me: me.id, user: me, tabId: null, opening: Date.now(), on: true, slug: "", went: "", i: 0, steps: updateSteps(what), then, setup: !!what.alerts };
+  async function start(more, here) {
+    const u = { tabId: null, opening: Date.now(), on: true, slug: "", i: 0, seen: {}, readAt: 0, ...more };
     const first = firstPage(u);
     u.went = first.key;
     await updateKeep(u);
@@ -108,6 +133,8 @@ globalThis.AA = (() => {
     await updateKeep({ ...u, tabId: t.id, opening: 0 });
     io.box(t.id);
   }
+  /* "Update your profile" (once a week). `then` = what comes after it: {list: true} the first job of the list, {back: tabId} the job that was open already. */
+  const startUpdate = (me, what, { here = null, then = null } = {}) => start({ me: me.id, user: me, setup: false, phase: "read", queue: ["linkedin", "naukri"].filter((s) => what[s]), steps: [], then }, here);
 
   /* ---- the list */
   const listKept = async (uid) => { const l = await kept("session", LIST_KEY); return l && l.uid === uid ? l : null; };
@@ -133,5 +160,5 @@ globalThis.AA = (() => {
     await listKeep({ ...now, tabId: t.id });
     io.box(t.id);
   }
-  return { UPDATE_KEY, UPDATED_KEY, NAUKRI_PROFILE, today, daysSince, updateKept, updateKeep, updatedAll, updatedChange, updateDue, updateAnswered, startUpdate, alertUrl, setupWhat, setupAny, startSetup, listKept, listKeep, newList, nextInList, openInList, canStart, io };
+  return { UPDATE_KEY, UPDATED_KEY, NAUKRI_PROFILE, today, daysSince, updateKept, updateKeep, updatedAll, updatedChange, updateDue, updateAnswered, startUpdate, alertUrl, alertsWhat, alertStep, READ_FIRST, startSetup, resultOf, listKept, listKeep, newList, nextInList, openInList, canStart, io };
 })();

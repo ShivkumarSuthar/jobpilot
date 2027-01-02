@@ -259,6 +259,25 @@ def _split_skills(raw: str) -> list[str]:
     return items
 
 
+# Places as they stand behind a company's name. Without them "FinPay Labs, Jaipur" was read as "FinPay" in "Labs, Jaipur", and that
+# name goes into application forms and onto LinkedIn.
+_PLACES = frozenset("""india|usa|us|uk|uae|united states|united kingdom|canada|singapore|germany|australia|dubai|london|new york|remote|work from home|wfh|hybrid
+bangalore|bengaluru|hyderabad|secunderabad|pune|chennai|mumbai|navi mumbai|bombay|thane|delhi|new delhi|delhi ncr|ncr|gurgaon|gurugram|noida|greater noida
+ghaziabad|faridabad|kolkata|calcutta|ahmedabad|gandhinagar|surat|vadodara|baroda|rajkot|jaipur|jodhpur|udaipur|kota|ajmer|bikaner|kochi|cochin|trivandrum
+thiruvananthapuram|kozhikode|calicut|thrissur|chandigarh|mohali|panchkula|ludhiana|amritsar|jalandhar|indore|bhopal|gwalior|jabalpur|ujjain|coimbatore|madurai
+trichy|tiruchirappalli|salem|vellore|mysore|mysuru|mangalore|mangaluru|hubli|belgaum|lucknow|kanpur|varanasi|agra|prayagraj|allahabad|meerut|patna|ranchi
+jamshedpur|bhubaneswar|cuttack|rourkela|raipur|nagpur|nashik|nasik|aurangabad|kolhapur|solapur|visakhapatnam|vizag|vijayawada|guntur|tirupati|warangal|guwahati
+dehradun|haridwar|roorkee|shimla|jammu|srinagar|goa|panaji|pondicherry|puducherry
+karnataka|maharashtra|telangana|tamil nadu|tamilnadu|kerala|gujarat|rajasthan|haryana|punjab|uttar pradesh|up|madhya pradesh|mp|west bengal|bihar|jharkhand
+odisha|chhattisgarh|andhra pradesh|assam|uttarakhand|himachal pradesh""".replace("\n", "|").split("|"))
+
+
+def is_place(text: str) -> bool:
+    """Only a place: "Pune", "Jaipur, India"."""
+    parts = [p for p in re.split(r"\s*[,|/()]\s*", (text or "").strip().lower().rstrip(".")) if p]
+    return bool(parts) and all(p in _PLACES for p in parts)
+
+
 def _split_company_location(company: str) -> tuple[str, str]:
     """Split a trailing 'City, Country' (or '· City, State') off an experience company string."""
     s = (company or "").strip(" |·,-–—")
@@ -268,6 +287,18 @@ def _split_company_location(company: str) -> tuple[str, str]:
         left, right = s.rsplit("·", 1)
         if left.strip() and right.strip():
             return left.strip(" ,|—-"), right.strip(" ,|·—-")
+    parts = [p.strip() for p in re.split(r"[,|]", s) if p.strip()]
+    place: list[str] = []
+    while len(parts) > 1 and is_place(parts[-1]):
+        place.insert(0, parts.pop())
+    if place:
+        words = parts[-1].split() if len(parts) == 1 else []
+        for n in (2, 1):  # "Dev Technosys Jaipur, India": the city stands right behind the name
+            if len(words) > n and not any(is_place(p) and p.lower() not in ("india", "remote") for p in place) and is_place(" ".join(words[-n:])):
+                place.insert(0, " ".join(words[-n:]))
+                parts = [" ".join(words[:-n])]
+                break
+        return ", ".join(parts), ", ".join(place)
     # Prefer splitting right after a company legal suffix when present ("Dev Technosys Pvt Ltd Jaipur, India").
     m = re.match(
         r"^(?P<comp>.+?\b(?:Pvt\.?\s*Ltd\.?|Ltd\.?|Inc\.?|LLC|LLP|Corp\.?))\s+(?P<loc>[A-Z][A-Za-z., ]{2,45})$",
@@ -283,11 +314,18 @@ def _split_company_location(company: str) -> tuple[str, str]:
     return s, ""
 
 
+_JOB_WORD = re.compile(r"\b(engineer|developer|programmer|designer|manager|analyst|consultant|architect|intern|trainee|executive|associate|lead|specialist|"
+                       r"administrator|accountant|nurse|teacher|officer|assistant|coordinator|tester|scientist|recruiter|head|director)\b", re.I)
+
+
 def _split_role_company(header: str) -> tuple[str, str]:
     for sep in (" — ", " - ", " | ", " at ", ", "):
         if sep in header:
             left, right = header.split(sep, 1)
-            return left.strip(), right.strip()
+            left, right = left.strip(), right.strip()
+            if sep != " at " and _JOB_WORD.search(right) and not _JOB_WORD.search(left):  # the company stands first
+                return right, left
+            return left, right
     return header.strip(), ""
 
 
@@ -413,7 +451,8 @@ def parse_resume_text(text: str, *, fallback_name: str = "", fallback_email: str
                     rest = _DATE_RANGE_RE.sub("", ln).strip(" |·,-–—()")
                     if not current["company"]:
                         role, comp_raw = _split_role_company(rest)
-                        current["company"], current["location"] = _split_company_location(current["title"])
+                        company, place = _split_company_location(current["title"])
+                        current["company"], current["location"] = company, place or current["location"]
                         current["title"] = role or current["title"]
                         if comp_raw and not current["location"]:
                             current["location"] = comp_raw
@@ -429,11 +468,13 @@ def parse_resume_text(text: str, *, fallback_name: str = "", fallback_email: str
                     start, end = (dm.group(1), dm.group(2)) if dm else ("", "")
                     rest = _DATE_RANGE_RE.sub("", ln).strip(" |·,-–—()")
                     role, comp_raw = _split_role_company(rest)
-                    comp, loc = _split_company_location(comp_raw)
+                    comp, loc = ("", comp_raw) if is_place(comp_raw) else _split_company_location(comp_raw)
                     current = {"title": role, "company": comp, "location": loc, "start": start, "end": end, "bullets": []}
                 elif current is not None:
                     if not current["company"] and len(ln) <= 60 and not ln.rstrip().endswith("."):
                         comp, loc = _split_company_location(ln)
+                        if current["location"] and not current["start"]:  # "Infosys, Pune", then the title
+                            comp, current["title"] = current["title"], ln
                         current["company"] = comp
                         if loc and not current["location"]:
                             current["location"] = loc

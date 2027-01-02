@@ -1,0 +1,10 @@
+{
+  // npx wrangler deploy, then: npx wrangler secret put SECRET (the same string as in Admin: Job-alert forwarding secret)
+  "name": "job-alerts",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  // The mail domain, never applyalter.in: its mailbox is at Hostinger (DEPLOY.md).
+  "addresses": ["alerts@applyalter.com"],
+  "vars": { "URL": "https://api.applyalter.in/api/alerts/inbound" }
+}

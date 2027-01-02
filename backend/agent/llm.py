@@ -226,7 +226,8 @@ class Claude:
         eff = (effort or "low").strip().lower()
         # Haiku adaptive thinking consumes 4k-16k silent tokens on structured JSON / medium+ effort,
         # freezing streams for ~60s and hitting max_tokens. Disable thinking for effort="none" or Haiku medium+.
-        disable_thinking = eff in ("none", "off") or ("haiku" in model and eff != "low")
+        # Also for small answers (2027-01-02, real run): the thinking counts in max_tokens, so at 1500 nothing was left for the About text.
+        disable_thinking = eff in ("none", "off") or ("haiku" in model and (eff != "low" or max_tokens < 4000))
         output_config: dict = {}
         if not disable_thinking:
             output_config["effort"] = eff

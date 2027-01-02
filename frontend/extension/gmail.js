@@ -1,5 +1,5 @@
 /* "Mail the recruiter" (user, 2026-12-29: open Gmail directly, then start). One yes opens Gmail in a new tab with the recruiter's
-   address; there, beside it, the mail is written, put in the open mail with the resume, and Gmail's Send gets a green line. Send is
+   address; there, beside it, the mail is written, put in the open mail with the resume, and Gmail's Send gets a red line. Send is
    the user's. Once it went, the job's line says "Sent to ..." and the job's tab comes back. We look only at the mail we opened,
    never at the inbox. When Gmail can't be read: its address carries the words, the resume is downloaded, "I sent it" says the rest.
    Plain script after followup.js. Seen working on the user's real Gmail (2026-12-29). */
@@ -158,7 +158,7 @@ function renderMail() {
     jpRow({ at: m.mail ? "ok" : m.failed ? "bad" : "doing", title: "Write the mail", sub: m.mail ? m.mail.subject : m.failed || "Writing…", cls: m.failed && !m.mail ? "bad" : "" }),
     jpRow({ at: filled || sent ? "ok" : m.mail ? "doing" : "no", title: "Put it in Gmail", sub: filled || sent ? `To ${m.to}` : m.mail ? wait : at === "login" ? wait : `To ${m.to}` }),
     m.resume ? jpRow({ at: sent && m.file === "making" ? "no" : file[0], title: "Add your resume", sub: file[1] }) : null,
-    jpRow({ at: sent ? "ok" : ready ? "part" : "no", title: "Press Send in Gmail", sub: sent ? "Sent" : ready ? "It has a green line. Read the mail once first" : "You press it, never we" }));
+    jpRow({ at: sent ? "ok" : ready ? "part" : "no", title: "Press Send in Gmail", sub: sent ? "Sent" : ready ? "It has a red line. Read the mail once first" : "You press it, never we" }));
   const links = h("div", { class: "jp-links wrap" }, m.failed && !m.mail ? jpLink("Try again", again) : null,
     m.late && !sent ? jpLink("I sent it", () => mailSent(m)) : null,
     m.late && !filled && !sent && m.mail ? jpLink("Copy the mail", () => copy(`Subject: ${m.mail.subject}\n\n${m.mail.body}`, "Mail copied")) : null,
@@ -216,7 +216,7 @@ function gmailAway({ name, wait }) {
 }
 
 /* Runs in Gmail, about twice a second while our mail is open. {at: "login" | "loading" | "open" | "sent", filled}. Puts the subject and
-   the words in the open mail when they are empty, a green line around Send, and sees that it went. It presses nothing and
+   the words in the open mail when they are empty, a red line around Send, and sees that it went. It presses nothing and
    reads only the mail that was opened for this. */
 function gmailStep({ mail, was, go }) {
   if (location.hostname === "accounts.google.com") return { at: "login" };
@@ -265,6 +265,6 @@ function gmailStep({ mail, was, go }) {
     }
     kept.filled = (has() || kept.put) && (!mail.subject || !!subject.value.trim());
   }
-  if (kept.filled && go && send && !send.style.outline) { send.style.outline = "3px solid #16803c"; send.style.outlineOffset = "2px"; }
+  if (kept.filled && go && send && !send.style.outline) { send.style.outline = "3px solid #ff3b30"; send.style.outlineOffset = "2px"; }
   return { at: "open", filled: !!kept.filled };
 }

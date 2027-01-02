@@ -23,9 +23,10 @@ function jpLink(label, fn, title = "") {
   b.addEventListener("click", () => fn(b));
   return b;
 }
+const jpMark = (at) => h("span", { class: `jp-mk ${at}`, "aria-hidden": "true" }, at === "ok" ? icon("check") : at === "bad" ? "!" : at === "off" ? h("i") : null);
 /* One line: how far it is, its name, one short text. It opens its page; the arrow says there is something to see. */
 function jpRow({ at = "no", title, sub = "", cls = "", open = null, end = null, dim = false }) {
-  const mark = h("span", { class: `jp-mk ${at}`, "aria-hidden": "true" }, at === "ok" ? icon("check") : at === "bad" ? "!" : at === "off" ? h("i") : null);
+  const mark = jpMark(at);
   const text = h("span", { class: "cl-tx" }, h("b", { text: title }), sub ? h("span", { class: cls, title: sub, text: sub }) : null);
   const words = { ok: "Done", doing: "Working on it", bad: "Didn't work", off: "Nothing to do now" }[at];
   return h(open ? "button" : "div", { class: `jp-row${dim ? " dim" : ""}`, ...(open ? { type: "button", onclick: open } : {}) }, mark, words ? h("span", { class: "sr-only", text: words }) : null, text, end || (open && ["ok", "part"].includes(at) ? icon("chevron-right") : null));
@@ -312,9 +313,9 @@ function linkedInApply(show = false) {
   const closed = !hit && [...document.querySelectorAll("p, span, div, h1, h2, h3, strong, li")].some((el) => el.childElementCount < 2 && el.textContent.length < 160 && over.test(el.textContent) && el.getClientRects().length
     && !el.closest("aside, nav, footer, [class*='job-card'], [class*='scaffold-layout__list'], [class*='similar']"));
   let covered = false;
-  if (hit && show) { // "Show me Apply": brought into view with a green line, until it is pressed
+  if (hit && show) { // "Show me Apply": brought into view with a red line, until it is pressed
     hit.scrollIntoView({ block: "center" });
-    Object.assign(hit.style, { outline: "3px solid #16803c", outlineOffset: "2px" });
+    Object.assign(hit.style, { outline: "3px solid #ff3b30", outlineOffset: "2px" });
     hit.addEventListener("click", () => { hit.style.outline = hit.style.outlineOffset = ""; }, { once: true });
     const r = hit.getBoundingClientRect(), top = document.elementFromPoint?.(r.left + r.width / 2, r.top + r.height / 2);
     covered = !!top && top.parentElement === document.documentElement && top !== document.body; // our box hangs on <html>
@@ -720,6 +721,11 @@ const FILLED_BY = { profile: "Your details", memory: "Saved answer", ai: "AI", p
 /* Which of the empty boxes can be answered here, and which only on the page (a file, a captcha, a list we can't read). */
 const canAsk = (x) => !!x.kind && !/captcha/i.test(x.label);
 
+/* How far the form is, above its questions. */
+function formTop({ need, good, all }) {
+  return h("div", { class: "fc-row jp-far" }, jpRing(all ? Math.round((100 * good) / all) : 100, String(good), `/${all}`, `${good} of ${all} boxes are fine`),
+    h("div", { class: "min0 grow" }, h("p", { class: "fc-verdict", text: need ? (need <= 2 ? "Almost ready" : "Not ready yet") : "Ready to submit" }), h("p", { class: "fc-sub", text: need ? `${need} answer${need === 1 ? "" : "s"} needed, the rest is filled` : "Read it once on the page, then press Submit" })));
+}
 function formState(j, a, s, draw, dock) {
   const r = s.review;
   const file = (what) => `${state.baseUrl}/api/jobs/${j.id}/applications/${s.appId}/${what}`;
@@ -812,8 +818,7 @@ function formState(j, a, s, draw, dock) {
   // how far the form is: the ring, one word, what it still needs
   const all = n + empty.length + (upload || old ? 1 : 0);
   const good = Math.max(0, all - need);
-  const body = [h("div", { class: "fc-row jp-far" }, jpRing(all ? Math.round((100 * good) / all) : 100, String(good), `/${all}`, `${good} of ${all} boxes are fine`),
-    h("div", { class: "min0 grow" }, h("p", { class: "fc-verdict", text: need ? (need <= 2 ? "Almost ready" : "Not ready yet") : "Ready to submit" }), h("p", { class: "fc-sub", text: need ? `${need} answer${need === 1 ? "" : "s"} needed, the rest is filled` : "Read it once on the page, then press Submit" }))), ...asks, filled, left,
+  const body = [formTop({ need, good, all }), ...asks, filled, left,
     h("div", { class: "jp-links" }, jpLink("Fill again", (b) => act(b, "Filling…", fillThisForm)), s.follow ? jpLink("Stop filling the next pages", () => { s.follow = false; keepFill(); renderJob(); }) : null)];
   bottomDraw();
   return body;

@@ -490,6 +490,8 @@ export interface Stats {
 }
 
 export interface User {
+  /** False = the admin switched everything on LinkedIn (and the setup of the job sites) off. */
+  linkedin_tools?: boolean;
   id: number;
   email: string;
   name: string;
@@ -1269,6 +1271,28 @@ export interface AlertSettings {
   /** "working" only once an alert really came through. */
   gmail: { state: "" | "on" | "working" | "skip" | "later" | "off"; at: string | null; last: string | null; confirm: string | null; asked_at: string | null };
   recent: { received_at: string; subject: string; found: number; added: number; confirmation: string | null }[];
+}
+
+/** What only the person can say before their job sites are set up (backend profile_setup.py). */
+export interface SetupAnswers {
+  accounts: AlertSite[];
+  open_to_work: "no" | "recruiters" | "everyone";
+  hide_from: "yes" | "no" | "left";
+  salary: boolean;
+  indeed_visible: boolean;
+  notice_days?: number | null;
+}
+export interface SetupState {
+  answers: SetupAnswers | null;
+  /** "" = not gone through yet, "left" = gone through but something was skipped or not seen there. */
+  sites: Record<AlertSite, { state: "" | "done" | "left"; at: string | null; steps: { id: string; title: string; status: "saved" | "right" | "skip" | "unseen" }[] }>;
+  company: string;
+  notice_days: number | null;
+  expected_ctc_lpa: number | null;
+  /** Alert emails can come in here, and the person hasn't connected Gmail or said no to it. */
+  gmail_left: boolean;
+  /** The sites whose job alerts nobody said yes or no to (empty while alert emails can't come in). */
+  alerts_left: AlertSite[];
 }
 
 /** Coins and payments (backend api.billing_status). */

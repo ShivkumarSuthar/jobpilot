@@ -3,6 +3,7 @@
 import { ArrowRight, Check, Eye, EyeOff, FileText, Loader2, MapPin, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { EXT_CONTINUE } from "@/lib/fromExtension";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { BrandLockup } from "@/components/BrandMark";
 import { resetUserCache } from "@/components/Nav";
@@ -120,7 +121,7 @@ export function AuthForm({
     // A recovery code means the phone may be lost: go straight to the 2FA settings.
     const target = usedRecoveryCode
       ? "/account#mfa"
-      : toOnboarding
+      : toOnboarding && next !== EXT_CONTINUE // the extension's page opens setup itself and ends back in the extension
         ? "/onboarding"
         : (safeNextPath(next) ?? HOME_AFTER_LOGIN);
     router.replace(target);
